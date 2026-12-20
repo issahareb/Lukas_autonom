@@ -28,74 +28,74 @@ await build({
   logLevel: "silent",
 });
 
-const { bewerte, urheberAus } = await import(`file://${out}`);
+const { bewerte: score, urheberAus: authorOff } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 const basis = { erwartet: 0.5, zielbezug: 0.7, aufwand: 0.7, beeinflussbar: 0.7, was: "x" };
-const gefuehl = (ueberschreibung) => bewerte({ ...basis, ...ueberschreibung }).emotion;
+const emotionValue = (override) => score({ ...basis, ...override }).emotion;
 
 // 1. PLAYS — three times the same result, three feelings —
-const gelungenIch = gefuehl({ ausgang: "gelungen", urheber: "ich", aufwand: 0.8 });
-const gelungenAnderer = gefuehl({ ausgang: "gelungen", urheber: "anderer" });
-const gelungenUnerwartet = gefuehl({
+const succeededSelf = emotionValue({ ausgang: "gelungen", urheber: "ich", aufwand: 0.8 });
+const succeededOther = emotionValue({ ausgang: "gelungen", urheber: "anderer" });
+const succeededUnexpected = emotionValue({
   ausgang: "gelungen",
   urheber: "umstand",
   erwartet: 0.1,
   zielbezug: 0.9,
 });
 
-pruefe("self-made, with effort → pride", gelungenIch === "stolz");
-pruefe("Someone else did it, thankfulness", gelungenAnderer === "dankbarkeit");
-pruefe("Unexpectedly well done relief", gelungenUnerwartet === "erleichterung");
-pruefe(
+check("self-made, with effort → pride", succeededSelf === "stolz");
+check("Someone else did it, thankfulness", succeededOther === "dankbarkeit");
+check("Unexpectedly well done relief", succeededUnexpected === "erleichterung");
+check(
   "and that's three different feelings at the same outcome",
-  new Set([gelungenIch, gelungenAnderer, gelungenUnerwartet]).size === 3,
+  new Set([succeededSelf, succeededOther, succeededUnexpected]).size === 3,
 );
-pruefe(
+check(
   "Without effort, it is not pride, but satisfaction",
-  gefuehl({ ausgang: "gelungen", urheber: "ich", aufwand: 0.1 }) === "zufriedenheit",
+  emotionValue({ ausgang: "gelungen", urheber: "ich", aufwand: 0.1 }) === "zufriedenheit",
 );
 
 // 2. DISPOSED — four feelings, and shame is the most important
-const eigenerFehler = gefuehl({ ausgang: "gescheitert", urheber: "ich", zielbezug: 0.8, aufwand: 0.8 });
-const fremderFehler = gefuehl({ ausgang: "gescheitert", urheber: "anderer" });
-const nichtsZuMachen = gefuehl({ ausgang: "gescheitert", urheber: "umstand", beeinflussbar: 0.1 });
-const nebenbei = gefuehl({ ausgang: "gescheitert", urheber: "ich", zielbezug: 0.2, aufwand: 0.1 });
+const ownError = emotionValue({ ausgang: "gescheitert", urheber: "ich", zielbezug: 0.8, aufwand: 0.8 });
+const externalError = emotionValue({ ausgang: "gescheitert", urheber: "anderer" });
+const nothingToMake = emotionValue({ ausgang: "gescheitert", urheber: "umstand", beeinflussbar: 0.1 });
+const background = emotionValue({ ausgang: "gescheitert", urheber: "ich", zielbezug: 0.2, aufwand: 0.1 });
 
-pruefe("Mistakes of your own with something important", eigenerFehler === "scham");
-pruefe("It was someone else's trouble", fremderFehler === "aerger");
-pruefe("Doing nothing disappointment", nichtsZuMachen === "enttaeuschung");
-pruefe("by the way, frustration", nebenbei === "frustration");
-pruefe(
+check("Mistakes of your own with something important", ownError === "scham");
+check("It was someone else's trouble", externalError === "aerger");
+check("Doing nothing disappointment", nothingToMake === "enttaeuschung");
+check("by the way, frustration", background === "frustration");
+check(
   "four different feelings for an exit — that was a single line before",
-  new Set([eigenerFehler, fremderFehler, nichtsZuMachen, nebenbei]).size === 4,
+  new Set([ownError, externalError, nothingToMake, background]).size === 4,
 );
-pruefe(
+check(
   "If it hurt someone, it is guilt instead of shame",
-  gefuehl({ ausgang: "gescheitert", urheber: "ich", betrifftAndere: true }) === "schuld",
+  emotionValue({ ausgang: "gescheitert", urheber: "ich", betrifftAndere: true }) === "schuld",
 );
 
 // Strategie Modell Edelstein Fähigkeiten konzept — – ++ ÷ • Protein
-pruefe(
+check(
   "It can work out hope",
-  gefuehl({ ausgang: "gelungen", urheber: "ich", bevorstehend: true }) === "hoffnung",
+  emotionValue({ ausgang: "gelungen", urheber: "ich", bevorstehend: true }) === "hoffnung",
 );
-pruefe(
+check(
   "it can go wrong, I can do something else",
-  gefuehl({ ausgang: "gescheitert", urheber: "ich", bevorstehend: true, beeinflussbar: 0.8 }) ===
+  emotionValue({ ausgang: "gescheitert", urheber: "ich", bevorstehend: true, beeinflussbar: 0.8 }) ===
     "sorge",
 );
-pruefe(
+check(
   "It can go wrong, I can do nothing",
-  gefuehl({ ausgang: "gescheitert", urheber: "ich", bevorstehend: true, beeinflussbar: 0.05 }) ===
+  emotionValue({ ausgang: "gescheitert", urheber: "ich", bevorstehend: true, beeinflussbar: 0.05 }) ===
     "ohnmacht",
 );
 
@@ -105,62 +105,62 @@ pruefe(
  * doesn't shake anything. That's the connection to lib/learn.ts: the expectation is numbered, not
  * felt.
  */
-const neu = bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich", erwartet: 0.05 });
-const altbekannt = bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich", erwartet: 0.95 });
-pruefe(
+const newValue = score({ ...basis, ausgang: "gescheitert", urheber: "ich", erwartet: 0.05 });
+const known = score({ ...basis, ausgang: "gescheitert", urheber: "ich", erwartet: 0.95 });
+check(
   "Surprising failure hits harder than expected failure",
-  neu.intensity > altbekannt.intensity + 0.1,
+  newValue.intensity > known.intensity + 0.1,
 );
 
-const wichtig = bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich", zielbezug: 1 });
-const egal = bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich", zielbezug: 0 });
-pruefe("As for a goal, it is more difficult", wichtig.intensity > egal.intensity);
-pruefe("and beats more strongly into the negative", wichtig.valence < egal.valence);
+const important = score({ ...basis, ausgang: "gescheitert", urheber: "ich", zielbezug: 1 });
+const any = score({ ...basis, ausgang: "gescheitert", urheber: "ich", zielbezug: 0 });
+check("As for a goal, it is more difficult", important.intensity > any.intensity);
+check("and beats more strongly into the negative", important.valence < any.valence);
 
-const spaet = bewerte({ ...basis, ausgang: "gelungen", urheber: "ich", aufwand: 1 });
-const sofort = bewerte({ ...basis, ausgang: "gelungen", urheber: "ich", aufwand: 0.5 });
-pruefe("Long effort makes success greater", spaet.intensity > sofort.intensity);
+const late = score({ ...basis, ausgang: "gelungen", urheber: "ich", aufwand: 1 });
+const immediately = score({ ...basis, ausgang: "gelungen", urheber: "ich", aufwand: 0.5 });
+check("Long effort makes success greater", late.intensity > immediately.intensity);
 
 // Signs must be right - otherwise the whole mood bill would be twisted.
-pruefe("Successful is positive", bewerte({ ...basis, ausgang: "gelungen", urheber: "ich" }).valence > 0);
-pruefe(
+check("Successful is positive", score({ ...basis, ausgang: "gelungen", urheber: "ich" }).valence > 0);
+check(
   "Failure is negative",
-  bewerte({ ...basis, ausgang: "gescheitert", urheber: "ich" }).valence < 0,
+  score({ ...basis, ausgang: "gescheitert", urheber: "ich" }).valence < 0,
 );
 
 // And everything remains within the limits with which the bill of mind works.
-for (const ausgang of ["gelungen", "gescheitert", "offen"]) {
-  for (const urheber of ["ich", "anderer", "umstand"]) {
-    for (const extrem of [0, 1]) {
-      const g = bewerte({
-        ausgang,
-        urheber,
-        erwartet: extrem,
-        zielbezug: extrem,
-        aufwand: extrem,
-        beeinflussbar: extrem,
+for (const outcome of ["gelungen", "gescheitert", "offen"]) {
+  for (const author of ["ich", "anderer", "umstand"]) {
+    for (const extremely of [0, 1]) {
+      const g = score({
+        ausgang: outcome,
+        urheber: author,
+        erwartet: extremely,
+        zielbezug: extremely,
+        aufwand: extremely,
+        beeinflussbar: extremely,
         was: "",
       });
-      pruefe(
-        `${ausgang}/${urheber}/${extrem}: Werte bleiben in den Grenzen`,
+      check(
+        `${outcome}/${author}/${extremely}: Werte bleiben in den Grenzen`,
         g.valence >= -1 && g.valence <= 1 && g.intensity > 0 && g.intensity <= 1,
       );
-      pruefe(`${ausgang}/${urheber}/${extrem}: es kommt eine Begründung mit`, g.begruendung.length > 0);
+      check(`${outcome}/${author}/${extremely}: es kommt eine Begründung mit`, g.begruendung.length > 0);
     }
   }
 }
 
 // Who was it? ++ ++ Edelstein Edelstein ÷ • • ÷ ≤
-pruefe("A timeout is a circumstance", urheberAus("ETIMEDOUT beim Verbinden") === "umstand");
-pruefe("A 503 also", urheberAus("HTTP 503 Service Unavailable") === "umstand");
-pruefe("A missing password is on someone else", urheberAus("kein Passwort hinterlegt") === "anderer");
-pruefe("A 403 also", urheberAus("403 Forbidden") === "anderer");
+check("A timeout is a circumstance", authorOff("ETIMEDOUT beim Verbinden") === "umstand");
+check("A 503 also", authorOff("HTTP 503 Service Unavailable") === "umstand");
+check("A missing password is on someone else", authorOff("kein Passwort hinterlegt") === "anderer");
+check("A 403 also", authorOff("403 Forbidden") === "anderer");
 /*
  * If in doubt, he himself. That's the more harmless direction: it leads him to try differently,
  * instead of looking for blame outside.
  */
-pruefe("An unfound button is on him", urheberAus("Knopf nicht gefunden") === "ich");
-pruefe("And the unknown also.", urheberAus("irgendwas ging schief") === "ich");
+check("An unfound button is on him", authorOff("Knopf nicht gefunden") === "ich");
+check("And the unknown also.", authorOff("irgendwas ging schief") === "ich");
 
 // 6. it must ACCESS: character and pressure to act —
 /*
@@ -174,11 +174,11 @@ pruefe("And the unknown also.", urheberAus("irgendwas ging schief") === "ich");
 {
   const dir2 = mkdtempSync(join(process.cwd(), ".gefuehl-check2-"));
   const out2 = join(dir2, "engine.mjs");
-  const attrappe = join(dir2, "db.mjs");
+  const mock = join(dir2, "db.mjs");
   const { writeFileSync } = await import("node:fs");
 
   writeFileSync(
-    attrappe,
+    mock,
     `globalThis.__emotionen = [];
 globalThis.__charakter = null;
 export const emotionsTable = new Proxy({}, { get: (_t, k) => String(k) });
@@ -208,34 +208,34 @@ export const setLukasStatus = async () => {};
     format: "esm",
     platform: "node",
     outfile: out2,
-    alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+    alias: { "@workspace/db": mock, "drizzle-orm": mock },
     plugins: [
       {
         name: "a",
         setup(b) {
-          b.onResolve({ filter: /(^|\/)(logger|lukas-status)$/ }, () => ({ path: attrappe }));
+          b.onResolve({ filter: /(^|\/)(logger|lukas-status)$/ }, () => ({ path: mock }));
         },
       },
     ],
     logLevel: "silent",
   });
-  const { handlungsdruck, evolveCharacter, getEmotionalContext } = await import(`file://${out2}`);
+  const { handlungsdruck: urgency, evolveCharacter, getEmotionalContext } = await import(`file://${out2}`);
   rmSync(dir2, { recursive: true, force: true });
 
   // Different feelings must have different consequences.
-  const folge = (emotion) => handlungsdruck({ arousal: 1, dominant: { emotion }, valence: 0, mood: "", energy: "", recent: [] });
-  pruefe("Frustration means seeking another way", /Weg|anderen/i.test(folge("frustration")));
-  pruefe("Shame means speaking out instead of playing over", /ueberspielen|überspielen|sag/i.test(folge("scham")));
-  pruefe("Trouble means not working harder", /nicht an dir|von aussen|außen/i.test(folge("aerger")));
-  pruefe("Pride means to continue bigger", /groesser|größer/i.test(folge("stolz")));
-  pruefe(
+  const sequence = (emotion) => urgency({ arousal: 1, dominant: { emotion }, valence: 0, mood: "", energy: "", recent: [] });
+  check("Frustration means seeking another way", /Weg|anderen/i.test(sequence("frustration")));
+  check("Shame means speaking out instead of playing over", /ueberspielen|überspielen|sag/i.test(sequence("scham")));
+  check("Trouble means not working harder", /nicht an dir|von aussen|außen/i.test(sequence("aerger")));
+  check("Pride means to continue bigger", /groesser|größer/i.test(sequence("stolz")));
+  check(
     "und diese vier Folgen sind tatsächlich verschieden",
-    new Set(["frustration", "scham", "aerger", "stolz"].map(folge)).size === 4,
+    new Set(["frustration", "scham", "aerger", "stolz"].map(sequence)).size === 4,
   );
-  pruefe(
+  check(
     "bei Stille kommt der Anstoß, selbst etwas anzufangen",
     /selbst|von dir aus/i.test(
-      handlungsdruck({ arousal: 0, dominant: null, valence: 0, mood: "", energy: "", recent: [] }),
+      urgency({ arousal: 0, dominant: null, valence: 0, mood: "", energy: "", recent: [] }),
     ),
   );
 
@@ -248,9 +248,9 @@ export const setLukasStatus = async () => {};
     { emotion: "scham", valence: -0.8, intensity: 0.9, cause: "Der Vorschlag war falsch", source: "tool", createdAt: new Date() },
   ];
   const promptBlock = await getEmotionalContext();
-  pruefe("The feeling block calls the feeling", promptBlock.includes("scham"));
-  pruefe("and its cause", promptBlock.includes("Der Vorschlag war falsch"));
-  pruefe(
+  check("The feeling block calls the feeling", promptBlock.includes("scham"));
+  check("and its cause", promptBlock.includes("Der Vorschlag war falsch"));
+  check(
     "UND was daraus folgt — sonst ist das Gefühl Dekoration",
     /Was daraus folgt/.test(promptBlock) && /ueberspielen|überspielen/i.test(promptBlock),
   );
@@ -267,25 +267,25 @@ export const setLukasStatus = async () => {};
 
   globalThis.__charakter = { id: 1, traits: { confidence: 0.5, warmth: 0.5, guardedness: 0.3, playfulness: 0.5, ambition: 0.7 }, selfImage: "" };
   globalThis.__emotionen = Array.from({ length: 20 }, () => emotion("stolz", 0.8, 1));
-  const nachStolz = await evolveCharacter();
-  pruefe(
+  const afterProud = await evolveCharacter();
+  check(
     "zwanzigmal Stolz hebt das Selbstvertrauen — der deutsche Name muss zählen",
-    nachStolz.traits.confidence > 0.5,
+    afterProud.traits.confidence > 0.5,
   );
 
   globalThis.__charakter = { id: 1, traits: { confidence: 0.5, warmth: 0.5, guardedness: 0.3, playfulness: 0.5, ambition: 0.7 }, selfImage: "" };
   globalThis.__emotionen = Array.from({ length: 20 }, () => emotion("scham", -0.8, 1));
-  const nachScham = await evolveCharacter();
-  pruefe("Twenty times shame lowers it", nachScham.traits.confidence < 0.5);
-  pruefe("And make him more careful.", nachScham.traits.guardedness > 0.3);
+  const afterShame = await evolveCharacter();
+  check("Twenty times shame lowers it", afterShame.traits.confidence < 0.5);
+  check("And make him more careful.", afterShame.traits.guardedness > 0.3);
 
   // The old English names must NOT be lost – weeks of them are in the database.
   globalThis.__charakter = { id: 1, traits: { confidence: 0.5, warmth: 0.5, guardedness: 0.3, playfulness: 0.5, ambition: 0.7 }, selfImage: "" };
   globalThis.__emotionen = Array.from({ length: 20 }, () => emotion("pride", 0.8, 1));
-  pruefe("and the old English names still count", (await evolveCharacter()).traits.confidence > 0.5);
+  check("and the old English names still count", (await evolveCharacter()).traits.confidence > 0.5);
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Feelings: same outcome, different situation, different feeling; strength follows expectation, goal and effort.",
 );

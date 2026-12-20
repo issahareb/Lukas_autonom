@@ -6,15 +6,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { AuthGate } from "@/components/auth-gate";
 import { LanguageSelect } from "@/components/language-select";
-import { ErinnerungsImport } from "@/components/memory-import";
-import { TelefonAnleitung } from "@/components/phone-guide";
-import { beschrifte } from "@/components/tool-steps";
-import { BEREICHE, ARTEN } from "@/components/brain/model";
-import { KI_ANBIETER, importPrompt } from "./ai-providers";
-import { bereiche, navigation, navigationGroups } from "./navigation";
-import { SprachProvider, uebersetze } from "./i18n";
+import { ErinnerungsImport as MemoryImport } from "@/components/memory-import";
+import { TelefonAnleitung as PhoneGuide } from "@/components/phone-guide";
+import { beschrifte as labelValue } from "@/components/tool-steps";
+import { BEREICHE as AREAS, ARTEN as KINDS } from "@/components/brain/model";
+import { KI_ANBIETER as AI_PROVIDER, importPrompt } from "./ai-providers";
+import { bereiche as areas, navigation, navigationGroups } from "./navigation";
+import { SprachProvider as LanguageProvider, uebersetze as translateText } from "./i18n";
 import { EN } from "./i18n-en";
-import { stimmung, zielstand } from "./words";
+import { stimmung as mood, zielstand as goalState } from "./words";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -22,7 +22,7 @@ it("changes language before sign-in and preserves typed values and login errors"
   const request = vi.fn(async () => new Response(null, { status: 401 }));
   vi.stubGlobal("fetch", request);
   const user = userEvent.setup();
-  render(<SprachProvider start="en"><AuthGate>private</AuthGate></SprachProvider>);
+  render(<LanguageProvider start="en"><AuthGate>private</AuthGate></LanguageProvider>);
   const code = await screen.findByPlaceholderText("Access code");
   await user.type(code, "Zusammenarbeit");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
@@ -39,7 +39,7 @@ it("translates the memory import instructions and keeps names and private input 
   const user = userEvent.setup();
   const request = vi.fn(() => { throw Error("offline test"); });
   vi.stubGlobal("fetch", request);
-  render(<SprachProvider start="en"><LanguageSelect/><ErinnerungsImport/></SprachProvider>);
+  render(<LanguageProvider start="en"><LanguageSelect/><MemoryImport/></LanguageProvider>);
   await user.click(screen.getByRole("button", { name: "Claude" }));
   expect(await screen.findByText("1. Send this prompt to Claude")).toBeInTheDocument();
   expect(screen.getByText(/If you can search previous chats/)).toHaveTextContent(/Exclude passwords/);
@@ -54,7 +54,7 @@ it("translates the memory import instructions and keeps names and private input 
 it("localizes offline phone setup without starting any call", () => {
   const request = vi.fn();
   vi.stubGlobal("fetch", request);
-  render(<SprachProvider start="en"><TelefonAnleitung/></SprachProvider>);
+  render(<LanguageProvider start="en"><PhoneGuide/></LanguageProvider>);
   expect(screen.getByText("Server variables")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Set up with Lukas" })).toBeEnabled();
   expect(request).not.toHaveBeenCalled();
@@ -64,25 +64,25 @@ it("has English translations for the dynamic navigation, memory map and provider
   const invariant = new Set(["Chat","Studio","Skills","System","Episode","Agent","Team"]);
   const keys = [
     ...navigation.flatMap(n => "kurz" in n ? [n.label, n.kurz] : [n.label]),
-    ...navigationGroups, ...bereiche.map(b => b.label),
-    ...BEREICHE.map(b => b.name), ...Object.values(ARTEN),
-    ...KI_ANBIETER.map(a => a.hinweis),
+    ...navigationGroups, ...areas.map(b => b.label),
+    ...AREAS.map(b => b.name), ...Object.values(KINDS),
+    ...AI_PROVIDER.map(a => a.hinweis),
   ];
   for (const key of keys) {
     if (!invariant.has(key)) expect(EN[key], key).toBeTruthy();
   }
-  for (const provider of KI_ANBIETER.filter(a => a.prompt)) {
-    expect(importPrompt(provider, (key, vars) => uebersetze("de", key, vars))).toBe(provider.prompt);
-    expect(importPrompt(provider, (key, vars) => uebersetze("en", key, vars))).toMatch(/List everything/);
+  for (const provider of AI_PROVIDER.filter(a => a.prompt)) {
+    expect(importPrompt(provider, (key, vars) => translateText("de", key, vars))).toBe(provider.prompt);
+    expect(importPrompt(provider, (key, vars) => translateText("en", key, vars))).toMatch(/List everything/);
   }
 });
 
 it("keeps raw tool IDs and status values separate from their display names", () => {
-  const t = (key: string) => uebersetze("en", key);
-  expect(beschrifte("query_memory", t).label).toBe("Searched memories");
-  expect(beschrifte("Ziele", t).label).toBe("Ziele");
-  expect(stimmung("focused", t)).toBe("focused");
-  expect(zielstand("completed", t)).toBe("Completed");
-  expect(zielstand("Wissen", t)).toBe("Wissen");
-  expect(zielstand("toString", t)).toBe("toString");
+  const t = (key: string) => translateText("en", key);
+  expect(labelValue("query_memory", t).label).toBe("Searched memories");
+  expect(labelValue("Ziele", t).label).toBe("Ziele");
+  expect(mood("focused", t)).toBe("focused");
+  expect(goalState("completed", t)).toBe("Completed");
+  expect(goalState("Wissen", t)).toBe("Wissen");
+  expect(goalState("toString", t)).toBe("toString");
 });

@@ -4,15 +4,15 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 /** One gesture owner: never translate the orbit target as a side effect of zoom. */
-export function neuronSteuerung(
+function neuronControls(
   camera: THREE.PerspectiveCamera,
   canvas: HTMLCanvasElement,
-  invertiert = true,
+  inverted = true,
 ) {
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.18;
-  controls.rotateSpeed = invertiert ? -0.18 : 0.18;
+  controls.rotateSpeed = inverted ? -0.18 : 0.18;
   controls.zoomSpeed = 0.45;
   controls.panSpeed = 0.5;
   controls.touches.ONE = THREE.TOUCH.ROTATE;
@@ -22,3 +22,6 @@ export function neuronSteuerung(
   controls.autoRotateSpeed = 0.16;
   return controls;
 }
+
+// Preserve the existing module API for consumers.
+export { neuronControls as neuronSteuerung };

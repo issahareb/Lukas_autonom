@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { GraduationCap, Sparkles, Download, AlertTriangle, ChevronDown, FlaskConical, Check, Archive, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
 
 type Status = "entwurf" | "probe" | "aktiv" | "archiviert";
 type Skill = {
@@ -22,8 +22,8 @@ type Skill = {
   herkunft?: "manuell" | "destilliert" | "import"; quelle?: Record<string, unknown>; warnungen?: string[]; erfolge?: number; fehlschlaege?: number;
 };
 
-const HERKUNFT: Record<string, string> = { destilliert: "aus eigener Arbeit", import: "importiert", manuell: "von Lukas notiert" };
-const ABSCHNITTE: { status: Status; titel: string; hinweis: string }[] = [
+const ORIGIN: Record<string, string> = { destilliert: "aus eigener Arbeit", import: "importiert", manuell: "von Lukas notiert" };
+const SECTIONS: { status: Status; titel: string; hinweis: string }[] = [
   { status: "entwurf", titel: "Zu prüfen", hinweis: "Entwürfe sieht Lukas nicht. Erst erproben oder freigeben." },
   { status: "probe", titel: "In Probe", hinweis: "Zwei verschiedene, positiv bewertete Aufgaben können die getestete Version aktivieren. Eigene Lernbeispiele zählen dafür nicht. Zwei negative Bewertungen setzen sie auf Entwurf zurück." },
   { status: "aktiv", titel: "Aktiv", hinweis: "Stehen mit Name und einem Satz in Lukas' Kontext; die Anleitung holt er bei Bedarf." },
@@ -40,67 +40,67 @@ export default function Skills() {
   const qc = useQueryClient();
   const { data, isLoading, isError, refetch } = useListSkills();
   const setStatus = useSetSkillStatus();
-  const importieren = useImportSkill();
-  const lernen = useLearnSkills();
-  const [quelle, setQuelle] = useState("");
-  const [meldung, setMeldung] = useState<{ ok: boolean; text: string } | null>(null);
-  const [offen, setOffen] = useState<number | null>(null);
-  const [archivSichtbar, setArchivSichtbar] = useState(false);
+  const importData = useImportSkill();
+  const learning = useLearnSkills();
+  const [source, setSource] = useState("");
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pending, setPending] = useState<number | null>(null);
+  const [archiveVisible, setArchiveVisible] = useState(false);
 
   const skills = (Array.isArray(data) ? data : []) as Skill[];
-  const neu = () => qc.invalidateQueries({ queryKey: getListSkillsQueryKey() });
+  const newValue = () => qc.invalidateQueries({ queryKey: getListSkillsQueryKey() });
 
   const status = async (id: number, s: Status) => {
-    try { await setStatus.mutateAsync({ id, data: { status: s } }); await neu(); }
-    catch { setMeldung({ ok: false, text: t("Could not change status.") }); }
+    try { await setStatus.mutateAsync({ id, data: { status: s } }); await newValue(); }
+    catch { setNotice({ ok: false, text: t("Could not change status.") }); }
   };
 
-  const importiere = async () => {
-    const wert = quelle.trim();
-    if (!wert) return;
-    const istUrl = /^https:\/\/\S+$/.test(wert);
-    setMeldung(null);
+  const importDataValue = async () => {
+    const fieldValue = source.trim();
+    if (!fieldValue) return;
+    const isUrl = /^https:\/\/\S+$/.test(fieldValue);
+    setNotice(null);
     try {
-      const r = await importieren.mutateAsync({ data: istUrl ? { url: wert } : { text: wert } });
-      setMeldung({ ok: true, text: r.meldung });
-      setQuelle("");
-      await neu();
+      const r = await importData.mutateAsync({ data: isUrl ? { url: fieldValue } : { text: fieldValue } });
+      setNotice({ ok: true, text: r.meldung });
+      setSource("");
+      await newValue();
     } catch (err) {
       const text = (err as { data?: { error?: string } })?.data?.error;
-      setMeldung({ ok: false, text: text ? apiMessage(text, t) : t("Import failed.") });
+      setNotice({ ok: false, text: text ? apiMessage(text, t) : t("Import failed.") });
     }
   };
 
-  const jetztLernen = async () => {
-    setMeldung(null);
+  const nowLearning = async () => {
+    setNotice(null);
     try {
-      const r = await lernen.mutateAsync();
-      const teile = [
+      const r = await learning.mutateAsync();
+      const parts = [
         t("Reviewed {v1} runs", { v1: r.laeufe }),
         r.neu.length ? t("new drafts ({v1})", { v1: r.neu.join(", ") }) : t("no new workflow with three successful repetitions"),
         r.befoerdert.length ? t("approved after trial ({v1})", { v1: r.befoerdert.join(", ") }) : "",
         r.zurueck.length ? t("returned to draft ({v1})", { v1: r.zurueck.join(", ") }) : "",
         r.schwach.length ? t("low success rate ({v1})", { v1: r.schwach.join(", ") }) : "",
       ].filter(Boolean);
-      setMeldung({ ok: true, text: teile.join(" · ") });
-      await neu();
-    } catch { setMeldung({ ok: false, text: t("Learning failed.") }); }
+      setNotice({ ok: true, text: parts.join(" · ") });
+      await newValue();
+    } catch { setNotice({ ok: false, text: t("Learning failed.") }); }
   };
 
   return (
-    <Seite
+    <Page
       icon={GraduationCap}
       titel="Skills"
       unterzeile={t("Review what Lukas has learned. New skills stay in draft until you start a trial or approve them. “Learn from past work” drafts skills from workflows completed successfully at least three times.")}
       aktionen={
         <button
           type="button"
-          onClick={jetztLernen}
-          disabled={lernen.isPending}
+          onClick={nowLearning}
+          disabled={learning.isPending}
           title={t("Lukas reviews recent chats and drafts a skill for each workflow completed successfully at least three times. Skills that perform well in trials are approved. Others return to draft.")}
           className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
         >
-          <Sparkles className="h-4 w-4" /> {lernen.isPending ? t("Reviewing past work…") : t("Learn from past work")}
+          <Sparkles className="h-4 w-4" /> {learning.isPending ? t("Reviewing past work…") : t("Learn from past work")}
         </button>
       }
     >
@@ -111,20 +111,20 @@ export default function Skills() {
             {t("Paste a SKILL.md link, a GitHub folder URL or the file contents. Use a YAML header with")}
             <code className="mx-1 font-mono">name</code>{t("and")}<code className="mx-1 font-mono">description</code>{t(", followed by the instructions.")}
           </p>
-          {quelle.includes("\n") ? (
-            <Textarea aria-label="SKILL.md" value={quelle} onChange={(e) => setQuelle(e.target.value)} rows={8} className="font-mono text-xs" />
+          {source.includes("\n") ? (
+            <Textarea aria-label="SKILL.md" value={source} onChange={(e) => setSource(e.target.value)} rows={8} className="font-mono text-xs" />
           ) : (
-            <Input aria-label={t("SKILL.md URL or contents")} placeholder="https://github.com/…/SKILL.md" value={quelle} onChange={(e) => setQuelle(e.target.value)}
-              onPaste={(e) => { const t = e.clipboardData.getData("text"); if (t.includes("\n")) { e.preventDefault(); setQuelle(t); } }} />
+            <Input aria-label={t("SKILL.md URL or contents")} placeholder="https://github.com/…/SKILL.md" value={source} onChange={(e) => setSource(e.target.value)}
+              onPaste={(e) => { const t = e.clipboardData.getData("text"); if (t.includes("\n")) { e.preventDefault(); setSource(t); } }} />
           )}
           <div className="flex items-center justify-between gap-3">
-            {meldung ? (
-              <p role="status" className={`text-sm ${meldung.ok ? "text-muted-foreground" : "text-destructive"}`}>{meldung.text}</p>
+            {notice ? (
+              <p role="status" className={`text-sm ${notice.ok ? "text-muted-foreground" : "text-destructive"}`}>{notice.text}</p>
             ) : <span />}
             <button
               type="button"
-              onClick={importiere}
-              disabled={!quelle.trim() || importieren.isPending}
+              onClick={importDataValue}
+              disabled={!source.trim() || importData.isPending}
               className="flex shrink-0 items-center gap-2 rounded-full bg-muted px-4 py-2 text-sm font-medium transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
             >
               <Download className="h-4 w-4" /> {t("Import #2")}
@@ -132,10 +132,10 @@ export default function Skills() {
           </div>
         </section>
 
-        {isLoading && <Laedt />}
+        {isLoading && <Loading />}
         {isError && (
           <div className="space-y-2">
-            <Fehler text={t("Could not load skills.")} />
+            <Error text={t("Could not load skills.")} />
             <button type="button" onClick={() => refetch()} className="text-sm text-primary">{t("Reload")}</button>
           </div>
         )}
@@ -144,27 +144,27 @@ export default function Skills() {
             hinweis={t("After completing a workflow successfully three times, Lukas suggests a skill here. You can also import a SKILL.md.")} />
         )}
 
-        {ABSCHNITTE.map(({ status: s, titel, hinweis }) => {
-          const liste = skills.filter((k) => k.status === s);
-          if (!liste.length) return null;
-          const zu = s === "archiviert" && !archivSichtbar;
+        {SECTIONS.map(({ status: s, titel: titleValue, hinweis: hint }) => {
+          const list = skills.filter((k) => k.status === s);
+          if (!list.length) return null;
+          const to = s === "archiviert" && !archiveVisible;
           return (
-            <section key={s} className="space-y-3" aria-label={titel}>
+            <section key={s} className="space-y-3" aria-label={titleValue}>
               <div className="flex items-baseline justify-between px-1">
-                <h2 className="font-medium">{t(titel)} <span className="text-muted-foreground">· {liste.length}</span></h2>
+                <h2 className="font-medium">{t(titleValue)} <span className="text-muted-foreground">· {list.length}</span></h2>
                 {s === "archiviert" && (
-                  <button type="button" onClick={() => setArchivSichtbar((v) => !v)} className="text-sm text-primary">
-                    {zu ? t("Show") : t("Hide")}
+                  <button type="button" onClick={() => setArchiveVisible((v) => !v)} className="text-sm text-primary">
+                    {to ? t("Show") : t("Hide")}
                   </button>
                 )}
               </div>
-              {!zu && <p className="px-1 text-sm text-muted-foreground">{t(hinweis)}</p>}
-              {!zu && liste.map((k, i) => (
-                <Karte key={k.id} verzoegerung={staffel(i)} className="space-y-3">
+              {!to && <p className="px-1 text-sm text-muted-foreground">{t(hint)}</p>}
+              {!to && list.map((k, i) => (
+                <Card key={k.id} verzoegerung={stagger(i)} className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm font-medium">{k.name}</span>
                     <Chip>v{k.version}</Chip>
-                    {k.herkunft && <Chip ton={k.herkunft === "destilliert" ? "akzent" : k.herkunft === "import" ? "info" : "neutral"}>{t(HERKUNFT[k.herkunft])}</Chip>}
+                    {k.herkunft && <Chip ton={k.herkunft === "destilliert" ? "akzent" : k.herkunft === "import" ? "info" : "neutral"}>{t(ORIGIN[k.herkunft])}</Chip>}
                     {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0) > 0 && (
                       <Chip ton={(k.fehlschlaege ?? 0) > (k.erfolge ?? 0) ? "schlecht" : "gut"}>
                         {k.erfolge} {t("of")} {(k.erfolge ?? 0) + (k.fehlschlaege ?? 0)} {t("rated runs were positive")}
@@ -182,42 +182,42 @@ export default function Skills() {
                   {typeof k.quelle?.url === "string" && (
                     <p className="truncate text-xs text-muted-foreground">{t("Source #3")} {k.quelle.url}</p>
                   )}
-                  <button type="button" onClick={() => setOffen(offen === k.id ? null : k.id)} aria-expanded={offen === k.id}
+                  <button type="button" onClick={() => setPending(pending === k.id ? null : k.id)} aria-expanded={pending === k.id}
                     className="flex items-center gap-1 text-sm text-primary">
-                    <ChevronDown className={`h-4 w-4 transition-transform ${offen === k.id ? "rotate-180" : ""}`} /> {t("Instructions")}
+                    <ChevronDown className={`h-4 w-4 transition-transform ${pending === k.id ? "rotate-180" : ""}`} /> {t("Instructions")}
                   </button>
-                  {offen === k.id && (
+                  {pending === k.id && (
                     <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-2xl bg-muted/60 p-4 text-xs leading-relaxed">{k.anleitung}</pre>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {s === "entwurf" && <>
-                      <Aktion onClick={() => status(k.id, "probe")} icon={FlaskConical} haupt>{t("Start trial")}</Aktion>
-                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check}>{t("Approve directly")}</Aktion>
-                      <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Discard")}</Aktion>
+                      <Action onClick={() => status(k.id, "probe")} icon={FlaskConical} haupt>{t("Start trial")}</Action>
+                      <Action onClick={() => status(k.id, "aktiv")} icon={Check}>{t("Approve directly")}</Action>
+                      <Action onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Discard")}</Action>
                     </>}
                     {s === "probe" && <>
-                      <Aktion onClick={() => status(k.id, "aktiv")} icon={Check} haupt>{t("Approve")}</Aktion>
-                      <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Return to draft")}</Aktion>
+                      <Action onClick={() => status(k.id, "aktiv")} icon={Check} haupt>{t("Approve")}</Action>
+                      <Action onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Return to draft")}</Action>
                     </>}
-                    {s === "aktiv" && <Aktion onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Archive")}</Aktion>}
-                    {s === "archiviert" && <Aktion onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Restore as draft")}</Aktion>}
+                    {s === "aktiv" && <Action onClick={() => status(k.id, "archiviert")} icon={Archive}>{t("Archive")}</Action>}
+                    {s === "archiviert" && <Action onClick={() => status(k.id, "entwurf")} icon={Undo2}>{t("Restore as draft")}</Action>}
                   </div>
-                </Karte>
+                </Card>
               ))}
             </section>
           );
         })}
       </div>
-    </Seite>
+    </Page>
   );
 }
 
-function Aktion({ onClick, icon: Icon, haupt = false, children }: { onClick: () => void; icon: typeof Check; haupt?: boolean; children: string }) {
+function Action({ onClick, icon: Icon, haupt: main = false, children }: { onClick: () => void; icon: typeof Check; haupt?: boolean; children: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-transform hover:scale-[1.03] ${haupt ? "bg-primary text-primary-foreground" : "bg-muted"}`}
+      className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-transform hover:scale-[1.03] ${main ? "bg-primary text-primary-foreground" : "bg-muted"}`}
     >
       <Icon className="h-4 w-4" /> {children}
     </button>

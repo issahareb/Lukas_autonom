@@ -22,10 +22,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".betrieb-check-"));
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `globalThis.__gesperrt = new Set();
 globalThis.__sql = [];
 globalThis.__verbindungen = 0;
@@ -70,10 +70,10 @@ export const pool = {
 `,
 );
 
-const bauen = async (eintritt, datei) => {
-  const out = join(dir, datei);
+const buildValue = async (entry, file) => {
+  const out = join(dir, file);
   await build({
-    entryPoints: [eintritt],
+    entryPoints: [entry],
     bundle: true,
     format: "esm",
     platform: "node",
@@ -82,8 +82,8 @@ const bauen = async (eintritt, datei) => {
       {
         name: "attrappen",
         setup(b) {
-          b.onResolve({ filter: /^(pg|@workspace\/db)$/ }, () => ({ path: attrappe }));
-          b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+          b.onResolve({ filter: /^(pg|@workspace\/db)$/ }, () => ({ path: mock }));
+          b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
         },
       },
     ],
@@ -92,162 +92,162 @@ const bauen = async (eintritt, datei) => {
   return import(`file://${out}`);
 };
 
-const { mitSperre, SPERREN } = await bauen("src/lib/run-lock.ts", "sperre.mjs");
-const { richteAbschiedEin, istImAbschied } = await bauen("src/lib/farewell.ts", "farewell.mjs");
+const { mitSperre: withLock, SPERREN: LOCK } = await buildValue("src/lib/run-lock.ts", "sperre.mjs");
+const { richteAbschiedEin: setFarewellOne, istImAbschied: isShuttingDown } = await buildValue("src/lib/farewell.ts", "farewell.mjs");
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 // 1. Two runs at once — only one runs through — •
 {
-  let gelaufen = 0;
-  let freigeben;
-  const haengt = new Promise((r) => (freigeben = r));
+  let ran = 0;
+  let approve;
+  const hangs = new Promise((r) => (approve = r));
 
-  const erster = mitSperre("autonomie", async () => {
-    gelaufen++;
-    await haengt;
+  const first = withLock("autonomie", async () => {
+    ran++;
+    await hangs;
     return "fertig";
   });
   // Wait for the first one to have the lock.
   await new Promise((r) => setTimeout(r, 10));
 
-  const zweiter = await mitSperre("autonomie", async () => {
-    gelaufen++;
+  const second = await withLock("autonomie", async () => {
+    ran++;
     return "auch fertig";
   });
 
-  pruefe("The second run does not start", gelaufen === 1);
-  pruefe("The competing run returns null without throwing", zweiter === null);
+  check("The second run does not start", ran === 1);
+  check("The competing run returns null without throwing", second === null);
 
-  freigeben();
-  pruefe("The first one runs undisturbed to the end", (await erster) === "fertig");
-  pruefe("Then the lock is free again.", globalThis.__gesperrt.size === 0);
+  approve();
+  check("The first one runs undisturbed to the end", (await first) === "fertig");
+  check("Then the lock is free again.", globalThis.__gesperrt.size === 0);
   /*
    * Expressly unlocked, not just discarded, but a direct connection would be the same — Postgres
    * releases the locks of a closed connection itself. But if there is a connection pooler in between
    * (PgBouncer in transaction mode, the rule in hosted databases), the session is NOT terminated,
    * but passed on to the next one — with the lock.
    */
-  pruefe(
+  check(
     "die Sperre wird ausdrücklich freigegeben, nicht nur die Verbindung weggeworfen",
     globalThis.__sql.some((q) => q.includes("pg_advisory_unlock")),
   );
-  pruefe("and the connection is returned", globalThis.__verbindungen === 0);
+  check("and the connection is returned", globalThis.__verbindungen === 0);
 }
 
 // Different runs do NOT hinder each other • — The opposite direction: a lock that brakes everything
 // would be worse than none.
 {
-  let freigeben;
-  const haengt = new Promise((r) => (freigeben = r));
-  const autonom = mitSperre("autonomie", () => haengt);
+  let approve;
+  const hangs = new Promise((r) => (approve = r));
+  const autonomous = withLock("autonomie", () => hangs);
   await new Promise((r) => setTimeout(r, 10));
-  const moltbook = await mitSperre("moltbook", async () => "läuft");
-  pruefe("Moltbook is running while autonomy is working", moltbook === "läuft");
-  pruefe("The keys are different", SPERREN.autonomie !== SPERREN.moltbook);
-  freigeben();
-  await autonom;
+  const moltbook = await withLock("moltbook", async () => "läuft");
+  check("Moltbook is running while autonomy is working", moltbook === "läuft");
+  check("The keys are different", LOCK.autonomie !== LOCK.moltbook);
+  approve();
+  await autonomous;
 }
 
 // A run error still releases the lock konzept struktur Strategie
 {
-  let geworfen = null;
+  let thrown = null;
   try {
-    await mitSperre("autonomie", async () => {
+    await withLock("autonomie", async () => {
       throw new Error("mitten drin abgestürzt");
     });
   } catch (err) {
-    geworfen = err;
+    thrown = err;
   }
-  pruefe("A crash in the barrel is passed", geworfen?.message === "mitten drin abgestürzt");
-  pruefe("But the lock does not hang", globalThis.__gesperrt.size === 0);
-  pruefe("And neither does the connection", globalThis.__verbindungen === 0);
+  check("A crash in the barrel is passed", thrown?.message === "mitten drin abgestürzt");
+  check("But the lock does not hang", globalThis.__gesperrt.size === 0);
+  check("And neither does the connection", globalThis.__verbindungen === 0);
 }
 
 // Without a database, you go missing instead of blindly
 {
   globalThis.__dbKaputt = true;
-  let gelaufen = 0;
-  const ergebnis = await mitSperre("autonomie", async () => {
-    gelaufen++;
+  let ran = 0;
+  const result = await withLock("autonomie", async () => {
+    ran++;
     return "x";
   });
   globalThis.__dbKaputt = false;
-  pruefe("Without a database, no run starts", gelaufen === 0);
-  pruefe("and it comes back clean zero", ergebnis === null);
+  check("Without a database, no run starts", ran === 0);
+  check("and it comes back clean zero", result === null);
 }
 
 // The farewell — the order is the whole point — •
 {
-  const ablauf = [];
+  const expiry = [];
   const server = {
-    close(fertig) {
-      ablauf.push("keine neuen Verbindungen");
+    close(done) {
+      expiry.push("keine neuen Verbindungen");
       // As if all the requests were the same.
-      setTimeout(fertig, 5);
+      setTimeout(done, 5);
     },
     closeIdleConnections() {
-      ablauf.push("leerlaufende getrennt");
+      expiry.push("leerlaufende getrennt");
     },
     closeAllConnections() {
-      ablauf.push("alle getrennt");
+      expiry.push("alle getrennt");
     },
   };
 
-  const echterExit = process.exit;
-  let beendetMit = null;
+  const realExit = process.exit;
+  let endedWith = null;
   process.exit = (code) => {
-    beendetMit = code;
-    ablauf.push("Ende");
+    endedWith = code;
+    expiry.push("Ende");
   };
 
-  pruefe("Before the signal, everything is normal", istImAbschied() === false);
+  check("Before the signal, everything is normal", isShuttingDown() === false);
 
-  let sprachVerbindungenZu;
-  const sprachEnde = new Promise((resolve) => { sprachVerbindungenZu = resolve; });
-  richteAbschiedEin(server, () => {
-    ablauf.push("Taktgeber aus");
-    return sprachEnde;
+  let voiceConnectionsTo;
+  const voiceEnd = new Promise((resolve) => { voiceConnectionsTo = resolve; });
+  setFarewellOne(server, () => {
+    expiry.push("Taktgeber aus");
+    return voiceEnd;
   });
-  pruefe(
+  check(
     "auf den Pool wird ein Fehler-Zuhörer gesetzt (sonst stirbt der Prozess an einer Leerlauf-Verbindung)",
     globalThis.__pool.fehlerZuhoerer === 1,
   );
 
   process.emit("SIGTERM");
-  pruefe("from the signal, the server reports sick", istImAbschied() === true);
-  pruefe(
+  check("from the signal, the server reports sick", isShuttingDown() === true);
+  check(
     "und zwar BEVOR irgendetwas abgebaut wird — sonst laufen noch Anfragen herein",
-    ablauf.indexOf("Taktgeber aus") === 0,
+    expiry.indexOf("Taktgeber aus") === 0,
   );
-  pruefe(
+  check(
     "die Taktgeber gehen aus, bevor keine Verbindungen mehr angenommen werden",
-    ablauf.indexOf("Taktgeber aus") < ablauf.indexOf("keine neuen Verbindungen"),
+    expiry.indexOf("Taktgeber aus") < expiry.indexOf("keine neuen Verbindungen"),
   );
 
   await new Promise((r) => setTimeout(r, 15));
-  pruefe("Live connections are awaited before the pool end", globalThis.__pool.beendet === 0);
-  pruefe("No end of the process during live or closes", beendetMit === null);
-  sprachVerbindungenZu();
+  check("Live connections are awaited before the pool end", globalThis.__pool.beendet === 0);
+  check("No end of the process during live or closes", endedWith === null);
+  voiceConnectionsTo();
   await new Promise((r) => setTimeout(r, 40));
-  pruefe("The database is closed last", globalThis.__pool.beendet === 1);
-  pruefe("and the process ends cleanly", beendetMit === 0);
-  pruefe(
+  check("The database is closed last", globalThis.__pool.beendet === 1);
+  check("and the process ends cleanly", endedWith === 0);
+  check(
     "die Notbremse blieb ungenutzt — es ging ja rechtzeitig zu Ende",
-    !ablauf.includes("alle getrennt"),
+    !expiry.includes("alle getrennt"),
   );
 
-  process.exit = echterExit;
+  process.exit = realExit;
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Operation: no barrel double, no lock hangs, and when shut down, the order goes up.",
 );

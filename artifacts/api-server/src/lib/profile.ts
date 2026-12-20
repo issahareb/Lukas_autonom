@@ -7,35 +7,35 @@
  * in memory here; every change about this file loads immediately, one bar every 60 seconds, changes
  * of other instances.
  */
-import { db, profilTable, firmenwissenTable } from "@workspace/db";
+import { db, profilTable as profileTable, firmenwissenTable as companyKnowledgeTable } from "@workspace/db";
 import { asc, eq } from "drizzle-orm";
-import { setzeProfilStand, profilJetzt, type ProfilStand } from "./operator";
-import { BEREICHE, EINTRAG_GRENZE, QUELLEN, setzeWissen, wissenJetzt, type Bereich, type Quelle, type WissensEintrag } from "./profile-status";
+import { setzeProfilStand as setProfileStand, profilJetzt as profileNow, type ProfilStand as ProfileStand } from "./operator";
+import { BEREICHE as AREAS, EINTRAG_GRENZE as ENTRY_LIMIT, QUELLEN as SOURCES, setzeWissen as setKnowledge, wissenJetzt as knowledgeNow, type Bereich as Area, type Quelle as Source, type WissensEintrag as KnowledgeEntry } from "./profile-status";
 
 export * from "./profile-status";
 import { logger } from "./logger";
-import { starteAutoWahl } from "./model-catalog";
-import { ladeKiZugaenge } from "./ai-credentials";
-import { bereinigeBetrieb, betriebJetzt, setzeBetrieb, type Betrieb } from "./runtime-settings";
-import { bereinigeModellWahl, setzeModellWahl, type ModellWahl } from "../../../../lib/lukas-core/src/model/model-selection";
+import { starteAutoWahl as startAutoChoice } from "./model-catalog";
+import { ladeKiZugaenge as loadAiCredentials } from "./ai-credentials";
+import { bereinigeBetrieb as cleanRuntime, betriebJetzt as runtimeNow, setzeBetrieb as setRuntime, type Betrieb as Runtime } from "./runtime-settings";
+import { bereinigeModellWahl as cleanModelChoice, setzeModellWahl as setModelChoice, type ModellWahl as ModelChoice } from "../../../../lib/lukas-core/src/model/model-selection";
 
 
 
-function alsBereich(b: unknown): Bereich {
-  return BEREICHE.includes(b as Bereich) ? (b as Bereich) : "sonstiges";
+function alsArea(b: unknown): Area {
+  return AREAS.includes(b as Area) ? (b as Area) : "sonstiges";
 }
-function alsQuelle(q: unknown): Quelle {
-  return QUELLEN.includes(q as Quelle) ? (q as Quelle) : "text";
+function alsSource(q: unknown): Source {
+  return SOURCES.includes(q as Source) ? (q as Source) : "text";
 }
 
-function zeile(r: typeof firmenwissenTable.$inferSelect): WissensEintrag {
+function line(r: typeof companyKnowledgeTable.$inferSelect): KnowledgeEntry {
   return {
     id: r.id,
     titel: r.titel,
     inhalt: r.inhalt,
-    bereich: alsBereich(r.bereich),
+    bereich: alsArea(r.bereich),
     oeffentlich: r.oeffentlich,
-    quelle: alsQuelle(r.quelle),
+    quelle: alsSource(r.quelle),
     quelleDetail: r.quelleDetail,
     reihenfolge: r.reihenfolge,
     createdAt: r.createdAt.toISOString(),
@@ -43,12 +43,12 @@ function zeile(r: typeof firmenwissenTable.$inferSelect): WissensEintrag {
   };
 }
 
-export async function ladeProfil(): Promise<ProfilStand | null> {
+async function loadProfile(): Promise<ProfileStand | null> {
   try {
-    const [row] = await db.select().from(profilTable).where(eq(profilTable.id, 1)).limit(1);
-    setzeModellWahl(row?.modellwahl ?? {});
-    setzeBetrieb(row?.betrieb ?? {});
-    setzeProfilStand(
+    const [row] = await db.select().from(profileTable).where(eq(profileTable.id, 1)).limit(1);
+    setModelChoice(row?.modellwahl ?? {});
+    setRuntime(row?.betrieb ?? {});
+    setProfileStand(
       row
         ? {
             name: row.name,
@@ -68,84 +68,84 @@ export async function ladeProfil(): Promise<ProfilStand | null> {
     // Before the first migration, the table does not yet exist: then neutral.
     logger.debug({ err }, "Profile not loaded");
   }
-  return profilJetzt();
+  return profileNow();
 }
 
-export async function ladeWissen(): Promise<WissensEintrag[]> {
+async function loadKnowledge(): Promise<KnowledgeEntry[]> {
   try {
-    const rows = await db.select().from(firmenwissenTable)
-      .orderBy(asc(firmenwissenTable.bereich), asc(firmenwissenTable.reihenfolge), asc(firmenwissenTable.id));
-    setzeWissen(rows.map(zeile));
+    const rows = await db.select().from(companyKnowledgeTable)
+      .orderBy(asc(companyKnowledgeTable.bereich), asc(companyKnowledgeTable.reihenfolge), asc(companyKnowledgeTable.id));
+    setKnowledge(rows.map(line));
   } catch (err) {
     logger.debug({ err }, "Company knowledge not loaded");
   }
-  return wissenJetzt();
+  return knowledgeNow();
 }
 
-let takt: NodeJS.Timeout | null = null;
-export async function starteProfilTakt(): Promise<void> {
-  if (takt) return;
-  await wendeStartImportAn().catch((err) => logger.warn({ err }, "LUKAS_COLLECTION_IMPORT not applied"));
-  await Promise.all([ladeProfil(), ladeWissen(), ladeKiZugaenge()]);
-  takt = setInterval(() => void Promise.all([ladeProfil(), ladeWissen(), ladeKiZugaenge()]), 60_000);
-  takt.unref();
-  starteAutoWahl();
+let interval: NodeJS.Timeout | null = null;
+async function startProfileInterval(): Promise<void> {
+  if (interval) return;
+  await applyStartImportAn().catch((err) => logger.warn({ err }, "LUKAS_COLLECTION_IMPORT not applied"));
+  await Promise.all([loadProfile(), loadKnowledge(), loadAiCredentials()]);
+  interval = setInterval(() => void Promise.all([loadProfile(), loadKnowledge(), loadAiCredentials()]), 60_000);
+  interval.unref();
+  startAutoChoice();
 }
 
 /* ---------- Profil ---------- */
 
-export type ProfilEingabe = Partial<Omit<ProfilStand, "eingerichtet">> & { eingerichtet?: boolean };
+type ProfileInput = Partial<Omit<ProfileStand, "eingerichtet">> & { eingerichtet?: boolean };
 
-const FELDGRENZE: Record<string, number> = {
+const FIELD_BOUNDARY: Record<string, number> = {
   name: 80, firma: 120, branche: 120, website: 200, ort: 120, kontaktEmail: 200, telefonOeffentlich: 40, ueber: 4000,
 };
 
-function sauber(wert: unknown, feld: string): string | null | undefined {
-  if (wert === undefined) return undefined;
-  if (wert === null) return null;
-  const s = String(wert).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim();
-  return s ? s.slice(0, FELDGRENZE[feld] ?? 200) : null;
+function clean(value: unknown, field: string): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const s = String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim();
+  return s ? s.slice(0, FIELD_BOUNDARY[field] ?? 200) : null;
 }
 
-export async function speichereProfil(e: ProfilEingabe): Promise<ProfilStand | null> {
-  const werte: Record<string, unknown> = {};
-  for (const feld of ["name", "firma", "branche", "website", "ort", "kontaktEmail", "telefonOeffentlich", "ueber"] as const) {
-    const v = sauber(e[feld], feld);
-    if (v !== undefined) werte[feld] = v;
+async function saveProfile(e: ProfileInput): Promise<ProfileStand | null> {
+  const valuesValue: Record<string, unknown> = {};
+  for (const field of ["name", "firma", "branche", "website", "ort", "kontaktEmail", "telefonOeffentlich", "ueber"] as const) {
+    const v = clean(e[field], field);
+    if (v !== undefined) valuesValue[field] = v;
   }
-  if (e.art !== undefined) werte.art = e.art === "selbststaendig" || e.art === "privat" ? e.art : null;
-  if (e.eingerichtet === true) werte.eingerichtetAm = new Date();
-  if (e.eingerichtet === false) werte.eingerichtetAm = null;
-  werte.updatedAt = new Date();
-  await db.insert(profilTable).values({ id: 1, ...werte })
-    .onConflictDoUpdate({ target: profilTable.id, set: werte });
-  return ladeProfil();
+  if (e.art !== undefined) valuesValue.art = e.art === "selbststaendig" || e.art === "privat" ? e.art : null;
+  if (e.eingerichtet === true) valuesValue.eingerichtetAm = new Date();
+  if (e.eingerichtet === false) valuesValue.eingerichtetAm = null;
+  valuesValue.updatedAt = new Date();
+  await db.insert(profileTable).values({ id: 1, ...valuesValue })
+    .onConflictDoUpdate({ target: profileTable.id, set: valuesValue });
+  return loadProfile();
 }
 
 /* ---------- Modellwahl ---------- */
 
 /** Saves the model selection from the dashboard; unguaranteed information is omitted. */
-export async function speichereModellWahl(roh: unknown): Promise<ModellWahl> {
-  const wahl = bereinigeModellWahl(roh);
-  const werte = { modellwahl: wahl, updatedAt: new Date() };
-  await db.insert(profilTable).values({ id: 1, ...werte })
-    .onConflictDoUpdate({ target: profilTable.id, set: werte });
-  await ladeProfil();
-  return wahl;
+async function saveModelChoice(raw: unknown): Promise<ModelChoice> {
+  const choice = cleanModelChoice(raw);
+  const valuesValue = { modellwahl: choice, updatedAt: new Date() };
+  await db.insert(profileTable).values({ id: 1, ...valuesValue })
+    .onConflictDoUpdate({ target: profileTable.id, set: valuesValue });
+  await loadProfile();
+  return choice;
 }
 
-export async function speichereBetrieb(roh: unknown): Promise<Betrieb> {
-  const neu = bereinigeBetrieb(roh, betriebJetzt());
-  const werte = { betrieb: neu, updatedAt: new Date() };
-  await db.insert(profilTable).values({ id: 1, ...werte })
-    .onConflictDoUpdate({ target: profilTable.id, set: werte });
-  setzeBetrieb(neu);
-  return neu;
+async function saveRuntime(raw: unknown): Promise<Runtime> {
+  const newValue = cleanRuntime(raw, runtimeNow());
+  const valuesValue = { betrieb: newValue, updatedAt: new Date() };
+  await db.insert(profileTable).values({ id: 1, ...valuesValue })
+    .onConflictDoUpdate({ target: profileTable.id, set: valuesValue });
+  setRuntime(newValue);
+  return newValue;
 }
 
 /* ---------- Firmenwissen ---------- */
 
-export type WissensEingabe = {
+type KnowledgeInput = {
   titel: string;
   inhalt: string;
   bereich?: string;
@@ -155,42 +155,42 @@ export type WissensEingabe = {
   reihenfolge?: number;
 };
 
-function pruefeEintrag(e: WissensEingabe) {
-  const titel = String(e.titel ?? "").trim().slice(0, 200);
-  const inhalt = String(e.inhalt ?? "").replace(/\r\n/g, "\n").trim();
-  if (!titel) throw new Error("Titel fehlt");
-  if (!inhalt) throw new Error("Inhalt fehlt");
-  if (inhalt.length > EINTRAG_GRENZE) throw new Error(`Inhalt ist zu lang (höchstens ${EINTRAG_GRENZE} Zeichen pro Eintrag)`);
+function checkEntry(e: KnowledgeInput) {
+  const title = String(e.titel ?? "").trim().slice(0, 200);
+  const content = String(e.inhalt ?? "").replace(/\r\n/g, "\n").trim();
+  if (!title) throw new Error("Titel fehlt");
+  if (!content) throw new Error("Inhalt fehlt");
+  if (content.length > ENTRY_LIMIT) throw new Error(`Inhalt ist zu lang (höchstens ${ENTRY_LIMIT} Zeichen pro Eintrag)`);
   return {
-    titel,
-    inhalt,
-    bereich: alsBereich(e.bereich),
+    titel: title,
+    inhalt: content,
+    bereich: alsArea(e.bereich),
     oeffentlich: e.oeffentlich !== false,
-    quelle: alsQuelle(e.quelle),
+    quelle: alsSource(e.quelle),
     quelleDetail: e.quelleDetail ? String(e.quelleDetail).slice(0, 500) : null,
     reihenfolge: Number.isFinite(e.reihenfolge) ? Math.trunc(e.reihenfolge as number) : 0,
   };
 }
 
-export async function legeWissenAn(e: WissensEingabe): Promise<WissensEintrag> {
-  const [row] = await db.insert(firmenwissenTable).values(pruefeEintrag(e)).returning();
-  await ladeWissen();
-  return zeile(row);
+async function createKnowledgeAn(e: KnowledgeInput): Promise<KnowledgeEntry> {
+  const [row] = await db.insert(companyKnowledgeTable).values(checkEntry(e)).returning();
+  await loadKnowledge();
+  return line(row);
 }
 
-export async function aendereWissen(id: number, e: Partial<WissensEingabe>): Promise<WissensEintrag | null> {
-  const [alt] = await db.select().from(firmenwissenTable).where(eq(firmenwissenTable.id, id)).limit(1);
-  if (!alt) return null;
-  const neu = pruefeEintrag({ ...zeile(alt), ...e });
-  const [row] = await db.update(firmenwissenTable).set({ ...neu, updatedAt: new Date() })
-    .where(eq(firmenwissenTable.id, id)).returning();
-  await ladeWissen();
-  return zeile(row);
+async function changeKnowledge(id: number, e: Partial<KnowledgeInput>): Promise<KnowledgeEntry | null> {
+  const [old] = await db.select().from(companyKnowledgeTable).where(eq(companyKnowledgeTable.id, id)).limit(1);
+  if (!old) return null;
+  const newValue = checkEntry({ ...line(old), ...e });
+  const [row] = await db.update(companyKnowledgeTable).set({ ...newValue, updatedAt: new Date() })
+    .where(eq(companyKnowledgeTable.id, id)).returning();
+  await loadKnowledge();
+  return line(row);
 }
 
-export async function loescheWissen(id: number): Promise<boolean> {
-  const r = await db.delete(firmenwissenTable).where(eq(firmenwissenTable.id, id)).returning({ id: firmenwissenTable.id });
-  await ladeWissen();
+async function deleteKnowledge(id: number): Promise<boolean> {
+  const r = await db.delete(companyKnowledgeTable).where(eq(companyKnowledgeTable.id, id)).returning({ id: companyKnowledgeTable.id });
+  await loadKnowledge();
   return r.length > 0;
 }
 
@@ -202,30 +202,44 @@ export async function loescheWissen(id: number): Promise<boolean> {
  * variable instead of from the repo. Only applied if there is no profile or company knowledge — a
  * change in the dashboard is never overwritten.
  */
-export async function wendeStartImportAn(): Promise<void> {
-  const roh = process.env.LUKAS_EINRICHTUNG_IMPORT?.trim();
-  if (!roh) return;
-  let daten: { profil?: ProfilEingabe; firmenwissen?: WissensEingabe[] };
+async function applyStartImportAn(): Promise<void> {
+  const raw = process.env.LUKAS_EINRICHTUNG_IMPORT?.trim();
+  if (!raw) return;
+  let data: { profil?: ProfileInput; firmenwissen?: KnowledgeInput[] };
   try {
-    daten = JSON.parse(roh.startsWith("{") ? roh : Buffer.from(roh, "base64").toString("utf8"));
+    data = JSON.parse(raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8"));
   } catch {
     logger.warn("LUKAS_EINSCHUNG_IMPORT is not a valid JSON (also not base64)");
     return;
   }
-  const [hatProfil] = await db.select({ id: profilTable.id }).from(profilTable).limit(1);
-  if (!hatProfil && daten.profil) {
-    await speichereProfil({ ...daten.profil, eingerichtet: false });
+  const [hatProfile] = await db.select({ id: profileTable.id }).from(profileTable).limit(1);
+  if (!hatProfile && data.profil) {
+    await saveProfile({ ...data.profil, eingerichtet: false });
     logger.info("Profile from LUKAS_EINRICHTUNG_IMPORT pre-occupied");
   }
-  const [hatWissen] = await db.select({ id: firmenwissenTable.id }).from(firmenwissenTable).limit(1);
-  if (!hatWissen && Array.isArray(daten.firmenwissen) && daten.firmenwissen.length) {
-    for (const e of daten.firmenwissen.slice(0, 200)) {
+  const [hatKnowledge] = await db.select({ id: companyKnowledgeTable.id }).from(companyKnowledgeTable).limit(1);
+  if (!hatKnowledge && Array.isArray(data.firmenwissen) && data.firmenwissen.length) {
+    for (const e of data.firmenwissen.slice(0, 200)) {
       try {
-        await db.insert(firmenwissenTable).values(pruefeEintrag({ ...e, quelle: e.quelle ?? "import" }));
+        await db.insert(companyKnowledgeTable).values(checkEntry({ ...e, quelle: e.quelle ?? "import" }));
       } catch (err) {
         logger.warn({ err, titel: e?.titel }, "Company knowledge entry skipped from import");
       }
     }
-    logger.info({ anzahl: daten.firmenwissen.length }, "Company knowledge pre-established from LUKAS_EINRICHTUNG_IMPORT");
+    logger.info({ anzahl: data.firmenwissen.length }, "Company knowledge pre-established from LUKAS_EINRICHTUNG_IMPORT");
   }
 }
+
+// Preserve the existing module API for consumers.
+export { loadProfile as ladeProfil };
+export { loadKnowledge as ladeWissen };
+export { startProfileInterval as starteProfilTakt };
+export type { ProfileInput as ProfilEingabe };
+export { saveProfile as speichereProfil };
+export { saveModelChoice as speichereModellWahl };
+export { saveRuntime as speichereBetrieb };
+export type { KnowledgeInput as WissensEingabe };
+export { createKnowledgeAn as legeWissenAn };
+export { changeKnowledge as aendereWissen };
+export { deleteKnowledge as loescheWissen };
+export { applyStartImportAn as wendeStartImportAn };

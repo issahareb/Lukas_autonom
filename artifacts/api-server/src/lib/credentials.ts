@@ -11,19 +11,19 @@
  * place where you can change something without re-deploying.
  */
 import { db } from "@workspace/db";
-import { zugaenge, type Zugang } from "@workspace/db";
+import { zugaenge as credentials, type Zugang as Access } from "@workspace/db";
 import { and, asc, eq } from "drizzle-orm";
-import { entschluessele, verschluessele } from "./vault";
+import { entschluessele as decrypt, verschluessele as encrypt } from "./vault";
 import { logger } from "./logger";
 
 /** What a field name may look like: that which is also suitable as {{Place Holder}}. */
-const FELD_MUSTER = /^[A-Z][A-Z0-9_]{0,31}$/;
+const FIELD_MUSTER = /^[A-Z][A-Z0-9_]{0,31}$/;
 
-export function normalisiereSitzung(roh: string): string {
-  return String(roh ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 60);
+function normalizeSession(raw: string): string {
+  return String(raw ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 60);
 }
 
-export type ZugangsUebersicht = {
+type AccessOverview = {
   sitzung: string;
   feld: string;
   notiz: string;
@@ -36,8 +36,8 @@ export type ZugangsUebersicht = {
  * expand: a `...row` when you assemble, and the cryptotext is in the API response. Therefore, the
  * fields are listed individually instead of spread out, and therefore it has its own test.
  */
-export async function listeZugaenge(): Promise<ZugangsUebersicht[]> {
-  const rows = await db.select().from(zugaenge).orderBy(asc(zugaenge.sitzung), asc(zugaenge.feld));
+async function listCredentials(): Promise<AccessOverview[]> {
+  const rows = await db.select().from(credentials).orderBy(asc(credentials.sitzung), asc(credentials.feld));
   return rows.map((r) => ({
     sitzung: r.sitzung,
     feld: r.feld,
@@ -47,24 +47,24 @@ export async function listeZugaenge(): Promise<ZugangsUebersicht[]> {
   }));
 }
 
-export async function setzeZugang(opts: {
+async function setAccess(opts: {
   sitzung: string;
   feld: string;
   wert: string;
   notiz?: string;
-}): Promise<ZugangsUebersicht> {
-  const sitzung = normalisiereSitzung(opts.sitzung);
-  const feld = String(opts.feld ?? "").trim().toUpperCase();
-  const wert = String(opts.wert ?? "");
+}): Promise<AccessOverview> {
+  const session = normalizeSession(opts.sitzung);
+  const field = String(opts.feld ?? "").trim().toUpperCase();
+  const value = String(opts.wert ?? "");
 
-  if (!sitzung) throw new Error("Ohne Sitzungsnamen weiß niemand, wofür der Zugang gilt.");
-  if (!FELD_MUSTER.test(feld)) {
+  if (!session) throw new Error("Ohne Sitzungsnamen weiß niemand, wofür der Zugang gilt.");
+  if (!FIELD_MUSTER.test(field)) {
     throw new Error(
-      `"${feld}" taugt nicht als Feldname. Erlaubt sind Großbuchstaben, Ziffern und _ — ` +
+      `"${field}" taugt nicht als Feldname. Erlaubt sind Großbuchstaben, Ziffern und _ — ` +
         `genau das, was auch als {{PLATZHALTER}} funktioniert.`,
     );
   }
-  if (!wert) throw new Error("Ein leerer Wert ist kein Zugang.");
+  if (!value) throw new Error("Ein leerer Wert ist kein Zugang.");
   /*
    * Fail closed — ONE place. Here was a separate guard who checks in advance if there is a key. He
    * was superfluous: lockessele() ejects itself, and this with the more precise reason ("not set"
@@ -74,20 +74,20 @@ export async function setzeZugang(opts: {
    * nothing. So there's no way around the lockup — not because somebody's asking here, but because
    * without it, storing doesn't create value.
    */
-  const geheim = verschluessele(wert);
-  const jetzt = new Date();
+  const secret = encrypt(value);
+  const now = new Date();
 
   const [row] = await db
-    .insert(zugaenge)
-    .values({ sitzung, feld, geheim, notiz: opts.notiz?.trim() ?? "" })
+    .insert(credentials)
+    .values({ sitzung: session, feld: field, geheim: secret, notiz: opts.notiz?.trim() ?? "" })
     .onConflictDoUpdate({
-      target: [zugaenge.sitzung, zugaenge.feld],
-      set: { geheim, notiz: opts.notiz?.trim() ?? "", updatedAt: jetzt },
+      target: [credentials.sitzung, credentials.feld],
+      set: { geheim: secret, notiz: opts.notiz?.trim() ?? "", updatedAt: now },
     })
     .returning();
 
   // Intentionally without value and without cryptotext: this lands in the protocol.
-  logger.info({ sitzung, feld }, "Access provided");
+  logger.info({ sitzung: session, feld: field }, "Access provided");
 
   return {
     sitzung: row.sitzung,
@@ -98,17 +98,17 @@ export async function setzeZugang(opts: {
   };
 }
 
-export async function loescheZugang(sitzung: string, feld: string): Promise<boolean> {
+async function deleteAccess(session: string, field: string): Promise<boolean> {
   const rows = await db
-    .delete(zugaenge)
+    .delete(credentials)
     .where(
       and(
-        eq(zugaenge.sitzung, normalisiereSitzung(sitzung)),
-        eq(zugaenge.feld, String(feld ?? "").trim().toUpperCase()),
+        eq(credentials.sitzung, normalizeSession(session)),
+        eq(credentials.feld, String(field ?? "").trim().toUpperCase()),
       ),
     )
     .returning();
-  if (rows.length > 0) logger.info({ sitzung, feld }, "Access deleted");
+  if (rows.length > 0) logger.info({ sitzung: session, feld: field }, "Access deleted");
   return rows.length > 0;
 }
 
@@ -118,45 +118,45 @@ export async function loescheZugang(sitzung: string, feld: string): Promise<bool
  * cannot be unlocked is passed through instead of UEBERGANGEN: after a key change, Muell is usually
  * in the registration form, and five failed attempts block an account.
  */
-export async function zugangFuer(sitzung: string): Promise<Record<string, string>> {
-  const name = normalisiereSitzung(sitzung);
-  const werte: Record<string, string> = {};
+async function accessFor(session: string): Promise<Record<string, string>> {
+  const name = normalizeSession(session);
+  const valuesValue: Record<string, string> = {};
 
   // Environment — the old way, remains valid.
-  const schluessel = name.toUpperCase().replace(/[^A-Z0-9]/g, "_");
-  const benutzer = process.env[`LUKAS_WEB_${schluessel}_USER`]?.trim();
-  const passwort = process.env[`LUKAS_WEB_${schluessel}_PASS`]?.trim();
-  if (benutzer) werte.BENUTZER = benutzer;
-  if (passwort) werte.PASSWORT = passwort;
+  const key = name.toUpperCase().replace(/[^A-Z0-9]/g, "_");
+  const users = process.env[`LUKAS_WEB_${key}_USER`]?.trim();
+  const password = process.env[`LUKAS_WEB_${key}_PASS`]?.trim();
+  if (users) valuesValue.BENUTZER = users;
+  if (password) valuesValue.PASSWORT = password;
 
   // Database — has priority because it can be changed without deployment.
-  let rows: Zugang[] = [];
+  let rows: Access[] = [];
   try {
-    rows = await db.select().from(zugaenge).where(eq(zugaenge.sitzung, name));
+    rows = await db.select().from(credentials).where(eq(credentials.sitzung, name));
   } catch (err) {
     logger.warn({ err, sitzung: name }, "Accesses not legible — only surroundings");
-    return werte;
+    return valuesValue;
   }
 
-  const benutzt: string[] = [];
+  const used: string[] = [];
   for (const r of rows) {
     try {
-      werte[r.feld] = entschluessele(r.geheim);
-      benutzt.push(r.feld);
+      valuesValue[r.feld] = decrypt(r.geheim);
+      used.push(r.feld);
     } catch (err) {
       logger.warn({ sitzung: name, feld: r.feld }, "Access not decryptable — passed over");
     }
   }
 
-  if (benutzt.length > 0) {
+  if (used.length > 0) {
     await db
-      .update(zugaenge)
+      .update(credentials)
       .set({ zuletztBenutzt: new Date() })
-      .where(eq(zugaenge.sitzung, name))
+      .where(eq(credentials.sitzung, name))
       .catch(() => {});
   }
 
-  return werte;
+  return valuesValue;
 }
 
 /**
@@ -164,6 +164,15 @@ export async function zugangFuer(sitzung: string): Promise<Record<string, string
  * honest answer instead of guessing: "for higgsfield, USERS and PASSWORT are ready" is something
  * other than a failed registration attempt, which he has to explain to himself.
  */
-export async function verfuegbareFelder(sitzung: string): Promise<string[]> {
-  return Object.keys(await zugangFuer(sitzung)).sort();
+async function availableFields(session: string): Promise<string[]> {
+  return Object.keys(await accessFor(session)).sort();
 }
+
+// Preserve the existing module API for consumers.
+export { normalizeSession as normalisiereSitzung };
+export type { AccessOverview as ZugangsUebersicht };
+export { listCredentials as listeZugaenge };
+export { setAccess as setzeZugang };
+export { deleteAccess as loescheZugang };
+export { accessFor as zugangFuer };
+export { availableFields as verfuegbareFelder };

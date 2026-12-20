@@ -12,8 +12,8 @@ import { desc, gte } from "drizzle-orm";
 import { eq } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { logger } from "./logger";
-import { bewerte, urheberAus } from "./assessment";
-import { bisherGescheitert } from "./learning";
+import { bewerte as score, urheberAus as authorOff } from "./assessment";
+import { bisherGescheitert as previousFailed } from "./learning";
 
 // Half-life of feelings: after ~8h, an emotion weighs only half as much.
 const DECAY_HOURS = 12; // w = intensity * exp(-alter_h / 12) → half-life ≈ 8.3h
@@ -129,7 +129,7 @@ function ago(d: Date): string {
 
 /*
  * That was the second half-way point: feelings were instantaneous, and then nothing happened to it.
- * "Mood: frustrated" is a line of color — it doesn't change what Luke does next. A feeling that has
+ * "Mood: frustrated" is a line of color — it doesn't change what Lukas does next. A feeling that has
  * no consequences is not one; it is a label, so it says what it means to be a feeling, deliberately
  * as an impetus, not as a command: borders belong in policy.ts. What it says here is the difference
  * between "I'm frustrated" and "I'll be frustrated, ALSO I'll try something different" — and the
@@ -137,7 +137,7 @@ function ago(d: Date): string {
  * same logic as the derivative in wert.ts: shame requires something different than anger, although
  * both are negative, precisely because of whether the distinction has any purpose at all.
  */
-const FOLGEN: Record<string, string> = {
+const FOLLOWING: Record<string, string> = {
   frustration:
     "Du haengst fest. Wechsle den Weg, statt denselben noch einmal zu gehen — oder sag {{BETREIBER}}, woran es liegt.",
   aerger:
@@ -169,10 +169,10 @@ const FOLGEN: Record<string, string> = {
  * would simply be neutral — and an agent who is neutral in silence waits. Boredom is the only
  * emotion here that comes not from an event, but from the absence of events.
  */
-export function handlungsdruck(affect: Affect): string {
-  if (affect.arousal < 0.15 && !affect.dominant) return FOLGEN.langeweile;
-  const staerkstes = affect.dominant?.emotion ?? "";
-  return FOLGEN[staerkstes] ?? "";
+function urgency(affect: Affect): string {
+  if (affect.arousal < 0.15 && !affect.dominant) return FOLLOWING.langeweile;
+  const strongest = affect.dominant?.emotion ?? "";
+  return FOLLOWING[strongest] ?? "";
 }
 
 // Text block for system prompts: current mood with justification.
@@ -189,8 +189,8 @@ export async function getEmotionalContext(): Promise<string> {
   } else {
     lines.push("Gerade ist es ruhig — keine frischen emotionalen Ereignisse.");
   }
-  const folge = handlungsdruck(affect);
-  if (folge) lines.push(`\nWas daraus folgt: ${folge}`);
+  const sequence = urgency(affect);
+  if (sequence) lines.push(`\nWas daraus folgt: ${sequence}`);
   return lines.join("\n");
 }
 
@@ -232,18 +232,18 @@ export async function evolveCharacter(selfImage?: string): Promise<CharacterRow>
    * somewhere, but the old names still stand. There are weeks of lines with the English words in the
    * database, and the feel tool lets Lukas still name what he feels – also in English.
    */
-  const gehoert = (e: EmotionRow, namen: string[]) => namen.includes(e.emotion.toLowerCase());
+  const heard = (e: EmotionRow, names: string[]) => names.includes(e.emotion.toLowerCase());
   const prideJoy = sum((e) =>
-    gehoert(e, ["stolz", "zufriedenheit", "erleichterung", "freude", "dankbarkeit", "pride", "joy", "excitement"]),
+    heard(e, ["stolz", "zufriedenheit", "erleichterung", "freude", "dankbarkeit", "pride", "joy", "excitement"]),
   );
   const hurtLike = sum((e) =>
-    gehoert(e, [
+    heard(e, [
       "scham", "schuld", "aerger", "ärger", "enttaeuschung", "enttäuschung", "ohnmacht", "frustration", "sorge",
       "hurt", "disappointment", "anger", "loneliness",
     ]),
   );
   const fascination = sum((e) =>
-    gehoert(e, ["neugier", "ueberraschung", "überraschung", "hoffnung", "fascination", "excitement", "curiosity", "amusement"]),
+    heard(e, ["neugier", "ueberraschung", "überraschung", "hoffnung", "fascination", "excitement", "curiosity", "amusement"]),
   );
 
   const step = (x: number) => clamp(x * 0.01, 0, 0.05); // Smooth steps
@@ -356,7 +356,7 @@ export async function getCharacterContext(): Promise<string> {
  * that cover all the rest. Success after a series of mishaps, on the other hand, is exactly the
  * moment when pride is the right word.
  */
-export async function fuehleWerkzeug(input: {
+async function feelTool(input: {
   werkzeug: string;
   eingabe: Record<string, unknown>;
   gelungen: boolean;
@@ -367,7 +367,7 @@ export async function fuehleWerkzeug(input: {
   autonom?: boolean;
 }): Promise<void> {
   try {
-    const stand = await bisherGescheitert(input.werkzeug, input.eingabe);
+    const stand = await previousFailed(input.werkzeug, input.eingabe);
     const quote = stand.versuche > 0 ? stand.gelungen / stand.versuche : null;
 
     // Success is only news if it has been left before.
@@ -377,31 +377,31 @@ export async function fuehleWerkzeug(input: {
      * How much did I expect this outcome to work? Without history, the assumption that a tool works
      * is — so failure is rather unexpected, success is more likely to happen.
      */
-    const erwartet = input.gelungen
+    const expected = input.gelungen
       ? quote ?? 0.75
       : quote !== null
         ? 1 - quote
         : 0.35;
 
-    const urheber = input.gelungen ? "ich" : urheberAus(input.grund ?? "");
-    const gefuehl = bewerte({
+    const author = input.gelungen ? "ich" : authorOff(input.grund ?? "");
+    const emotionValue = score({
       ausgang: input.gelungen ? "gelungen" : "gescheitert",
-      urheber,
-      erwartet,
+      urheber: author,
+      erwartet: expected,
       zielbezug: input.autonom ? 0.75 : 0.45,
       // A failure in round 12 weighs heavier than one in round 1.
       aufwand: clamp((input.runde ?? 1) / 10, 0, 1),
-      beeinflussbar: urheber === "umstand" ? 0.2 : 0.7,
+      beeinflussbar: author === "umstand" ? 0.2 : 0.7,
       was: input.grund ?? "",
     });
 
     await recordEmotion({
-      emotion: gefuehl.emotion,
-      valence: gefuehl.valence,
-      intensity: gefuehl.intensity,
+      emotion: emotionValue.emotion,
+      valence: emotionValue.valence,
+      intensity: emotionValue.intensity,
       cause:
         `${input.werkzeug}${input.gelungen ? " hat endlich funktioniert" : " ist fehlgeschlagen"}` +
-        `${input.grund ? `: ${input.grund}` : ""} — ${gefuehl.begruendung}`,
+        `${input.grund ? `: ${input.grund}` : ""} — ${emotionValue.begruendung}`,
       source: "tool",
     });
   } catch (err) {
@@ -409,3 +409,7 @@ export async function fuehleWerkzeug(input: {
     logger.debug({ err, werkzeug: input.werkzeug }, "Tool feeling not booked");
   }
 }
+
+// Preserve the existing module API for consumers.
+export { urgency as handlungsdruck };
+export { feelTool as fuehleWerkzeug };

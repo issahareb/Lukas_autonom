@@ -9,25 +9,25 @@ import { attemptKey } from "./attempt-key";
  */
 
 /** Emergency brake against real endless loops. No work limit. */
-export const NOTBREMSE = Number(process.env.LUKAS_MAX_TOOL_ROUNDS ?? 200);
+const EMERGENCY_BRAKE = Number(process.env.LUKAS_MAX_TOOL_ROUNDS ?? 200);
 
 /*
  * Tokens add up input and output, all round — that's the number that goes on the bill. Both are
  * generous: a long work train isn't supposed to see them, a mass shooting is.
  */
 const TOKEN_BUDGET = () => Number(process.env.LUKAS_TURN_TOKEN_BUDGET ?? 300_000);
-const MAX_MINUTEN = () => Number(process.env.LUKAS_TURN_MAX_MINUTEN ?? 25);
+const MAX_MINUTES = () => Number(process.env.LUKAS_TURN_MAX_MINUTEN ?? 25);
 
 /** Like many identical calls, it is pointed out. */
-const WIEDERHOLUNGEN = 3;
+const REPEATS = 3;
 
 /** Every number of rounds a location determination comes. */
-const STANDORT_ALLE = 25;
+const LOCATION_ALL = 25;
 
-export type Hinweis = { role: "system"; content: string };
+type Hint = { role: "system"; content: string };
 
 /** Arguments as a set of words — for the comparison "similar enough". */
-function wortmenge(text: string): Set<string> {
+function wordQuantity(text: string): Set<string> {
   return new Set(
     text
       .toLowerCase()
@@ -48,7 +48,7 @@ function wortmenge(text: string): Set<string> {
  * it was filtered away. Conversely, search("foo") / search("fuo latest") / search ("latest foo") is
  * three times the same question in other words — nothing distinguishes there but full words.
  */
-function unterscheidend(wort: string): boolean {
+function distinctive(wort: string): boolean {
   return /\d/.test(wort) || wort.length > 12;
 }
 
@@ -57,15 +57,15 @@ function unterscheidend(wort: string): boolean {
  * important: enough overlap, AND no distinguishing word in difference. Once two views differ in a
  * number or an ID, it’s two different things.
  */
-function aehnlich(a: Set<string>, b: Set<string>): boolean {
+function similar(a: Set<string>, b: Set<string>): boolean {
   if (a.size === 0 && b.size === 0) return true;
-  let schnitt = 0;
-  for (const w of a) if (b.has(w)) schnitt++;
-  const jaccard = a.size + b.size - schnitt > 0 ? schnitt / (a.size + b.size - schnitt) : 0;
+  let average = 0;
+  for (const w of a) if (b.has(w)) average++;
+  const jaccard = a.size + b.size - average > 0 ? average / (a.size + b.size - average) : 0;
   if (jaccard < 0.4) return false;
 
-  for (const w of a) if (!b.has(w) && unterscheidend(w)) return false;
-  for (const w of b) if (!a.has(w) && unterscheidend(w)) return false;
+  for (const w of a) if (!b.has(w) && distinctive(w)) return false;
+  for (const w of b) if (!a.has(w) && distinctive(w)) return false;
   return true;
 }
 
@@ -110,24 +110,24 @@ export class Arbeitsschleife {
    * over it runs into the end.
    */
   budgetAnteil(): number {
-    const jeTokens = TOKEN_BUDGET() > 0 ? this.tokens / TOKEN_BUDGET() : 0;
-    const jeZeit =
-      MAX_MINUTEN() > 0 ? (Date.now() - this.begonnen) / (MAX_MINUTEN() * 60_000) : 0;
-    return Math.max(jeTokens, jeZeit);
+    const perTokens = TOKEN_BUDGET() > 0 ? this.tokens / TOKEN_BUDGET() : 0;
+    const perTime =
+      MAX_MINUTES() > 0 ? (Date.now() - this.begonnen) / (MAX_MINUTES() * 60_000) : 0;
+    return Math.max(perTokens, perTime);
   }
 
   /** Only emergency brake and budget – otherwise he will run as long as he works. */
   darfWeiter(): boolean {
-    return this.remainingMs() > 0 && this.runde < NOTBREMSE && this.budgetAnteil() < 1.5;
+    return this.remainingMs() > 0 && this.runde < EMERGENCY_BRAKE && this.budgetAnteil() < 1.5;
   }
 
   /** Why was it over, if it was over. For protocol and answer. */
   abbruchGrund(): string | null {
     if (!this.remainingMs()) return "Aufgabenfrist erreicht";
-    if (this.runde >= NOTBREMSE) return `Notbremse nach ${this.runde} Runden`;
+    if (this.runde >= EMERGENCY_BRAKE) return `Notbremse nach ${this.runde} Runden`;
     if (this.budgetAnteil() >= 1.5) {
-      const minuten = Math.round((Date.now() - this.begonnen) / 60000);
-      return `Budget aufgebraucht (${this.tokens.toLocaleString("de-DE")} Tokens, ${minuten} min)`;
+      const minutes = Math.round((Date.now() - this.begonnen) / 60000);
+      return `Budget aufgebraucht (${this.tokens.toLocaleString("de-DE")} Tokens, ${minutes} min)`;
     }
     return null;
   }
@@ -144,8 +144,8 @@ export class Arbeitsschleife {
    * Hints for the next round: Repetition detected, location determination rotten. Empty, as long as
    * everything goes its course.
    */
-  hinweise(aufrufe: Array<{ name: string; arguments: string }>): Hinweis[] {
-    const raus: Hinweis[] = [];
+  hinweise(calls: Array<{ name: string; arguments: string }>): Hint[] {
+    const out: Hint[] = [];
     this.lastContinuation = undefined; // A tool round may have changed the state.
     const left = this.remainingMs();
     // For longer, externally timed tasks, reserve time to correct a first
@@ -157,22 +157,22 @@ export class Arbeitsschleife {
       const instruction = stage === 1
         ? "Sichere einen nutzbaren Zwischenstand am verlangten Ort. Prüfe Abdeckung und harte Bedingungen. Bei unveränderten Fehlern wechsle die Methode."
         : "Sichere und validiere jetzt das Ergebnis. Keine neuen Nebenpfade. Berichte offene Punkte ehrlich.";
-      raus.push({ role: "system", content: "Noch höchstens " + Math.floor(left / 1000) + " Sekunden. " + instruction });
+      out.push({ role: "system", content: "Noch höchstens " + Math.floor(left / 1000) + " Sekunden. " + instruction });
     }
 
     const inRound = new Set<string>();
-    const novel: typeof aufrufe = [];
-    for (const a of aufrufe) {
-      const schluessel = attemptKey(a);
-      if (inRound.has(schluessel)) continue;
-      inRound.add(schluessel);
-      if (!this.gesehen.has(schluessel)) novel.push(a);
-      const anzahl = (this.gesehen.get(schluessel) ?? 0) + 1;
-      this.gesehen.set(schluessel, anzahl);
+    const novel: typeof calls = [];
+    for (const a of calls) {
+      const key = attemptKey(a);
+      if (inRound.has(key)) continue;
+      inRound.add(key);
+      if (!this.gesehen.has(key)) novel.push(a);
+      const count = (this.gesehen.get(key) ?? 0) + 1;
+      this.gesehen.set(key, count);
 
-      if (anzahl >= WIEDERHOLUNGEN && !this.gemeldet.has(schluessel)) {
-        this.gemeldet.add(schluessel);
-        raus.push({
+      if (count >= REPEATS && !this.gemeldet.has(key)) {
+        this.gemeldet.add(key);
+        out.push({
           role: "system",
           content:
             "Ein Werkzeug wurde mehrfach mit denselben Argumenten aufgerufen. Prüfe, ob sich der Zustand ändern konnte. " +
@@ -187,19 +187,19 @@ export class Arbeitsschleife {
      * repetition lock at the top.
      */
     for (const a of novel) {
-      const schluessel = "aehnlich:" + a.name;
-      if (this.gemeldet.has(schluessel)) continue;
-      const menge = wortmenge(a.arguments);
-      const vorher = this.aufrufeJeWerkzeug.get(a.name) ?? [];
-      let nahe = 0;
-      for (const m of vorher) if (aehnlich(m, menge) && ++nahe === 3) break;
-      vorher.push(menge);
-      this.aufrufeJeWerkzeug.set(a.name, vorher);
+      const key = "aehnlich:" + a.name;
+      if (this.gemeldet.has(key)) continue;
+      const amount = wordQuantity(a.arguments);
+      const before = this.aufrufeJeWerkzeug.get(a.name) ?? [];
+      let near = 0;
+      for (const m of before) if (similar(m, amount) && ++near === 3) break;
+      before.push(amount);
+      this.aufrufeJeWerkzeug.set(a.name, before);
 
-      if (nahe >= 3) {
+      if (near >= 3) {
         this.aufrufeJeWerkzeug.delete(a.name);
-        this.gemeldet.add(schluessel);
-        raus.push({
+        this.gemeldet.add(key);
+        out.push({
           role: "system",
           content:
             "Du hast ein Werkzeug mehrfach sehr ähnlich aufgerufen. Falls neue Belege ausbleiben, wechsle das Werkzeug oder die Quelle.",
@@ -211,27 +211,27 @@ export class Arbeitsschleife {
      * Budget. One hint, not a cut: it's supposed to sum up what it has, instead of being cut off in
      * the middle.
      */
-    const anteil = this.budgetAnteil();
-    if (anteil >= 1 && !this.budgetGemeldet) {
+    const share = this.budgetAnteil();
+    if (share >= 1 && !this.budgetGemeldet) {
       this.budgetGemeldet = true;
-      const minuten = Math.round((Date.now() - this.begonnen) / 60000);
-      raus.push({
+      const minutes = Math.round((Date.now() - this.begonnen) / 60000);
+      out.push({
         role: "system",
         content:
           `Dein Budget für diesen Zug ist aufgebraucht: ${this.tokens.toLocaleString("de-DE")} ` +
-          `Tokens, ${minuten} Minuten, ${this.runde} Runden. Komm jetzt zum Ende — sag, was du ` +
+          `Tokens, ${minutes} Minuten, ${this.runde} Runden. Komm jetzt zum Ende — sag, was du ` +
           `herausgefunden hast, was fehlt und was der nächste Schritt wäre. Wenn die Sache ` +
           `größer ist als ein Zug, leg sie als Ziel an oder melde dich bei {{BETREIBER}}, statt hier ` +
           `weiterzulaufen.`,
       });
     }
 
-    if (this.runde > 0 && this.runde % STANDORT_ALLE === 0) {
-      const minuten = Math.round((Date.now() - this.begonnen) / 60000);
-      raus.push({
+    if (this.runde > 0 && this.runde % LOCATION_ALL === 0) {
+      const minutes = Math.round((Date.now() - this.begonnen) / 60000);
+      out.push({
         role: "system",
         content:
-          `Standortbestimmung: du bist bei Runde ${this.runde}, seit etwa ${minuten} Minuten dran. ` +
+          `Standortbestimmung: du bist bei Runde ${this.runde}, seit etwa ${minutes} Minuten dran. ` +
           `Das ist völlig in Ordnung, solange du vorankommst — arbeite weiter, wenn du weißt, was ` +
           `als Nächstes zu tun ist. Falls du dich im Kreis drehst oder das Ziel unklar geworden ` +
           `ist, brich hier ab und sag, was du hast und was fehlt.`,
@@ -239,13 +239,17 @@ export class Arbeitsschleife {
     }
 
     // No repeated system strings even if several tools trip the same rule.
-    return [...new Map(raus.map(item => [item.content, item])).values()];
+    return [...new Map(out.map(item => [item.content, item])).values()];
   }
 
   /** In case the emergency brake has really gripped. */
   notbremseGriff(): boolean {
-    return this.runde >= NOTBREMSE;
+    return this.runde >= EMERGENCY_BRAKE;
   }
 }
 
 export { Arbeitsschleife as AgentLoop };
+
+// Preserve the existing module API for consumers.
+export { EMERGENCY_BRAKE as NOTBREMSE };
+export type { Hint as Hinweis };

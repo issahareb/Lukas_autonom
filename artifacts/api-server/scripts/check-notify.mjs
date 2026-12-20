@@ -19,9 +19,9 @@ const out = join(dir, "notify.mjs");
  * A dummy with a real little table in memory, and a dummy that says "ok" just doesn't really have
  * the ability to check the state logic — and that's the contents of that.
  */
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 writeFileSync(
-  attrappe,
+  mock,
   `globalThis.__tabelle ??= [];
 globalThis.__id ??= 0;
 
@@ -92,75 +92,75 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
       },
     },
   ],
   logLevel: "silent",
 });
 
-const { meldeDichBeimBetreiber, beantworteMeldung, neueAntworten, offeneAnzahl } = await import(
+const { meldeDichBeimBetreiber: reportYouDuringOperator, beantworteMeldung: answerNotice, neueAntworten: newAnswers, offeneAnzahl: pendingCount } = await import(
   `file://${out}`
 );
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 // The first message lands in the tab and is open.
-const erste = await meldeDichBeimBetreiber({
+const first = await reportYouDuringOperator({
   betreff: "Higgsfield-Zugang fehlt",
   text: "Ich komme an die Projektseite nicht ran, dort ist eine Anmeldung nötig.",
 });
-pruefe("the message is created", globalThis.__tabelle.length === 1);
-pruefe("and is open", globalThis.__tabelle[0].status === "offen");
-pruefe("The number of open voices", (await offeneAnzahl()) === 1);
-pruefe("He knows where she is.", erste.includes("Meldungen"));
-pruefe("and that he should continue working", erste.includes("weiter"));
+check("the message is created", globalThis.__tabelle.length === 1);
+check("and is open", globalThis.__tabelle[0].status === "offen");
+check("The number of open voices", (await pendingCount()) === 1);
+check("He knows where she is.", first.includes("Meldungen"));
+check("and that he should continue working", first.includes("weiter"));
 
 // The same thing again, as long as it is open: nothing new.
-const zweite = await meldeDichBeimBetreiber({
+const second = await reportYouDuringOperator({
   betreff: "Higgsfield-Zugang fehlt",
   text: "Immer noch das gleiche Problem.",
 });
-pruefe("No second report on the same matter", globalThis.__tabelle.length === 1);
-pruefe("And he learns why not", zweite.includes("schon offen"));
+check("No second report on the same matter", globalThis.__tabelle.length === 1);
+check("And he learns why not", second.includes("schon offen"));
 
 // Another thing must get through immediately.
-await meldeDichBeimBetreiber({
+await reportYouDuringOperator({
   betreff: "Sollen die alten Moltbook-Einträge weg?",
   text: "Sie machen die Übersicht unlesbar.",
 });
-pruefe("Another thing comes through", globalThis.__tabelle.length === 2);
-pruefe("Then two are open", (await offeneAnzahl()) === 2);
+check("Another thing comes through", globalThis.__tabelle.length === 2);
+check("Then two are open", (await pendingCount()) === 2);
 
 // Anna answers — the message is done.
-await beantworteMeldung(1, "Nimm meinen Higgsfield-Account, Zugang liegt im Passwortmanager.");
-pruefe("the message is completed", globalThis.__tabelle[0].status === "erledigt");
-pruefe("Only one more open", (await offeneAnzahl()) === 1);
+await answerNotice(1, "Nimm meinen Higgsfield-Account, Zugang liegt im Passwortmanager.");
+check("the message is completed", globalThis.__tabelle[0].status === "erledigt");
+check("Only one more open", (await pendingCount()) === 1);
 
-// And the answer comes to Luke — exactly ONCE.
-const antwort = await neueAntworten();
-pruefe("The answer reaches him", antwort.includes("Passwortmanager"));
-pruefe("with the subject of this", antwort.includes("Higgsfield-Zugang fehlt"));
-pruefe("and his original question", antwort.includes("Anmeldung nötig"));
+// And the answer comes to Lukas — exactly ONCE.
+const answer = await newAnswers();
+check("The answer reaches him", answer.includes("Passwortmanager"));
+check("with the subject of this", answer.includes("Higgsfield-Zugang fehlt"));
+check("and his original question", answer.includes("Anmeldung nötig"));
 
-const nochmal = await neueAntworten();
-pruefe("Not again the second time", nochmal === "");
+const again = await newAnswers();
+check("Not again the second time", again === "");
 
 // If the matter is done, he may report it again – it could still pinch.
-await meldeDichBeimBetreiber({ betreff: "Higgsfield-Zugang fehlt", text: "Der Zugang geht nicht." });
-pruefe("after reply, a new message is possible", globalThis.__tabelle.length === 3);
+await reportYouDuringOperator({ betreff: "Higgsfield-Zugang fehlt", text: "Der Zugang geht nicht." });
+check("after reply, a new message is possible", globalThis.__tabelle.length === 3);
 
 // Without content, there is no message.
 for (const leer of [
@@ -168,15 +168,15 @@ for (const leer of [
   { betreff: "irgendwas", text: "" },
   { betreff: "   ", text: "   " },
 ]) {
-  let geworfen = false;
+  let thrown = false;
   try {
-    await meldeDichBeimBetreiber(leer);
+    await reportYouDuringOperator(leer);
   } catch {
-    geworfen = true;
+    thrown = true;
   }
-  pruefe(`leere Meldung wird abgelehnt (${JSON.stringify(leer)})`, geworfen);
+  check(`leere Meldung wird abgelehnt (${JSON.stringify(leer)})`, thrown);
 }
-pruefe("and nothing was created", globalThis.__tabelle.length === 3);
+check("and nothing was created", globalThis.__tabelle.length === 3);
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log("OK — messages: no double, other things come through, answers reach Lukas.");

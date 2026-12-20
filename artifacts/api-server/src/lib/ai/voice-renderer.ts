@@ -4,7 +4,7 @@ import type OpenAI from "openai";
 import { callLukasModel } from "./model-client";
 import { routeLukasVoiceModel } from "./model-router";
 import { logger } from "../logger";
-import { hatMedien } from "../../../../../lib/lukas-core/src/model/media";
+import { hatMedien as hatMedia } from "../../../../../lib/lukas-core/src/model/media";
 
 const VOICE_RULES = `
 INTERNE LUKAS-AUSGABESCHICHT:
@@ -35,7 +35,7 @@ export async function renderLukasVoice(opts: {
   // Lukas is already familiar with the working round; a second token bill is optional.
   if (process.env.LUKAS_VOICE_POLISH?.trim().toLowerCase() !== "true") return draft;
   // Polishing prose never justifies forwarding an attachment to a second route.
-  if (hatMedien(opts.conversation)) return draft;
+  if (hatMedia(opts.conversation)) return draft;
 
   const route = routeLukasVoiceModel();
 
@@ -68,7 +68,7 @@ export async function renderLukasVoice(opts: {
    */
   const requestedHistory = Number(process.env.LUKAS_VOICE_HISTORY ?? 4);
   const historyCount = Number.isFinite(requestedHistory) ? Math.max(0, Math.min(8, Math.floor(requestedHistory))) : 4;
-  const letzte = historyCount > 0 ? dialog.slice(-historyCount) : [];
+  const last = historyCount > 0 ? dialog.slice(-historyCount) : [];
 
   const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
     {
@@ -80,7 +80,7 @@ export async function renderLukasVoice(opts: {
        */
       content: VOICE_RULES,
     },
-    ...letzte,
+    ...last,
     {
       role: "user",
       content:

@@ -15,51 +15,51 @@ import orbGif from "@/assets/orb.gif";
  * write instead of four — and the transitions remain in the CSS file where they belong.
  */
 
-export type OrbZustand = "ruhe" | "denkt" | "hoert" | "spricht";
+type OrbState = "ruhe" | "denkt" | "hoert" | "spricht";
 
 export function Orb({
-  zustand,
-  pegel,
-  groesse = "mittel",
+  zustand: state,
+  pegel: level,
+  groesse: size = "mittel",
 }: {
-  zustand: OrbZustand;
+  zustand: OrbState;
   /** Continuously measured volume level 0 . . , see use-audio level. */
   pegel?: MutableRefObject<number>;
   groesse?: "klein" | "mittel" | "gross";
 }) {
   const t = useT();
-  const wurzel = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const el = wurzel.current;
+    const el = root.current;
     if (!el) return;
 
     // In the state of rest and in thinking there is no voice to follow - then a calm movement of its
     // own takes place.
-    const folgtStimme = zustand === "hoert" || zustand === "spricht";
+    const followsVoice = state === "hoert" || state === "spricht";
     let handle = 0;
-    let geglättet = 0;
+    let smoothed = 0;
 
     const tick = () => {
-      const roh = folgtStimme ? (pegel?.current ?? 0) : 0;
+      const raw = followsVoice ? (level?.current ?? 0) : 0;
       /*
        * The raw level is fidgety; without this smoothing, the orb seems nervous instead of alive.
        * Fast up (0.35) and slow down (0.12) — what a rash feels like: instantly there, sounds.
        */
-      const faktor = roh > geglättet ? 0.35 : 0.12;
-      geglättet += (roh - geglättet) * faktor;
-      el.style.setProperty("--pegel", geglättet.toFixed(3));
+      const factor = raw > smoothed ? 0.35 : 0.12;
+      smoothed += (raw - smoothed) * factor;
+      el.style.setProperty("--pegel", smoothed.toFixed(3));
       handle = requestAnimationFrame(tick);
     };
     handle = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(handle);
-  }, [zustand, pegel]);
+  }, [state, level]);
 
   return (
     <div
-      ref={wurzel}
-      className={`orb orb--${groesse} orb--${zustand}`}
-      data-testid={`orb-${zustand}`}
+      ref={root}
+      className={`orb orb--${size} orb--${state}`}
+      data-testid={`orb-${state}`}
       role="img"
       aria-label={
         {
@@ -67,7 +67,7 @@ export function Orb({
           denkt: t("Lukas is thinking"),
           hoert: t("Lukas is listening"),
           spricht: t("Lukas is speaking"),
-        }[zustand]
+        }[state]
       }
     >
       {/*
@@ -79,3 +79,6 @@ export function Orb({
     </div>
   );
 }
+
+// Preserve the existing module API for consumers.
+export type { OrbState as OrbZustand };

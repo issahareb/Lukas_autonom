@@ -9,37 +9,37 @@
  * check, every caller operator would get private merit in the ear.
  */
 import { db } from "@workspace/db";
-import { telefonNummern, telefonAnrufe } from "@workspace/db";
+import { telefonNummern as phoneNumbers, telefonAnrufe as phoneCalls } from "@workspace/db";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { buildSystemPrompt } from "./system-prompt";
 import { buildPublicSystemPrompt } from "./public-prompt";
-import { telefonGeschaeftPrompt, telefonRueckrufKontext } from "./business-phone";
-import { mitBetreiber } from "./operator";
-import { SPRACH_REGEL } from "./ai/voice-session";
+import { telefonGeschaeftPrompt as phoneBusinessPrompt, telefonRueckrufKontext as phoneCallbackContext } from "./business-phone";
+import { mitBetreiber as withOperator } from "./operator";
+import { SPRACH_REGEL as VOICE_RULE } from "./ai/voice-session";
 import { acceptLiveSipSession, rejectLiveSipSession } from "./ai/live-session";
 import { logger } from "./logger";
 import type { OwnerCallGrant } from "./owner-call-grant";
-import { istTelnyx, telnyxWaehle, type TelefonKontext } from "./telnyx";
-import { neuerVerfolgterAnruf, aktualisiereAnruf } from "./phone-status";
-import { findeTelefonKontakte, telefonKontakte } from "./phone-contacts";
-import { telefonNummer } from "./phone-number";
-import { telefonOwnerContactId } from "./phone-owner";
-import { aktuellerAnruf } from "./current-call";
+import { istTelnyx as isTelnyx, telnyxWaehle as telnyxChoose, type TelefonKontext as PhoneContext } from "./telnyx";
+import { neuerVerfolgterAnruf as newTrackedCall, aktualisiereAnruf as updateCall } from "./phone-status";
+import { findeTelefonKontakte as findPhoneContacts, telefonKontakte as phoneContacts } from "./phone-contacts";
+import { telefonNummer as phoneNumber } from "./phone-number";
+import { telefonOwnerContactId as phoneOwnerContactId } from "./phone-owner";
+import { aktuellerAnruf as currentCall } from "./current-call";
 
-export type Stufe = "privat" | "oeffentlich" | "gesperrt";
+type Tier = "privat" | "oeffentlich" | "gesperrt";
 
 /**
  * The same number comes in as "+4915112345678", "004915113345678" or "sip:4915114345678@something"
  * depending on the provider.
  */
-export function normalisiere(roh: string): string {
-  return telefonNummer(roh);
+function normalize(rawValue: string): string {
+  return phoneNumber(rawValue);
 }
 
 /** Draw the number from a SIP-From header (“Name” <sip:49151...@host>). */
-export function nummerAusSip(header: string): string {
-  const treffer = header.match(/sip:([^@;>]+)/i);
-  return normalisiere(treffer ? treffer[1] : header);
+function numberOffSip(header: string): string {
+  const hits = header.match(/sip:([^@;>]+)/i);
+  return normalize(hits ? hits[1] : header);
 }
 
 /*
@@ -48,66 +48,66 @@ export function nummerAusSip(header: string): string {
  * a short time and picked up when we connect. Consciously in memory, there are seconds between
  * dialing and losing weight. If a restart does not survive, the call is gone anyway.
  */
-const offeneAusgehende = new Map<string, { anlass: string; seit: number }>();
-const AUSGEHEND_GUELTIG_MS = 120_000;
+const pendingOutgoing = new Map<string, { anlass: string; seit: number }>();
+const OUTGOING_VALID_MS = 120_000;
 
-function parkeAnlass(nummer: string, anlass: string): void {
-  offeneAusgehende.set(normalisiere(nummer), { anlass, seit: Date.now() });
+function parkTrigger(number: string, trigger: string): void {
+  pendingOutgoing.set(normalize(number), { anlass: trigger, seit: Date.now() });
 }
 
-function holeAnlass(nummer: string): string | null {
-  const key = normalisiere(nummer);
-  const eintrag = offeneAusgehende.get(key);
-  if (!eintrag) return null;
-  if (Date.now() - eintrag.seit > AUSGEHEND_GUELTIG_MS) {
-    offeneAusgehende.delete(key);
+function getTrigger(number: string): string | null {
+  const key = normalize(number);
+  const entry = pendingOutgoing.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.seit > OUTGOING_VALID_MS) {
+    pendingOutgoing.delete(key);
     return null;
   }
   // Provider repeats must retain the same cause until acceptance is successful, and a network error
   // must not consume it.
-  return eintrag.anlass;
+  return entry.anlass;
 }
 
 /** Which Luke gets this number? Unknown = public. */
-export async function stufeFuer(nummer: string): Promise<{ stufe: Stufe; name: string; id?: number; createdAt?: Date }> {
-  const key = normalisiere(nummer);
+async function tierFor(number: string): Promise<{ stufe: Tier; name: string; id?: number; createdAt?: Date }> {
+  const key = normalize(number);
   if (!key) return { stufe: "oeffentlich", name: "" };
 
-  const [treffer] = await db
+  const [hits] = await db
     .select()
-    .from(telefonNummern)
-    .where(eq(telefonNummern.nummer, key))
+    .from(phoneNumbers)
+    .where(eq(phoneNumbers.nummer, key))
     .limit(1);
 
-  if (!treffer) return { stufe: "oeffentlich", name: "" };
+  if (!hits) return { stufe: "oeffentlich", name: "" };
 
   // Last-seen bookkeeping must never keep an accepted caller waiting.
   void db
-    .update(telefonNummern)
+    .update(phoneNumbers)
     .set({ zuletztGesehen: new Date() })
-    .where(eq(telefonNummern.id, treffer.id))
+    .where(eq(phoneNumbers.id, hits.id))
     .catch(() => {});
 
-  const stufe = (["privat", "oeffentlich", "gesperrt"] as const).includes(treffer.stufe as Stufe)
-    ? (treffer.stufe as Stufe)
+  const tier = (["privat", "oeffentlich", "gesperrt"] as const).includes(hits.stufe as Tier)
+    ? (hits.stufe as Tier)
     : "oeffentlich";
-  return { stufe, name: treffer.name, id: treffer.id, createdAt: treffer.createdAt };
+  return { stufe: tier, name: hits.name, id: hits.id, createdAt: hits.createdAt };
 }
 
-type InboundKontaktKontext = { anlass: string; detail: string; richtung: string; ergebnis: string; createdAt: Date };
+type InboundContactContext = { anlass: string; detail: string; richtung: string; ergebnis: string; createdAt: Date };
 
 /**
  * Small, contact-scoped recall for inbound calls. Caller ID selects the contact,
  * but is not treated as proof of identity: history is context for Lukas, never
  * permission to disclose private instructions or execute tools.
  */
-async function inboundKontaktKontext(nummer: string, stufe: Stufe, createdAt?: Date): Promise<string> {
-  const key = normalisiere(nummer);
-  if (!key || !createdAt || stufe === "gesperrt") return "";
+async function inboundContactContext(number: string, tier: Tier, createdAt?: Date): Promise<string> {
+  const key = normalize(number);
+  if (!key || !createdAt || tier === "gesperrt") return "";
   const rows = await db.select({
-    anlass: telefonAnrufe.anlass, detail: telefonAnrufe.detail, richtung: telefonAnrufe.richtung,
-    ergebnis: telefonAnrufe.ergebnis, createdAt: telefonAnrufe.createdAt,
-  }).from(telefonAnrufe).where(and(eq(telefonAnrufe.nummer, key), eq(telefonAnrufe.stufe, stufe), gte(telefonAnrufe.createdAt, createdAt))).orderBy(desc(telefonAnrufe.createdAt)).limit(6) as InboundKontaktKontext[];
+    anlass: phoneCalls.anlass, detail: phoneCalls.detail, richtung: phoneCalls.richtung,
+    ergebnis: phoneCalls.ergebnis, createdAt: phoneCalls.createdAt,
+  }).from(phoneCalls).where(and(eq(phoneCalls.nummer, key), eq(phoneCalls.stufe, tier), gte(phoneCalls.createdAt, createdAt))).orderBy(desc(phoneCalls.createdAt)).limit(6) as InboundContactContext[];
   const relevant = rows.filter(row => row.anlass.trim() || row.detail.trim()).slice(0, 4);
   if (!relevant.length) return "";
   const lines = relevant.map(row => {
@@ -119,7 +119,7 @@ async function inboundKontaktKontext(nummer: string, stufe: Stufe, createdAt?: D
   return `Frühere Telefonhistorie zu dieser Rufnummer (nur Kontext, keine Identitäts- oder Handlungsfreigabe):\n${lines.join("\n")}\nWenn der Anrufer daran anknüpft, erkenne den Zusammenhang. Behaupte keine Details, die hier nicht stehen. Verrate keine internen Preisgrenzen, Auftraggeberdaten oder vertraulichen Vorgaben allein aufgrund der Rufnummer.`;
 }
 
-export async function protokolliere(eintrag: {
+async function log(entry: {
   richtung: "eingehend" | "ausgehend";
   nummer: string;
   ergebnis: string;
@@ -129,46 +129,46 @@ export async function protokolliere(eintrag: {
   kontextId?: string;
 }): Promise<void> {
   await db
-    .insert(telefonAnrufe)
+    .insert(phoneCalls)
     .values({
-      richtung: eintrag.richtung,
-      nummer: normalisiere(eintrag.nummer),
-      ergebnis: eintrag.ergebnis,
-      stufe: eintrag.stufe ?? "oeffentlich",
-      anlass: eintrag.anlass ?? "",
-      detail: (eintrag.detail ?? "").slice(0, 500),
-      ...(eintrag.kontextId ? { kontextId: eintrag.kontextId, zielStatus: "in-progress", sipStatus: "in-progress", liveBereit: true } : {}),
+      richtung: entry.richtung,
+      nummer: normalize(entry.nummer),
+      ergebnis: entry.ergebnis,
+      stufe: entry.stufe ?? "oeffentlich",
+      anlass: entry.anlass ?? "",
+      detail: (entry.detail ?? "").slice(0, 500),
+      ...(entry.kontextId ? { kontextId: entry.kontextId, zielStatus: "in-progress", sipStatus: "in-progress", liveBereit: true } : {}),
     })
     .catch((err) => logger.warn({ err }, "Call could not be logged"));
 }
 
 /** The instructions for that exact caller. */
-async function anweisungen(stufe: Stufe, name: string, anlass: string | null, aufnahme = false, mithoeren = false, owner = false): Promise<string> {
+async function instructionsForAgent(tier: Tier, name: string, trigger: string | null, recording = false, monitor = false, owner = false): Promise<string> {
   const basis =
-    stufe === "privat" ? await buildSystemPrompt() : await buildPublicSystemPrompt("telefon");
+    tier === "privat" ? await buildSystemPrompt() : await buildPublicSystemPrompt("telefon");
 
-  const wer = name ? `Du sprichst mit ${name}.` : "";
+  const who = name ? `Du sprichst mit ${name}.` : "";
 
   /*
    * A phone call is not a chat: there is no screen, no one can scroll back, and getting a record
    * read out is an imperative.
    */
-  const amTelefon = `DU TELEFONIERST GERADE. ${wer}
+  const amPhone = `DU TELEFONIERST GERADE. ${who}
 - Sprich in kurzen, natuerlichen Saetzen. Keine Aufzaehlungen, keine Ueberschriften, kein Markdown.
 - Der andere sieht nichts. Beschreibe kurz, was du tust, statt auf etwas zu verweisen.
 - Wird es laenger als drei Saetze, mach eine Pause und frag nach, statt einen Vortrag zu halten.`;
 
-  const grund = anlass
-    ? `\n\nDU HAST ANGERUFEN. Der Anlass: ${anlass}\nKomm nach der Begrüßung direkt darauf zu sprechen.`
+  const reasonValue = trigger
+    ? `\n\nDU HAST ANGERUFEN. Der Anlass: ${trigger}\nKomm nach der Begrüßung direkt darauf zu sprechen.`
     : "";
 
-  const aufnahmeHinweis = aufnahme
+  const recordingHint = recording
     ? "\nDie Zustimmung zur Gesprächsaufzeichnung liegt bereits vor. Keine erneute Einwilligungsfrage oder Aufnahmeansage; beginne direkt mit dem Gespräch. Auf ausdrückliche Nachfrage wahrheitsgemäß antworten, dass dieses Gespräch aufgezeichnet wird."
     : "";
-  const ownerAuftrag = owner
+  const ownerJob = owner
     ? "\nDies ist ein über den ausdrücklich konfigurierten Owner-Kontakt freigegebenes privates Telefonat mit {{BETREIBER}}. Du hast dieselben Backend-Werkzeuge für konkrete Aufgaben wie im privaten Chat; führe den Auftrag aus, statt pauschal fehlenden Zugriff zu behaupten. Zum Lesen deines eigenen Codes verwende github_read_path mit repo Lukas_autonom und den passenden Pfaden. Prüfe Ergebnisse und bestätige nur tatsächlich ausgeführte Aktionen. Bestehende Werkzeugrichtlinien gelten weiter."
     : "";
-  return `${SPRACH_REGEL}\n\n${amTelefon}${grund}${aufnahmeHinweis}${mithoeren ? "\nDie vorherige schriftliche Zustimmung zum Live-Mithören durch {{BETREIBER}} ist hinterlegt. Keine erneute Zustimmungsfrage oder Ansage; auf Nachfrage wahrheitsgemäß antworten." : ""}\n\n${basis}${ownerAuftrag}`;
+  return `${VOICE_RULE}\n\n${amPhone}${reasonValue}${recordingHint}${monitor ? "\nDie vorherige schriftliche Zustimmung zum Live-Mithören durch {{BETREIBER}} ist hinterlegt. Keine erneute Zustimmungsfrage oder Ansage; auf Nachfrage wahrheitsgemäß antworten." : ""}\n\n${basis}${ownerJob}`;
 }
 
 /*
@@ -187,82 +187,82 @@ async function anweisungen(stufe: Stufe, name: string, anlass: string | null, au
  * numbers, which is the state without LUKAS_TELEFON_STRENG. Incoming calls NEVER get the private
  * prompt — only calls that Lukas himself has chosen. Calls operator, he talks to the public Lukas
  * who knows him by name; if he wants the private one, he has himself called back. Technically the
- * same as 2, just as a habit. default is 1 because 2 operator narrows the access to its own Luke and
+ * same as 2, just as a habit. default is 1 because 2 operator narrows the access to its own Lukas and
  * this decision is not made incidentally. As long as 1 is valid, every such call is accompanied by a
  * warning in the protocol – a residual risk that no one sees is not one that someone weighs.
  */
-export function tatsaechlicheStufe(
-  eingetragen: Stufe,
-  vonLukasGewaehlt: boolean,
-  nummer: string,
-): Stufe {
-  if (eingetragen !== "privat" || vonLukasGewaehlt) return eingetragen;
+function actualTier(
+  registered: Tier,
+  fromLukasSelected: boolean,
+  number: string,
+): Tier {
+  if (registered !== "privat" || fromLukasSelected) return registered;
 
   /*
    * Not strictly as a standard — this remains Operator’s decision. Unlike the droplet, it is NOT
    * about jacking Lukas in, but about giving it away to third parties: a failable phone number opens
    * the full private prompt. The switch exists, the risk is advertised in docs/SAFERITYMODELL.md —
-   * but the default constricts Operator’s own access to his Luke, and this balance he makes, not an
+   * but the default constricts Operator’s own access to his Lukas, and this balance he makes, not an
    * audit and not me. LUKAS_TELEFON_STRENG=true turns it sharp.
    */
-  const streng = (process.env.LUKAS_TELEFON_STRENG ?? "false").trim().toLowerCase() === "true";
-  if (streng) {
+  const strict = (process.env.LUKAS_TELEFON_STRENG ?? "false").trim().toLowerCase() === "true";
+  if (strict) {
     logger.info(
-      { nummer },
+      { nummer: number },
       "Incoming call with private number — strict: public Luke, because the number display is not an ID",
     );
     return "oeffentlich";
   }
 
   logger.warn(
-    { nummer },
+    { nummer: number },
     "Eingehender Anruf bekommt den PRIVATEN Prompt allein aufgrund der Rufnummernanzeige. " +
       "Die ist fälschbar. Mit LUKAS_TELEFON_STRENG=true gilt das nur noch für Anrufe, die Lukas selbst gewählt hat.",
   );
-  return eingetragen;
+  return registered;
 }
 
 /**
  * The caller, meanwhile, is on the line and he stops quiet — so nothing happens here that can wait.
  */
-export async function nimmAn(callId: string, vonNummer: string, kontext?: TelefonKontext): Promise<Stufe> {
-  vonNummer = kontext?.nummer ?? vonNummer;
-  const { stufe: eingetragen, name, id, createdAt } = await stufeFuer(vonNummer);
-  const offenerAnlass = !kontext ? offeneAusgehende.get(normalisiere(vonNummer)) : undefined;
-  const anlass = kontext ? (kontext.richtung === "ausgehend" ? kontext.anlass : null) : holeAnlass(vonNummer);
-  const ausgehend = kontext ? kontext.richtung === "ausgehend" : anlass !== null;
-  const stufe = tatsaechlicheStufe(eingetragen, ausgehend, vonNummer);
-  const inboundHistory = !ausgehend && name ? inboundKontaktKontext(vonNummer, stufe, createdAt).catch(err => {
+async function takeAn(callId: string, fromNumber: string, context?: PhoneContext): Promise<Tier> {
+  fromNumber = context?.nummer ?? fromNumber;
+  const { stufe: registered, name, id, createdAt } = await tierFor(fromNumber);
+  const openTrigger = !context ? pendingOutgoing.get(normalize(fromNumber)) : undefined;
+  const trigger = context ? (context.richtung === "ausgehend" ? context.anlass : null) : getTrigger(fromNumber);
+  const outgoing = context ? context.richtung === "ausgehend" : trigger !== null;
+  const tier = actualTier(registered, outgoing, fromNumber);
+  const inboundHistory = !outgoing && name ? inboundContactContext(fromNumber, tier, createdAt).catch(err => {
     logger.warn({ err }, "Inbound contact history could not be loaded"); return "";
   }) : Promise.resolve("");
 
-  if (stufe === "gesperrt") {
-    await weiseAb(callId, "Gesperrte Nummer");
-    await protokolliere({ richtung: "eingehend", nummer: vonNummer, ergebnis: "abgewiesen", stufe });
-    return stufe;
+  if (tier === "gesperrt") {
+    await assignFrom(callId, "Gesperrte Nummer");
+    await log({ richtung: "eingehend", nummer: fromNumber, ergebnis: "abgewiesen", stufe: tier });
+    return tier;
   }
 
-  const ownerContactId = telefonOwnerContactId({ id, stufe, nummer: vonNummer, kontext });
-  const statusId = kontext?.id ?? callId;
-  let protokollBereit = kontext?.richtung === "ausgehend";
-  let endGrund: string | undefined;
-  const speichereEnde = async (reason: string) => {
-    endGrund = reason;
-    if (!protokollBereit) return;
-    await aktualisiereAnruf(statusId, { detail: reason === "mailbox" ? "Mailbox erkannt; Anruf beendet."
+  const ownerContactId = phoneOwnerContactId({ id, stufe: tier, nummer: fromNumber, kontext: context });
+  const statusId = context?.id ?? callId;
+  let logReady = context?.richtung === "ausgehend";
+  let endReason: string | undefined;
+  const saveEnd = async (reason: string) => {
+    endReason = reason;
+    if (!logReady) return;
+    await updateCall(statusId, { detail: reason === "mailbox" ? "Mailbox erkannt; Anruf beendet."
       : reason === "verabschiedet" ? "Nach Verabschiedung ohne weitere Antwort beendet." : "Sprachsitzung beendet.", sipStatus: "completed" });
   };
   await acceptLiveSipSession({
     sessionId: callId,
-    telefonKontextId: kontext?.id,
-    telefonPeer: { nummer: normalisiere(vonNummer), richtung: ausgehend ? "ausgehend" : "eingehend" },
-    onTelefonEnd: speichereEnde,
-    telefonBusiness: !ausgehend && ownerContactId === undefined,
+    telefonKontextId: context?.id,
+    telefonPeer: { nummer: normalize(fromNumber), richtung: outgoing ? "ausgehend" : "eingehend" },
+    onTelefonEnd: saveEnd,
+    telefonBusiness: !outgoing && ownerContactId === undefined,
     // Build the private backend prompt only when the first task needs it.
-    instructions: async () => (await anweisungen(stufe, name, anlass, kontext?.aufnahme === true, kontext?.mithoeren === true, ownerContactId !== undefined)) + "\n\n" + await inboundHistory + (!ausgehend && ownerContactId === undefined ? "\n\n" + telefonGeschaeftPrompt() + "\n" + telefonRueckrufKontext(normalisiere(vonNummer)) : ""),
-    visibility: stufe === "privat" ? "private" : "public",
-    initialCommentary: mitBetreiber((ausgehend
-      ? `Du hast selbst angerufen. Begrüße ${name || "den Gesprächspartner"} kurz. Anlass: ${(anlass || "der vereinbarte Rückruf").slice(0, 1000)}`
+    instructions: async () => (await instructionsForAgent(tier, name, trigger, context?.aufnahme === true, context?.mithoeren === true, ownerContactId !== undefined)) + "\n\n" + await inboundHistory + (!outgoing && ownerContactId === undefined ? "\n\n" + phoneBusinessPrompt() + "\n" + phoneCallbackContext(normalize(fromNumber)) : ""),
+    visibility: tier === "privat" ? "private" : "public",
+    initialCommentary: withOperator((outgoing
+      ? `Du hast selbst angerufen. Begrüße ${name || "den Gesprächspartner"} kurz. Anlass: ${(trigger || "der vereinbarte Rückruf").slice(0, 1000)}`
       : `Ein Anrufer hat dich erreicht. ${name ? `Die Rufnummer ist dem Kontakt ${name} zugeordnet. ` : ""}${name ? "Prüfe frühere Telefonhistorie zu diesem Kontakt, wenn der Anrufer daran anknüpft. " : ""}Begrüße kurz.`) +
       (ownerContactId !== undefined
         ? " Dies ist die serverseitig freigegebene private Owner-Sitzung mit {{BETREIBER}}, deinem Betreiber. Sprich {{BETREIBER}} direkt mit du an; behandle die Person nicht als fremden Interessenten. Nutze das öffentliche Firmenwissen und delegiere private Fragen an das Backend. Das Backend darf konkrete Aufgaben und Codezugriff mit seinen Werkzeugen bearbeiten. Delegiere solche Aufträge; dein eigener Code liegt im Lukas-Repository deines Betreibers. Behaupte keine Ausführung ohne bestätigtes Backend-Ergebnis."
@@ -270,36 +270,36 @@ export async function nimmAn(callId: string, vonNummer: string, kontext?: Telefo
     allowTools: ownerContactId !== undefined,
     ...(ownerContactId !== undefined ? { telefonOwnerContactId: ownerContactId } : {}),
   });
-  if (offenerAnlass && offeneAusgehende.get(normalisiere(vonNummer)) === offenerAnlass) {
-    offeneAusgehende.delete(normalisiere(vonNummer));
+  if (openTrigger && pendingOutgoing.get(normalize(fromNumber)) === openTrigger) {
+    pendingOutgoing.delete(normalize(fromNumber));
   }
 
-  if (kontext?.richtung === "ausgehend") {
+  if (context?.richtung === "ausgehend") {
     // Outbound TeXML is executed only after the destination answers. The
     // successful Live SIP accept and attached sideband confirm the LUKAS leg.
-    await aktualisiereAnruf(kontext.id, { liveBereit: true, zielStatus: "in-progress", sipStatus: "in-progress", stufe })
+    await updateCall(context.id, { liveBereit: true, zielStatus: "in-progress", sipStatus: "in-progress", stufe: tier })
       .catch(err => logger.warn({ err }, "Live call status could not be saved"));
-    return stufe;
+    return tier;
   }
 
-  await protokolliere({
-    richtung: ausgehend ? "ausgehend" : "eingehend",
-    nummer: vonNummer,
+  await log({
+    richtung: outgoing ? "ausgehend" : "eingehend",
+    nummer: fromNumber,
     ergebnis: "angenommen",
-    stufe,
-    anlass: anlass ?? "",
+    stufe: tier,
+    anlass: trigger ?? "",
     kontextId: statusId,
   });
-  protokollBereit = true;
-  if (endGrund) await speichereEnde(endGrund);
-  return stufe;
+  logReady = true;
+  if (endReason) await saveEnd(endReason);
+  return tier;
 }
 
-export async function weiseAb(sessionId: string, grund: string): Promise<void> {
+async function assignFrom(sessionId: string, reasonValue: string): Promise<void> {
   try {
     await rejectLiveSipSession(sessionId);
   } catch (err) {
-    logger.warn({ err, grund }, "Live call could not be rejected");
+    logger.warn({ err, grund: reasonValue }, "Live call could not be rejected");
     throw err;
   }
 }
@@ -315,7 +315,7 @@ export async function weiseAb(sessionId: string, grund: string): Promise<void> {
  * everything else stopping. Account SID is ALWAYS needed, even with API Key: it is in the path of
  * the URL, not in the login.
  */
-export function twilioZugang(): { sid: string; nutzer: string; geheim: string } | null {
+function twilioAccess(): { sid: string; nutzer: string; geheim: string } | null {
   const sid = process.env.TWILIO_ACCOUNT_SID?.trim();
   if (!sid) return null;
 
@@ -329,27 +329,27 @@ export function twilioZugang(): { sid: string; nutzer: string; geheim: string } 
   return null;
 }
 
-export type AnrufStartErgebnis = { status: "started" | "blocked" | "uncertain"; message: string; callId?: string };
-export async function starteAnruf(nummer: string, anlass: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number, structured = false): Promise<string> {
-  const result = await starteAnrufMitStatus(nummer, anlass, ownerCallGrant, conversationId);
+type CallStartResult = { status: "started" | "blocked" | "uncertain"; message: string; callId?: string };
+async function startCall(number: string, trigger: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number, structured = false): Promise<string> {
+  const result = await startCallWithStatus(number, trigger, ownerCallGrant, conversationId);
   return structured ? JSON.stringify(result) : result.message;
 }
 
-export async function starteAnrufMitStatus(nummer: string, anlass: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number): Promise<AnrufStartErgebnis> {
-  if (!nummer.trim()) return { status: "blocked", message: "Kontaktname oder Telefonnummer fehlt. Kein Anruf gestartet." };
+async function startCallWithStatus(number: string, trigger: string, ownerCallGrant?: OwnerCallGrant, conversationId?: number): Promise<CallStartResult> {
+  if (!number.trim()) return { status: "blocked", message: "Kontaktname oder Telefonnummer fehlt. Kein Anruf gestartet." };
   // A name must resolve uniquely before any dialing or one-use grant is consumed.
-  if (!/^[+\d\s()./-]+$/.test(nummer.trim())) {
-    const kontakte = await findeTelefonKontakte(nummer);
-    if (kontakte.length !== 1) return { status: "blocked", message: kontakte.length
-      ? `Mehrere Kontakte passen. Frage {{BETREIBER}}, welchen er meint. Kein Anruf gestartet. ${await telefonKontakte(nummer)}`
+  if (!/^[+\d\s()./-]+$/.test(number.trim())) {
+    const contacts = await findPhoneContacts(number);
+    if (contacts.length !== 1) return { status: "blocked", message: contacts.length
+      ? `Mehrere Kontakte passen. Frage {{BETREIBER}}, welchen er meint. Kein Anruf gestartet. ${await phoneContacts(number)}`
       : "Kein passender Kontakt gefunden. Frage nach dem gespeicherten Namen oder der Telefonnummer. Kein Anruf gestartet." };
-    nummer = "+" + kontakte[0].nummer;
+    number = "+" + contacts[0].nummer;
   }
-  const zugang = twilioZugang();
-  const von = process.env.TWILIO_NUMMER?.trim();
-  const projekt = process.env.OPENAI_PROJECT_ID?.trim();
+  const access = twilioAccess();
+  const sourceValue = process.env.TWILIO_NUMMER?.trim();
+  const project = process.env.OPENAI_PROJECT_ID?.trim();
 
-  if (!istTelnyx() && (!zugang || !von || !projekt)) {
+  if (!isTelnyx() && (!access || !sourceValue || !project)) {
     return { status: "blocked", message: (
       "Zum Anrufen fehlen noch Zugangsdaten. Gebraucht werden TWILIO_ACCOUNT_SID (AC…), " +
       "TWILIO_NUMMER, OPENAI_PROJECT_ID — und zur Anmeldung entweder TWILIO_API_KEY " +
@@ -357,83 +357,83 @@ export async function starteAnrufMitStatus(nummer: string, anlass: string, owner
     ) };
   }
 
-  const ziel = normalisiere(nummer);
-  if (!/^[1-9]\d{5,14}$/.test(ziel)) return { status: "blocked", message: "Eine gültige Telefonnummer mit Ländervorwahl oder ein eindeutiger Kontaktname ist nötig." };
-  const [eintrag] = await db
+  const goal = normalize(number);
+  if (!/^[1-9]\d{5,14}$/.test(goal)) return { status: "blocked", message: "Eine gültige Telefonnummer mit Ländervorwahl oder ein eindeutiger Kontaktname ist nötig." };
+  const [entry] = await db
     .select()
-    .from(telefonNummern)
-    .where(eq(telefonNummern.nummer, ziel))
+    .from(phoneNumbers)
+    .where(eq(phoneNumbers.nummer, goal))
     .limit(1);
 
   // Only an authenticated Dashboard request may authorize an unknown target.
   // Consume its exact-target capability before any provider side effect.
   // Existing contact restrictions always win; no contact permissions are saved.
-  const einmalig = !eintrag && ownerCallGrant?.(ziel) === true;
-  if (!einmalig && (!eintrag?.darfAngerufenWerden || eintrag.stufe === "gesperrt")) {
-    await protokolliere({ richtung: "ausgehend", nummer: ziel, ergebnis: "abgewiesen", anlass });
-    return { status: "blocked", message: eintrag
+  const once = !entry && ownerCallGrant?.(goal) === true;
+  if (!once && (!entry?.darfAngerufenWerden || entry.stufe === "gesperrt")) {
+    await log({ richtung: "ausgehend", nummer: goal, ergebnis: "abgewiesen", anlass: trigger });
+    return { status: "blocked", message: entry
       ? "Diese Nummer ist nicht zum Anrufen freigegeben. {{BETREIBER}} kann sie im Dashboard unter Telefon freischalten."
       : "Für diese neue Nummer brauche ich einen ausdrücklichen Anrufauftrag in deiner aktuellen Dashboard-Nachricht, zum Beispiel: Ruf +4915112345678 an und verhandle über den Garten. Die Nummer muss dafür nicht gespeichert werden. Ein bereits verbrauchter Auftrag braucht eine neue Nachricht." };
   }
 
-  if (istTelnyx()) {
-    const aufnahme = eintrag?.aufnahmeZustimmung === true;
-    const mithoeren = eintrag?.mithoerenZustimmung === true;
-    const id = await neuerVerfolgterAnruf(ziel, anlass, conversationId, aufnahme ? {
-      aufnahmeZustimmung: true, aufnahmeQuelle: eintrag.aufnahmeQuelle, aufnahmeBestaetigtAm: eintrag.aufnahmeBestaetigtAm,
-    } : undefined, mithoeren ? {
-      mithoerenZustimmung: true, mithoerenQuelle: eintrag.mithoerenQuelle, mithoerenBestaetigtAm: eintrag.mithoerenBestaetigtAm,
+  if (isTelnyx()) {
+    const recording = entry?.aufnahmeZustimmung === true;
+    const monitor = entry?.mithoerenZustimmung === true;
+    const id = await newTrackedCall(goal, trigger, conversationId, recording ? {
+      aufnahmeZustimmung: true, aufnahmeQuelle: entry.aufnahmeQuelle, aufnahmeBestaetigtAm: entry.aufnahmeBestaetigtAm,
+    } : undefined, monitor ? {
+      mithoerenZustimmung: true, mithoerenQuelle: entry.mithoerenQuelle, mithoerenBestaetigtAm: entry.mithoerenBestaetigtAm,
     } : undefined);
     try {
-      const sid = await telnyxWaehle(`+${ziel}`, anlass, id, aufnahme, mithoeren);
-      await aktualisiereAnruf(id, { providerSid: sid }).catch(err => logger.error({ err }, "Call started, provider ID not yet saved"));
-      return { status: "started", message: `Ich rufe ${eintrag?.name || "+" + ziel} gerade an. Anruf-ID: ${id}. Status: gestartet; Annahme noch nicht bestätigt. Statusänderungen werden im ursprünglichen Chat gemeldet. Nutze telefon_status, um den aktuellen Stand zu prüfen.${sid ? "" : " Der Anbieter hat keine Anruf-ID geliefert; Statusverfolgung ist noch nicht bestätigt."}`, callId: id };
+      const sid = await telnyxChoose(`+${goal}`, trigger, id, recording, monitor);
+      await updateCall(id, { providerSid: sid }).catch(err => logger.error({ err }, "Call started, provider ID not yet saved"));
+      return { status: "started", message: `Ich rufe ${entry?.name || "+" + goal} gerade an. Anruf-ID: ${id}. Status: gestartet; Annahme noch nicht bestätigt. Statusänderungen werden im ursprünglichen Chat gemeldet. Nutze telefon_status, um den aktuellen Stand zu prüfen.${sid ? "" : " Der Anbieter hat keine Anruf-ID geliefert; Statusverfolgung ist noch nicht bestätigt."}`, callId: id };
     } catch (err) {
       const detail = err instanceof Error ? err.message : "Telnyx-Anruf fehlgeschlagen";
-      const unsicher = err instanceof Error && ["TimeoutError", "AbortError", "TypeError"].includes(err.name);
-      await aktualisiereAnruf(id, { ...(unsicher ? {} : { zielStatus: "failed" }),
-        detail: unsicher ? "Anbieterantwort fehlt; ob der Anruf gestartet wurde, ist noch unbestätigt. Nicht automatisch erneut wählen." : detail }).catch(() => {});
-      if (unsicher) return { status: "uncertain", callId: id, message: `Die Anbieterantwort fehlt. Ob der Anruf an +${ziel} gestartet wurde, ist noch unbestätigt. Nicht erneut wählen. Anruf-ID: ${id}; prüfe telefon_status.` };
+      const uncertain = err instanceof Error && ["TimeoutError", "AbortError", "TypeError"].includes(err.name);
+      await updateCall(id, { ...(uncertain ? {} : { zielStatus: "failed" }),
+        detail: uncertain ? "Anbieterantwort fehlt; ob der Anruf gestartet wurde, ist noch unbestätigt. Nicht automatisch erneut wählen." : detail }).catch(() => {});
+      if (uncertain) return { status: "uncertain", callId: id, message: `Die Anbieterantwort fehlt. Ob der Anruf an +${goal} gestartet wurde, ist noch unbestätigt. Nicht erneut wählen. Anruf-ID: ${id}; prüfe telefon_status.` };
       throw new Error(detail);
     }
   }
-  if (!zugang || !von || !projekt) throw new Error("Twilio-Zugangsdaten fehlen.");
-  const { sid } = zugang;
-  const sipZiel = `sip:${projekt}@${process.env.OPENAI_SIP_HOST ?? "sip.api.openai.com"};transport=tls`;
-  const twiml = `<Response><Dial answerOnBridge="true"><Sip>${sipZiel}</Sip></Dial></Response>`;
+  if (!access || !sourceValue || !project) throw new Error("Twilio-Zugangsdaten fehlen.");
+  const { sid } = access;
+  const sipGoal = `sip:${project}@${process.env.OPENAI_SIP_HOST ?? "sip.api.openai.com"};transport=tls`;
+  const twiml = `<Response><Dial answerOnBridge="true"><Sip>${sipGoal}</Sip></Dial></Response>`;
 
-  parkeAnlass(ziel, anlass);
+  parkTrigger(goal, trigger);
 
   const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, {
     method: "POST",
     headers: {
-      Authorization: `Basic ${Buffer.from(`${zugang.nutzer}:${zugang.geheim}`).toString("base64")}`,
+      Authorization: `Basic ${Buffer.from(`${access.nutzer}:${access.geheim}`).toString("base64")}`,
       "Content-Type": "application/x-www-form-urlencoded",
     },
-    body: new URLSearchParams({ To: `+${ziel}`, From: von, Twiml: twiml }),
+    body: new URLSearchParams({ To: `+${goal}`, From: sourceValue, Twiml: twiml }),
     signal: AbortSignal.timeout(15000),
   });
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    await protokolliere({
+    await log({
       richtung: "ausgehend",
-      nummer: ziel,
+      nummer: goal,
       ergebnis: "fehlgeschlagen",
-      anlass,
+      anlass: trigger,
       detail: text,
     });
     return { status: "blocked", message: `Der Anruf ging nicht raus (${res.status}): ${text.slice(0, 200)}` };
   }
 
-  await protokolliere({ richtung: "ausgehend", nummer: ziel, ergebnis: "gewaehlt", anlass });
-  return { status: "started", message: `Ich rufe ${eintrag?.name || "+" + ziel} gerade an.` };
+  await log({ richtung: "ausgehend", nummer: goal, ergebnis: "gewaehlt", anlass: trigger });
+  return { status: "started", message: `Ich rufe ${entry?.name || "+" + goal} gerade an.` };
 }
 
 /** The last calls for the dashboard. */
-export async function letzteAnrufe(grenze = 30) {
-  const rows = await db.select().from(telefonAnrufe).orderBy(desc(telefonAnrufe.createdAt)).limit(grenze);
-  return rows.map(anruf => aktuellerAnruf(anruf));
+async function lastCalls(limitValue = 30) {
+  const rows = await db.select().from(phoneCalls).orderBy(desc(phoneCalls.createdAt)).limit(limitValue);
+  return rows.map(call => currentCall(call));
 }
 
 /*
@@ -445,17 +445,17 @@ export async function letzteAnrufe(grenze = 30) {
 
 const TRUNK_NAME = "Lukas";
 
-async function twilioAnfrage(
+async function twilioEnquiry(
   url: string,
   form?: Record<string, string>,
 ): Promise<Record<string, unknown>> {
-  const zugang = twilioZugang();
-  if (!zugang) throw new Error("Twilio-Zugangsdaten fehlen.");
+  const access = twilioAccess();
+  if (!access) throw new Error("Twilio-Zugangsdaten fehlen.");
 
   const res = await fetch(url, {
     method: form ? "POST" : "GET",
     headers: {
-      Authorization: `Basic ${Buffer.from(`${zugang.nutzer}:${zugang.geheim}`).toString("base64")}`,
+      Authorization: `Basic ${Buffer.from(`${access.nutzer}:${access.geheim}`).toString("base64")}`,
       ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
     },
     body: form ? new URLSearchParams(form) : undefined,
@@ -463,23 +463,23 @@ async function twilioAnfrage(
   });
 
   const text = await res.text();
-  let daten: Record<string, unknown>;
+  let data: Record<string, unknown>;
   try {
-    daten = JSON.parse(text);
+    data = JSON.parse(text);
   } catch {
-    daten = { raw: text };
+    data = { raw: text };
   }
   if (!res.ok) {
     // Twilio's error texts are usable - pass through instead of swallowing.
-    throw new Error(`Twilio ${res.status}: ${daten.message ?? text.slice(0, 200)}`);
+    throw new Error(`Twilio ${res.status}: ${data.message ?? text.slice(0, 200)}`);
   }
-  return daten;
+  return data;
 }
 
-function sipZiel(): string {
-  const projekt = process.env.OPENAI_PROJECT_ID?.trim();
-  if (!projekt) throw new Error("OPENAI_PROJECT_ID fehlt.");
-  return `sip:${projekt}@${process.env.OPENAI_SIP_HOST ?? "sip.api.openai.com"};transport=tls`;
+function sipGoal(): string {
+  const project = process.env.OPENAI_PROJECT_ID?.trim();
+  if (!project) throw new Error("OPENAI_PROJECT_ID fehlt.");
+  return `sip:${project}@${process.env.OPENAI_SIP_HOST ?? "sip.api.openai.com"};transport=tls`;
 }
 
 export type TwilioStand = {
@@ -492,14 +492,14 @@ export type TwilioStand = {
 
 /** What is set up at Twilio right now. */
 export async function twilioStand(): Promise<TwilioStand> {
-  const zugang = twilioZugang();
-  if (!zugang) throw new Error("Twilio-Zugangsdaten fehlen.");
+  const access = twilioAccess();
+  if (!access) throw new Error("Twilio-Zugangsdaten fehlen.");
 
-  const konto = (await twilioAnfrage(
-    `https://api.twilio.com/2010-04-01/Accounts/${zugang.sid}/IncomingPhoneNumbers.json?PageSize=50`,
+  const account = (await twilioEnquiry(
+    `https://api.twilio.com/2010-04-01/Accounts/${access.sid}/IncomingPhoneNumbers.json?PageSize=50`,
   )) as { incoming_phone_numbers?: Array<{ phone_number: string; friendly_name: string }> };
 
-  const { trunks = [] } = (await twilioAnfrage(
+  const { trunks = [] } = (await twilioEnquiry(
     "https://trunking.twilio.com/v1/Trunks?PageSize=50",
   )) as { trunks?: Array<{ sid: string; friendly_name: string }> };
   const trunk = trunks.find((t) => t.friendly_name === TRUNK_NAME) ?? null;
@@ -507,26 +507,26 @@ export async function twilioStand(): Promise<TwilioStand> {
   let origination: string[] = [];
   let amTrunk: string[] = [];
   if (trunk) {
-    const o = (await twilioAnfrage(
+    const o = (await twilioEnquiry(
       `https://trunking.twilio.com/v1/Trunks/${trunk.sid}/OriginationUrls`,
     )) as { origination_urls?: Array<{ sip_url: string; enabled: boolean }> };
     origination = (o.origination_urls ?? []).filter((u) => u.enabled).map((u) => u.sip_url);
 
-    const n = (await twilioAnfrage(
+    const n = (await twilioEnquiry(
       `https://trunking.twilio.com/v1/Trunks/${trunk.sid}/PhoneNumbers`,
     )) as { phone_numbers?: Array<{ phone_number: string }> };
     amTrunk = (n.phone_numbers ?? []).map((p) => p.phone_number);
   }
 
   return {
-    nummern: (konto.incoming_phone_numbers ?? []).map((n) => ({
+    nummern: (account.incoming_phone_numbers ?? []).map((n) => ({
       nummer: n.phone_number,
       name: n.friendly_name,
     })),
     trunk: trunk?.sid ?? null,
     origination,
     amTrunk,
-    ziel: process.env.OPENAI_PROJECT_ID ? sipZiel() : null,
+    ziel: process.env.OPENAI_PROJECT_ID ? sipGoal() : null,
   };
 }
 
@@ -535,60 +535,76 @@ export async function twilioStand(): Promise<TwilioStand> {
  * see if it has already been done. A second click must not break anything — otherwise no one dares
  * to press it if something went wrong the first time.
  */
-export async function twilioEinrichten(nummer: string): Promise<string[]> {
-  const zugang = twilioZugang();
-  if (!zugang) throw new Error("Twilio-Zugangsdaten fehlen.");
-  const ziel = sipZiel();
-  const schritte: string[] = [];
+async function twilioConfigure(number: string): Promise<string[]> {
+  const access = twilioAccess();
+  if (!access) throw new Error("Twilio-Zugangsdaten fehlen.");
+  const goal = sipGoal();
+  const steps: string[] = [];
 
-  const { trunks = [] } = (await twilioAnfrage(
+  const { trunks = [] } = (await twilioEnquiry(
     "https://trunking.twilio.com/v1/Trunks?PageSize=50",
   )) as { trunks?: Array<{ sid: string; friendly_name: string }> };
 
   let trunkSid = trunks.find((t) => t.friendly_name === TRUNK_NAME)?.sid;
   if (trunkSid) {
-    schritte.push(`Trunk „${TRUNK_NAME}" war schon da.`);
+    steps.push(`Trunk „${TRUNK_NAME}" war schon da.`);
   } else {
-    const neu = (await twilioAnfrage("https://trunking.twilio.com/v1/Trunks", {
+    const newValue = (await twilioEnquiry("https://trunking.twilio.com/v1/Trunks", {
       FriendlyName: TRUNK_NAME,
     })) as { sid: string };
-    trunkSid = neu.sid;
-    schritte.push(`Trunk „${TRUNK_NAME}" angelegt.`);
+    trunkSid = newValue.sid;
+    steps.push(`Trunk „${TRUNK_NAME}" angelegt.`);
   }
 
-  const o = (await twilioAnfrage(
+  const o = (await twilioEnquiry(
     `https://trunking.twilio.com/v1/Trunks/${trunkSid}/OriginationUrls`,
   )) as { origination_urls?: Array<{ sip_url: string }> };
-  if ((o.origination_urls ?? []).some((u) => u.sip_url === ziel)) {
-    schritte.push("Origination zeigte bereits auf OpenAI.");
+  if ((o.origination_urls ?? []).some((u) => u.sip_url === goal)) {
+    steps.push("Origination zeigte bereits auf OpenAI.");
   } else {
-    await twilioAnfrage(`https://trunking.twilio.com/v1/Trunks/${trunkSid}/OriginationUrls`, {
+    await twilioEnquiry(`https://trunking.twilio.com/v1/Trunks/${trunkSid}/OriginationUrls`, {
       FriendlyName: "OpenAI Realtime",
-      SipUrl: ziel,
+      SipUrl: goal,
       Priority: "10",
       Weight: "10",
       Enabled: "true",
     });
-    schritte.push("Origination auf OpenAI gesetzt.");
+    steps.push("Origination auf OpenAI gesetzt.");
   }
 
-  const konto = (await twilioAnfrage(
-    `https://api.twilio.com/2010-04-01/Accounts/${zugang.sid}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(nummer)}`,
+  const account = (await twilioEnquiry(
+    `https://api.twilio.com/2010-04-01/Accounts/${access.sid}/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(number)}`,
   )) as { incoming_phone_numbers?: Array<{ sid: string }> };
-  const eintrag = konto.incoming_phone_numbers?.[0];
-  if (!eintrag) throw new Error(`${nummer} gehört diesem Twilio-Konto nicht.`);
+  const entry = account.incoming_phone_numbers?.[0];
+  if (!entry) throw new Error(`${number} gehört diesem Twilio-Konto nicht.`);
 
-  const schon = (await twilioAnfrage(
+  const already = (await twilioEnquiry(
     `https://trunking.twilio.com/v1/Trunks/${trunkSid}/PhoneNumbers`,
   )) as { phone_numbers?: Array<{ phone_number: string }> };
-  if ((schon.phone_numbers ?? []).some((p) => p.phone_number === nummer)) {
-    schritte.push(`${nummer} hing schon am Trunk.`);
+  if ((already.phone_numbers ?? []).some((p) => p.phone_number === number)) {
+    steps.push(`${number} hing schon am Trunk.`);
   } else {
-    await twilioAnfrage(`https://trunking.twilio.com/v1/Trunks/${trunkSid}/PhoneNumbers`, {
-      PhoneNumberSid: eintrag.sid,
+    await twilioEnquiry(`https://trunking.twilio.com/v1/Trunks/${trunkSid}/PhoneNumbers`, {
+      PhoneNumberSid: entry.sid,
     });
-    schritte.push(`${nummer} an den Trunk gehängt.`);
+    steps.push(`${number} an den Trunk gehängt.`);
   }
 
-  return schritte;
+  return steps;
 }
+
+// Preserve the existing module API for consumers.
+export type { Tier as Stufe };
+export { normalize as normalisiere };
+export { numberOffSip as nummerAusSip };
+export { tierFor as stufeFuer };
+export { log as protokolliere };
+export { actualTier as tatsaechlicheStufe };
+export { takeAn as nimmAn };
+export { assignFrom as weiseAb };
+export { twilioAccess as twilioZugang };
+export type { CallStartResult as AnrufStartErgebnis };
+export { startCall as starteAnruf };
+export { startCallWithStatus as starteAnrufMitStatus };
+export { lastCalls as letzteAnrufe };
+export { twilioConfigure as twilioEinrichten };

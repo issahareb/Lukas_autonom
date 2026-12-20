@@ -3,15 +3,15 @@
 import { Suspense, lazy, useEffect } from "react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
-import { SprachProvider, useT } from "@/lib/i18n";
-import { registriereVorlader, useUebergangsOrt } from "@/lib/transition";
+import { SprachProvider as LanguageProvider, useT } from "@/lib/i18n";
+import { registriereVorlader as registerPreloader, useUebergangsOrt as useTransitionalOrt } from "@/lib/transition";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Layout } from "@/components/layout";
 import { AuthGate } from "@/components/auth-gate";
-import { EinrichtungsGate } from "@/components/setup-gate";
+import { EinrichtungsGate as SetupGate } from "@/components/setup-gate";
 import NotFound from "@/pages/not-found";
 
 import Dashboard from "@/pages/dashboard";
@@ -23,31 +23,31 @@ import Studio from "@/pages/studio";
 import Diagnostics from "@/pages/diagnostics";
 import Approvals from "@/pages/approvals";
 import Proposals from "@/pages/proposals";
-import Meldungen from "@/pages/notifications";
-import Kennzahlen from "@/pages/metrics";
-import Zugaenge from "@/pages/credentials";
+import Notifications from "@/pages/notifications";
+import Metrics from "@/pages/metrics";
+import Credentials from "@/pages/credentials";
 import Skills from "@/pages/skills";
-import Firmenwissen from "@/pages/company-knowledge";
-import Einstellungen from "@/pages/settings";
+import CompanyKnowledge from "@/pages/company-knowledge";
+import Settings from "@/pages/settings";
 /*
  * The 3D view comes with 3.js — half a megabyte that no one who just wants to chat should load, so
  * only when the tab opens.
  */
-const ladeGehirn = () => import("@/pages/brain");
-const Gehirn = lazy(ladeGehirn);
+const loadBrain = () => import("@/pages/brain");
+const Brain = lazy(loadBrain);
 import Mcp from "@/pages/mcp";
-import Telefon from "@/pages/phone";
-const ladeChat = () => import("@/pages/chat");
-const ladeTelefonanfragen = () => import("@/pages/call-enquiries");
-const Telefonanfragen = lazy(ladeTelefonanfragen);
+import Phone from "@/pages/phone";
+const loadChat = () => import("@/pages/chat");
+const loadCallEnquiries = () => import("@/pages/call-enquiries");
+const CallEnquiries = lazy(loadCallEnquiries);
 
 /*
  * A page change is a morph: the browser holds the old image until the new page is ready. A reloaded
  * page would show "loads..." and tear the transition — so the parts come in front when idle.
  */
-function useVorladen() {
+function usePreload() {
   useEffect(() => {
-    const los = () => { void ladeChat(); void ladeTelefonanfragen(); void ladeGehirn(); };
+    const los = () => { void loadChat(); void loadCallEnquiries(); void loadBrain(); };
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
     if (w.requestIdleCallback) w.requestIdleCallback(los);
     else setTimeout(los, 1500);
@@ -55,15 +55,15 @@ function useVorladen() {
 }
 
 const BASIS = import.meta.env.BASE_URL.replace(/\/$/, "");
-registriereVorlader(`${BASIS}/chat`, ladeChat);
-registriereVorlader(`${BASIS}/telefonanfragen`, ladeTelefonanfragen);
-registriereVorlader(`${BASIS}/gehirn`, ladeGehirn);
+registerPreloader(`${BASIS}/chat`, loadChat);
+registerPreloader(`${BASIS}/telefonanfragen`, loadCallEnquiries);
+registerPreloader(`${BASIS}/gehirn`, loadBrain);
 
 const queryClient = new QueryClient();
 
 function Router() {
   const t = useT();
-  useVorladen();
+  usePreload();
   return (
     <Layout>
       <Suspense
@@ -73,21 +73,21 @@ function Router() {
         <Route path="/" component={Dashboard} />
         <Route path="/chat" component={Chat} />
         <Route path="/memory" component={Memory} />
-        <Route path="/gehirn" component={Gehirn} />
+        <Route path="/gehirn" component={Brain} />
         <Route path="/goals" component={Goals} />
         <Route path="/diary" component={Diary} />
         <Route path="/studio" component={Studio} />
         <Route path="/approvals" component={Approvals} />
-        <Route path="/meldungen" component={Meldungen} />
+        <Route path="/meldungen" component={Notifications} />
         <Route path="/proposals" component={Proposals} />
         <Route path="/mcp" component={Mcp} />
-        <Route path="/telefon" component={Telefon} />
-        <Route path="/telefonanfragen" component={Telefonanfragen} />
-        <Route path="/kennzahlen" component={Kennzahlen} />
-        <Route path="/zugaenge" component={Zugaenge} />
+        <Route path="/telefon" component={Phone} />
+        <Route path="/telefonanfragen" component={CallEnquiries} />
+        <Route path="/kennzahlen" component={Metrics} />
+        <Route path="/zugaenge" component={Credentials} />
         <Route path="/skills" component={Skills} />
-        <Route path="/firmenwissen" component={Firmenwissen} />
-        <Route path="/einstellungen" component={Einstellungen} />
+        <Route path="/firmenwissen" component={CompanyKnowledge} />
+        <Route path="/einstellungen" component={Settings} />
         <Route path="/diagnostics" component={Diagnostics} />
         <Route component={NotFound} />
       </Switch>
@@ -100,20 +100,20 @@ function App() {
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="lukas_design" disableTransitionOnChange>
     <MotionConfig reducedMotion="user">
-    <SprachProvider>
+    <LanguageProvider>
     <AuthGate>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
-          <EinrichtungsGate>
-            <WouterRouter hook={useUebergangsOrt} base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+          <SetupGate>
+            <WouterRouter hook={useTransitionalOrt} base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
               <Router />
             </WouterRouter>
-          </EinrichtungsGate>
+          </SetupGate>
           <Toaster />
         </TooltipProvider>
       </QueryClientProvider>
     </AuthGate>
-    </SprachProvider>
+    </LanguageProvider>
     </MotionConfig>
     </ThemeProvider>
   );

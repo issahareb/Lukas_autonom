@@ -7,24 +7,28 @@ function datum(value: unknown): Date {
   if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0,10) !== value) throw new RangeError('Ungültiges Kalenderdatum.');
   return d;
 }
-export type ZeitraumInput = { von?: unknown; bis?: unknown; vergleichVon?: unknown; vergleichBis?: unknown };
-export function verbrauchsZeitraum(input: ZeitraumInput = {}, jetzt = new Date()) {
-  const heute = jetzt.toISOString().slice(0,10);
+type PeriodInput = { von?: unknown; bis?: unknown; vergleichVon?: unknown; vergleichBis?: unknown };
+function usagePeriod(input: PeriodInput = {}, now = new Date()) {
+  const today = now.toISOString().slice(0,10);
   if ((input.von === undefined) !== (input.bis === undefined)) throw new RangeError('von und bis gemeinsam angeben.');
   // Default: seven completed UTC days, then the seven immediately before them.
-  const ende = input.bis === undefined ? new Date(datum(heute).getTime() - TAG) : datum(input.bis);
-  const anfang = input.von === undefined ? new Date(ende.getTime() - 6 * TAG) : datum(input.von);
-  const tage = (ende.getTime() - anfang.getTime()) / TAG + 1;
-  if (tage < 1 || tage > 90 || ende.getTime() > datum(heute).getTime()) throw new RangeError('Zeitraum muss 1 bis 90 Tage umfassen und darf nicht in der Zukunft liegen.');
-  const bisExklusiv = new Date(ende.getTime() + TAG);
+  const end = input.bis === undefined ? new Date(datum(today).getTime() - TAG) : datum(input.bis);
+  const start = input.von === undefined ? new Date(end.getTime() - 6 * TAG) : datum(input.von);
+  const days = (end.getTime() - start.getTime()) / TAG + 1;
+  if (days < 1 || days > 90 || end.getTime() > datum(today).getTime()) throw new RangeError('Zeitraum muss 1 bis 90 Tage umfassen und darf nicht in der Zukunft liegen.');
+  const untilExclusive = new Date(end.getTime() + TAG);
   if ((input.vergleichVon === undefined) !== (input.vergleichBis === undefined)) throw new RangeError('vergleichVon und vergleichBis gemeinsam angeben.');
-  const altVon = input.vergleichVon === undefined ? new Date(anfang.getTime()-tage*TAG) : datum(input.vergleichVon);
-  const altBis = input.vergleichBis === undefined ? new Date(anfang.getTime()-TAG) : datum(input.vergleichBis);
-  if ((altBis.getTime()-altVon.getTime())/TAG+1 !== tage || altBis >= anfang || (anfang.getTime()-altVon.getTime())/TAG>180) {
+  const oldFrom = input.vergleichVon === undefined ? new Date(start.getTime()-days*TAG) : datum(input.vergleichVon);
+  const oldUntil = input.vergleichBis === undefined ? new Date(start.getTime()-TAG) : datum(input.vergleichBis);
+  if ((oldUntil.getTime()-oldFrom.getTime())/TAG+1 !== days || oldUntil >= start || (start.getTime()-oldFrom.getTime())/TAG>180) {
     throw new RangeError('Vergleichsfenster muss gleich lang sein, vor dem aktuellen Fenster liegen und höchstens 180 Tage zurückreichen.');
   }
-  return { von: anfang.toISOString().slice(0,10), bis: ende.toISOString().slice(0,10), tage, seit: anfang, bisExklusiv,
-    vergleichVon: altVon.toISOString().slice(0,10),
-    vergleichBis: altBis.toISOString().slice(0,10),
-    vollstaendig: bisExklusiv.getTime() <= datum(heute).getTime(), zeitzone: 'UTC' as const };
+  return { von: start.toISOString().slice(0,10), bis: end.toISOString().slice(0,10), tage: days, seit: start, bisExklusiv: untilExclusive,
+    vergleichVon: oldFrom.toISOString().slice(0,10),
+    vergleichBis: oldUntil.toISOString().slice(0,10),
+    vollstaendig: untilExclusive.getTime() <= datum(today).getTime(), zeitzone: 'UTC' as const };
 }
+
+// Preserve the existing module API for consumers.
+export type { PeriodInput as ZeitraumInput };
+export { usagePeriod as verbrauchsZeitraum };

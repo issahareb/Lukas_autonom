@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { t as translate } from "@/lib/i18n";
-export type Knoten = {
+type Nodes = {
   id: string;
   art: string;
   titel: string;
@@ -11,21 +11,21 @@ export type Knoten = {
   datei: string;
   ordner: string;
 };
-export type Kante = { von: string; nach: string; art: string; gewicht: number };
-export type Gehirn = {
+type Edge = { von: string; nach: string; art: string; gewicht: number };
+type Brain = {
   stand: string;
-  knoten: Knoten[];
-  kanten: Kante[];
+  knoten: Nodes[];
+  kanten: Edge[];
   zahlen: Record<string, number>;
 };
-export type Raum = {
+type Room = {
   positionen: Float32Array;
   regionen: Uint8Array;
   grad: Uint32Array;
 };
 
 // Content areas, no claim about biological brain areas.
-export const BEREICHE = [
+const AREAS = [
   { name: "Erinnerungen", farbe: "#78baff", mitte: [-76, 20, 0] },
   { name: "Wissen", farbe: "#9f99ff", mitte: [70, 28, -8] },
   { name: "Erlebnisse", farbe: "#65d8ce", mitte: [-44, -63, 18] },
@@ -33,7 +33,7 @@ export const BEREICHE = [
   { name: "Beziehungen", farbe: "#87c8bc", mitte: [77, -52, 12] },
   { name: "Gefühle", farbe: "#d7a1d8", mitte: [-57, 91, -18] },
 ] as const;
-export const ARTEN: Record<string, string> = {
+const KINDS: Record<string, string> = {
   identitaet: "Identität",
   erinnerung: "Erinnerung",
   kategorie: "Kategorie",
@@ -50,7 +50,7 @@ export const ARTEN: Record<string, string> = {
   gefuehl: "Gefühl",
   meldung: "Meldung",
 };
-export function bereich(art: string): number {
+function area(art: string): number {
   if (["subjekt", "aussage"].includes(art)) return 1;
   if (["episode", "episodenart", "tagebuch", "meldung"].includes(art)) return 2;
   if (["ziel", "strategie"].includes(art)) return 3;
@@ -58,7 +58,7 @@ export function bereich(art: string): number {
   if (art === "gefuehl") return 5;
   return 0;
 }
-export const istHub = (art: string) =>
+const isHub = (art: string) =>
   ["identitaet", "thema", "kategorie", "subjekt", "episodenart"].includes(art);
 export function hash(s: string): number {
   let h = 2166136261;
@@ -66,11 +66,11 @@ export function hash(s: string): number {
     h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
 }
-export function normalisiere(g: Gehirn): Gehirn {
+function normalize(g: Brain): Brain {
   if (!g || !Array.isArray(g.knoten) || !Array.isArray(g.kanten))
     throw new Error(translate("Invalid memory data."));
   const ids = new Set<string>();
-  const knoten = g.knoten
+  const nodes = g.knoten
     .filter((k) => {
       if (!k || typeof k.id !== "string" || ids.has(k.id)) return false;
       ids.add(k.id);
@@ -87,7 +87,7 @@ export function normalisiere(g: Gehirn): Gehirn {
         : 0.2,
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
-  const kanten = g.kanten
+  const edges = g.kanten
     .filter((e) => e && ids.has(e.von) && ids.has(e.nach) && e.von !== e.nach)
     .map((e) => ({
       ...e,
@@ -100,37 +100,37 @@ export function normalisiere(g: Gehirn): Gehirn {
         `${b.von}/${b.nach}/${b.art}`,
       ),
     );
-  return { ...g, knoten, kanten };
+  return { ...g, knoten: nodes, kanten: edges };
 }
 
 /** Stable, bounded clustered layout. All iterations run in a module worker. */
-export function lege(g: Gehirn): Raum {
+function create(g: Brain): Room {
   const n = g.knoten.length;
-  const positionen = new Float32Array(n * 3);
-  const regionen = new Uint8Array(n);
+  const positions = new Float32Array(n * 3);
+  const regions = new Uint8Array(n);
   const grad = new Uint32Array(n);
   const idx = new Map(g.knoten.map((k, i) => [k.id, i]));
-  const paare = g.kanten.map((e) => [
+  const pairs = g.kanten.map((e) => [
     idx.get(e.von)!,
     idx.get(e.nach)!,
     e.gewicht,
   ]);
-  const anker = new Float32Array(n * 3);
-  const nachbarn: number[][] = Array.from({ length: n }, () => []);
-  for (const [a, b] of paare) {
+  const anchors = new Float32Array(n * 3);
+  const neighbors: number[][] = Array.from({ length: n }, () => []);
+  for (const [a, b] of pairs) {
     grad[a]++;
     grad[b]++;
-    nachbarn[a].push(b);
-    nachbarn[b].push(a);
+    neighbors[a].push(b);
+    neighbors[b].push(a);
   }
-  const anz = BEREICHE.map(
+  const anz = AREAS.map(
     (_, r) =>
-      g.knoten.filter((k) => k.art !== "identitaet" && bereich(k.art) === r)
+      g.knoten.filter((k) => k.art !== "identitaet" && area(k.art) === r)
         .length,
   );
   g.knoten.forEach((k, i) => {
-    const r = bereich(k.art);
-    regionen[i] = r;
+    const r = area(k.art);
+    regions[i] = r;
     if (k.art === "identitaet") return;
     const h = hash(k.id);
     const u = (h % 65521) / 65521;
@@ -141,8 +141,8 @@ export function lege(g: Gehirn): Raum {
     const radius =
       (24 + Math.min(34, Math.cbrt(anz[r]) * 5)) * Math.cbrt(0.1 + w * 0.9);
     const xy = Math.sqrt(1 - z * z);
-    const c = BEREICHE[r].mitte;
-    positionen.set(
+    const c = AREAS[r].mitte;
+    positions.set(
       [
         c[0] + Math.cos(theta) * xy * radius,
         c[1] + Math.sin(theta) * xy * radius * 0.78,
@@ -151,21 +151,21 @@ export function lege(g: Gehirn): Raum {
       i * 3,
     );
   });
-  anker.set(positionen);
+  anchors.set(positions);
   // Child memories settle near their real topic/category, never invented edges.
   g.knoten.forEach((k, i) => {
-    if (istHub(k.art)) return;
-    const hubs = nachbarn[i].filter(
+    if (isHub(k.art)) return;
+    const hubs = neighbors[i].filter(
       (j) =>
-        istHub(g.knoten[j].art) &&
+        isHub(g.knoten[j].art) &&
         g.knoten[j].art !== "identitaet" &&
-        regionen[j] === regionen[i],
+        regions[j] === regions[i],
     );
     if (!hubs.length) return;
     for (let d = 0; d < 3; d++)
-      anker[i * 3 + d] =
-        anker[i * 3 + d] * 0.45 +
-        (hubs.reduce((s, j) => s + positionen[j * 3 + d], 0) / hubs.length) *
+      anchors[i * 3 + d] =
+        anchors[i * 3 + d] * 0.45 +
+        (hubs.reduce((s, j) => s + positions[j * 3 + d], 0) / hubs.length) *
           0.55;
   });
   const forces = new Float32Array(n * 3),
@@ -175,25 +175,25 @@ export function lege(g: Gehirn): Raum {
     const grid = new Map<string, number[]>();
     for (let i = 0; i < n; i++) {
       const p = i * 3,
-        key = `${Math.floor(positionen[p] / cell)},${Math.floor(positionen[p + 1] / cell)},${Math.floor(positionen[p + 2] / cell)}`;
+        key = `${Math.floor(positions[p] / cell)},${Math.floor(positions[p + 1] / cell)},${Math.floor(positions[p + 2] / cell)}`;
       const list = grid.get(key);
       if (list) list.push(i);
       else grid.set(key, [i]);
     }
     for (let i = 0; i < n; i++) {
       const p = i * 3,
-        cx = Math.floor(positionen[p] / cell),
-        cy = Math.floor(positionen[p + 1] / cell),
-        cz = Math.floor(positionen[p + 2] / cell);
+        cx = Math.floor(positions[p] / cell),
+        cy = Math.floor(positions[p + 1] / cell),
+        cz = Math.floor(positions[p + 2] / cell);
       for (let x = -1; x <= 1; x++)
         for (let y = -1; y <= 1; y++)
           for (let z = -1; z <= 1; z++) {
             for (const j of grid.get(`${cx + x},${cy + y},${cz + z}`) ?? []) {
               if (j <= i) continue;
               const q = j * 3,
-                dx = positionen[p] - positionen[q],
-                dy = positionen[p + 1] - positionen[q + 1],
-                dz = positionen[p + 2] - positionen[q + 2];
+                dx = positions[p] - positions[q],
+                dy = positions[p + 1] - positions[q + 1],
+                dz = positions[p + 2] - positions[q + 2];
               const d2 = Math.max(0.2, dx * dx + dy * dy + dz * dz),
                 f = Math.min(1.2, 13 / d2);
               for (const [d, delta] of [
@@ -207,16 +207,16 @@ export function lege(g: Gehirn): Raum {
             }
           }
     }
-    for (const [a, b, weight] of paare) {
+    for (const [a, b, weight] of pairs) {
       if (
-        regionen[a] !== regionen[b] ||
+        regions[a] !== regions[b] ||
         g.knoten[a].art === "identitaet" ||
         g.knoten[b].art === "identitaet"
       )
         continue;
       const f = 0.004 + weight * 0.008;
       for (let d = 0; d < 3; d++) {
-        const delta = (positionen[b * 3 + d] - positionen[a * 3 + d]) * f;
+        const delta = (positions[b * 3 + d] - positions[a * 3 + d]) * f;
         forces[a * 3 + d] += delta;
         forces[b * 3 + d] -= delta;
       }
@@ -225,30 +225,30 @@ export function lege(g: Gehirn): Raum {
       if (g.knoten[i].art === "identitaet") continue;
       for (let d = 0; d < 3; d++) {
         const p = i * 3 + d;
-        positionen[p] +=
+        positions[p] +=
           Math.max(
             -2,
-            Math.min(2, forces[p] + (anker[p] - positionen[p]) * 0.06),
+            Math.min(2, forces[p] + (anchors[p] - positions[p]) * 0.06),
           ) *
           (1 - step / 90);
       }
     }
   }
-  return { positionen, regionen, grad };
+  return { positionen: positions, regionen: regions, grad };
 }
 
 /** Undirected exploration of stored relations, restricted to visible nodes. */
-export function umfeld(
-  g: Gehirn,
+function environment(
+  g: Brain,
   start: string | null,
-  sichtbar: Set<string>,
-  tiefe: number,
+  visible: Set<string>,
+  depth: number,
 ): Map<string, number> {
   const dist = new Map<string, number>();
-  if (!start || !sichtbar.has(start)) return dist;
+  if (!start || !visible.has(start)) return dist;
   const adj = new Map<string, string[]>();
   for (const e of g.kanten) {
-    if (!sichtbar.has(e.von) || !sichtbar.has(e.nach)) continue;
+    if (!visible.has(e.von) || !visible.has(e.nach)) continue;
     for (const [a, b] of [
       [e.von, e.nach],
       [e.nach, e.von],
@@ -263,7 +263,7 @@ export function umfeld(
   for (let i = 0; i < queue.length; i++) {
     const id = queue[i],
       d = dist.get(id)!;
-    if (d >= tiefe) continue;
+    if (d >= depth) continue;
     for (const next of adj.get(id) ?? [])
       if (!dist.has(next)) {
         dist.set(next, d + 1);
@@ -272,3 +272,16 @@ export function umfeld(
   }
   return dist;
 }
+
+// Preserve the existing module API for consumers.
+export type { Nodes as Knoten };
+export type { Edge as Kante };
+export type { Brain as Gehirn };
+export type { Room as Raum };
+export { AREAS as BEREICHE };
+export { KINDS as ARTEN };
+export { area as bereich };
+export { isHub as istHub };
+export { normalize as normalisiere };
+export { create as lege };
+export { environment as umfeld };

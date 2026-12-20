@@ -11,7 +11,7 @@ const previous=globalThis.fetch, keys=["LUKAS_TELEFON_ANBIETER","TELNYX_APP_ID",
 const saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
 try {
   await build({stdin:{contents:'export * from "./src/lib/ai/live-output-audio.ts"; export * from "./src/lib/phone-media-diagnostics.ts";',resolveDir:process.cwd(),loader:"ts"},outfile:out,bundle:true,platform:"node",format:"esm",logLevel:"silent"});
-  const {LiveOutputAudio,inspectRecentTelefonMedia}=await import(pathToFileURL(out).href);
+  const {LiveOutputAudio,inspectRecentTelefonMedia: inspectRecentPhoneMedia}=await import(pathToFileURL(out).href);
   const stats=new LiveOutputAudio(), delta=Buffer.from([1,0,0,0]).toString("base64"), silence=Buffer.alloc(4).toString("base64");
   stats.resetContinuity();
   assert.equal(stats.observe({delta,start_ms:0,end_ms:100},0),true);
@@ -55,15 +55,15 @@ try {
       {connection_id:"private-app",started_at:"2026-10-08T15:30:39Z",mos:mode==="no_fields"?null:"4.2",codec:mode==="no_fields"?"private-codec":"opus",from:"private-number"},
     ]});
   };
-  const report=await inspectRecentTelefonMedia(clock);
+  const report=await inspectRecentPhoneMedia(clock);
   assert.equal(report.status,"metadata_available");assert.equal(report.recordsScanned,2);assert.equal(report.matchingRecords,1);
   assert.deepEqual(report.legs,[{startedAt:"2026-10-08T15:30:39.000Z",mos:4.2,codec:"OPUS"}]);
   assert.ok(!JSON.stringify(report).includes("private"));
-  mode="no_fields";assert.equal((await inspectRecentTelefonMedia(clock)).status,"quality_fields_unavailable");
-  mode="malformed";assert.equal((await inspectRecentTelefonMedia(clock)).status,"invalid_response");
-  mode="error";const error=await inspectRecentTelefonMedia(clock);assert.equal(error.status,"provider_read_failed");assert.ok(!JSON.stringify(error).includes("private-error"));
+  mode="no_fields";assert.equal((await inspectRecentPhoneMedia(clock)).status,"quality_fields_unavailable");
+  mode="malformed";assert.equal((await inspectRecentPhoneMedia(clock)).status,"invalid_response");
+  mode="error";const error=await inspectRecentPhoneMedia(clock);assert.equal(error.status,"provider_read_failed");assert.ok(!JSON.stringify(error).includes("private-error"));
   const before=requests.length;process.env.LUKAS_TELEFON_ANBIETER="twilio";
-  assert.equal((await inspectRecentTelefonMedia(clock)).status,"not_checked");assert.equal(requests.length,before);
+  assert.equal((await inspectRecentPhoneMedia(clock)).status,"not_checked");assert.equal(requests.length,before);
   console.log("Phone media checks passed: startup audio activity, bounded timing counters, reconnect continuity and metadata-only provider reads.");
 } finally {
   globalThis.fetch=previous;

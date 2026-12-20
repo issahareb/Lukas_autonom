@@ -10,7 +10,7 @@ import { z } from "zod";
  * not a team. If he notices that he has the same kind of assignment constantly, he should hire an
  * employee and be able to call him again next time. `tools` are the names of the tools that this
  * employee is allowed to use. What is not in it, he does not have — that is the whole difference
- * between a role and a second Luke.
+ * between a role and a second Lukas.
  */
 export const subagentsTable = pgTable("lukas_subagents", {
   id: serial("id").primaryKey(),

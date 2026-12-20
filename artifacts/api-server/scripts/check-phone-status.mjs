@@ -15,25 +15,25 @@ try {
   const out = join(dir, "pure.mjs");
   await build({ stdin: { contents: 'export * from "./src/lib/phone-status.ts"; export * from "./src/lib/current-call.ts";', resolveDir: process.cwd(), loader: "ts" }, outfile: out, bundle: true,
     platform: "node", format: "esm", packages: "external", alias: { "@workspace/db": stub } });
-  const { naechsterStatus: next, anrufErgebnis: result, aktuellerAnruf, merkeTelefonSitzung, entferneTelefonSitzung } = await import(out);
-  const jetzt = Date.now();
-  const oldCall = { kontextId: "old", ergebnis: "verbunden", createdAt: new Date(jetzt - 86_400_000) };
-  assert.equal(aktuellerAnruf(oldCall, jetzt).ergebnis, "unbekannt", "Persisted connection after restart is not evidence of an ongoing call");
+  const { naechsterStatus: next, anrufErgebnis: result, aktuellerAnruf: currentCall, merkeTelefonSitzung: recordPhoneSession, entferneTelefonSitzung: removePhoneSession } = await import(out);
+  const nowValue = Date.now();
+  const oldCall = { kontextId: "old", ergebnis: "verbunden", createdAt: new Date(nowValue - 86_400_000) };
+  assert.equal(currentCall(oldCall, nowValue).ergebnis, "unbekannt", "Persisted connection after restart is not evidence of an ongoing call");
   assert.equal(oldCall.ergebnis, "verbunden", "Read projection preserves historical evidence");
-  for (const ergebnis of ["gewaehlt", "klingelt", "angenommen", "verbunden"]) {
-    assert.equal(aktuellerAnruf({ ...oldCall, ergebnis }, jetzt).ergebnis, "unbekannt");
+  for (const resultValue of ["gewaehlt", "klingelt", "angenommen", "verbunden"]) {
+    assert.equal(currentCall({ ...oldCall, ergebnis: resultValue }, nowValue).ergebnis, "unbekannt");
   }
-  assert.equal(aktuellerAnruf({ ...oldCall, kontextId: null, ergebnis: "angenommen" }, jetzt).ergebnis, "unbekannt", "Legacy incoming calls are not counted forever");
-  assert.equal(aktuellerAnruf({ ...oldCall, ergebnis: "gewaehlt", createdAt: new Date(jetzt - 1000) }, jetzt).ergebnis, "gewaehlt");
-  merkeTelefonSitzung("session-a", "old");
-  merkeTelefonSitzung("session-b", "other");
-  assert.equal(aktuellerAnruf(oldCall, jetzt).ergebnis, "verbunden");
-  assert.equal(aktuellerAnruf({ ...oldCall, kontextId: "other" }, jetzt).ergebnis, "verbunden");
-  assert.equal(aktuellerAnruf({ ...oldCall, ergebnis: "beendet" }, jetzt).ergebnis, "beendet", "Runtime session must not revive a terminal callback");
-  entferneTelefonSitzung("session-a");
-  assert.equal(aktuellerAnruf(oldCall, jetzt).ergebnis, "unbekannt");
-  assert.equal(aktuellerAnruf({ ...oldCall, kontextId: "other" }, jetzt).ergebnis, "verbunden", "Ending one call does not affect another call");
-  entferneTelefonSitzung("session-b");
+  assert.equal(currentCall({ ...oldCall, kontextId: null, ergebnis: "angenommen" }, nowValue).ergebnis, "unbekannt", "Legacy incoming calls are not counted forever");
+  assert.equal(currentCall({ ...oldCall, ergebnis: "gewaehlt", createdAt: new Date(nowValue - 1000) }, nowValue).ergebnis, "gewaehlt");
+  recordPhoneSession("session-a", "old");
+  recordPhoneSession("session-b", "other");
+  assert.equal(currentCall(oldCall, nowValue).ergebnis, "verbunden");
+  assert.equal(currentCall({ ...oldCall, kontextId: "other" }, nowValue).ergebnis, "verbunden");
+  assert.equal(currentCall({ ...oldCall, ergebnis: "beendet" }, nowValue).ergebnis, "beendet", "Runtime session must not revive a terminal callback");
+  removePhoneSession("session-a");
+  assert.equal(currentCall(oldCall, nowValue).ergebnis, "unbekannt");
+  assert.equal(currentCall({ ...oldCall, kontextId: "other" }, nowValue).ergebnis, "verbunden", "Ending one call does not affect another call");
+  removePhoneSession("session-b");
   globalThis.telefonStatusRows = [oldCall, { ...oldCall, kontextId: "new", ergebnis: "gewaehlt", createdAt: new Date() }];
   const report = JSON.parse(await (await import(out)).telefonStatus());
   assert.equal(report.anrufe[0].status, "Aktueller Anrufstatus nicht bestätigt");
@@ -44,7 +44,7 @@ try {
   }
   assert.equal(next("in-progress", "ringing"), "in-progress");
   assert.equal(next("queued", "unknown"), "queued");
-  const call = (zielStatus, sipStatus = "", liveBereit = false) => result({ zielStatus, sipStatus, liveBereit });
+  const call = (goalStatus, sipStatus = "", liveReady = false) => result({ zielStatus: goalStatus, sipStatus, liveBereit: liveReady });
   assert.equal(call("queued"), "gewaehlt");
   assert.equal(call("ringing"), "klingelt");
   assert.equal(call("in-progress"), "angenommen");

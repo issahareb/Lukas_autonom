@@ -8,32 +8,37 @@ import type { LukasMood } from "@/components/lukas-avatar";
  * here (the chat while a response is being made; the language session while being spoken). Each
  * source has a key so that one ending session does not erase the state of another.
  */
-const quellen = new Map<string, LukasMood>();
-const hoerer = new Set<() => void>();
+const sources = new Map<string, LukasMood>();
+const listener = new Set<() => void>();
 let stand: LukasMood = "idle";
 
 const RANG: Record<LukasMood, number> = { idle: 0, thinking: 1, listening: 2, speaking: 3 };
 
-function neu() {
+function newValue() {
   let best: LukasMood = "idle";
-  for (const m of quellen.values()) if (RANG[m] > RANG[best]) best = m;
-  if (best !== stand) { stand = best; hoerer.forEach((h) => h()); }
+  for (const m of sources.values()) if (RANG[m] > RANG[best]) best = m;
+  if (best !== stand) { stand = best; listener.forEach((h) => h()); }
 }
 
-export function setzeLukasZustand(quelle: string, zustand: LukasMood | null) {
-  if (!zustand || zustand === "idle") quellen.delete(quelle);
-  else quellen.set(quelle, zustand);
-  neu();
+function setLukasState(source: string, state: LukasMood | null) {
+  if (!state || state === "idle") sources.delete(source);
+  else sources.set(source, state);
+  newValue();
 }
 
-export function useLukasZustand() {
-  return useSyncExternalStore((h) => { hoerer.add(h); return () => hoerer.delete(h); }, () => stand, () => stand);
+function useLukasState() {
+  return useSyncExternalStore((h) => { listener.add(h); return () => listener.delete(h); }, () => stand, () => stand);
 }
 
 /** Reports a condition as long as the component holds it, and cleans up afterwards. */
-export function useMeldeLukasZustand(quelle: string, zustand: LukasMood) {
+function useReportLukasState(source: string, state: LukasMood) {
   useEffect(() => {
-    setzeLukasZustand(quelle, zustand);
-    return () => setzeLukasZustand(quelle, null);
-  }, [quelle, zustand]);
+    setLukasState(source, state);
+    return () => setLukasState(source, null);
+  }, [source, state]);
 }
+
+// Preserve the existing module API for consumers.
+export { setLukasState as setzeLukasZustand };
+export { useLukasState as useLukasZustand };
+export { useReportLukasState as useMeldeLukasZustand };

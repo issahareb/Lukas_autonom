@@ -17,28 +17,28 @@
 import { logger } from "./logger";
 
 /** After how many failures in succession will be closed. */
-const SCHWELLE = Number(process.env.LUKAS_AUSFALL_SCHWELLE ?? 2);
+const THRESHOLD = Number(process.env.LUKAS_AUSFALL_SCHWELLE ?? 2);
 
 /** How long will it last before it is allowed to pass through again? */
-const ABKUEHLUNG_MS = Number(process.env.LUKAS_AUSFALL_ABKUEHLUNG_MIN ?? 5) * 60 * 1000;
+const COOLDOWN_MS = Number(process.env.LUKAS_AUSFALL_ABKUEHLUNG_MIN ?? 5) * 60 * 1000;
 
-type Zustand = {
+type State = {
   fehlschlaege: number;
   offenBis: number;
   grund: string;
 };
 
-const bereiche = new Map<string, Zustand>();
+const areas = new Map<string, State>();
 
 /**
  * Is the area just known to have failed? Returns the reason, not just a yes — the caller is supposed
  * to be able to pass the same sentence that the real failure would have produced. A "just
  * unavailable" without reason would be for Lukas a new kind of Raetsel instead of a saving.
  */
-export function ausgefallen(bereich: string, jetzt = Date.now()): string | null {
-  const z = bereiche.get(bereich);
-  if (!z || z.fehlschlaege < SCHWELLE) return null;
-  if (jetzt >= z.offenBis) {
+function unavailable(area: string, nowValue = Date.now()): string | null {
+  const z = areas.get(area);
+  if (!z || z.fehlschlaege < THRESHOLD) return null;
+  if (nowValue >= z.offenBis) {
     /*
      * The counter stops — if the attempt is made, the success() is bare; if it fails, then the
      * failure() pushes the window further, so that the counter does not try again on every call, but
@@ -46,49 +46,56 @@ export function ausgefallen(bereich: string, jetzt = Date.now()): string | null 
      */
     return null;
   }
-  const restSek = Math.ceil((z.offenBis - jetzt) / 1000);
+  const restSeconds = Math.ceil((z.offenBis - nowValue) / 1000);
   return (
     `${z.grund}\n\n(Das ist die gespeicherte Diagnose vom letzten Versuch — es wurde gar ` +
     `nicht erst wieder verbunden, weil derselbe Weg schon ${z.fehlschlaege} Mal in Folge ` +
-    `gescheitert ist. In ${restSek} Sekunden wird es wieder versucht. Bis dahin bringt ` +
+    `gescheitert ist. In ${restSeconds} Sekunden wird es wieder versucht. Bis dahin bringt ` +
     `es nichts, es erneut aufzurufen — auch nicht mit einem anderen Werkzeug, das ` +
     `denselben Weg nimmt.)`
   );
 }
 
-export function merkeAusfall(bereich: string, grund: string, jetzt = Date.now()): void {
-  const z = bereiche.get(bereich) ?? { fehlschlaege: 0, offenBis: 0, grund: "" };
+function recordOutage(area: string, reason: string, nowValue = Date.now()): void {
+  const z = areas.get(area) ?? { fehlschlaege: 0, offenBis: 0, grund: "" };
   z.fehlschlaege++;
-  z.grund = grund;
-  z.offenBis = jetzt + ABKUEHLUNG_MS;
-  bereiche.set(bereich, z);
+  z.grund = reason;
+  z.offenBis = nowValue + COOLDOWN_MS;
+  areas.set(area, z);
 
-  if (z.fehlschlaege === SCHWELLE) {
+  if (z.fehlschlaege === THRESHOLD) {
     logger.warn(
-      { bereich, fehlschlaege: z.fehlschlaege },
+      { bereich: area, fehlschlaege: z.fehlschlaege },
       "Area marked as failed — further attempts abbreviated",
     );
   }
 }
 
-export function merkeErfolg(bereich: string): void {
-  const z = bereiche.get(bereich);
+function recordSuccess(area: string): void {
+  const z = areas.get(area);
   if (!z) return;
-  if (z.fehlschlaege >= SCHWELLE) {
-    logger.info({ bereich }, "The area answers again");
+  if (z.fehlschlaege >= THRESHOLD) {
+    logger.info({ bereich: area }, "The area answers again");
   }
-  bereiche.delete(bereich);
+  areas.delete(area);
 }
 
 /** For tests and for the diagnostic view. */
-export function ausfallStand(): Array<{ bereich: string; fehlschlaege: number; grund: string }> {
-  return [...bereiche.entries()].map(([bereich, z]) => ({
-    bereich,
+function outageStand(): Array<{ bereich: string; fehlschlaege: number; grund: string }> {
+  return [...areas.entries()].map(([area, z]) => ({
+    bereich: area,
     fehlschlaege: z.fehlschlaege,
     grund: z.grund,
   }));
 }
 
-export function ausfaelleZuruecksetzen(): void {
-  bereiche.clear();
+function outagesReset(): void {
+  areas.clear();
 }
+
+// Preserve the existing module API for consumers.
+export { unavailable as ausgefallen };
+export { recordOutage as merkeAusfall };
+export { recordSuccess as merkeErfolg };
+export { outageStand as ausfallStand };
+export { outagesReset as ausfaelleZuruecksetzen };

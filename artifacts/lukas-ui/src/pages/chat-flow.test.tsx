@@ -146,18 +146,18 @@ describe("Real chat site: navigation and input",()=>{
 
   it("shows the answer live and the work history as a foldable line",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');
-    let schreibe:(t:string)=>void=()=>{};let schliesse=()=>{};
-    vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?Promise.resolve(new Response(new ReadableStream({start(c){const enc=new TextEncoder();schreibe=(t)=>c.enqueue(enc.encode(t));schliesse=()=>c.close();}}),{headers:{'Content-Type':'text/event-stream'}})):Promise.resolve(Response.json([]))));
+    let write:(t:string)=>void=()=>{};let closeValue=()=>{};
+    vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?Promise.resolve(new Response(new ReadableStream({start(c){const enc=new TextEncoder();write=(t)=>c.enqueue(enc.encode(t));closeValue=()=>c.close();}}),{headers:{'Content-Type':'text/event-stream'}})):Promise.resolve(Response.json([]))));
     const user=userEvent.setup();render(<Chat/>);
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Worauf läufst du?');
     await user.click(screen.getByRole('button',{name:'Senden'}));
-    const p=(o:unknown)=>schreibe(`data: ${JSON.stringify(o)}\n\n`);
+    const p=(o:unknown)=>write(`data: ${JSON.stringify(o)}\n\n`);
     await waitFor(()=>expect(vi.mocked(fetch).mock.calls.some(([u])=>String(u).endsWith('/messages'))).toBe(true));
     expect(screen.getByRole('button',{name:'Antwort stoppen'})).toBeInTheDocument();
     p({savedMessageId:9});
     expect(await screen.findByRole('button',{name:/Denkt nach/})).toHaveAttribute('aria-expanded','false');
     p({denken:'Ich prüfe mein Selbstbild.'});
-    const kopf=await screen.findByRole('button',{name:/Ich prüfe mein Selbstbild/});
+    const header=await screen.findByRole('button',{name:/Ich prüfe mein Selbstbild/});
     p({delta:'Ich schaue '});p({delta:'kurz nach.'});
     expect(await screen.findByText('Ich schaue kurz nach.')).toBeInTheDocument();
     p({zwischen:true});p({tool:'github_read_path'});
@@ -167,7 +167,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.click(screen.getByRole('button',{name:/Denkt nach|Selbstbild/}));
     expect(screen.getByText(/Ich prüfe mein Selbstbild\.\s+Ich schaue kurz nach\./)).toBeInTheDocument();
     expect(screen.getByRole('button',{name:/Datei gelesen\s*src\/x\.ts/})).toBeInTheDocument();
-    expect(kopf).toBeDefined();
+    expect(header).toBeDefined();
     p({delta:'Auf '});p({delta:'GPT'});
     expect(await screen.findByText('Auf GPT')).toBeInTheDocument();
     p({neustart:true});p({delta:'Auf Claude'});
@@ -176,7 +176,7 @@ describe("Real chat site: navigation and input",()=>{
     p({content:'Ich laufe auf openai:gpt-6.3-terra.'});
     expect(await screen.findByText('Ich laufe auf openai:gpt-6.3-terra.')).toBeInTheDocument();
     // Wait for the final frame and post-stream state updates before cleanup.
-    await act(async () => { p({done:true}); schliesse(); });
+    await act(async () => { p({done:true}); closeValue(); });
     expect(screen.queryByRole('button',{name:'Antwort stoppen'})).not.toBeInTheDocument();
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toBeEnabled();
   });
@@ -192,7 +192,7 @@ describe("Real chat site: navigation and input",()=>{
     expect(knopf).toHaveAttribute('aria-expanded','false');
     expect(screen.queryByText('Datei gelesen')).not.toBeInTheDocument();
     await user.click(knopf);
-    const liste=screen.getByRole('list',{name:'Arbeitsschritte'});
-    expect(liste.textContent).toMatch(/Erst die Datei lesen\..*Datei gelesen.*Werkzeug gesucht.*Jetzt antworten\..*Fertig/);
+    const list=screen.getByRole('list',{name:'Arbeitsschritte'});
+    expect(list.textContent).toMatch(/Erst die Datei lesen\..*Datei gelesen.*Werkzeug gesucht.*Jetzt antworten\..*Fertig/);
   });
 });

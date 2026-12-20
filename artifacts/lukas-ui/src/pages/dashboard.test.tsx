@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * The front page. It's the first thing you see about Luke, and it has few moving parts — but each of
+ * The front page. It's the first thing you see about Lukas, and it has few moving parts — but each of
  * them says something, so it's not whether it's pretty (it can't be a test), but whether the
- * statements are true: 1. The character shows the state in which Luke is REALLY. A character who
+ * statements are true: 1. The character shows the state in which Lukas is REALLY. A character who
  * "listens" while the mic is off is worse than no display at all. 2 The button on the right changes
  * with what you do. If the wrong one is there, a click does not send the question — or opens the
  * microphone without asking. 3 The question is not lost. It is passed to the chat; if it does not
@@ -13,14 +13,14 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const navigiert: string[] = [];
+const navigated: string[] = [];
 vi.mock("wouter", () => ({
-  useLocation: () => ["/", (ziel: string) => navigiert.push(ziel)],
+  useLocation: () => ["/", (goal: string) => navigated.push(goal)],
 }));
 
 // The voice channel is provided: a real WebRTC connection has lost nothing in a test, and here is
 // checked what the site does DARAUS.
-const sprachStand = {
+const voiceStand = {
   status: "aus" as string,
   fehler: null as string | null,
   zeilen: [] as { role: "user" | "assistant"; text: string }[],
@@ -31,7 +31,7 @@ const sprachStand = {
   beenden: vi.fn(),
 };
 vi.mock("@/hooks/use-voice-session", () => ({
-  useSprachsitzung: () => sprachStand,
+  useSprachsitzung: () => voiceStand,
 }));
 vi.mock("@/hooks/use-audio-level", () => ({
   useAudioPegel: () => ({ current: 0 }),
@@ -69,9 +69,9 @@ import Dashboard from "./dashboard";
 import { readHandoff } from "@/lib/chat-draft";
 
 beforeEach(() => {
-  navigiert.length = 0;
+  navigated.length = 0;
   sessionStorage.clear();
-  Object.assign(sprachStand, {
+  Object.assign(voiceStand, {
     status: "aus",
     fehler: null,
     zeilen: [],
@@ -89,12 +89,12 @@ describe("Startseite", () => {
   });
 
   it("shows 'listen' and 'speak' exactly when it is so", () => {
-    sprachStand.status = "hoert";
-    sprachStand.aktiv = true;
+    voiceStand.status = "hoert";
+    voiceStand.aktiv = true;
     const { rerender } = render(<Dashboard />);
     expect(document.querySelector('.home-character [data-mood="listening"]')).toBeTruthy();
 
-    sprachStand.status = "spricht";
+    voiceStand.status = "spricht";
     rerender(<Dashboard />);
     expect(document.querySelector('.home-character [data-mood="speaking"]')).toBeTruthy();
   });
@@ -106,9 +106,9 @@ describe("Startseite", () => {
   });
 
   it("Changes to Send as soon as something is in the field", async () => {
-    const nutzer = userEvent.setup();
+    const user = userEvent.setup();
     render(<Dashboard />);
-    await nutzer.type(screen.getByLabelText("Frage an Lukas"), "Was ist heute wichtig?");
+    await user.type(screen.getByLabelText("Frage an Lukas"), "Was ist heute wichtig?");
 
     expect(screen.getByLabelText("Senden")).toBeTruthy();
     // Otherwise, a click on the same spot opened the microphone unasked.
@@ -116,46 +116,46 @@ describe("Startseite", () => {
   });
 
   it("passes the question to the chat and emptys the field", async () => {
-    const nutzer = userEvent.setup();
+    const user = userEvent.setup();
     render(<Dashboard />);
-    const feld = screen.getByLabelText("Frage an Lukas") as HTMLTextAreaElement;
-    await nutzer.type(feld, "Wie steht es um die Ziele?");
-    await nutzer.click(screen.getByLabelText("Senden"));
+    const field = screen.getByLabelText("Frage an Lukas") as HTMLTextAreaElement;
+    await user.type(field, "Wie steht es um die Ziele?");
+    await user.click(screen.getByLabelText("Senden"));
 
     await waitFor(() => {
       expect(readHandoff()?.content).toBe("Wie steht es um die Ziele?");
       expect(readHandoff()?.mode).toBe("send");
     });
-    expect(navigiert).toContain("/chat");
-    expect(feld.value).toBe("");
+    expect(navigated).toContain("/chat");
+    expect(field.value).toBe("");
   });
 
   it("Do not send an empty question", async () => {
-    const nutzer = userEvent.setup();
+    const user = userEvent.setup();
     render(<Dashboard />);
     // Only spaces: the key remains the voice, there is nothing to send.
-    await nutzer.type(screen.getByLabelText("Frage an Lukas"), "   ");
+    await user.type(screen.getByLabelText("Frage an Lukas"), "   ");
     expect(screen.queryByLabelText("Senden")).toBeNull();
     expect(sessionStorage.getItem("lukas_startfrage")).toBeNull();
-    expect(navigiert).toHaveLength(0);
+    expect(navigated).toHaveLength(0);
   });
 
   it("starts the conversation on click and ends it on the same place", async () => {
-    const nutzer = userEvent.setup();
+    const user = userEvent.setup();
     const { rerender } = render(<Dashboard />);
-    await nutzer.click(screen.getByLabelText("Mit Lukas sprechen"));
-    expect(sprachStand.starten).toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Mit Lukas sprechen"));
+    expect(voiceStand.starten).toHaveBeenCalled();
 
-    sprachStand.status = "hoert";
-    sprachStand.aktiv = true;
+    voiceStand.status = "hoert";
+    voiceStand.aktiv = true;
     rerender(<Dashboard />);
-    await nutzer.click(screen.getByLabelText("Gespräch beenden"));
-    expect(sprachStand.beenden).toHaveBeenCalled();
+    await user.click(screen.getByLabelText("Gespräch beenden"));
+    expect(voiceStand.beenden).toHaveBeenCalled();
   });
 
   it("indicates a voice connection error instead of remaining silent", () => {
-    sprachStand.status = "fehler";
-    sprachStand.fehler = "Mikrofon nicht erlaubt";
+    voiceStand.status = "fehler";
+    voiceStand.fehler = "Mikrofon nicht erlaubt";
     render(<Dashboard />);
     expect(screen.getByText("Mikrofon nicht erlaubt")).toBeTruthy();
   });
@@ -171,9 +171,9 @@ describe("Startseite", () => {
   });
 
   it("leads from a tile to where more of it stands", async () => {
-    const nutzer = userEvent.setup();
+    const user = userEvent.setup();
     render(<Dashboard />);
-    await nutzer.click(screen.getByText("128 Erinnerungen"));
-    expect(navigiert).toContain("/memory");
+    await user.click(screen.getByText("128 Erinnerungen"));
+    expect(navigated).toContain("/memory");
   });
 });

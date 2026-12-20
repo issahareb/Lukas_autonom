@@ -6,38 +6,38 @@
  * i.e. only after registration.
  */
 import express, { Router, type Request, type Response } from "express";
-import { URHEBER, URHEBER_ZEILE } from "../../../../lib/lukas-core/src/author";
-import { profilJetzt } from "../lib/operator";
+import { URHEBER as AUTHOR, URHEBER_ZEILE as AUTHOR_LINE } from "../../../../lib/lukas-core/src/author";
+import { profilJetzt as profileNow } from "../lib/operator";
 import {
-  BEREICHE, aendereWissen, ladeWissen, legeWissenAn, loescheWissen, speichereBetrieb, speichereModellWahl, speichereProfil, wissenJetzt,
-  type ProfilEingabe, type WissensEingabe,
+  BEREICHE as AREAS, aendereWissen as changeKnowledge, ladeWissen as loadKnowledge, legeWissenAn as createKnowledgeAn, loescheWissen as deleteKnowledge, speichereBetrieb as saveRuntime, speichereModellWahl as saveModelChoice, speichereProfil as saveProfile, wissenJetzt as knowledgeNow,
+  type ProfilEingabe as ProfileInput, type WissensEingabe as KnowledgeInput,
 } from "../lib/profile";
-import { ANBIETER, speichereErinnerungen, zerlegeErinnerungen } from "../lib/memory-import";
-import { gliedereFirmenwissen, leseSeiteFuerWissen } from "../lib/company-knowledge-import";
+import { ANBIETER as PROVIDER, speichereErinnerungen as saveMemories, zerlegeErinnerungen as splitMemories } from "../lib/memory-import";
+import { gliedereFirmenwissen as structureCompanyKnowledge, leseSeiteFuerWissen as readPageForKnowledge } from "../lib/company-knowledge-import";
 import {
-  exportUebersicht, leseExportEin, pruefeExport, schreibeExport, setzePersoenlichesZurueck, zaehlePersoenliches,
-  type ImportAuswahl,
+  exportUebersicht as exportOverview, leseExportEin as readExportOne, pruefeExport as checkExport, schreibeExport as writeExport, setzePersoenlichesZurueck as setPersonalBack, zaehlePersoenliches as countPersonal,
+  type ImportAuswahl as ImportSelection,
 } from "../lib/backup";
 import { logger } from "../lib/logger";
-import { betriebUebersicht } from "../lib/runtime-settings";
-import { ZugangsFehler, kiZugaengeUebersicht, openrouterAnmeldung, sucheLokal, trenneKi, verbindeKi } from "../lib/ai-credentials";
-import { anbieterVerbunden, modellKatalog, modellPlaetze } from "../lib/model-catalog";
-import { WAHL_PLAETZE, istModellSpec, modellWahlJetzt } from "../../../../lib/lukas-core/src/model/model-selection";
+import { betriebUebersicht as runtimeOverview } from "../lib/runtime-settings";
+import { ZugangsFehler as AccessError, kiZugaengeUebersicht as aiCredentialsOverview, openrouterAnmeldung as openrouterLogin, sucheLokal as searchLocal, trenneKi as disconnectAi, verbindeKi as connectAi } from "../lib/ai-credentials";
+import { anbieterVerbunden as providerConnected, modellKatalog as modelCatalog, modellPlaetze as modelSlots } from "../lib/model-catalog";
+import { WAHL_PLAETZE as CHOICE_SLOTS, istModellSpec as isModelSpec, modellWahlJetzt as modelChoiceNow } from "../../../../lib/lukas-core/src/model/model-selection";
 
 const router = Router();
 const gross = express.json({ limit: "30mb" });
 
-function fehler(res: Response, err: unknown, status = 400) {
+function errorForAgent(res: Response, err: unknown, status = 400) {
   const msg = err instanceof Error ? err.message : "Unbekannter Fehler";
   res.status(status).json({ error: msg.slice(0, 300) });
 }
 
-function telefonEingerichtet(): boolean {
-  const anbieter = (process.env.LUKAS_TELEFON_ANBIETER ?? "twilio").trim();
-  const noetig = anbieter === "telnyx"
+function phoneConfigured(): boolean {
+  const provider = (process.env.LUKAS_TELEFON_ANBIETER ?? "twilio").trim();
+  const needed = provider === "telnyx"
     ? ["TELNYX_API_KEY", "TELNYX_NUMMER", "TELNYX_APP_ID", "TELNYX_PUBLIC_KEY"]
     : ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_NUMMER"];
-  return noetig.every((n) => !!process.env[n]?.trim());
+  return needed.every((n) => !!process.env[n]?.trim());
 }
 
 /* ---------- Modellwahl ---------- */
@@ -45,70 +45,70 @@ function telefonEingerichtet(): boolean {
 router.get("/lukas/modelle", async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
-    const anbieter = await modellKatalog(req.query.neu === "1");
-    res.json({ anbieter, wahl: modellWahlJetzt(), plaetze: modellPlaetze() });
-  } catch (err) { fehler(res, err, 500); }
+    const provider = await modelCatalog(req.query.neu === "1");
+    res.json({ anbieter: provider, wahl: modelChoiceNow(), plaetze: modelSlots() });
+  } catch (err) { errorForAgent(res, err, 500); }
 });
 
 router.put("/lukas/modellwahl", async (req, res) => {
   try {
-    const roh = (req.body?.wahl ?? {}) as Record<string, unknown>;
-    if (typeof roh !== "object" || Array.isArray(roh)) throw new Error("wahl muss ein Objekt sein");
-    const wahl: Record<string, string> = {};
-    for (const [platz, wert] of Object.entries(roh)) {
-      if (!(WAHL_PLAETZE as readonly string[]).includes(platz)) throw new Error(`Unbekannte Aufgabe: ${platz}`);
-      if (wert === null || wert === undefined || wert === "") continue;
-      if (!istModellSpec(wert)) throw new Error(`Ungültige Modellangabe für ${platz}: erwartet "anbieter:modell"`);
-      if (!anbieterVerbunden(wert)) throw new Error(`Anbieter für ${platz} ist nicht verbunden. Schlüssel beim Hoster hinterlegen.`);
-      wahl[platz] = wert.trim();
+    const raw = (req.body?.wahl ?? {}) as Record<string, unknown>;
+    if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("wahl muss ein Objekt sein");
+    const choice: Record<string, string> = {};
+    for (const [slot, value] of Object.entries(raw)) {
+      if (!(CHOICE_SLOTS as readonly string[]).includes(slot)) throw new Error(`Unbekannte Aufgabe: ${slot}`);
+      if (value === null || value === undefined || value === "") continue;
+      if (!isModelSpec(value)) throw new Error(`Ungültige Modellangabe für ${slot}: erwartet "anbieter:modell"`);
+      if (!providerConnected(value)) throw new Error(`Anbieter für ${slot} ist nicht verbunden. Schlüssel beim Hoster hinterlegen.`);
+      choice[slot] = value.trim();
     }
-    const gespeichert = await speichereModellWahl(wahl);
-    res.json({ wahl: gespeichert, plaetze: modellPlaetze() });
-  } catch (err) { fehler(res, err); }
+    const saved = await saveModelChoice(choice);
+    res.json({ wahl: saved, plaetze: modelSlots() });
+  } catch (err) { errorForAgent(res, err); }
 });
 
 /* - - -- - Connecting AI: key, login, local - */
 
 router.get("/lukas/ki/zugaenge", (_req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json(kiZugaengeUebersicht());
+  res.json(aiCredentialsOverview());
 });
 
 router.put("/lukas/ki/zugaenge/:id", async (req, res) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const { modelle } = await verbindeKi({ id: String(req.params.id), schluessel: body.schluessel, basisUrl: body.basisUrl, bezeichnung: body.bezeichnung });
-    await modellKatalog(true).catch(() => undefined);
-    res.json({ ...kiZugaengeUebersicht(), modelle });
+    const { modelle: models } = await connectAi({ id: String(req.params.id), schluessel: body.schluessel, basisUrl: body.basisUrl, bezeichnung: body.bezeichnung });
+    await modelCatalog(true).catch(() => undefined);
+    res.json({ ...aiCredentialsOverview(), modelle: models });
   } catch (err) {
-    if (err instanceof ZugangsFehler) return void res.status(400).json({ error: err.message });
-    fehler(res, err, 500);
+    if (err instanceof AccessError) return void res.status(400).json({ error: err.message });
+    errorForAgent(res, err, 500);
   }
 });
 
 router.delete("/lukas/ki/zugaenge/:id", async (req, res) => {
   try {
-    const weg = await trenneKi(String(req.params.id));
-    if (!weg) return void res.status(404).json({ error: "Nicht verbunden" });
-    await modellKatalog(true).catch(() => undefined);
-    res.json(kiZugaengeUebersicht());
-  } catch (err) { fehler(res, err, 500); }
+    const away = await disconnectAi(String(req.params.id));
+    if (!away) return void res.status(404).json({ error: "Nicht verbunden" });
+    await modelCatalog(true).catch(() => undefined);
+    res.json(aiCredentialsOverview());
+  } catch (err) { errorForAgent(res, err, 500); }
 });
 
 router.get("/lukas/ki/lokal", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  try { res.json({ gefunden: await sucheLokal() }); }
-  catch (err) { fehler(res, err, 500); }
+  try { res.json({ gefunden: await searchLocal() }); }
+  catch (err) { errorForAgent(res, err, 500); }
 });
 
 router.post("/lukas/ki/openrouter/code", async (req, res) => {
   try {
-    const { modelle } = await openrouterAnmeldung(req.body?.code, req.body?.verifier);
-    await modellKatalog(true).catch(() => undefined);
-    res.json({ ...kiZugaengeUebersicht(), modelle });
+    const { modelle: models } = await openrouterLogin(req.body?.code, req.body?.verifier);
+    await modelCatalog(true).catch(() => undefined);
+    res.json({ ...aiCredentialsOverview(), modelle: models });
   } catch (err) {
-    if (err instanceof ZugangsFehler) return void res.status(400).json({ error: err.message });
-    fehler(res, err, 500);
+    if (err instanceof AccessError) return void res.status(400).json({ error: err.message });
+    errorForAgent(res, err, 500);
   }
 });
 
@@ -116,93 +116,93 @@ router.post("/lukas/ki/openrouter/code", async (req, res) => {
 
 router.get("/lukas/betrieb", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json(betriebUebersicht());
+  res.json(runtimeOverview());
 });
 
 router.put("/lukas/betrieb", async (req, res) => {
   try {
-    const roh = req.body ?? {};
-    if (typeof roh !== "object" || Array.isArray(roh)) throw new Error("Erwartet ein Objekt");
-    for (const k of Object.keys(roh)) {
+    const raw = req.body ?? {};
+    if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("Erwartet ein Objekt");
+    for (const k of Object.keys(raw)) {
       if (!["herzschlagMin", "ruhetaktMin", "premiumErlaubt", "anbieterWechselErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
     }
     for (const k of ["premiumErlaubt", "anbieterWechselErlaubt"] as const) {
-      if (k in roh && typeof roh[k] !== "boolean") throw new Error(`${k} muss true oder false sein`);
+      if (k in raw && typeof raw[k] !== "boolean") throw new Error(`${k} muss true oder false sein`);
     }
     for (const k of ["herzschlagMin", "ruhetaktMin"] as const) {
-      if (k in roh && !(typeof roh[k] === "number" && Number.isFinite(roh[k]) && roh[k] >= 0)) throw new Error(`${k} muss eine Zahl ab 0 sein`);
+      if (k in raw && !(typeof raw[k] === "number" && Number.isFinite(raw[k]) && raw[k] >= 0)) throw new Error(`${k} muss eine Zahl ab 0 sein`);
     }
-    await speichereBetrieb(roh);
-    res.json(betriebUebersicht());
-  } catch (err) { fehler(res, err); }
+    await saveRuntime(raw);
+    res.json(runtimeOverview());
+  } catch (err) { errorForAgent(res, err); }
 });
 
 /* - - - - - - - Facility / Profile - -- --- */
 
 router.get("/lukas/einrichtung", (_req, res) => {
   res.set("Cache-Control", "no-store");
-  const profil = profilJetzt();
+  const profile = profileNow();
   res.json({
-    eingerichtet: !!profil?.eingerichtet,
-    profil,
-    urheber: { ...URHEBER, zeile: URHEBER_ZEILE },
-    anbieter: ANBIETER,
-    bereiche: BEREICHE,
-    firmenwissen: wissenJetzt().length,
-    telefon: { eingerichtet: telefonEingerichtet() },
+    eingerichtet: !!profile?.eingerichtet,
+    profil: profile,
+    urheber: { ...AUTHOR, zeile: AUTHOR_LINE },
+    anbieter: PROVIDER,
+    bereiche: AREAS,
+    firmenwissen: knowledgeNow().length,
+    telefon: { eingerichtet: phoneConfigured() },
   });
 });
 
 router.put("/lukas/profil", async (req, res) => {
   try {
-    const { eingerichtet: _ignoriert, ...felder } = (req.body ?? {}) as ProfilEingabe;
-    res.json({ profil: await speichereProfil(felder) });
-  } catch (err) { fehler(res, err); }
+    const { eingerichtet: _ignored, ...fields } = (req.body ?? {}) as ProfileInput;
+    res.json({ profil: await saveProfile(fields) });
+  } catch (err) { errorForAgent(res, err); }
 });
 
 router.post("/lukas/einrichtung/abschliessen", async (req, res) => {
   try {
     // First check, then save: a rejected conclusion must not mark the facility as completed.
-    const eingabe = (req.body ?? {}) as ProfilEingabe;
-    const name = typeof eingabe.name === "string" && eingabe.name.trim() ? eingabe.name : profilJetzt()?.name;
+    const input = (req.body ?? {}) as ProfileInput;
+    const name = typeof input.name === "string" && input.name.trim() ? input.name : profileNow()?.name;
     if (!name?.trim()) return void res.status(400).json({ error: "Bitte gib einen Namen ein." });
-    const profil = await speichereProfil({ ...eingabe, eingerichtet: true });
-    res.json({ profil });
-  } catch (err) { fehler(res, err); }
+    const profile = await saveProfile({ ...input, eingerichtet: true });
+    res.json({ profil: profile });
+  } catch (err) { errorForAgent(res, err); }
 });
 
 /** Show your assistant again without deleting anything. */
 router.post("/lukas/einrichtung/erneut", async (_req, res) => {
-  try { res.json({ profil: await speichereProfil({ eingerichtet: false }) }); }
-  catch (err) { fehler(res, err); }
+  try { res.json({ profil: await saveProfile({ eingerichtet: false }) }); }
+  catch (err) { errorForAgent(res, err); }
 });
 
 /* ---------- Firmenwissen ---------- */
 
 router.get("/lukas/firmenwissen", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json({ eintraege: await ladeWissen(), bereiche: BEREICHE });
+  res.json({ eintraege: await loadKnowledge(), bereiche: AREAS });
 });
 
 router.post("/lukas/firmenwissen", async (req, res) => {
-  try { res.status(201).json({ eintrag: await legeWissenAn(req.body as WissensEingabe) }); }
-  catch (err) { fehler(res, err); }
+  try { res.status(201).json({ eintrag: await createKnowledgeAn(req.body as KnowledgeInput) }); }
+  catch (err) { errorForAgent(res, err); }
 });
 
 router.patch("/lukas/firmenwissen/:id", async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return void res.status(400).json({ error: "Ungültige ID" });
   try {
-    const eintrag = await aendereWissen(id, req.body as Partial<WissensEingabe>);
-    if (!eintrag) return void res.status(404).json({ error: "Nicht gefunden" });
-    res.json({ eintrag });
-  } catch (err) { fehler(res, err); }
+    const entry = await changeKnowledge(id, req.body as Partial<KnowledgeInput>);
+    if (!entry) return void res.status(404).json({ error: "Nicht gefunden" });
+    res.json({ eintrag: entry });
+  } catch (err) { errorForAgent(res, err); }
 });
 
 router.delete("/lukas/firmenwissen/:id", async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return void res.status(400).json({ error: "Ungültige ID" });
-  res.status((await loescheWissen(id)) ? 204 : 404).end();
+  res.status((await deleteKnowledge(id)) ? 204 : 404).end();
 });
 
 /**
@@ -213,59 +213,59 @@ router.post("/lukas/firmenwissen/import/vorschau", gross, async (req, res) => {
   const b = (req.body ?? {}) as { art?: string; text?: string; dateiname?: string; url?: string; gliedern?: boolean };
   try {
     let text = "";
-    let titel = "Importiertes Wissen";
+    let title = "Importiertes Wissen";
     if (b.art === "url") {
       if (!b.url) throw new Error("Adresse fehlt.");
-      text = await leseSeiteFuerWissen(b.url);
-      titel = b.url;
+      text = await readPageForKnowledge(b.url);
+      title = b.url;
     } else {
       text = String(b.text ?? "");
-      if (b.art === "datei" && b.dateiname) titel = b.dateiname.replace(/\.[a-z0-9]+$/i, "");
+      if (b.art === "datei" && b.dateiname) title = b.dateiname.replace(/\.[a-z0-9]+$/i, "");
     }
     if (!text.trim()) throw new Error("Kein Inhalt gefunden.");
     if (b.gliedern === false) {
-      return void res.json({ vorschlaege: [{ titel: titel.slice(0, 200), inhalt: text.slice(0, 40_000), bereich: "sonstiges" }], methode: "roh" });
+      return void res.json({ vorschlaege: [{ titel: title.slice(0, 200), inhalt: text.slice(0, 40_000), bereich: "sonstiges" }], methode: "roh" });
     }
-    res.json(await gliedereFirmenwissen(text, titel));
-  } catch (err) { fehler(res, err); }
+    res.json(await structureCompanyKnowledge(text, title));
+  } catch (err) { errorForAgent(res, err); }
 });
 
 /** Save the confirmed preview. Body: {introduction: [...], source, sourceDetail } */
 router.post("/lukas/firmenwissen/import", gross, async (req, res) => {
-  const b = (req.body ?? {}) as { eintraege?: WissensEingabe[]; quelle?: string; quelleDetail?: string };
-  const liste = Array.isArray(b.eintraege) ? b.eintraege.slice(0, 100) : [];
-  if (!liste.length) return void res.status(400).json({ error: "Keine Einträge." });
-  let gespeichert = 0;
-  const fehlerListe: string[] = [];
-  for (const e of liste) {
+  const b = (req.body ?? {}) as { eintraege?: KnowledgeInput[]; quelle?: string; quelleDetail?: string };
+  const list = Array.isArray(b.eintraege) ? b.eintraege.slice(0, 100) : [];
+  if (!list.length) return void res.status(400).json({ error: "Keine Einträge." });
+  let saved = 0;
+  const errorList: string[] = [];
+  for (const e of list) {
     try {
-      await legeWissenAn({ ...e, quelle: b.quelle ?? e.quelle ?? "import", quelleDetail: b.quelleDetail ?? e.quelleDetail ?? null });
-      gespeichert++;
+      await createKnowledgeAn({ ...e, quelle: b.quelle ?? e.quelle ?? "import", quelleDetail: b.quelleDetail ?? e.quelleDetail ?? null });
+      saved++;
     } catch (err) {
-      fehlerListe.push(`${String(e?.titel ?? "?").slice(0, 60)}: ${err instanceof Error ? err.message : "Fehler"}`);
+      errorList.push(`${String(e?.titel ?? "?").slice(0, 60)}: ${err instanceof Error ? err.message : "Fehler"}`);
     }
   }
-  res.json({ gespeichert, fehler: fehlerListe });
+  res.json({ gespeichert: saved, fehler: errorList });
 });
 
 /* - - -- - Reminders from other AI apps - */
 
 router.post("/lukas/erinnerungen/vorschau", gross, async (req, res) => {
-  try { res.json(await zerlegeErinnerungen(req.body?.text, req.body?.anbieter)); }
-  catch (err) { fehler(res, err); }
+  try { res.json(await splitMemories(req.body?.text, req.body?.anbieter)); }
+  catch (err) { errorForAgent(res, err); }
 });
 
 router.post("/lukas/erinnerungen/import", gross, async (req, res) => {
-  try { res.json({ gespeichert: await speichereErinnerungen(req.body?.eintraege, req.body?.anbieter) }); }
-  catch (err) { fehler(res, err, 500); }
+  try { res.json({ gespeichert: await saveMemories(req.body?.eintraege, req.body?.anbieter) }); }
+  catch (err) { errorForAgent(res, err, 500); }
 });
 
 /* - - -- - Export, import, reset - */
 
 router.get("/lukas/sicherung/uebersicht", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  try { res.json({ persoenlich: await zaehlePersoenliches() }); }
-  catch (err) { fehler(res, err, 500); }
+  try { res.json({ persoenlich: await countPersonal() }); }
+  catch (err) { errorForAgent(res, err, 500); }
 });
 
 router.get("/lukas/sicherung/export", async (req: Request, res: Response) => {
@@ -275,12 +275,12 @@ router.get("/lukas/sicherung/export", async (req: Request, res: Response) => {
     "Content-Disposition": `attachment; filename="lukas-export-${datum}.json"`,
     "Cache-Control": "no-store",
   });
-  let abgebrochen = false;
-  req.on("close", () => { abgebrochen = true; });
+  let aborted = false;
+  req.on("close", () => { aborted = true; });
   try {
-    const stand = await schreibeExport(async (teil) => {
-      if (abgebrochen) throw new Error("Download abgebrochen");
-      if (!res.write(teil)) await new Promise<void>((ok) => res.once("drain", () => ok()));
+    const stand = await writeExport(async (part) => {
+      if (aborted) throw new Error("Download abgebrochen");
+      if (!res.write(part)) await new Promise<void>((ok) => res.once("drain", () => ok()));
     });
     logger.info(stand, "Lukas export created");
     res.end();
@@ -294,20 +294,20 @@ router.get("/lukas/sicherung/export", async (req: Request, res: Response) => {
 
 router.post("/lukas/sicherung/import/vorschau", gross, (req, res) => {
   try {
-    const d = pruefeExport(req.body?.daten);
-    res.json({ uebersicht: exportUebersicht(d), erstelltAm: (d as { erstelltAm?: string }).erstelltAm ?? null });
-  } catch (err) { fehler(res, err); }
+    const d = checkExport(req.body?.daten);
+    res.json({ uebersicht: exportOverview(d), erstelltAm: (d as { erstelltAm?: string }).erstelltAm ?? null });
+  } catch (err) { errorForAgent(res, err); }
 });
 
 router.post("/lukas/sicherung/import", gross, async (req, res) => {
-  const a = (req.body?.auswahl ?? {}) as Partial<ImportAuswahl>;
-  const auswahl: ImportAuswahl = {
+  const a = (req.body?.auswahl ?? {}) as Partial<ImportSelection>;
+  const selection: ImportSelection = {
     profil: a.profil === true, firmenwissen: a.firmenwissen === true, erinnerungen: a.erinnerungen === true,
     ziele: a.ziele === true, tagebuch: a.tagebuch === true, skills: a.skills === true,
   };
-  if (!Object.values(auswahl).some(Boolean)) return void res.status(400).json({ error: "Nichts ausgewählt." });
-  try { res.json({ eingelesen: await leseExportEin(req.body?.daten, auswahl) }); }
-  catch (err) { fehler(res, err); }
+  if (!Object.values(selection).some(Boolean)) return void res.status(400).json({ error: "Nichts ausgewählt." });
+  try { res.json({ eingelesen: await readExportOne(req.body?.daten, selection) }); }
+  catch (err) { errorForAgent(res, err); }
 });
 
 /**
@@ -318,8 +318,8 @@ router.post("/lukas/sicherung/zuruecksetzen", async (req, res) => {
   if (req.body?.bestaetigung !== "ZURUECKSETZEN") {
     return void res.status(400).json({ error: "Bestätigung fehlt (ZURUECKSETZEN)." });
   }
-  try { res.json({ geloescht: await setzePersoenlichesZurueck() }); }
-  catch (err) { fehler(res, err, 500); }
+  try { res.json({ geloescht: await setPersonalBack() }); }
+  catch (err) { errorForAgent(res, err, 500); }
 });
 
 export default router;

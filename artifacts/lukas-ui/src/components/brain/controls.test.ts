@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { neuronSteuerung } from "./controls";
+import { neuronSteuerung as neuronControls } from "./controls";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((fn) => fn()));
-function setup(invertiert = true) {
+function setup(invertedValue = true) {
   const canvas = document.createElement("canvas");
   Object.defineProperties(canvas, {
     clientWidth: { value: 390 },
@@ -17,7 +17,7 @@ function setup(invertiert = true) {
   document.body.appendChild(canvas);
   const camera = new THREE.PerspectiveCamera(44, 390 / 600, 0.1, 5000);
   camera.position.set(0, 0, 100);
-  const controls = neuronSteuerung(camera, canvas, invertiert);
+  const controls = neuronControls(camera, canvas, invertedValue);
   cleanups.push(() => {
     controls.dispose();
     canvas.remove();

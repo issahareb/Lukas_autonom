@@ -1,37 +1,37 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
-import { agentenRunden } from "../../../../lib/lukas-core/src/agent/rounds";
+import { agentenRunden as agentsRounds } from "../../../../lib/lukas-core/src/agent/rounds";
 import { runTeamBatch as runToolBatch } from "./team-batch";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { checkFinalAnswer, type ToolOutcome } from "./action-receipts";
-import { istMisserfolg } from "./tool-result";
-import { markiereAuftrag, mitVerbrauchsAuftrag, auftragsStatus } from "./usage-job";
-import { zugangsFehler, werkzeugeNachFehler, gesperrteWerkzeugNamen, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
+import { istMisserfolg as isFailure } from "./tool-result";
+import { markiereAuftrag as markJob, mitVerbrauchsAuftrag as withUsageJob, auftragsStatus as jobStatus } from "./usage-job";
+import { zugangsFehler as accessError, werkzeugeNachFehler as toolsAfterError, gesperrteWerkzeugNamen as blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
 import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
-import { nimmBilder, entwerteAlteBilder } from "./image-storage";
-import { BILD_HINWEIS, werkzeugbildNachricht } from "../../../../lib/lukas-core/src/model/media";
-import { merkeErfahrung } from "./learning";
+import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "./image-storage";
+import { BILD_HINWEIS as IMAGE_HINT, werkzeugbildNachricht as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
+import { merkeErfahrung as recordExperience } from "./learning";
 import { buildSystemPrompt } from "./system-prompt";
 import { ensureResultReader } from "./result-reader";
-import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/model/context-tier";
-import { eskalierteRoute } from "../../../../lib/lukas-core/src/model/escalation";
-import { fuehleWerkzeug } from "./emotion-engine";
+import { KontextRegler as ContextController, kontextSignaleDerRunde as roundContextSignals } from "@workspace/lukas-core/model/context-tier";
+import { eskalierteRoute as escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
+import { fuehleWerkzeug as feelTool } from "./emotion-engine";
 import { logger } from "./logger";
-import { fehlerText, netzDiagnose } from "./error-message";
+import { fehlerText as errorText, netzDiagnose as networkDiagnose } from "./error-message";
 import { recordDebugEvent } from "./debug-log";
 import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
 import { callLukasModel, type LukasModelResult } from "./ai/model-client";
 import { renderLukasVoice } from "./ai/voice-renderer";
-import type { VerbrauchsQuelle } from "./usage-source";
-import { Arbeitsschleife } from "./agent-loop";
+import type { VerbrauchsQuelle as UsageSource } from "./usage-source";
+import { Arbeitsschleife as AgentLoop } from "./agent-loop";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import type { ToolStep } from "@workspace/db";
 import { toolStep } from "./tool-step";
-import { abschlussNachrichten, gestoppteAntwort, ohneScheinaufrufe } from "./final-history";
+import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "./final-history";
 
 /*
  * A Lukas pass without streaming — for Kanaele like WhatsApp. Special models work internally. Only
@@ -50,17 +50,17 @@ function historyHasMultimodal(history: OpenAI.Chat.Completions.ChatCompletionMes
  * belong in the diagnostic protocol, not the timeline. What matters here is the first sentence:
  * “GitHub API 401: Bad credentials” says everything you need to keep looking.
  */
-function fehlerGrund(err: unknown): string {
+function errorReason(err: unknown): string {
   /*
    * About errorText(), so that the cause chain comes along. Previously, for every network error, it
    * was only "fetch failed" — and because the lessons are formed from this, it was said after three
    * mishaps: "github_read_path fails to: fetch failed". This is not a teaching, this is a count.
    */
-  return fehlerText(err).slice(0, 300);
+  return errorText(err).slice(0, 300);
 }
 
 export async function runLukasTurn(opts: {
-  quelle?: VerbrauchsQuelle;
+  quelle?: UsageSource;
   /** Stable private job scope for restart recovery, e.g. autonomy. */
   progressKey?: string;
   history: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
@@ -111,10 +111,10 @@ export async function runLukasTurn(opts: {
   };
   if (opts.scopedExecutor && (!opts.tools || !opts.systemPromptOverride))
     throw Error("Scoped execution requires explicit tools and prompt");
-  return mitVerbrauchsAuftrag(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
+  return withUsageJob(opts.quelle ?? "sonstige", opts.conversationId, () => withWorkProgress(
     opts.systemPromptOverride ? undefined : opts.progressKey ?? (opts.conversationId && opts.conversationId > 0 ? `conversation:${opts.conversationId}` : undefined),
     opts.userText, async () => {
-  markiereAuftrag(opts.userText, undefined, opts.profil);
+  markJob(opts.userText, undefined, opts.profil);
   opts.signal?.throwIfAborted();
   /*
    * Dashboard chats have a permanent positive conversation ID. Autonomous runs and employees, on the
@@ -148,7 +148,7 @@ export async function runLukasTurn(opts: {
   const blockedTools = new Set<string>();
   const discoveredNames = new Set<string>();
   let hasAttachments = historyHasMultimodal(opts.history);
-  let bildFehlt = false;
+  let imageMissing = false;
 
   /*
    * He works as long as he moves forward; if he repeats himself, he gets told that instead of being
@@ -160,15 +160,15 @@ export async function runLukasTurn(opts: {
     ? modelRoutingSnapshot().find(route => route.profile === opts.profil)
     : undefined;
   if (opts.scopedExecutor && !fixedRoute) throw Error("Scoped execution requires a configured profile");
-  const schleife = new Arbeitsschleife();
+  const loop = new AgentLoop();
   const failedAttempts = new FailedAttempts();
-  let fehlrunden = 0;
+  let failedRounds = 0;
   // Context window of this train: starts small, changes at signs of a difficult task, the next train
   // starts small again (context-level.ts).
-  const kontext = new KontextRegler();
-  let fensterVoll = false;
+  const context = new ContextController();
+  let windowFull = false;
   let finalAnswerReceived = false;
-  const runden = agentenRunden(schleife, async (i) => {
+  const rounds = agentsRounds(loop, async (i) => {
     const route = fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
       : routeLukasModel({
@@ -183,12 +183,12 @@ export async function runLukasTurn(opts: {
     // The shared model client compacts the filtered transcript exactly once.
     // Duplicate-only savings do not require a tool. Preserve closed scopes.
     if (opts.tools === undefined) {
-      tools = await ensureResultReader(tools, blockedTools, convo, allLukasTools, kontext.einstellung);
+      tools = await ensureResultReader(tools, blockedTools, convo, allLukasTools, context.einstellung);
       opts.signal?.throwIfAborted();
     }
 
     // Optional: heavy task -> Premium model (only with permission in the dashboard, never with a fixed profile).
-    const premium = fixedRoute || opts.profil ? null : eskalierteRoute(route, { fehlrunden, runde: i });
+    const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, { fehlrunden: failedRounds, runde: i });
     if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Escalation to premium model");
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",
@@ -198,18 +198,18 @@ export async function runLukasTurn(opts: {
       tools,
       messages: convo,
       signal: opts.signal,
-      kontext: kontext.einstellung,
-      ...(fehlrunden >= 2 ? { effort: "high" as const } : {}),
+      kontext: context.einstellung,
+      ...(failedRounds >= 2 ? { effort: "high" as const } : {}),
     });
   }, opts.signal);
-  for await (const { i, result, assistant, hinweise } of runden) {
+  for await (const { i, result, assistant, hinweise: hints } of rounds) {
     opts.signal?.throwIfAborted();
     opts.onModelUsed?.(result.route.provider+":"+result.route.model);
-    fensterVoll = result.kontextVoll === true;
-    if (result.ausgelasseneWerkzeugbilder) bildFehlt = true;
+    windowFull = result.kontextVoll === true;
+    if (result.ausgelasseneWerkzeugbilder) imageMissing = true;
     if (!assistant) {
       observe(result, []);
-      const stopped = gestoppteAntwort(result);
+      const stopped = stoppedAnswer(result);
       if (stopped) {
         workProgressStatus("interrupted");
         return checkFinalAnswer(stopped, receipts);
@@ -259,12 +259,12 @@ export async function runLukasTurn(opts: {
          * worked. It doesn't cost a model call, and next time it's in the prompt — but only if it's
          * gone wrong three times.
          */
-        if (!opts.scopedExecutor) void merkeErfahrung({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
+        if (!opts.scopedExecutor) void recordExperience({ werkzeug: tc.name, eingabe: input, ergebnis: toolResult, conversationId });
         // And they feel it too — but only if the same thing has gone wrong repeatedly before.
-        if (!opts.scopedExecutor) void fuehleWerkzeug({
+        if (!opts.scopedExecutor) void feelTool({
           werkzeug: tc.name,
           eingabe: input,
-          gelungen: !istMisserfolg(toolResult),
+          gelungen: !isFailure(toolResult),
           runde: i,
           autonom: opts.ohneZieleUndTagebuch === true,
         });
@@ -273,12 +273,12 @@ export async function runLukasTurn(opts: {
         if (err instanceof Error && err.name === "AbortError") throw err;
         logger.warn({ err, tool: tc.name }, "Lukas tool failed (brain)");
         failedAttempts.observeError(tc, err);
-        const remainingTools = werkzeugeNachFehler(tools, tc.name, err);
-        for (const name of gesperrteWerkzeugNamen(tc.name, err)) blockedTools.add(name);
+        const remainingTools = toolsAfterError(tools, tc.name, err);
+        for (const name of blockedToolNames(tc.name, err)) blockedTools.add(name);
         tools = remainingTools;
-        if (zugangsFehler(tc.name, err)) {
-          auftragsStatus("blockiert");
-          hinweise.push({ role: "system", content: "Ein Werkzeug wurde aufgerufen, sein Zugang ist jedoch blockiert. Nenne die konkrete Ursache aus dem Werkzeugergebnis und die fehlende Voraussetzung. Behaupte nicht, das Werkzeug sei grundsätzlich nicht vorhanden oder der Versuch sei nicht erfolgt. Keine Wiederholung oder sachfremde Reparaturversuche; andere unabhängige Teilaufträge mit ihren verfügbaren Werkzeugen weiterführen." });
+        if (accessError(tc.name, err)) {
+          jobStatus("blockiert");
+          hints.push({ role: "system", content: "Ein Werkzeug wurde aufgerufen, sein Zugang ist jedoch blockiert. Nenne die konkrete Ursache aus dem Werkzeugergebnis und die fehlende Voraussetzung. Behaupte nicht, das Werkzeug sei grundsätzlich nicht vorhanden oder der Versuch sei nicht erfolgt. Keine Wiederholung oder sachfremde Reparaturversuche; andere unabhängige Teilaufträge mit ihren verfügbaren Werkzeugen weiterführen." });
         }
         /*
          * This line was lost once at the merge of Lukas' own proposal #3 - he had been working
@@ -286,7 +286,7 @@ export async function runLukasTurn(opts: {
          * what makes read_diagnostics and self-healing live.
          */
         recordDebugEvent(`tool:${tc.name}`, err);
-        await finishWorkStep(tc, `Fehler: ${netzDiagnose(err)}`, true);
+        await finishWorkStep(tc, `Fehler: ${networkDiagnose(err)}`, true);
         message = {
           role: "tool",
           tool_call_id: tc.id,
@@ -296,13 +296,13 @@ export async function runLukasTurn(opts: {
            * and could only conclude from it to try again - even if a second attempt could never work
            * out.
            */
-          content: `Fehler: ${netzDiagnose(err)}`,
+          content: `Fehler: ${networkDiagnose(err)}`,
         };
         // A mistake thrown is the most obvious failure there is — nothing is guessed here.
-        if (!opts.scopedExecutor) void merkeErfahrung({
+        if (!opts.scopedExecutor) void recordExperience({
           werkzeug: tc.name,
           eingabe: input,
-          ergebnis: fehlerGrund(err),
+          ergebnis: errorReason(err),
           gelungen: false,
           conversationId,
         });
@@ -315,11 +315,11 @@ export async function runLukasTurn(opts: {
            * disenchantment. And how strong, depends on whether he had to expect it – that is in his
            * own experiences.
            */
-          void fuehleWerkzeug({
+          void feelTool({
             werkzeug: tc.name,
             eingabe: input,
             gelungen: false,
-            grund: fehlerGrund(err),
+            grund: errorReason(err),
             runde: i,
             autonom: opts.ohneZieleUndTagebuch === true,
           });
@@ -327,7 +327,7 @@ export async function runLukasTurn(opts: {
       }
       if (opts.onToolStep) {
         const resultText = String(message.content ?? "");
-        await opts.onToolStep(toolStep(tc.name, input, resultText, !istMisserfolg(resultText), Date.now() - started));
+        await opts.onToolStep(toolStep(tc.name, input, resultText, !isFailure(resultText), Date.now() - started));
       }
       return message;
     }, { signal: opts.signal });
@@ -338,16 +338,16 @@ export async function runLukasTurn(opts: {
     observe(result, toolMessages.map(message => String(message.content ?? "")));
     convo.push(...toolMessages);
     const answers = toolMessages.map(message => String(message.content ?? ""));
-    const failures = answers.map(text => istMisserfolg(text));
-    hinweise.push(...failedAttempts.record(result.toolCalls, failures, answers));
+    const failures = answers.map(text => isFailure(text));
+    hints.push(...failedAttempts.record(result.toolCalls, failures, answers));
     /*
      * Adaptive depth of thought: if a whole lap fails twice in a row, the next model thinks more
      * thoroughly instead of repeating the same mistake cheaply.
      */
-    const rundeGescheitert = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown);
-    fehlrunden = rundeGescheitert ? fehlrunden + 1 : 0;
-    for (const signal of kontextSignaleDerRunde({ runde: i, werkzeuge: result.toolCalls.map(call => call.name), fensterVoll, fehlrunden })) {
-      if (kontext.melde(signal, i)) logger.info({ runde: i, kontextStufe: kontext.einstellung.stufe, signal }, "Context window enlarged");
+    const roundFailed = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown);
+    failedRounds = roundFailed ? failedRounds + 1 : 0;
+    for (const signal of roundContextSignals({ runde: i, werkzeuge: result.toolCalls.map(call => call.name), fensterVoll: windowFull, fehlrunden: failedRounds })) {
+      if (context.melde(signal, i)) logger.info({ runde: i, kontextStufe: context.einstellung.stufe, signal }, "Context window enlarged");
     }
     if (opts.tools === undefined && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
       const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
@@ -364,23 +364,23 @@ export async function runLukasTurn(opts: {
      * that can see images. Without that, the router may send the next round to a text-only model —
      * and then the image is wasted at best.
      */
-    const neueBilder = nimmBilder(conversationId);
-    if (neueBilder.length) entwerteAlteBilder(convo);
-    for (const bild of neueBilder) {
+    const newImages = takeImages(conversationId);
+    if (newImages.length) invalidateOldImages(convo);
+    for (const image of newImages) {
       hasAttachments = true;
-      convo.push(werkzeugbildNachricht(bild));
+      convo.push(toolImageMessage(image));
     }
 
-    convo.push(...new Map(hinweise.map(h => [h.content, h])).values());
+    convo.push(...new Map(hints.map(h => [h.content, h])).values());
   }
 
   opts.signal?.throwIfAborted();
   // Finishing on the last allowed round is still a normal completion.
-  const abbruch = finalAnswerReceived ? null : schleife.abbruchGrund();
-  if (abbruch) {
+  const abort = finalAnswerReceived ? null : loop.abbruchGrund();
+  if (abort) {
     workProgressStatus("interrupted");
     logger.warn(
-      { runden: schleife.rundenZahl, tokens: schleife.verbrauchteTokens, grund: abbruch },
+      { runden: loop.rundenZahl, tokens: loop.verbrauchteTokens, grund: abort },
       "Train was finished before Lukas was finished",
     );
   }
@@ -393,12 +393,12 @@ export async function runLukasTurn(opts: {
    * left but to formulate what he's found out.
    */
   /* Why the closing round failed — for the replacement answer below. */
-  let abschlussFehler: unknown = null;
+  let completionError: unknown = null;
 
   if (!draft) {
     logger.info({ usedTools }, "Run without text — Final round without tools");
     try {
-      const letzte = await callLukasModel({
+      const last = await callLukasModel({
         quelle: opts.quelle ?? "sonstige",
         signal: opts.signal,
         allowFallback: !fixedRoute,
@@ -408,20 +408,20 @@ export async function runLukasTurn(opts: {
           previousUserText: routingTask,
           hasAttachments,
           usedTools,
-          iteration: schleife.rundenZahl,
+          iteration: loop.rundenZahl,
         })),
-        messages: abschlussNachrichten(convo),
+        messages: completionMessages(convo),
       });
-      opts.onModelUsed?.(letzte.route.provider+":"+letzte.route.model);
-      observe(letzte, []);
-      if (letzte.ausgelasseneWerkzeugbilder) bildFehlt = true;
-      schleife.verbucht(letzte.usage);
-      const stopped = gestoppteAntwort(letzte);
+      opts.onModelUsed?.(last.route.provider+":"+last.route.model);
+      observe(last, []);
+      if (last.ausgelasseneWerkzeugbilder) imageMissing = true;
+      loop.verbucht(last.usage);
+      const stopped = stoppedAnswer(last);
       if (stopped) {
         workProgressStatus("interrupted");
         return checkFinalAnswer(stopped, receipts);
       }
-      if (!letzte.toolCalls.length) draft = ohneScheinaufrufe(letzte.content || "");
+      if (!last.toolCalls.length) draft = withoutPseudoCalls(last.content || "");
     } catch (err) {
       opts.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
@@ -433,7 +433,7 @@ export async function runLukasTurn(opts: {
        * Protocol has opposed.
        */
       recordDebugEvent("antwort:abschlussrunde", err);
-      abschlussFehler = err;
+      completionError = err;
     }
   }
 
@@ -447,49 +447,49 @@ export async function runLukasTurn(opts: {
    * honest one — and it tells Operator whether to ask again or something is broken.
    */
   if (!draft) {
-    const werkzeuge = [...new Set(usedTools)];
-    const teile: string[] = [];
+    const toolsValue = [...new Set(usedTools)];
+    const parts: string[] = [];
 
-    if (werkzeuge.length > 0) {
-      teile.push(
-        `Ich habe in diesem Zug ${schleife.rundenZahl} Runde(n) gearbeitet und dabei ` +
-          `${werkzeuge.join(", ")} benutzt.`,
+    if (toolsValue.length > 0) {
+      parts.push(
+        `Ich habe in diesem Zug ${loop.rundenZahl} Runde(n) gearbeitet und dabei ` +
+          `${toolsValue.join(", ")} benutzt.`,
       );
     } else {
-      teile.push("Ich bin in diesem Zug zu keinem Werkzeugaufruf gekommen.");
+      parts.push("Ich bin in diesem Zug zu keinem Werkzeugaufruf gekommen.");
     }
 
-    if (abbruch) {
-      teile.push(
-        `Dann war Schluss: ${abbruch}. Das heisst, ich war noch nicht fertig — ` +
+    if (abort) {
+      parts.push(
+        `Dann war Schluss: ${abort}. Das heisst, ich war noch nicht fertig — ` +
           `frag mich das Gleiche gern noch einmal, dann arbeite ich an der Stelle weiter.`,
       );
     }
 
-    if (abschlussFehler) {
-      teile.push(
+    if (completionError) {
+      parts.push(
         `Und die Antwort selbst ist mir dann auch noch misslungen: ` +
-          `${netzDiagnose(abschlussFehler)}`,
+          `${networkDiagnose(completionError)}`,
       );
-    } else if (!abbruch) {
-      teile.push(
+    } else if (!abort) {
+      parts.push(
         "Zu einer Antwort in Worten bin ich nicht mehr gekommen — das ist ein Fehler " +
           "von mir, nicht deine Schuld. Sag es mir noch einmal.",
       );
     }
 
-    const notfall = teile.join(" ");
+    const emergency = parts.join(" ");
     logger.warn(
-      { runden: schleife.rundenZahl, werkzeuge, abbruch },
+      { runden: loop.rundenZahl, werkzeuge: toolsValue, abbruch: abort },
       "Train without text finished – replacement response sent",
     );
-    recordDebugEvent("antwort:leer", new Error(`${abbruch ?? "kein Text"} nach ${schleife.rundenZahl} Runden`));
+    recordDebugEvent("antwort:leer", new Error(`${abort ?? "kein Text"} nach ${loop.rundenZahl} Runden`));
     workProgressStatus("interrupted");
-    return notfall;
+    return emergency;
   }
 
   opts.signal?.throwIfAborted();
-  if (bildFehlt) return BILD_HINWEIS + "\n\n" + checkFinalAnswer(draft, receipts);
+  if (imageMissing) return IMAGE_HINT + "\n\n" + checkFinalAnswer(draft, receipts);
   if (fixedRoute) return draft;
   const rendered = await renderLukasVoice({ systemPrompt, conversation: convo, draft, signal: opts.signal });
   return checkFinalAnswer(rendered, receipts, draft);

@@ -11,50 +11,50 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import Skills from "./skills";
 
-type Ruf = { url: string; init?: RequestInit };
+type Call = { url: string; init?: RequestInit };
 
-const entwurf = {
+const draft = {
   id: 3, name: "seo-check", beschreibung: "Prüft Titel und Meta einer Seite", anleitung: "1. fetch_url\n2. prüfen",
   status: "entwurf", version: 1, nutzungen: 0, herkunft: "import", quelle: { url: "https://example.com/SKILL.md" },
   warnungen: ["schickt etwas an eine feste Adresse"], erfolge: 0, fehlschlaege: 0,
 };
-const aktiv = {
+const active = {
   id: 4, name: "angebot-website", beschreibung: "Erstellt ein Website-Angebot", anleitung: "Ablauf:\n1. Bedarf\n2. Preis",
   status: "aktiv", version: 2, nutzungen: 5, herkunft: "destilliert", quelle: {}, warnungen: [], erfolge: 4, fehlschlaege: 1,
 };
 
-function mitServer(rows: unknown[], antworten: Record<string, { status?: number; body: unknown }> = {}): Ruf[] {
-  const rufe: Ruf[] = [];
+function withServer(rows: unknown[], answers: Record<string, { status?: number; body: unknown }> = {}): Call[] {
+  const calls: Call[] = [];
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    rufe.push({ url: String(url), init });
-    const pfad = String(url).replace(/^.*\/api/, "");
-    const a = antworten[pfad] ?? { body: init?.method === "POST" ? {} : rows };
+    calls.push({ url: String(url), init });
+    const path = String(url).replace(/^.*\/api/, "");
+    const a = answers[path] ?? { body: init?.method === "POST" ? {} : rows };
     return Promise.resolve(new Response(JSON.stringify(a.body), { status: a.status ?? 200, headers: { "content-type": "application/json" } }));
   });
-  return rufe;
+  return calls;
 }
 
-const zeige = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Skills /></QueryClientProvider>);
+const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Skills /></QueryClientProvider>);
 
 describe("Skills", () => {
   it("Shows designs with origin and warning and tests them instead of releasing them immediately", async () => {
-    const rufe = mitServer([entwurf, aktiv]);
-    zeige();
+    const calls = withServer([draft, active]);
+    show();
     await screen.findByText("seo-check");
     expect(screen.getByText("importiert")).toBeInTheDocument();
     expect(screen.getByText("schickt etwas an eine feste Adresse")).toBeInTheDocument();
     expect(screen.getByText("aus eigener Arbeit")).toBeInTheDocument();
     expect(screen.getByText("4 von 5 gewerteten Läufen positiv")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Erproben/ }));
-    await waitFor(() => expect(rufe.some((r) => r.init?.method === "POST")).toBe(true));
-    const post = rufe.find((r) => r.init?.method === "POST")!;
+    await waitFor(() => expect(calls.some((r) => r.init?.method === "POST")).toBe(true));
+    const post = calls.find((r) => r.init?.method === "POST")!;
     expect(post.url).toMatch(/\/api\/lukas\/skills\/3\/status$/);
     expect(JSON.parse(String(post.init?.body))).toEqual({ status: "probe" });
   });
 
   it("Shows the instructions only on click", async () => {
-    mitServer([aktiv]);
-    zeige();
+    withServer([active]);
+    show();
     await screen.findByText("angebot-website");
     expect(screen.queryByText(/1\. Bedarf/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Anleitung/ }));
@@ -62,19 +62,19 @@ describe("Skills", () => {
   });
 
   it("imported by link and reports an error visibly", async () => {
-    const rufe = mitServer([], { "/lukas/skills/import": { status: 400, body: { error: "Die Adresse liefert eine Webseite, keine SKILL.md." } } });
-    zeige();
+    const calls = withServer([], { "/lukas/skills/import": { status: 400, body: { error: "Die Adresse liefert eine Webseite, keine SKILL.md." } } });
+    show();
     await screen.findByText("Noch keine Skills");
     await userEvent.type(screen.getByLabelText("SKILL.md-Link oder Inhalt"), "https://github.com/a/b/blob/main/x/SKILL.md");
     await userEvent.click(screen.getByRole("button", { name: /Importieren/ }));
     await screen.findByText("Die Adresse liefert eine Webseite, keine SKILL.md.");
-    const post = rufe.find((r) => r.init?.method === "POST")!;
+    const post = calls.find((r) => r.init?.method === "POST")!;
     expect(JSON.parse(String(post.init?.body))).toEqual({ url: "https://github.com/a/b/blob/main/x/SKILL.md" });
   });
 
   it("triggers learning and summarizes the result", async () => {
-    mitServer([], { "/lukas/skills/lernen": { body: { laeufe: 12, neu: ["rechnung-pruefen"], befoerdert: [], zurueck: [], schwach: [] } } });
-    zeige();
+    withServer([], { "/lukas/skills/lernen": { body: { laeufe: 12, neu: ["rechnung-pruefen"], befoerdert: [], zurueck: [], schwach: [] } } });
+    show();
     await userEvent.click(await screen.findByRole("button", { name: /Aus Erledigtem lernen/ }));
     await screen.findByText(/12 Läufe angesehen · neu: rechnung-pruefen/);
   });

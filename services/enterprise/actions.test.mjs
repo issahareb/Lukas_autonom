@@ -45,11 +45,11 @@ pool.on("error", () => {});
 const q = (sql, args) => pool.query(sql, args);
 
 let clickup = []; // Aufrufe
-let antwort = () => ({ status: 200, body: { id: "cu1", url: "https://app.clickup.com/t/cu1" } });
+let answerValue = () => ({ status: 200, body: { id: "cu1", url: "https://app.clickup.com/t/cu1" } });
 const fetcher = async (target, init) => {
   assert.equal(new URL(target).hostname, "api.clickup.com");
   clickup.push({ target, init, body: JSON.parse(init.body) });
-  const a = await antwort();
+  const a = await answerValue();
   if (a instanceof Error) throw a;
   return new Response(JSON.stringify(a.body ?? {}), { status: a.status });
 };
@@ -113,35 +113,35 @@ try {
   });
   await check("ClickUp rejects: failed without a lock", async () => {
     clickup = [];
-    antwort = () => ({ status: 400, body: { err: "x" } });
+    answerValue = () => ({ status: 400, body: { err: "x" } });
     const id = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Abgelehnt" }, config)).id;
     assert.equal((await actions.decide(mia, id, true, access())).result.status, "fehlgeschlagen");
   });
-  let unklar, zweiter;
+  let uncertain, second;
   await check("Network error after sending: unclear, the same action remains blocked", async () => {
     clickup = [];
-    antwort = () => Object.assign(new TypeError("fetch failed"), {});
-    unklar = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Unsicher" }, config)).id;
-    assert.equal((await actions.decide(mia, unklar, true, access())).result.status, "unklar");
-    antwort = () => ({ status: 200, body: { id: "cu2" } });
-    zweiter = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Unsicher" }, config)).id;
-    const r = await actions.decide(mia, zweiter, true, access());
+    answerValue = () => Object.assign(new TypeError("fetch failed"), {});
+    uncertain = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Unsicher" }, config)).id;
+    assert.equal((await actions.decide(mia, uncertain, true, access())).result.status, "unklar");
+    answerValue = () => ({ status: 200, body: { id: "cu2" } });
+    second = (await actions.propose(mia, "project", "clickup_task", { list_id: "111", name: "Unsicher" }, config)).id;
+    const r = await actions.decide(mia, second, true, access());
     assert.match(r.result.detail, /NICHT AUSGEFUEHRT/);
-    assert.equal(await status(zweiter), "vorgeschlagen", "bleibt bis zur Klärung offen");
+    assert.equal(await status(second), "vorgeschlagen", "bleibt bis zur Klärung offen");
     assert.equal(clickup.length, 1, "kein zweiter Aufruf");
   });
   await check("5xx from ClickUp is considered unclear", async () => {
-    antwort = () => ({ status: 502 });
+    answerValue = () => ({ status: 502 });
     const id = (await actions.propose(ben, "project", "clickup_task", { list_id: "222", name: "Gateway" }, config)).id;
     assert.equal((await actions.decide(ben, id, true, access())).result.status, "unklar");
   });
   await check("only clarifies the management; after that the blocked proposal runs", async () => {
-    antwort = () => ({ status: 200, body: { id: "cu3" } });
-    assert.equal((await actions.resolve(mia, unklar)).status, 403);
-    assert.equal((await actions.resolve(owner, unklar)).status, 200);
-    assert.equal(await status(unklar), "geklaert");
+    answerValue = () => ({ status: 200, body: { id: "cu3" } });
+    assert.equal((await actions.resolve(mia, uncertain)).status, 403);
+    assert.equal((await actions.resolve(owner, uncertain)).status, 200);
+    assert.equal(await status(uncertain), "geklaert");
     clickup = [];
-    assert.equal((await actions.decide(mia, zweiter, true, access())).result.status, "erfolgreich");
+    assert.equal((await actions.decide(mia, second, true, access())).result.status, "erfolgreich");
     assert.equal(clickup.length, 1);
   });
   await check("Rights or List withdrawn since proposal: no execution", async () => {

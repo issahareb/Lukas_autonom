@@ -13,9 +13,9 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(process.cwd(), ".mcp-check-"));
 const out = join(dir, "tools.mjs");
 
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 writeFileSync(
-  attrappe,
+  mock,
   "export const db = new Proxy({}, { get: () => () => ({}) });\n" +
     "export const memoriesTable = {}; export const goalsTable = {}; export const diaryTable = {};\n" +
     "export const logger = { warn() {}, info() {}, error() {} };\n" +
@@ -28,27 +28,27 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
       },
     },
   ],
   logLevel: "silent",
 });
 
-const { ordneMcpWerkzeuge } = await import(`file://${out}`);
+const { ordneMcpWerkzeuge: sortMcpTools } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 /*
  * Re-engineered: the important tools are intentionally WIDE behind, as it corresponds to reality
  * with a server with 81 inputs.
  */
-const fuellstoff = Array.from({ length: 60 }, (_, i) => ({ name: `sonstiges_${i}` }));
-const wichtig = [
+const filler = Array.from({ length: 60 }, (_, i) => ({ name: `sonstiges_${i}` }));
+const important = [
   "get_workflow_instructions",
   "get_workflow_bundle_file",
   "generate_image",
@@ -62,13 +62,13 @@ const wichtig = [
   "upscale_video",
   "balance",
 ];
-const server = [...fuellstoff, ...wichtig.map((name) => ({ name }))];
+const server = [...filler, ...important.map((name) => ({ name }))];
 
-const genommen = ordneMcpWerkzeuge(server)
+const taken = sortMcpTools(server)
   .slice(0, 18)
   .map((t) => t.name);
 
-let fehler = 0;
+let errorValue = 0;
 const muss = [
   "get_workflow_instructions",
   "get_workflow_bundle_file",
@@ -82,9 +82,9 @@ const muss = [
   "job_display",
 ];
 for (const name of muss) {
-  if (!genommen.includes(name)) {
+  if (!taken.includes(name)) {
     console.error(`FEHLER: ${name} fehlt in der Auswahl`);
-    fehler++;
+    errorValue++;
   }
 }
 
@@ -94,32 +94,32 @@ for (const name of muss) {
  * cover of a server with 81 tools — and Lukas builds six clips that together aren’t a movie without
  * ever knowing that the answer was ready.
  */
-if (genommen.indexOf("get_workflow_instructions") > genommen.indexOf("generate_video")) {
+if (taken.indexOf("get_workflow_instructions") > taken.indexOf("generate_video")) {
   console.error("MREL: get_workflow_instructions is behind generate_video");
-  fehler++;
+  errorValue++;
 }
 
 // Generation must come before secondary.
-if (genommen.indexOf("generate_video") > genommen.indexOf("balance")) {
+if (taken.indexOf("generate_video") > taken.indexOf("balance")) {
   console.error("ERROR: generate_video stands behind balance");
-  fehler++;
+  errorValue++;
 }
 
 // Counter-test: the old logic (first N) had caught none of it.
-const alt = server.slice(0, 18).map((t) => t.name);
-if (muss.some((n) => alt.includes(n))) {
+const old = server.slice(0, 18).map((t) => t.name);
+if (muss.some((n) => old.includes(n))) {
   console.error("ERROR: The test case is unsuitable — the old logic would have sufficed");
-  fehler++;
+  errorValue++;
 }
 
 // A server under the cover must not lose anything.
-const klein = [{ name: "a" }, { name: "generate_image" }, { name: "b" }];
-if (ordneMcpWerkzeuge(klein).length !== 3) {
+const small = [{ name: "a" }, { name: "generate_image" }, { name: "b" }];
+if (sortMcpTools(small).length !== 3) {
   console.error("ERROR: Something gets lost with a few tools");
-  fehler++;
+  errorValue++;
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(`OK — MCP-Auswahl: alle ${muss.length} wichtigen Werkzeuge kommen durch (alte Logik: 0).`);
 
 // Keep the full MCP boundary under the same regression command.

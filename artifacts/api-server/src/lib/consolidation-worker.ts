@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { backgroundPaused, pauseKonfiguriert } from "./background-pause";
+import { backgroundPaused, pauseKonfiguriert as pauseConfigured } from "./background-pause";
 /*
  * Consolidation Worker — the "night" memory nurse. Daily: Confidence forfeiture of unconfirmed
  * claims, strategy evaluation from measured action results, embedding backfill, obsidian vault sync,
@@ -14,7 +14,7 @@ import { sql } from "drizzle-orm";
 import { syncObsidianVault } from "./obsidian-sync";
 import { embedNewRows } from "./memory-retrieval";
 import { logger } from "./logger";
-import { mitSperre } from "./run-lock";
+import { mitSperre as withLock } from "./run-lock";
 
 const CYCLE_MS = 24 * 60 * 60 * 1000;
 
@@ -103,7 +103,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startConsolidationWorker(): void {
-  if (pauseKonfiguriert()) {
+  if (pauseConfigured()) {
     logger.info("startConsolidationWorker: paused (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }
@@ -111,7 +111,7 @@ export function startConsolidationWorker(): void {
   // Under lock, consolidation would summarize memories and erase them, and two runs at once would
   // create the same summary twice.
   const safeRun = () =>
-    mitSperre("konsolidierung", runConsolidation).catch((err) =>
+    withLock("konsolidierung", runConsolidation).catch((err) =>
       logger.warn({ err }, "Consolidation failed"),
     );
   // First run 5 minutes to boat, then daily

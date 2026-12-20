@@ -15,20 +15,20 @@ export const fluestereLiveTelefon=(...args)=>{globalThis.hintSent.push(args);ret
 `);
   const out = join(dir, 'hinweis.mjs');
   await build({entryPoints:['src/lib/phone-notice.ts'],outfile:out,bundle:true,platform:'node',format:'esm',logLevel:'silent',plugins:[{name:'isolate',setup(b){b.onResolve({filter:/^(@workspace\/db|drizzle-orm|\.\/ai\/live-session)$/},()=>({path:stub}));}}]});
-  const { telefonHinweis } = await import(out);
+  const { telefonHinweis: phoneHint } = await import(out);
   globalThis.hintCall={id:7,kontextId:'verified-context',richtung:'ausgehend',zielStatus:'in-progress',sipStatus:'in-progress',liveBereit:true,conversationId:3};
   globalThis.hintSent=[]; globalThis.hintResult=true;
-  await assert.rejects(telefonHinweis(7,'Private details',4),/nicht zu diesem Chat/);
-  await assert.rejects(telefonHinweis(8,'Wrong call',3),/nicht mehr/);
+  await assert.rejects(phoneHint(7,'Private details',4),/nicht zu diesem Chat/);
+  await assert.rejects(phoneHint(8,'Wrong call',3),/nicht mehr/);
   assert.equal(hintSent.length,0);
-  assert.match(await telefonHinweis(7,'Delivery?',3),/übermittelt/);
+  assert.match(await phoneHint(7,'Delivery?',3),/übermittelt/);
   assert.deepEqual(hintSent.pop(),['verified-context','Delivery?',false]);
   hintCall.zielStatus='completed';
-  await assert.rejects(telefonHinweis(7,'Late hint',3),/nicht mehr/);
+  await assert.rejects(phoneHint(7,'Late hint',3),/nicht mehr/);
   hintCall.zielStatus='ringing';hintCall.liveBereit=false;hintResult='queued';
-  assert.match(await telefonHinweis(7,'Before answer',3),/vorgemerkt/);
+  assert.match(await phoneHint(7,'Before answer',3),/vorgemerkt/);
   assert.deepEqual(hintSent.pop(),['verified-context','Before answer',true]);
   hintResult=false;hintCall.liveBereit=true;
-  await assert.rejects(telefonHinweis(7,'Disconnected',3),/noch nicht/);
+  await assert.rejects(phoneHint(7,'Disconnected',3),/noch nicht/);
   console.log("OK — Phone notes: accurate call/chat assignment, confirmed submission, pre-notification, ending and connection error.");
 } finally { rmSync(dir,{recursive:true,force:true});delete globalThis.hintCall;delete globalThis.hintSent;delete globalThis.hintResult; }

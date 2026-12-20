@@ -11,24 +11,24 @@
  */
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { baueGehirn, gehirnVault } from "./brain";
+import { baueGehirn as buildBrain, gehirnVault as brainVault } from "./brain";
 import { logger } from "./logger";
 
 const VAULT_DIR = process.env.MEMORY_VAULT_DIR ?? path.resolve(process.cwd(), "..", "..", "memory-vault");
 
 export async function syncObsidianVault(): Promise<string> {
-  const gehirn = await baueGehirn();
-  const dateien = gehirnVault(gehirn);
+  const brain = await buildBrain();
+  const files = brainVault(brain);
 
   await rm(VAULT_DIR, { recursive: true, force: true });
-  for (const datei of dateien) {
-    const ziel = path.join(VAULT_DIR, datei.pfad);
-    await mkdir(path.dirname(ziel), { recursive: true });
-    await writeFile(ziel, datei.inhalt, "utf8");
+  for (const file of files) {
+    const goal = path.join(VAULT_DIR, file.pfad);
+    await mkdir(path.dirname(goal), { recursive: true });
+    await writeFile(goal, file.inhalt, "utf8");
   }
 
   logger.info(
-    { dir: VAULT_DIR, knoten: gehirn.zahlen.knoten, kanten: gehirn.zahlen.kanten },
+    { dir: VAULT_DIR, knoten: brain.zahlen.knoten, kanten: brain.zahlen.kanten },
     "Obsidian Vault Generated",
   );
   return VAULT_DIR;

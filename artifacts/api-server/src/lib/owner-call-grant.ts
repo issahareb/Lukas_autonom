@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Server-created, one-use capability. Never expose this in a tool schema. */
-export type OwnerCallGrant = (nummer: string) => boolean;
+export type OwnerCallGrant = (number: string) => boolean;
 const PHONE = String.raw`(?<![\p{L}\p{N}])(?:\+|00)[1-9][0-9 ()/.-]*[0-9]`;
 export function ownerCallGrantFromMessage(raw: string): OwnerCallGrant | undefined {
   const text = raw.trim();
@@ -37,8 +37,8 @@ export function ownerCallGrantFromMessage(raw: string): OwnerCallGrant | undefin
   const target = phone[0].replace(/[^0-9]/g, "").replace(/^00/, "");
   if (!/^[1-9][0-9]{6,14}$/.test(target)) return undefined;
   let used = false;
-  return (nummer: string): boolean => {
-    const normalized = nummer.replace(/[^0-9]/g, "").replace(/^00/, "");
+  return (number: string): boolean => {
+    const normalized = number.replace(/[^0-9]/g, "").replace(/^00/, "");
     if (used || normalized !== target) return false;
     used = true;
     return true;

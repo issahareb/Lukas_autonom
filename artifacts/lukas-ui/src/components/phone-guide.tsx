@@ -13,7 +13,7 @@ import { queueChat } from "@/lib/chat-draft";
  * card briefly explains what is necessary and opens a chat on request, in which Lukas leads step by
  * step through the establishment.
  */
-export const TELEFON_EINRICHTEN_PROMPT = `Hilf mir, deine Telefonie einzurichten, damit du Anrufe annehmen und selbst anrufen kannst. Führe mich bitte Schritt für Schritt — immer nur einen Schritt, dann wartest du, bis ich sage, dass es geklappt hat:
+const PHONE_CONFIGURE_PROMPT = `Hilf mir, deine Telefonie einzurichten, damit du Anrufe annehmen und selbst anrufen kannst. Führe mich bitte Schritt für Schritt — immer nur einen Schritt, dann wartest du, bis ich sage, dass es geklappt hat:
 
 1. Kurz erklären, was ich brauche (Telnyx oder Twilio, eine Rufnummer, OpenAI-Projekt für die Live-Stimme) und mir eine Empfehlung geben.
 2. Konto beim Anbieter anlegen und eine Rufnummer besorgen (inkl. Hinweis auf Adress- bzw. Identitätsnachweis für deutsche Nummern).
@@ -24,17 +24,17 @@ export const TELEFON_EINRICHTEN_PROMPT = `Hilf mir, deine Telefonie einzurichten
 
 Ich starte mit: `;
 
-const SCHRITTE = [
+const STEPS = [
   ["Anbieter & Nummer", "Telnyx (empfohlen) oder Twilio, dazu eine eigene Rufnummer."],
   ["Live-Stimme", "Ein OpenAI-Projekt mit Webhook für eingehende Anrufe."],
   ["Servervariablen", "Schlüssel kommen als Variablen auf deinen Server — nie in den Code, nie in den Chat."],
   ["Test", "Diagnose prüft alles, dann ein Probeanruf."],
 ] as const;
 
-export function TelefonAnleitung({ kompakt = false }: { kompakt?: boolean }) {
+function PhoneGuide({ kompakt: compact = false }: { kompakt?: boolean }) {
   const t = useT();
   const [, navigate] = useLocation();
-  const mitLukas = () => { queueChat(t(TELEFON_EINRICHTEN_PROMPT), "draft"); navigate("/chat"); };
+  const withLukas = () => { queueChat(t(PHONE_CONFIGURE_PROMPT), "draft"); navigate("/chat"); };
 
   return (
     <motion.section
@@ -49,21 +49,25 @@ export function TelefonAnleitung({ kompakt = false }: { kompakt?: boolean }) {
           <p className="mt-1 text-sm text-muted-foreground">{t("Lukas can take calls, record inquiries and place calls. Set up your own provider and number in about 20 minutes.")}</p>
         </div>
       </div>
-      {!kompakt && (
+      {!compact && (
         <ol className="mt-4 grid gap-2 sm:grid-cols-2">
-          {SCHRITTE.map(([titel, text], i) => (
-            <motion.li key={titel} className="flex gap-3 rounded-2xl bg-secondary/40 p-3"
+          {STEPS.map(([title, text], i) => (
+            <motion.li key={title} className="flex gap-3 rounded-2xl bg-secondary/40 p-3"
               initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + i * 0.06 }}>
               <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--hd-lime)] text-xs font-bold text-[color:var(--on-lime)]">{i + 1}</span>
-              <span className="text-sm"><b className="block">{t(titel)}</b><span className="text-muted-foreground">{t(text)}</span></span>
+              <span className="text-sm"><b className="block">{t(title)}</b><span className="text-muted-foreground">{t(text)}</span></span>
             </motion.li>
           ))}
         </ol>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button onClick={mitLukas} className="gap-2"><MessageSquare className="size-4" /> {t("Set up with Lukas")}</Button>
+        <Button onClick={withLukas} className="gap-2"><MessageSquare className="size-4" /> {t("Set up with Lukas")}</Button>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{t("Opens a chat with a draft message. Send it for step-by-step guidance from Lukas.")}</p>
     </motion.section>
   );
 }
+
+// Preserve the existing module API for consumers.
+export { PHONE_CONFIGURE_PROMPT as TELEFON_EINRICHTEN_PROMPT };
+export { PhoneGuide as TelefonAnleitung };

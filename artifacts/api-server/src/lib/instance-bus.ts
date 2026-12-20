@@ -17,30 +17,30 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { logger } from "./logger";
 
-export const KANAL = "lukas_ereignis";
-export const INSTANZ_ID = randomUUID();
+const CHANNEL = "lukas_ereignis";
+const INSTANCE_ID = randomUUID();
 
-export type Rolle = "alles" | "web" | "worker";
-export function lukasRolle(env: NodeJS.ProcessEnv = process.env): Rolle {
+type Role = "alles" | "web" | "worker";
+function lukasRole(env: NodeJS.ProcessEnv = process.env): Role {
   const r = String(env.LUKAS_ROLLE ?? "").trim().toLowerCase();
   return r === "web" || r === "worker" ? r : "alles";
 }
 /** Does background work occur in this instance? */
-export function hintergrundHier(env: NodeJS.ProcessEnv = process.env): boolean {
-  return lukasRolle(env) !== "web";
+function backgroundHere(env: NodeJS.ProcessEnv = process.env): boolean {
+  return lukasRole(env) !== "web";
 }
 
-export type Ereignis =
+type Event =
   | { art: "notstopp" }
   | { art: "stopp"; conversationId: number };
 
-type Umschlag = Ereignis & { von: string };
+type Envelope = Event & { von: string };
 
 /** Only known, well-formed events; everything else is rejected. */
-export function leseUmschlag(roh: string | undefined): Umschlag | null {
-  if (!roh || roh.length > 2000) return null;
+function readEnvelope(raw: string | undefined): Envelope | null {
+  if (!raw || raw.length > 2000) return null;
   try {
-    const j = JSON.parse(roh) as Record<string, unknown>;
+    const j = JSON.parse(raw) as Record<string, unknown>;
     if (typeof j.von !== "string") return null;
     if (j.art === "notstopp") return { art: "notstopp", von: j.von };
     if (j.art === "stopp" && Number.isInteger(j.conversationId) && (j.conversationId as number) > 0)
@@ -63,63 +63,77 @@ function senderPool(): pg.Pool | null {
 }
 
 /** Let's never throw: local effect is already there. */
-export async function sendeEreignis(e: Ereignis): Promise<void> {
+async function sendEvent(e: Event): Promise<void> {
   const p = senderPool();
   if (!p) return;
-  try { await p.query("SELECT pg_notify($1, $2)", [KANAL, JSON.stringify({ ...e, von: INSTANZ_ID })]); }
+  try { await p.query("SELECT pg_notify($1, $2)", [CHANNEL, JSON.stringify({ ...e, von: INSTANCE_ID })]); }
   catch (err) { logger.warn({ err, art: e.art }, "Unsent instance event"); }
 }
 
-export type Empfaenger = { notstopp: () => unknown; stopp: (conversationId: number) => unknown };
+type Recipient = { notstopp: () => unknown; stopp: (conversationId: number) => unknown };
 
-let hoerer: pg.Client | null = null;
-let aktiv = false;
-let wiederTimer: ReturnType<typeof setTimeout> | undefined;
+let listener: pg.Client | null = null;
+let active = false;
+let againTimer: ReturnType<typeof setTimeout> | undefined;
 
-export function starteInstanzBus(empfang: Empfaenger, wartezeitMs = 5_000): void {
-  if (aktiv || !process.env.DATABASE_URL) return;
-  aktiv = true;
-  const verbinde = async (): Promise<void> => {
+function startInstanceBus(reception: Recipient, waitingTimeMs = 5_000): void {
+  if (active || !process.env.DATABASE_URL) return;
+  active = true;
+  const connectValue = async (): Promise<void> => {
     const c = new pg.Client({ connectionString: process.env.DATABASE_URL, keepAlive: true, connectionTimeoutMillis: 10_000 });
-    const neu = () => {
-      if (hoerer === c) hoerer = null;
+    const newValue = () => {
+      if (listener === c) listener = null;
       c.end().catch(() => {});
-      if (aktiv && !wiederTimer) wiederTimer = setTimeout(() => { wiederTimer = undefined; void verbinde(); }, wartezeitMs);
+      if (active && !againTimer) againTimer = setTimeout(() => { againTimer = undefined; void connectValue(); }, waitingTimeMs);
     };
-    c.on("error", (err) => { logger.warn({ err }, "Instance bus: connection lost, reconnect"); neu(); });
-    c.on("end", () => { if (hoerer === c) neu(); });
+    c.on("error", (err) => { logger.warn({ err }, "Instance bus: connection lost, reconnect"); newValue(); });
+    c.on("end", () => { if (listener === c) newValue(); });
     c.on("notification", (n) => {
-      if (n.channel !== KANAL) return;
-      const u = leseUmschlag(n.payload);
-      if (!u || u.von === INSTANZ_ID) return;
+      if (n.channel !== CHANNEL) return;
+      const u = readEnvelope(n.payload);
+      if (!u || u.von === INSTANCE_ID) return;
       try {
-        if (u.art === "notstopp") void Promise.resolve(empfang.notstopp()).catch(() => {});
-        else empfang.stopp(u.conversationId);
+        if (u.art === "notstopp") void Promise.resolve(reception.notstopp()).catch(() => {});
+        else reception.stopp(u.conversationId);
       } catch (err) { logger.warn({ err, art: u.art }, "Unprocessed instance event"); }
     });
     try {
       await c.connect();
-      await c.query(`LISTEN ${KANAL}`);
-      if (!aktiv) { await c.end(); return; }
-      hoerer = c;
-      logger.info({ instanz: INSTANZ_ID.slice(0, 8), rolle: lukasRolle() }, "Instance bus connected");
+      await c.query(`LISTEN ${CHANNEL}`);
+      if (!active) { await c.end(); return; }
+      listener = c;
+      logger.info({ instanz: INSTANCE_ID.slice(0, 8), rolle: lukasRole() }, "Instance bus connected");
     } catch (err) {
       logger.warn({ err }, "Instance bus: no connection, new attempt follows");
-      neu();
+      newValue();
     }
   };
-  void verbinde();
+  void connectValue();
 }
 
-export async function stoppeInstanzBus(): Promise<void> {
-  aktiv = false;
-  if (wiederTimer) clearTimeout(wiederTimer);
-  wiederTimer = undefined;
-  const c = hoerer; hoerer = null;
+async function stopInstanceBus(): Promise<void> {
+  active = false;
+  if (againTimer) clearTimeout(againTimer);
+  againTimer = undefined;
+  const c = listener; listener = null;
   await c?.end().catch(() => {});
   const s = sender; sender = null;
   await s?.end().catch(() => {});
 }
 
 /** For diagnosis and tests. */
-export function instanzBusVerbunden(): boolean { return hoerer !== null; }
+function instanceBusConnected(): boolean { return listener !== null; }
+
+// Preserve the existing module API for consumers.
+export { CHANNEL as KANAL };
+export { INSTANCE_ID as INSTANZ_ID };
+export type { Role as Rolle };
+export { lukasRole as lukasRolle };
+export { backgroundHere as hintergrundHier };
+export type { Event as Ereignis };
+export { readEnvelope as leseUmschlag };
+export { sendEvent as sendeEreignis };
+export type { Recipient as Empfaenger };
+export { startInstanceBus as starteInstanzBus };
+export { stopInstanceBus as stoppeInstanzBus };
+export { instanceBusConnected as instanzBusVerbunden };

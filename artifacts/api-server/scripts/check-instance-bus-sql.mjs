@@ -19,7 +19,7 @@ if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL req
 const name = "instanz_bus_" + process.pid;
 const admin = new pg.Client({ connectionString: adminUrl }); await admin.connect();
 const dir = await mkdtemp(join(process.cwd(), ".instanz-bus-"));
-const warte = async (bedingung, ms = 10000) => { const bis = Date.now() + ms; while (Date.now() < bis) { if (bedingung()) return true; await new Promise((r) => setTimeout(r, 25)); } return bedingung(); };
+const wait = async (condition, ms = 10000) => { const until = Date.now() + ms; while (Date.now() < until) { if (condition()) return true; await new Promise((r) => setTimeout(r, 25)); } return condition(); };
 let a, b;
 try {
   await admin.query(`CREATE DATABASE "${name}"`);
@@ -40,24 +40,24 @@ try {
   a.pool.on("error", () => {}); b.pool.on("error", () => {});
   assert.notEqual(a.INSTANZ_ID, b.INSTANZ_ID);
 
-  const empfaenger = (m) => ({ notstopp: () => m.ladeNotstopp(), stopp: (id) => m.stopConversationWork(id) });
-  a.starteInstanzBus(empfaenger(a), 200); b.starteInstanzBus(empfaenger(b), 200);
-  assert.ok(await warte(() => a.instanzBusVerbunden() && b.instanzBusVerbunden()), "beide Instanzen hoeren mit");
+  const recipient = (m) => ({ notstopp: () => m.ladeNotstopp(), stopp: (id) => m.stopConversationWork(id) });
+  a.starteInstanzBus(recipient(a), 200); b.starteInstanzBus(recipient(b), 200);
+  assert.ok(await wait(() => a.instanzBusVerbunden() && b.instanzBusVerbunden()), "beide Instanzen hoeren mit");
 
   // Emergency stop: A sets, B notices it without matching timer
   assert.equal(b.notstoppAktiv(), false);
   const t0 = Date.now();
   await a.setzeNotstopp(true, "Test über Instanzen");
-  assert.ok(await warte(() => b.notstoppAktiv()), "Not-Stopp kommt bei B an");
+  assert.ok(await wait(() => b.notstoppAktiv()), "Not-Stopp kommt bei B an");
   // 10 s margin for utilized CI machines; the back-fall adjustment only after 15 s.
   assert.ok(Date.now() - t0 < 10000, "innerhalb von Sekunden, nicht erst nach 15");
   assert.equal(b.notstoppGrund(), "Test über Instanzen");
   await a.setzeNotstopp(false);
-  assert.ok(await warte(() => !b.notstoppAktiv()), "Aufheben kommt ebenso an");
+  assert.ok(await wait(() => !b.notstoppAktiv()), "Aufheben kommt ebenso an");
 
   // Stop a Conversation
   a.stopConversationWork(42); await a.sendeEreignis({ art: "stopp", conversationId: 42 });
-  assert.ok(await warte(() => b.stoppWuensche.has(42)), "Stopp kommt bei B an");
+  assert.ok(await wait(() => b.stoppWuensche.has(42)), "Stopp kommt bei B an");
   assert.ok(a.stoppWuensche.has(42), "A hat ihn lokal");
 
   // Strangers on the Channel

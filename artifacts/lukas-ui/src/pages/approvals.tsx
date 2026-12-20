@@ -3,11 +3,11 @@
 import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { aktualisiereWartet } from "@/hooks/use-pending";
+import { aktualisiereWartet as updatePending } from "@/hooks/use-pending";
 import { ShieldCheck, RefreshCw, Check, CheckCheck, X, Clock, Search, History } from "lucide-react";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as ErrorValue, staffel as stagger } from "@/components/page";
 import { approvalLabel, approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
-import { useSprache } from "@/lib/i18n";
+import { useSprache as useLanguage } from "@/lib/i18n";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -41,9 +41,9 @@ const STATUS_TON = {
 } as const;
 
 export default function Approvals() {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const [filter, setFilter] = useState<"offen" | "verlauf" | "alle">("offen");
-  const [suche, setSuche] = useState("");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<number | null>(null);
   const [decisionError, setDecisionError] = useState<string | null>(null);
   const [limit, setLimit] = useState(20);
@@ -63,11 +63,11 @@ export default function Approvals() {
     try {
       const res = await fetch(`${BASE}/api/lukas/approvals`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const daten = await res.json();
+      const data = await res.json();
       // A proxy can return an error object with status 200.
-      if (!Array.isArray(daten)) throw new Error(t("Unexpected response from the server"));
+      if (!Array.isArray(data)) throw new Error(t("Unexpected response from the server"));
       if (request !== latest.current) return;
-      setRows(daten);
+      setRows(data);
       setError(null);
     } catch (err) {
       if (request === latest.current) setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
@@ -94,7 +94,7 @@ export default function Approvals() {
         return;
       }
       await load();
-      void aktualisiereWartet();
+      void updatePending();
     } catch {
       setDecisionError(t("Decision unconfirmed. Check the current status before trying again."));
     } finally {
@@ -104,13 +104,13 @@ export default function Approvals() {
 
   const pending = rows.filter((r) => r.status === "pending" && !r.expired);
   const rest = rows.filter((r) => !(r.status === "pending" && !r.expired));
-  const matches = (r: Approval) => `${r.tool} ${r.argumentsPreview}`.toLocaleLowerCase(locale).includes(suche.trim().toLocaleLowerCase(locale));
+  const matches = (r: Approval) => `${r.tool} ${r.argumentsPreview}`.toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale));
   const shownPending = filter === "verlauf" ? [] : pending.filter(matches);
   const shownRest = filter === "offen" ? [] : rest.filter(matches);
   const changeFilter = (next: typeof filter) => { setFilter(next); setLimit(20); };
 
   return (
-    <Seite
+    <Page
       breit
       icon={ShieldCheck}
       titel={t("Approvals")}
@@ -132,13 +132,13 @@ export default function Approvals() {
       </div>}
       <div className="workspace-filters" aria-label={t("Filter approvals")}>
         {([{ key: "offen", label: t("Pending"), count: pending.length }, { key: "verlauf", label: t("History"), count: rest.length }, { key: "alle", label: t("All"), count: rows.length }] as const).map(item => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => changeFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}
-        <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search approvals")} placeholder={t("Search actions or details")} value={suche} onChange={e => { setSuche(e.target.value); setLimit(20); }} /></label>
+        <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search approvals")} placeholder={t("Search actions or details")} value={search} onChange={e => { setSearch(e.target.value); setLimit(20); }} /></label>
       </div>
-      {decisionError && <Fehler text={decisionError} />}
-      {loading && rows.length === 0 && <Laedt was={t("Loading approvals…")} />}
-      {error && <Fehler text={t("Could not load approvals. {fehler}", { fehler: error })} />}
+      {decisionError && <ErrorValue text={decisionError} />}
+      {loading && rows.length === 0 && <Loading was={t("Loading approvals…")} />}
+      {error && <ErrorValue text={t("Could not load approvals. {fehler}", { fehler: error })} />}
 
-      {pending.length === 0 && filter === "offen" && !suche && !loading && !error && (
+      {pending.length === 0 && filter === "offen" && !search && !loading && !error && (
         <Leer
           icon={ShieldCheck}
           titel={t("Nothing pending")}
@@ -165,7 +165,7 @@ export default function Approvals() {
               hier ist es keine Zierde, sondern die Aussage: DAS wartet auf
               dich. Der Verlauf darunter bleibt ruhig.
             */}
-            <Karte verzoegerung={staffel(idx)} className="ring-1 ring-[color:var(--warn-line)]">
+            <Card verzoegerung={stagger(idx)} className="ring-1 ring-[color:var(--warn-line)]">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -234,13 +234,13 @@ export default function Approvals() {
                   </>
                 )}
               </p></details>
-            </Karte>
+            </Card>
           </motion.div>
         ))}
         </AnimatePresence>
       </div>
 
-      {!loading && !error && (suche || filter !== "offen") && shownPending.length + shownRest.length === 0 && <Leer icon={Search} titel={t("No matching approvals")} hinweis={t("Change the search or select a different filter.")} />}
+      {!loading && !error && (search || filter !== "offen") && shownPending.length + shownRest.length === 0 && <Leer icon={Search} titel={t("No matching approvals")} hinweis={t("Change the search or select a different filter.")} />}
       {shownRest.length > 0 && <section>
         <div className="workspace-subhead"><h2>{t("Decision history")}</h2><p>{shownRest.length === 1 ? t("1 entry") : t("{n} entries", { n: shownRest.length })}</p></div>
         <div className="approval-history">{shownRest.slice(0, limit).map(r => {
@@ -253,6 +253,6 @@ export default function Approvals() {
         {shownRest.length > limit && <button type="button" className="mt-4 min-h-11 w-full rounded-xl bg-muted/60 text-sm" onClick={() => setLimit(n => n + 20)}>{t("Show more decisions")}</button>}
       </section>}
 
-    </Seite>
+    </Page>
   );
 }

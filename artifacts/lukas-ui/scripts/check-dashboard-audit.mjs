@@ -99,6 +99,52 @@ const routes=[
 ];
 try{
   browser=await chromium.launch({headless:true,executablePath:process.env.AUDIT_CHROMIUM||undefined,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  for (const [width, height, locale] of [[390,844,"de-DE"],[1440,1000,"en-US"]]) {
+    await check(`Phone inbox ${locale} ${width}px`, async () => {
+      const f = await fixture({width,height},[],locale);
+      try {
+        const {page} = f;
+        const de = locale === "de-DE";
+        page.setDefaultTimeout(6000);
+        const requests=[];
+        const rows=[7,8,9].map(id=>({id,nummer:"491510000000"+id,status:"neu",kategorie:"anfrage",
+          zusammenfassung:"Please check the opening hours. ".repeat(18),details:{name:"Example "+id},weitergabe:"offen",
+          auswertung:"fertig",notiz:"",email_status:"ausstehend",beendet_am:stamp,created_at:stamp,updated_at:stamp}));
+        await page.route(base+"/api/telefon/anfragen**", async route=>{
+          const req=route.request();
+          if(req.method()!=="GET") requests.push(req.postDataJSON());
+          const path=new URL(req.url()).pathname;
+          if(path.endsWith("personal-number"))return route.fulfill({json:{number:req.method()==="GET"?null:"+4915100000001"}});
+          if(path.endsWith("/batch"))return route.fulfill({json:{changed:1}});
+          return route.fulfill({json:{rows,total:rows.length}});
+        });
+        await page.goto(base+"/telefonanfragen");
+        await page.getByText(de?"Persönliche Rufnummer":"Personal phone number",{exact:true}).click();
+        await page.locator("#personal-number").fill("0151 00000001");
+        await page.getByRole("button",{name:de?"Speichern":"Save",exact:true}).click();
+        await page.getByText(de?"Nummer entfernen":"Remove number",{exact:true}).waitFor();
+        await page.getByText(de?"Persönliche Rufnummer":"Personal phone number",{exact:true}).click();
+        await page.getByRole("checkbox",{name:de?"Anfrage 9 auswählen":"Select inquiry 9"}).check();
+        const remove=page.getByRole("button",{name:de?"Löschen":"Delete",exact:true});
+        await remove.waitFor();
+        const rect=await remove.boundingBox();
+        assert.ok(rect && rect.y>0 && rect.y+rect.height<=height && rect.x+rect.width<=width,"delete action in viewport");
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+        if(process.env.PHONE_SCREENSHOT)await page.screenshot({path:process.env.PHONE_SCREENSHOT+"-"+width+".png"});
+        page.once("dialog", dialog=>dialog.dismiss());
+        await remove.click();
+        assert.deepEqual(requests,[{number:"0151 00000001"}]);
+        page.once("dialog", dialog=>dialog.accept());
+        await remove.click();
+        await page.getByText(de?"Anfragen gelöscht.":"Inquiries deleted.").waitFor();
+        await page.getByRole("checkbox",{name:de?"Anfrage 7 auswählen":"Select inquiry 7"}).check();
+        await page.getByRole("button",{name:de?"Als bearbeitet markieren":"Mark as handled"}).click();
+        await page.getByText(de?"Anfragen als bearbeitet markiert.":"Inquiries marked as handled.").waitFor();
+        assert.deepEqual(requests.slice(1),[{ids:[9],action:"delete"},{ids:[7],action:"complete"}]);
+        assert.deepEqual(f.errors,[]);
+      } finally {await f.context.close();}
+    });
+  }
   for (const viewport of [{width:390,height:844},{width:1440,height:1000}])
     for (const locale of ['de-DE','en-US'])
       for (const [path,de,en] of routes){

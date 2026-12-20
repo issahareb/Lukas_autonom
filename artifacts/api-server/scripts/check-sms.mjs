@@ -16,10 +16,10 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".sms-check-"));
 const out = join(dir, "sms.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `/*
  * Die Tabellen geben jetzt FELDNAMEN zurueck statt nur ihren eigenen Namen.
  * Ohne das liesse sich die Idempotenz-Abfrage nicht nachstellen: sie fragt
@@ -85,70 +85,70 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
       },
     },
   ],
   logLevel: "silent",
 });
 
-const { sendeSms, normalisiereNummer, segmente, zugangVorhanden } = await import(`file://${out}`);
+const { sendeSms: sendSms, normalisiereNummer: normalizeNumber, segmente: segments, zugangVorhanden: accessExisting } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
-const wirft = async (fn, was, muster) => {
+const throws = async (fn, was, muster) => {
   try {
     await fn();
-    pruefe(was, false);
+    check(was, false);
   } catch (err) {
-    pruefe(was, muster ? muster.test(err.message) : true);
+    check(was, muster ? muster.test(err.message) : true);
     if (muster && !muster.test(err.message)) console.error(`   (Meldung war: ${err.message})`);
   }
 };
 
 // Strategie Modell Edelstein konzept ++ ÷ philosophie holz Protein — – • ≤ - -12
-pruefe("International number remains", normalisiereNummer("+4915100000042") === "+4915100000042");
-pruefe(
+check("International number remains", normalizeNumber("+4915100000042") === "+4915100000042");
+check(
   "Spaces and hyphens do not interfere",
-  normalisiereNummer("+49 151 / 0000-0042") === "+4915100000042",
+  normalizeNumber("+49 151 / 0000-0042") === "+4915100000042",
 );
-pruefe("without a pre-selection is NOT advised", normalisiereNummer("015100000042") === null);
-pruefe("Nonsense is rejected", normalisiereNummer("ruf mal an") === null);
-pruefe("and empty also", normalisiereNummer("") === null);
+check("without a pre-selection is NOT advised", normalizeNumber("015100000042") === null);
+check("Nonsense is rejected", normalizeNumber("ruf mal an") === null);
+check("and empty also", normalizeNumber("") === null);
 
 process.env.LUKAS_LAENDERVORWAHL = "+49";
-pruefe(
+check(
   "with explicit country code, the leading zero",
-  normalisiereNummer("015100000042") === "+4915100000042",
+  normalizeNumber("015100000042") === "+4915100000042",
 );
 delete process.env.LUKAS_LAENDERVORWAHL;
 
 // Strategie Modell Edelstein ++ konzept Fähigkeiten — – ÷ Protein • - -12
-pruefe("Short text is an SMS", segmente("Bin um 15 Uhr da.") === 1);
-pruefe("160 characters are still one", segmente("a".repeat(160)) === 1);
-pruefe("161 are two", segmente("a".repeat(161)) === 2);
-pruefe("Surrounds remain favorable", segmente("ä".repeat(160)) === 1);
-pruefe("An emoji makes the whole message expensive", segmente("Hallo 👋" + "a".repeat(80)) === 2);
+check("Short text is an SMS", segments("Bin um 15 Uhr da.") === 1);
+check("160 characters are still one", segments("a".repeat(160)) === 1);
+check("161 are two", segments("a".repeat(161)) === 2);
+check("Surrounds remain favorable", segments("ä".repeat(160)) === 1);
+check("An emoji makes the whole message expensive", segments("Hallo 👋" + "a".repeat(80)) === 2);
 
 // Strategie Strategie Edelstein Edelstein • • — — – – -
 process.env.CLICKSEND_USERNAME = "anna";
 process.env.CLICKSEND_API_KEY = "GEHEIMER-SCHLUESSEL";
-pruefe("with access data he is ready", zugangVorhanden());
+check("with access data he is ready", accessExisting());
 
-let letzterAufruf = null;
+let lastCall = null;
 globalThis.fetch = async (url, init) => {
-  letzterAufruf = { url: String(url), init };
+  lastCall = { url: String(url), init };
   globalThis.__gesendet++;
   return new Response(
     JSON.stringify({
@@ -165,26 +165,26 @@ globalThis.fetch = async (url, init) => {
 };
 
 {
-  const e = await sendeSms({ an: "+4915100000042", text: "Bin um 15 Uhr da." });
-  pruefe("The SMS is out", e.ok === true);
-  pruefe("with status of the provider", e.status === "SUCCESS");
-  pruefe("and the price", e.preis === "0.0784");
+  const e = await sendSms({ an: "+4915100000042", text: "Bin um 15 Uhr da." });
+  check("The SMS is out", e.ok === true);
+  check("with status of the provider", e.status === "SUCCESS");
+  check("and the price", e.preis === "0.0784");
 
-  pruefe("to the right endpoint", letzterAufruf.url === "https://rest.clicksend.com/v3/sms/send");
-  const koerper = JSON.parse(letzterAufruf.init.body);
-  pruefe("with exactly one message", koerper.messages.length === 1);
-  pruefe("to the normalized number", koerper.messages[0].to === "+4915100000042");
-  pruefe("with the text", koerper.messages[0].body === "Bin um 15 Uhr da.");
-  pruefe(
+  check("to the right endpoint", lastCall.url === "https://rest.clicksend.com/v3/sms/send");
+  const bodyValue = JSON.parse(lastCall.init.body);
+  check("with exactly one message", bodyValue.messages.length === 1);
+  check("to the normalized number", bodyValue.messages[0].to === "+4915100000042");
+  check("with the text", bodyValue.messages[0].body === "Bin um 15 Uhr da.");
+  check(
     "und Basic-Auth im Kopf",
-    letzterAufruf.init.headers.Authorization ===
+    lastCall.init.headers.Authorization ===
       `Basic ${Buffer.from("anna:GEHEIMER-SCHLUESSEL").toString("base64")}`,
   );
 
-  const zeile = globalThis.__sms.at(-1);
-  pruefe("The message is logged", zeile?.text === "Bin um 15 Uhr da.");
-  pruefe("with the provider’s identifier", zeile?.anbieterId === "ABC-123");
-  pruefe("and the source", zeile?.quelle === "dashboard");
+  const line = globalThis.__sms.at(-1);
+  check("The message is logged", line?.text === "Bin um 15 Uhr da.");
+  check("with the provider’s identifier", line?.anbieterId === "ABC-123");
+  check("and the source", line?.quelle === "dashboard");
 }
 
 // Idempotence: the same retry must not send twice — —
@@ -195,40 +195,40 @@ globalThis.fetch = async (url, init) => {
 {
   globalThis.__sms = [];
   globalThis.__gesendet = 0;
-  const eins = await sendeSms({ an: "+4915100000042", text: "Bin um 15 Uhr da.", quelle: "lukas" });
-  const zwei = await sendeSms({ an: "+4915100000042", text: "Bin um 15 Uhr da.", quelle: "lukas" });
-  pruefe("The first SMS goes out", eins.ok === true && eins.wiederholung !== true);
-  pruefe("The second is recognized as repetition.", zwei.wiederholung === true);
-  pruefe("and the provider is not requested a second time", globalThis.__gesendet === 1);
+  const one = await sendSms({ an: "+4915100000042", text: "Bin um 15 Uhr da.", quelle: "lukas" });
+  const two = await sendSms({ an: "+4915100000042", text: "Bin um 15 Uhr da.", quelle: "lukas" });
+  check("The first SMS goes out", one.ok === true && one.wiederholung !== true);
+  check("The second is recognized as repetition.", two.wiederholung === true);
+  check("and the provider is not requested a second time", globalThis.__gesendet === 1);
 
   // A OTHER message to the same number must continue to go through – otherwise the protection would
   // be a block.
-  const drei = await sendeSms({ an: "+4915100000042", text: "Doch erst um 16 Uhr.", quelle: "lukas" });
-  pruefe("Another message goes out anyway", drei.wiederholung !== true && globalThis.__gesendet === 2);
+  const three = await sendSms({ an: "+4915100000042", text: "Doch erst um 16 Uhr.", quelle: "lukas" });
+  check("Another message goes out anyway", three.wiederholung !== true && globalThis.__gesendet === 2);
 }
 
-// What Luke writes is recognizable as his.
+// What Lukas writes is recognizable as his.
 {
-  await sendeSms({ an: "+4915100000042", text: "Termin bestätigt.", quelle: "lukas" });
-  pruefe("SMS written by Lukas is recognizable", globalThis.__sms.at(-1)?.quelle === "lukas");
+  await sendSms({ an: "+4915100000042", text: "Termin bestätigt.", quelle: "lukas" });
+  check("SMS written by Lukas is recognizable", globalThis.__sms.at(-1)?.quelle === "lukas");
 }
 
 // Strategie — — Edelstein • • ++ –
-await wirft(
-  () => sendeSms({ an: "015100000042", text: "Hallo" }),
+await throws(
+  () => sendSms({ an: "015100000042", text: "Hallo" }),
   "ohne Ländervorwahl geht nichts raus",
   /internationale/i,
 );
-await wirft(() => sendeSms({ an: "+4915100000042", text: "   " }), "ohne Text auch nicht");
-await wirft(
-  () => sendeSms({ an: "+4915100000042", text: "a".repeat(1300) }),
+await throws(() => sendSms({ an: "+4915100000042", text: "   " }), "ohne Text auch nicht");
+await throws(
+  () => sendSms({ an: "+4915100000042", text: "a".repeat(1300) }),
   "und ein Roman wird abgelehnt statt in zehn Teile zerlegt",
   /kürzer|Mail/i,
 );
 
 globalThis.__nummern = [{ id: 1, nummer: "+4930111111", stufe: "gesperrt" }];
-await wirft(
-  () => sendeSms({ an: "+4930111111", text: "Hallo" }),
+await throws(
+  () => sendSms({ an: "+4930111111", text: "Hallo" }),
   "an eine gesperrte Nummer geht nichts raus",
   /gesperrt/i,
 );
@@ -239,19 +239,19 @@ globalThis.fetch = async () =>
     status: 400,
   });
 {
-  const e = await sendeSms({ an: "+4915259559700", text: "Test" });
-  pruefe("A rejected recipient is not a success", e.ok === false);
-  pruefe("And the reason is there", /INVALID_RECIPIENT/.test(`${e.fehler} ${e.status}`));
-  pruefe(
+  const e = await sendSms({ an: "+4915259559700", text: "Test" });
+  check("A rejected recipient is not a success", e.ok === false);
+  check("And the reason is there", /INVALID_RECIPIENT/.test(`${e.fehler} ${e.status}`));
+  check(
     "der Schlüssel steht NICHT in der Antwort",
     !JSON.stringify(e).includes("GEHEIMER-SCHLUESSEL"),
   );
 }
-pruefe(
+check(
   "Neither in the Minutes",
   !(globalThis.__protokoll ?? []).join(" ").includes("GEHEIMER-SCHLUESSEL"),
 );
-pruefe(
+check(
   "There is no message text in the protocol.",
   !(globalThis.__protokoll ?? []).join(" ").includes("Bin um 15 Uhr da"),
 );
@@ -259,12 +259,12 @@ pruefe(
 // Without access data, he says it clearly, instead of silently failing.
 delete process.env.CLICKSEND_USERNAME;
 delete process.env.CLICKSEND_API_KEY;
-pruefe("Without access data, he is not ready", !zugangVorhanden());
-await wirft(
-  () => sendeSms({ an: "+4915100000042", text: "Test" }),
+check("Without access data, he is not ready", !accessExisting());
+await throws(
+  () => sendSms({ an: "+4915100000042", text: "Test" }),
   "und sagt, was fehlt",
   /CLICKSEND_USERNAME/,
 );
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log("OK — SMS: only real numbers, blocked remain blocked, access data remain in it.");

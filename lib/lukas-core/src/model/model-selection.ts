@@ -11,34 +11,43 @@
  * matching model from the connected provider's live catalogue (auto-selection.ts).
  */
 
-export const WAHL_PLAETZE = ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"] as const;
-export type WahlPlatz = (typeof WAHL_PLAETZE)[number];
-export type ModellWahl = Partial<Record<WahlPlatz, string>>;
+const CHOICE_SLOTS = ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"] as const;
+type ChoiceSlot = (typeof CHOICE_SLOTS)[number];
+type ModelChoice = Partial<Record<ChoiceSlot, string>>;
 
 const SPEC = /^(openai|anthropic|google|local):[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/;
 
 /** Checks a model specification "provider:modell-id". Empty means "not selected". */
-export function istModellSpec(spec: unknown): spec is string {
+function isModelSpec(spec: unknown): spec is string {
   return typeof spec === "string" && SPEC.test(spec.trim());
 }
 
 /** Only known places with gullible indication; everything else falls silently away. */
-export function bereinigeModellWahl(roh: unknown): ModellWahl {
-  const wahl: ModellWahl = {};
-  if (!roh || typeof roh !== "object" || Array.isArray(roh)) return wahl;
-  for (const platz of WAHL_PLAETZE) {
-    const wert = (roh as Record<string, unknown>)[platz];
-    if (istModellSpec(wert)) wahl[platz] = wert.trim();
+function cleanModelChoice(raw: unknown): ModelChoice {
+  const choice: ModelChoice = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return choice;
+  for (const slot of CHOICE_SLOTS) {
+    const value = (raw as Record<string, unknown>)[slot];
+    if (isModelSpec(value)) choice[slot] = value.trim();
   }
-  return wahl;
+  return choice;
 }
 
-let aktuell: ModellWahl = {};
+let current: ModelChoice = {};
 
-export function setzeModellWahl(wahl: unknown): void {
-  aktuell = Object.freeze(bereinigeModellWahl(wahl)) as ModellWahl;
+function setModelChoice(choice: unknown): void {
+  current = Object.freeze(cleanModelChoice(choice)) as ModelChoice;
 }
 
-export function modellWahlJetzt(): ModellWahl {
-  return aktuell;
+function modelChoiceNow(): ModelChoice {
+  return current;
 }
+
+// Preserve the existing module API for consumers.
+export { CHOICE_SLOTS as WAHL_PLAETZE };
+export type { ChoiceSlot as WahlPlatz };
+export type { ModelChoice as ModellWahl };
+export { isModelSpec as istModellSpec };
+export { cleanModelChoice as bereinigeModellWahl };
+export { setModelChoice as setzeModellWahl };
+export { modelChoiceNow as modellWahlJetzt };

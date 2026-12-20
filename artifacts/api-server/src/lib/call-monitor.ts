@@ -4,29 +4,29 @@ import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import type { Request, Response } from "express";
 import { WebSocketServer, WebSocket } from "ws";
-import { db, telefonAnrufe, telefonNummern, type TelefonAnruf } from "@workspace/db";
+import { db, telefonAnrufe as phoneCalls, telefonNummern as phoneNumbers, type TelefonAnruf as PhoneCall } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { pruefeMithoerTicket } from "./telnyx";
+import { pruefeMithoerTicket as checkMonitorTicket } from "./telnyx";
 import { logger } from "./logger";
 
-const beendet = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
+const ended = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
 type Format = { type: "format"; codec: "PCMU" | "PCMA"; streamId: string };
 type Audio = { type: "audio"; streamId: string; track: "inbound" | "outbound"; timestamp: number; chunk: number; payload: string };
 type Event = Format | Audio | { type: "waiting"; message?: string } | { type: "end"; message: string };
-type Kanal = { id: number; context: string; provider?: WebSocket; format?: Format; listeners: Set<(event: Event) => void>; lastAudio: number; openedAt: number; frames: { inbound: number; outbound: number } };
+type Channel = { id: number; context: string; provider?: WebSocket; format?: Format; listeners: Set<(event: Event) => void>; lastAudio: number; openedAt: number; frames: { inbound: number; outbound: number } };
 // The deployed API has one replica. Audio stays in memory, never in database or logs.
 // Horizontal scaling requires a transient broker/shared stream routing first.
-const kanaele = new Map<string, Kanal>();
-const MAX_KANAELE = 32;
+const channelsValue = new Map<string, Channel>();
+const MAX_CHANNELS = 32;
 let stopping = false;
 
 const browserTickets = new Map<string, { id: number; expires: number }>();
 /** One-use capability issued only behind owner bearer authentication. */
-export async function mithoerenTicketAntwort(req: Request, res: Response): Promise<void> {
+async function monitorTicketAnswer(req: Request, res: Response): Promise<void> {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: "Ungültige Anruf-ID." }); return; }
   try {
-    if (stopping || !await erlaubterMithoerAnruf(id)) { res.status(409).json({ error: "Kein laufender Anruf mit gültiger Zustimmung zum Mithören." }); return; }
+    if (stopping || !await permittedMonitorCall(id)) { res.status(409).json({ error: "Kein laufender Anruf mit gültiger Zustimmung zum Mithören." }); return; }
     for (const [key, value] of browserTickets) if (value.expires < Date.now()) browserTickets.delete(key);
     if (browserTickets.size >= 128) { res.status(429).json({ error: "Bitte kurz warten." }); return; }
     const ticket = randomBytes(32).toString("hex");
@@ -35,48 +35,48 @@ export async function mithoerenTicketAntwort(req: Request, res: Response): Promi
   } catch { res.status(503).json({ error: "Mithören ist gerade nicht verfügbar." }); }
 }
 
-export async function erlaubterMithoerAnruf(id: number | string): Promise<TelefonAnruf | null> {
-  const [call] = await db.select().from(telefonAnrufe).where(typeof id === "number"
-    ? eq(telefonAnrufe.id, id) : eq(telefonAnrufe.kontextId, id)).limit(1);
+async function permittedMonitorCall(id: number | string): Promise<PhoneCall | null> {
+  const [call] = await db.select().from(phoneCalls).where(typeof id === "number"
+    ? eq(phoneCalls.id, id) : eq(phoneCalls.kontextId, id)).limit(1);
   if (!call?.kontextId || call.richtung !== "ausgehend" || !call.mithoerenZustimmung || !call.mithoerenBestaetigtAm ||
-    beendet.has(call.zielStatus) || beendet.has(call.sipStatus)) return null;
-  const contacts = await db.select().from(telefonNummern).where(eq(telefonNummern.nummer, call.nummer)).limit(2);
+    ended.has(call.zielStatus) || ended.has(call.sipStatus)) return null;
+  const contacts = await db.select().from(phoneNumbers).where(eq(phoneNumbers.nummer, call.nummer)).limit(2);
   const contact = contacts[0];
   if (contacts.length !== 1 || !contact.mithoerenZustimmung || contact.stufe === "gesperrt" ||
     contact.mithoerenBestaetigtAm?.getTime() !== call.mithoerenBestaetigtAm.getTime()) return null;
   return call;
 }
-function kanal(call: TelefonAnruf): Kanal {
-  let k = kanaele.get(call.kontextId!);
+function channel(call: PhoneCall): Channel {
+  let k = channelsValue.get(call.kontextId!);
   if (!k) {
-    if (kanaele.size >= MAX_KANAELE) throw new Error("capacity");
+    if (channelsValue.size >= MAX_CHANNELS) throw new Error("capacity");
     k = { id: call.id, context: call.kontextId!, listeners: new Set(), lastAudio: 0, openedAt: Date.now(), frames: { inbound: 0, outbound: 0 } };
-    kanaele.set(k.context, k);
+    channelsValue.set(k.context, k);
   }
   return k;
 }
-function senden(k: Kanal, event: Event) { for (const fn of [...k.listeners]) fn(event); }
-function warten(k: Kanal): Event {
+function sendForAgent(k: Channel, event: Event) { for (const fn of [...k.listeners]) fn(event); }
+function wait(k: Channel): Event {
   return { type: "waiting", message: k.lastAudio ? "Gesprächsaudio unterbrochen. Warte auf neue Audiodaten …" :
     Date.now() - k.openedAt > 10000 ? "Noch kein Gesprächsaudio vom Anbieter empfangen. Der Anruf läuft weiter." :
     k.provider ? "Audiostream verbunden. Warte auf Gesprächsaudio …" : "Verbinde mit dem Audiostream …" };
 }
-function beenden(k: Kanal, message: string) {
-  kanaele.delete(k.context);
-  senden(k, { type: "end", message });
+function endForAgent(k: Channel, message: string) {
+  channelsValue.delete(k.context);
+  sendForAgent(k, { type: "end", message });
   k.listeners.clear();
   k.provider?.close(1000, "monitor stopped");
 }
 
 /** Dashboard-authenticated HTTP stream. Never accepts or forwards microphone audio. */
-export async function mithoerenAntwort(req: Request, res: Response): Promise<void> {
+async function monitorAnswer(req: Request, res: Response): Promise<void> {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: "Ungültige Anruf-ID." }); return; }
   try {
-    const call = await erlaubterMithoerAnruf(id);
+    const call = await permittedMonitorCall(id);
     if (!call || stopping) { res.status(409).json({ error: "Mithören ist nur bei laufenden Anrufen mit zuvor hinterlegter schriftlicher Zustimmung möglich." }); return; }
     if (res.destroyed) return;
-    const k = kanal(call);
+    const k = channel(call);
     if (k.listeners.size >= 3) { res.status(429).json({ error: "Für diesen Anruf hören bereits drei Geräte mit." }); return; }
     let framesForwarded = 0;
     logger.info({ callId: k.id, phase: "listener_connected", providerConnected: Boolean(k.provider), frames: { ...k.frames } }, "Live telephone audio");
@@ -92,9 +92,9 @@ export async function mithoerenAntwort(req: Request, res: Response): Promise<voi
     k.listeners.add(listener);
     res.on("close", () => {
       logger.info({ callId: k.id, phase: "listener_closed", framesForwarded }, "Live telephone audio");
-      k.listeners.delete(listener); if (!k.provider && k.listeners.size === 0) kanaele.delete(k.context);
+      k.listeners.delete(listener); if (!k.provider && k.listeners.size === 0) channelsValue.delete(k.context);
     });
-    listener(k.format ?? warten(k));
+    listener(k.format ?? wait(k));
   } catch {
     if (!res.headersSent) res.status(503).json({ error: "Mithören ist gerade nicht verfügbar. Bitte erneut versuchen." });
     else res.end();
@@ -134,7 +134,7 @@ export function streamAudio(message: Record<string, any>, format: Format, onReje
 }
 
 /** The provider socket is ingestion-only and uses a signed, call-bound capability. */
-export function starteTelefonMithoeren(server: Server): () => void {
+function startPhoneMonitor(server: Server): () => void {
   stopping = false;
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16384, perMessageDeflate: false });
   const browsers = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
@@ -149,9 +149,9 @@ export function starteTelefonMithoeren(server: Server): () => void {
         if (!grant || grant.expires < Date.now() || stopping || browsers.clients.size >= 24 || pending >= 8) { socket.destroy(); return; }
         pending++;
         try {
-          const call = await erlaubterMithoerAnruf(grant.id);
+          const call = await permittedMonitorCall(grant.id);
           if (!call || socket.destroyed || stopping) { socket.destroy(); return; }
-          const k = kanal(call);
+          const k = channel(call);
           if (k.listeners.size >= 3) { socket.destroy(); return; }
           browsers.handleUpgrade(req, socket, head, ws => {
             let frames = 0;
@@ -167,24 +167,24 @@ export function starteTelefonMithoeren(server: Server): () => void {
             ws.on("message", () => ws.close(1008, "receive only"));
             ws.on("close", () => {
               k.listeners.delete(listener);
-              if (!k.provider && !k.listeners.size) kanaele.delete(k.context);
+              if (!k.provider && !k.listeners.size) channelsValue.delete(k.context);
               logger.info({ callId: k.id, phase: "browser_closed", framesForwarded: frames }, "Live telephone audio");
             });
-            listener(k.format ?? warten(k));
+            listener(k.format ?? wait(k));
           });
         } finally { pending--; }
         return;
       }
       if (url.pathname !== "/api/telefon/telnyx/live") { socket.destroy(); return; }
-      context = pruefeMithoerTicket(url.searchParams.get("ticket") ?? "");
+      context = checkMonitorTicket(url.searchParams.get("ticket") ?? "");
     } catch { /* Fail closed; never log the URL/capability. */ }
-    if (!context || stopping || pending >= 8 || wss.clients.size >= MAX_KANAELE) { socket.destroy(); return; }
+    if (!context || stopping || pending >= 8 || wss.clients.size >= MAX_CHANNELS) { socket.destroy(); return; }
     pending++;
     const deadline = setTimeout(() => socket.destroy(), 10000);
     try {
-      const call = await erlaubterMithoerAnruf(context);
+      const call = await permittedMonitorCall(context);
       if (!call || socket.destroyed || stopping) { socket.destroy(); return; }
-      const k = kanal(call);
+      const k = channel(call);
       wss.handleUpgrade(req, socket, head, ws => {
         logger.info({ callId: k.id, phase: "provider_connected" }, "Live telephone audio");
         let format: Format | null = null, starting = false, windowStart = Date.now(), bytes = 0;
@@ -201,10 +201,10 @@ export function starteTelefonMithoeren(server: Server): () => void {
           clearTimeout(startDeadline);
           if (k.provider === ws) {
             k.provider = undefined; k.format = undefined;
-            senden(k, warten(k));
+            sendForAgent(k, wait(k));
           }
-          if (!k.provider && k.listeners.size === 0 && kanaele.get(k.context) === k) {
-            kanaele.delete(k.context);
+          if (!k.provider && k.listeners.size === 0 && channelsValue.get(k.context) === k) {
+            channelsValue.delete(k.context);
           }
         };
         ws.on("close", finish);
@@ -221,12 +221,12 @@ export function starteTelefonMithoeren(server: Server): () => void {
           if (msg.event === "start" && !format && !starting) {
             starting = true;
             const candidate = streamFormat(msg);
-            if (!candidate) { logger.warn({ callId: k.id, phase: "unsupported_format" }, "Live telephone audio"); beenden(k, "Das Audioformat dieses Anrufs wird nicht unterstützt."); ws.close(1003, "unsupported codec"); return; }
+            if (!candidate) { logger.warn({ callId: k.id, phase: "unsupported_format" }, "Live telephone audio"); endForAgent(k, "Das Audioformat dieses Anrufs wird nicht unterstützt."); ws.close(1003, "unsupported codec"); return; }
             const callSid = msg.start?.call_control_id ?? msg.start?.callSid;
             void (async () => {
               // The provider can answer before the dial response has reached our DB.
               for (let attempt = 0; attempt < 5 && ws.readyState === WebSocket.OPEN; attempt++) {
-                const current = await erlaubterMithoerAnruf(k.context);
+                const current = await permittedMonitorCall(k.context);
                 if (!current) break;
                 if (current.providerSid && current.providerSid === callSid) {
                   clearTimeout(startDeadline);
@@ -234,7 +234,7 @@ export function starteTelefonMithoeren(server: Server): () => void {
                   k.provider = ws; format = candidate; k.format = candidate;
                   previous?.close(1000, "stream replaced");
                   logger.info({ callId: k.id, phase: "format_accepted", codec: candidate.codec }, "Live telephone audio");
-                  senden(k, candidate);
+                  sendForAgent(k, candidate);
                   return;
                 }
                 if (current.providerSid) break;
@@ -246,13 +246,13 @@ export function starteTelefonMithoeren(server: Server): () => void {
             return;
           }
           if (!format || k.provider !== ws) return; // Drop early frames; never queue unverified audio.
-          if (msg.event === "stop") { beenden(k, "Mithören beendet."); return; }
+          if (msg.event === "stop") { endForAgent(k, "Mithören beendet."); return; }
           if (msg.event === "media") {
             const frame = streamAudio(msg, format, rejected);
             // Keep monitoring after a malformed frame; log once per fixed reason.
             if (!frame) return;
             if (k.frames[frame.track]++ === 0) logger.info({ callId: k.id, phase: "first_audio", track: frame.track }, "Live telephone audio");
-            k.lastAudio = Date.now(); senden(k, frame);
+            k.lastAudio = Date.now(); sendForAgent(k, frame);
           }
         });
       });
@@ -264,20 +264,26 @@ export function starteTelefonMithoeren(server: Server): () => void {
   const timer = setInterval(() => {
     if (checking || stopping) return;
     checking = true;
-    void Promise.all([...kanaele.values()].map(async k => {
+    void Promise.all([...channelsValue.values()].map(async k => {
       try {
-        if (!await erlaubterMithoerAnruf(k.id)) beenden(k, "Anruf beendet oder Zustimmung zum Mithören nicht mehr gültig.");
-        else if (Date.now() - k.lastAudio > 5000) senden(k, warten(k));
-      } catch { beenden(k, "Verbindung zum Mithören unterbrochen. Bitte erneut verbinden."); }
+        if (!await permittedMonitorCall(k.id)) endForAgent(k, "Anruf beendet oder Zustimmung zum Mithören nicht mehr gültig.");
+        else if (Date.now() - k.lastAudio > 5000) sendForAgent(k, wait(k));
+      } catch { endForAgent(k, "Verbindung zum Mithören unterbrochen. Bitte erneut verbinden."); }
     })).finally(() => { checking = false; });
   }, 1000);
   timer.unref();
   return () => {
     stopping = true; browserTickets.clear(); clearInterval(timer); server.off("upgrade", upgrade);
-    for (const k of kanaele.values()) beenden(k, "Server wird neu gestartet. Bitte erneut verbinden.");
+    for (const k of channelsValue.values()) endForAgent(k, "Server wird neu gestartet. Bitte erneut verbinden.");
     for (const ws of wss.clients) ws.terminate();
     wss.close();
     for (const ws of browsers.clients) ws.terminate();
     browsers.close();
   };
 }
+
+// Preserve the existing module API for consumers.
+export { monitorTicketAnswer as mithoerenTicketAntwort };
+export { permittedMonitorCall as erlaubterMithoerAnruf };
+export { monitorAnswer as mithoerenAntwort };
+export { startPhoneMonitor as starteTelefonMithoeren };

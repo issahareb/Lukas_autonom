@@ -4,7 +4,7 @@
 /*
  * Lukas' team. Operators picture, and it's the right one: operator leads Lukas, Lukas leads his
  * team. An employee is not a second Lukas, but a narrow role with his own mission, his own view and
- * his own toolbox. Why this is more than a Luke who does everything himself: he tends, like any
+ * his own toolbox. Why this is more than a Lukas who does everything himself: he tends, like any
  * model, to find his own idea good. A tester who does NOT have the same context and expressively
  * searches for weak points, finds things that go down on their own. So no one on the team gets
  * Lukas' system prompt with dignity and character — just the assignment and what Lukas gives. Two
@@ -38,12 +38,12 @@ export type Subagent = {
   profil?: "code" | "reasoning" | "general" | "fast";
 };
 
-const LESEN = ["web_search", "fetch_url", "browse_page", "query_memory"];
+const READ = ["web_search", "fetch_url", "browse_page", "query_memory"];
 
 export const SUBAGENTS: Record<SubagentId, Subagent> = {
   ideenpruefer: {
     name: "Ideenprüfer",
-    tools: LESEN,
+    tools: READ,
     prompt: `Du prüfst eine Idee. Nicht wohlwollend, nicht vernichtend — ehrlich.
 
 Du kennst weder den, der sie hatte, noch seine Begründung. Das ist Absicht: du
@@ -67,7 +67,7 @@ alles zerlegt, ist genauso nutzlos wie einer, der alles abnickt.`,
 
   rechercheur: {
     name: "Rechercheur",
-    tools: LESEN,
+    tools: READ,
     prompt: `Du beantwortest EINE Frage, gründlich.
 
 Such, lies die Quellen wirklich — bei langen Seiten mit offset weiterblättern,

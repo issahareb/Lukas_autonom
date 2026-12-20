@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useAudioPegel } from "./use-audio-level";
+import { useAudioPegel as useAudioLevel } from "./use-audio-level";
 class Context {
   static all: Context[] = [];
   state = "running"; destination = {};
@@ -22,7 +22,7 @@ it("Measures speaker change without redirecting audio playback", () => {
   const mic = { getAudioTracks: () => [] } as unknown as MediaStream;
   const element = document.createElement("audio"); element.srcObject = remote;
   const { rerender, unmount } = renderHook(({ stream }: { stream: MediaStream | null }) =>
-    useAudioPegel({ stream, element, aktiv: true }), { initialProps: { stream: null as MediaStream | null } });
+    useAudioLevel({ stream, element, aktiv: true }), { initialProps: { stream: null as MediaStream | null } });
   const first = Context.all[0];
   expect(first.createMediaStreamSource).toHaveBeenCalledWith(remote);
   expect(first.createMediaElementSource).not.toHaveBeenCalled();

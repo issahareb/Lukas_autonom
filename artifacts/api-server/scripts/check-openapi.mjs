@@ -26,19 +26,19 @@ import { join } from "node:path";
  * if it adds a new route without a Spec, it has to be raised consciously — and that conscious step
  * is the purpose.
  */
-const UNDOKUMENTIERT_ERWARTET = 0;
+const UNDOCUMENTED_EXPECTED = 0;
 
-const WURZEL = new URL("..", import.meta.url).pathname;
-const ROUTEN_DIR = join(WURZEL, "src/routes");
-const SPEC = join(WURZEL, "../../lib/api-spec/openapi.yaml");
+const ROOT = new URL("..", import.meta.url).pathname;
+const ROUTES_DIR = join(ROOT, "src/routes");
+const SPEC = join(ROOT, "../../lib/api-spec/openapi.yaml");
 
-const METHODEN = ["get", "post", "put", "patch", "delete"];
+const METHODS = ["get", "post", "put", "patch", "delete"];
 
-let fehler = 0;
-const pruefe = (bedingung, text) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (condition, text) => {
+  if (!condition) {
     console.error("FEHLER — " + text);
-    fehler++;
+    errorValue++;
   }
 };
 
@@ -47,96 +47,96 @@ const pruefe = (bedingung, text) => {
  * Express writes /lukaS/goals /:id`. If the names were part of the comparison, a renamed parameter
  * was reported as a missing route — a false alarm that makes the check unreliable.
  */
-function normalisiere(pfad) {
-  return pfad.replace(/\{[^}]+\}/g, "{}").replace(/:[^/]+/g, "{}");
+function normalize(path) {
+  return path.replace(/\{[^}]+\}/g, "{}").replace(/:[^/]+/g, "{}");
 }
 
 /*
  * Read the spec. After being calibrated instead of using a YAML packet, paths are at level 2 (`
  * /lukas/goals:`), their methods are at level 4 (`get:`).
  */
-function specOperationen() {
-  const zeilen = readFileSync(SPEC, "utf8").split("\n");
-  const operationen = new Set();
+function specOperations() {
+  const lines = readFileSync(SPEC, "utf8").split("\n");
+  const operations = new Set();
   let inPaths = false;
-  let pfad = null;
+  let path = null;
 
-  for (const zeile of zeilen) {
-    if (/^paths:/.test(zeile)) {
+  for (const line of lines) {
+    if (/^paths:/.test(line)) {
       inPaths = true;
       continue;
     }
     if (!inPaths) continue;
     // A key on the far left ends the paths block.
-    if (/^[a-zA-Z]/.test(zeile)) break;
+    if (/^[a-zA-Z]/.test(line)) break;
 
-    const pfadTreffer = zeile.match(/^ {2}(\/\S*):\s*$/);
-    if (pfadTreffer) {
-      pfad = pfadTreffer[1];
+    const pathHits = line.match(/^ {2}(\/\S*):\s*$/);
+    if (pathHits) {
+      path = pathHits[1];
       continue;
     }
-    const methodeTreffer = zeile.match(/^ {4}([a-z]+):\s*$/);
-    if (methodeTreffer && pfad && METHODEN.includes(methodeTreffer[1])) {
-      operationen.add(`${methodeTreffer[1]} ${normalisiere(pfad)}`);
+    const methodHits = line.match(/^ {4}([a-z]+):\s*$/);
+    if (methodHits && path && METHODS.includes(methodHits[1])) {
+      operations.add(`${methodHits[1]} ${normalize(path)}`);
     }
   }
-  return operationen;
+  return operations;
 }
 
 /*
  * Read the server's routes. Line comments are removed beforehand: a commented router.get(...) line
  * is not a route, but would otherwise be counted as one and the ratchet rot.
  */
-function serverOperationen() {
-  const operationen = new Set();
-  for (const datei of readdirSync(ROUTEN_DIR).filter((d) => d.endsWith(".ts"))) {
-    const quelle = readFileSync(join(ROUTEN_DIR, datei), "utf8").replace(/^\s*\/\/.*$/gm, "");
-    const muster = new RegExp(`router\\.(${METHODEN.join("|")})\\(\\s*"([^"]+)"`, "g");
-    for (const treffer of quelle.matchAll(muster)) {
-      operationen.add(`${treffer[1]} ${normalisiere(treffer[2])}`);
+function serverOperations() {
+  const operations = new Set();
+  for (const file of readdirSync(ROUTES_DIR).filter((d) => d.endsWith(".ts"))) {
+    const source = readFileSync(join(ROUTES_DIR, file), "utf8").replace(/^\s*\/\/.*$/gm, "");
+    const muster = new RegExp(`router\\.(${METHODS.join("|")})\\(\\s*"([^"]+)"`, "g");
+    for (const hits of source.matchAll(muster)) {
+      operations.add(`${hits[1]} ${normalize(hits[2])}`);
     }
   }
-  return operationen;
+  return operations;
 }
 
-const spec = specOperationen();
-const server = serverOperationen();
+const spec = specOperations();
+const server = serverOperations();
 
 // Without a find, the reader isn't right, not the server. Otherwise, the check would go through the
 // check because it didn't find anything — the most dangerous kind of error.
-pruefe(spec.size > 0, "keine einzige Operation in openapi.yaml gelesen — der Spec-Leser ist kaputt");
-pruefe(server.size > 0, "keine einzige Route in src/routes gelesen — der Routen-Leser ist kaputt");
+check(spec.size > 0, "keine einzige Operation in openapi.yaml gelesen — der Spec-Leser ist kaputt");
+check(server.size > 0, "keine einzige Route in src/routes gelesen — der Routen-Leser ist kaputt");
 
 // Direction 1: the spec promises something the server does not have
-const versprochen = [...spec].filter((op) => !server.has(op)).sort();
-for (const op of versprochen) {
+const promised = [...spec].filter((op) => !server.has(op)).sort();
+for (const op of promised) {
   console.error(`FEHLER — openapi.yaml beschreibt "${op}", der Server hat diese Route nicht.`);
 }
-fehler += versprochen.length;
+errorValue += promised.length;
 
 // direction 2: the ratchet • • Edelstein —
-const undokumentiert = [...server].filter((op) => !spec.has(op)).sort();
+const undocumented = [...server].filter((op) => !spec.has(op)).sort();
 
-if (undokumentiert.length > UNDOKUMENTIERT_ERWARTET) {
+if (undocumented.length > UNDOCUMENTED_EXPECTED) {
   console.error(
-    `FEHLER — ${undokumentiert.length} undokumentierte Routen, erwartet waren hoechstens ` +
-      `${UNDOKUMENTIERT_ERWARTET}. Neue Routen gehoeren in lib/api-spec/openapi.yaml. ` +
+    `FEHLER — ${undocumented.length} undokumentierte Routen, erwartet waren hoechstens ` +
+      `${UNDOCUMENTED_EXPECTED}. Neue Routen gehoeren in lib/api-spec/openapi.yaml. ` +
       `Soll die Route bewusst undokumentiert bleiben, erhoehe UNDOKUMENTIERT_ERWARTET ` +
       `in dieser Datei — mit Begruendung im Commit.`,
   );
-  for (const op of undokumentiert.slice(0, 100)) console.error(`    ${op}`);
-  fehler++;
-} else if (undokumentiert.length < UNDOKUMENTIERT_ERWARTET) {
+  for (const op of undocumented.slice(0, 100)) console.error(`    ${op}`);
+  errorValue++;
+} else if (undocumented.length < UNDOCUMENTED_EXPECTED) {
   console.error(
-    `FEHLER — nur noch ${undokumentiert.length} undokumentierte Routen (erwartet ` +
-      `${UNDOKUMENTIERT_ERWARTET}). Das ist gut: setze UNDOKUMENTIERT_ERWARTET in dieser ` +
-      `Datei auf ${undokumentiert.length}, damit die Ratsche den neuen Stand bewacht.`,
+    `FEHLER — nur noch ${undocumented.length} undokumentierte Routen (erwartet ` +
+      `${UNDOCUMENTED_EXPECTED}). Das ist gut: setze UNDOKUMENTIERT_ERWARTET in dieser ` +
+      `Datei auf ${undocumented.length}, damit die Ratsche den neuen Stand bewacht.`,
   );
-  fehler++;
+  errorValue++;
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   `OK — OpenAPI: ${spec.size} Operationen in der Spec, alle im Server vorhanden; ` +
-    `${undokumentiert.length} Routen bewusst undokumentiert.`,
+    `${undocumented.length} Routen bewusst undokumentiert.`,
 );

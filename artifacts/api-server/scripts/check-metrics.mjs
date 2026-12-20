@@ -15,10 +15,10 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".kennzahl-check-"));
 const out = join(dir, "k.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
 export const erfahrungenTable = t("erfahrungen");
 export const tageskostenTable = t("kosten");
@@ -68,82 +68,82 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)(logger|notify)$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)(logger|notify)$/ }, () => ({ path: mock }));
       },
     },
   ],
   logLevel: "silent",
 });
 
-const { zeitreihe, auffaelligkeiten, kennzahlen, kennzahlenHinweis, meldeAuffaelligkeiten, anteilDesTages } =
+const { zeitreihe: timeSeries, auffaelligkeiten: anomalies, kennzahlen: metrics, kennzahlenHinweis: metricsHint, meldeAuffaelligkeiten: reportAnomalies, anteilDesTages: shareDesTages } =
   await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 const TAG = 24 * 3600 * 1000;
 /** A time before n days, in the middle of the day — so that the UTC boundary is clear. */
-const vorTagen = (n) => new Date(Date.now() - n * TAG);
-const leeren = () => {
+const beforeDays = (n) => new Date(Date.now() - n * TAG);
+const clear = () => {
   globalThis.__daten = { erfahrungen: [], kosten: [], approvals: [], meldungen: [], debug: [] };
   globalThis.__gemeldet = [];
 };
-const tagVon = (d) => d.toISOString().slice(0, 10);
+const tagFrom = (d) => d.toISOString().slice(0, 10);
 
 // Strategie Edelstein Fähigkeiten —
-leeren();
+clear();
 {
   for (let i = 0; i < 12; i++) {
     globalThis.__daten.erfahrungen.push({
-      werkzeug: "web_search", kontext: "", gelungen: i < 9, grund: "", createdAt: vorTagen(0),
+      werkzeug: "web_search", kontext: "", gelungen: i < 9, grund: "", createdAt: beforeDays(0),
     });
   }
   globalThis.__daten.kosten.push({
-    tag: tagVon(new Date()), provider: "anthropic", model: "opus",
+    tag: tagFrom(new Date()), provider: "anthropic", model: "opus",
     aufrufe: 7, rein: 50_000, raus: 4_000, ausCache: 30_000, inCache: 0,
   });
   globalThis.__daten.approvals.push(
-    { status: "allowed", createdAt: vorTagen(0) },
-    { status: "pending", createdAt: vorTagen(0) },
+    { status: "allowed", createdAt: beforeDays(0) },
+    { status: "pending", createdAt: beforeDays(0) },
   );
-  globalThis.__daten.meldungen.push({ status: "offen", createdAt: vorTagen(0) });
-  globalThis.__daten.debug.push({ scope: "x", createdAt: vorTagen(0) });
+  globalThis.__daten.meldungen.push({ status: "offen", createdAt: beforeDays(0) });
+  globalThis.__daten.debug.push({ scope: "x", createdAt: beforeDays(0) });
 
-  const reihe = await zeitreihe(14);
-  pruefe("14 days, even the empty", reihe.length === 14);
-  const heute = reihe.at(-1);
-  pruefe("Tool calls counted", heute.werkzeugAufrufe === 12);
-  pruefe("Failure counted", heute.werkzeugFehler === 3);
-  pruefe("Quota counted", Math.abs(heute.fehlerquote - 0.25) < 1e-9);
-  pruefe("Day-to-day model calls", heute.modellAufrufe === 7);
-  pruefe("Tokens summed up", heute.tokenRein === 50_000 && heute.tokenRaus === 4_000);
+  const row = await timeSeries(14);
+  check("14 days, even the empty", row.length === 14);
+  const today = row.at(-1);
+  check("Tool calls counted", today.werkzeugAufrufe === 12);
+  check("Failure counted", today.werkzeugFehler === 3);
+  check("Quota counted", Math.abs(today.fehlerquote - 0.25) < 1e-9);
+  check("Day-to-day model calls", today.modellAufrufe === 7);
+  check("Tokens summed up", today.tokenRein === 50_000 && today.tokenRaus === 4_000);
   /*
    * 30,000 from the cache at 50,000 freshly paid ones does NOT mean 60%. `pure' is the freshly paid
    * input WITHOUT cache — the whole input is 50,000 + 30,000 = 80,000, so the odds are 37.5%. A
    * quota above 100% is not an inaccurate figure, but an impossible one.
    */
-  pruefe(
+  check(
     "Cache-Quote am GANZEN Eingang, nicht am frisch bezahlten",
-    Math.abs(heute.cacheQuote - 30_000 / 80_000) < 1e-9,
+    Math.abs(today.cacheQuote - 30_000 / 80_000) < 1e-9,
   );
-  pruefe("Permits counted", heute.freigabenGefragt === 2 && heute.freigabenErteilt === 1);
-  pruefe("Reported", heute.meldungenNeu === 1);
-  pruefe("Disturbances counted", heute.stoerungen === 1);
+  check("Permits counted", today.freigabenGefragt === 2 && today.freigabenErteilt === 1);
+  check("Reported", today.meldungenNeu === 1);
+  check("Disturbances counted", today.stoerungen === 1);
 
-  const k = await kennzahlen(14);
-  pruefe("Open permits are in a state next to it", k.jetzt.freigabenOffen === 1);
-  pruefe("Open messages also included", k.jetzt.meldungenOffen === 1);
+  const k = await metrics(14);
+  check("Open permits are in a state next to it", k.jetzt.freigabenOffen === 1);
+  check("Open messages also included", k.jetzt.meldungenOffen === 1);
 }
 
 // 1b. A quota may NEVER exceed 100 % konzept konzept
@@ -151,36 +151,36 @@ leeren();
  * The case that was in the dashboard: more cache read than freshly paid, which is the normal case
  * for good caching — and it came out with the wrong bill 104%.
  */
-leeren();
+clear();
 {
   globalThis.__daten.kosten.push({
-    tag: tagVon(new Date()), provider: "anthropic", model: "opus",
+    tag: tagFrom(new Date()), provider: "anthropic", model: "opus",
     aufrufe: 20, rein: 5_000, raus: 2_000, ausCache: 120_000, inCache: 0,
   });
-  const reihe = await zeitreihe(14);
-  const q = reihe.at(-1).cacheQuote;
-  pruefe("the quota remains at or below 100 %;", q !== null && q <= 1);
-  pruefe("And is very high here, as it should be", q > 0.9);
-  pruefe(
+  const row = await timeSeries(14);
+  const q = row.at(-1).cacheQuote;
+  check("the quota remains at or below 100 %;", q !== null && q <= 1);
+  check("And is very high here, as it should be", q > 0.9);
+  check(
     "gerechnet wird 120.000 von 125.000",
     Math.abs(q - 120_000 / 125_000) < 1e-9,
   );
 }
 
 // A quota of three calls is not a quota konzept • — - –
-leeren();
+clear();
 {
   for (let i = 0; i < 3; i++) {
     globalThis.__daten.erfahrungen.push({
-      werkzeug: "x", kontext: "", gelungen: false, grund: "", createdAt: vorTagen(0),
+      werkzeug: "x", kontext: "", gelungen: false, grund: "", createdAt: beforeDays(0),
     });
   }
-  const reihe = await zeitreihe(14);
-  pruefe(
+  const row = await timeSeries(14);
+  check(
     "unter zehn Aufrufen gibt es KEINE Quote, nicht 100 %",
-    reihe.at(-1).fehlerquote === null,
+    row.at(-1).fehlerquote === null,
   );
-  pruefe("Therefore, nothing is reported", auffaelligkeiten(reihe).length === 0);
+  check("Therefore, nothing is reported", anomalies(row).length === 0);
 }
 
 // 3. Median, not mean ++ —
@@ -190,30 +190,30 @@ leeren();
  * NOT come. The median is 10%, and that's why it comes.
  */
 {
-  const bau = (quote, aufrufe = 20) => ({ fehlerquote: quote, werkzeugAufrufe: aufrufe, werkzeugFehler: Math.round(quote * aufrufe), cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
-  const reihe = [
-    ...Array.from({ length: 12 }, () => bau(0.1)),
-    bau(1.0),
-    bau(0.3),
+  const buildValue = (quote, calls = 20) => ({ fehlerquote: quote, werkzeugAufrufe: calls, werkzeugFehler: Math.round(quote * calls), cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
+  const row = [
+    ...Array.from({ length: 12 }, () => buildValue(0.1)),
+    buildValue(1.0),
+    buildValue(0.3),
   ];
-  const b = auffaelligkeiten(reihe, new Date());
-  const treffer = b.find((x) => x.kennzahl === "werkzeug-fehlerquote");
-  pruefe("The outlier does not postpone normalcy", Boolean(treffer));
-  pruefe("The usual is 10%, not 17%.", treffer && Math.abs(treffer.ueblich - 0.1) < 1e-9);
-  pruefe("The sentence calls both numbers", treffer && /30 %/.test(treffer.satz) && /10 %/.test(treffer.satz));
+  const b = anomalies(row, new Date());
+  const hits = b.find((x) => x.kennzahl === "werkzeug-fehlerquote");
+  check("The outlier does not postpone normalcy", Boolean(hits));
+  check("The usual is 10%, not 17%.", hits && Math.abs(hits.ueblich - 0.1) < 1e-9);
+  check("The sentence calls both numbers", hits && /30 %/.test(hits.satz) && /10 %/.test(hits.satz));
 }
 
 // Small rashes are not findings ÷ • Strategie Edelstein — – -
 {
-  const bau = (q) => ({ fehlerquote: q, werkzeugAufrufe: 20, werkzeugFehler: q * 20, cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
-  const reihe = [...Array.from({ length: 10 }, () => bau(0.1)), bau(0.2)];
-  pruefe(
+  const buildValue = (q) => ({ fehlerquote: q, werkzeugAufrufe: 20, werkzeugFehler: q * 20, cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
+  const row = [...Array.from({ length: 10 }, () => buildValue(0.1)), buildValue(0.2)];
+  check(
     "von 10 % auf 20 % ist noch kein Befund",
-    auffaelligkeiten(reihe, new Date()).every((x) => x.kennzahl !== "werkzeug-fehlerquote"),
+    anomalies(row, new Date()).every((x) => x.kennzahl !== "werkzeug-fehlerquote"),
   );
-  const reihe2 = [...Array.from({ length: 10 }, () => bau(0.1)), bau(0.45)];
-  const b2 = auffaelligkeiten(reihe2, new Date()).find((x) => x.kennzahl === "werkzeug-fehlerquote");
-  pruefe("from 10% to 45% is a warning", b2?.schwere === "warnung");
+  const row2 = [...Array.from({ length: 10 }, () => buildValue(0.1)), buildValue(0.45)];
+  const b2 = anomalies(row2, new Date()).find((x) => x.kennzahl === "werkzeug-fehlerquote");
+  check("from 10% to 45% is a warning", b2?.schwere === "warnung");
 }
 
 // Edelstein Strategie • ÷ — – -
@@ -222,132 +222,132 @@ leeren();
  * dates, two times — the finding may come only once.
  */
 {
-  const bau = (tokens, stoerungen = 0) => ({ fehlerquote: null, werkzeugAufrufe: 0, werkzeugFehler: 0, cacheQuote: null, tokenRein: tokens, tokenRaus: 0, stoerungen, tag: "x" });
-  const reihe = [...Array.from({ length: 10 }, () => bau(1_000_000)), bau(600_000)];
+  const buildValue = (tokens, disruptions = 0) => ({ fehlerquote: null, werkzeugAufrufe: 0, werkzeugFehler: 0, cacheQuote: null, tokenRein: tokens, tokenRaus: 0, stoerungen: disruptions, tag: "x" });
+  const row = [...Array.from({ length: 10 }, () => buildValue(1_000_000)), buildValue(600_000)];
 
   const morgens = new Date(Date.UTC(2026, 8, 2, 6, 0, 0));   // 25 % of the day
-  const abends = new Date(Date.UTC(2026, 8, 2, 22, 0, 0));   // 92 % of the day
-  pruefe("at 06:00 UTC is a quarter of the day is over", Math.abs(anteilDesTages(morgens) - 0.25) < 1e-9);
+  const evening = new Date(Date.UTC(2026, 8, 2, 22, 0, 0));   // 92 % of the day
+  check("at 06:00 UTC is a quarter of the day is over", Math.abs(shareDesTages(morgens) - 0.25) < 1e-9);
 
-  const b1 = auffaelligkeiten(reihe, morgens).find((x) => x.kennzahl === "tokenverbrauch");
-  const b2 = auffaelligkeiten(reihe, abends).find((x) => x.kennzahl === "tokenverbrauch");
-  pruefe("600k to 06:00 are more than double the usual — Finding", Boolean(b1));
-  pruefe("same 600k to 22:00 are unobtrusive - no findings", !b2);
+  const b1 = anomalies(row, morgens).find((x) => x.kennzahl === "tokenverbrauch");
+  const b2 = anomalies(row, evening).find((x) => x.kennzahl === "tokenverbrauch");
+  check("600k to 06:00 are more than double the usual — Finding", Boolean(b1));
+  check("same 600k to 22:00 are unobtrusive - no findings", !b2);
 }
 
 // Two hours ago UTC there are no quantities konzept — ÷ – -
 {
-  const bau = (tokens) => ({ fehlerquote: null, werkzeugAufrufe: 0, werkzeugFehler: 0, cacheQuote: null, tokenRein: tokens, tokenRaus: 0, stoerungen: 0, tag: "x" });
-  const reihe = [...Array.from({ length: 10 }, () => bau(1_000_000)), bau(900_000)];
-  const nachts = new Date(Date.UTC(2026, 8, 2, 0, 30, 0));
-  pruefe(
+  const buildValue = (tokens) => ({ fehlerquote: null, werkzeugAufrufe: 0, werkzeugFehler: 0, cacheQuote: null, tokenRein: tokens, tokenRaus: 0, stoerungen: 0, tag: "x" });
+  const row = [...Array.from({ length: 10 }, () => buildValue(1_000_000)), buildValue(900_000)];
+  const night = new Date(Date.UTC(2026, 8, 2, 0, 30, 0));
+  check(
     "um 00:30 wird über Mengen nichts behauptet",
-    auffaelligkeiten(reihe, nachts).every((x) => x.kennzahl !== "tokenverbrauch"),
+    anomalies(row, night).every((x) => x.kennzahl !== "tokenverbrauch"),
   );
 
   // Quotas already: they are standardized and do not need the time.
   const q = (v) => ({ fehlerquote: v, werkzeugAufrufe: 20, werkzeugFehler: v * 20, cacheQuote: null, tokenRein: 0, tokenRaus: 0, stoerungen: 0, tag: "x" });
-  const reiheQ = [...Array.from({ length: 10 }, () => q(0.05)), q(0.5)];
-  pruefe(
+  const rowQ = [...Array.from({ length: 10 }, () => q(0.05)), q(0.5)];
+  check(
     "eine Fehlerquote fällt auch nachts um 00:30 auf",
-    auffaelligkeiten(reiheQ, nachts).some((x) => x.kennzahl === "werkzeug-fehlerquote"),
+    anomalies(rowQ, night).some((x) => x.kennzahl === "werkzeug-fehlerquote"),
   );
 }
 
 // What is failing today is — ++ — ++
-leeren();
+clear();
 {
-  const heute = new Date();
+  const today = new Date();
   for (let i = 0; i < 20; i++) {
     globalThis.__daten.erfahrungen.push({
       werkzeug: "browser_do", kontext: "kunde.de", gelungen: false,
       grund: i < 4 ? "Zeitüberschreitung nach 30 s" : "Element nicht gefunden",
-      createdAt: heute,
+      createdAt: today,
     });
   }
   globalThis.__daten.erfahrungen.push({
-    werkzeug: "web_search", kontext: "", gelungen: false, grund: "einmalig", createdAt: heute,
+    werkzeug: "web_search", kontext: "", gelungen: false, grund: "einmalig", createdAt: today,
   });
 
-  const k = await kennzahlen(14);
-  const schlimmstes = k.schlechtesteWerkzeuge[0];
-  pruefe("Tool and context are the key", schlimmstes?.schluessel === "browser_do@kunde.de");
-  pruefe("The failures are counted", schlimmstes?.fehler === 20);
-  pruefe("And the most common reason is", schlimmstes?.grund === "Element nicht gefunden");
-  pruefe(
+  const k = await metrics(14);
+  const worst = k.schlechtesteWerkzeuge[0];
+  check("Tool and context are the key", worst?.schluessel === "browser_do@kunde.de");
+  check("The failures are counted", worst?.fehler === 20);
+  check("And the most common reason is", worst?.grund === "Element nicht gefunden");
+  check(
     "ein einzelner Fehlschlag ist keine Auffälligkeit",
     k.schlechtesteWerkzeuge.every((w) => w.schluessel !== "web_search"),
   );
 }
 
-// Luke is told — Anna only at a warning —
-leeren();
+// Lukas is told — Anna only at a warning —
+clear();
 {
-  const heute = new Date();
+  const today = new Date();
   // Ten quiet days ago, today a break-in.
   for (let tag = 1; tag <= 10; tag++) {
     for (let i = 0; i < 20; i++) {
       globalThis.__daten.erfahrungen.push({
-        werkzeug: "web_search", kontext: "", gelungen: i > 0, grund: "x", createdAt: vorTagen(tag),
+        werkzeug: "web_search", kontext: "", gelungen: i > 0, grund: "x", createdAt: beforeDays(tag),
       });
     }
   }
   for (let i = 0; i < 20; i++) {
     globalThis.__daten.erfahrungen.push({
       werkzeug: "browser_do", kontext: "kunde.de", gelungen: i < 6,
-      grund: "Element nicht gefunden", createdAt: heute,
+      grund: "Element nicht gefunden", createdAt: today,
     });
   }
 
-  const text = await kennzahlenHinweis();
-  pruefe("The indication comes", text.length > 0);
-  pruefe("and name the tool, not just the number", /browser_do@kunde\.de/.test(text));
-  pruefe("with the reason", /Element nicht gefunden/.test(text));
+  const text = await metricsHint();
+  check("The indication comes", text.length > 0);
+  check("and name the tool, not just the number", /browser_do@kunde\.de/.test(text));
+  check("with the reason", /Element nicht gefunden/.test(text));
 
-  const anzahl = await meldeAuffaelligkeiten();
-  pruefe("Anna gets a message", anzahl === 1 && globalThis.__gemeldet.length === 1);
-  pruefe(
+  const count = await reportAnomalies();
+  check("Anna gets a message", count === 1 && globalThis.__gemeldet.length === 1);
+  check(
     "der Betreff trägt die KENNZAHL, damit die Wiederholungssperre greift",
     globalThis.__gemeldet[0].betreff === "Auffällig: werkzeug-fehlerquote",
   );
-  pruefe(
+  check(
     "und kein Messwert im Betreff, der sich täglich ändert",
     !/%|\d\d/.test(globalThis.__gemeldet[0].betreff),
   );
 }
 
 // A clue alone does NOT awaken Anna —
-leeren();
+clear();
 {
-  const heute = new Date();
+  const today = new Date();
   for (let tag = 1; tag <= 10; tag++) {
     for (let i = 0; i < 20; i++) {
       globalThis.__daten.erfahrungen.push({
-        werkzeug: "web_search", kontext: "", gelungen: i > 1, grund: "x", createdAt: vorTagen(tag),
+        werkzeug: "web_search", kontext: "", gelungen: i > 1, grund: "x", createdAt: beforeDays(tag),
       });
     }
   }
   // Today, 30% instead of 10% — twenty points above that: hint, no warning.
   for (let i = 0; i < 20; i++) {
     globalThis.__daten.erfahrungen.push({
-      werkzeug: "web_search", kontext: "", gelungen: i >= 6, grund: "x", createdAt: heute,
+      werkzeug: "web_search", kontext: "", gelungen: i >= 6, grund: "x", createdAt: today,
     });
   }
-  const k = await kennzahlen(14);
-  pruefe("The result is an indication", k.auffaelligkeiten.some((a) => a.schwere === "hinweis"));
-  pruefe("Luke reads him", (await kennzahlenHinweis()).length > 0);
-  pruefe("Anna is NOT awakened for this", (await meldeAuffaelligkeiten()) === 0);
+  const k = await metrics(14);
+  check("The result is an indication", k.auffaelligkeiten.some((a) => a.schwere === "hinweis"));
+  check("Luke reads him", (await metricsHint()).length > 0);
+  check("Anna is NOT awakened for this", (await reportAnomalies()) === 0);
 }
 
 // Without a database, the barrel does not tip.
 globalThis.__dbKaputt = true;
 {
-  pruefe("The message is empty instead of throwing", (await kennzahlenHinweis()) === "");
-  pruefe("and nothing is reported", (await meldeAuffaelligkeiten()) === 0);
+  check("The message is empty instead of throwing", (await metricsHint()) === "");
+  check("and nothing is reported", (await reportAnomalies()) === 0);
 }
 globalThis.__dbKaputt = false;
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Key figures: median instead of mean, day weighted, small amounts silent, Anna only for warnings.",
 );

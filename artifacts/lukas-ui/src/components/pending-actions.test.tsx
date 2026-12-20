@@ -10,12 +10,12 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { SprachProvider } from "@/lib/i18n";
-import { WartetAufDich } from "./pending-actions";
+import { SprachProvider as LanguageProvider } from "@/lib/i18n";
+import { WartetAufDich as PendingOnYou } from "./pending-actions";
 
-type Ruf = { url: string; init?: RequestInit };
+type Call = { url: string; init?: RequestInit };
 
-const freigabe = {
+const approval = {
   id: 42,
   tool: "email_send",
   riskTier: "R2",
@@ -23,7 +23,7 @@ const freigabe = {
   expiresAt: new Date(Date.now() + 3600_000).toISOString(),
 };
 
-const meldung = {
+const notice = {
   id: 7,
   betreff: "Zugang zum Kundenpostfach fehlt",
   text: "Ich komme an die Mails nicht ran.",
@@ -33,11 +33,11 @@ const meldung = {
 
 const leer = { meldungen: [], freigaben: [], gesamt: { meldungen: 0, freigaben: 0 } };
 
-function mitAntwort(daten: unknown): Ruf[] {
-  const rufe: Ruf[] = [];
+function withAnswer(dataValue: unknown): Call[] {
+  const callsValue: Call[] = [];
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    rufe.push({ url: String(url), init });
-    const body = init?.method === "POST" ? {} : daten;
+    callsValue.push({ url: String(url), init });
+    const body = init?.method === "POST" ? {} : dataValue;
     return Promise.resolve(
       new Response(JSON.stringify(body), {
         status: 200,
@@ -45,24 +45,24 @@ function mitAntwort(daten: unknown): Ruf[] {
       }),
     );
   });
-  return rufe;
+  return callsValue;
 }
 
 describe("Waiting for you", () => {
   it("Shares mcp_call only for the displayed call", async () => {
-    mitAntwort({ meldungen: [], freigaben: [{ ...freigabe, tool: "mcp_call" }], gesamt: { meldungen: 0, freigaben: 1 } });
-    render(<WartetAufDich />);
+    withAnswer({ meldungen: [], freigaben: [{ ...approval, tool: "mcp_call" }], gesamt: { meldungen: 0, freigaben: 1 } });
+    render(<PendingOnYou />);
     await screen.findByText("mcp_call");
     expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
   });
   it("Shows notification and approval with what matters", async () => {
-    mitAntwort({
-      meldungen: [meldung],
-      freigaben: [freigabe],
+    withAnswer({
+      meldungen: [notice],
+      freigaben: [approval],
       gesamt: { meldungen: 1, freigaben: 1 },
     });
-    render(<WartetAufDich />);
+    render(<PendingOnYou />);
 
     expect(await screen.findByText("Zugang zum Kundenpostfach fehlt")).toBeInTheDocument();
     expect(screen.getByText("email_send")).toBeInTheDocument();
@@ -75,30 +75,30 @@ describe("Waiting for you", () => {
   });
 
   it("Allows directly from the homepage — correct ID, correct verb", async () => {
-    const rufe = mitAntwort({ meldungen: [], freigaben: [freigabe], gesamt: { meldungen: 0, freigaben: 1 } });
-    render(<WartetAufDich />);
+    const callsValue = withAnswer({ meldungen: [], freigaben: [approval], gesamt: { meldungen: 0, freigaben: 1 } });
+    render(<PendingOnYou />);
     await screen.findByText("email_send");
 
     await userEvent.click(screen.getByRole("button", { name: /Erlauben/ }));
 
     await waitFor(() => {
-      const post = rufe.find((r) => r.init?.method === "POST");
+      const post = callsValue.find((r) => r.init?.method === "POST");
       expect(post?.url).toBe("/api/lukas/approvals/42/allow");
     });
   });
 
   it("Rejects with Deny, not with Allow", async () => {
-    const rufe = mitAntwort({ meldungen: [], freigaben: [freigabe], gesamt: { meldungen: 0, freigaben: 1 } });
-    render(<WartetAufDich />);
+    const callsValue = withAnswer({ meldungen: [], freigaben: [approval], gesamt: { meldungen: 0, freigaben: 1 } });
+    render(<PendingOnYou />);
     await screen.findByText("email_send");
 
     await userEvent.click(screen.getByRole("button", { name: /Ablehnen/ }));
 
     await waitFor(() => {
-      const post = rufe.find((r) => r.init?.method === "POST");
+      const post = callsValue.find((r) => r.init?.method === "POST");
       expect(post?.url).toBe("/api/lukas/approvals/42/deny");
     });
-    expect(rufe.every((r) => !r.url.includes("/allow"))).toBe(true);
+    expect(callsValue.every((r) => !r.url.includes("/allow"))).toBe(true);
   });
 
   /*
@@ -107,14 +107,14 @@ describe("Waiting for you", () => {
    * any error appearing anywhere.
    */
   it("releases for the whole task – own route", async () => {
-    const rufe = mitAntwort({ meldungen: [], freigaben: [freigabe], gesamt: { meldungen: 0, freigaben: 1 } });
-    render(<WartetAufDich />);
+    const callsValue = withAnswer({ meldungen: [], freigaben: [approval], gesamt: { meldungen: 0, freigaben: 1 } });
+    render(<PendingOnYou />);
     await screen.findByText("email_send");
 
     await userEvent.click(screen.getByRole("button", { name: /Für die Aufgabe/ }));
 
     await waitFor(() => {
-      const post = rufe.find((r) => r.init?.method === "POST");
+      const post = callsValue.find((r) => r.init?.method === "POST");
       expect(post?.url).toBe("/api/lukas/approvals/42/allow-auftrag");
     });
   });
@@ -124,12 +124,12 @@ describe("Waiting for you", () => {
    * but a button that does nothing is a lie.
    */
   it("does not offer a permit for the whole task at R3", async () => {
-    mitAntwort({
+    withAnswer({
       meldungen: [],
-      freigaben: [{ ...freigabe, riskTier: "R3" }],
+      freigaben: [{ ...approval, riskTier: "R3" }],
       gesamt: { meldungen: 0, freigaben: 1 },
     });
-    render(<WartetAufDich />);
+    render(<PendingOnYou />);
     await screen.findByText("email_send");
 
     expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
@@ -137,31 +137,31 @@ describe("Waiting for you", () => {
   });
 
   it("Answers a message on site", async () => {
-    const rufe = mitAntwort({ meldungen: [meldung], freigaben: [], gesamt: { meldungen: 1, freigaben: 0 } });
-    render(<WartetAufDich />);
+    const callsValue = withAnswer({ meldungen: [notice], freigaben: [], gesamt: { meldungen: 1, freigaben: 0 } });
+    render(<PendingOnYou />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
 
-    const feld = screen.getByLabelText(/Antwort auf Zugang zum Kundenpostfach/);
-    await userEvent.type(feld, "Liegt im Passwortmanager.");
+    const field = screen.getByLabelText(/Antwort auf Zugang zum Kundenpostfach/);
+    await userEvent.type(field, "Liegt im Passwortmanager.");
     await userEvent.click(screen.getByRole("button", { name: /Antworten/ }));
 
     await waitFor(() => {
-      const post = rufe.find((r) => r.init?.method === "POST");
+      const post = callsValue.find((r) => r.init?.method === "POST");
       expect(post?.url).toBe("/api/lukas/meldungen/7/antwort");
       expect(JSON.parse(String(post?.init?.body))).toEqual({
         antwort: "Liegt im Passwortmanager.",
       });
     });
-    await waitFor(() => expect(feld).toHaveValue(""));
+    await waitFor(() => expect(field).toHaveValue(""));
   });
 
   it("Don't send an empty answer", async () => {
-    const rufe = mitAntwort({ meldungen: [meldung], freigaben: [], gesamt: { meldungen: 1, freigaben: 0 } });
-    render(<WartetAufDich />);
+    const callsValue = withAnswer({ meldungen: [notice], freigaben: [], gesamt: { meldungen: 1, freigaben: 0 } });
+    render(<PendingOnYou />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
 
     expect(screen.getByRole("button", { name: /Antworten/ })).toBeDisabled();
-    expect(rufe.some((r) => r.init?.method === "POST")).toBe(false);
+    expect(callsValue.some((r) => r.init?.method === "POST")).toBe(false);
   });
 
   /*
@@ -169,18 +169,18 @@ describe("Waiting for you", () => {
    * believe it when something is up.
    */
   it("Say it when nothing is open", async () => {
-    mitAntwort(leer);
-    render(<WartetAufDich />);
+    withAnswer(leer);
+    render(<PendingOnYou />);
     expect(await screen.findByText(/Nichts offen/)).toBeInTheDocument();
   });
 
   it("Honestly tells how much is not shown", async () => {
-    mitAntwort({
-      meldungen: [meldung],
-      freigaben: [freigabe],
+    withAnswer({
+      meldungen: [notice],
+      freigaben: [approval],
       gesamt: { meldungen: 4, freigaben: 9 },
     });
-    render(<WartetAufDich />);
+    render(<PendingOnYou />);
 
     await screen.findByText("email_send");
     expect(screen.getByText(/und 8 weitere/)).toBeInTheDocument();
@@ -188,35 +188,35 @@ describe("Waiting for you", () => {
   });
 
   it("Makes urgent things visible without color", async () => {
-    mitAntwort({
-      meldungen: [{ ...meldung, dringend: true }],
+    withAnswer({
+      meldungen: [{ ...notice, dringend: true }],
       freigaben: [],
       gesamt: { meldungen: 1, freigaben: 0 },
     });
-    render(<WartetAufDich />);
+    render(<PendingOnYou />);
     expect(await screen.findByLabelText("dringend")).toBeInTheDocument();
   });
 
   it("Take the token with you", async () => {
     localStorage.setItem("lukas_token", "geheim-123");
-    const rufe = mitAntwort(leer);
-    render(<WartetAufDich />);
+    const callsValue = withAnswer(leer);
+    render(<PendingOnYou />);
     await screen.findByText(/Nichts offen/);
 
-    expect(rufe[0].url).toBe("/api/lukas/wartet");
-    expect((rufe[0].init?.headers as Record<string, string>).Authorization).toBe(
+    expect(callsValue[0].url).toBe("/api/lukas/wartet");
+    expect((callsValue[0].init?.headers as Record<string, string>).Authorization).toBe(
       "Bearer geheim-123",
     );
   });
 });
 
 describe("home inbox integrity", () => {
-  const data = { meldungen: [meldung], freigaben: [freigabe], gesamt: { meldungen: 1, freigaben: 1 } };
+  const data = { meldungen: [notice], freigaben: [approval], gesamt: { meldungen: 1, freigaben: 1 } };
   it("keeps the original message and tool arguments while localizing decisions", async () => {
-    const calls = mitAntwort(data);
-    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
-    expect(await screen.findByText(meldung.betreff)).toBeVisible();
-    expect(screen.getByText(meldung.text)).toBeVisible();
+    const calls = withAnswer(data);
+    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
+    expect(await screen.findByText(notice.betreff)).toBeVisible();
+    expect(screen.getByText(notice.text)).toBeVisible();
     expect(screen.getByText(/kunde@example\.com/)).toHaveTextContent("Angebot");
     expect(screen.getByText(/even with different arguments/)).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Allow for this task" }));
@@ -229,8 +229,8 @@ describe("home inbox integrity", () => {
       if (mode === "network") throw new Error("transport details");
       return new Response("", { status: 409 });
     });
-    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
-    const box = await screen.findByRole("textbox", { name: `Reply to ${meldung.betreff}` });
+    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
+    const box = await screen.findByRole("textbox", { name: `Reply to ${notice.betreff}` });
     await userEvent.type(box, "Save my draft");
     await userEvent.click(screen.getByRole("button", { name: "Reply" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Your draft is still here");
@@ -242,7 +242,7 @@ describe("home inbox integrity", () => {
     let finish!: (response: Response) => void;
     const slow = new Promise<Response>(resolve => { finish = resolve; });
     vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => init?.method === "POST" ? slow : Response.json(data));
-    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
+    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
     const box = await screen.findByRole("textbox");
     await userEvent.type(box, "One");
     const button = screen.getByRole("button", { name: "Reply" });
@@ -257,23 +257,23 @@ describe("home inbox integrity", () => {
   it("reports an unconfirmed decision instead of implying it succeeded", async () => {
     vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) =>
       init?.method === "POST" ? new Response("", { status: 404 }) : Response.json(data));
-    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
+    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Deny" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Decision unconfirmed");
   });
 
   it("does not present a malformed response as an empty queue", async () => {
-    mitAntwort({ error: "bad response" });
-    render(<SprachProvider start="en"><WartetAufDich /></SprachProvider>);
+    withAnswer({ error: "bad response" });
+    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the current status");
     expect(screen.queryByText(/Nothing pending/)).not.toBeInTheDocument();
   });
 });
 
 it("acknowledges daily reports without submitting a reply", async () => {
-  const report = { ...meldung, betreff: "Tagesbericht 17.12.2026", text: "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard." };
-  const calls = mitAntwort({ ...leer, meldungen:[report], gesamt:{meldungen:1,freigaben:0} });
-  render(<WartetAufDich />);
+  const report = { ...notice, betreff: "Tagesbericht 17.12.2026", text: "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard." };
+  const calls = withAnswer({ ...leer, meldungen:[report], gesamt:{meldungen:1,freigaben:0} });
+  render(<PendingOnYou />);
   await userEvent.click(await screen.findByRole("button",{name:"Als gelesen markieren"}));
   expect(screen.queryByRole("textbox")).toBeNull();
   const post = calls.find(call=>call.init?.method==="POST");

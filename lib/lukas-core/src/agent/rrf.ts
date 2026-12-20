@@ -8,21 +8,24 @@
  * difference between 1st and 2nd place without making the top matter.
  */
 export function rrf<T extends string | number>(listen: T[][], k = 60): Map<T, number> {
-  const punkte = new Map<T, number>();
-  for (const liste of listen) {
+  const points = new Map<T, number>();
+  for (const list of listen) {
     // A duplicate must not deteriorate the rank of the subsequent hits.
-    [...new Set(liste)].forEach((id, i) => {
-      punkte.set(id, (punkte.get(id) ?? 0) + 1 / (k + i + 1));
+    [...new Set(list)].forEach((id, i) => {
+      points.set(id, (points.get(id) ?? 0) + 1 / (k + i + 1));
     });
   }
-  return punkte;
+  return points;
 }
 
 /** 0..1 based on the best possible result (place 1 in all lists). */
-export function rrfNormiert<T extends string | number>(listen: T[][], k = 60): Map<T, number> {
-  const roh = rrf(listen, k);
+function rrfNormalized<T extends string | number>(listen: T[][], k = 60): Map<T, number> {
+  const raw = rrf(listen, k);
   const max = listen.filter(l => l.length).length / (k + 1);
   const out = new Map<T, number>();
-  for (const [id, p] of roh) out.set(id, max > 0 ? p / max : 0);
+  for (const [id, p] of raw) out.set(id, max > 0 ? p / max : 0);
   return out;
 }
+
+// Preserve the existing module API for consumers.
+export { rrfNormalized as rrfNormiert };

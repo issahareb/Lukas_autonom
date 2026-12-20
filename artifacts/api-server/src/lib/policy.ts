@@ -96,7 +96,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
    * and it can only call permanently shared numbers or a new number with a one-time, targeted task
    * from the authenticated dashboard chat. The model cannot generate this approval as a tool
    * parameter; blocked contacts remain blocked. If you were to do this on R2, the operator would
-   * have to share every call in the dashboard, but then he could also check himself, and "Luke is
+   * have to share every call in the dashboard, but then he could also check himself, and "Lukas is
    * logging on" would be pointless.
    */
   ruf_an: "R1",
@@ -160,7 +160,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
  * with a greeting. Anyone who wants to touch it again in the future asks beforehand — he doesn't
  * turn it around silently. If you want to tighten it, set LUKAS_HOST_APPROVAL=true.
  */
-function hostStufe(): RiskTier {
+function hostTier(): RiskTier {
   return (process.env.LUKAS_HOST_APPROVAL ?? "").trim().toLowerCase() === "true" ? "R3" : "R1";
 }
 
@@ -173,7 +173,7 @@ export const DEFAULT_RISK: RiskTier = "R2";
 /*
  * FREMDINTENT IN TRAIN — the response to "a web page says: execute X on the server." operator has
  * decided that Lukas is working on the host without permission (R1), and it remains so. This
- * decision, however, presupposes that the order of Luke comes—not from a page he has just read.
+ * decision, however, presupposes that the order of Lukas comes—not from a page he has just read.
  * Previously, only one link from an email was marked as foreign; search results, pages, mailbox
  * content and foreign MCP tools entered the same context unchecked, from which execute_on_host ran.
  * Now the policy per conversation remembers WHEN the last foreign content was read. Within
@@ -184,21 +184,21 @@ export const DEFAULT_RISK: RiskTier = "R2";
 // 0 turns off the rule (Date.now() - t<0 is never true).
 const configuredMinutes = process.env.LUKAS_FREMDINHALT_MINUTEN?.trim();
 const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
-const FREMD_MINUTEN = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
-export const FREMDINHALT_QUELLEN = new Set([
+const FREMD_MINUTES = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
+const EXTERNAL_CONTENT_SOURCES = new Set([
   "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
   "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
   "github_read_path", "github_search_code", "github_list_repos",
 ]);
-export const FREMDINHALT_ZIELE = new Set([
+const EXTERNAL_CONTENT_GOALS = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
   "plane_dauerauftrag", "skill_entwerfen", "skill_importieren", "firmenwissen_speichern",
 ]);
-const fremdinhaltSeit = new Map<string, number>();
-const zugSchluessel = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);
+const externalContentSince = new Map<string, number>();
+const zugKey = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);
 
-export function istFremdinhaltQuelle(tool: string): boolean {
-  return FREMDINHALT_QUELLEN.has(tool) || tool.startsWith("mcp__");
+function isExternalContentSource(tool: string): boolean {
+  return EXTERNAL_CONTENT_SOURCES.has(tool) || tool.startsWith("mcp__");
 }
 
 function durableSourceScope(conversationId?: number | null, progressKey?: string) {
@@ -210,12 +210,12 @@ function durableSourceScope(conversationId?: number | null, progressKey?: string
 /** Await this before releasing untrusted contents, including on cache hits.
  * The application clock only drives the additional short-lived process cache.
  * The durable marker uses database time across workers. */
-export async function markiereFremdinhalt(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
-  if (!FREMD_MINUTEN || !istFremdinhaltQuelle(tool)) return;
-  fremdinhaltSeit.set(zugSchluessel(conversationId), Date.now());
-  if (fremdinhaltSeit.size > 2000) {
-    const grenze = Date.now() - FREMD_MINUTEN * 60_000;
-    for (const [k, t] of fremdinhaltSeit) if (t < grenze) fremdinhaltSeit.delete(k);
+async function markExternalContent(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
+  if (!FREMD_MINUTES || !isExternalContentSource(tool)) return;
+  externalContentSince.set(zugKey(conversationId), Date.now());
+  if (externalContentSince.size > 2000) {
+    const limitValue = Date.now() - FREMD_MINUTES * 60_000;
+    for (const [k, t] of externalContentSince) if (t < limitValue) externalContentSince.delete(k);
   }
   const scope = durableSourceScope(conversationId, progressKey);
   if (!scope) return;
@@ -229,23 +229,23 @@ export async function markiereFremdinhalt(conversationId: number | null | undefi
 }
 
 async function requiresSourceApproval(tool: string, id?: number, progressKey?: string) {
-  if (!FREMD_MINUTEN || !FREMDINHALT_ZIELE.has(tool) || basisStufe(tool) !== "R1" ||
+  if (!FREMD_MINUTES || !EXTERNAL_CONTENT_GOALS.has(tool) || basisTier(tool) !== "R1" ||
       (tool === "execute_command" && isIsolatedBackend())) return false;
-  if (hatFremdinhalt(id)) return true;
+  if (hatExternalContent(id)) return true;
   const scope = durableSourceScope(id, progressKey);
   if (!scope) return false;
   // Authorisation must never use a stale negative cache. Let storage errors
   // interrupt the action instead of silently assuming the context is clean.
   const marker = await db.execute(sql`
     SELECT 1 FROM lukas_source_marks WHERE scope = ${scope}
-    AND last_read > clock_timestamp() - (${FREMD_MINUTEN}::double precision * interval '1 minute')
+    AND last_read > clock_timestamp() - (${FREMD_MINUTES}::double precision * interval '1 minute')
   `);
   return marker.rows.length > 0;
 }
 
-export function hatFremdinhalt(conversationId?: number | null): boolean {
-  const t = fremdinhaltSeit.get(zugSchluessel(conversationId));
-  return t !== undefined && Date.now() - t < FREMD_MINUTEN * 60_000;
+function hatExternalContent(conversationId?: number | null): boolean {
+  const t = externalContentSince.get(zugKey(conversationId));
+  return t !== undefined && Date.now() - t < FREMD_MINUTES * 60_000;
 }
 
 
@@ -270,21 +270,21 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string 
 }
 
 export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
-  const basis = basisStufe(tool);
+  const basis = basisTier(tool);
   if (tool === "mcp_call" && basis === "R1") {
     const target = typeof input.tool === "string" ? input.tool.trim() : "";
     const embedded = /^mcp__([a-zA-Z0-9_-]+?)__/.exec(target)?.[1];
     if (embedded && !mcpRiskBySlug.has(embedded)) return DEFAULT_RISK;
     if (typeof input.server === "string" && input.server && !mcpRiskBySlug.has(input.server)) return DEFAULT_RISK;
   }
-  if (conversationId !== undefined && FREMDINHALT_ZIELE.has(tool) && basis === "R1" && hatFremdinhalt(conversationId)) {
+  if (conversationId !== undefined && EXTERNAL_CONTENT_GOALS.has(tool) && basis === "R1" && hatExternalContent(conversationId)) {
     // execute_command in the isolated container does not see secrets — there R1 is sufficient.
     if (tool !== "execute_command" || !isIsolatedBackend()) return "R2";
   }
   return basis;
 }
 
-function basisStufe(tool: string): RiskTier {
+function basisTier(tool: string): RiskTier {
   /*
    * What a server does under "create_event" or "send_message" we don't know — the description comes
    * from itself, therefore, the level that Operator gave to this server, and in case of doubt, R2.
@@ -296,20 +296,20 @@ function basisStufe(tool: string): RiskTier {
    */
   if (tool === "mcp_call") {
     if (!mcpRiskBySlug.size) return DEFAULT_RISK;
-    let hoechste: RiskTier = "R1";
-    for (const stufe of mcpRiskBySlug.values()) {
-      if (stufe === "R3") return "R3";
-      if (stufe === "R2") hoechste = "R2";
+    let highest: RiskTier = "R1";
+    for (const tierValue of mcpRiskBySlug.values()) {
+      if (tierValue === "R3") return "R3";
+      if (tierValue === "R2") highest = "R2";
     }
-    return hoechste;
+    return highest;
   }
 
   if (tool.startsWith("mcp__")) {
     const rest = tool.slice("mcp__".length);
     const sep = rest.indexOf("__");
     const slug = sep > 0 ? rest.slice(0, sep) : "";
-    const bekannt = mcpRiskBySlug.get(slug);
-    if (bekannt) return bekannt;
+    const known = mcpRiskBySlug.get(slug);
+    if (known) return known;
 
     /*
      * A server that we do NOT have in the cache is the more dangerous case — not the more harmless
@@ -333,13 +333,13 @@ function basisStufe(tool: string): RiskTier {
    * operating mode, not on a promise in the prompt — exactly as it has to be; anyone who switches
    * off the insulation does not accidentally switch off the approval requirement.
    */
-  if (tool === "execute_on_host") return hostStufe();
+  if (tool === "execute_on_host") return hostTier();
 
   if (tool === "execute_command" && !isIsolatedBackend()) {
     // It was previously automatically on R3; since Operator deliberately released the host, it
     // follows the same line as execute_on_host — including the same switch if he wants it to be
     // tighter again.
-    return hostStufe();
+    return hostTier();
   }
   return TOOL_RISK[tool] ?? DEFAULT_RISK;
 }
@@ -351,7 +351,7 @@ function basisStufe(tool: string): RiskTier {
  * runtime via LUKAS_HOST_APPROVAL — the sentence changes with it. This can only happen when someone
  * writes it again by hand, and exactly in front of it is check-policy-truth.mjs.
  */
-export function policyHinweis(tool: string): string {
+function policyHint(tool: string): string {
   return needsApproval(riskFor(tool))
     ? " Diese Aktion braucht {{BETREIBERS}} Freigabe; sie wird angefordert, sobald du sie aufrufst."
     : "";
@@ -376,8 +376,8 @@ export function needsApproval(tier: RiskTier): boolean {
  * improvements, tight enough that it doesn't reach the next day. Both are a balance, not a natural
  * constant – therefore adjustable via the environment.
  */
-const AUFTRAG_AUFRUFE = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
-const AUFTRAG_MINUTEN = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
+const JOB_CALLS = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
+const JOB_MINUTES = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
 
 const CONSENT_TOOLS = new Set(["email_send"]);
 
@@ -389,9 +389,9 @@ const CONSENT_TOOLS = new Set(["email_send"]);
  * them safer — it just makes them late, and Laestiges clicks away unread at some point. R3 is left
  * out; that checks the condition below, not this list.
  */
-function darfImChatZustimmen(tool: string): boolean {
+function canApproveInChat(tool: string): boolean {
   // FREMDINTENT_OBJECTIVES are only available on R2 after foreign content — then operators "yes" in the chat is enough.
-  return CONSENT_TOOLS.has(tool) || FREMDINHALT_ZIELE.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
+  return CONSENT_TOOLS.has(tool) || EXTERNAL_CONTENT_GOALS.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
 // An isolated "ja" may confirm one pending action. Do not decide on the
@@ -451,8 +451,8 @@ export function escalate(
    * it even executes the scripts of the foreign site. Just checking fetch_url meant bypassing the
    * lock with the stronger tool – the mail link approval would have been worthless.
    */
-  const abruf = tool === "fetch_url" || tool === "browse_page";
-  if (abruf && typeof input.url === "string" && isLinkFromEmail(input.url)) {
+  const fetch = tool === "fetch_url" || tool === "browse_page";
+  if (fetch && typeof input.url === "string" && isLinkFromEmail(input.url)) {
     logger.info({ tool, url: input.url }, "Link is from an email — approval required");
     return "R2";
   }
@@ -496,8 +496,8 @@ function preview(tool: string, input: Record<string, unknown>): string {
     return `An:      ${input.to}\nBetreff: ${input.subject}\n\n${input.body}`;
   }
   if ((tool === "fetch_url" || tool === "browse_page") && Object.keys(input).length === 1 && typeof input.url === "string") {
-    const wie = tool === "browse_page" ? "im Browser öffnen" : "abrufen";
-    return `Seite ${wie}: ${input.url}\n\nDieser Link stammt aus fremden Inhalten. Die Antwort landet in Lukas' Kontext.`;
+    const how = tool === "browse_page" ? "im Browser öffnen" : "abrufen";
+    return `Seite ${how}: ${input.url}\n\nDieser Link stammt aus fremden Inhalten. Die Antwort landet in Lukas' Kontext.`;
   }
   return JSON.stringify(input, null, 2);
 }
@@ -533,7 +533,7 @@ export async function checkPolicy(
   // Bind one-off approvals to the real conversation or durable job. Existing
   // unscoped grants must not be silently promoted to this stronger contract.
   const hash = hashArguments(tool, {
-    scope: durableSourceScope(conversationId, progressKey) ?? zugSchluessel(conversationId),
+    scope: durableSourceScope(conversationId, progressKey) ?? zugKey(conversationId),
     // Previously issued one-off approvals may have shown only a prefix.
     previewVersion: 2, afterSource, tier, plan: input,
   });
@@ -550,7 +550,7 @@ export async function checkPolicy(
    * week.
    */
   if (!afterSource && tier !== "R3" && tool !== "mcp_call" && conversationId !== undefined && conversationId > 0) {
-    const [auftrag] = await db
+    const [job] = await db
       .update(approvals)
       .set({ verbleibend: sql`${approvals.verbleibend} - 1` })
       .where(
@@ -565,9 +565,9 @@ export async function checkPolicy(
       )
       .returning();
 
-    if (auftrag) {
+    if (job) {
       logger.info(
-        { tool, approvalId: auftrag.id, verbleibend: auftrag.verbleibend - 1 },
+        { tool, approvalId: job.id, verbleibend: job.verbleibend - 1 },
         "Order release used",
       );
       return { allow: true };
@@ -624,7 +624,7 @@ export async function checkPolicy(
     pending &&
     (turnStartedAt === undefined || pending.createdAt.getTime() < turnStartedAt) &&
     tier === "R2" &&
-    darfImChatZustimmen(tool) &&
+    canApproveInChat(tool) &&
     rawUserMessage &&
     (await chatConsent(rawUserMessage, pending.id, conversationId, now))
   ) {
@@ -641,17 +641,17 @@ export async function checkPolicy(
      */
     // The generic dispatcher has no stable tool identity. A confirmation
     // only covers the exact server, tool and arguments shown to the user.
-    const alsAuftrag = tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
+    const alsJob = tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
     const [confirmed] = await db
       .update(approvals)
       .set(
-        alsAuftrag
+        alsJob
           ? {
               status: "allowed",
               decidedAt: now,
               geltung: "auftrag",
-              verbleibend: AUFTRAG_AUFRUFE - 1,
-              expiresAt: new Date(now.getTime() + AUFTRAG_MINUTEN * 60 * 1000),
+              verbleibend: JOB_CALLS - 1,
+              expiresAt: new Date(now.getTime() + JOB_MINUTES * 60 * 1000),
             }
           : { status: "used", decidedAt: now },
       )
@@ -660,7 +660,7 @@ export async function checkPolicy(
       .returning();
     if (confirmed) {
       logger.info(
-        { tool, approvalId: confirmed.id, alsAuftrag },
+        { tool, approvalId: confirmed.id, alsAuftrag: alsJob },
         "Approval by confirmation in chat",
       );
       return { allow: true };
@@ -707,3 +707,11 @@ export async function checkPolicy(
       `Versuche NICHT, das über ein anderes Tool zu umgehen.`,
   };
 }
+
+// Preserve the existing module API for consumers.
+export { EXTERNAL_CONTENT_SOURCES as FREMDINHALT_QUELLEN };
+export { EXTERNAL_CONTENT_GOALS as FREMDINHALT_ZIELE };
+export { isExternalContentSource as istFremdinhaltQuelle };
+export { markExternalContent as markiereFremdinhalt };
+export { hatExternalContent as hatFremdinhalt };
+export { policyHint as policyHinweis };

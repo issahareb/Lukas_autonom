@@ -10,14 +10,14 @@ import { rm } from "node:fs/promises";
 // Plugins (e.g. 'esbuild-plugin-pino') may use `require` to resolve dependencies
 globalThis.require = createRequire(import.meta.url);
 
-const dienst = path.dirname(fileURLToPath(import.meta.url));
+const service = path.dirname(fileURLToPath(import.meta.url));
 
 async function buildAll() {
-  const distDir = path.resolve(dienst, "dist");
+  const distDir = path.resolve(service, "dist");
   await rm(distDir, { recursive: true, force: true });
 
   await esbuild({
-    entryPoints: ["enterprise-runtime", "wissen"].map(name => path.resolve(dienst, "runtime", name + ".ts")),
+    entryPoints: ["enterprise-runtime", "wissen"].map(name => path.resolve(service, "runtime", name + ".ts")),
     platform: "node",
     bundle: true,
     format: "esm",

@@ -1,36 +1,36 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 type BrowserAudioSession = { type: string };
-let wiedergaben = 0;
-let wiederherstellen: (() => void) | undefined;
+let playbacks = 0;
+let restore: (() => void) | undefined;
 
 /** iOS otherwise treats Web Audio as ambient sound and the silent switch mutes it.
  * Acquire before creating/resuming the context, in the original tap handler.
  * Multiple calls share the browser's one audio session; do not reset it early. */
-export function aktiviereTelefonWiedergabe(): () => void {
-  if (wiedergaben++ === 0) {
+function activatePhonePlayback(): () => void {
+  if (playbacks++ === 0) {
     try {
       const session = (navigator as Navigator & { audioSession?: BrowserAudioSession }).audioSession;
       if (session && session.type !== "play-and-record") {
-        const vorher = session.type;
+        const before = session.type;
         session.type = "playback";
-        wiederherstellen = () => { if (session.type === "playback") session.type = vorher; };
+        restore = () => { if (session.type === "playback") session.type = before; };
       }
     } catch { /* Other browsers still use their normal AudioContext output. */ }
   }
-  let freigegeben = false;
+  let approved = false;
   return () => {
-    if (freigegeben) return;
-    freigegeben = true;
-    if (--wiedergaben === 0) {
-      try { wiederherstellen?.(); } catch { /* The browser may have ended its session. */ }
-      wiederherstellen = undefined;
+    if (approved) return;
+    approved = true;
+    if (--playbacks === 0) {
+      try { restore?.(); } catch { /* The browser may have ended its session. */ }
+      restore = undefined;
     }
   };
 }
 
 /** G.711 from Telnyx, decoded locally; no microphone or recording API involved. */
-export function decodeTelefonAudio(payload: string, codec: "PCMU" | "PCMA"): Float32Array<ArrayBuffer> {
+function decodePhoneAudio(payload: string, codec: "PCMU" | "PCMA"): Float32Array<ArrayBuffer> {
   const bytes = atob(payload), samples = new Float32Array(bytes.length);
   for (let i = 0; i < bytes.length; i++) {
     let value = bytes.charCodeAt(i), sample: number;
@@ -77,7 +77,7 @@ export class TelefonAudio {
     if (this.seen.has(key)) return false;
     this.seen.add(key);
     if (this.seen.size > 512) this.seen.delete(this.seen.values().next().value!);
-    const samples = decodeTelefonAudio(frame.payload, this.codec);
+    const samples = decodePhoneAudio(frame.payload, this.codec);
     if (!samples.length) return false;
     const now = this.context.currentTime;
     this.peak = samples.reduce((peak, sample) => Math.max(peak, Math.abs(sample)), 0);
@@ -111,3 +111,7 @@ export class TelefonAudio {
   }
   close() { this.clear(); this.gain.disconnect(); void this.context.close().catch(() => {}); }
 }
+
+// Preserve the existing module API for consumers.
+export { activatePhonePlayback as aktiviereTelefonWiedergabe };
+export { decodePhoneAudio as decodeTelefonAudio };

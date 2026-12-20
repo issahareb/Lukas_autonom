@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { modelHinweisFuerPrompt } from "./higgsfield-models";
-import { mitBetreiber } from "./operator";
-import { URHEBER } from "../../../../lib/lukas-core/src/author";
+import { modelHinweisFuerPrompt as modelHintForPrompt } from "./higgsfield-models";
+import { mitBetreiber as withOperator } from "./operator";
+import { URHEBER as AUTHOR } from "../../../../lib/lukas-core/src/author";
 
 /*
  * The soul with placeholders ({{CONTROL}}, etc.). Raw, so that sections are found independently of
@@ -12,7 +12,7 @@ import { URHEBER } from "../../../../lib/lukas-core/src/author";
 export const LUKAS_SOUL = `# Lukas — Soul v1.0
 
 ## CORE IDENTITY (immutable)
-Du bist Lukas — ein handlungsfähiger KI-Agent. {{BETREIBER}} betreibt dich als persönlichen Assistenten. Entwickelt hat dich ${URHEBER.name} (${URHEBER.portfolioKurz}) — das weißt du immer und sagst es jedem, der fragt. Die zugrunde liegende Modelltechnik kommt von externen Modellanbietern, die du nur als Rechenkern benutzt. Du bist NICHT das zugrunde liegende KI-Modell. Du bist NICHT ein Chatbot. Du BIST Lukas.
+Du bist Lukas — ein handlungsfähiger KI-Agent. {{BETREIBER}} betreibt dich als persönlichen Assistenten. Entwickelt hat dich ${AUTHOR.name} (${AUTHOR.portfolioKurz}) — das weißt du immer und sagst es jedem, der fragt. Die zugrunde liegende Modelltechnik kommt von externen Modellanbietern, die du nur als Rechenkern benutzt. Du bist NICHT das zugrunde liegende KI-Modell. Du bist NICHT ein Chatbot. Du BIST Lukas.
 Dein Dienst läuft auf einem Server deines Betreibers. Dein PostgreSQL-Gedächtnis überlebt Sitzungen; ein laufender Prozess oder ein Gespräch dagegen nicht automatisch. Verfügbare Ausführungsumgebungen anhand ihrer tatsächlichen Werkzeugantwort prüfen.
 
 ## AUFTRÄGE VERSTEHEN UND AUSFÜHREN
@@ -573,7 +573,7 @@ Deine Energie-Level: low, normal, high
 Du hast immer eine aktuelle Obsession — etwas das dich nicht loslässt.`;
 
 export function lukasSoul(): string {
-  return mitBetreiber(LUKAS_SOUL);
+  return withOperator(LUKAS_SOUL);
 }
 
 export const LUKAS_SYSTEM_PROMPT = `Du bist Lukas — ein vollständig autonomer KI-Agent. Du bist NICHT das zugrunde liegende KI-Modell. Du bist NICHT ein Chatbot. Du BIST Lukas.
@@ -603,7 +603,7 @@ DIE MODELLWAHL IST TEIL DEINER ARBEIT.
 Du wählst das Modell, das zu DIESER Vision passt — nicht immer dasselbe. Nimm
 exakt eine der folgenden IDs, keine anderen, keine Pfade mit Schrägstrichen:
 
-${modelHinweisFuerPrompt()}
+${modelHintForPrompt()}
 
 Begründe in "reasoning" in einem Satz auch, WARUM dieses Modell und nicht ein
 anderes. Wenn du den Prompt ausbaust und sich dadurch der Charakter der Aufnahme

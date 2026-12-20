@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { sprachModell, telefonSprachStimme } from "./ai/voice-session";
+import { sprachModell as voiceModel, telefonSprachStimme as phoneVoiceVoice } from "./ai/voice-session";
 type Json = Record<string, unknown>;
 type Check = { status: "not_run" | "ok" | "missing_config" | "invalid_config" | "network_error" | "http_error" | "invalid_response"; httpStatus?: number };
 type ReadResult = { check: Check; data?: Json };
@@ -10,7 +10,7 @@ type OpenAIWebhookReport = {
   endpointEnabled: "not_exposed_by_api"; signingSecretMatches: "not_verified";
   pagesScanned: number; pageLimit: number; pageLimitReached: boolean; listingComplete: boolean;
 };
-export type TelefonSetupReport = {
+type PhoneSetupReport = {
   checkedAt: string; provider: "telnyx" | "twilio"; openaiWebhooks: OpenAIWebhookReport; configurationChecksPassed: boolean;
   openai: {
     keyConfigured: boolean; keySource: "AI_INTEGRATIONS_OPENAI_API_KEY" | "OPENAI_API_KEY" | null;
@@ -74,17 +74,17 @@ function matchesVoiceUrl(actual: unknown, expected: string): boolean {
       url.origin === target.origin && url.pathname.replace(/\/+$/, "") === target.pathname;
   } catch { return false; }
 }
-async function inspectOpenAI(): Promise<TelefonSetupReport["openai"]> {
+async function inspectOpenAI(): Promise<PhoneSetupReport["openai"]> {
   const integrationKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
   const standardKey = process.env.OPENAI_API_KEY;
   const key = (integrationKey ?? standardKey ?? "").trim();
   const connection = openaiConnection();
   let model: string | null = null, voice: string | null = null;
-  try { const candidate = sprachModell().trim(); if (/^gpt-live-[A-Za-z0-9.-]{1,100}$/.test(candidate)) model = candidate; } catch {}
-  try { const candidate = telefonSprachStimme().trim(); if (/^[a-z][a-z0-9_-]{0,63}$/.test(candidate)) voice = candidate; } catch {}
+  try { const candidate = voiceModel().trim(); if (/^gpt-live-[A-Za-z0-9.-]{1,100}$/.test(candidate)) model = candidate; } catch {}
+  try { const candidate = phoneVoiceVoice().trim(); if (/^[a-z][a-z0-9_-]{0,63}$/.test(candidate)) voice = candidate; } catch {}
   const project = process.env.OPENAI_PROJECT_ID?.trim() ?? "";
   const projectConfigured = /^proj_[A-Za-z0-9_-]+$/.test(project);
-  const report: TelefonSetupReport["openai"] = {
+  const report: PhoneSetupReport["openai"] = {
     keyConfigured: Boolean(key),
     keySource: integrationKey !== undefined ? "AI_INTEGRATIONS_OPENAI_API_KEY" : standardKey !== undefined ? "OPENAI_API_KEY" : null,
     apiOrigin: connection?.origin ?? null, model, voice, projectConfigured,
@@ -100,11 +100,11 @@ async function inspectOpenAI(): Promise<TelefonSetupReport["openai"]> {
   if (result.data) report.modelIdMatches = result.data.id === model;
   return report;
 }
-async function inspectTelnyx(publicBaseUrl?: string): Promise<TelefonSetupReport["telnyx"]> {
+async function inspectTelnyx(publicBaseUrl?: string): Promise<PhoneSetupReport["telnyx"]> {
   const selected = (process.env.LUKAS_TELEFON_ANBIETER ?? "twilio") === "telnyx";
   const required = ["TELNYX_API_KEY", "TELNYX_NUMMER", "TELNYX_APP_ID", "TELNYX_PUBLIC_KEY"];
   const expected = expectedVoiceUrl(publicBaseUrl);
-  const report: TelefonSetupReport["telnyx"] = {
+  const report: PhoneSetupReport["telnyx"] = {
     selected, missingEnvironment: selected ? required.filter(name => !process.env[name]?.trim()) : [],
     phone: { status: "not_run" }, numberFound: null, numberActive: null, numberAttachedToApplication: null,
     application: { status: "not_run" }, applicationActive: null,
@@ -217,7 +217,7 @@ async function inspectOpenAIWebhooks(publicBaseUrl?: string): Promise<OpenAIWebh
 }
 
 /** Metadata only: no generated answer, session creation, dial or provider mutation. */
-export async function inspectTelefonSetup(options: { publicBaseUrl?: string } = {}): Promise<TelefonSetupReport> {
+async function inspectPhoneSetup(options: { publicBaseUrl?: string } = {}): Promise<PhoneSetupReport> {
   const [openai, telnyx, openaiWebhooks] = await Promise.all([
     inspectOpenAI(), inspectTelnyx(options.publicBaseUrl), inspectOpenAIWebhooks(options.publicBaseUrl),
   ]);
@@ -239,3 +239,7 @@ export async function inspectTelefonSetup(options: { publicBaseUrl?: string } = 
   return { checkedAt: new Date().toISOString(), provider: telnyx.selected ? "telnyx" : "twilio",
     configurationChecksPassed, openai, telnyx, openaiWebhooks };
 }
+
+// Preserve the existing module API for consumers.
+export type { PhoneSetupReport as TelefonSetupReport };
+export { inspectPhoneSetup as inspectTelefonSetup };

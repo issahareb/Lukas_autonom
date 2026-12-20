@@ -7,38 +7,47 @@ import { useEffect, useSyncExternalStore } from "react";
  * (‘useWaitQuest’), everyone else reads only (‘useWit’): sidebar, switch in the sidehead, Lukas’
  * face and the overview show the same number without calling the same endpoint five times.
  */
-export type WartendeMeldung = { id: number; betreff: string; text: string; dringend: boolean; createdAt: string; veraltet?: boolean; geprueftAt?: string | null };
-export type WartendeFreigabe = { id: number; tool: string; riskTier: string; argumentsPreview: string; expiresAt: string };
-export type Wartet = { meldungen: WartendeMeldung[]; freigaben: WartendeFreigabe[]; gesamt: { meldungen: number; freigaben: number } };
+type PendingNotice = { id: number; betreff: string; text: string; dringend: boolean; createdAt: string; veraltet?: boolean; geprueftAt?: string | null };
+type PendingApproval = { id: number; tool: string; riskTier: string; argumentsPreview: string; expiresAt: string };
+type Pending = { meldungen: PendingNotice[]; freigaben: PendingApproval[]; gesamt: { meldungen: number; freigaben: number } };
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
-let stand: Wartet | null = null;
-const hoerer = new Set<() => void>();
-const setze = (w: Wartet | null) => { stand = w; hoerer.forEach((h) => h()); };
+let stand: Pending | null = null;
+const listener = new Set<() => void>();
+const set = (w: Pending | null) => { stand = w; listener.forEach((h) => h()); };
 
-const gueltig = (d: unknown): d is Wartet =>
-  !!d && typeof d === "object" && Array.isArray((d as Wartet).meldungen) && Array.isArray((d as Wartet).freigaben) &&
-  typeof (d as Wartet).gesamt?.meldungen === "number";
+const valid = (d: unknown): d is Pending =>
+  !!d && typeof d === "object" && Array.isArray((d as Pending).meldungen) && Array.isArray((d as Pending).freigaben) &&
+  typeof (d as Pending).gesamt?.meldungen === "number";
 
-export async function aktualisiereWartet() {
+async function updatePending() {
   try {
     const token = localStorage.getItem("lukas_token");
     const r = await fetch(`${BASE}/api/lukas/wartet`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     const d = r.ok ? await r.json() : null;
-    if (gueltig(d)) setze(d);
+    if (valid(d)) set(d);
   } catch { /* Die letzte gültige Zahl bleibt stehen. */ }
 }
 
-export function useWartet() {
-  return useSyncExternalStore((h) => { hoerer.add(h); return () => hoerer.delete(h); }, () => stand, () => stand);
+function usePending() {
+  return useSyncExternalStore((h) => { listener.add(h); return () => listener.delete(h); }, () => stand, () => stand);
 }
 
-export function useWartetAbfrage(intervall = 15_000) {
+function usePendingQuery(interval = 15_000) {
   useEffect(() => {
-    void aktualisiereWartet();
-    const t = setInterval(() => { if (!document.hidden) void aktualisiereWartet(); }, intervall);
+    void updatePending();
+    const t = setInterval(() => { if (!document.hidden) void updatePending(); }, interval);
     return () => clearInterval(t);
-  }, [intervall]);
+  }, [interval]);
 }
 
-export const offenGesamt = (w: Wartet | null) => (w ? w.gesamt.meldungen + w.gesamt.freigaben : 0);
+const pendingTotal = (w: Pending | null) => (w ? w.gesamt.meldungen + w.gesamt.freigaben : 0);
+
+// Preserve the existing module API for consumers.
+export type { PendingNotice as WartendeMeldung };
+export type { PendingApproval as WartendeFreigabe };
+export type { Pending as Wartet };
+export { updatePending as aktualisiereWartet };
+export { usePending as useWartet };
+export { usePendingQuery as useWartetAbfrage };
+export { pendingTotal as offenGesamt };

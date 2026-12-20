@@ -4,7 +4,7 @@
 type Json = Record<string, unknown>;
 type Endpoint = { id: string; url: string; event_types: string[] };
 type RequestResult = { ok: boolean; httpStatus?: number; data?: Json };
-export type TelefonWebhookRepairReport = {
+type PhoneWebhookRepairReport = {
   enabled: boolean;
   status: "disabled" | "invalid_config" | "api_error" | "live_event_unavailable" |
     "listing_incomplete" | "endpoint_missing" | "endpoint_ambiguous" | "endpoint_changed" |
@@ -16,7 +16,7 @@ export type TelefonWebhookRepairReport = {
   testEventType: "batch.completed" | "response.completed" | "realtime.call.incoming" | null;
 };
 const LIVE_EVENT = "live.transport.incoming";
-let attempt: Promise<TelefonWebhookRepairReport> | undefined;
+let attempt: Promise<PhoneWebhookRepairReport> | undefined;
 function object(value: unknown): Json | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Json : undefined;
 }
@@ -34,12 +34,12 @@ function matchesUrl(actual: string, expected: string): boolean {
       url.origin === target.origin && url.pathname.replace(/\/+$/, "") === target.pathname;
   } catch { return false; }
 }
-function initialReport(enabled: boolean): TelefonWebhookRepairReport {
+function initialReport(enabled: boolean): PhoneWebhookRepairReport {
   return { enabled, status: enabled ? "invalid_config" : "disabled", stage: "none",
     updateAttempted: false, subscriptionVerified: false, deliveryVerified: false,
     providerHttpStatus: null, deliveryHttpStatus: null, testEventType: null };
 }
-async function performRepair(options: { publicBaseUrl?: string }): Promise<TelefonWebhookRepairReport> {
+async function performRepair(options: { publicBaseUrl?: string }): Promise<PhoneWebhookRepairReport> {
   const report = initialReport(true);
   try {
     const integrationKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY?.trim();
@@ -143,8 +143,12 @@ async function performRepair(options: { publicBaseUrl?: string }): Promise<Telef
   }
 }
 /** Default off; one promise per process. Clear the deployment flag after verification. */
-export function repairTelefonWebhookOnce(options: { publicBaseUrl?: string } = {}): Promise<TelefonWebhookRepairReport> {
+function repairPhoneWebhookOnce(options: { publicBaseUrl?: string } = {}): Promise<PhoneWebhookRepairReport> {
   if (process.env.LUKAS_TELEFON_WEBHOOK_REPAIR?.trim().toLowerCase() !== "true") return Promise.resolve(initialReport(false));
   attempt ??= performRepair(options);
   return attempt;
 }
+
+// Preserve the existing module API for consumers.
+export type { PhoneWebhookRepairReport as TelefonWebhookRepairReport };
+export { repairPhoneWebhookOnce as repairTelefonWebhookOnce };

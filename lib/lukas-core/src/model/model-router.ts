@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { logger } from "../logger";
-import { modellWahlJetzt } from "./model-selection";
-import { autoWahlJetzt } from "./auto-selection";
+import { modellWahlJetzt as modelChoiceNow } from "./model-selection";
+import { autoWahlJetzt as autoChoiceNow } from "./auto-selection";
 
 export type LukasProvider = "openai" | "anthropic" | "google" | "local";
 export type ModelProfile = "fast" | "general" | "reasoning" | "code" | "vision" | "long_context";
@@ -37,16 +37,16 @@ function parseModelSpec(spec: string, profile: ModelProfile, reason: string): Mo
     ? { provider: match[1].toLowerCase() as LukasProvider, model: match[2].trim(), profile, reason }
     : { provider: "openai", model: spec.trim(), profile, reason };
 }
-export type ModellQuelle = "variable" | "dashboard" | "dashboard_haupt" | "variable_core" | "automatisch" | "standard";
+type ModelSource = "variable" | "dashboard" | "dashboard_haupt" | "variable_core" | "automatisch" | "standard";
 /** Which information applies to a profile and where it comes from (see priority in model choice.ts). */
-export function profilAngabe(profile: ModelProfile): { spec: string; quelle: ModellQuelle } {
+function profileField(profile: ModelProfile): { spec: string; quelle: ModelSource } {
   const explicit = nonEmpty(process.env["LUKAS_MODEL_" + profile.toUpperCase()]);
   // LUKAS_PUBLIC_MODEL belongs solely to the public portfolio widget.
   const legacyFast = profile === "fast" ? nonEmpty(process.env.LUKAS_FAST_MODEL) : undefined;
   if (explicit ?? legacyFast) return { spec: (explicit ?? legacyFast)!, quelle: "variable" };
-  const wahl = modellWahlJetzt();
-  if (wahl[profile]) return { spec: wahl[profile]!, quelle: "dashboard" };
-  if (wahl.haupt) return { spec: wahl.haupt, quelle: "dashboard_haupt" };
+  const choice = modelChoiceNow();
+  if (choice[profile]) return { spec: choice[profile]!, quelle: "dashboard" };
+  if (choice.haupt) return { spec: choice.haupt, quelle: "dashboard_haupt" };
   const core = nonEmpty(process.env.LUKAS_CORE_MODEL);
   const inherited = core && profile !== "fast"
     ? nonEmpty(
@@ -55,20 +55,20 @@ export function profilAngabe(profile: ModelProfile): { spec: string; quelle: Mod
       ) : undefined;
   if (inherited) return { spec: inherited, quelle: "variable_core" };
   // Latest matching model from the connected provider’s live catalogue (auto-selection.ts).
-  const auto = autoWahlJetzt()[profile];
+  const auto = autoChoiceNow()[profile];
   if (auto) return { spec: auto, quelle: "automatisch" };
   return { spec: MODEL_DEFAULTS[profile], quelle: "standard" };
 }
 /** Optional output polish (voice) */
-export function stimmAngabe(): { spec: string; quelle: ModellQuelle } {
+function voiceField(): { spec: string; quelle: ModelSource } {
   const explicit = nonEmpty(process.env.LUKAS_MODEL_VOICE);
   if (explicit) return { spec: explicit, quelle: "variable" };
-  const wahl = modellWahlJetzt();
-  if (wahl.voice) return { spec: wahl.voice, quelle: "dashboard" };
-  return profilAngabe("fast");
+  const choice = modelChoiceNow();
+  if (choice.voice) return { spec: choice.voice, quelle: "dashboard" };
+  return profileField("fast");
 }
 function configured(profile: ModelProfile, reason: string): ModelRoute {
-  return parseModelSpec(profilAngabe(profile).spec, profile, reason);
+  return parseModelSpec(profileField(profile).spec, profile, reason);
 }
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 /** Own OpenAI-compatible endpoint; without own endpoint, but with OpenRouter key: OpenRouter. */
@@ -91,9 +91,9 @@ export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
   const explicit = nonEmpty(process.env["LUKAS_MODEL_FALLBACK_" + route.profile.toUpperCase()]);
   // A main model selected in the dashboard is the first replacement: who does not use OpenAI, should
   // not land on OpenAI when it fails.
-  const haupt = modellWahlJetzt().haupt;
+  const main = modelChoiceNow().haupt;
   const specs = explicit ? [explicit] : [
-    ...(haupt ? [haupt] : []),
+    ...(main ? [main] : []),
     ...(cheap ? [] : [nonEmpty(process.env.LUKAS_CORE_MODEL)].filter((s): s is string => Boolean(s))),
     cheap ? "openai:gpt-4.1-mini" : "openai:gpt-4.1",
   ];
@@ -118,8 +118,8 @@ const COMPLEX = /(\b(analysier|analyse|begründ|begruend|vergleich|plan|beweis|r
 const CONTINUATION = /^(?:ja[, ]+)?(?:bitte[, ]+)?(?:weiter|mach(?:e)? (?:das|weiter)|mach mal|umsetzen|setz(?:e)? (?:das )?um|ja bitte|und jetzt|passt das)(?: bitte)?[.!?]*$/i;
 // Close definition questions. "What is the cause of the failure?" remains analysis.
 const DEFINITION = /^(?:(?:kurz|einfach)[,:]?\s*)?(?:was (?:ist|sind|bedeutet|heißt|heisst)|wofür steht|what (?:is|are)|define|erklär(?:e)? mir(?: kurz)?|erklaer(?:e)? mir(?: kurz)?)\s+(?:(?:ein|eine|einen|der|die|das)\s+)?(?:python|typescript|javascript|json|yaml|react|docker|github|sql|ssh|api|regex|commit|merge|repository|plan|strategie|architektur|konzept)\s*[?.!]*$/i;
-const AUSSENWIRKUNG = /\b(e-?mail\w*|mail\w*|sms|anruf\w*|anrufen|ruf\w*\s+(?:\S+\s+){0,3}an\b|r(?:ü|ue)ckruf\w*|angebot\w*|rechnung\w*|k(?:ü|ue)ndig\w*|antworte\w*\s+(?:ihm|ihr|dem|der))/i;
-const WIRK_WERKZEUGE = new Set(["email_send", "send_sms", "ruf_an", "plane_rueckruf", "propose_code_change", "execute_on_host", "create_subagent"]);
+const EXTERNAL_EFFECT = /\b(e-?mail\w*|mail\w*|sms|anruf\w*|anrufen|ruf\w*\s+(?:\S+\s+){0,3}an\b|r(?:ü|ue)ckruf\w*|angebot\w*|rechnung\w*|k(?:ü|ue)ndig\w*|antworte\w*\s+(?:ihm|ihr|dem|der))/i;
+const EFFECT_TOOLS = new Set(["email_send", "send_sms", "ruf_an", "plane_rueckruf", "propose_code_change", "execute_on_host", "create_subagent"]);
 /** Share continuation handling between model, prompt and tool routing. */
 export function isTaskContinuation(userText: string): boolean { return CONTINUATION.test(userText.trim()); }
 export function activeRoutingTask(userText: string, previousUserText?: string): string {
@@ -160,8 +160,8 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
    * "almost". An e-mail, a call, an offer goes out in operator's name; there, an error costs more
    * than the larger model.
    */
-  const aufgabe = activeRoutingTask(text, input.previousUserText);
-  if (profile === "fast" && (AUSSENWIRKUNG.test(aufgabe) || [...tools].some((t) => WIRK_WERKZEUGE.has(t)))) {
+  const task = activeRoutingTask(text, input.previousUserText);
+  if (profile === "fast" && (EXTERNAL_EFFECT.test(task) || [...tools].some((t) => EFFECT_TOOLS.has(t)))) {
     profile = "general";
     reason = "Aussenwirkung (Mail, Anruf, Angebot) — nicht das kleinste Modell";
   }
@@ -173,7 +173,7 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
   return route;
 }
 export function routeLukasVoiceModel(): ModelRoute {
-  return resolve(parseModelSpec(stimmAngabe().spec, "fast", "optionale Ausgabepolitur"));
+  return resolve(parseModelSpec(voiceField().spec, "fast", "optionale Ausgabepolitur"));
 }
 export function directRoute(profile: ModelProfile): ModelRoute {
   return resolve(configured(profile, "feste Rolle: " + profile));
@@ -187,3 +187,8 @@ export function directModel(profile: ModelProfile = "general"): string {
   if (route.provider !== "openai") throw new Error("directModel unterstuetzt nur OpenAI; directRoute/callLukasModel verwenden");
   return route.model;
 }
+
+// Preserve the existing module API for consumers.
+export type { ModelSource as ModellQuelle };
+export { profileField as profilAngabe };
+export { voiceField as stimmAngabe };

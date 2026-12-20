@@ -16,9 +16,9 @@ import { createServer } from "node:http";
 const dir = mkdtempSync(join(process.cwd(), ".lokal-check-"));
 const out = join(dir, "client.mjs");
 
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 writeFileSync(
-  attrappe,
+  mock,
   `globalThis.__openaiAufrufe ??= 0;
 export const openai = {
   responses: {
@@ -38,12 +38,12 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/integrations-openai-ai": attrappe },
+  alias: { "@workspace/integrations-openai-ai": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
       },
     },
   ],
@@ -51,12 +51,12 @@ await build({
 });
 
 /** A server like Ollama provides. Remember what arrived. */
-let letzteAnfrage = null;
+let lastEnquiry = null;
 const server = createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", () => {
-    letzteAnfrage = { pfad: req.url, kopf: req.headers, inhalt: JSON.parse(body || "{}") };
+    lastEnquiry = { pfad: req.url, kopf: req.headers, inhalt: JSON.parse(body || "{}") };
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
@@ -82,17 +82,17 @@ const port = server.address().port;
 const { callLukasModel } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 process.env.LUKAS_LOCAL_BASE_URL = `http://127.0.0.1:${port}/v1`;
 
-const ergebnis = await callLukasModel({
+const result = await callLukasModel({
   route: { provider: "local", model: "kimi-k2", profile: "general", reason: "Test" },
   messages: [{ role: "user", content: "Hallo" }],
   tools: [
@@ -103,14 +103,14 @@ const ergebnis = await callLukasModel({
   ],
 });
 
-pruefe("The local server was asked, not OpenAI", globalThis.__openaiAufrufe === 0);
-pruefe("See also /v1/chat/completions", letzteAnfrage?.pfad === "/v1/chat/completions");
-pruefe("the model is submitted", letzteAnfrage?.inhalt.model === "kimi-k2");
-pruefe("The tools also", letzteAnfrage?.inhalt.tools?.length === 1);
-pruefe("No authorization header without a key", !letzteAnfrage?.kopf.authorization);
-pruefe("The answer arrives", ergebnis.content === "Antwort vom lokalen Modell");
-pruefe("and the tool call also", ergebnis.toolCalls[0]?.name === "web_search");
-pruefe("with his arguments", ergebnis.toolCalls[0]?.arguments.includes("test"));
+check("The local server was asked, not OpenAI", globalThis.__openaiAufrufe === 0);
+check("See also /v1/chat/completions", lastEnquiry?.pfad === "/v1/chat/completions");
+check("the model is submitted", lastEnquiry?.inhalt.model === "kimi-k2");
+check("The tools also", lastEnquiry?.inhalt.tools?.length === 1);
+check("No authorization header without a key", !lastEnquiry?.kopf.authorization);
+check("The answer arrives", result.content === "Antwort vom lokalen Modell");
+check("and the tool call also", result.toolCalls[0]?.name === "web_search");
+check("with his arguments", result.toolCalls[0]?.arguments.includes("test"));
 
 // With a key, the header must be set.
 process.env.LUKAS_LOCAL_API_KEY = "geheim";
@@ -118,7 +118,7 @@ await callLukasModel({
   route: { provider: "local", model: "kimi-k2", profile: "general", reason: "Test" },
   messages: [{ role: "user", content: "Hallo" }],
 });
-pruefe("with a key he is sent", letzteAnfrage?.kopf.authorization === "Bearer geheim");
+check("with a key he is sent", lastEnquiry?.kopf.authorization === "Bearer geheim");
 delete process.env.LUKAS_LOCAL_API_KEY;
 
 /*
@@ -134,14 +134,14 @@ try {
   await callLukasModel({route:{provider:"local",model:"kimi-k2",profile:"general",reason:"Test"},
     messages:[{role:"user",content:"Hallo"}]});
 } catch { blocked = true; }
-pruefe("without permission, local data will remain local", blocked && globalThis.__openaiAufrufe === 0);
+check("without permission, local data will remain local", blocked && globalThis.__openaiAufrufe === 0);
 process.env.LUKAS_CROSS_PROVIDER="true";
-const trotzdem = await callLukasModel({
+const anyway = await callLukasModel({
   route: { provider: "local", model: "kimi-k2", profile: "general", reason: "Test" },
   messages: [{ role: "user", content: "Hallo" }],
 });
-pruefe("Dead local servers openAI", globalThis.__openaiAufrufe === 1);
-pruefe("And there comes an answer", trotzdem.content === "von OpenAI");
+check("Dead local servers openAI", globalThis.__openaiAufrufe === 1);
+check("And there comes an answer", anyway.content === "von OpenAI");
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log("OK — Local model: Call, tools and fall back on OpenAI correctly.");

@@ -108,7 +108,7 @@ export function calculateAmount(
     const quantity = integer(facts.quantity, 1);
     const unit = integer(rules.unitNetCents);
     const minimum = integer(rules.minimumQuantity, 1);
-    const from = integer(rules.discountFrom, 1);
+    const sourceValue = integer(rules.discountFrom, 1);
     const discount = integer(rules.discountBps, 0, 10000);
     const delivery = integer(rules.shippingNetCents);
     const free =
@@ -118,7 +118,7 @@ export function calculateAmount(
       return { cents: null, reason: "insufficient-quantity" };
     // Keep fractions through the threshold check and tax. Round only once.
     const merchandise =
-      quantity * unit * (quantity >= from ? scale - discount : scale);
+      quantity * unit * (quantity >= sourceValue ? scale - discount : scale);
     const shipping =
       free !== null && merchandise >= free * scale ? 0n : delivery * scale;
     const gross = (merchandise + shipping) * (scale + tax);

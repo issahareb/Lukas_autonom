@@ -77,13 +77,13 @@ Antworte NUR mit dem JSON-Objekt.`;
      * name must exist in the MCP catalogue; otherwise a freely invented name will only occur when it
      * is generated.
      */
-    const typ = mediaType === "video" ? "video" : "image";
+    const type = mediaType === "video" ? "video" : "image";
     res.json({
       prompt: parsed.prompt ?? "",
       negativePrompt: parsed.negativePrompt ?? null,
-      suggestedModel: resolveHiggsfieldModel(typ, parsed.suggestedModel as string | undefined),
+      suggestedModel: resolveHiggsfieldModel(type, parsed.suggestedModel as string | undefined),
       aspectRatio: parsed.aspectRatio ?? "16:9",
-      duration: typ === "video" ? Number(parsed.duration ?? 5) : null,
+      duration: type === "video" ? Number(parsed.duration ?? 5) : null,
       reasoning: parsed.reasoning ?? "",
     });
   } catch (err: unknown) {
@@ -140,8 +140,8 @@ router.post("/higgsfield/generate", async (req, res) => {
          * explicitly NOT as an https address — for this the URL must be imported beforehand. -
          * "duration" exists only in the video.
          */
-        const katalogModell = resolveHiggsfieldModel(mediaType, model);
-        const args: Record<string, unknown> = { prompt, model: katalogModell };
+        const catalogModel = resolveHiggsfieldModel(mediaType, model);
+        const args: Record<string, unknown> = { prompt, model: catalogModel };
         if (aspectRatio) args.aspect_ratio = aspectRatio;
         if (duration && mediaType === "video") args.duration = Number(duration);
 
@@ -319,19 +319,19 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
      * first throw: the order went to "processing" and stayed there forever, because no one was
      * following up.
      */
-    const ueberMcp = job.requestId?.startsWith("mcp:") ?? false;
+    const overMcp = job.requestId?.startsWith("mcp:") ?? false;
 
-    if (ueberMcp && job.status === "processing" && job.requestId) {
+    if (overMcp && job.status === "processing" && job.requestId) {
       const [, serverIdText, jobId] = job.requestId.split(":");
       const serverId = Number.parseInt(serverIdText ?? "", 10);
 
-      const abbrechen = async (grund: string) => {
+      const cancel = async (reasonValue: string) => {
         await db
           .update(mediaJobsTable)
-          .set({ status: "failed", error: grund, updatedAt: new Date() })
+          .set({ status: "failed", error: reasonValue, updatedAt: new Date() })
           .where(eq(mediaJobsTable.id, job.id));
         job.status = "failed";
-        job.error = grund;
+        job.error = reasonValue;
       };
 
       if (!Number.isInteger(serverId) || !jobId) {
@@ -339,7 +339,7 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
          * The first version of the orders is just mcp:<slug> — without the order number, there's
          * nothing to ask for.
          */
-        await abbrechen(
+        await cancel(
           "Dieser Auftrag stammt aus einer älteren Fassung ohne Auftragsnummer — es lässt sich nicht mehr nachfragen, ob er fertig wurde. Bitte neu starten.",
         );
       } else {
@@ -355,7 +355,7 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
           } else if (Date.now() - job.createdAt.getTime() > 20 * 60 * 1000) {
             // After 20 minutes without a result, it is no longer "running"; a task that never
             // reaches a final state is worse than one that fails honestly.
-            await abbrechen(
+            await cancel(
               "Seit über 20 Minuten kein Ergebnis vom MCP-Server. Der Auftrag gilt als gescheitert — schau in der Diagnose nach Details.",
             );
           }
@@ -365,7 +365,7 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
       }
     }
 
-    if (!ueberMcp && apiKey && job.status === "processing" && job.requestId) {
+    if (!overMcp && apiKey && job.status === "processing" && job.requestId) {
       try {
         const response = await fetch(
           `${HIGGSFIELD_BASE}/requests/${job.requestId}/status`,

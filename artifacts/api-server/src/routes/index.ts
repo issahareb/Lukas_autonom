@@ -14,7 +14,7 @@ import approvalsRouter from "./approvals";
 import proposalsRouter from "./proposals";
 import mcpRouter from "./mcp";
 import rueckrufRouter from "./callbacks";
-import telefonRouter from "./phone";
+import phoneRouter from "./phone";
 import telefonAnfragenRouter from "./phone-enquiries";
 import notstoppRouter from "./emergency-stop";
 import plaeneRouter from "./plans";
@@ -42,6 +42,6 @@ router.use(telefonAnfragenRouter);
 router.use(notstoppRouter);
 router.use(plaeneRouter);
 router.use(rueckrufRouter);
-router.use(telefonRouter);
+router.use(phoneRouter);
 
 export default router;

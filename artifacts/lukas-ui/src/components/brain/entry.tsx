@@ -4,45 +4,45 @@ import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, ArrowLeft, Check, ChevronRight, Copy, Loader2, X } from "lucide-react";
-import { ARTEN, BEREICHE, bereich, type Knoten } from "./model";
+import { ARTEN as KINDS, BEREICHE as AREAS, bereich as area, type Knoten as Nodes } from "./model";
 
-type Verbindung = { knoten: Knoten; beziehung: string; key: string };
+type Connection = { knoten: Nodes; beziehung: string; key: string };
 type Props = {
-  knoten: Knoten;
-  verbindungen: Verbindung[];
+  knoten: Nodes;
+  verbindungen: Connection[];
   zurueck: boolean;
   onZurueck: () => void;
   onSchliessen: () => void;
   onWaehlen: (id: string) => void;
   tiefe: number;
-  onTiefe: (tiefe: number) => void;
+  onTiefe: (depth: number) => void;
   gefiltert: boolean;
   onPdf: () => Promise<void>;
 };
-const farbe = (k: Knoten) =>
-  k.art === "identitaet" ? "#e8f2ff" : BEREICHE[bereich(k.art)].farbe;
+const colorValue = (k: Nodes) =>
+  k.art === "identitaet" ? "#e8f2ff" : AREAS[area(k.art)].farbe;
 
 /** Full text and relationships share the same navigation. */
-export function GehirnEintrag(props: Props) {
+function BrainEntry(props: Props) {
   const t = useT();
-  const { knoten, verbindungen } = props;
-  const [ansicht, setAnsicht] = useState<"inhalt" | "verbindungen">("inhalt");
-  const [kopiert, setKopiert] = useState(false);
-  const [fehler, setFehler] = useState("");
+  const { knoten: nodes, verbindungen: connections } = props;
+  const [view, setView] = useState<"inhalt" | "verbindungen">("inhalt");
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
   const [limit, setLimit] = useState(40);
-  const [pdfLaedt, setPdfLaedt] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(false);
   const body = useRef<HTMLDivElement>(null);
   const copySequence = useRef(0);
 
   useEffect(() => {
     ++copySequence.current;
-    setAnsicht("inhalt");
-    setKopiert(false);
-    setFehler("");
+    setView("inhalt");
+    setCopied(false);
+    setError("");
     setLimit(40);
-    setPdfLaedt(false);
+    setPdfLoading(false);
     if (body.current) body.current.scrollTop = 0;
-  }, [knoten.id]);
+  }, [nodes.id]);
   useEffect(
     () => () => {
       ++copySequence.current;
@@ -50,34 +50,34 @@ export function GehirnEintrag(props: Props) {
     [],
   );
 
-  async function kopieren() {
+  async function copy() {
     const sequence = ++copySequence.current;
     try {
-      await navigator.clipboard.writeText(knoten.text || knoten.titel);
+      await navigator.clipboard.writeText(nodes.text || nodes.titel);
       if (sequence === copySequence.current) {
-        setKopiert(true);
-        setFehler("");
+        setCopied(true);
+        setError("");
       }
     } catch {
       if (sequence === copySequence.current)
-        setFehler(
+        setError(
           t("Copying is unavailable here. Select the text and copy it manually."),
         );
     }
   }
 
-  async function pdfExportieren() {
-    if (pdfLaedt) return;
-    setPdfLaedt(true);
-    setFehler("");
+  async function pdfExport() {
+    if (pdfLoading) return;
+    setPdfLoading(true);
+    setError("");
     try {
       await props.onPdf();
     } catch (err) {
-      setFehler(
+      setError(
         err instanceof Error ? apiMessage(err.message, t) : t("Could not create PDF."),
       );
     } finally {
-      setPdfLaedt(false);
+      setPdfLoading(false);
     }
   }
 
@@ -96,8 +96,8 @@ export function GehirnEintrag(props: Props) {
             <ArrowLeft size={18} aria-hidden="true" />
             {props.zurueck ? t("Back") : t("Map")}
           </button>
-          <span className="gehirn-eyebrow" style={{ color: farbe(knoten) }}>
-            {Object.hasOwn(ARTEN, knoten.art) ? t(ARTEN[knoten.art]) : knoten.art}
+          <span className="gehirn-eyebrow" style={{ color: colorValue(nodes) }}>
+            {Object.hasOwn(KINDS, nodes.art) ? t(KINDS[nodes.art]) : nodes.art}
           </span>
           <button
             type="button"
@@ -111,69 +111,69 @@ export function GehirnEintrag(props: Props) {
         <div className="gehirn-reader-tabs" aria-label={t("Entry view")}>
           <button
             type="button"
-            aria-pressed={ansicht === "inhalt"}
-            onClick={() => setAnsicht("inhalt")}
+            aria-pressed={view === "inhalt"}
+            onClick={() => setView("inhalt")}
           >
             {t("Content")}
           </button>
           <button
             type="button"
-            aria-pressed={ansicht === "verbindungen"}
-            onClick={() => setAnsicht("verbindungen")}
+            aria-pressed={view === "verbindungen"}
+            onClick={() => setView("verbindungen")}
           >
-            {t("Connections")} <span>{verbindungen.length}</span>
+            {t("Connections")} <span>{connections.length}</span>
           </button>
         </div>
       </div>
       <div className="gehirn-reader-body" ref={body}>
-        <h2>{knoten.titel}</h2>
-        {ansicht === "inhalt" ? (
+        <h2>{nodes.titel}</h2>
+        {view === "inhalt" ? (
           <>
             <button
               type="button"
               className="gehirn-button gehirn-copy"
-              onClick={kopieren}
+              onClick={copy}
             >
-              {kopiert ? (
+              {copied ? (
                 <Check size={16} aria-hidden="true" />
               ) : (
                 <Copy size={16} aria-hidden="true" />
               )}
-              {kopiert ? t("Copied") : t("Copy text")}
+              {copied ? t("Copied") : t("Copy text")}
             </button>
             <button
               type="button"
               className="gehirn-button gehirn-copy"
-              onClick={pdfExportieren}
-              disabled={pdfLaedt}
+              onClick={pdfExport}
+              disabled={pdfLoading}
             >
-              {pdfLaedt ? (
+              {pdfLoading ? (
                 <Loader2 size={16} className="animate-spin" aria-hidden="true" />
               ) : (
                 <ArrowDownToLine size={16} aria-hidden="true" />
               )}
-              {pdfLaedt ? t("Creating PDF …") : t("Download PDF")}
+              {pdfLoading ? t("Creating PDF …") : t("Download PDF")}
             </button>
             <span className="gehirn-sr" role="status">
-              {kopiert ? t("Text copied.") : ""}
+              {copied ? t("Text copied.") : ""}
             </span>
-            {fehler && (
+            {error && (
               <p className="gehirn-note" role="alert">
-                {fehler}
+                {error}
               </p>
             )}
-            {knoten.text ? (
-              <p className="gehirn-content">{knoten.text}</p>
+            {nodes.text ? (
+              <p className="gehirn-content">{nodes.text}</p>
             ) : (
               <p className="gehirn-note">
                 {t("No additional text is stored for this node.")}
               </p>
             )}
-            {Object.keys(knoten.daten).length > 0 && (
+            {Object.keys(nodes.daten).length > 0 && (
               <details className="gehirn-reader-metadata">
                 <summary>{t("Entry details")}</summary>
                 <dl className="gehirn-metadata">
-                  {Object.entries(knoten.daten).map(([key, value]) => (
+                  {Object.entries(nodes.daten).map(([key, value]) => (
                     <div key={key}>
                       <dt>{key}</dt>
                       <dd>{String(value)}</dd>
@@ -205,36 +205,36 @@ export function GehirnEintrag(props: Props) {
               </p>
             )}
             <div className="gehirn-connection-list">
-              {verbindungen
+              {connections
                 .slice(0, limit)
-                .map(({ knoten: other, beziehung, key }) => (
+                .map(({ knoten: other, beziehung: relationship, key }) => (
                   <button
                     type="button"
                     className="gehirn-connection"
                     key={key}
                     onClick={() => props.onWaehlen(other.id)}
                   >
-                    <span style={{ background: farbe(other) }} />
+                    <span style={{ background: colorValue(other) }} />
                     <span>
-                      <small>{beziehung}</small>
+                      <small>{relationship}</small>
                       <span>{other.titel}</span>
                     </span>
                     <ChevronRight size={18} aria-hidden="true" />
                   </button>
                 ))}
             </div>
-            {!verbindungen.length && (
+            {!connections.length && (
               <p className="gehirn-note">
                 {t("No relationships saved for this entry yet.")}
               </p>
             )}
-            {verbindungen.length > limit && (
+            {connections.length > limit && (
               <button
                 type="button"
                 className="gehirn-button"
                 onClick={() => setLimit((v) => v + 60)}
               >
-                {t("More connections (")}{verbindungen.length - limit})
+                {t("More connections (")}{connections.length - limit})
               </button>
             )}
           </>
@@ -243,3 +243,6 @@ export function GehirnEintrag(props: Props) {
     </>
   );
 }
+
+// Preserve the existing module API for consumers.
+export { BrainEntry as GehirnEintrag };

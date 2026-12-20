@@ -4,44 +4,44 @@ import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { aktiviereTelefonWiedergabe, TelefonAudio } from "@/lib/phone-audio";
-import { TelefonHinweis } from "./phone-notice";
+import { aktiviereTelefonWiedergabe as activatePhonePlayback, TelefonAudio as PhoneAudio } from "@/lib/phone-audio";
+import { TelefonHinweis as PhoneHint } from "./phone-notice";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-export function LiveMithoeren({ id, aktiv, zustimmung }: { id: number; aktiv: boolean; zustimmung: boolean }) {
+function LiveMonitor({ id, aktiv: activeValue, zustimmung: consent }: { id: number; aktiv: boolean; zustimmung: boolean }) {
   const t = useT();
-  const session = useRef<{ controller: AbortController; player: TelefonAudio; freigeben: () => void } | null>(null);
-  const [laeuft, setLaeuft] = useState(false);
+  const session = useRef<{ controller: AbortController; player: PhoneAudio; freigeben: () => void } | null>(null);
+  const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("");
-  const [pegel, setPegel] = useState(0);
+  const [level, setLevel] = useState(0);
   const stop = () => { const current = session.current; session.current = null; current?.controller.abort(); current?.player.close(); current?.freigeben(); };
   useEffect(() => () => stop(), []);
   useEffect(() => {
-    if (!laeuft) { setPegel(0); return; }
-    const timer = window.setInterval(() => setPegel(session.current?.player.pegel() ?? 0), 200);
+    if (!running) { setLevel(0); return; }
+    const timer = window.setInterval(() => setLevel(session.current?.player.pegel() ?? 0), 200);
     return () => window.clearInterval(timer);
-  }, [laeuft]);
+  }, [running]);
   useEffect(() => {
-    if ((!aktiv || !zustimmung) && session.current) { stop(); setLaeuft(false); setStatus(t("Listening ended.")); }
-  }, [aktiv, zustimmung]);
+    if ((!activeValue || !consent) && session.current) { stop(); setRunning(false); setStatus(t("Listening ended.")); }
+  }, [activeValue, consent]);
   useEffect(() => {
     const changed = () => {
-      if (document.hidden && session.current) { stop(); setLaeuft(false); setStatus(t("Listening paused. Restart to continue and keep this page open.")); }
+      if (document.hidden && session.current) { stop(); setRunning(false); setStatus(t("Listening paused. Restart to continue and keep this page open.")); }
     };
     document.addEventListener("visibilitychange", changed);
     return () => document.removeEventListener("visibilitychange", changed);
   }, []);
 
-  const starten = async () => {
-    stop(); setStatus(t("Waiting for call audio …")); setLaeuft(true);
+  const startValue = async () => {
+    stop(); setStatus(t("Waiting for call audio …")); setRunning(true);
     let current: typeof session.current = null;
-    const freigeben = aktiviereTelefonWiedergabe();
+    const approve = activatePhonePlayback();
     try {
       const Audio = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Audio) throw new Error(t("This browser does not support live playback."));
       const context = new Audio();
-      const player = new TelefonAudio(context), controller = new AbortController();
-      current = { player, controller, freigeben }; session.current = current;
+      const player = new PhoneAudio(context), controller = new AbortController();
+      current = { player, controller, freigeben: approve }; session.current = current;
       // Resume synchronously from the tap, before fetch: required for iPhone Safari.
       const resumed = context.resume();
       const unlock = context.createBufferSource();
@@ -52,7 +52,7 @@ export function LiveMithoeren({ id, aktiv, zustimmung }: { id: number; aktiv: bo
       if (context.state !== "running") throw new Error(t("Playback did not start. Tap again."));
       context.onstatechange = () => {
         if (context.state !== "running" && session.current === current) {
-          stop(); setLaeuft(false); setStatus(t("Playback interrupted. Restart to resume."));
+          stop(); setRunning(false); setStatus(t("Playback interrupted. Restart to resume."));
         }
       };
       const token = localStorage.getItem("lukas_token");
@@ -101,20 +101,23 @@ export function LiveMithoeren({ id, aktiv, zustimmung }: { id: number; aktiv: bo
     } catch (err) {
       if (!current?.controller.signal.aborted) setStatus(err instanceof Error ? apiMessage(err.message, t) : t("Live listening is currently unavailable."));
     } finally {
-      if (session.current === current) { stop(); setLaeuft(false); }
-      if (!current) freigeben();
+      if (session.current === current) { stop(); setRunning(false); }
+      if (!current) approve();
     }
   };
-  if (!zustimmung) return aktiv ? <div className="w-full space-y-2"><p className="text-xs text-muted-foreground">{t("Record the contact’s written consent before the next call to enable live listening.")}</p><TelefonHinweis id={id} onRecording={() => {}} /></div> : null;
-  if (!aktiv && !status) return null;
+  if (!consent) return activeValue ? <div className="w-full space-y-2"><p className="text-xs text-muted-foreground">{t("Record the contact’s written consent before the next call to enable live listening.")}</p><PhoneHint id={id} onRecording={() => {}} /></div> : null;
+  if (!activeValue && !status) return null;
   return <div className="w-full space-y-2">
-    {aktiv && <Button variant={laeuft ? "outline" : "secondary"} size="sm" onClick={laeuft
-      ? () => { stop(); setLaeuft(false); setStatus(t("Listening stopped. The call is still in progress.")); }
-      : starten}>{laeuft ? t("Stop listening") : t("Listen live")}</Button>}
-    {aktiv && <TelefonHinweis id={id} onRecording={active => session.current?.player.mute(active)} />}
+    {activeValue && <Button variant={running ? "outline" : "secondary"} size="sm" onClick={running
+      ? () => { stop(); setRunning(false); setStatus(t("Listening stopped. The call is still in progress.")); }
+      : startValue}>{running ? t("Stop listening") : t("Listen live")}</Button>}
+    {activeValue && <PhoneHint id={id} onRecording={active => session.current?.player.mute(active)} />}
     {status && <p role="status" className="text-xs text-muted-foreground">{status}</p>}
-    {laeuft && <div className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span>{t("Audio level")}</span><progress aria-label={t("Audio level")} max={1} value={pegel} className="h-2 w-28 accent-primary" />
+    {running && <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <span>{t("Audio level")}</span><progress aria-label={t("Audio level")} max={1} value={level} className="h-2 w-28 accent-primary" />
     </div>}
   </div>;
 }
+
+// Preserve the existing module API for consumers.
+export { LiveMonitor as LiveMithoeren };

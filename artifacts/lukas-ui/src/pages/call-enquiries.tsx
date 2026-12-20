@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCheck, Trash2, PhoneIncoming, Phone, Search, RefreshCw, ArrowLeft, ArrowRight } from "lucide-react";
 import { Link } from "wouter";
-import { Seite, Karte, Chip } from "@/components/page";
+import { Seite as Page, Karte as Card, Chip } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -93,7 +93,7 @@ function EnquiryCard({ row, selected, locked, toggle }: {
         ? t("The call note is being created and will appear here automatically.")
         : t("No call note was saved. The conversation details are unavailable here.");
   const fields = Object.entries(labels).filter(([key]) => row.weitergabe !== "abgelehnt" && row.details[key]);
-  return <Karte>
+  return <Card>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-muted-foreground">
@@ -135,7 +135,7 @@ function EnquiryCard({ row, selected, locked, toggle }: {
       <Button size="sm" className="mt-2" disabled={locked || note === null || mutation.isPending} onClick={() => mutation.mutate({ notiz: note ?? row.notiz })}>{t("Save note")}</Button>
     </details>
     {mutation.isError && <p role="alert" className="mt-3 text-sm text-destructive">{t("Could not save changes. Please try again.")}</p>}
-  </Karte>;
+  </Card>;
 }
 export default function CallEnquiries() {
   const t = useT();
@@ -171,7 +171,7 @@ export default function CallEnquiries() {
     row.email_status !== "sendet" && (row.auswertung !== "laeuft" || Date.now() - Date.parse(row.updated_at) > 180000)
   ).map(row => row.id);
   const ids = available.filter(id => selection.includes(id));
-  const controls = <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-card px-3 py-2">
+  const controls = <div className="my-3 flex flex-wrap items-center gap-2 rounded-2xl bg-card px-3 py-2 sm:justify-between">
     <label className="flex min-h-11 items-center gap-2 text-sm">
       <input type="checkbox" className="size-5 accent-primary" checked={available.length > 0 && ids.length === available.length}
         disabled={batch.isPending || !available.length} onChange={event => select(event.target.checked ? available : [])} />
@@ -179,10 +179,10 @@ export default function CallEnquiries() {
     </label>
     {ids.length > 0 && <>
       <span className="text-sm" aria-live="polite">{t("{v1} selected", { v1: ids.length })}</span>
-      <Button size="sm" disabled={batch.isPending} onClick={() => batch.mutate({ ids, action: "complete" })}>
+      <Button size="sm" className="min-h-11 px-3" disabled={batch.isPending} onClick={() => batch.mutate({ ids, action: "complete" })}>
         <CheckCheck />{t("Mark as handled")}
       </Button>
-      <Button variant="destructive" size="sm" disabled={batch.isPending} onClick={() => {
+      <Button variant="destructive" size="sm" className="min-h-11 px-3" disabled={batch.isPending} onClick={() => {
         if (window.confirm(t("Permanently delete {v1} selected inquiries and their notes? Call history will be kept.", { v1: ids.length }))) {
           batch.mutate({ ids, action: "delete" });
         }
@@ -191,7 +191,7 @@ export default function CallEnquiries() {
     {batch.isError && <p role="alert" className="w-full text-sm text-destructive">{batch.error.message}</p>}
     {batch.isSuccess && <p role="status" className="text-sm">{batch.variables.action === "delete" ? t("Inquiries deleted.") : t("Inquiries marked as handled.")}</p>}
   </div>;
-  return <Seite icon={PhoneIncoming} titel={t("Phone inquiries")} unterzeile={t("Who called, what do they need and what is pending?")} aktionen={<Button size="sm" variant="outline" onClick={() => void query.refetch()}><RefreshCw size={15} className="mr-2" />{t("Refresh")}</Button>}>
+  return <Page icon={PhoneIncoming} titel={t("Phone inquiries")} unterzeile={t("Who called, what do they need and what is pending?")} aktionen={<Button size="sm" variant="outline" onClick={() => void query.refetch()}><RefreshCw size={15} className="mr-2" />{t("Refresh")}</Button>}>
     <details className="rounded-2xl border bg-card px-4 py-3" onToggle={event => setShowPreference(event.currentTarget.open)}>
       <summary className="cursor-pointer text-sm font-medium">{t("Personal phone number")}</summary>
       {showPreference && <PersonalNumber />}
@@ -203,11 +203,12 @@ export default function CallEnquiries() {
     <p className="text-xs text-muted-foreground">{query.data ? t("{v1} calls", { v1: query.data.total }) : t("Loading inquiries")} {t("· Times in Germany ·")} <Link className="underline" href="/telefon">{t("Open call log")}</Link></p>
     {query.isPending && <p role="status">{t("Loading phone inquiries …")}</p>}
     {query.isError && <p role="alert" className="text-destructive">{apiMessage(query.error.message, t)}</p>}
-    {query.data?.total === 0 && <Karte><h2 className="font-semibold">{t("No matching phone inquiries yet")}</h2><p className="mt-2 text-sm text-muted-foreground">{t("New incoming calls appear here automatically. Confirmed customer requests and callback details are combined into an inquiry. Earlier calls stay in the call log.")}</p></Karte>}
-    {(available.length > 0 || batch.isSuccess || batch.isError) && <div className={ids.length ? "sticky top-2 z-10 rounded-2xl shadow-sm" : ""}>{controls}</div>}
+    {query.data?.total === 0 && <Card><h2 className="font-semibold">{t("No matching phone inquiries yet")}</h2><p className="mt-2 text-sm text-muted-foreground">{t("New incoming calls appear here automatically. Confirmed customer requests and callback details are combined into an inquiry. Earlier calls stay in the call log.")}</p></Card>}
+    {!ids.length && (available.length > 0 || batch.isSuccess || batch.isError) && controls}
     {query.data?.rows.map(row => <EnquiryCard key={row.id} row={row} locked={batch.isPending || !available.includes(row.id)}
       selected={ids.includes(row.id)} toggle={() => select(ids.includes(row.id) ? ids.filter(id => id !== row.id) : [...ids, row.id])} />)}
+    {ids.length > 0 && <div className="sticky bottom-2 z-10 rounded-2xl border bg-card shadow-md">{controls}</div>}
     {((query.data?.total ?? 0) > 50 || offset > 0) && <div className="flex items-center justify-between"><Button variant="outline" disabled={offset === 0} onClick={() => changePage(Math.max(0, offset - 50))}><ArrowLeft size={15} className="mr-2" />{t("Back")}</Button><span className="text-sm">{t("Page")} {Math.floor(offset / 50) + 1}</span><Button variant="outline" disabled={offset + 50 >= (query.data?.total ?? 0)} onClick={() => changePage(offset + 50)}>{t("Continue")}<ArrowRight size={15} className="ml-2" /></Button></div>}
     <p className="text-xs text-muted-foreground">{t("Review automatically generated notes before making a binding offer. Internal notes and email forwarding are handled separately. No audio recordings are stored here.")}</p>
-  </Seite>;
+  </Page>;
 }

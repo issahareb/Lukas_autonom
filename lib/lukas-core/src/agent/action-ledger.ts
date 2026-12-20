@@ -10,16 +10,16 @@
  */
 import { createHash } from "node:crypto";
 
-export type AktionsStatus = "erfolgreich" | "fehlgeschlagen" | "unklar";
+type ActionStatus = "erfolgreich" | "fehlgeschlagen" | "unklar";
 
-export type Buch = {
-  offeneUnklare(werkzeug: string, fp: string): Promise<{ id: number }[]>;
+type Book = {
+  offeneUnklare(tool: string, fp: string): Promise<{ id: number }[]>;
   /** zero: an identical action is reserved or unclear. */
-  reserviere(werkzeug: string, fp: string, kontext: number | string | undefined): Promise<number | null>;
-  schliesse(id: number, status: AktionsStatus, ergebnis: string): Promise<void>;
+  reserviere(tool: string, fp: string, context: number | string | undefined): Promise<number | null>;
+  schliesse(id: number, status: ActionStatus, result: string): Promise<void>;
 };
 
-export type AktionsbuchOptionen = {
+type ActionLedgerOptions = {
   /** Who clears unclear actions; appears in the answer to the model. */
   klaerer?: string;
   /** Where the clarification happens. */
@@ -28,8 +28,8 @@ export type AktionsbuchOptionen = {
 };
 
 /** Recognize tool result as failure (text or JSON with status). */
-export function istMisserfolg(ergebnis: string): boolean {
-  const text = ergebnis.trim();
+function isFailure(result: string): boolean {
+  const text = result.trim();
   try {
     const data = JSON.parse(text);
     // A scheduled callback explicitly says no call has started yet.
@@ -41,58 +41,68 @@ export function istMisserfolg(ergebnis: string): boolean {
 }
 
 /** Key independent of the order of arguments. */
-export function stabil(wert: unknown): string {
-  if (Array.isArray(wert)) return `[${wert.map(stabil).join(",")}]`;
-  if (wert && typeof wert === "object") {
-    return `{${Object.keys(wert as object).sort().map(k => `${JSON.stringify(k)}:${stabil((wert as Record<string, unknown>)[k])}`).join(",")}}`;
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value as object).sort().map(k => `${JSON.stringify(k)}:${stable((value as Record<string, unknown>)[k])}`).join(",")}}`;
   }
-  return JSON.stringify(wert ?? null);
+  return JSON.stringify(value ?? null);
 }
 
 /** Same calculation as shippingblocke.fingerprint: existing entries remain valid. */
-export function aktionsFingerabdruck(werkzeug: string, input: unknown): string {
-  return createHash("sha256").update([werkzeug, stabil(input)].map(String).join(" ")).digest("hex").slice(0, 32);
+function actionFingerprint(tool: string, input: unknown): string {
+  return createHash("sha256").update([tool, stable(input)].map(String).join(" ")).digest("hex").slice(0, 32);
 }
 
 /** Errors in which the action may have arrived at the opposite party. */
-export function wirkungUnklar(err: unknown): boolean {
+function isOutcomeUncertain(err: unknown): boolean {
   const e = err as { name?: string; code?: string; message?: string } | null;
   const text = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? String(err)}`;
   return /AbortError|TimeoutError|ETIMEDOUT|ECONNRESET|EPIPE|socket hang up|fetch failed|network|timed? ?out|Zeitlimit/i.test(text);
 }
 
-export async function mitAktionsbuch(
-  werkzeug: string, input: Record<string, unknown>, kontext: number | string | undefined,
-  arbeit: () => Promise<string>, buch: Buch, opt: AktionsbuchOptionen = {},
+async function withActionLedger(
+  tool: string, input: Record<string, unknown>, context: number | string | undefined,
+  work: () => Promise<string>, book: Book, opt: ActionLedgerOptions = {},
 ): Promise<string> {
-  const klaerer = opt.klaerer ?? "{{BETREIBER}}";
+  const resolver = opt.klaerer ?? "{{BETREIBER}}";
   const ort = opt.ort ?? "im Dashboard unter Aktionen";
-  const fp = aktionsFingerabdruck(werkzeug, input);
+  const fp = actionFingerprint(tool, input);
   let id: number;
   try {
-    if ((await buch.offeneUnklare(werkzeug, fp)).length) {
-      return `NICHT AUSGEFUEHRT: Ein frueherer Versuch genau dieser Aktion (${werkzeug}) hat keinen Abschluss — ob er beim Gegenueber angekommen ist, ist unklar. ` +
-        `Nicht wiederholen und keinen Umweg suchen. Sag ${klaerer}, dass der Stand geprueft und die Aktion ${ort} als geklaert markiert werden muss.`;
+    if ((await book.offeneUnklare(tool, fp)).length) {
+      return `NICHT AUSGEFUEHRT: Ein frueherer Versuch genau dieser Aktion (${tool}) hat keinen Abschluss — ob er beim Gegenueber angekommen ist, ist unklar. ` +
+        `Nicht wiederholen und keinen Umweg suchen. Sag ${resolver}, dass der Stand geprueft und die Aktion ${ort} als geklaert markiert werden muss.`;
     }
-    const reserved = await buch.reserviere(werkzeug, fp, kontext);
+    const reserved = await book.reserviere(tool, fp, context);
     if (reserved === null)
       return "NICHT AUSGEFUEHRT: Identische Aktion läuft bereits oder ihr Ergebnis ist unklar. Stand prüfen und nicht erneut ausführen.";
     id = reserved;
   } catch (err) {
-    opt.log?.error({ err, werkzeug }, "Aktionsbuch nicht erreichbar; Aktion mit Aussenwirkung wird nicht ausgefuehrt");
-    return `NICHT AUSGEFUEHRT: Das Aktionsbuch ist gerade nicht erreichbar, deshalb laeuft "${werkzeug}" nicht (sonst koennte die Aktion unbemerkt doppelt passieren). Sag das ehrlich.`;
+    opt.log?.error({ err, werkzeug: tool }, "Aktionsbuch nicht erreichbar; Aktion mit Aussenwirkung wird nicht ausgefuehrt");
+    return `NICHT AUSGEFUEHRT: Das Aktionsbuch ist gerade nicht erreichbar, deshalb laeuft "${tool}" nicht (sonst koennte die Aktion unbemerkt doppelt passieren). Sag das ehrlich.`;
   }
   try {
-    const ergebnis = await arbeit();
+    const result = await work();
     let uncertain = false;
-    try { uncertain = ["uncertain", "unklar"].includes(JSON.parse(ergebnis)?.status); }
+    try { uncertain = ["uncertain", "unklar"].includes(JSON.parse(result)?.status); }
     catch { /* Legacy text result. */ }
-    const status: AktionsStatus = uncertain ? "unklar" : istMisserfolg(ergebnis) ? "fehlgeschlagen" : "erfolgreich";
-    await buch.schliesse(id, status, ergebnis).catch(() => opt.log?.warn({ id }, "Aktionsbuch: Abschluss nicht gespeichert"));
-    return ergebnis;
+    const status: ActionStatus = uncertain ? "unklar" : isFailure(result) ? "fehlgeschlagen" : "erfolgreich";
+    await book.schliesse(id, status, result).catch(() => opt.log?.warn({ id }, "Aktionsbuch: Abschluss nicht gespeichert"));
+    return result;
   } catch (err) {
-    const status: AktionsStatus = wirkungUnklar(err) ? "unklar" : "fehlgeschlagen";
-    await buch.schliesse(id, status, err instanceof Error ? err.message : String(err)).catch(() => {});
+    const status: ActionStatus = isOutcomeUncertain(err) ? "unklar" : "fehlgeschlagen";
+    await book.schliesse(id, status, err instanceof Error ? err.message : String(err)).catch(() => {});
     throw err;
   }
 }
+
+// Preserve the existing module API for consumers.
+export type { ActionStatus as AktionsStatus };
+export type { Book as Buch };
+export type { ActionLedgerOptions as AktionsbuchOptionen };
+export { isFailure as istMisserfolg };
+export { stable as stabil };
+export { actionFingerprint as aktionsFingerabdruck };
+export { isOutcomeUncertain as wirkungUnklar };
+export { withActionLedger as mitAktionsbuch };

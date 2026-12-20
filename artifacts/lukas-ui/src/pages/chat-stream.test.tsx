@@ -3,7 +3,7 @@
 /*
  * The case Anna saw as "he often does not respond": a deploy, restart or a decommissioned process
  * ends the SSE line SAUBER: no error, no exception, the read simply reports "finished", but the
- * server never sent its final signal. Before that, nothing happened — no text, no message, no
+ * server never sent its final signal. Before that, nothing chunksed — no text, no message, no
  * demand. The question was in the chat, and it looked like Lukas had ignored it. This is the worst
  * of all answers, because it looks like intention. The distinction that matters is examined here:
  * "line to end" is NOT "response finished".
@@ -17,37 +17,37 @@ import { parseSseData, takeCompleteLines } from "@/lib/sse";
  * the case is created by the END of a stream, and a cut-off network stream cannot be honestly
  * replicated in jsdom.
  */
-function leseLauf(happen: string[]): { text: string; abschluss: boolean; fehler: string | null } {
-  let puffer = "";
+function readRun(chunks: string[]): { text: string; abschluss: boolean; fehler: string | null } {
+  let buffer = "";
   let text = "";
-  let abschluss = false;
-  let fehler: string | null = null;
+  let completion = false;
+  let errorValue: string | null = null;
   let done = false;
 
-  for (const h of happen) {
+  for (const h of chunks) {
     if (done) break;
-    puffer += h;
-    const { zeilen, rest } = takeCompleteLines(puffer);
-    puffer = rest;
-    for (const zeile of zeilen) {
-      const p = parseSseData(zeile);
+    buffer += h;
+    const { zeilen: lines, rest } = takeCompleteLines(buffer);
+    buffer = rest;
+    for (const line of lines) {
+      const p = parseSseData(line);
       if (!p) continue;
       if (p.content) text += String(p.content);
-      if (p.error) fehler = String(p.error);
+      if (p.error) errorValue = String(p.error);
       if (p.done) {
         done = true;
-        abschluss = true;
+        completion = true;
       }
     }
   }
-  return { text, abschluss, fehler };
+  return { text, abschluss: completion, fehler: errorValue };
 }
 
-const paket = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
+const packet = (o: unknown) => `data: ${JSON.stringify(o)}\n\n`;
 
-describe("Chat stream: End is not end", () => {
-  it("A complete train reports the completion", () => {
-    const r = leseLauf([paket({ content: "Hallo" }), paket({ done: true })]);
+describe("Chat stream completion", () => {
+  it("accepts an explicit completion event", () => {
+    const r = readRun([packet({ content: "Hallo" }), packet({ done: true })]);
     expect(r.text).toBe("Hallo");
     expect(r.abschluss).toBe(true);
   });
@@ -56,10 +56,10 @@ describe("Chat stream: End is not end", () => {
    * The real case is, the process dies after the tools before the answer comes. Everything looks
    * normal — only the final signal is missing.
    */
-  it("a cut train does NOT report a closure – then it must be asked", () => {
-    const r = leseLauf([
-      paket({ tool: "browse_page" }),
-      paket({ step: { name: "browse_page", ok: true } }),
+  it("detects a stream cut short before completion", () => {
+    const r = readRun([
+      packet({ tool: "browse_page" }),
+      packet({ step: { name: "browse_page", ok: true } }),
       // hier stirbt der Server
     ]);
     expect(r.abschluss).toBe(false);
@@ -68,7 +68,7 @@ describe("Chat stream: End is not end", () => {
   });
 
   it("even if there was already text, but the conclusion is missing", () => {
-    const r = leseLauf([paket({ content: "Ich habe angefangen…" })]);
+    const r = readRun([packet({ content: "Ich habe angefangen…" })]);
     expect(r.text).toBe("Ich habe angefangen…");
     expect(r.abschluss).toBe(false);
   });
@@ -77,7 +77,7 @@ describe("Chat stream: End is not end", () => {
    * An error from the server is different from silence: the surface shows it instead of asking.
    */
   it("a reported error arrives and is not a conclusion", () => {
-    const r = leseLauf([paket({ error: "GitHub API 403" })]);
+    const r = readRun([packet({ error: "GitHub API 403" })]);
     expect(r.fehler).toBe("GitHub API 403");
     expect(r.abschluss).toBe(false);
   });
@@ -87,37 +87,37 @@ describe("Chat stream: End is not end", () => {
    * multiple network bits, and if you take each bite apart for yourself, you lose the last cut-off
    * line.
    */
-  it("A bitched answer is not lost", () => {
-    const ganz = paket({ content: "Eine lange Antwort mit Umlauten: äöü" }) + paket({ done: true });
-    const mitte = Math.floor(ganz.length / 2);
-    const r = leseLauf([ganz.slice(0, mitte), ganz.slice(mitte)]);
+  it("preserves a reply split across network chunks", () => {
+    const whole = packet({ content: "Eine lange Antwort mit Umlauten: äöü" }) + packet({ done: true });
+    const center = Math.floor(whole.length / 2);
+    const r = readRun([whole.slice(0, center), whole.slice(center)]);
     expect(r.text).toBe("Eine lange Antwort mit Umlauten: äöü");
     expect(r.abschluss).toBe(true);
   });
 
-  it("Then ask them about the lack of a sign.", async () => {
+  it("checks for a missing completion signal when the stream closes", async () => {
     /*
      * The source code, and this is explicitly stated here, is that the alternative would be to
      * replicate a cancelling network stream in jsdom — the effort would be disproportionate, and the
      * result would be a dummy that replicates exactly what it is supposed to check.
      */
-    const quelle = await import("node:fs").then((fs) =>
+    const source = await import("node:fs").then((fs) =>
       fs.readFileSync("src/pages/chat.tsx", "utf8"),
     );
-    expect(quelle).toMatch(/let abschlussGesehen = false/);
-    expect(quelle).toMatch(/abschlussGesehen = true/);
-    expect(quelle).toMatch(/if \(!abschlussGesehen && \(!controller\.signal\.aborted \|\| stillstand\)\)/);
-    // Haengendeleitung (app in the background, radio hole) is recognized instead of waiting forever.
-    expect(quelle).toMatch(/visibilitychange/);
-    expect(quelle).toMatch(/stillstand = true/);
-    expect(quelle).toMatch(/setWartetAufNachzuegler\(true\)/);
+    expect(source).toMatch(/let completionSeen = false/);
+    expect(source).toMatch(/completionSeen = true/);
+    expect(source).toMatch(/if \(!completionSeen && \(!controller\.signal\.aborted \|\| standstill\)\)/);
+    // Detect a stalled connection when the app returns to the foreground.
+    expect(source).toMatch(/visibilitychange/);
+    expect(source).toMatch(/standstill = true/);
+    expect(source).toMatch(/setPendingOnLateArrival\(true\)/);
 
     /*
      * And the distinction itself: the end of the stream must NOT set the ending, and that's where it
      * all depends — if you equate the two, you've canceled the exam without a line turning red.
      */
-    const streamEnde = quelle.match(/if \(streamDone\)[^\n]*/)?.[0] ?? "";
-    expect(streamEnde).toContain("done = true");
-    expect(streamEnde).not.toContain("abschlussGesehen");
+    const streamEnd = source.match(/if \(streamDone\)[^\n]*/)?.[0] ?? "";
+    expect(streamEnd).toContain("done = true");
+    expect(streamEnd).not.toContain("completionSeen");
   });
 });

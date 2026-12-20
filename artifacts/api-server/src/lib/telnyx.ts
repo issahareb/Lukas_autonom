@@ -4,23 +4,23 @@ import { createHmac, createPublicKey, randomUUID, timingSafeEqual, verify } from
 
 const API = "https://api.telnyx.com/v2";
 const E164 = /^\+[1-9]\d{5,14}$/;
-export const istTelnyx = () => (process.env.LUKAS_TELEFON_ANBIETER ?? "twilio") === "telnyx";
-export const telnyxBereit = () => Boolean(process.env.TELNYX_API_KEY && process.env.TELNYX_NUMMER &&
+const isTelnyx = () => (process.env.LUKAS_TELEFON_ANBIETER ?? "twilio") === "telnyx";
+const telnyxReady = () => Boolean(process.env.TELNYX_API_KEY && process.env.TELNYX_NUMMER &&
   process.env.TELNYX_APP_ID && process.env.TELNYX_PUBLIC_KEY && process.env.OPENAI_PROJECT_ID &&
   process.env.OPENAI_WEBHOOK_SECRET);
 
-function telnyxOperation(pfad: string): string {
-  if (/^\/phone_numbers(?:[/?]|$)/.test(pfad)) return "Nummernstatus";
-  if (/^\/texml\/calls\//.test(pfad)) return "Anrufaufbau";
-  if (/^\/texml_applications(?:[/?]|$)/.test(pfad)) return "TeXML-Konfiguration";
-  if (/^\/outbound_voice_profiles(?:[/?]|$)/.test(pfad)) return "Sprachprofil";
+function telnyxOperation(pathValue: string): string {
+  if (/^\/phone_numbers(?:[/?]|$)/.test(pathValue)) return "Nummernstatus";
+  if (/^\/texml\/calls\//.test(pathValue)) return "Anrufaufbau";
+  if (/^\/texml_applications(?:[/?]|$)/.test(pathValue)) return "TeXML-Konfiguration";
+  if (/^\/outbound_voice_profiles(?:[/?]|$)/.test(pathValue)) return "Sprachprofil";
   return "API-Anfrage";
 }
 
-export async function telnyxAnfrage<T>(pfad: string, body?: unknown, method?: "PATCH"): Promise<T> {
+async function telnyxEnquiry<T>(pathValue: string, body?: unknown, method?: "PATCH"): Promise<T> {
   const key = process.env.TELNYX_API_KEY?.trim();
   if (!key) throw new Error("TELNYX_API_KEY fehlt.");
-  const res = await fetch(`${API}${pfad}`, {
+  const res = await fetch(`${API}${pathValue}`, {
     method: method ?? (body === undefined ? "GET" : "POST"),
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -33,16 +33,16 @@ export async function telnyxAnfrage<T>(pfad: string, body?: unknown, method?: "P
     const code = typeof rawCode === "string" && /^\d{5}$/.test(rawCode) ? rawCode :
       typeof rawCode === "number" && Number.isInteger(rawCode) && rawCode >= 10000 && rawCode <= 99999
         ? String(rawCode) : "unbekannt";
-    const hinweis = code === "10010"
+    const hint = code === "10010"
       ? " Telnyx verweigert die Berechtigung für diese Aktion. API-Zugriffsrechte und die Freigabe der betroffenen Voice-Anwendung prüfen."
       : "";
-    throw new Error(`Telnyx ${res.status} bei „${telnyxOperation(pfad)}“ (Code ${code}).${hinweis}`);
+    throw new Error(`Telnyx ${res.status} bei „${telnyxOperation(pathValue)}“ (Code ${code}).${hint}`);
   }
   return data as T;
 }
 
 /** Ed25519 over timestamp|exact request bytes, including form-encoded TeXML. */
-export function telnyxSignatur(body: Buffer | undefined, timestamp: string, signature: string): boolean {
+function telnyxSignature(body: Buffer | undefined, timestamp: string, signature: string): boolean {
   const publicKey = process.env.TELNYX_PUBLIC_KEY?.trim();
   if (!body || !publicKey || !/^\d+$/.test(timestamp) || !signature) return false;
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
@@ -55,18 +55,18 @@ export function telnyxSignatur(body: Buffer | undefined, timestamp: string, sign
   } catch { return false; }
 }
 
-export type TelefonKontext = { nummer: string; richtung: "eingehend" | "ausgehend"; anlass: string; exp: number; id: string; aufnahme?: boolean; mithoeren?: boolean };
+type PhoneContext = { nummer: string; richtung: "eingehend" | "ausgehend"; anlass: string; exp: number; id: string; aufnahme?: boolean; mithoeren?: boolean };
 
 /** Signed call context survives a restart and does not trust a SIP caller ID. */
-export function telefonKontext(nummer: string, richtung: TelefonKontext["richtung"], anlass = "", id: string = randomUUID(), aufnahme = false, mithoeren = false): string {
+function phoneContext(number: string, direction: PhoneContext["richtung"], trigger = "", id: string = randomUUID(), recordingValue = false, monitor = false): string {
   const key = process.env.TELNYX_API_KEY;
   if (!key) throw new Error("TELNYX_API_KEY fehlt.");
-  if (nummer && !E164.test(nummer)) throw new Error("Ungültige Telefonnummer.");
-  const data = Buffer.from(JSON.stringify({ nummer, richtung, anlass: anlass.slice(0, 1000), exp: Date.now() + 180000, id, aufnahme, mithoeren })).toString("base64url");
+  if (number && !E164.test(number)) throw new Error("Ungültige Telefonnummer.");
+  const data = Buffer.from(JSON.stringify({ nummer: number, richtung: direction, anlass: trigger.slice(0, 1000), exp: Date.now() + 180000, id, aufnahme: recordingValue, mithoeren: monitor })).toString("base64url");
   return `${data}.${createHmac("sha256", key).update(data).digest("base64url")}`;
 }
 
-export function pruefeTelefonKontext(token: string): TelefonKontext | null {
+function checkPhoneContext(token: string): PhoneContext | null {
   const key = process.env.TELNYX_API_KEY;
   if (!key || token.length > 8000) return null;
   try {
@@ -103,29 +103,29 @@ export function telnyxSipRegion(): string {
   return region;
 }
 
-export function telnyxXml(nummer: string, richtung: TelefonKontext["richtung"], anlass = "", id?: string, aufnahme = false, mithoeren = false): string {
-  const projekt = process.env.OPENAI_PROJECT_ID?.trim();
-  if (!projekt || !/^proj_[A-Za-z0-9_-]+$/.test(projekt)) throw new Error("OPENAI_PROJECT_ID fehlt oder ist ungültig.");
+export function telnyxXml(number: string, direction: PhoneContext["richtung"], trigger = "", id?: string, recordingValue = false, monitor = false): string {
+  const project = process.env.OPENAI_PROJECT_ID?.trim();
+  if (!project || !/^proj_[A-Za-z0-9_-]+$/.test(project)) throw new Error("OPENAI_PROJECT_ID fehlt oder ist ungültig.");
   const host = process.env.OPENAI_SIP_HOST ?? "sip.api.openai.com";
   if (!/^[a-zA-Z0-9.-]+$/.test(host)) throw new Error("Ungültiger SIP-Host.");
-  const token = telefonKontext(nummer, richtung, anlass, id, aufnahme, mithoeren);
+  const token = phoneContext(number, direction, trigger, id, recordingValue, monitor);
   const callback = id ? ` statusCallback="${xml(telnyxStatusUrl() + "?anruf=" + encodeURIComponent(id))}" statusCallbackMethod="POST" statusCallbackEvent="initiated ringing answered completed"` : "";
-  if (aufnahme && (!id || richtung !== "ausgehend")) throw new Error("Aufzeichnung braucht einen zugeordneten ausgehenden Anruf.");
-  const recording = aufnahme ? ` record="record-from-answer-dual" recordingChannels="dual" recordingStatusCallback="${xml(new URL("/api/telefon/telnyx/aufnahme", telnyxStatusUrl()).href + "?anruf=" + encodeURIComponent(id!))}" recordingStatusCallbackMethod="POST" recordingStatusCallbackEvent="in-progress completed absent" sendRecordingUrl="false"` : ' record="do-not-record"';
-  if (mithoeren && (!id || richtung !== "ausgehend")) throw new Error("Mithören braucht einen zugeordneten ausgehenden Anruf.");
+  if (recordingValue && (!id || direction !== "ausgehend")) throw new Error("Aufzeichnung braucht einen zugeordneten ausgehenden Anruf.");
+  const recording = recordingValue ? ` record="record-from-answer-dual" recordingChannels="dual" recordingStatusCallback="${xml(new URL("/api/telefon/telnyx/aufnahme", telnyxStatusUrl()).href + "?anruf=" + encodeURIComponent(id!))}" recordingStatusCallbackMethod="POST" recordingStatusCallbackEvent="in-progress completed absent" sendRecordingUrl="false"` : ' record="do-not-record"';
+  if (monitor && (!id || direction !== "ausgehend")) throw new Error("Mithören braucht einen zugeordneten ausgehenden Anruf.");
   let stream = "";
-  if (mithoeren) {
+  if (monitor) {
     const streamUrl = new URL("/api/telefon/telnyx/live", telnyxStatusUrl());
     streamUrl.protocol = "wss:";
-    streamUrl.searchParams.set("ticket", mithoerTicket(id!));
+    streamUrl.searchParams.set("ticket", monitorTicket(id!));
     stream = `<Start><Stream url="${xml(streamUrl.href)}" track="both_tracks" codec="PCMU" enableReconnect="true" /></Start>`;
   }
   // TLS protects SIP signaling; GPT Live requires additional SRTP for audio.
-  const target = `sip:${projekt}@${host};transport=tls;secure=srtp?X-Lukas-Context=${encodeURIComponent(token)}`;
+  const target = `sip:${project}@${host};transport=tls;secure=srtp?X-Lukas-Context=${encodeURIComponent(token)}`;
   // Outbound TeXML runs after the person answers. Silence replaces Telnyx's
   // default ringback while the SIP leg connects; answerOnBridge cannot do that
   // for an already answered call. Inbound callers keep their normal ringback.
-  const ringback = richtung === "ausgehend"
+  const ringback = direction === "ausgehend"
     ? ` audioUrl="${xml(new URL("/audio/telnyx-ringback-silence.wav", telnyxStatusUrl()).href)}"`
     : "";
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${stream}<Dial answerOnBridge="true" timeout="30"${ringback}${recording}><Sip sipRegion="${xml(telnyxSipRegion())}"${callback}>${xml(target)}</Sip></Dial></Response>`;
@@ -137,51 +137,51 @@ export type TelnyxStand = {
 };
 
 export async function telnyxStand(): Promise<TelnyxStand> {
-  const nummer = process.env.TELNYX_NUMMER?.trim() ?? "";
-  if (!E164.test(nummer)) throw new Error("TELNYX_NUMMER fehlt oder ist ungültig.");
-  const result = await telnyxAnfrage<{ data: Array<{ phone_number: string; status: string; connection_id: string }> }>(
-    `/phone_numbers?filter[phone_number]=${encodeURIComponent(nummer)}`,
+  const number = process.env.TELNYX_NUMMER?.trim() ?? "";
+  if (!E164.test(number)) throw new Error("TELNYX_NUMMER fehlt oder ist ungültig.");
+  const result = await telnyxEnquiry<{ data: Array<{ phone_number: string; status: string; connection_id: string }> }>(
+    `/phone_numbers?filter[phone_number]=${encodeURIComponent(number)}`,
   );
-  const n = result.data.find(n => n.phone_number === nummer);
+  const n = result.data.find(n => n.phone_number === number);
   if (!n) throw new Error("Die konfigurierte Rufnummer gehört nicht zu diesem Telnyx-Konto.");
-  const verbunden = Boolean(process.env.TELNYX_APP_ID && n.connection_id === process.env.TELNYX_APP_ID);
-  const konfiguriert = telnyxBereit() && verbunden;
-  const freigeschaltet = n.status === "active";
-  return { anbieter: "telnyx", nummer, status: n.status, verbunden, konfiguriert, freigeschaltet,
-    bereit: konfiguriert && freigeschaltet,
-    hinweis: !freigeschaltet ? `Telnyx hat die Rufnummer noch nicht freigeschaltet (${n.status}).` :
-      !konfiguriert ? "Die technische Einrichtung ist noch unvollständig." : "Rufnummer aktiv und der Anwendung zugeordnet. Anrufberechtigung, SIP-Verbindung und Audio sind damit noch nicht geprüft.",
+  const connected = Boolean(process.env.TELNYX_APP_ID && n.connection_id === process.env.TELNYX_APP_ID);
+  const configured = telnyxReady() && connected;
+  const unlocked = n.status === "active";
+  return { anbieter: "telnyx", nummer: number, status: n.status, verbunden: connected, konfiguriert: configured, freigeschaltet: unlocked,
+    bereit: configured && unlocked,
+    hinweis: !unlocked ? `Telnyx hat die Rufnummer noch nicht freigeschaltet (${n.status}).` :
+      !configured ? "Die technische Einrichtung ist noch unvollständig." : "Rufnummer aktiv und der Anwendung zugeordnet. Anrufberechtigung, SIP-Verbindung und Audio sind damit noch nicht geprüft.",
   };
 }
 
-export async function telnyxWaehle(nummer: string, anlass: string, id?: string, aufnahme = false, mithoeren = false): Promise<string | null> {
-  if (!E164.test(nummer)) throw new Error("Ungültige Zielrufnummer.");
+async function telnyxChoose(number: string, trigger: string, id?: string, recordingValue = false, monitor = false): Promise<string | null> {
+  if (!E164.test(number)) throw new Error("Ungültige Zielrufnummer.");
   const stand = await telnyxStand();
   if (!stand.bereit) throw new Error(stand.hinweis);
   if (id) {
     // The connection-scoped dial endpoint inherits the application's callback.
     // Do not rely on unsupported StatusCallback fields in its request body.
     const path = `/texml_applications/${encodeURIComponent(process.env.TELNYX_APP_ID!)}`;
-    const app = await telnyxAnfrage<{ data: { status_callback?: string; status_callback_method?: string } }>(path);
+    const app = await telnyxEnquiry<{ data: { status_callback?: string; status_callback_method?: string } }>(path);
     const callback = telnyxStatusUrl();
     if (app.data.status_callback !== callback || app.data.status_callback_method !== "post") {
-      await telnyxAnfrage(path, { status_callback: callback, status_callback_method: "post" }, "PATCH");
+      await telnyxEnquiry(path, { status_callback: callback, status_callback_method: "post" }, "PATCH");
     }
   }
-  const result = await telnyxAnfrage<{ call_sid?: string; sid?: string }>(`/texml/calls/${encodeURIComponent(process.env.TELNYX_APP_ID!)}`, {
-    From: stand.nummer, To: nummer, Texml: telnyxXml(nummer, "ausgehend", anlass, id, aufnahme, mithoeren),
+  const result = await telnyxEnquiry<{ call_sid?: string; sid?: string }>(`/texml/calls/${encodeURIComponent(process.env.TELNYX_APP_ID!)}`, {
+    From: stand.nummer, To: number, Texml: telnyxXml(number, "ausgehend", trigger, id, recordingValue, monitor),
   });
   return result.call_sid ?? result.sid ?? null;
 }
 
 /** Provider-only ingestion capability, independent of SIP context and dashboard credentials. */
-export function mithoerTicket(id: string): string {
+function monitorTicket(id: string): string {
   const key = process.env.TELNYX_API_KEY;
   if (!key) throw new Error("TELNYX_API_KEY fehlt.");
   const data = Buffer.from(JSON.stringify({ id, exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
   return `${data}.${createHmac("sha256", key).update("telefon-live:" + data).digest("base64url")}`;
 }
-export function pruefeMithoerTicket(ticket: string): string | null {
+function checkMonitorTicket(ticket: string): string | null {
   try {
     if (!process.env.TELNYX_API_KEY || ticket.length > 1024) return null;
     const [data, mac, extra] = ticket.split(".");
@@ -194,3 +194,15 @@ export function pruefeMithoerTicket(ticket: string): string | null {
     return value.id;
   } catch { return null; }
 }
+
+// Preserve the existing module API for consumers.
+export { isTelnyx as istTelnyx };
+export { telnyxReady as telnyxBereit };
+export { telnyxEnquiry as telnyxAnfrage };
+export { telnyxSignature as telnyxSignatur };
+export type { PhoneContext as TelefonKontext };
+export { phoneContext as telefonKontext };
+export { checkPhoneContext as pruefeTelefonKontext };
+export { telnyxChoose as telnyxWaehle };
+export { monitorTicket as mithoerTicket };
+export { checkMonitorTicket as pruefeMithoerTicket };

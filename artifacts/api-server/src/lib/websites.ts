@@ -16,20 +16,20 @@ import { z } from "zod";
 const DOMAIN = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
 const VARNAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-export type EigeneWebsite = { domain: string; tokenVar: string };
-export type ExterneWebsite = { domain: string; url: string; tokenVar: string };
+type OwnWebsite = { domain: string; tokenVar: string };
+type ExternalWebsite = { domain: string; url: string; tokenVar: string };
 
-export function eigeneWebsites(): EigeneWebsite[] {
-  return (process.env.LUKAS_WEBSITES ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((eintrag) => {
-    const [domain, tokenVar] = eintrag.split(":").map((t) => t.trim());
+function ownWebsites(): OwnWebsite[] {
+  return (process.env.LUKAS_WEBSITES ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((entry) => {
+    const [domain, tokenVar] = entry.split(":").map((t) => t.trim());
     return domain && DOMAIN.test(domain.toLowerCase()) && tokenVar && VARNAME.test(tokenVar)
       ? [{ domain: domain.toLowerCase(), tokenVar }] : [];
   });
 }
 
-export function externeWebsites(): ExterneWebsite[] {
-  return (process.env.LUKAS_WEBSITES_EXTERN ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((eintrag) => {
-    const [domain, url, tokenVar] = eintrag.split("|").map((t) => t.trim());
+function externalWebsites(): ExternalWebsite[] {
+  return (process.env.LUKAS_WEBSITES_EXTERN ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((entry) => {
+    const [domain, url, tokenVar] = entry.split("|").map((t) => t.trim());
     let ok = false;
     try { ok = new URL(url).protocol === "https:"; } catch { ok = false; }
     return domain && DOMAIN.test(domain.toLowerCase()) && ok && tokenVar && VARNAME.test(tokenVar)
@@ -37,15 +37,15 @@ export function externeWebsites(): ExterneWebsite[] {
   });
 }
 
-export function websiteListe(): Array<{ domain: string; art: "eigen" | "extern" }> {
+function websiteList(): Array<{ domain: string; art: "eigen" | "extern" }> {
   return [
-    ...eigeneWebsites().map((w) => ({ domain: w.domain, art: "eigen" as const })),
-    ...externeWebsites().map((w) => ({ domain: w.domain, art: "extern" as const })),
+    ...ownWebsites().map((w) => ({ domain: w.domain, art: "eigen" as const })),
+    ...externalWebsites().map((w) => ({ domain: w.domain, art: "extern" as const })),
   ];
 }
 
-export function schreibTokenFuer(domain: string): string | undefined {
-  const w = eigeneWebsites().find((e) => e.domain === domain);
+function writeTokenFor(domain: string): string | undefined {
+  const w = ownWebsites().find((e) => e.domain === domain);
   return w ? process.env[w.tokenVar] : undefined;
 }
 
@@ -60,14 +60,14 @@ export const externAnalyticsSchema = z.object({
 });
 
 /** Common for dashboard and tool; the token remains on the server. */
-export async function leseExterneAnalytics(domain: string, days: number) {
-  const quelle = externeWebsites().find((w) => w.domain === domain);
-  if (!quelle) throw new Error(`Für ${domain} ist keine externe Auswertung eingerichtet.`);
+async function readExternalAnalytics(domain: string, days: number) {
+  const source = externalWebsites().find((w) => w.domain === domain);
+  if (!source) throw new Error(`Für ${domain} ist keine externe Auswertung eingerichtet.`);
   if (![7, 30, 90, 180].includes(days)) throw new Error("Externe Auswertungen unterstützen 7, 30, 90 oder 180 Tage.");
-  const token = process.env[quelle.tokenVar];
+  const token = process.env[source.tokenVar];
   if (!token) throw new Error(`Die Auswertung für ${domain} ist noch nicht verbunden (Token fehlt).`);
   try {
-    const url = new URL(quelle.url);
+    const url = new URL(source.url);
     url.searchParams.set("days", String(days));
     const response = await fetch(url, {
       headers: { "x-analytics-token": token }, redirect: "error", signal: AbortSignal.timeout(8000),
@@ -80,3 +80,12 @@ export async function leseExterneAnalytics(domain: string, days: number) {
     throw new Error(`Die Messwerte für ${domain} konnten nicht geladen werden. Bitte erneut versuchen.`);
   }
 }
+
+// Preserve the existing module API for consumers.
+export type { OwnWebsite as EigeneWebsite };
+export type { ExternalWebsite as ExterneWebsite };
+export { ownWebsites as eigeneWebsites };
+export { externalWebsites as externeWebsites };
+export { websiteList as websiteListe };
+export { writeTokenFor as schreibTokenFuer };
+export { readExternalAnalytics as leseExterneAnalytics };

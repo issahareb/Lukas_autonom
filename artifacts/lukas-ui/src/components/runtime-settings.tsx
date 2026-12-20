@@ -5,9 +5,9 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { Check, HeartPulse, Loader2, Rocket, Zap } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { Fehler } from "@/components/page";
+import { Fehler as ErrorValue } from "@/components/page";
 import { api } from "@/lib/lukas-api";
-import { useSprache, useT } from "@/lib/i18n";
+import { useSprache as useLanguage, useT } from "@/lib/i18n";
 
 /*
  * Operation: heartbeat, resting rate and optional premium escalation. Heartbeat = how often Lukas
@@ -15,7 +15,7 @@ import { useSprache, useT } from "@/lib/i18n";
  * his continuous performance. Rest time = how long he waits without any reason, until he continues
  * to work anyway.
  */
-export type BetriebAntwort = {
+type RuntimeAnswer = {
   betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean; anbieterWechselErlaubt?: boolean };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
   ruhetakt: { minuten: number; quelle: "variable" | "dashboard" };
@@ -26,48 +26,48 @@ export type BetriebAntwort = {
   letzterLauf?: string | null;
 };
 
-const HERZ: Array<{ min: number; de: string }> = [
+const HEART: Array<{ min: number; de: string }> = [
   { min: 0, de: "Aus" }, { min: 15, de: "15 min" }, { min: 30, de: "30 min" }, { min: 60, de: "1 h" },
   { min: 120, de: "2 h" }, { min: 270, de: "4½ h" }, { min: 480, de: "8 h" }, { min: 1440, de: "24 h" },
 ];
-const RUHE: Array<{ min: number | "herz"; de: string }> = [
+const IDLE: Array<{ min: number | "herz"; de: string }> = [
   { min: "herz", de: "Bei jedem Herzschlag" }, { min: 720, de: "Alle 12 h" }, { min: 1440, de: "Täglich" }, { min: 0, de: "Nur bei Anlass" },
 ];
 
-function useBetrieb() {
+function useRuntime() {
   const t = useT();
-  const [daten, setDaten] = useState<BetriebAntwort | null>(null);
-  const [fehler, setFehler] = useState<string | null>(null);
-  const [speichert, setSpeichert] = useState<string | null>(null);
-  const [gespeichert, setGespeichert] = useState<string | null>(null);
+  const [data, setData] = useState<RuntimeAnswer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
   useEffect(() => {
-    api<BetriebAntwort>("/lukas/betrieb").then(setDaten).catch((e) => setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Error")));
+    api<RuntimeAnswer>("/lukas/betrieb").then(setData).catch((e) => setError(e instanceof Error ? apiMessage(e.message, t) : t("Error")));
   }, []);
-  const setze = async (feld: string, werte: Partial<BetriebAntwort["betrieb"]>) => {
-    setSpeichert(feld); setFehler(null); setGespeichert(null);
+  const set = async (field: string, valuesValue: Partial<RuntimeAnswer["betrieb"]>) => {
+    setSaving(field); setError(null); setSaved(null);
     try {
-      setDaten(await api<BetriebAntwort>("/lukas/betrieb", { method: "PUT", body: werte }));
-      setGespeichert(feld);
-      setTimeout(() => setGespeichert((g) => (g === feld ? null : g)), 1800);
-    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Saving failed")); }
-    finally { setSpeichert(null); }
+      setData(await api<RuntimeAnswer>("/lukas/betrieb", { method: "PUT", body: valuesValue }));
+      setSaved(field);
+      setTimeout(() => setSaved((g) => (g === field ? null : g)), 1800);
+    } catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Saving failed")); }
+    finally { setSaving(null); }
   };
-  return { daten, fehler, speichert, gespeichert, setze };
+  return { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set };
 }
 
 /** Small, moving selection — the active background moves with (layoutId). */
-function Segmente<T extends string | number>({ name, optionen, wert, onWahl, gesperrt }: {
+function Segments<T extends string | number>({ name, optionen: options, wert: value, onWahl: onChoice, gesperrt: blocked }: {
   name: string; optionen: Array<{ wert: T; label: string }>; wert: T; onWahl: (w: T) => void; gesperrt?: boolean;
 }) {
   return (
     <LayoutGroup id={name}>
       <div role="radiogroup" aria-label={name} className="betrieb-segmente">
-        {optionen.map((o) => {
-          const aktiv = o.wert === wert;
+        {options.map((o) => {
+          const active = o.wert === value;
           return (
-            <button key={String(o.wert)} type="button" role="radio" aria-checked={aktiv} disabled={gesperrt}
-              className={`betrieb-segment ${aktiv ? "is-aktiv" : ""}`} onClick={() => onWahl(o.wert)}>
-              {aktiv && <motion.span layoutId="aktiv" className="betrieb-segment-hg" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+            <button key={String(o.wert)} type="button" role="radio" aria-checked={active} disabled={blocked}
+              className={`betrieb-segment ${active ? "is-aktiv" : ""}`} onClick={() => onChoice(o.wert)}>
+              {active && <motion.span layoutId="aktiv" className="betrieb-segment-hg" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
               <span className="relative">{o.label}</span>
             </button>
           );
@@ -77,11 +77,11 @@ function Segmente<T extends string | number>({ name, optionen, wert, onWahl, ges
   );
 }
 
-function Gespeichert({ sichtbar }: { sichtbar: boolean }) {
-  const { t } = useSprache();
+function Saved({ sichtbar: visible }: { sichtbar: boolean }) {
+  const { t } = useLanguage();
   return (
     <AnimatePresence>
-      {sichtbar && (
+      {visible && (
         <motion.span className="inline-flex items-center gap-1 text-xs text-[color:var(--ok)]"
           initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
           <Check size={13} /> {t("Saved")}
@@ -92,13 +92,13 @@ function Gespeichert({ sichtbar }: { sichtbar: boolean }) {
 }
 
 /** Switch under the model selection: switch to expensive models for heavy tasks. */
-export function PremiumSchalter() {
-  const { t } = useSprache();
-  const { daten, fehler, speichert, gespeichert, setze } = useBetrieb();
-  const an = daten?.betrieb?.premiumErlaubt ?? false;
-  const fremdErlaubt = daten?.betrieb?.anbieterWechselErlaubt ?? false;
-  const kandidaten = Object.values(daten?.premiumKandidaten ?? {});
-  const wechsel = daten?.modellWechsel ?? [];
+function PremiumToggle() {
+  const { t } = useLanguage();
+  const { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set } = useRuntime();
+  const an = data?.betrieb?.premiumErlaubt ?? false;
+  const fremdAllowed = data?.betrieb?.anbieterWechselErlaubt ?? false;
+  const candidates = Object.values(data?.premiumKandidaten ?? {});
+  const change = data?.modellWechsel ?? [];
   return (
     <div className="mt-5 border-t border-border/60 pt-4">
       <div className="flex items-start gap-3">
@@ -111,8 +111,8 @@ export function PremiumSchalter() {
           <AnimatePresence initial={false}>
             {an && (
               <motion.p className="mt-2 text-sm" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
-                {kandidaten.length
-                  ? t("Would switch to: {modelle}", { modelle: kandidaten.join(", ") })
+                {candidates.length
+                  ? t("Would switch to: {modelle}", { modelle: candidates.join(", ") })
                   : t("No premium model found yet — the model list is checked on the next refresh.")}
               </motion.p>
             )}
@@ -126,18 +126,18 @@ export function PremiumSchalter() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
-                <Gespeichert sichtbar={gespeichert === "anbieter"} />
-                {speichert === "anbieter" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-                <Switch id="anbieter-schalter" checked={fremdErlaubt} disabled={!daten || speichert === "anbieter"}
-                  onCheckedChange={(v) => void setze("anbieter", { anbieterWechselErlaubt: v })} />
+                <Saved sichtbar={saved === "anbieter"} />
+                {saving === "anbieter" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+                <Switch id="anbieter-schalter" checked={fremdAllowed} disabled={!data || saving === "anbieter"}
+                  onCheckedChange={(v) => void set("anbieter", { anbieterWechselErlaubt: v })} />
               </div>
             </div>
           )}
-          {wechsel.length > 0 && (
+          {change.length > 0 && (
             <details className="mt-3 text-sm">
-              <summary className="cursor-pointer text-muted-foreground">{t("Recent model switches ({anzahl})", { anzahl: String(wechsel.length) })}</summary>
+              <summary className="cursor-pointer text-muted-foreground">{t("Recent model switches ({anzahl})", { anzahl: String(change.length) })}</summary>
               <ul className="mt-2 space-y-1">
-                {wechsel.map((w) => (
+                {change.map((w) => (
                   <li key={w.zeit + w.nach} className="tabular-nums">
                     <span className="text-muted-foreground">{new Date(w.zeit).toLocaleString()}</span>{" "}
                     {w.von} → {w.nach}{w.anbieterGewechselt ? ` (${t("other provider")})` : ""} · {w.grund}
@@ -148,41 +148,41 @@ export function PremiumSchalter() {
           )}
         </div>
         <div className="flex items-center gap-2">
-          <Gespeichert sichtbar={gespeichert === "premium"} />
-          {speichert === "premium" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-          <Switch id="premium-schalter" checked={an} disabled={!daten || speichert === "premium"}
-            onCheckedChange={(v) => void setze("premium", { premiumErlaubt: v })} />
+          <Saved sichtbar={saved === "premium"} />
+          {saving === "premium" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+          <Switch id="premium-schalter" checked={an} disabled={!data || saving === "premium"}
+            onCheckedChange={(v) => void set("premium", { premiumErlaubt: v })} />
         </div>
       </div>
-      {fehler && <Fehler text={fehler} />}
+      {error && <ErrorValue text={error} />}
     </div>
   );
 }
 
-function zeitText(iso: string | null | undefined, locale: string): string | null {
+function timeText(iso: string | null | undefined, locale: string): string | null {
   if (!iso) return null;
   const d = new Date(iso);
-  const heute = new Date().toDateString() === d.toDateString();
-  return d.toLocaleString(locale, heute ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  const today = new Date().toDateString() === d.toDateString();
+  return d.toLocaleString(locale, today ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** Heartbeat card in the settings. */
-export function HerzschlagEinstellung() {
-  const { t, locale } = useSprache();
-  const { daten, fehler, speichert, gespeichert, setze } = useBetrieb();
-  if (!daten && !fehler) return <p className="text-sm text-muted-foreground"><Loader2 size={14} className="mr-2 inline animate-spin" />{t("Loading …")}</p>;
-  const herz = daten?.herzschlag?.minuten ?? 270;
-  const herzVariable = daten?.herzschlag?.quelle === "variable";
-  const ruheVariable = daten?.ruhetakt?.quelle === "variable";
-  const ruheRoh = daten?.ruhetakt?.minuten ?? herz;
-  const ruheWert: number | "herz" = ruheRoh === 0 ? 0 : ruheRoh <= herz ? "herz" : (RUHE.find((r) => r.min === ruheRoh)?.min ?? "herz");
-  const naechster = zeitText(daten?.naechsterHerzschlag, locale);
-  const herzOptionen = HERZ.some((h) => h.min === herz) ? HERZ : [...HERZ, { min: herz, de: `${herz} min` }].sort((a, b) => a.min - b.min);
+function HeartbeatSetting() {
+  const { t, locale } = useLanguage();
+  const { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set } = useRuntime();
+  if (!data && !error) return <p className="text-sm text-muted-foreground"><Loader2 size={14} className="mr-2 inline animate-spin" />{t("Loading …")}</p>;
+  const heart = data?.herzschlag?.minuten ?? 270;
+  const heartVariable = data?.herzschlag?.quelle === "variable";
+  const idleVariable = data?.ruhetakt?.quelle === "variable";
+  const idleRaw = data?.ruhetakt?.minuten ?? heart;
+  const idleValue: number | "herz" = idleRaw === 0 ? 0 : idleRaw <= heart ? "herz" : (IDLE.find((r) => r.min === idleRaw)?.min ?? "herz");
+  const next = timeText(data?.naechsterHerzschlag, locale);
+  const heartOptions = HEART.some((h) => h.min === heart) ? HEART : [...HEART, { min: heart, de: `${heart} min` }].sort((a, b) => a.min - b.min);
 
   return (
     <div>
       <p className="font-semibold flex items-center gap-2">
-        <motion.span animate={herz ? { scale: [1, 1.18, 1] } : {}} transition={{ duration: 0.9, repeat: Infinity, repeatDelay: 1.6, ease: "easeInOut" }} className="inline-flex">
+        <motion.span animate={heart ? { scale: [1, 1.18, 1] } : {}} transition={{ duration: 0.9, repeat: Infinity, repeatDelay: 1.6, ease: "easeInOut" }} className="inline-flex">
           <HeartPulse size={16} />
         </motion.span>
         {t("Heartbeat")}
@@ -192,27 +192,27 @@ export function HerzschlagEinstellung() {
       </p>
 
       <div className="flex flex-wrap items-center gap-3">
-        <Segmente name={t("Heartbeat")} wert={herz} gesperrt={herzVariable || speichert === "herz"}
-          optionen={herzOptionen.map((h) => ({ wert: h.min, label: t(h.de) }))}
-          onWahl={(min) => void setze("herz", { herzschlagMin: min })} />
-        <Gespeichert sichtbar={gespeichert === "herz"} />
+        <Segments name={t("Heartbeat")} wert={heart} gesperrt={heartVariable || saving === "herz"}
+          optionen={heartOptions.map((h) => ({ wert: h.min, label: t(h.de) }))}
+          onWahl={(min) => void set("herz", { herzschlagMin: min })} />
+        <Saved sichtbar={saved === "herz"} />
       </div>
-      {herzVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Set by your host (LUKAS_AUTONOMY_INTERVAL_MIN). Remove the variable to choose here.")}</p>}
+      {heartVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Set by your host (LUKAS_AUTONOMY_INTERVAL_MIN). Remove the variable to choose here.")}</p>}
       <p className="mt-2 text-sm" aria-live="polite">
-        {herz === 0 ? t("Heartbeat off — Lukas only works on scheduled tasks and when you write to him.")
-          : naechster ? t("Next heartbeat: {zeit}", { zeit: naechster }) : null}
+        {heart === 0 ? t("Heartbeat off — Lukas only works on scheduled tasks and when you write to him.")
+          : next ? t("Next heartbeat: {zeit}", { zeit: next }) : null}
       </p>
 
       <div className="mt-5">
         <p className="text-sm font-medium">{t("Keep working even when nothing happens")}</p>
         <p className="mb-2 text-sm text-muted-foreground">{t("If nothing has changed, Lukas waits at most this long before working on his goals anyway.")}</p>
         <div className="flex flex-wrap items-center gap-3">
-          <Segmente name={t("Idle cadence")} wert={ruheWert} gesperrt={ruheVariable || herz === 0 || speichert === "ruhe"}
-            optionen={RUHE.map((r) => ({ wert: r.min, label: t(r.de) }))}
-            onWahl={(w) => void setze("ruhe", { ruhetaktMin: w === "herz" ? herz : w })} />
-          <Gespeichert sichtbar={gespeichert === "ruhe"} />
+          <Segments name={t("Idle cadence")} wert={idleValue} gesperrt={idleVariable || heart === 0 || saving === "ruhe"}
+            optionen={IDLE.map((r) => ({ wert: r.min, label: t(r.de) }))}
+            onWahl={(w) => void set("ruhe", { ruhetaktMin: w === "herz" ? heart : w })} />
+          <Saved sichtbar={saved === "ruhe"} />
         </div>
-        {ruheVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Set by your host (LUKAS_AUTONOMY_MIN_PAUSE_MIN).")}</p>}
+        {idleVariable && <p className="mt-2 text-xs text-muted-foreground">{t("Set by your host (LUKAS_AUTONOMY_MIN_PAUSE_MIN).")}</p>}
       </div>
 
       <div className="betrieb-automatisch mt-5">
@@ -225,7 +225,12 @@ export function HerzschlagEinstellung() {
         </ul>
         <p className="mt-2 text-xs text-muted-foreground">{t("There are at least 5 minutes between two such starts. If different errors pile up, he works at the next heartbeat even if the rest interval isn't over yet.")}</p>
       </div>
-      {fehler && <Fehler text={fehler} />}
+      {error && <ErrorValue text={error} />}
     </div>
   );
 }
+
+// Preserve the existing module API for consumers.
+export type { RuntimeAnswer as BetriebAntwort };
+export { PremiumToggle as PremiumSchalter };
+export { HeartbeatSetting as HerzschlagEinstellung };

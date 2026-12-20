@@ -15,7 +15,7 @@
  * run. Without a reservation, a crash could leave an action that no one knows about.
  */
 import { randomUUID } from "node:crypto";
-import { db, pool, aktionenTable } from "@workspace/db";
+import { db, pool, aktionenTable as actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { mitAktionsbuch as mitBuch, type Buch } from "@workspace/lukas-core/agent/action-ledger";
 import { logger } from "./logger";
@@ -23,21 +23,21 @@ import { logger } from "./logger";
 export { stabil, wirkungUnklar, type Buch } from "@workspace/lukas-core/agent/action-ledger";
 
 /** Tools whose effect lands outside of Lukas' own database. */
-const MIT_AUSSENWIRKUNG = new Set(["ruf_an", "telefon_hinweis", "browser_do", "execute_on_host", "mcp_call"]);
-export function brauchtAktionsbuch(werkzeug: string): boolean {
-  return MIT_AUSSENWIRKUNG.has(werkzeug) || werkzeug.startsWith("mcp__");
+const WITH_EXTERNAL_EFFECT = new Set(["ruf_an", "telefon_hinweis", "browser_do", "execute_on_host", "mcp_call"]);
+function needsActionLedger(tool: string): boolean {
+  return WITH_EXTERNAL_EFFECT.has(tool) || tool.startsWith("mcp__");
 }
 
 /** New per process start: open reservations of earlier processes are unclear. */
-export const PROZESS = randomUUID();
+const PROCESS = randomUUID();
 
-const sqlBuch: Buch = {
-  async offeneUnklare(werkzeug, fp) {
-    return db.select({ id: aktionenTable.id }).from(aktionenTable)
-      .where(and(eq(aktionenTable.werkzeug, werkzeug), eq(aktionenTable.fingerabdruck, fp), inArray(aktionenTable.status, ["unklar"])))
-      .orderBy(desc(aktionenTable.id)).limit(1);
+const sqlBook: Buch = {
+  async offeneUnklare(tool, fp) {
+    return db.select({ id: actionsTable.id }).from(actionsTable)
+      .where(and(eq(actionsTable.werkzeug, tool), eq(actionsTable.fingerabdruck, fp), inArray(actionsTable.status, ["unklar"])))
+      .orderBy(desc(actionsTable.id)).limit(1);
   },
-  async reserviere(werkzeug, fp, unterhaltung) {
+  async reserviere(tool, fp, conversation) {
     // The precheck is only advisory. Serialize the authoritative check and
     // reservation across instances, then release the connection before dispatch.
     const client = await pool.connect();
@@ -51,7 +51,7 @@ const sqlBuch: Buch = {
          WHERE NOT EXISTS (SELECT 1 FROM lukas_aktionen WHERE werkzeug=$1 AND fingerabdruck=$2
                            AND status IN ('reserviert','unklar'))
          RETURNING id`,
-        [werkzeug, fp, unterhaltung ?? null, PROZESS],
+        [tool, fp, conversation ?? null, PROCESS],
       );
       await client.query("COMMIT");
       return result.rows[0]?.id ?? null;
@@ -62,37 +62,45 @@ const sqlBuch: Buch = {
       client.release(discard);
     }
   },
-  async schliesse(id, status, ergebnis) {
-    await db.update(aktionenTable).set({ status, ergebnis: ergebnis.slice(0, 2000), updatedAt: new Date() })
-      .where(and(eq(aktionenTable.id, id), eq(aktionenTable.status, "reserviert")));
+  async schliesse(id, status, resultValue) {
+    await db.update(actionsTable).set({ status, ergebnis: resultValue.slice(0, 2000), updatedAt: new Date() })
+      .where(and(eq(actionsTable.id, id), eq(actionsTable.status, "reserviert")));
   },
 };
 
-export async function mitAktionsbuch(
-  werkzeug: string, input: Record<string, unknown>, unterhaltung: number | undefined,
-  arbeit: () => Promise<string>, buch: Buch = sqlBuch,
+async function withActionLedger(
+  tool: string, input: Record<string, unknown>, conversation: number | undefined,
+  work: () => Promise<string>, book: Buch = sqlBook,
 ): Promise<string> {
-  return mitBuch(werkzeug, input, unterhaltung, arbeit, buch, { log: logger });
+  return mitBuch(tool, input, conversation, work, book, { log: logger });
 }
 
 /** At start: what left an earlier process open is unclear — and Operator experiences it. */
-export async function markiereVerwaisteAktionen(): Promise<number> {
+async function markOrphanedActions(): Promise<number> {
   const r = await pool.query(`WITH verwaist AS (
       UPDATE lukas_aktionen SET status='unklar', ergebnis='Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.', updated_at=now()
       WHERE status='reserviert' AND prozess <> $1 RETURNING id, werkzeug)
     INSERT INTO lukas_meldungen (betreff, text, dringend)
       SELECT 'Aktion ' || id || ' unklar', 'Die Aktion ' || werkzeug || ' wurde unterbrochen. Bitte Stand pruefen und im Dashboard als geklaert markieren.', true FROM verwaist
-    RETURNING betreff`, [PROZESS]);
+    RETURNING betreff`, [PROCESS]);
   return r.rowCount ?? 0;
 }
 
-export async function listeAktionen(status?: string, limit = 50) {
-  const q = db.select().from(aktionenTable);
-  return (status ? q.where(eq(aktionenTable.status, status)) : q).orderBy(desc(aktionenTable.id)).limit(Math.min(Math.max(limit, 1), 200));
+async function listActions(status?: string, limit = 50) {
+  const q = db.select().from(actionsTable);
+  return (status ? q.where(eq(actionsTable.status, status)) : q).orderBy(desc(actionsTable.id)).limit(Math.min(Math.max(limit, 1), 200));
 }
 
-export async function klaereAktion(id: number): Promise<boolean> {
-  const r = await db.update(aktionenTable).set({ status: "geklaert", updatedAt: new Date() })
-    .where(and(eq(aktionenTable.id, id), eq(aktionenTable.status, "unklar"))).returning({ id: aktionenTable.id });
+async function clarifyAction(id: number): Promise<boolean> {
+  const r = await db.update(actionsTable).set({ status: "geklaert", updatedAt: new Date() })
+    .where(and(eq(actionsTable.id, id), eq(actionsTable.status, "unklar"))).returning({ id: actionsTable.id });
   return r.length === 1;
 }
+
+// Preserve the existing module API for consumers.
+export { needsActionLedger as brauchtAktionsbuch };
+export { PROCESS as PROZESS };
+export { withActionLedger as mitAktionsbuch };
+export { markOrphanedActions as markiereVerwaisteAktionen };
+export { listActions as listeAktionen };
+export { clarifyAction as klaereAktion };

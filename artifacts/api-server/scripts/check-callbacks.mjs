@@ -20,7 +20,7 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
   await build({entryPoints:['src/lib/callbacks.ts'],outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'test-adapters',setup(b){b.onResolve({filter:/^(?:@workspace\/db|\.\/logger|\.\/phone-contacts|\.\/phone)$/},()=>({path:stub}));}}]});
   const pure=join(dir,'pure.mjs');
   await build({stdin:{contents:'export * from "./src/lib/tool-selection.ts"; export * from "./src/lib/tool-result.ts"; export * from "./src/lib/lukas-prompt-selection.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:pure,bundle:true,format:'esm',platform:'node',logLevel:'silent'});
-  const {waehleWerkzeuge,istMisserfolg,waehleLukasPrompt}=await import(pure);
+  const {waehleWerkzeuge: chooseTools,istMisserfolg: isFailure,waehleLukasPrompt: chooseLukasPrompt}=await import(pure);
   const tools=['plane_rueckruf','ruf_an','storniere_rueckruf','rueckruf_status'].map(name=>({type:'function',function:{name}}));
   for(const [text,expected] of [
     ['Ruf mich in fünf Minuten zurück',['plane_rueckruf','rueckruf_status']],
@@ -28,10 +28,10 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
     ['Bitte in 5 min zurückrufen',['plane_rueckruf','rueckruf_status']],
     ['Wie ist der Status meiner geplanten Rückrufe?',['rueckruf_status']],
     ['Rufe einen Kontakt an',['ruf_an']],
-  ]) assert.deepEqual(waehleWerkzeuge(tools,text).map(t=>t.function.name).sort(),expected.sort(),text);
-  for(const text of ['Diese Nummer ist nicht zum Anrufen freigegeben.','Zum Anrufen fehlen noch Zugangsdaten.','{"status":"uncertain"}','{"status":"blockiert"}']) assert.equal(istMisserfolg(text),true);
-  assert.equal(istMisserfolg('{"status":"geplant","id":"abc"}'),false);
-  assert.equal(istMisserfolg('Datei erfolgreich gespeichert.'),false);
+  ]) assert.deepEqual(chooseTools(tools,text).map(t=>t.function.name).sort(),expected.sort(),text);
+  for(const text of ['Diese Nummer ist nicht zum Anrufen freigegeben.','Zum Anrufen fehlen noch Zugangsdaten.','{"status":"uncertain"}','{"status":"blockiert"}']) assert.equal(isFailure(text),true);
+  assert.equal(isFailure('{"status":"geplant","id":"abc"}'),false);
+  assert.equal(isFailure('Datei erfolgreich gespeichert.'),false);
   const routeOut=join(dir,'routes.mjs');
   await build({stdin:{contents:'export {default as router} from "./src/routes/callbacks.ts"; export {lukasAuth} from "./src/middlewares/auth.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:routeOut,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'route-adapters',setup(b){
     b.onResolve({filter:/^\.\.\/lib\/(callbacks|logger)$/},args=>({path:args.path,namespace:'route-test'}));
@@ -54,8 +54,8 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
   if(process.env.BENCH_DATABASE_URL) pool=new pg.Pool({connectionString:process.env.BENCH_DATABASE_URL});
   globalThis.__callbackPool=pool;
   const q=await import(out);
-  assert.ok(waehleLukasPrompt('Ruf mich in fünf Minuten zurück').module.includes('telefon'));
-  assert.match(waehleLukasPrompt('Ruf mich in fünf Minuten zurück').dynamisch,/plane_rueckruf/);
+  assert.ok(chooseLukasPrompt('Ruf mich in fünf Minuten zurück').module.includes('telefon'));
+  assert.match(chooseLukasPrompt('Ruf mich in fünf Minuten zurück').dynamisch,/plane_rueckruf/);
   const now=Date.now();assert.equal(q.rueckrufZeit({in_minuten:5},now).getTime(),now+300000);
   for(const input of [{},{in_minuten:NaN},{in_minuten:-1},{in_minuten:50000},{zeitpunkt:'2027-01-01T10:00:00'},{in_minuten:5,zeitpunkt:'2027-01-01T10:00:00Z'}]) assert.throws(()=>q.rueckrufZeit(input,now));
   console.log("OK — Selection for callback language, real due date, time zones/validation, and error returns.");

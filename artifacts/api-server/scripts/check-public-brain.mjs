@@ -11,7 +11,7 @@ try {
   const out = join(dir, 'projection.mjs');
   await build({ entryPoints: ['src/lib/public-brain.ts'], outfile: out, bundle: true, platform: 'node', format: 'esm' });
   const { publicBrain } = await import(pathToFileURL(out).href);
-  const node = (id, art, gewicht) => ({ id, art, gewicht, titel: 'PRIVATE title', text: 'PRIVATE memory', daten: { token: 'PRIVATE token' }, datei: 'PRIVATE path', ordner: 'PRIVATE folder', extra: 'PRIVATE extra' });
+  const node = (id, art, weightValue) => ({ id, art, gewicht: weightValue, titel: 'PRIVATE title', text: 'PRIVATE memory', daten: { token: 'PRIVATE token' }, datei: 'PRIVATE path', ordner: 'PRIVATE folder', extra: 'PRIVATE extra' });
   const graph = { stand: 'PRIVATE timestamp', zahlen: { private: 42 }, knoten: [node('PRIVATE owner', 'identitaet', 1), node('PRIVATE entry', 'erinnerung', .71), node('PRIVATE agent', 'agent', .5), node('PRIVATE unsupported', 'PRIVATE category', 1)], kanten: [{ von: 'PRIVATE owner', nach: 'PRIVATE entry', art: 'PRIVATE relationship', gewicht: .8 }, { von: 'PRIVATE entry', nach: 'PRIVATE agent', gewicht: .4 }, { von: 'missing', nach: 'PRIVATE agent', gewicht: 1 }] };
   const result = publicBrain(graph);
   assert.equal(result.nodes.length, 3); assert.equal(result.edges.length, 2);

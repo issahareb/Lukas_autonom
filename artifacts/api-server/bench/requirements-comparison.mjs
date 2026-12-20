@@ -10,8 +10,9 @@ const baseline=JSON.parse(readFileSync('bench/baselines/requirements-446b6faff.j
 const dir=mkdtempSync(resolve('.bedarf-bench-'));
 const harness=await toolHarness();
 try {
+  // The archived files retain their original paths and bytes.
   for(const [name,text] of Object.entries(baseline.files))writeFileSync(join(dir,name),text);
-  await build({entryPoints:[join(dir,'tool-selection.ts'),join(dir,'lukas-prompt-selection.ts')],outdir:join(dir,'out'),bundle:true,format:'esm',platform:'node',outExtension:{'.js':'.mjs'},plugins:[{name:'shared-soul',setup(b){b.onResolve({filter:/^\.\/lukas-soul$/},()=>({path:resolve('src/lib/lukas-soul.ts')}));}}],logLevel:'silent'});
+  await build({entryPoints:[join(dir,'werkzeug-auswahl.ts'),join(dir,'lukas-prompt-auswahl.ts')],outdir:join(dir,'out'),bundle:true,format:'esm',platform:'node',outExtension:{'.js':'.mjs'},plugins:[{name:'shared-soul',setup(b){b.onResolve({filter:/^\.\/lukas-soul$/},()=>({path:resolve('src/lib/lukas-soul.ts')}));}}],logLevel:'silent'});
   await build({entryPoints:['src/lib/lukas-prompt-selection.ts'],outfile:join(dir,'current.mjs'),bundle:true,format:'esm',platform:'node',logLevel:'silent'});
   const oldTools=await import(pathToFileURL(join(dir,'out/werkzeug-auswahl.mjs')));
   const oldPrompt=await import(pathToFileURL(join(dir,'out/lukas-prompt-auswahl.mjs')));

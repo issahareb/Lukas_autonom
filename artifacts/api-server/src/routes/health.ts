@@ -13,13 +13,13 @@
 import { Router, type IRouter } from "express";
 import { HealthCheckResponse } from "@workspace/api-zod";
 import { pool } from "@workspace/db";
-import { istImAbschied } from "../lib/farewell";
-import { lukasRolle, instanzBusVerbunden } from "../lib/instance-bus";
+import { istImAbschied as isShuttingDown } from "../lib/farewell";
+import { lukasRolle as lukasRole, instanzBusVerbunden as instanceBusConnected } from "../lib/instance-bus";
 
 const router: IRouter = Router();
 
 router.get("/healthz", (_req, res) => {
-  if (istImAbschied()) {
+  if (isShuttingDown()) {
     res.status(503).json({ status: "shutting_down" });
     return;
   }
@@ -28,11 +28,11 @@ router.get("/healthz", (_req, res) => {
 });
 
 router.get("/readyz", async (_req, res) => {
-  if (istImAbschied()) {
+  if (isShuttingDown()) {
     res.status(503).json({ status: "shutting_down" });
     return;
   }
-  const begonnen = Date.now();
+  const started = Date.now();
   try {
     /*
      * Without it, the sample will last as long as the broken database — and a health sample that
@@ -40,9 +40,9 @@ router.get("/readyz", async (_req, res) => {
      */
     await Promise.race([
       pool.query("SELECT 1"),
-      new Promise((_, ab) => setTimeout(() => ab(new Error("Zeitüberschreitung")), 3000)),
+      new Promise((_, sourceValue) => setTimeout(() => sourceValue(new Error("Zeitüberschreitung")), 3000)),
     ]);
-    res.json({ status: "ok", datenbankMs: Date.now() - begonnen, rolle: lukasRolle(), instanzBus: instanzBusVerbunden() });
+    res.json({ status: "ok", datenbankMs: Date.now() - started, rolle: lukasRole(), instanzBus: instanceBusConnected() });
   } catch (err) {
     res.status(503).json({
       status: "degraded",

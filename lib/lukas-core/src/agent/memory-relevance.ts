@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { hasWorkReference, workReferences } from "./work-references";
 
-type Identitaeten = (text: string) => { id: string; titel: string; aliases: string[] }[];
+type Identities = (text: string) => { id: string; titel: string; aliases: string[] }[];
 
 // Generic instructions are not search terms. Personal names remain useful
 // for personal questions; named-project queries enforce an identity check.
@@ -22,35 +22,35 @@ export function queryWords(query: string): string[] {
  * They count half and never suffice for a hit alone: "What does a flight to Tokyo cost?" must not
  * provide the price list for landing pages, just because it says "costs".
  */
-const GENERISCH = new Set(`bis wann muss musst müssen muessen werden wird wurde wurden kostet kosten kostete teuer günstig guenstig heißt heisst heißen macht machen gemacht gibt geben neue neuen neues erste ersten immer darf dürfen duerfen sollen sollte lange viel viele herr herrn frau gerade wieder`.split(/\s+/));
+const GENERIC = new Set(`bis wann muss musst müssen muessen werden wird wurde wurden kostet kosten kostete teuer günstig guenstig heißt heisst heißen macht machen gemacht gibt geben neue neuen neues erste ersten immer darf dürfen duerfen sollen sollte lange viel viele herr herrn frau gerade wieder`.split(/\s+/));
 
 // Slight German basic form: endings off, umlaute remain. No woerterbuch.
-const ENDUNGEN = ["ierten", "innen", "ungen", "ierte", "iert", "heit", "keit", "ung", "in", "en", "er", "es", "em", "e", "n", "s", "t"];
-export function grundform(wort: string): string {
+const ENDINGS = ["ierten", "innen", "ungen", "ierte", "iert", "heit", "keit", "ung", "in", "en", "er", "es", "em", "e", "n", "s", "t"];
+function stem(wort: string): string {
   // A single final letter will only disappear from a trunk of 5 characters: otherwise "Operators
   // Dog" will become "Operator" and any memory about Operator will fit.
-  for (const e of ENDUNGEN) if (wort.length - e.length >= (e.length === 1 ? 5 : 4) && wort.endsWith(e)) return wort.slice(0, -e.length);
+  for (const e of ENDINGS) if (wort.length - e.length >= (e.length === 1 ? 5 : 4) && wort.endsWith(e)) return wort.slice(0, -e.length);
   return wort;
 }
 
 /** 1 = same word or same basic form, 0.8 = part of a compound word, 0 = nothing. */
-function wortTreffer(w: string, tokens: Set<string>, formen: Set<string>): number {
+function wortHits(w: string, tokens: Set<string>, forms: Set<string>): number {
   if (tokens.has(w)) return 1;
-  const g = grundform(w);
-  if (formen.has(g)) return 1;
+  const g = stem(w);
+  if (forms.has(g)) return 1;
   for (const t of tokens) {
     if (t.length < 4) continue;
     // Main competitor includes competiter; quarterly target includes quarter.
     if ((w.length >= 5 && t.includes(w)) || (g.length >= 5 && t.includes(g))) return 0.8;
-    const tg = grundform(t);
+    const tg = stem(t);
     if (tg.length >= 5 && w.includes(tg)) return 0.8;
   }
   return 0;
 }
 
-const zerlege = (text: string) => {
+const splitValue = (text: string) => {
   const tokens = new Set(text.normalize("NFC").toLocaleLowerCase("de").split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-  return { tokens, formen: new Set([...tokens].map(grundform)) };
+  return { tokens, formen: new Set([...tokens].map(stem)) };
 };
 
 /*
@@ -59,57 +59,57 @@ const zerlege = (text: string) => {
  * mentor went down in the everyday noise. The weights are calculated per question from the
  * candidates that the search loaded anyway — no index, no global state.
  */
-export function seltenheit(query: string, texte: readonly string[]): (wort: string) => number {
+function rarity(query: string, texts: readonly string[]): (wort: string) => number {
   const words = queryWords(query);
   const df = new Map(words.map(w => [w, 0]));
-  for (const text of texte) {
-    const { tokens, formen } = zerlege(text);
-    for (const w of words) if (wortTreffer(w, tokens, formen) > 0) df.set(w, df.get(w)! + 1);
+  for (const text of texts) {
+    const { tokens, formen: forms } = splitValue(text);
+    for (const w of words) if (wortHits(w, tokens, forms) > 0) df.set(w, df.get(w)! + 1);
   }
-  const n = texte.length;
+  const n = texts.length;
   // A word that is not in any candidate does not distinguish anything: neutral (1). with maximum
   // weight it only inflated the denominator and imprinted on a few notes a real hit under the
   // threshold.
   return (w: string) => (df.get(w) ? Math.log((n + 1) / (df.get(w)! + 1)) + 1 : 1);
 }
 
-export function lexicalRelevance(query: string, text: string, projekteImText: Identitaeten = () => [], gewichtung?: (wort: string) => number): number {
+export function lexicalRelevance(query: string, text: string, projectsInText: Identities = () => [], weight?: (wort: string) => number): number {
   const refs = workReferences(query);
   if (!hasWorkReference(refs, text)) return 0;
   const words = queryWords(query);
-  const { tokens, formen } = zerlege(text);
-  const treffer = new Map(words.map(w => [w, wortTreffer(w, tokens, formen)] as const));
-  const gewicht = (w: string) => (GENERISCH.has(w) ? 0.5 : 1) * (gewichtung?.(w) ?? 1);
-  const inhalt = words.filter(w => !GENERISCH.has(w));
+  const { tokens, formen: forms } = splitValue(text);
+  const hitsValue = new Map(words.map(w => [w, wortHits(w, tokens, forms)] as const));
+  const weightValue = (w: string) => (GENERIC.has(w) ? 0.5 : 1) * (weight?.(w) ?? 1);
+  const content = words.filter(w => !GENERIC.has(w));
   // Short keyword searches often pair an entity with a requested property.
   // A single shared term is insufficient evidence in such a conjunction.
-  const matched = inhalt.filter(w => (treffer.get(w) ?? 0) > 0);
-  const keywords = query.trim().split(/\s+/u).length === inhalt.length;
+  const matched = content.filter(w => (hitsValue.get(w) ?? 0) > 0);
+  const keywords = query.trim().split(/\s+/u).length === content.length;
   // A possessive identifies the owner, not the related person or object.
   const owner = /\b(\p{Lu}\p{L}+)[’'](?:s)?\s/iu.exec(query)?.[1]?.toLocaleLowerCase("de");
   const ownerOnly = owner && matched.length === 1 && matched[0] === owner;
-  if (!refs.length && inhalt.length >= 2 && ((keywords && matched.length < 2) || ownerOnly)) return 0;
-  const nurGenerisch = inhalt.length > 0 && !matched.length;
-  const summe = words.reduce((s, w) => s + gewicht(w), 0);
-  const lex = summe && !nurGenerisch ? words.reduce((s, w) => s + gewicht(w) * (treffer.get(w) ?? 0), 0) / summe : 0;
-  const projects = projekteImText(query);
-  const project = projects.some(p => projekteImText(text).some(t => t.id === p.id));
+  if (!refs.length && content.length >= 2 && ((keywords && matched.length < 2) || ownerOnly)) return 0;
+  const onlyGeneric = content.length > 0 && !matched.length;
+  const sum = words.reduce((s, w) => s + weightValue(w), 0);
+  const lex = sum && !onlyGeneric ? words.reduce((s, w) => s + weightValue(w) * (hitsValue.get(w) ?? 0), 0) / sum : 0;
+  const projects = projectsInText(query);
+  const project = projects.some(p => projectsInText(text).some(t => t.id === p.id));
   if (projects.length && !project) {
     const identityWords = new Set(projects.flatMap(p => queryWords(p.titel + " " + p.aliases.join(" "))));
     // A shared city/industry is not project evidence. Comparisons can still
     // retrieve the other subject when multiple independent terms match.
-    const independent = words.filter(w => !identityWords.has(w) && (treffer.get(w) ?? 0) > 0);
+    const independent = words.filter(w => !identityWords.has(w) && (hitsValue.get(w) ?? 0) > 0);
     if (independent.length < 2) return 0;
   }
   return Math.max(lex, project ? 0.9 : 0, refs.length ? 0.9 : 0);
 }
 
-export function relevantEnough(query: string, text: string, semantic = 0, identitaeten?: Identitaeten): boolean {
+export function relevantEnough(query: string, text: string, semantic = 0, identities?: Identities): boolean {
   // Semantic matches must be strong. One generic overlapping word in a long
   // instruction is insufficient; an explicit project identity always matches.
   if (!hasWorkReference(workReferences(query), text)) return false;
-  const lex = lexicalRelevance(query, text, identitaeten);
-  return lex >= 0.18 || (semantic >= 0.72 && (!identitaeten?.(query).length || lex > 0));
+  const lex = lexicalRelevance(query, text, identities);
+  return lex >= 0.18 || (semantic >= 0.72 && (!identities?.(query).length || lex > 0));
 }
 
 /** Show a contiguous source window near the highest density of distinct
@@ -122,7 +122,7 @@ export function memoryExcerpt(query: string, text: string, limit = 1400): string
   const tail = Math.min(240, Math.floor(limit / 4));
   const width = limit - lead - tail - gap.length * 2;
   if (width < 80) return "";
-  const words = new Set(queryWords(query).map(grundform));
+  const words = new Set(queryWords(query).map(stem));
   const focus = workReferences(query);
   let start = lead;
   let best = 0;
@@ -132,7 +132,7 @@ export function memoryExcerpt(query: string, text: string, limit = 1400): string
   let firstIndex = 0;
   const counts = new Map<string, number>();
   for (const m of text.matchAll(/[\p{L}\p{M}\p{N}]+/gu)) {
-    const word = grundform(m[0].normalize("NFC").toLocaleLowerCase("de"));
+    const word = stem(m[0].normalize("NFC").toLocaleLowerCase("de"));
     if (!words.has(word)) continue;
     const pos = m.index!;
     while (firstIndex < queue.length && pos - queue[firstIndex].pos > width - 100) {
@@ -178,14 +178,19 @@ export function boundedMemory(hits: Array<{ text: string }>, maxChars = 6000, qu
 
 // The memory adapter only delivers already authorized candidates, no global database, no
 // cross-account cache.
-export async function sucheFreigegeben<T>(
-  laden: () => Promise<readonly T[]>,
-  bewerten: (treffer: T) => number,
+async function searchApproved<T>(
+  load: () => Promise<readonly T[]>,
+  evaluate: (hitsValue: T) => number,
   limit: number,
 ): Promise<T[]> {
   if (!Number.isSafeInteger(limit) || limit < 1) throw Error("Invalid search limit");
-  return (await laden()).map(treffer => ({ treffer, score: bewerten(treffer) }))
+  return (await load()).map(hitsValue => ({ treffer: hitsValue, score: evaluate(hitsValue) }))
     .filter(x => Number.isFinite(x.score) && x.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit).map(x => x.treffer);
 }
+
+// Preserve the existing module API for consumers.
+export { stem as grundform };
+export { rarity as seltenheit };
+export { searchApproved as sucheFreigegeben };

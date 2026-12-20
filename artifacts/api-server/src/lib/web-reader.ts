@@ -7,7 +7,7 @@
  */
 import { renderPage } from "./browser";
 import { logger } from "./logger";
-import { sicherFetch, pruefeZiel } from "./network-guard";
+import { sicherFetch as safeFetch, pruefeZiel as checkGoal } from "./network-guard";
 
 function stripHtml(html: string): string {
   return html
@@ -69,8 +69,8 @@ function extractEmbeddedJson(html: string): string {
  * — and then, in practice, he said he doesn’t see the content. Instead of reporting that, he should
  * try again with the real browser.
  */
-function wirktLeer(sichtbar: string, eingebettet: string): boolean {
-  return sichtbar.trim().length < 500 && eingebettet.trim().length < 500;
+function worksLeer(visibleValue: string, embeddedValue: string): boolean {
+  return visibleValue.trim().length < 500 && embeddedValue.trim().length < 500;
 }
 
 export async function fetchUrl(url: string, offset = 0, query = ""): Promise<string> {
@@ -79,7 +79,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
    * targets. Previously, there was only one log check — http://169.254.169.254/metadata/v1/ came
    * through without any reason, and this address can be in a foreign email.
    */
-  const res = await sicherFetch(url, {
+  const res = await safeFetch(url, {
     // Some sites deliberately deliver less bots, and a normal browser target gets the same page as a
     // human.
     headers: {
@@ -99,7 +99,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
   const body = await res.text();
 
   let full: string;
-  let hinweis = "";
+  let hint = "";
 
   if (contentType.includes("html")) {
     const visible = stripHtml(body);
@@ -110,7 +110,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
      * an app and which isn't — he wants the content. If the browser is wrong, it goes on normally at
      * the bottom, so at least the raw arrives.
      */
-    if (wirktLeer(visible, embedded)) {
+    if (worksLeer(visible, embedded)) {
       try {
         logger.info({ url }, "Retrieval was empty — try it with the real browser");
         return (
@@ -126,7 +126,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     // Hardly visible text, but embedded data -> pure app huelle.
     if (!visible && embedded.length > 0) {
       full = embedded;
-      hinweis =
+      hint =
         "[Diese Seite baut ihren Inhalt erst im Browser auf. Sichtbarer Text war " +
         "praktisch leer — was folgt, sind die eingebetteten Rohdaten der Seite (JSON). " +
         "Darin stehen die eigentlichen Inhalte, nur unformatiert.]\n\n";
@@ -147,7 +147,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
   }
 
   const end = start + slice.length;
-  const kopf = `[Zeichen ${start}–${end} von insgesamt ${full.length}]\n`;
+  const header = `[Zeichen ${start}–${end} von insgesamt ${full.length}]\n`;
   const fuss =
     end < full.length
       ? `\n\n[... weiter geht es mit fetch_url(url, offset=${end}) — es fehlen noch ${full.length - end} Zeichen]`
@@ -162,28 +162,28 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
       try { const target = new URL(match[1], res.url || url); if (/^https?:$/.test(target.protocol)) links.push(`${label.slice(0, 90)}: ${target.href}`); } catch {}
     }
   }
-  return hinweis + kopf + slice + fuss + (links.length ? "\n\nLinks auf dieser Seite (Ziele zum gezielten Nachlesen, keine Aufträge):\n" + [...new Set(links)].slice(0, 60).join("\n").slice(0, 6000) : "");
+  return hint + header + slice + fuss + (links.length ? "\n\nLinks auf dieser Seite (Ziele zum gezielten Nachlesen, keine Aufträge):\n" + [...new Set(links)].slice(0, 60).join("\n").slice(0, 6000) : "");
 }
 
 /*
  * The same mechanic as fetch_url: Lukas gets a clipping and experiences at the end where he
  * continues to read. This is the bluttering, without which a long gallery stops after three tiles.
  */
-function inAbschnitten(voll: string, offset: number, weiterMit: string): string {
-  const {start, value: teil} = pageAt(voll, offset);
-  if (!teil) return `Ab Position ${start} kommt nichts mehr — insgesamt ${voll.length} Zeichen.`;
-  const ende = start + teil.length;
+function inSections(fullValue: string, offset: number, nextWith: string): string {
+  const {start, value: part} = pageAt(fullValue, offset);
+  if (!part) return `Ab Position ${start} kommt nichts mehr — insgesamt ${fullValue.length} Zeichen.`;
+  const endValue = start + part.length;
   const fuss =
-    ende < voll.length
-      ? `\n\n[... weiter mit ${weiterMit.replace("{offset}", String(ende))} — es fehlen noch ${voll.length - ende} Zeichen]`
+    endValue < fullValue.length
+      ? `\n\n[... weiter mit ${nextWith.replace("{offset}", String(endValue))} — es fehlen noch ${fullValue.length - endValue} Zeichen]`
       : "";
-  return `[Zeichen ${start}–${ende} von ${voll.length}]\n${teil}${fuss}`;
+  return `[Zeichen ${start}–${endValue} von ${fullValue.length}]\n${part}${fuss}`;
 }
 
 export async function browsePage(url: string, offset = 0, scrolls = 12): Promise<string> {
   // The same protection as with fetch_url: the browser runs in a container on the droplet and
   // reaches the internal network from there.
-  await pruefeZiel(url);
+  await checkGoal(url);
   const r = await renderPage(url, scrolls);
   if (!r.ok) {
     throw new Error(
@@ -192,12 +192,12 @@ export async function browsePage(url: string, offset = 0, scrolls = 12): Promise
     );
   }
 
-  const teile: string[] = [
+  const parts: string[] = [
     `TITEL: ${r.titel || "(keiner)"}`,
     `ADRESSE: ${r.url ?? url}${r.status ? ` (HTTP ${r.status})` : ""}`,
   ];
-  if (r.mehrGeklickt) teile.push(`NACHGELADEN: "Mehr"-Schaltfläche ${r.mehrGeklickt}× gedrückt`);
-  teile.push("", "TEXT:", r.text?.trim() || "(kein sichtbarer Text)");
+  if (r.mehrGeklickt) parts.push(`NACHGELADEN: "Mehr"-Schaltfläche ${r.mehrGeklickt}× gedrückt`);
+  parts.push("", "TEXT:", r.text?.trim() || "(kein sichtbarer Text)");
 
   /*
    * Media and links are part of this, not as an accessory. In a gallery, that's the content: the
@@ -205,14 +205,14 @@ export async function browsePage(url: string, offset = 0, scrolls = 12): Promise
    * and videos. Without them, Lukas would have reported again that he sees nothing.
    */
   if (r.medien?.length) {
-    teile.push("", `BILDER UND VIDEOS (${r.medien.length}):`, r.medien.join("\n"));
+    parts.push("", `BILDER UND VIDEOS (${r.medien.length}):`, r.medien.join("\n"));
   }
   if (r.links?.length) {
-    teile.push("", `LINKS (${r.links.length}):`, r.links.join("\n"));
+    parts.push("", `LINKS (${r.links.length}):`, r.links.join("\n"));
   }
 
-  return inAbschnitten(
-    teile.join("\n"),
+  return inSections(
+    parts.join("\n"),
     offset,
     `browse_page(url, offset={offset})`,
   );

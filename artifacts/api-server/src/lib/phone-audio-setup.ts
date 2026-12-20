@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { istTelnyx, telnyxAnfrage, telnyxSipRegion } from "./telnyx";
+import { istTelnyx as isTelnyx, telnyxAnfrage as telnyxEnquiry, telnyxSipRegion } from "./telnyx";
 
 const ANCHORS = ["Latency", "Frankfurt, Germany", "Amsterdam, Netherlands", "London, UK"] as const;
 type Status = "not_checked" | "unchanged" | "updated" | "unavailable" | "configuration_mismatch" | "verification_failed" | "failed";
 type Check<T> = { status: Status; before: T | null; after: T | null; httpStatus?: number; code?: string };
-export type TelefonAudioSetup = {
+type PhoneAudioSetup = {
   enabled: boolean; sipRegion: string | null;
   mediaAnchor: Check<string>; hdVoice: Check<boolean>;
 };
@@ -24,13 +24,13 @@ function failed<T>(check: Check<T>, error: unknown): void {
  * Number HD is only a capability request: end-to-end bandwidth still depends on
  * the destination network and SDP negotiation. This never changes monitoring.
  */
-let setup: Promise<TelefonAudioSetup> | undefined;
-export function configureTelefonAudioOnce(): Promise<TelefonAudioSetup> {
-  return setup ??= configureTelefonAudio();
+let setup: Promise<PhoneAudioSetup> | undefined;
+function configurePhoneAudioOnce(): Promise<PhoneAudioSetup> {
+  return setup ??= configurePhoneAudio();
 }
-async function configureTelefonAudio(): Promise<TelefonAudioSetup> {
-  const report: TelefonAudioSetup = {
-    enabled: istTelnyx() && process.env.TELNYX_AUDIO_OPTIMIZE !== "false", sipRegion: null,
+async function configurePhoneAudio(): Promise<PhoneAudioSetup> {
+  const report: PhoneAudioSetup = {
+    enabled: isTelnyx() && process.env.TELNYX_AUDIO_OPTIMIZE !== "false", sipRegion: null,
     mediaAnchor: { status: "not_checked", before: null, after: null },
     hdVoice: { status: "not_checked", before: null, after: null },
   };
@@ -48,7 +48,7 @@ async function configureTelefonAudio(): Promise<TelefonAudioSetup> {
 
   let numberId: string;
   try {
-    const listed = await telnyxAnfrage<{ data?: unknown }>("/phone_numbers?filter[phone_number]=" + encodeURIComponent(number!));
+    const listed = await telnyxEnquiry<{ data?: unknown }>("/phone_numbers?filter[phone_number]=" + encodeURIComponent(number!));
     const matches = Array.isArray(listed.data) ? listed.data.map(object).filter(n => n?.phone_number === number) : [];
     const selected = matches.length === 1 ? matches[0] : null;
     if (!selected || !identifier(selected.id) || selected.connection_id !== appId || selected.status !== "active") {
@@ -61,7 +61,7 @@ async function configureTelefonAudio(): Promise<TelefonAudioSetup> {
   // location. PATCH only these fields; keep the required existing name/URL.
   try {
     const path = "/texml_applications/" + encodeURIComponent(appId!);
-    const read = await telnyxAnfrage<{ data?: unknown }>(path);
+    const read = await telnyxEnquiry<{ data?: unknown }>(path);
     const app = object(read.data);
     if (!app || app.active !== true || typeof app.friendly_name !== "string" ||
       typeof app.voice_url !== "string" || !app.friendly_name || !app.voice_url) {
@@ -71,8 +71,8 @@ async function configureTelefonAudio(): Promise<TelefonAudioSetup> {
       if (app.anchorsite_override === anchor) {
         report.mediaAnchor.after = anchor; report.mediaAnchor.status = "unchanged";
       } else {
-        await telnyxAnfrage(path, { friendly_name: app.friendly_name, voice_url: app.voice_url, anchorsite_override: anchor }, "PATCH");
-        const verified = object((await telnyxAnfrage<{ data?: unknown }>(path)).data);
+        await telnyxEnquiry(path, { friendly_name: app.friendly_name, voice_url: app.voice_url, anchorsite_override: anchor }, "PATCH");
+        const verified = object((await telnyxEnquiry<{ data?: unknown }>(path)).data);
         report.mediaAnchor.after = ANCHORS.some(value => value === verified?.anchorsite_override) ? String(verified?.anchorsite_override) : null;
         report.mediaAnchor.status = verified?.anchorsite_override === anchor ? "updated" : "verification_failed";
       }
@@ -82,7 +82,7 @@ async function configureTelefonAudio(): Promise<TelefonAudioSetup> {
   // Select only our existing, active number attached to this application.
   try {
     const path = "/phone_numbers/" + encodeURIComponent(numberId);
-    const current = object((await telnyxAnfrage<{ data?: unknown }>(path)).data);
+    const current = object((await telnyxEnquiry<{ data?: unknown }>(path)).data);
     if (!current || current.id !== numberId || current.phone_number !== number || current.connection_id !== appId || current.status !== "active") {
       report.hdVoice.status = "configuration_mismatch"; return report;
     }
@@ -92,8 +92,8 @@ async function configureTelefonAudio(): Promise<TelefonAudioSetup> {
     } else if (current.hd_voice_enabled !== false) {
       report.hdVoice.status = "unavailable";
     } else {
-      await telnyxAnfrage(path, { hd_voice_enabled: true }, "PATCH");
-      const verified = object((await telnyxAnfrage<{ data?: unknown }>(path)).data);
+      await telnyxEnquiry(path, { hd_voice_enabled: true }, "PATCH");
+      const verified = object((await telnyxEnquiry<{ data?: unknown }>(path)).data);
       const matchesNumber = verified?.id === numberId && verified?.phone_number === number && verified?.connection_id === appId && verified?.status === "active";
       report.hdVoice.after = matchesNumber && typeof verified?.hd_voice_enabled === "boolean" ? verified.hd_voice_enabled : null;
       report.hdVoice.status = matchesNumber && verified?.hd_voice_enabled === true ? "updated" : "verification_failed";
@@ -101,3 +101,7 @@ async function configureTelefonAudio(): Promise<TelefonAudioSetup> {
   } catch (error) { failed(report.hdVoice, error); }
   return report;
 }
+
+// Preserve the existing module API for consumers.
+export type { PhoneAudioSetup as TelefonAudioSetup };
+export { configurePhoneAudioOnce as configureTelefonAudioOnce };

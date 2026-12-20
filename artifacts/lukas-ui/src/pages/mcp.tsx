@@ -6,7 +6,7 @@ import { useEffect, useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Plug, RefreshCw, Plus, Trash2, ExternalLink, ChevronDown, ChevronRight, Search, CircleCheck, Wrench, AlertCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Seite, Leer, Laedt, Fehler } from "@/components/page";
+import { Seite as Page, Leer, Laedt as Loading, Fehler as ErrorValue } from "@/components/page";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -280,7 +280,7 @@ export default function Mcp() {
   const visible = servers.filter(s => `${s.name} ${s.url}`.toLocaleLowerCase("de").includes(search.trim().toLocaleLowerCase("de")) && (filter === "alle" || (filter === "aktiv" ? s.status === "connected" && s.enabled : s.status === "error" || s.status === "awaiting_auth")));
 
   return (
-    <Seite
+    <Page
       breit
       icon={Plug}
       titel={t("Connections")}
@@ -348,12 +348,12 @@ export default function Mcp() {
           )}
         </div>
 
-            {error && <Fehler text={error} />}
+            {error && <ErrorValue text={error} />}
           </DialogContent>
         </Dialog>
 
-        {error && <Fehler text={error} />}
-        {loading && servers.length === 0 && <Laedt />}
+        {error && <ErrorValue text={error} />}
+        {loading && servers.length === 0 && <Loading />}
 
         {!loading && !error && servers.length === 0 && (
           <Leer
@@ -366,6 +366,6 @@ export default function Mcp() {
         {!loading && !error && servers.length > 0 && visible.length === 0 && <Leer icon={Search} titel={t("No matching services")} hinweis={t("Adjust your search or choose a different filter.")} />}
         <div className="connection-grid">{visible.map((s) => <ServerCard key={s.id} server={s} onChange={load} />)}</div>
       </div>
-    </Seite>
+    </Page>
   );
 }

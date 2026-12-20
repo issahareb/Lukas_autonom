@@ -12,11 +12,11 @@
  * value is deliberately a line that doesn't appear in a real prompt, and if it stops accidentally,
  * you'll see it immediately instead of never.
  */
-export const CACHE_TRENNER = "<<<LUKAS_CACHE_TRENNER>>>";
+const CACHE_SEPARATOR = "<<<LUKAS_CACHE_TRENNER>>>";
 
 /** Removes the brand — for any way that needs the prompt as ONE text. */
-export function ohneTrenner(text: string): string {
-  return text.includes(CACHE_TRENNER) ? text.split(CACHE_TRENNER).join("\n") : text;
+function withoutSeparator(text: string): string {
+  return text.includes(CACHE_SEPARATOR) ? text.split(CACHE_SEPARATOR).join("\n") : text;
 }
 
 export type SystemBlock = {
@@ -34,22 +34,27 @@ export type SystemBlock = {
  * arise — Anthropic rejects them, and a prompt that ends right on the brand is a completely normal
  * case.
  */
-export function systemBloecke(system: string): SystemBlock[] {
-  const marke = { type: "ephemeral" } as const;
-  if (!system.includes(CACHE_TRENNER)) {
-    return [{ type: "text", text: system, cache_control: marke }];
+function systemBlocks(system: string): SystemBlock[] {
+  const marker = { type: "ephemeral" } as const;
+  if (!system.includes(CACHE_SEPARATOR)) {
+    return [{ type: "text", text: system, cache_control: marker }];
   }
 
-  const [stabil, ...rest] = system.split(CACHE_TRENNER);
-  const wechselnd = rest.join("\n");
+  const [stable, ...rest] = system.split(CACHE_SEPARATOR);
+  const alternating = rest.join("\n");
 
-  if (!stabil.trim()) {
-    return [{ type: "text", text: wechselnd, cache_control: marke }];
+  if (!stable.trim()) {
+    return [{ type: "text", text: alternating, cache_control: marker }];
   }
 
-  const bloecke: SystemBlock[] = [{ type: "text", text: stabil, cache_control: marke }];
-  if (wechselnd.trim()) {
-    bloecke.push({ type: "text", text: wechselnd, cache_control: marke });
+  const blocks: SystemBlock[] = [{ type: "text", text: stable, cache_control: marker }];
+  if (alternating.trim()) {
+    blocks.push({ type: "text", text: alternating, cache_control: marker });
   }
-  return bloecke;
+  return blocks;
 }
+
+// Preserve the existing module API for consumers.
+export { CACHE_SEPARATOR as CACHE_TRENNER };
+export { withoutSeparator as ohneTrenner };
+export { systemBlocks as systemBloecke };

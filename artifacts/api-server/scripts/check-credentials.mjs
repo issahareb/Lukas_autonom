@@ -18,10 +18,10 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".zugang-check-"));
 const out = join(dir, "z.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
 export const zugaenge = t("zugaenge");
 export const eq = (f, w) => (z) => z[f] === w;
@@ -76,59 +76,59 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
-    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe })); } },
+    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } },
   ],
   logLevel: "silent",
 });
 
 process.env.LUKAS_TRESOR_SCHLUESSEL = "eine-lange-zufaellige-passphrase-fuer-den-test";
-const { setzeZugang, listeZugaenge, loescheZugang, zugangFuer, verfuegbareFelder } =
+const { setzeZugang: setAccess, listeZugaenge: listCredentials, loescheZugang: deleteAccess, zugangFuer: accessFor, verfuegbareFelder: availableFields } =
   await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
-const wirft = async (fn, was, muster) => {
-  try { await fn(); pruefe(was, false); }
+const throws = async (fn, was, muster) => {
+  try { await fn(); check(was, false); }
   catch (err) {
-    pruefe(was, muster ? muster.test(err.message) : true);
+    check(was, muster ? muster.test(err.message) : true);
     if (muster && !muster.test(err.message)) console.error(`   (Meldung war: ${err.message})`);
   }
 };
 
-const GEHEIM = "S3hr-Geheim-Passwort!";
+const SECRET = "S3hr-Geheim-Passwort!";
 
 // — — Edelstein Edelstein —
 globalThis.__zeilen = [];
 globalThis.__protokoll = [];
 {
-  await setzeZugang({ sitzung: "Higgsfield", feld: "passwort", wert: GEHEIM, notiz: "Studio-Login" });
-  const zeile = globalThis.__zeilen[0];
+  await setAccess({ sitzung: "Higgsfield", feld: "passwort", wert: SECRET, notiz: "Studio-Login" });
+  const line = globalThis.__zeilen[0];
 
-  pruefe("The session is normalized", zeile.sitzung === "higgsfield");
-  pruefe("the field is capitalised;", zeile.feld === "PASSWORT");
-  pruefe("The plain text is NOT in the line", !JSON.stringify(zeile).includes(GEHEIM));
-  pruefe("instead three parts: iv, checksum, data", zeile.geheim.split(":").length === 3);
-  pruefe("the note remains readable", zeile.notiz === "Studio-Login");
-  pruefe(
+  check("The session is normalized", line.sitzung === "higgsfield");
+  check("the field is capitalised;", line.feld === "PASSWORT");
+  check("The plain text is NOT in the line", !JSON.stringify(line).includes(SECRET));
+  check("instead three parts: iv, checksum, data", line.geheim.split(":").length === 3);
+  check("the note remains readable", line.notiz === "Studio-Login");
+  check(
     "und im Protokoll steht der Wert auch nicht",
-    !globalThis.__protokoll.join(" ").includes(GEHEIM),
+    !globalThis.__protokoll.join(" ").includes(SECRET),
   );
 }
 
 // It comes back only in ONE place
 {
-  const werte = await zugangFuer("higgsfield");
-  pruefe("browser_do gets the real value", werte.PASSWORT === GEHEIM);
-  pruefe("and nothing else foreign", Object.keys(werte).join() === "PASSWORT");
-  pruefe("the use is noted", globalThis.__zeilen[0].zuletztBenutzt instanceof Date);
-  pruefe(
+  const values = await accessFor("higgsfield");
+  check("browser_do gets the real value", values.PASSWORT === SECRET);
+  check("and nothing else foreign", Object.keys(values).join() === "PASSWORT");
+  check("the use is noted", globalThis.__zeilen[0].zuletztBenutzt instanceof Date);
+  check(
     "die Feldliste nennt Namen, keine Werte",
-    (await verfuegbareFelder("higgsfield")).join() === "PASSWORT",
+    (await availableFields("higgsfield")).join() === "PASSWORT",
   );
 }
 
@@ -139,12 +139,12 @@ globalThis.__protokoll = [];
  * indeed hidden, but it does not belong there: it is exactly what an attacker would try offline.
  */
 {
-  const liste = await listeZugaenge();
-  const roh = JSON.stringify(liste);
-  pruefe("the list knows the entry", liste.length === 1 && liste[0].feld === "PASSWORT");
-  pruefe("But not the plain text", !roh.includes(GEHEIM));
-  pruefe("And not even the crypto text.", !roh.includes(globalThis.__zeilen[0].geheim));
-  pruefe("no field is called 'secret' or 'value'", !/"(geheim|wert)"/.test(roh));
+  const list = await listCredentials();
+  const raw = JSON.stringify(list);
+  check("the list knows the entry", list.length === 1 && list[0].feld === "PASSWORT");
+  check("But not the plain text", !raw.includes(SECRET));
+  check("And not even the crypto text.", !raw.includes(globalThis.__zeilen[0].geheim));
+  check("no field is called 'secret' or 'value'", !/"(geheim|wert)"/.test(raw));
 }
 
 // ── 4. Ohne Schlüssel wird NICHT gespeichert ──────────────────────────────
@@ -153,23 +153,23 @@ globalThis.__protokoll = [];
  * created, which no one will find afterwards.
  */
 {
-  const merk = process.env.LUKAS_TRESOR_SCHLUESSEL;
+  const remember = process.env.LUKAS_TRESOR_SCHLUESSEL;
   delete process.env.LUKAS_TRESOR_SCHLUESSEL;
-  const vorher = globalThis.__zeilen.length;
-  await wirft(
-    () => setzeZugang({ sitzung: "x", feld: "PASSWORT", wert: "geheim" }),
+  const before = globalThis.__zeilen.length;
+  await throws(
+    () => setAccess({ sitzung: "x", feld: "PASSWORT", wert: "geheim" }),
     "ohne Schlüssel wird geworfen",
     /TRESOR_SCHLUESSEL/,
   );
-  pruefe("and nothing stored", globalThis.__zeilen.length === vorher);
+  check("and nothing stored", globalThis.__zeilen.length === before);
 
   process.env.LUKAS_TRESOR_SCHLUESSEL = "kurz";
-  await wirft(
-    () => setzeZugang({ sitzung: "x", feld: "PASSWORT", wert: "geheim" }),
+  await throws(
+    () => setAccess({ sitzung: "x", feld: "PASSWORT", wert: "geheim" }),
     "ein zu kurzer Schlüssel wird abgelehnt",
     /zu kurz/,
   );
-  process.env.LUKAS_TRESOR_SCHLUESSEL = merk;
+  process.env.LUKAS_TRESOR_SCHLUESSEL = remember;
 }
 
 // Twice the same thing gives two different cryptotexts
@@ -178,59 +178,59 @@ globalThis.__protokoll = [];
  * information carries a break-in from one account to the next.
  */
 {
-  await setzeZugang({ sitzung: "dienst-a", feld: "PASSWORT", wert: GEHEIM });
-  await setzeZugang({ sitzung: "dienst-b", feld: "PASSWORT", wert: GEHEIM });
+  await setAccess({ sitzung: "dienst-a", feld: "PASSWORT", wert: SECRET });
+  await setAccess({ sitzung: "dienst-b", feld: "PASSWORT", wert: SECRET });
   const a = globalThis.__zeilen.find((z) => z.sitzung === "dienst-a").geheim;
   const b = globalThis.__zeilen.find((z) => z.sitzung === "dienst-b").geheim;
-  pruefe("Same value, different cryptotext", a !== b);
-  pruefe("Both decrypted correctly", (await zugangFuer("dienst-a")).PASSWORT === GEHEIM);
+  check("Same value, different cryptotext", a !== b);
+  check("Both decrypted correctly", (await accessFor("dienst-a")).PASSWORT === SECRET);
 }
 
 // 6. altered is recognized, not passed through Strategie —
 {
-  const zeile = globalThis.__zeilen.find((z) => z.sitzung === "dienst-a");
-  const [iv, tag, daten] = zeile.geheim.split(":");
+  const line = globalThis.__zeilen.find((z) => z.sitzung === "dienst-a");
+  const [iv, tag, data] = line.geheim.split(":");
   // Turn a bit in cryptotext.
-  const kaputt = Buffer.from(daten, "base64url");
-  kaputt[0] ^= 1;
-  zeile.geheim = [iv, tag, kaputt.toString("base64url")].join(":");
+  const broken = Buffer.from(data, "base64url");
+  broken[0] ^= 1;
+  line.geheim = [iv, tag, broken.toString("base64url")].join(":");
 
-  const werte = await zugangFuer("dienst-a");
-  pruefe("A changed secret is TRANSMISSED, not typed", werte.PASSWORT === undefined);
-  pruefe(
+  const values = await accessFor("dienst-a");
+  check("A changed secret is TRANSMISSED, not typed", values.PASSWORT === undefined);
+  check(
     "und der Wert steht auch dabei nicht im Protokoll",
-    !globalThis.__protokoll.join(" ").includes(GEHEIM),
+    !globalThis.__protokoll.join(" ").includes(SECRET),
   );
 }
 
 // Wrong key does not deliver garbage
 {
-  await setzeZugang({ sitzung: "dienst-c", feld: "PASSWORT", wert: GEHEIM });
+  await setAccess({ sitzung: "dienst-c", feld: "PASSWORT", wert: SECRET });
   process.env.LUKAS_TRESOR_SCHLUESSEL = "eine-voellig-andere-passphrase-die-nicht-passt";
-  const werte = await zugangFuer("dienst-c");
-  pruefe("With the wrong key, nothing comes back.", werte.PASSWORT === undefined);
+  const values = await accessFor("dienst-c");
+  check("With the wrong key, nothing comes back.", values.PASSWORT === undefined);
   process.env.LUKAS_TRESOR_SCHLUESSEL = "eine-lange-zufaellige-passphrase-fuer-den-test";
-  pruefe(
+  check(
     "mit dem richtigen wieder der echte Wert",
-    (await zugangFuer("dienst-c")).PASSWORT === GEHEIM,
+    (await accessFor("dienst-c")).PASSWORT === SECRET,
   );
 }
 
 // Any fields, not just users and passwords — —
 {
-  await setzeZugang({ sitzung: "bank", feld: "PIN", wert: "4711" });
-  await setzeZugang({ sitzung: "bank", feld: "KUNDENNUMMER", wert: "DE-99" });
-  const werte = await zugangFuer("bank");
-  pruefe("A PIN is the same", werte.PIN === "4711");
-  pruefe("and a customer number too", werte.KUNDENNUMMER === "DE-99");
+  await setAccess({ sitzung: "bank", feld: "PIN", wert: "4711" });
+  await setAccess({ sitzung: "bank", feld: "KUNDENNUMMER", wert: "DE-99" });
+  const values = await accessFor("bank");
+  check("A PIN is the same", values.PIN === "4711");
+  check("and a customer number too", values.KUNDENNUMMER === "DE-99");
 
-  await wirft(
-    () => setzeZugang({ sitzung: "bank", feld: "mein feld", wert: "x" }),
+  await throws(
+    () => setAccess({ sitzung: "bank", feld: "mein feld", wert: "x" }),
     "ein Feldname, der kein Platzhalter sein kann, wird abgelehnt",
     /Feldname/,
   );
-  await wirft(() => setzeZugang({ sitzung: "bank", feld: "PIN", wert: "" }), "ein leerer Wert auch");
-  await wirft(() => setzeZugang({ sitzung: "", feld: "PIN", wert: "x" }), "und eine leere Sitzung");
+  await throws(() => setAccess({ sitzung: "bank", feld: "PIN", wert: "" }), "ein leerer Wert auch");
+  await throws(() => setAccess({ sitzung: "", feld: "PIN", wert: "x" }), "und eine leere Sitzung");
 }
 
 // Environment variables remain valid, database has priority
@@ -241,25 +241,25 @@ globalThis.__protokoll = [];
 {
   process.env.LUKAS_WEB_ALTMODISCH_USER = "aus-der-umgebung";
   process.env.LUKAS_WEB_ALTMODISCH_PASS = "auch-von-dort";
-  let werte = await zugangFuer("altmodisch");
-  pruefe("The environment continues to work", werte.BENUTZER === "aus-der-umgebung");
+  let values = await accessFor("altmodisch");
+  check("The environment continues to work", values.BENUTZER === "aus-der-umgebung");
 
-  await setzeZugang({ sitzung: "altmodisch", feld: "PASSWORT", wert: "aus-dem-tresor" });
-  werte = await zugangFuer("altmodisch");
-  pruefe("The vault stings the surroundings", werte.PASSWORT === "aus-dem-tresor");
-  pruefe("What is only in the surroundings remains", werte.BENUTZER === "aus-der-umgebung");
+  await setAccess({ sitzung: "altmodisch", feld: "PASSWORT", wert: "aus-dem-tresor" });
+  values = await accessFor("altmodisch");
+  check("The vault stings the surroundings", values.PASSWORT === "aus-dem-tresor");
+  check("What is only in the surroundings remains", values.BENUTZER === "aus-der-umgebung");
   delete process.env.LUKAS_WEB_ALTMODISCH_USER;
   delete process.env.LUKAS_WEB_ALTMODISCH_PASS;
 }
 
 // Strategie Modell Fähigkeiten Edelstein strategie konzept ++ — –
 {
-  pruefe("Delete reports success", (await loescheZugang("bank", "pin")) === true);
-  pruefe("And the gateway is gone.", (await zugangFuer("bank")).PIN === undefined);
-  pruefe("Delete twice Reports honestly nothing", (await loescheZugang("bank", "pin")) === false);
+  check("Delete reports success", (await deleteAccess("bank", "pin")) === true);
+  check("And the gateway is gone.", (await accessFor("bank")).PIN === undefined);
+  check("Delete twice Reports honestly nothing", (await deleteAccess("bank", "pin")) === false);
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Accesses: stored encrypted, never readable, no clear text without a key, changed is recognized.",
 );

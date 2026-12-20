@@ -121,10 +121,10 @@ router.get("/lukas/mcp/callback", async (req, res) => {
   const state = typeof req.query.state === "string" ? req.query.state : undefined;
   const oauthError = typeof req.query.error === "string" ? req.query.error : undefined;
 
-  const page = (titel: string, text: string) =>
-    `<!doctype html><meta charset="utf-8"><title>${titel}</title>` +
+  const page = (title: string, text: string) =>
+    `<!doctype html><meta charset="utf-8"><title>${title}</title>` +
     `<body style="font-family:system-ui;background:#0b0b0d;color:#e7e7ea;padding:2rem;line-height:1.6">` +
-    `<h2>${titel}</h2><p>${text}</p>` +
+    `<h2>${title}</h2><p>${text}</p>` +
     `<p><a style="color:#8ab4f8" href="/mcp">Zurück zum Dashboard</a></p></body>`;
 
   if (oauthError) {

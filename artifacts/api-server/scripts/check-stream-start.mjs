@@ -12,55 +12,55 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const quelle = readFileSync(join(process.cwd(), "src/routes/anthropic.ts"), "utf-8");
+const source = readFileSync(join(process.cwd(), "src/routes/anthropic.ts"), "utf-8");
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
-const pos = (nadel) => quelle.indexOf(nadel);
+const pos = (needle) => source.indexOf(needle);
 
 const flush = pos("res.flushHeaders()");
 const heartbeat = pos("heartbeat = setInterval");
 const timeout = pos("req.setTimeout(0)");
 
-pruefe("The headers are even sent out", flush > 0);
-pruefe("There is a Heartbeat", heartbeat > 0);
-pruefe("and Nodes 5-minute alarm clock is off for this route", timeout > 0);
+check("The headers are even sent out", flush > 0);
+check("There is a Heartbeat", heartbeat > 0);
+check("and Nodes 5-minute alarm clock is off for this route", timeout > 0);
 
 /*
  * The expensive preparations, each one of which can take seconds, and none of them must be in front
  * of the first byte.
  */
-for (const arbeit of [
+for (const work of [
   "await buildSystemPrompt(",
   "await buildAttachmentParts(",
 ]) {
-  const p = pos(arbeit);
-  pruefe(`"${arbeit}" kommt im Code vor`, p > 0);
-  pruefe(`die Leitung steht VOR "${arbeit}"`, flush > 0 && p > flush);
-  pruefe(`der Heartbeat läuft VOR "${arbeit}"`, heartbeat > 0 && p > heartbeat);
+  const p = pos(work);
+  check(`"${work}" kommt im Code vor`, p > 0);
+  check(`die Leitung steht VOR "${work}"`, flush > 0 && p > flush);
+  check(`der Heartbeat läuft VOR "${work}"`, heartbeat > 0 && p > heartbeat);
 }
 
-pruefe("The Heartbeat starts immediately after the headers", heartbeat > flush);
-pruefe("And the alarm clock is switched off before that.", timeout > flush && timeout < heartbeat);
+check("The Heartbeat starts immediately after the headers", heartbeat > flush);
+check("And the alarm clock is switched off before that.", timeout > flush && timeout < heartbeat);
 
 /*
  * And the opposite direction: the checks that need a clean error message must be in front of the
  * headers.
  */
-pruefe(
+check(
   "404 is still in front of the headers",
   pos('res.status(404).json({ error: "Conversation not found" })') < flush,
 );
-pruefe(
+check(
   "The 400 test also",
   pos('res.status(400).json({ error: "content required" })') < flush,
 );
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log("OK — Chat start: Conduct and Heartbeat are before any preliminary work.");

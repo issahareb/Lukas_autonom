@@ -22,7 +22,7 @@ type Schema = {
   additionalProperties?: boolean | Schema;
 };
 
-export type SchemaErgebnis = {
+type SchemaResult = {
   /** Arguments as it gets the tool (without unknown fields). */
   input: Record<string, unknown>;
   /** Removed unknown fields (path) for the indication to the model. */
@@ -31,21 +31,21 @@ export type SchemaErgebnis = {
   fehler: string[];
 };
 
-const KENNUNG = /(_id|_ref|Id|Ref)$/;
+const IDENTIFIER = /(_id|_ref|Id|Ref)$/;
 
-function istObjekt(v: unknown): v is Record<string, unknown> {
+function isObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
-function typPasst(wert: unknown, typ: string): boolean {
-  switch (typ) {
-    case "string": return typeof wert === "string";
-    case "number": return typeof wert === "number" && Number.isFinite(wert);
-    case "integer": return typeof wert === "number" && Number.isInteger(wert);
-    case "boolean": return typeof wert === "boolean";
-    case "array": return Array.isArray(wert);
-    case "object": return istObjekt(wert);
-    case "null": return wert === null;
+function typeMatches(value: unknown, typeValue: string): boolean {
+  switch (typeValue) {
+    case "string": return typeof value === "string";
+    case "number": return typeof value === "number" && Number.isFinite(value);
+    case "integer": return typeof value === "number" && Number.isInteger(value);
+    case "boolean": return typeof value === "boolean";
+    case "array": return Array.isArray(value);
+    case "object": return isObject(value);
+    case "null": return value === null;
     default: return true;
   }
 }
@@ -54,74 +54,79 @@ function typPasst(wert: unknown, typ: string): boolean {
  * Models often send numbers and truth values as text ("5", "true"). This was previously allowed (the
  * tools convert themselves) and remains so: clear texts are converted instead of rejected.
  */
-function wandle(wert: unknown, typen: string[]): unknown {
-  if (typeof wert !== "string" || typen.includes("string")) return wert;
-  const t = wert.trim();
-  if ((typen.includes("integer") || typen.includes("number")) && /^-?\d+(\.\d+)?$/.test(t)) {
+function convert(value: unknown, types: string[]): unknown {
+  if (typeof value !== "string" || types.includes("string")) return value;
+  const t = value.trim();
+  if ((types.includes("integer") || types.includes("number")) && /^-?\d+(\.\d+)?$/.test(t)) {
     const n = Number(t);
-    if (typen.includes("number") || Number.isInteger(n)) return n;
+    if (types.includes("number") || Number.isInteger(n)) return n;
   }
-  if (typen.includes("boolean") && (t === "true" || t === "false")) return t === "true";
-  return wert;
+  if (types.includes("boolean") && (t === "true" || t === "false")) return t === "true";
+  return value;
 }
 
-function pruefeWert(pfad: string, name: string, roh: unknown, schema: Schema, tiefe: number, e: SchemaErgebnis): unknown {
-  const typen = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
-  const wert = wandle(roh, typen);
-  if (typen.length && !typen.some((t) => typPasst(wert, t))) {
-    e.fehler.push(`${pfad}: erwartet ${typen.join(" oder ")}`);
-    return wert;
+function checkValue(path: string, name: string, raw: unknown, schema: Schema, depth: number, e: SchemaResult): unknown {
+  const types = schema.type === undefined ? [] : Array.isArray(schema.type) ? schema.type : [schema.type];
+  const value = convert(raw, types);
+  if (types.length && !types.some((t) => typeMatches(value, t))) {
+    e.fehler.push(`${path}: erwartet ${types.join(" oder ")}`);
+    return value;
   }
-  if (Array.isArray(schema.enum) && schema.enum.length && !schema.enum.some((x) => x === wert)) {
-    e.fehler.push(`${pfad}: nur erlaubte Werte (${schema.enum.map((x) => JSON.stringify(x)).join(", ")})`);
-    return wert;
+  if (Array.isArray(schema.enum) && schema.enum.length && !schema.enum.some((x) => x === value)) {
+    e.fehler.push(`${path}: nur erlaubte Werte (${schema.enum.map((x) => JSON.stringify(x)).join(", ")})`);
+    return value;
   }
-  if (KENNUNG.test(name) && typeof wert === "string" && /\s/.test(wert.trim())) {
-    e.fehler.push(`${pfad}: erwartet eine Kennung, keinen Namen – Kennung erst mit einem Werkzeug nachschlagen`);
-    return wert;
+  if (IDENTIFIER.test(name) && typeof value === "string" && /\s/.test(value.trim())) {
+    e.fehler.push(`${path}: erwartet eine Kennung, keinen Namen – Kennung erst mit einem Werkzeug nachschlagen`);
+    return value;
   }
-  if (tiefe < 2 && istObjekt(wert) && schema.properties) return pruefeObjekt(pfad, wert, schema, tiefe + 1, e);
-  if (tiefe < 2 && Array.isArray(wert) && schema.items) {
-    return wert.map((x, i) => pruefeWert(`${pfad}[${i}]`, name, x, schema.items!, tiefe + 1, e));
+  if (depth < 2 && isObject(value) && schema.properties) return checkObject(path, value, schema, depth + 1, e);
+  if (depth < 2 && Array.isArray(value) && schema.items) {
+    return value.map((x, i) => checkValue(`${path}[${i}]`, name, x, schema.items!, depth + 1, e));
   }
-  return wert;
+  return value;
 }
 
-function pruefeObjekt(pfad: string, wert: Record<string, unknown>, schema: Schema, tiefe: number, e: SchemaErgebnis): Record<string, unknown> {
+function checkObject(path: string, value: Record<string, unknown>, schema: Schema, depth: number, e: SchemaResult): Record<string, unknown> {
   const props = schema.properties ?? {};
-  const offen = schema.additionalProperties === true || istObjekt(schema.additionalProperties);
-  const aus: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(wert)) {
-    const unter = pfad ? `${pfad}.${k}` : k;
+  const pending = schema.additionalProperties === true || isObject(schema.additionalProperties);
+  const off: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    const under = path ? `${path}.${k}` : k;
     if (!(k in props)) {
-      if (offen) aus[k] = v;
-      else e.entfernt.push(unter);
+      if (pending) off[k] = v;
+      else e.entfernt.push(under);
       continue;
     }
-    aus[k] = pruefeWert(unter, k, v, props[k], tiefe, e);
+    off[k] = checkValue(under, k, v, props[k], depth, e);
   }
   for (const k of schema.required ?? []) {
-    if (!(k in wert) || wert[k] === undefined) e.fehler.push(`${pfad ? `${pfad}.` : ""}${k}: Pflichtfeld fehlt`);
+    if (!(k in value) || value[k] === undefined) e.fehler.push(`${path ? `${path}.` : ""}${k}: Pflichtfeld fehlt`);
   }
-  return aus;
+  return off;
 }
 
 /**
  * Check arguments against a tool's parameter scheme, and without a usable schema (no or empty
  * properties), everything remains as it is.
  */
-export function pruefeArgumente(input: Record<string, unknown>, schema: unknown): SchemaErgebnis {
-  const e: SchemaErgebnis = { input, entfernt: [], fehler: [] };
+function validateArguments(input: Record<string, unknown>, schema: unknown): SchemaResult {
+  const e: SchemaResult = { input, entfernt: [], fehler: [] };
   // Empty properties are considered "undescribed" (placeholders, loose foreign schemes), not "no
   // fields allowed".
-  if (!istObjekt(schema) || !istObjekt(schema.properties) || Object.keys(schema.properties).length === 0) return e;
-  e.input = pruefeObjekt("", input, schema as Schema, 0, e);
+  if (!isObject(schema) || !isObject(schema.properties) || Object.keys(schema.properties).length === 0) return e;
+  e.input = checkObject("", input, schema as Schema, 0, e);
   return e;
 }
 
 /** Note text for the model (field names, no values). */
-export function schemaHinweis(e: SchemaErgebnis): string | null {
+function schemaHint(e: SchemaResult): string | null {
   if (e.fehler.length) return `Fehler: Argumente passen nicht zum Werkzeug – ${e.fehler.slice(0, 6).join("; ")}. Nicht ausgeführt.`;
   if (e.entfernt.length) return `Hinweis: nicht verlangte Felder wurden nicht übergeben (${e.entfernt.slice(0, 8).join(", ")}). Setze nur Felder, die der Auftrag verlangt und das Werkzeug kennt.`;
   return null;
 }
+
+// Preserve the existing module API for consumers.
+export type { SchemaResult as SchemaErgebnis };
+export { validateArguments as pruefeArgumente };
+export { schemaHint as schemaHinweis };

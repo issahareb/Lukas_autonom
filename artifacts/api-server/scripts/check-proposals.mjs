@@ -15,9 +15,9 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(process.cwd(), ".vorschlag-check-"));
 const out = join(dir, "proposals.mjs");
 
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 writeFileSync(
-  attrappe,
+  mock,
   `globalThis.__repo ??= {};        // Pfad -> aktuelle SHA
 globalThis.__geschrieben ??= [];   // was tatsaechlich committet wurde
 globalThis.__zeile ??= null;       // letzter DB-Stand
@@ -93,12 +93,12 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)(logger|github)$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)(logger|github)$/ }, () => ({ path: mock }));
       },
     },
   ],
@@ -108,15 +108,15 @@ await build({
 const { createProposal, decideProposal } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
-const neuerVorschlag = async () => {
+const newProposal = async () => {
   const row = await createProposal({
     repo: "Lukas_autonom",
     title: "Sandbox nutzbar machen",
@@ -131,53 +131,53 @@ const neuerVorschlag = async () => {
 // Case 1: The real case. File changes between proposal and adoption.
 globalThis.__repo = { "src/lib/lukas-brain.ts": "sha-alt" };
 globalThis.__geschrieben = [];
-await neuerVorschlag();
+await newProposal();
 
-pruefe("the base SHA is retained when it is put on", globalThis.__zeile.files[0].baseSha === "sha-alt");
+check("the base SHA is retained when it is put on", globalThis.__zeile.files[0].baseSha === "sha-alt");
 
 globalThis.__repo["src/lib/lukas-brain.ts"] = "sha-inzwischen-geaendert";
-const veraltet = await decideProposal(1, "accept");
+const stale = await decideProposal(1, "accept");
 
-pruefe("An outdated proposal is NOT written", globalThis.__geschrieben.length === 0);
-pruefe("It is not marked as adopted", veraltet.status !== "accepted");
-pruefe("but goes back to Lukas", veraltet.status === "revision");
-pruefe("with a reasonable justification", veraltet.comment?.includes("geändert"));
-pruefe("which names the file", veraltet.comment?.includes("lukas-brain.ts"));
+check("An outdated proposal is NOT written", globalThis.__geschrieben.length === 0);
+check("It is not marked as adopted", stale.status !== "accepted");
+check("but goes back to Lukas", stale.status === "revision");
+check("with a reasonable justification", stale.comment?.includes("geändert"));
+check("which names the file", stale.comment?.includes("lukas-brain.ts"));
 
 // Case 2: Nothing has changed — then it MUST go through.
 globalThis.__repo = { "src/lib/lukas-brain.ts": "sha-alt" };
 globalThis.__geschrieben = [];
-await neuerVorschlag();
-const aktuell = await decideProposal(1, "accept");
+await newProposal();
+const current = await decideProposal(1, "accept");
 
-pruefe("a current proposal is adopted", aktuell.status === "accepted");
-pruefe("and really written", globalThis.__geschrieben.includes("src/lib/lukas-brain.ts"));
-pruefe("As an Exactly One Commit", globalThis.__commits.length === 1);
-pruefe("on its own branch", globalThis.__branches[0] === "refs/heads/lukas/vorschlag-1");
-pruefe("with a pull request", globalThis.__prs.length === 1);
+check("a current proposal is adopted", current.status === "accepted");
+check("and really written", globalThis.__geschrieben.includes("src/lib/lukas-brain.ts"));
+check("As an Exactly One Commit", globalThis.__commits.length === 1);
+check("on its own branch", globalThis.__branches[0] === "refs/heads/lukas/vorschlag-1");
+check("with a pull request", globalThis.__prs.length === 1);
 
 // Case 3: New file that already exists.
 globalThis.__repo = {};
 globalThis.__geschrieben = [];
-const neu = await createProposal({
+const newValue = await createProposal({
   repo: "Lukas_autonom",
   title: "Neue Datei",
   summary: "…",
   reasoning: "…",
   files: [{ path: "src/lib/neu.ts", content: "// neu" }],
 });
-globalThis.__zeile = { ...neu, status: "pending" };
-pruefe("for a new file, the base SHA is zero", globalThis.__zeile.files[0].baseSha === null);
+globalThis.__zeile = { ...newValue, status: "pending" };
+check("for a new file, the base SHA is zero", globalThis.__zeile.files[0].baseSha === null);
 
 globalThis.__repo["src/lib/neu.ts"] = "jemand-war-schneller";
-const kollision = await decideProposal(1, "accept");
-pruefe("A file created in the meantime is not overwritten", globalThis.__geschrieben.length === 0);
-pruefe("And the reason is there", kollision.comment?.includes("noch nicht"));
+const collision = await decideProposal(1, "accept");
+check("A file created in the meantime is not overwritten", globalThis.__geschrieben.length === 0);
+check("And the reason is there", collision.comment?.includes("noch nicht"));
 
 // Case 4: Partially outdated -> NOTHING is written.
 globalThis.__repo = { "a.ts": "sha-a", "b.ts": "sha-b" };
 globalThis.__geschrieben = [];
-const zwei = await createProposal({
+const two = await createProposal({
   repo: "Lukas_autonom",
   title: "Zwei Dateien",
   summary: "…",
@@ -187,10 +187,10 @@ const zwei = await createProposal({
     { path: "b.ts", content: "// b" },
   ],
 });
-globalThis.__zeile = { ...zwei, status: "pending" };
+globalThis.__zeile = { ...two, status: "pending" };
 globalThis.__repo["b.ts"] = "sha-b-geaendert";
 await decideProposal(1, "accept");
-pruefe(
+check(
   "If a file is obsolete, it is not written (not half-state)",
   globalThis.__geschrieben.length === 0,
 );
@@ -204,12 +204,12 @@ globalThis.__repo = { "c.ts": "sha-c" };
 globalThis.__geschrieben = []; globalThis.__commits = []; globalThis.__branches = [];
 globalThis.__prs = []; globalThis.__baeume = [];
 globalThis.__kopf = "commit-zum-zeitpunkt-des-vorschlags";
-const gebunden = await createProposal({
+const bound = await createProposal({
   repo: "Lukas_autonom", title: "Gebunden", summary: "…", reasoning: "…",
   files: [{ path: "c.ts", content: "// c" }],
 });
-globalThis.__zeile = { ...gebunden, status: "pending" };
-pruefe(
+globalThis.__zeile = { ...bound, status: "pending" };
+check(
   "The basic commit is retained when created",
   globalThis.__zeile.baseCommit === "commit-zum-zeitpunkt-des-vorschlags",
 );
@@ -217,7 +217,7 @@ pruefe(
 // The target branch continues to run, the file itself remains unaffected.
 globalThis.__kopf = "commit-inzwischen-weitergelaufen";
 await decideProposal(1, "accept");
-pruefe(
+check(
   "The commit is based on the basic commit, not on the head that has now moved on",
   globalThis.__commits[0]?.parents?.[0] === "commit-zum-zeitpunkt-des-vorschlags",
 );
@@ -230,25 +230,25 @@ globalThis.__repo = { "d.ts": "sha-d", "e.ts": "sha-e" };
 globalThis.__geschrieben = []; globalThis.__commits = []; globalThis.__branches = [];
 globalThis.__prs = []; globalThis.__baeume = [];
 globalThis.__kopf = "commit-kopf";
-const zweiDateien = await createProposal({
+const twoFiles = await createProposal({
   repo: "Lukas_autonom", title: "Zwei", summary: "…", reasoning: "…",
   files: [{ path: "d.ts", content: "// d" }, { path: "e.ts", content: "// e" }],
 });
-globalThis.__zeile = { ...zweiDateien, status: "pending" };
+globalThis.__zeile = { ...twoFiles, status: "pending" };
 
 globalThis.__fehlerBei = "/git/refs";   // The very step that makes you visible
-const abgebrochen = await decideProposal(1, "accept");
+const aborted = await decideProposal(1, "accept");
 globalThis.__fehlerBei = null;
 
-pruefe("If the file is not visible, the file is", globalThis.__geschrieben.length === 0);
-pruefe("and no branch was created", globalThis.__branches.length === 0);
-pruefe("the proposal is not considered to have been accepted;", abgebrochen.status !== "accepted");
+check("If the file is not visible, the file is", globalThis.__geschrieben.length === 0);
+check("and no branch was created", globalThis.__branches.length === 0);
+check("the proposal is not considered to have been accepted;", aborted.status !== "accepted");
 
 // Case 7: All files are in ONE tree, not several.
 globalThis.__repo = { "f.ts": "sha-f", "g.ts": "sha-g", "h.ts": "sha-h" };
 globalThis.__geschrieben = []; globalThis.__commits = []; globalThis.__branches = [];
 globalThis.__prs = []; globalThis.__baeume = [];
-const drei = await createProposal({
+const three = await createProposal({
   repo: "Lukas_autonom", title: "Drei", summary: "…", reasoning: "…",
   files: [
     { path: "f.ts", content: "// f" },
@@ -256,11 +256,11 @@ const drei = await createProposal({
     { path: "h.ts", content: "// h" },
   ],
 });
-globalThis.__zeile = { ...drei, status: "pending" };
+globalThis.__zeile = { ...three, status: "pending" };
 await decideProposal(1, "accept");
-pruefe("Three files make one tree", globalThis.__baeume.length === 1);
-pruefe("with all three of the files in it", globalThis.__baeume[0]?.tree?.length === 3);
-pruefe("and a commit", globalThis.__commits.length === 1);
+check("Three files make one tree", globalThis.__baeume.length === 1);
+check("with all three of the files in it", globalThis.__baeume[0]?.tree?.length === 3);
+check("and a commit", globalThis.__commits.length === 1);
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log("OK — Suggestions: outdated ones are sent back, current ones are taken over, never half a stand.");

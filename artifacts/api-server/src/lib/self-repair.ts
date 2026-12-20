@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { backgroundPaused, pauseKonfiguriert } from "./background-pause";
-import { fehlerGruppen, recordDebugEvent, type Fehlergruppe } from "./debug-log";
+import { backgroundPaused, pauseKonfiguriert as pauseConfigured } from "./background-pause";
+import { fehlerGruppen as errorGroups, recordDebugEvent, type Fehlergruppe as FaultGroup } from "./debug-log";
 import { fixError } from "./subagents";
 import { runLukasTurn } from "./lukas-brain";
 import { logger } from "./logger";
-import { mitSperre } from "./run-lock";
+import { mitSperre as withLock } from "./run-lock";
 
 /*
  * Finding errors without anyone reporting them, the repair chain was well built and still had a gap:
@@ -21,12 +21,12 @@ import { mitSperre } from "./run-lock";
 const SCOPE = "selbstheilung";
 
 /** How many same mistakes are worth it. */
-const SCHWELLE = Number(process.env.LUKAS_HEILUNG_SCHWELLE ?? 3);
+const THRESHOLD = Number(process.env.LUKAS_HEILUNG_SCHWELLE ?? 3);
 
 /** How far back is looked. */
-const FENSTER_STUNDEN = Number(process.env.LUKAS_HEILUNG_FENSTER_H ?? 24);
+const WINDOW_HOURS = Number(process.env.LUKAS_HEILUNG_FENSTER_H ?? 24);
 
-const ZYKLUS_MS = Number(process.env.LUKAS_HEILUNG_INTERVALL_MIN ?? 120) * 60 * 1000;
+const CYCLE_MS = Number(process.env.LUKAS_HEILUNG_INTERVALL_MIN ?? 120) * 60 * 1000;
 
 /*
  * What's been worked on: Without the date, the same chain would run every two hours for the same
@@ -34,14 +34,14 @@ const ZYKLUS_MS = Number(process.env.LUKAS_HEILUNG_INTERVALL_MIN ?? 120) * 60 * 
  * memory and with expiration: after a restart or a day, he may try again, because perhaps the
  * proposal was rejected and the error persists.
  */
-const bearbeitet = new Map<string, number>();
-const SPERRE_MS = Number(process.env.LUKAS_HEILUNG_SPERRE_H ?? 24) * 3600 * 1000;
+const processed = new Map<string, number>();
+const LOCK_MS = Number(process.env.LUKAS_HEILUNG_SPERRE_H ?? 24) * 3600 * 1000;
 
-function schonBearbeitet(signatur: string): boolean {
-  const wann = bearbeitet.get(signatur);
-  if (wann === undefined) return false;
-  if (Date.now() - wann > SPERRE_MS) {
-    bearbeitet.delete(signatur);
+function alreadyProcessed(signature: string): boolean {
+  const when = processed.get(signature);
+  if (when === undefined) return false;
+  if (Date.now() - when > LOCK_MS) {
+    processed.delete(signature);
     return false;
   }
   return true;
@@ -51,44 +51,44 @@ function schonBearbeitet(signatur: string): boolean {
  * To pick out the most rewarding mistake: often enough, not yet worked, and not from self-healing
  * itself.
  */
-export async function naechsterFehler(): Promise<Fehlergruppe | null> {
+async function nextError(): Promise<FaultGroup | null> {
   /*
    * Excluding your own mistakes, and this is not a detail: the chain itself fails, it logs it — and
    * the next run would examine the mistake that arose in the investigation. A loop that feeds
    * itself.
    */
-  const gruppen = await fehlerGruppen(FENSTER_STUNDEN, [SCOPE]);
+  const groups = await errorGroups(WINDOW_HOURS, [SCOPE]);
   return (
-    gruppen.find((g) => g.anzahl >= SCHWELLE && !schonBearbeitet(g.signatur)) ?? null
+    groups.find((g) => g.anzahl >= THRESHOLD && !alreadyProcessed(g.signatur)) ?? null
   );
 }
 
-export async function runSelbstheilung(): Promise<void> {
+async function runSelfRepair(): Promise<void> {
   if (backgroundPaused()) return;
-  let gruppe: Fehlergruppe | null = null;
+  let group: FaultGroup | null = null;
   try {
-    gruppe = await naechsterFehler();
+    group = await nextError();
   } catch (err) {
     logger.warn({ err }, "Self-Healing: Error log not readable");
     return;
   }
 
-  if (!gruppe) {
+  if (!group) {
     logger.info("Self-Healing: Nothing That Is Increasing — Good So");
     return;
   }
 
-  bearbeitet.set(gruppe.signatur, Date.now());
+  processed.set(group.signatur, Date.now());
   logger.info(
-    { scope: gruppe.scope, anzahl: gruppe.anzahl },
+    { scope: group.scope, anzahl: group.anzahl },
     "Self-Healing: Recurrent Error Found, Chain Runs",
   );
 
   try {
-    const gutachten = await fixError(
-      gruppe.beispiel,
-      `Dieser Fehler ist in den letzten ${FENSTER_STUNDEN} Stunden ${gruppe.anzahl}× ` +
-        `aufgetreten, im Bereich "${gruppe.scope}". Zuletzt: ${gruppe.zuletzt}. ` +
+    const reviews = await fixError(
+      group.beispiel,
+      `Dieser Fehler ist in den letzten ${WINDOW_HOURS} Stunden ${group.anzahl}× ` +
+        `aufgetreten, im Bereich "${group.scope}". Zuletzt: ${group.zuletzt}. ` +
         `Niemand hat ihn gemeldet — er ist im Fehlerprotokoll aufgefallen.`,
     );
 
@@ -97,16 +97,16 @@ export async function runSelbstheilung(): Promise<void> {
      * an error — reports the operator.
      */
     await runLukasTurn({
-      userText: `Wiederkehrender Fehler: ${gruppe.beispiel.slice(0, 200)}`,
+      userText: `Wiederkehrender Fehler: ${group.beispiel.slice(0, 200)}`,
       history: [
         {
           role: "user",
           content:
             `Niemand hat dich darum gebeten — dir ist in deinem eigenen Fehlerprotokoll ` +
             `aufgefallen, dass sich etwas häuft, und du hast es untersuchen lassen.\n\n` +
-            `DER FEHLER (${gruppe.anzahl}× in ${FENSTER_STUNDEN} Stunden, Bereich "${gruppe.scope}"):\n` +
-            `${gruppe.beispiel}\n\n` +
-            `${gutachten}\n\n` +
+            `DER FEHLER (${group.anzahl}× in ${WINDOW_HOURS} Stunden, Bereich "${group.scope}"):\n` +
+            `${group.beispiel}\n\n` +
+            `${reviews}\n\n` +
             `Entscheide jetzt:\n` +
             `- Überzeugt dich die Änderung? Dann mach einen propose_code_change daraus, ` +
             `damit {{BETREIBER}} sie annehmen kann. Schreib in die Begründung, dass DU den Fehler ` +
@@ -121,7 +121,7 @@ export async function runSelbstheilung(): Promise<void> {
       ],
     });
   } catch (err) {
-    logger.warn({ err, signatur: gruppe.signatur }, "Self-healing failed");
+    logger.warn({ err, signatur: group.signatur }, "Self-healing failed");
     recordDebugEvent(SCOPE, err);
   }
 }
@@ -129,8 +129,8 @@ export async function runSelbstheilung(): Promise<void> {
 let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
-export function startSelbstheilung(): void {
-  if (pauseKonfiguriert()) {
+function startSelfRepair(): void {
+  if (pauseConfigured()) {
     logger.info("StartSelf-Healing: paused (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }
@@ -143,22 +143,28 @@ export function startSelbstheilung(): void {
 
   // In lock, self-healing makes advances, two runs for the same error are called two advances for
   // the very same line.
-  const lauf = () => {
-    mitSperre("selbstheilung", runSelbstheilung).catch((err) =>
+  const run = () => {
+    withLock("selbstheilung", runSelfRepair).catch((err) =>
       logger.warn({ err }, "Self-Healing Crashed"),
     );
   };
 
   // Not immediately at the start: first some operation should have taken place, otherwise he
   // examines the errors of the previous deploy.
-  startupTimer = setTimeout(() => { startupTimer = null; lauf(); }, 10 * 60 * 1000);
-  timer = setInterval(lauf, ZYKLUS_MS);
-  logger.info({ alleMinuten: ZYKLUS_MS / 60000, schwelle: SCHWELLE }, "Self-healing actively");
+  startupTimer = setTimeout(() => { startupTimer = null; run(); }, 10 * 60 * 1000);
+  timer = setInterval(run, CYCLE_MS);
+  logger.info({ alleMinuten: CYCLE_MS / 60000, schwelle: THRESHOLD }, "Self-healing actively");
 }
 
-export function stopSelbstheilung(): void {
+function stopSelfRepair(): void {
   if (startupTimer) clearTimeout(startupTimer);
   startupTimer = null;
   if (timer) clearInterval(timer);
   timer = null;
 }
+
+// Preserve the existing module API for consumers.
+export { nextError as naechsterFehler };
+export { runSelfRepair as runSelbstheilung };
+export { startSelfRepair as startSelbstheilung };
+export { stopSelfRepair as stopSelbstheilung };

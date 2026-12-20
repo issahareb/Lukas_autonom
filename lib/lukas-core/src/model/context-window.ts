@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type OpenAI from "openai";
 import { logger } from "../logger";
-import { BILD_MARKE } from "./image-marker";
+import { BILD_MARKE as IMAGE_MARKER } from "./image-marker";
 import { activeRoutingTask, previousRoutingTask } from "./model-router";
-import { kontextObergrenze } from "./context-tier";
+import { kontextObergrenze as contextUpperLimit } from "./context-tier";
 
 /*
  * The value was 220,000 characters — about 60,000 tokens — and when a thread reaches this size, it's
@@ -16,7 +16,7 @@ import { kontextObergrenze } from "./context-tier";
  */
 const DEFAULT_MAX_CONTEXT_CHARS = 32_000;
 const DEFAULT_COMPLEX_CONTEXT_CHARS = 60_000;
-const SCHNITT_STUFE = 4;
+const AVERAGE_TIER = 4;
 
 function contentCost(content: unknown): number {
   if (typeof content === "string") return content.length;
@@ -53,15 +53,15 @@ function messageCost(message: OpenAI.Chat.Completions.ChatCompletionMessageParam
  * calculation. Who sets LUKAS_CONTEXT_MAX_CHARS, continues to set a ALL boundary including system
  * prompt – an express cost limit remains one.
  */
-function kontextGrenze(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], faktor = 1): { grenze: number; gesamt: boolean } {
-  const explizit = Number(process.env.LUKAS_CONTEXT_MAX_CHARS);
-  const basis = Number.isFinite(explizit) && explizit > 0
-    ? { grenze: Math.max(12_000, Math.floor(explizit)), gesamt: true }
+function contextLimit(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[], factor = 1): { grenze: number; gesamt: boolean } {
+  const explicit = Number(process.env.LUKAS_CONTEXT_MAX_CHARS);
+  const basis = Number.isFinite(explicit) && explicit > 0
+    ? { grenze: Math.max(12_000, Math.floor(explicit)), gesamt: true }
     : { grenze: maxContextChars(messages), gesamt: false };
   // Higher context level: baseline times factor, capped by the upper limit, but never below the
   // baseline (context-level.ts).
-  if (!(faktor > 1)) return basis;
-  return { ...basis, grenze: Math.max(basis.grenze, Math.min(Math.floor(basis.grenze * faktor), kontextObergrenze())) };
+  if (!(factor > 1)) return basis;
+  return { ...basis, grenze: Math.max(basis.grenze, Math.min(Math.floor(basis.grenze * factor), contextUpperLimit())) };
 }
 
 function maxContextChars(messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]): number {
@@ -72,10 +72,10 @@ function maxContextChars(messages: OpenAI.Chat.Completions.ChatCompletionMessage
   const current = users.at(-1);
   const text = typeof current?.content === "string" ? current.content : Array.isArray(current?.content)
     ? current.content.filter(p => p.type === "text").map(p => (p as { text: string }).text).join("\n") : "";
-  const aufgabe = activeRoutingTask(text, previousRoutingTask(users, text)).slice(-4000);
-  const komplex = /repo|github|typescript|javascript|python|code|programmier|implementier|skript|debug|deploy|fehler|recherch|analys|strategie|architektur|verglei|audit|projekt|website|webseite|https?:|datei|dokument|konzept|mehrere|schritt.fuer.schritt/i.test(aufgabe) ||
+  const task = activeRoutingTask(text, previousRoutingTask(users, text)).slice(-4000);
+  const complex = /repo|github|typescript|javascript|python|code|programmier|implementier|skript|debug|deploy|fehler|recherch|analys|strategie|architektur|verglei|audit|projekt|website|webseite|https?:|datei|dokument|konzept|mehrere|schritt.fuer.schritt/i.test(task) ||
     Boolean(current && typeof current.content !== "string");
-  if (!komplex) return DEFAULT_MAX_CONTEXT_CHARS;
+  if (!complex) return DEFAULT_MAX_CONTEXT_CHARS;
   const configured = Number(process.env.LUKAS_CONTEXT_COMPLEX_MAX_CHARS ?? DEFAULT_COMPLEX_CONTEXT_CHARS);
   return Number.isFinite(configured) && configured > 0
     ? Math.max(DEFAULT_MAX_CONTEXT_CHARS, Math.floor(configured))
@@ -84,7 +84,7 @@ function maxContextChars(messages: OpenAI.Chat.Completions.ChatCompletionMessage
 
 function isToolImage(message: OpenAI.Chat.Completions.ChatCompletionMessageParam): boolean {
   return Array.isArray(message.content) && message.content.some((p: any) =>
-    p?.type === "text" && String(p.text ?? "").includes(BILD_MARKE));
+    p?.type === "text" && String(p.text ?? "").includes(IMAGE_MARKER));
 }
 
 /**
@@ -94,24 +94,24 @@ function isToolImage(message: OpenAI.Chat.Completions.ChatCompletionMessageParam
  */
 export function fitLukasContext(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-  faktor = 1,
+  factor = 1,
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
-  return passeKontextAn(messages, faktor).messages;
+  return passeContextAn(messages, factor).messages;
 }
 
 /** Like fitLukasContext, but additionally reports how many messages have been omitted. */
-export function passeKontextAn(
+function passeContextAn(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-  faktor = 1,
+  factor = 1,
 ): { messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]; weggelassen: number } {
-  const { grenze, gesamt } = kontextGrenze(messages, faktor);
+  const { grenze: limit, gesamt: totalValue } = contextLimit(messages, factor);
   const systemMessages = messages.filter((m) => m.role === "system");
   const nonSystem = messages.filter((m) => m.role !== "system");
   const systemCost = systemMessages.reduce((sum, message) => sum + messageCost(message), 0);
-  const verlaufCost = nonSystem.reduce((sum, message) => sum + messageCost(message), 0);
-  if ((gesamt ? systemCost + verlaufCost : verlaufCost) <= grenze) return { messages, weggelassen: 0 };
+  const historyCost = nonSystem.reduce((sum, message) => sum + messageCost(message), 0);
+  if ((totalValue ? systemCost + historyCost : historyCost) <= limit) return { messages, weggelassen: 0 };
 
-  const budget = gesamt ? Math.max(0, grenze - systemCost - 1500) : grenze;
+  const budget = totalValue ? Math.max(0, limit - systemCost - 1500) : limit;
   // Entire dialogs instead of individual messages: current question and all related tool
   // calls/results remain together.
   const groups: typeof nonSystem[] = [];
@@ -120,15 +120,15 @@ export function passeKontextAn(
     if ((message.role === "user" && !toolImage) || groups.length === 0) groups.push([]);
     groups[groups.length - 1].push(message);
   }
-  const kosten = groups.map((g) => g.reduce((sum, m) => sum + messageCost(m), 0));
+  const cost = groups.map((g) => g.reduce((sum, m) => sum + messageCost(m), 0));
   let start = groups.length;
   let used = 0;
   for (let i = groups.length - 1; i >= 0; i--) {
     // Protect the immediately preceding exchange as well as the current one.
     // Optional memory must not displace the answer a follow-up refers to.
-    if (groups.length - i > 2 && used + kosten[i] > budget) break;
+    if (groups.length - i > 2 && used + cost[i] > budget) break;
     start = i;
-    used += kosten[i];
+    used += cost[i];
   }
   /*
    * CUT IN STAGE instead of train-by-train. If the beginning of the history trails with each message
@@ -136,13 +136,13 @@ export function passeKontextAn(
    * and each move pays for it. The cut therefore jumps in steps of CUT_STAGE: for a few messages,
    * the beginning remains byte-like and is read at cache price.
    */
-  const stufe = Math.ceil(start / SCHNITT_STUFE) * SCHNITT_STUFE;
-  start = Math.min(stufe, Math.max(0, groups.length - 2));
+  const tier = Math.ceil(start / AVERAGE_TIER) * AVERAGE_TIER;
+  start = Math.min(tier, Math.max(0, groups.length - 2));
   const kept = groups.slice(start).flat();
-  used = kosten.slice(start).reduce((a, b) => a + b, 0);
+  used = cost.slice(start).reduce((a, b) => a + b, 0);
   while (kept[0]?.role === "tool") kept.shift();
-  if ((gesamt ? systemCost : 0) + used > grenze) {
-    logger.info({ systemCost, currentTurnCost: used, grenze }, "Current train exceeds contextual goal; remains complete");
+  if ((totalValue ? systemCost : 0) + used > limit) {
+    logger.info({ systemCost, currentTurnCost: used, grenze: limit }, "Current train exceeds contextual goal; remains complete");
   }
 
   const dropped = nonSystem.length - kept.length;
@@ -158,7 +158,7 @@ export function passeKontextAn(
       `für die aktuelle Frage bereits per Memory-Retrieval gesucht; bei weiterer Unsicherheit nutze query_memory.`,
   };
 
-  logger.info({ verlaufCost, systemCost, grenze, gesamt, dropped, kept: kept.length }, "Lukas context window packed");
+  logger.info({ verlaufCost: historyCost, systemCost, grenze: limit, gesamt: totalValue, dropped, kept: kept.length }, "Lukas context window packed");
   return { messages: [...systemMessages, archiveHint, ...kept], weggelassen: dropped };
 }
 
@@ -172,24 +172,28 @@ export function passeKontextAn(
  * parts upstairs anyway and has its own cache brands; local chat templates do not always tolerate
  * it.
  */
-export function wechselndenTeilHinterVerlauf(
+function changingPartHinterHistory(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-  trenner: string,
+  separator: string,
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
-  const idx = messages.findIndex((m) => m.role === "system" && typeof m.content === "string" && m.content.includes(trenner));
+  const idx = messages.findIndex((m) => m.role === "system" && typeof m.content === "string" && m.content.includes(separator));
   if (idx < 0) return messages;
-  const [stabil, ...rest] = (messages[idx].content as string).split(trenner);
-  const wechselnd = rest.join("\n").trim();
-  let ziel = -1;
+  const [stable, ...rest] = (messages[idx].content as string).split(separator);
+  const alternating = rest.join("\n").trim();
+  let goal = -1;
   for (let i = messages.length - 1; i > idx; i--) {
-    if (messages[i].role === "user" && !isToolImage(messages[i])) { ziel = i; break; }
+    if (messages[i].role === "user" && !isToolImage(messages[i])) { goal = i; break; }
   }
   const out = [...messages];
-  if (ziel < 0 || !wechselnd) {
-    out[idx] = { role: "system", content: wechselnd ? `${stabil}\n${wechselnd}` : stabil };
+  if (goal < 0 || !alternating) {
+    out[idx] = { role: "system", content: alternating ? `${stable}\n${alternating}` : stable };
     return out;
   }
-  out[idx] = { role: "system", content: stabil.trimEnd() };
-  out.splice(ziel, 0, { role: "system", content: `AKTUELLER STAND (gilt für die folgende Nachricht):\n${wechselnd}` });
+  out[idx] = { role: "system", content: stable.trimEnd() };
+  out.splice(goal, 0, { role: "system", content: `AKTUELLER STAND (gilt für die folgende Nachricht):\n${alternating}` });
   return out;
 }
+
+// Preserve the existing module API for consumers.
+export { passeContextAn as passeKontextAn };
+export { changingPartHinterHistory as wechselndenTeilHinterVerlauf };

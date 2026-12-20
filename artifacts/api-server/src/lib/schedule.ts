@@ -8,61 +8,61 @@
  */
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
-import { selbststartGesperrt } from "./emergency-stop-state";
-import { naechsterLauf, pruefePlan, planText, type Plan } from "./schedule-calculation";
+import { selbststartGesperrt as autoStartBlocked } from "./emergency-stop-state";
+import { naechsterLauf as nextRun, pruefePlan as checkPlan, planText, type Plan } from "./schedule-calculation";
 
-export type Dauerauftrag = { id: number; titel: string; auftrag: string; plan: Plan; zeitzone: string; aktiv: boolean; naechster_lauf: Date; letzter_lauf: Date | null; letzter_status: string };
+type RecurringJob = { id: number; titel: string; auftrag: string; plan: Plan; zeitzone: string; aktiv: boolean; naechster_lauf: Date; letzter_lauf: Date | null; letzter_status: string };
 
-export async function legeDauerauftragAn(input: { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }) {
-  const titel = String(input.titel ?? "").trim().slice(0, 120);
-  const auftrag = String(input.auftrag ?? "").trim().slice(0, 2000);
-  if (!titel || !auftrag) throw new RangeError("titel und auftrag erforderlich.");
-  const zeitzone = typeof input.zeitzone === "string" && input.zeitzone ? input.zeitzone : "Europe/Berlin";
-  const plan = pruefePlan(input.plan, zeitzone);
-  const naechster = naechsterLauf(plan, zeitzone);
-  const { rows } = await pool.query<Dauerauftrag>(`INSERT INTO lukas_dauerauftraege(titel, auftrag, plan, zeitzone, naechster_lauf)
-    VALUES ($1,$2,$3,$4,$5) RETURNING *`, [titel, auftrag, JSON.stringify(plan), zeitzone, naechster]);
-  return { ...rows[0], text: `${planText(plan, zeitzone)}, nächster Lauf ${naechster.toLocaleString("de-DE", { timeZone: zeitzone })}` };
+async function createRecurringJobAn(input: { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }) {
+  const title = String(input.titel ?? "").trim().slice(0, 120);
+  const job = String(input.auftrag ?? "").trim().slice(0, 2000);
+  if (!title || !job) throw new RangeError("titel und auftrag erforderlich.");
+  const timezone = typeof input.zeitzone === "string" && input.zeitzone ? input.zeitzone : "Europe/Berlin";
+  const plan = checkPlan(input.plan, timezone);
+  const next = nextRun(plan, timezone);
+  const { rows } = await pool.query<RecurringJob>(`INSERT INTO lukas_dauerauftraege(titel, auftrag, plan, zeitzone, naechster_lauf)
+    VALUES ($1,$2,$3,$4,$5) RETURNING *`, [title, job, JSON.stringify(plan), timezone, next]);
+  return { ...rows[0], text: `${planText(plan, timezone)}, nächster Lauf ${next.toLocaleString("de-DE", { timeZone: timezone })}` };
 }
 
-export async function listeDauerauftraege() {
-  const { rows } = await pool.query<Dauerauftrag>("SELECT * FROM lukas_dauerauftraege ORDER BY aktiv DESC, naechster_lauf LIMIT 100");
+async function listRecurringJobs() {
+  const { rows } = await pool.query<RecurringJob>("SELECT * FROM lukas_dauerauftraege ORDER BY aktiv DESC, naechster_lauf LIMIT 100");
   return rows.map(r => ({ ...r, planText: planText(r.plan, r.zeitzone) }));
 }
 
-export async function setzeDauerauftragAktiv(id: number, aktiv: boolean): Promise<boolean> {
-  const { rows } = await pool.query<Dauerauftrag>("SELECT * FROM lukas_dauerauftraege WHERE id=$1", [id]);
+async function setRecurringJobActive(id: number, active: boolean): Promise<boolean> {
+  const { rows } = await pool.query<RecurringJob>("SELECT * FROM lukas_dauerauftraege WHERE id=$1", [id]);
   if (!rows[0]) return false;
   // When re-engagement plan from now on, do not make up any pent-up appointments.
   await pool.query("UPDATE lukas_dauerauftraege SET aktiv=$2, naechster_lauf=$3 WHERE id=$1",
-    [id, aktiv, aktiv ? naechsterLauf(rows[0].plan, rows[0].zeitzone) : rows[0].naechster_lauf]);
+    [id, active, active ? nextRun(rows[0].plan, rows[0].zeitzone) : rows[0].naechster_lauf]);
   return true;
 }
 
 /** Get a job and plan it immediately (before it is done). */
-export async function nimmFaelligen(): Promise<Dauerauftrag | null> {
+async function takeDue(): Promise<RecurringJob | null> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const { rows } = await client.query<Dauerauftrag>(`SELECT * FROM lukas_dauerauftraege
+    const { rows } = await client.query<RecurringJob>(`SELECT * FROM lukas_dauerauftraege
       WHERE aktiv AND naechster_lauf <= now() ORDER BY naechster_lauf FOR UPDATE SKIP LOCKED LIMIT 1`);
     const r = rows[0];
     if (!r) { await client.query("COMMIT"); return null; }
     // Missed appointments (server was off) not all catch up: once run, then from now on.
     await client.query("UPDATE lukas_dauerauftraege SET naechster_lauf=$2, letzter_lauf=now(), letzter_status='laeuft' WHERE id=$1",
-      [r.id, naechsterLauf(r.plan, r.zeitzone)]);
+      [r.id, nextRun(r.plan, r.zeitzone)]);
     await client.query("COMMIT");
     return r;
   } catch (err) { await client.query("ROLLBACK").catch(() => {}); throw err; }
   finally { client.release(); }
 }
 
-export async function fuehreDauerauftraegeAus(ausfuehren: (a: Dauerauftrag) => Promise<string>): Promise<number> {
-  if (selbststartGesperrt()) return 0;
-  const a = await nimmFaelligen();
+async function executeRecurringJobsOff(execute: (a: RecurringJob) => Promise<string>): Promise<number> {
+  if (autoStartBlocked()) return 0;
+  const a = await takeDue();
   if (!a) return 0;
   let status: string;
-  try { status = (await ausfuehren(a)).trim().slice(0, 1500) || "Lauf ohne Ergebnis"; }
+  try { status = (await execute(a)).trim().slice(0, 1500) || "Lauf ohne Ergebnis"; }
   catch (err) { status = `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500); }
   await pool.query("UPDATE lukas_dauerauftraege SET letzter_status=$2 WHERE id=$1", [a.id, status]);
   await pool.query("INSERT INTO lukas_meldungen(betreff, text, dringend) VALUES ($1,$2,false)", [`Dauerauftrag: ${a.titel}`, status]);
@@ -70,28 +70,38 @@ export async function fuehreDauerauftraegeAus(ausfuehren: (a: Dauerauftrag) => P
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
-let laeuft = false;
-export function starteZeitplan(): void {
+let running = false;
+function startSchedule(): void {
   if (timer) return;
   const tick = () => {
-    if (laeuft) return;
-    laeuft = true;
+    if (running) return;
+    running = true;
     void (async () => {
-      const [{ runLukasTurn }, { mitSperre }, { budgetTor }] = await Promise.all([import("./lukas-brain"), import("./run-lock"), import("./daily-budget")]);
+      const [{ runLukasTurn }, { mitSperre: withLock }, { budgetTor }] = await Promise.all([import("./lukas-brain"), import("./run-lock"), import("./daily-budget")]);
       if (!(await budgetTor({ istBetreiber: false })).weiter) return;
-      await mitSperre("dauerauftrag", () => fuehreDauerauftraegeAus(a => runLukasTurn({
+      await withLock("dauerauftrag", () => executeRecurringJobsOff(a => runLukasTurn({
         quelle: "autonomie", progressKey: "dauerauftrag",
         history: [{ role: "user", content: `DAUERAUFTRAG von {{BETREIBER}} (${planText(a.plan, a.zeitzone)}): ${a.titel}\n\n${a.auftrag}\n\nErledige ihn jetzt und berichte knapp und ehrlich, was du getan hast.` }],
         userText: a.auftrag, ohneZieleUndTagebuch: true,
       })));
     })().catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Standing order failed"))
-      .finally(() => { laeuft = false; });
+      .finally(() => { running = false; });
   };
   timer = setInterval(tick, 60_000);
   timer.unref();
   logger.info("Standing orders active (cycle 60 s)");
 }
-export function stopZeitplan(): void {
+function stopSchedule(): void {
   if (timer) clearInterval(timer);
   timer = undefined;
 }
+
+// Preserve the existing module API for consumers.
+export type { RecurringJob as Dauerauftrag };
+export { createRecurringJobAn as legeDauerauftragAn };
+export { listRecurringJobs as listeDauerauftraege };
+export { setRecurringJobActive as setzeDauerauftragAktiv };
+export { takeDue as nimmFaelligen };
+export { executeRecurringJobsOff as fuehreDauerauftraegeAus };
+export { startSchedule as starteZeitplan };
+export { stopSchedule as stopZeitplan };

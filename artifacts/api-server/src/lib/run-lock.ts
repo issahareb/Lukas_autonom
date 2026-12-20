@@ -26,7 +26,7 @@ import { logger } from "./logger";
  * Fixed numbers instead of names: Advisory locks only know numbers. They're arbitrary, but they have
  * to stay stable across deployments — two versions with different numbers wouldn't see each other.
  */
-export const SPERREN = {
+const LOCK = {
   autonomie: 815_001,
   moltbook: 815_002,
   konsolidierung: 815_003,
@@ -34,7 +34,7 @@ export const SPERREN = {
   dauerauftrag: 815_005,
 } as const;
 
-export type SperrName = keyof typeof SPERREN;
+type LockName = keyof typeof LOCK;
 
 /**
  * Do work when the lock is free. If the process is already running elsewhere, NOTHING happens and it
@@ -47,19 +47,19 @@ export type SperrName = keyof typeof SPERREN;
  * A lock in the process: on PGlite (lib/db/pglite.mjs) all connections share one session, where the
  * Advisory Lock would pass the same run in the same process a second time.
  */
-const laufendeSperren = new Set<SperrName>();
+const runningLock = new Set<LockName>();
 
-export async function mitSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promise<T | null> {
-  if (laufendeSperren.has(name)) {
+async function withLock<T>(name: LockName, work: () => Promise<T>): Promise<T | null> {
+  if (runningLock.has(name)) {
     logger.info({ sperre: name }, "Already running — this beat is omitted");
     return null;
   }
-  laufendeSperren.add(name);
-  try { return await mitDbSperre(name, arbeit); } finally { laufendeSperren.delete(name); }
+  runningLock.add(name);
+  try { return await withDbLock(name, work); } finally { runningLock.delete(name); }
 }
 
-async function mitDbSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promise<T | null> {
-  const schluessel = SPERREN[name];
+async function withDbLock<T>(name: LockName, work: () => Promise<T>): Promise<T | null> {
+  const key = LOCK[name];
   const client = new pg.Client({
     connectionString: process.env.DATABASE_URL,
     connectionTimeoutMillis: 10_000,
@@ -76,23 +76,28 @@ async function mitDbSperre<T>(name: SperrName, arbeit: () => Promise<T>): Promis
     return null;
   }
 
-  let gehalten = false;
+  let held = false;
   try {
     const { rows } = await client.query<{ ok: boolean }>(
       "SELECT pg_try_advisory_lock($1) AS ok",
-      [schluessel],
+      [key],
     );
-    gehalten = rows[0]?.ok === true;
-    if (!gehalten) {
+    held = rows[0]?.ok === true;
+    if (!held) {
       logger.info({ sperre: name }, "Already running — this beat is omitted");
       return null;
     }
-    return await arbeit();
+    return await work();
   } finally {
-    if (gehalten) {
-      await client.query("SELECT pg_advisory_unlock($1)", [schluessel]).catch(() => {});
+    if (held) {
+      await client.query("SELECT pg_advisory_unlock($1)", [key]).catch(() => {});
     }
     // Even if the unlocking fails: with the connection, the lock fails.
     await client.end().catch(() => {});
   }
 }
+
+// Preserve the existing module API for consumers.
+export { LOCK as SPERREN };
+export type { LockName as SperrName };
+export { withLock as mitSperre };

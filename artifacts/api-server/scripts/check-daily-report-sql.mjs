@@ -48,7 +48,7 @@ try {
 
   // 16.12.2026 in German time: 15.12.23:00 UTC to 16.12.2300 UTC.
   const TAG = "2026-12-16";
-  const drin = "2026-12-16 12:00:00+00", davor = "2026-12-15 22:30:00+00", danach = "2026-12-16 23:30:00+00";
+  const drin = "2026-12-16 12:00:00+00", before = "2026-12-15 22:30:00+00", afterwards = "2026-12-16 23:30:00+00";
   // lukas_aktion.created_at is without a time zone and is in UTC.
   await client.query(`INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, ergebnis, created_at) VALUES
     ('email_send','a','erfolgreich','Mail an kunde@example.com gesendet','2026-12-16 08:00:00'),
@@ -57,17 +57,17 @@ try {
   await client.query(`INSERT INTO lukas_approvals (tool, risk_tier, arguments_hash, arguments_preview, status, created_at, expires_at) VALUES
     ('email_send','R2','h1','An: kunde@example.com Betreff: Angebot','used',$1, now() + interval '1 day'),
     ('send_sms','R2','h2','An: +49 170 Text: Termin morgen','denied',$1, now() + interval '1 day'),
-    ('email_send','R2','h3','offen und noch gültig','pending',$2, now() + interval '1 day')`, [drin, davor]);
+    ('email_send','R2','h3','offen und noch gültig','pending',$2, now() + interval '1 day')`, [drin, before]);
   await client.query(`INSERT INTO lukas_telefon_anrufe (richtung, nummer, ergebnis, created_at) VALUES
-    ('eingehend','491','ok',$1),('eingehend','492','ok',$1),('ausgehend','493','ok',$1),('eingehend','494','ok',$2)`, [drin, danach]);
+    ('eingehend','491','ok',$1),('eingehend','492','ok',$1),('ausgehend','493','ok',$1),('eingehend','494','ok',$2)`, [drin, afterwards]);
   await client.query(`INSERT INTO lukas_telefon_anfragen (session_id, created_at) VALUES ('s1',$1)`, [drin]);
   await client.query(`INSERT INTO lukas_kanal_antworten (tag, kanal, antworten) VALUES ($1,'web',12),('2026-12-15','web',99)`, [TAG]);
   await client.query(`INSERT INTO lukas_faktenpruefung (kanal, satz, fehlend, ersetzt, created_at) VALUES
     ('web','Heute 15 % Rabatt für dich.','15',true,$1),
     ('telefon','Das kostet 800 Euro.','800',false,$1),
-    ('telefon','gehört zum Folgetag 999 €','999',false,$2)`, [drin, danach]);
+    ('telefon','gehört zum Folgetag 999 €','999',false,$2)`, [drin, afterwards]);
   await client.query(`INSERT INTO lukas_verbrauch_aufrufe (id, auftrag_id, root_id, model, provider, quelle, phase, status, eingabe, ausgabe, kontext, dauer_ms, gestartet_at) VALUES
-    ('v1','a','a','m','p','chat','x','ok',1000,200,'{}',5,$1),('v2','a','a','m','p','chat','x','ok',500,100,'{}',5,$1),('v3','a','a','m','p','chat','x','ok',7,7,'{}',5,$2)`, [drin, davor]);
+    ('v1','a','a','m','p','chat','x','ok',1000,200,'{}',5,$1),('v2','a','a','m','p','chat','x','ok',500,100,'{}',5,$1),('v3','a','a','m','p','chat','x','ok',7,7,'{}',5,$2)`, [drin, before]);
 
   const text = await m.erstelleTagesbericht(TAG);
   assert.match(text, /^Tagesbericht für 16\.12\.2026/);
@@ -82,15 +82,15 @@ try {
   assert.match(text, /MODELLAUFRUFE: 2 \(1\.500 Token rein, 300 raus\)/);
 
   // Delivery: nothing before 7 o'clock, then exactly once, even at two instances.
-  const frueh = new Date("2026-12-17T05:30:00Z"); // 06:30 in Berlin
-  const spaet = new Date("2026-12-17T07:10:00Z"); // 08:10 in Berlin
+  const early = new Date("2026-12-17T05:30:00Z"); // 06:30 in Berlin
+  const late = new Date("2026-12-17T07:10:00Z"); // 08:10 in Berlin
   const mails = [];
   const mail = async (...a) => { mails.push(a); };
   process.env.LUKAS_TAGESBERICHT_EMAIL = "betreiber@example.com";
-  assert.equal(await m.tagesberichtFaellig(frueh, m.pool, mail), null);
-  const zwei = await Promise.all([m.tagesberichtFaellig(spaet, m.pool, mail), m.tagesberichtFaellig(spaet, m.pool, mail)]);
-  assert.equal(zwei.filter(Boolean).length, 1, "genau eine Instanz erstellt den Bericht");
-  assert.equal(await m.tagesberichtFaellig(spaet, m.pool, mail), null, "zweiter Lauf am selben Tag");
+  assert.equal(await m.tagesberichtFaellig(early, m.pool, mail), null);
+  const two = await Promise.all([m.tagesberichtFaellig(late, m.pool, mail), m.tagesberichtFaellig(late, m.pool, mail)]);
+  assert.equal(two.filter(Boolean).length, 1, "genau eine Instanz erstellt den Bericht");
+  assert.equal(await m.tagesberichtFaellig(late, m.pool, mail), null, "zweiter Lauf am selben Tag");
   assert.equal(mails.length, 1);
   assert.deepEqual(mails[0].slice(0, 2), ["betreiber@example.com", "Lukas: Tagesbericht 16.12.2026"]);
   const meld = (await client.query("SELECT betreff, dringend FROM lukas_meldungen")).rows;
@@ -146,8 +146,8 @@ try {
   m.zaehleAntwort("web"); m.zaehleAntwort("web");
   m.merkeFund("web", { satz: "Nur heute 20 % günstiger.", fehlend: ["20"] }, true);
   await new Promise((r) => setTimeout(r, 300));
-  const heute = (await client.query("SELECT antworten FROM lukas_kanal_antworten WHERE tag=(now() AT TIME ZONE 'Europe/Berlin')::date AND kanal='web'")).rows[0];
-  assert.equal(heute.antworten, 2);
+  const today = (await client.query("SELECT antworten FROM lukas_kanal_antworten WHERE tag=(now() AT TIME ZONE 'Europe/Berlin')::date AND kanal='web'")).rows[0];
+  assert.equal(today.antworten, 2);
   assert.equal((await client.query("SELECT count(*)::int n FROM lukas_faktenpruefung WHERE satz LIKE 'Nur heute%' AND ersetzt")).rows[0].n, 1);
 
   console.log("PASS Daily Report (PostgreSQL): Daily Border Berlin, Actions/Approvals/Canals/Funds/Consumption, Hour, exactly one report at two instances, Message and Mail, Capture");

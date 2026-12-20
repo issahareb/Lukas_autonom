@@ -171,7 +171,7 @@ try {
   {
     const source = readFileSync("src/lib/lukas-tools.ts", "utf8");
     // Dispatcher plus execution (since the action book two functions in a row).
-    const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function fuehreWerkzeugAus(", start));
+    const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function runToolImplementation(", start));
     assert.ok(start >= 0 && end > start);
     const toolEntry = join(dir, "tool-abort.mjs");
     await build({
@@ -180,9 +180,9 @@ try {
           'const currentPlan = () => globalThis.__testGoal;',
           'const MCP_TOOL_PREFIX = "mcp__";',
           'const checkPolicy = (...args) => globalThis.__abortPolicy(...args);',
-          'const markiereFremdinhalt = () => {};',
-          'const riskFor = () => "R1"; const notstoppAktiv = () => false; const notstoppMeldung = (n) => n;',
-          'const brauchtAktionsbuch = () => false; const mitAktionsbuch = (_n, _i, _c, arbeit) => arbeit();',
+          'const markExternalContent = () => {};',
+          'const riskFor = () => "R1"; const emergencyStopActive = () => false; const emergencyStopNotice = (n) => n;',
+          'const needsActionLedger = () => false; const withActionLedger = (_n, _i, _c, arbeit) => arbeit();',
           'const istCachebar = () => false; const readOnce = (_n, _i, load) => load(); const leseCacheLeeren = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           source.slice(start, end + 3),

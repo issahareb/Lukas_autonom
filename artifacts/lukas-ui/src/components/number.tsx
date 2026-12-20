@@ -4,7 +4,7 @@ import { currentLocale, t as translate } from "@/lib/i18n";
 import { useEffect, useRef } from "react";
 import { animate } from "framer-motion";
 
-const ruhig = () =>
+const quiet = () =>
   typeof window === "undefined" ||
   typeof window.matchMedia !== "function" ||
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -16,26 +16,30 @@ const standard = (n: number) => Math.round(n).toLocaleString(currentLocale());
  * value — the text is right in the DOM (for screen readers, tests, and reduced motion) from the
  * start; only the display is running.
  */
-export function Zahl({ wert, format = standard, className }: { wert: number; format?: (n: number) => string; className?: string }) {
+function Number({ wert: value, format = standard, className }: { wert: number; format?: (n: number) => string; className?: string }) {
   const el = useRef<HTMLSpanElement>(null);
-  const vorher = useRef<number | null>(null);
+  const before = useRef<number | null>(null);
   useEffect(() => {
-    const von = vorher.current ?? 0;
-    vorher.current = wert;
-    if (ruhig() || von === wert || !el.current) return;
-    const lauf = animate(von, wert, {
-      duration: Math.min(1.2, 0.5 + Math.log10(Math.abs(wert - von) + 1) * 0.2),
+    const sourceValue = before.current ?? 0;
+    before.current = value;
+    if (quiet() || sourceValue === value || !el.current) return;
+    const run = animate(sourceValue, value, {
+      duration: Math.min(1.2, 0.5 + Math.log10(Math.abs(value - sourceValue) + 1) * 0.2),
       ease: [0.22, 1, 0.36, 1],
       onUpdate: (v) => { if (el.current) el.current.textContent = format(v); },
-      onComplete: () => { if (el.current) el.current.textContent = format(wert); },
+      onComplete: () => { if (el.current) el.current.textContent = format(value); },
     });
-    return () => lauf.stop();
-  }, [wert, format]);
-  return <span ref={el} className={className} data-zahl>{format(wert)}</span>;
+    return () => run.stop();
+  }, [value, format]);
+  return <span ref={el} className={className} data-zahl>{format(value)}</span>;
 }
 
 /** Short form for large numbers: 182,400 → “182 thousand” */
-export const kurz = (n: number) =>
+const short = (n: number) =>
   n >= 1_000_000 ? translate("{v1}M", { v1: (n / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 1 }) })
     : n >= 10_000 ? translate("{v1}K", { v1: Math.round(n / 1000).toLocaleString(currentLocale()) })
       : Math.round(n).toLocaleString(currentLocale());
+
+// Preserve the existing module API for consumers.
+export { Number as Zahl };
+export { short as kurz };

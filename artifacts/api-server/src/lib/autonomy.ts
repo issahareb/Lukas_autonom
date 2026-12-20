@@ -3,21 +3,21 @@
 import { plannedMode, plannedBrief, type GoalBrief } from "./goal-planner";
 import { withinPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { addReviewStep, routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
-import { backgroundPaused, supervised, goalEventsOnly, pauseKonfiguriert, goalEventsKonfiguriert } from "./background-pause";
+import { backgroundPaused, supervised, goalEventsOnly, pauseKonfiguriert as pauseConfigured, goalEventsKonfiguriert as goalEventsConfigured } from "./background-pause";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable, approvals } from "@workspace/db";
 import { eq, desc, and, gt, inArray } from "drizzle-orm";
 import { runLukasTurn } from "./lukas-brain";
 import { openEpisode, closeEpisode } from "./memory-writer";
 import { logger } from "./logger";
-import { neueAntworten } from "./notify";
-import { anlass, laufNotiert } from "./autonomy-trigger";
-import { mitSperre } from "./run-lock";
+import { neueAntworten as newAnswers } from "./notify";
+import { anlass as trigger, laufNotiert as recordRun } from "./autonomy-trigger";
+import { mitSperre as withLock } from "./run-lock";
 import { budgetTor } from "./daily-budget";
-import { kennzahlenHinweis, meldeAuffaelligkeiten } from "./metrics";
+import { kennzahlenHinweis as metricsHint, meldeAuffaelligkeiten as reportAnomalies } from "./metrics";
 import { closeInterruptedRuns, recoveryNotice, recordCheckpoint, delayUntilRecoveryCheck } from "./run-recovery";
-import { zielBilanzen, bilanzZeile } from "./goal-summary";
-import { herzschlag, beiTaktAenderung, meldeHerzschlagQuelle } from "./runtime-settings";
+import { zielBilanzen as goalSummaries, bilanzZeile as summaryLine } from "./goal-summary";
+import { herzschlag as heartbeat, beiTaktAenderung as atIntervalChange, meldeHerzschlagQuelle as reportHeartbeatSource } from "./runtime-settings";
 
 /*
  * Lukas is working on Operators Goals. So far, there was exactly ONE autonomous process: every 45
@@ -34,8 +34,8 @@ import { herzschlag, beiTaktAenderung, meldeHerzschlagQuelle } from "./runtime-s
  */
 
 /** Heartbeat from the dashboard (or LUKAS_AUTONOMY_INTERVAL_MIN), see operation.ts. 0 = off. */
-function zyklusMs(): number {
-  return herzschlag().minuten * 60 * 1000;
+function cycleMs(): number {
+  return heartbeat().minuten * 60 * 1000;
 }
 
 function enabled(): boolean {
@@ -55,7 +55,7 @@ async function briefing(): Promise<GoalBrief | null> {
   if (goals.length === 0) return null;
 
   // Target balance: effort per target, so that Lukas weighs benefits and costs.
-  const bilanzen = await zielBilanzen(goals.map((g) => g.id)).catch(() => new Map());
+  const summaries = await goalSummaries(goals.map((g) => g.id)).catch(() => new Map());
 
   const list = goals
     .map(
@@ -64,7 +64,7 @@ async function briefing(): Promise<GoalBrief | null> {
         `    Worum es geht: ${g.description}\n` +
         `    Stand: ${g.progress}\n` +
         (g.erledigtWenn ? `    Erledigt wenn: ${g.erledigtWenn} (abschließen nur mit nachweis)\n` : "") +
-        `    ${bilanzZeile(bilanzen.get(g.id) ?? { arbeitsgaenge: 0 } as any, g.createdAt)}\n` +
+        `    ${summaryLine(summaries.get(g.id) ?? { arbeitsgaenge: 0 } as any, g.createdAt)}\n` +
         `    Zuletzt bewegt: ${g.updatedAt.toLocaleDateString("de-DE")}`,
     )
     .join("\n\n");
@@ -77,35 +77,35 @@ async function briefing(): Promise<GoalBrief | null> {
    * the hash of the exact arguments, an identical repetition is enough — he just needs to know that
    * it is ready.
    */
-  const jetzt = new Date();
-  const offen = await db
+  const nowValue = new Date();
+  const pending = await db
     .select()
     .from(approvals)
-    .where(and(inArray(approvals.status, ["pending", "allowed"]), gt(approvals.expiresAt, jetzt)))
+    .where(and(inArray(approvals.status, ["pending", "allowed"]), gt(approvals.expiresAt, nowValue)))
     .orderBy(desc(approvals.createdAt))
     .limit(10);
 
-  const wartend = offen.filter((a) => a.status === "pending");
-  const erteilt = offen.filter((a) => a.status === "allowed");
+  const waiting = pending.filter((a) => a.status === "pending");
+  const issued = pending.filter((a) => a.status === "allowed");
 
-  const freigaben = [
-    erteilt.length
+  const approvalsValue = [
+    issued.length
       ? `\n\n{{BETREIBER_GROSS}} HAT FREIGEGEBEN — du kannst das jetzt ausführen:\n` +
-        erteilt
+        issued
           .map((a) => `- ${a.tool}\n  ${a.argumentsPreview.slice(0, 400)}`)
           .join("\n") +
         `\nWiederhol den Aufruf GENAU so, wie du ihn angefordert hast. Änderst du ` +
         `ein Zeichen, passt die Freigabe nicht mehr und du musst neu fragen.`
       : "",
-    wartend.length
+    waiting.length
       ? `\n\nWARTET NOCH BEI {{BETREIBER_GROSS}} (nicht erneut anfordern, nichts davon ausführen):\n` +
-        wartend.map((a) => `- ${a.tool}`).join("\n")
+        waiting.map((a) => `- ${a.tool}`).join("\n")
       : "",
   ].join("");
 
   // Did Operator respond to a message? That's why Lukas waited — it belongs to the beginning of his
   // run, not the end.
-  const antworten = await neueAntworten();
+  const answers = await newAnswers();
 
   /*
    * What is different today than usual. Here and not in the general system prompt: in the chat
@@ -114,26 +114,26 @@ async function briefing(): Promise<GoalBrief | null> {
    * alongside, not in front of: it is hanging on the database, and an autonomous barrel should not
    * fail because a monitoring jams.
    */
-  const [kennzahlen] = await Promise.all([
-    kennzahlenHinweis(),
-    meldeAuffaelligkeiten().catch(() => 0),
+  const [metrics] = await Promise.all([
+    metricsHint(),
+    reportAnomalies().catch(() => 0),
   ]);
 
-  const letzte = await db
+  const last = await db
     .select()
     .from(diaryTable)
     .orderBy(desc(diaryTable.createdAt))
     .limit(3);
-  const rueckblick = letzte.length
+  const reviewValue = last.length
     ? `\n\nDeine letzten Tagebucheinträge (damit du dich nicht wiederholst):\n` +
-      letzte.map((d) => `- ${d.content.slice(0, 300)}`).join("\n")
+      last.map((d) => `- ${d.content.slice(0, 300)}`).join("\n")
     : "";
 
   const text = `Niemand schaut dir gerade zu. Das hier ist deine eigene Arbeitszeit.
 
 DEINE AKTIVEN ZIELE:
 
-${list}${antworten}${freigaben}${kennzahlen}${rueckblick}
+${list}${answers}${approvalsValue}${metrics}${reviewValue}
 
 Such dir EIN Ziel aus, das gerade am meisten davon hat, dass du dich damit
 beschäftigst — das dringendste, das am längsten liegengebliebene, oder das, wo
@@ -195,7 +195,7 @@ Wichtig, damit das hier nicht zur Beschäftigungstherapie wird:
  * Interruption only: the re-check after a restart, it only continues a work that has been torn off
  * and does not start an additional run.
  */
-export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = false): Promise<void> {
+export async function runAutonomyCycle(event = false, onlyAtInterruption = false): Promise<void> {
   if (backgroundPaused() && !(event && goalEventsOnly())) return;
   /*
    * First, see if there's anything to do — that costs four little queries and no token — and without
@@ -224,16 +224,16 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
    * age limit in run-recovery.ts, these are two bars against the case that a still running train is
    * completed incorrectly.
    */
-  const abgebrochen = await closeInterruptedRuns();
-  const unterbrechung = recoveryNotice(abgebrochen);
-  if (nurBeiUnterbrechung && !unterbrechung) {
+  const aborted = await closeInterruptedRuns();
+  const interruption = recoveryNotice(aborted);
+  if (onlyAtInterruption && !interruption) {
     logger.info("Autonomy: check without a demolished barrel — nothing to do");
     return;
   }
 
-  const grund = await anlass();
-  if (!grund.starten && !unterbrechung) {
-    logger.info({ grund: grund.grund }, "Autonomy: skipped");
+  const reason = await trigger();
+  if (!reason.starten && !interruption) {
+    logger.info({ grund: reason.grund }, "Autonomy: skipped");
     return;
   }
 
@@ -243,7 +243,7 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
     return;
   }
   logger.info(
-    { grund: unterbrechung ? "unterbrochene Arbeit" : grund.grund },
+    { grund: interruption ? "unterbrochene Arbeit" : reason.grund },
     "Autonomy: Starting the Run",
   );
 
@@ -251,19 +251,19 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
    * It's the most important thing Lukas needs to know in this run: that work was started by him and
    * never completed, and that he would have been between goals and approvals and gone under.
    */
-  const auftrag = unterbrechung && !brief.plan ? `${unterbrechung}\n\n${brief.text}` : brief.text;
+  const job = interruption && !brief.plan ? `${interruption}\n\n${brief.text}` : brief.text;
 
   const review = supervised();
   const routine = review ? await routineFor(brief.reviewTask) : "";
   const authors=new Set<string>();
   const evidence: {tool:string;ok:boolean}[]=[];
   const episode = await openEpisode("autonomer_lauf");
-  let schritt = 0;
+  let step = 0;
   try {
     const result = await withinPlan(brief.plan, () => runLukasTurn({
       quelle: "autonomie",
       progressKey: brief.plan ? "autonomie:" + brief.plan.contractId : "autonomie",
-      history: [{ role: "user", content: routine ? auftrag+"\n"+routine : auftrag }],
+      history: [{ role: "user", content: routine ? job+"\n"+routine : job }],
       onModelUsed: review ? name=>authors.add(name):undefined,
       /*
        * Checkpoint per tool step — always, not just with supervision. If the run leaves (restart),
@@ -271,9 +271,9 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
        */
       onToolStep: async ({tool,ok,result})=>{
         if (review) addReviewStep(evidence, { tool, ok });
-        await recordCheckpoint(episode.id,++schritt,tool,ok,result);
+        await recordCheckpoint(episode.id,++step,tool,ok,result);
       },
-      userText: auftrag,
+      userText: job,
       // Goals and diary are at the top of the order – not again.
       ohneZieleUndTagebuch: true,
     }));
@@ -289,21 +289,21 @@ export async function runAutonomyCycle(event = false, nurBeiUnterbrechung = fals
     await closeEpisode(episode.id, `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     // Even after a failure: otherwise the same broken thing continues in half-hour intervals.
-    await laufNotiert();
+    await recordRun();
   }
 }
 
 let endReviews: (() => void) | undefined;
 let timer: ReturnType<typeof setTimeout> | null = null;
-let naechsterHerzschlagAm: number | null = null;
-let letzterHerzschlagAm: number | null = null;
-let taktAbmelden: (() => void) | undefined;
+let nextHeartbeatAm: number | null = null;
+let lastHeartbeatAm: number | null = null;
+let intervalLogout: (() => void) | undefined;
 
 /** For the dashboard: when the next heartbeat is due (zero = none planned). */
-export function herzschlagStand(): { naechster: string | null; letzter: string | null } {
+function heartbeatStand(): { naechster: string | null; letzter: string | null } {
   return {
-    naechster: naechsterHerzschlagAm ? new Date(naechsterHerzschlagAm).toISOString() : null,
-    letzter: letzterHerzschlagAm ? new Date(letzterHerzschlagAm).toISOString() : null,
+    naechster: nextHeartbeatAm ? new Date(nextHeartbeatAm).toISOString() : null,
+    letzter: lastHeartbeatAm ? new Date(lastHeartbeatAm).toISOString() : null,
   };
 }
 
@@ -312,32 +312,32 @@ export function herzschlagStand(): { naechster: string | null; letzter: string |
  * immediately, without restart. A heartbeat of 0 only keeps the beat — continuous applications and
  * back questions continue.
  */
-function planeHerzschlag(lauf: () => void, abJetztMs?: number): void {
+function planeHeartbeat(run: () => void, fromNowMs?: number): void {
   if (timer) clearTimeout(timer);
   timer = null;
-  naechsterHerzschlagAm = null;
-  const ms = abJetztMs ?? zyklusMs();
+  nextHeartbeatAm = null;
+  const ms = fromNowMs ?? cycleMs();
   if (ms <= 0) {
     logger.info("Heartbeat out — Lukas only wakes up on standing orders");
     return;
   }
-  naechsterHerzschlagAm = Date.now() + ms;
+  nextHeartbeatAm = Date.now() + ms;
   timer = setTimeout(() => {
-    letzterHerzschlagAm = Date.now();
-    lauf();
-    planeHerzschlag(lauf);
+    lastHeartbeatAm = Date.now();
+    run();
+    planeHeartbeat(run);
   }, ms);
   timer.unref?.();
 }
-meldeHerzschlagQuelle(herzschlagStand);
+reportHeartbeatSource(heartbeatStand);
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
-let nachpruefTimer: ReturnType<typeof setTimeout> | null = null;
+let verificationTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startAutonomy(): void {
   // Start decision by configuration; emergency stop/start lock will be effective at each execution.
-  if (goalEventsKonfiguriert()) {
+  if (goalEventsConfigured()) {
     if (!endReviews) {
-      endReviews=startReviews(async () => (await mitSperre("autonomie",async () => {
+      endReviews=startReviews(async () => (await withLock("autonomie",async () => {
         await runAutonomyCycle(true);
         return true;
       }))===true);
@@ -345,7 +345,7 @@ export function startAutonomy(): void {
     }
     return;
   }
-  if (pauseKonfiguriert()) {
+  if (pauseConfigured()) {
     logger.info("startAutonomy: paused (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }
@@ -360,12 +360,12 @@ export function startAutonomy(): void {
    * rewrite each other's progress.
    */
   const safeRun = () => {
-    mitSperre("autonomie", runAutonomyCycle).catch((err) =>
+    withLock("autonomie", runAutonomyCycle).catch((err) =>
       logger.warn({ err }, "Autonomy Cycle Crashed"),
     );
   };
   if (supervised()) {
-    endReviews = startReviews(async () => (await mitSperre("autonomie", async () => {
+    endReviews = startReviews(async () => (await withLock("autonomie", async () => {
       await runAutonomyCycle();
       return true;
     })) === true);
@@ -380,7 +380,7 @@ export function startAutonomy(): void {
      * of charge (moment recording after the run).
      */
     if (!endReviews) {
-      endReviews = startReviews(async () => (await mitSperre("autonomie", async () => {
+      endReviews = startReviews(async () => (await withLock("autonomie", async () => {
         await runAutonomyCycle(true);
         return true;
       })) === true, { nurWecken: true });
@@ -389,28 +389,28 @@ export function startAutonomy(): void {
     // torn off, check exactly when it is – instead of only in the next regular beat (hours later).
     void delayUntilRecoveryCheck().then((ms) => {
       if (ms === null) return;
-      nachpruefTimer = setTimeout(() => {
-        nachpruefTimer = null;
-        mitSperre("autonomie", () => runAutonomyCycle(false, true)).catch((err) =>
+      verificationTimer = setTimeout(() => {
+        verificationTimer = null;
+        withLock("autonomie", () => runAutonomyCycle(false, true)).catch((err) =>
           logger.warn({ err }, "Autonomy verification crashed"),
         );
       }, ms);
-      nachpruefTimer.unref?.();
+      verificationTimer.unref?.();
       logger.info({ minuten: Math.round(ms / 60000) }, "Autonomy: Review of Work Planned for Cracked Down");
     }).finally(safeRun);
   }, 3 * 60 * 1000);
   startupTimer.unref?.();
-  planeHerzschlag(safeRun);
+  planeHeartbeat(safeRun);
   // Heartbeat changed in dashboard: now in the new beat. If it was shortened and the next beat would
   // be later after old beat, the new one applies.
-  taktAbmelden = beiTaktAenderung(() => {
-    if (!timer && !naechsterHerzschlagAm && zyklusMs() <= 0) return;
-    const rest = naechsterHerzschlagAm ? naechsterHerzschlagAm - Date.now() : Infinity;
-    const neu = zyklusMs();
-    planeHerzschlag(safeRun, neu > 0 ? Math.min(Math.max(rest, 60_000), neu) : 0);
-    logger.info({ minuten: neu / 60000 }, "Heartbeat changed");
+  intervalLogout = atIntervalChange(() => {
+    if (!timer && !nextHeartbeatAm && cycleMs() <= 0) return;
+    const rest = nextHeartbeatAm ? nextHeartbeatAm - Date.now() : Infinity;
+    const newValue = cycleMs();
+    planeHeartbeat(safeRun, newValue > 0 ? Math.min(Math.max(rest, 60_000), newValue) : 0);
+    logger.info({ minuten: newValue / 60000 }, "Heartbeat changed");
   });
-  logger.info({ minuten: zyklusMs() / 60000 }, "Autonomy started");
+  logger.info({ minuten: cycleMs() / 60000 }, "Autonomy started");
 }
 
 export function stopAutonomy(): void {
@@ -418,11 +418,14 @@ export function stopAutonomy(): void {
   endReviews = undefined;
   if (startupTimer) clearTimeout(startupTimer);
   startupTimer = null;
-  if (nachpruefTimer) clearTimeout(nachpruefTimer);
-  nachpruefTimer = null;
+  if (verificationTimer) clearTimeout(verificationTimer);
+  verificationTimer = null;
   if (timer) clearTimeout(timer);
   timer = null;
-  naechsterHerzschlagAm = null;
-  taktAbmelden?.();
-  taktAbmelden = undefined;
+  nextHeartbeatAm = null;
+  intervalLogout?.();
+  intervalLogout = undefined;
 }
+
+// Preserve the existing module API for consumers.
+export { heartbeatStand as herzschlagStand };

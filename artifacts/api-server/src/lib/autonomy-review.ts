@@ -81,9 +81,9 @@ export async function submitReview(
  * single successful work step is not testable, but refuted: feelings, facial expressions, status and
  * diary are not work on the goal. It doesn't need a model. Returns zero if the model is to judge.
  */
-const KEINE_ARBEIT = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "query_memory", "skill_lesen", "lies_ergebnis"]);
+const NONE_WORK = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "query_memory", "skill_lesen", "lies_ergebnis"]);
 type ReviewStep = { tool: string; ok: boolean };
-const productive = (step: ReviewStep) => step.ok === true && !KEINE_ARBEIT.has(step.tool);
+const productive = (step: ReviewStep) => step.ok === true && !NONE_WORK.has(step.tool);
 
 /** Retain recent outcomes and at least one successful work step if present.
  * Copy only the allowlisted fields, never arguments or customer content. */
@@ -94,16 +94,16 @@ export function addReviewStep(steps: ReviewStep[], step: ReviewStep) {
   steps.splice(keepFirst ? 1 : 0, 1);
 }
 
-export function vorpruefung(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
-  let schritte: { tool?: unknown; ok?: unknown }[];
-  try { schritte = JSON.parse(evidence || "[]"); } catch { return null; }
-  if (!Array.isArray(schritte)) return null;
-  const arbeit = schritte.filter((s) => typeof s?.tool === "string" && !KEINE_ARBEIT.has(s.tool));
-  if (arbeit.some((s) => s.ok === true)) return null;
+function preliminaryTest(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
+  let stepsValue: { tool?: unknown; ok?: unknown }[];
+  try { stepsValue = JSON.parse(evidence || "[]"); } catch { return null; }
+  if (!Array.isArray(stepsValue)) return null;
+  const work = stepsValue.filter((s) => typeof s?.tool === "string" && !NONE_WORK.has(s.tool));
+  if (work.some((s) => s.ok === true)) return null;
   return {
     pass: false, reason: "unsupported", routine: ["outcome", "sources"], reviewer: "deterministisch", tokens: 0,
-    hinweis: arbeit.length
-      ? `Deterministisch abgelehnt: alle ${arbeit.length} Arbeitsschritte sind gescheitert, kein Beleg für Fortschritt.`
+    hinweis: work.length
+      ? `Deterministisch abgelehnt: alle ${work.length} Arbeitsschritte sind gescheitert, kein Beleg für Fortschritt.`
       : "Deterministisch abgelehnt: kein einziger Arbeitsschritt am Ziel, nur Bericht.",
   };
 }
@@ -137,9 +137,9 @@ export async function processReview() {
           !job.authors.some((a: string) => a.startsWith("local:")) ||
           x.startsWith("local:"),
       );
-    const vorab = vorpruefung(job.evidence);
-    const reviewer = vorab ? "deterministisch" : await pickReviewer(q, scope, kind, options, job.authors);
-    const verdict = vorab ?? await checkDraft({ ...job, reviewer });
+    const preliminary = preliminaryTest(job.evidence);
+    const reviewer = preliminary ? "deterministisch" : await pickReviewer(q, scope, kind, options, job.authors);
+    const verdict = preliminary ?? await checkDraft({ ...job, reviewer });
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -155,7 +155,7 @@ export async function processReview() {
       // Only a measured model review belongs in the learning log, which
       // requires a positive token count. A zero-cost precheck is recorded
       // in the episode in this same transaction. Never invent a token.
-      if (!vorab) {
+      if (!preliminary) {
         await remember(
           client.query.bind(client),
           scope,
@@ -171,7 +171,7 @@ export async function processReview() {
           verdict.pass
             ? job.draft.slice(0, 2000)
             : "Prüfung abgelehnt. Zielerfüllung manuell prüfen.",
-          JSON.stringify({ review: verdict.reason, reviewer, ...(vorab ? { hinweis: vorab.hinweis } : {}) }),
+          JSON.stringify({ review: verdict.reason, reviewer, ...(preliminary ? { hinweis: preliminary.hinweis } : {}) }),
         ],
       );
       await client.query("COMMIT");
@@ -272,3 +272,6 @@ export function startReviews(run: () => Promise<boolean>, opts: { nurWecken?: bo
     release?.();
   };
 }
+
+// Preserve the existing module API for consumers.
+export { preliminaryTest as vorpruefung };

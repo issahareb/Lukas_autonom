@@ -4,17 +4,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { EN } from "./i18n-en";
 
 // System locale is used until the user chooses a language explicitly.
-export type Sprache = "de" | "en";
-export type SprachWahl = Sprache | "auto";
+type Language = "de" | "en";
+type LanguagePreference = Language | "auto";
 
-const SPEICHER = "lukas_sprache";
+const STORAGE = "lukas_sprache";
 
-export function spracheAusSystem(sprachen: readonly string[] | undefined): Sprache {
-  const erste = (sprachen ?? []).find((s) => typeof s === "string" && s.trim()) ?? "";
-  return /^de(?:[-_]|$)/i.test(erste.trim()) ? "de" : "en";
+function languageFromSystem(languagesValue: readonly string[] | undefined): Language {
+  const first = (languagesValue ?? []).find((s) => typeof s === "string" && s.trim()) ?? "";
+  return /^de(?:[-_]|$)/i.test(first.trim()) ? "de" : "en";
 }
 
-function systemSprachen(): readonly string[] {
+function systemLanguages(): readonly string[] {
   if (typeof navigator === "undefined") return [];
   const desktop = typeof window === "undefined" ? undefined :
     (window as Window & { lukasDesktop?: { systemSprachen?: string[] } }).lukasDesktop?.systemSprachen;
@@ -22,20 +22,20 @@ function systemSprachen(): readonly string[] {
   return navigator.languages?.length ? navigator.languages : [navigator.language];
 }
 
-export function gespeicherteWahl(): SprachWahl {
+function savedPreference(): LanguagePreference {
   try {
-    const w = localStorage.getItem(SPEICHER);
+    const w = localStorage.getItem(STORAGE);
     return w === "de" || w === "en" ? w : "auto";
   } catch { return "auto"; }
 }
 
-export function aktiveSprache(wahl: SprachWahl = gespeicherteWahl()): Sprache {
-  return wahl === "auto" ? spracheAusSystem(systemSprachen()) : wahl;
+function activeLanguage(choice: LanguagePreference = savedPreference()): Language {
+  return choice === "auto" ? languageFromSystem(systemLanguages()) : choice;
 }
 
 /** Use at the time of formatting outside React. Components use the context locale. */
 export function currentLocale(): string {
-  return aktiveSprache() === "de" ? "de-DE" : "en-US";
+  return activeLanguage() === "de" ? "de-DE" : "en-US";
 }
 
 // English source labels map to the original German catalog. Some English
@@ -51,47 +51,47 @@ for (const [original, english] of Object.entries(EN)) {
   labelSources.set(key, original);
 }
 
-export function uebersetze(sprache: Sprache, text: string, werte?: Record<string, string | number>): string {
+function translateText(languageValue: Language, text: string, values?: Record<string, string | number>): string {
   text = labelSources.get(text) ?? text;
-  const roh = sprache === "en" && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text;
-  return werte ? roh.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(werte, k) ? String(werte[k]) : m)) : roh;
+  const raw = languageValue === "en" && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text;
+  return values ? raw.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(values, k) ? String(values[k]) : m)) : raw;
 }
 
 /** Outside of React (e.g. error messages in lib/). */
-export function t(text: string, werte?: Record<string, string | number>): string {
-  return uebersetze(aktiveSprache(), text, werte);
+export function t(text: string, values?: Record<string, string | number>): string {
+  return translateText(activeLanguage(), text, values);
 }
 
-type Kontext = {
-  sprache: Sprache;
-  wahl: SprachWahl;
-  setzeWahl: (w: SprachWahl) => void;
-  t: (text: string, werte?: Record<string, string | number>) => string;
+type Context = {
+  sprache: Language;
+  wahl: LanguagePreference;
+  setzeWahl: (w: LanguagePreference) => void;
+  t: (text: string, values?: Record<string, string | number>) => string;
   /** For Intl: "de-DE" or "en-US". */
   locale: string;
 };
 
-const SprachKontext = createContext<Kontext | null>(null);
+const LanguageContext = createContext<Context | null>(null);
 
-export function SprachProvider({ children, start }: { children: ReactNode; start?: SprachWahl }) {
-  const [wahl, setWahl] = useState<SprachWahl>(start ?? gespeicherteWahl());
-  const sprache = aktiveSprache(wahl);
+function LanguageProvider({ children, start }: { children: ReactNode; start?: LanguagePreference }) {
+  const [choice, setChoice] = useState<LanguagePreference>(start ?? savedPreference());
+  const languageValue = activeLanguage(choice);
   useEffect(() => {
-    document.documentElement.lang = sprache;
-    const description = uebersetze(sprache, "Lukas — dein persönlicher Assistent für Gespräche, Erinnerungen und Ziele.");
+    document.documentElement.lang = languageValue;
+    const description = translateText(languageValue, "Lukas — dein persönlicher Assistent für Gespräche, Erinnerungen und Ziele.");
     for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]'))
       meta.content = description;
-  }, [sprache]);
-  const setzeWahl = useCallback((w: SprachWahl) => {
-    try { if (w === "auto") localStorage.removeItem(SPEICHER); else localStorage.setItem(SPEICHER, w); } catch { /* privat */ }
-    setWahl(w);
+  }, [languageValue]);
+  const setPreference = useCallback((w: LanguagePreference) => {
+    try { if (w === "auto") localStorage.removeItem(STORAGE); else localStorage.setItem(STORAGE, w); } catch { /* privat */ }
+    setChoice(w);
   }, []);
-  const wert = useMemo<Kontext>(() => ({
-    sprache, wahl, setzeWahl,
-    t: (text, werte) => uebersetze(sprache, text, werte),
-    locale: sprache === "de" ? "de-DE" : "en-US",
-  }), [sprache, wahl, setzeWahl]);
-  return <SprachKontext.Provider value={wert}>{children}</SprachKontext.Provider>;
+  const fieldValue = useMemo<Context>(() => ({
+    sprache: languageValue, wahl: choice, setzeWahl: setPreference,
+    t: (text, values) => translateText(languageValue, text, values),
+    locale: languageValue === "de" ? "de-DE" : "en-US",
+  }), [languageValue, choice, setPreference]);
+  return <LanguageContext.Provider value={fieldValue}>{children}</LanguageContext.Provider>;
 }
 
 /*
@@ -99,20 +99,30 @@ export function SprachProvider({ children, start }: { children: ReactNode; start
  * context is ONE fixed object for each language — otherwise, `t` would have a new identity for each
  * render and each useCallback/useEffect with [t] would run in a loop.
  */
-const OHNE_PROVIDER: Partial<Record<Sprache, Kontext>> = {};
-function kontextOhneProvider(sprache: Sprache): Kontext {
-  return (OHNE_PROVIDER[sprache] ??= {
-    sprache, wahl: "auto", setzeWahl: () => {},
-    t: (text, werte) => uebersetze(sprache, text, werte),
-    locale: sprache === "de" ? "de-DE" : "en-US",
+const WITHOUT_PROVIDER: Partial<Record<Language, Context>> = {};
+function contextWithoutProvider(languageValue: Language): Context {
+  return (WITHOUT_PROVIDER[languageValue] ??= {
+    sprache: languageValue, wahl: "auto", setzeWahl: () => {},
+    t: (text, values) => translateText(languageValue, text, values),
+    locale: languageValue === "de" ? "de-DE" : "en-US",
   });
 }
 
-export function useSprache(): Kontext {
-  const k = useContext(SprachKontext);
-  return k ?? kontextOhneProvider(aktiveSprache());
+function useLanguage(): Context {
+  const k = useContext(LanguageContext);
+  return k ?? contextWithoutProvider(activeLanguage());
 }
 
 export function useT() {
-  return useSprache().t;
+  return useLanguage().t;
 }
+
+// Preserve the existing module API for consumers.
+export type { Language as Sprache };
+export type { LanguagePreference as SprachWahl };
+export { languageFromSystem as spracheAusSystem };
+export { savedPreference as gespeicherteWahl };
+export { activeLanguage as aktiveSprache };
+export { translateText as uebersetze };
+export { LanguageProvider as SprachProvider };
+export { useLanguage as useSprache };

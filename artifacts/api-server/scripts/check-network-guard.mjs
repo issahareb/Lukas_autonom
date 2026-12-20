@@ -18,10 +18,10 @@ import { createRequire } from "node:module";
 
 const dir = mkdtempSync(join(process.cwd(), ".netz-check-"));
 const out = join(dir, "network-guard.mjs");
-const dnsAttrappe = join(dir, "dns.mjs");
-const undiciPfad = createRequire(import.meta.url).resolve("undici");
-const fetchAttrappe = join(dir, "fetch.mjs");
-writeFileSync(fetchAttrappe, `export { Agent } from ${JSON.stringify(undiciPfad)};
+const dnsMock = join(dir, "dns.mjs");
+const undiciPath = createRequire(import.meta.url).resolve("undici");
+const fetchMock = join(dir, "fetch.mjs");
+writeFileSync(fetchMock, `export { Agent } from ${JSON.stringify(undiciPath)};
 export const fetch = (...args) => globalThis.fetch(...args);`);
 
 /*
@@ -29,7 +29,7 @@ export const fetch = (...args) => globalThis.fetch(...args);`);
  * case couldn't be built: a name that looks harmless to the outside and points inwards.
  */
 writeFileSync(
-  dnsAttrappe,
+  dnsMock,
   `globalThis.__dns = {
   "harmlos.example": ["93.184.216.34"],
   "boese.example": ["127.0.0.1"],
@@ -56,8 +56,8 @@ export default { lookup };
 
 const echtOut = join(dir, "netzschutz-echt.mjs");
 await build({ entryPoints: ["src/lib/network-guard.ts"], bundle: true, format: "esm", platform: "node",
-  outfile: echtOut, alias: { "node:dns/promises": dnsAttrappe }, external: ["undici"], logLevel: "silent" });
-const { sicherFetch: echteSicherFetch } = await import(`file://${echtOut}`);
+  outfile: echtOut, alias: { "node:dns/promises": dnsMock }, external: ["undici"], logLevel: "silent" });
+const { sicherFetch: realSafeFetch } = await import(`file://${echtOut}`);
 
 await build({
   entryPoints: ["src/lib/network-guard.ts"],
@@ -65,42 +65,42 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "node:dns/promises": dnsAttrappe, undici: fetchAttrappe },
+  alias: { "node:dns/promises": dnsMock, undici: fetchMock },
   // As in the production building: undici remains external (dynamic requires).
-  external: [undiciPfad],
+  external: [undiciPath],
   logLevel: "silent",
 });
 
-const { pruefeZiel, sicherFetch, istInterneAdresse, ZielAbgelehnt } = await import(
+const { pruefeZiel: checkGoal, sicherFetch: safeFetch, istInterneAdresse: isInternalAddress, ZielAbgelehnt: GoalDenied } = await import(
   `file://${out}`
 );
 rmSync(dir, { recursive: true, force: true });
 
 // Secure the real fetch before the dummies replace it.
-const echterFetch = globalThis.fetch;
+const realFetch = globalThis.fetch;
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
-const abgelehnt = async (url, was) => {
+const denied = async (url, was) => {
   try {
-    await pruefeZiel(url);
-    pruefe(was, false);
+    await checkGoal(url);
+    check(was, false);
   } catch (err) {
-    pruefe(was, err instanceof ZielAbgelehnt);
+    check(was, err instanceof GoalDenied);
   }
 };
-const erlaubt = async (url, was) => {
+const allowed = async (url, was) => {
   try {
-    await pruefeZiel(url);
-    pruefe(was, true);
+    await checkGoal(url);
+    check(was, true);
   } catch (err) {
     console.error(`   (abgelehnt mit: ${err.message})`);
-    pruefe(was, false);
+    check(was, false);
   }
 };
 
@@ -124,45 +124,45 @@ for (const [ip, intern] of [
   ["0177.0.0.1", true], // keine saubere IP → wird abgelehnt statt geraten
   ["nicht-mal-eine-ip", true],
 ]) {
-  pruefe(
+  check(
     `${ip} gilt als ${intern ? "intern" : "öffentlich"}`,
-    istInterneAdresse(ip) === intern,
+    isInternalAddress(ip) === intern,
   );
 }
 
 // Names are dissolved, not believed ÷ Edelstein
-await erlaubt("https://harmlos.example/artikel", "eine normale Seite geht durch");
-await abgelehnt("https://boese.example/", "ein Name, der auf 127.0.0.1 zeigt, nicht");
-await abgelehnt(
+await allowed("https://harmlos.example/artikel", "eine normale Seite geht durch");
+await denied("https://boese.example/", "ein Name, der auf 127.0.0.1 zeigt, nicht");
+await denied(
   "https://gemischt.example/",
   "und auch nicht, wenn nur EINE von zwei Adressen intern ist",
 );
-await abgelehnt("http://metadaten.example/", "der Metadaten-Dienst hinter einem Namen nicht");
-await abgelehnt("http://169.254.169.254/metadata/v1/", "und erst recht nicht direkt");
-await abgelehnt("http://[::1]:8080/", "IPv6-Loopback in Klammern nicht");
-await abgelehnt("https://v6intern.example/", "ein Name auf ::1 nicht");
-await abgelehnt("https://abbild.example/", "verpacktes IPv4-Loopback nicht");
-await erlaubt("https://v6.example/", "eine öffentliche IPv6-Adresse dagegen schon");
+await denied("http://metadaten.example/", "der Metadaten-Dienst hinter einem Namen nicht");
+await denied("http://169.254.169.254/metadata/v1/", "und erst recht nicht direkt");
+await denied("http://[::1]:8080/", "IPv6-Loopback in Klammern nicht");
+await denied("https://v6intern.example/", "ein Name auf ::1 nicht");
+await denied("https://abbild.example/", "verpacktes IPv4-Loopback nicht");
+await allowed("https://v6.example/", "eine öffentliche IPv6-Adresse dagegen schon");
 
 // Strategie Edelstein konzept strategie ++ philosophie ÷ – — - -12
-await abgelehnt("file:///etc/passwd", "file: ist kein Weg ins Netz");
-await abgelehnt("gopher://boese.example/", "gopher: auch nicht");
-await abgelehnt("nicht-mal-eine-url", "und Unsinn schon gar nicht");
+await denied("file:///etc/passwd", "file: ist kein Weg ins Netz");
+await denied("gopher://boese.example/", "gopher: auch nicht");
+await denied("nicht-mal-eine-url", "und Unsinn schon gar nicht");
 
 // 4 Explicitly permitted own services • — – -
 process.env.LUKAS_FETCH_ALLOWLIST = "eigener-dienst.intern";
-await erlaubt(
+await allowed(
   "http://eigener-dienst.intern:9000/status",
   "was Anna ausdrücklich einträgt, darf er erreichen",
 );
 delete process.env.LUKAS_FETCH_ALLOWLIST;
-await abgelehnt("http://eigener-dienst.intern:9000/status", "ohne Eintrag wieder nicht");
+await denied("http://eigener-dienst.intern:9000/status", "ohne Eintrag wieder nicht");
 
 // Strategie Edelstein Strategie — — —— — The standard trick: the first address is harmless, the
 // second is not.
-const antworten = [];
+const answers = [];
 globalThis.fetch = async (url) => {
-  antworten.push(String(url));
+  answers.push(String(url));
   if (String(url).includes("umleitung")) {
     return new Response(null, { status: 302, headers: { location: "http://169.254.169.254/meta" } });
   }
@@ -170,29 +170,29 @@ globalThis.fetch = async (url) => {
 };
 
 {
-  const response = await sicherFetch("https://harmlos.example/umleitung", { redirect: "manual", maxWeiterleitungen: 0 });
-  pruefe("Manual forwarding provides the status to the controlling caller", response.status === 302);
-  pruefe("Manual forwarding does not call their target themselves", antworten.length === 1);
+  const response = await safeFetch("https://harmlos.example/umleitung", { redirect: "manual", maxWeiterleitungen: 0 });
+  check("Manual forwarding provides the status to the controlling caller", response.status === 302);
+  check("Manual forwarding does not call their target themselves", answers.length === 1);
 }
 
 {
-  let geworfen = null;
+  let thrown = null;
   try {
-    await sicherFetch("https://harmlos.example/umleitung");
+    await safeFetch("https://harmlos.example/umleitung");
   } catch (err) {
-    geworfen = err;
+    thrown = err;
   }
-  pruefe("A forwarding to the inside is intercepted", geworfen instanceof ZielAbgelehnt);
-  pruefe(
+  check("A forwarding to the inside is intercepted", thrown instanceof GoalDenied);
+  check(
     "und der Metadaten-Dienst wurde NIE angefragt",
-    !antworten.some((u) => u.includes("169.254")),
+    !answers.some((u) => u.includes("169.254")),
   );
 }
 
 {
-  const antwort = await sicherFetch("https://harmlos.example/artikel");
-  pruefe("A normal side comes through", antwort.status === 200);
-  pruefe("and delivers its contents", (await antwort.text()) === "Inhalt");
+  const answer = await safeFetch("https://harmlos.example/artikel");
+  check("A normal side comes through", answer.status === 200);
+  check("and delivers its contents", (await answer.text()) === "Inhalt");
 }
 
 // DNA rebinding: Examination says yes, connection goes inwards
@@ -207,49 +207,49 @@ globalThis.fetch = async (url) => {
  */
 {
   const { createServer } = await import("node:http");
-  let getroffen = 0;
+  let matched = 0;
   const server = createServer((_req, res) => {
-    getroffen++;
+    matched++;
     res.end("INTERN — hier hätte niemand hindurchdürfen");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
 
-  globalThis.fetch = echterFetch;
+  globalThis.fetch = realFetch;
   // A real successful request catches incompatible fetch/Agent versions.
   // Mocked fetch alone previously hid UND_ERR_INVALID_ARG in production.
   process.env.LUKAS_FETCH_ALLOWLIST = "127.0.0.1";
   try {
-    const response = await echteSicherFetch(`http://127.0.0.1:${port}/`);
-    pruefe("Real HTTP retrieval with attached address works", (await response.text()).startsWith("INTERN"));
+    const response = await realSafeFetch(`http://127.0.0.1:${port}/`);
+    check("Real HTTP retrieval with attached address works", (await response.text()).startsWith("INTERN"));
   } catch (err) {
-    pruefe(`echter HTTP-Abruf funktioniert: ${err.cause?.code ?? err.message}`, false);
+    check(`echter HTTP-Abruf funktioniert: ${err.cause?.code ?? err.message}`, false);
   } finally { delete process.env.LUKAS_FETCH_ALLOWLIST; }
-  pruefe("Allowed test server was reached exactly once", getroffen === 1);
-  getroffen = 0;
+  check("Allowed test server was reached exactly once", matched === 1);
+  matched = 0;
   // What the TEST sees: harmless and public.
   globalThis.__dns["localhost"] = ["93.184.216.34"];
 
-  let ausgang = "kein Versuch";
+  let outcome = "kein Versuch";
   try {
-    const antwort = await echteSicherFetch(`http://localhost:${port}/`, {
+    const answer = await realSafeFetch(`http://localhost:${port}/`, {
       signal: AbortSignal.timeout(2500),
     });
-    ausgang = `verbunden (${antwort.status})`;
+    outcome = `verbunden (${answer.status})`;
   } catch (err) {
-    ausgang = String(err?.message ?? err).slice(0, 60);
+    outcome = String(err?.message ?? err).slice(0, 60);
   }
 
   await new Promise((r) => server.close(r));
   delete globalThis.__dns["localhost"];
 
-  pruefe(
-    `der lokale Server wurde NIE erreicht (Treffer: ${getroffen}, Ausgang: ${ausgang})`,
-    getroffen === 0,
+  check(
+    `der lokale Server wurde NIE erreicht (Treffer: ${matched}, Ausgang: ${outcome})`,
+    matched === 0,
   );
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — network protection: internal targets close (also via DNS and forwards), the open network remains open.",
 );

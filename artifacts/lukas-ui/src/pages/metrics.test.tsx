@@ -8,11 +8,11 @@
  */
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import Kennzahlen from "./metrics";
+import Metrics from "./metrics";
 
 const tag = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
-const leererTag = (i: number) => ({
+const emptyTag = (i: number) => ({
   tag: tag(i),
   werkzeugAufrufe: 0,
   werkzeugFehler: 0,
@@ -27,10 +27,10 @@ const leererTag = (i: number) => ({
   stoerungen: 0,
 });
 
-function mitDaten(daten: unknown) {
+function withData(data: unknown) {
   vi.stubGlobal("fetch", (url: string) =>
     Promise.resolve(
-      new Response(JSON.stringify(String(url).endsWith("/verbrauch") ? { stand: new Date().toISOString(), tageswerte: [], modelle: [], liveModelle: [], guthaben: null } : daten), {
+      new Response(JSON.stringify(String(url).endsWith("/verbrauch") ? { stand: new Date().toISOString(), tageswerte: [], modelle: [], liveModelle: [], guthaben: null } : data), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
@@ -38,8 +38,8 @@ function mitDaten(daten: unknown) {
   );
 }
 
-const grundgeruest = {
-  reihe: Array.from({ length: 14 }, (_, i) => leererTag(13 - i)),
+const basic = {
+  reihe: Array.from({ length: 14 }, (_, i) => emptyTag(13 - i)),
   auffaelligkeiten: [],
   jetzt: { freigabenOffen: 0, meldungenOffen: 0 },
   schlechtesteWerkzeuge: [],
@@ -47,8 +47,8 @@ const grundgeruest = {
 
 describe("Kennzahlen", () => {
   it("Says a warning as a warning – not only in red", async () => {
-    mitDaten({
-      ...grundgeruest,
+    withData({
+      ...basic,
       auffaelligkeiten: [
         {
           kennzahl: "werkzeug-fehlerquote",
@@ -59,15 +59,15 @@ describe("Kennzahlen", () => {
         },
       ],
     });
-    render(<Kennzahlen />);
+    render(<Metrics />);
 
     expect(await screen.findByText(/Warnung · werkzeug-fehlerquote/)).toBeInTheDocument();
     expect(screen.getByText(/45 % der Werkzeugaufrufe/)).toBeInTheDocument();
   });
 
   it("Differentiates warning from warning", async () => {
-    mitDaten({
-      ...grundgeruest,
+    withData({
+      ...basic,
       auffaelligkeiten: [
         {
           kennzahl: "cache-quote",
@@ -78,7 +78,7 @@ describe("Kennzahlen", () => {
         },
       ],
     });
-    render(<Kennzahlen />);
+    render(<Metrics />);
 
     expect(await screen.findByText(/Hinweis · cache-quote/)).toBeInTheDocument();
     expect(screen.queryByText(/Warnung ·/)).not.toBeInTheDocument();
@@ -90,8 +90,8 @@ describe("Kennzahlen", () => {
    * at it at all.
    */
   it("Labels the inconspicuous case, instead of not displaying anything", async () => {
-    mitDaten(grundgeruest);
-    render(<Kennzahlen />);
+    withData(basic);
+    render(<Metrics />);
     expect(await screen.findByText(/Keine Auffälligkeit/)).toBeInTheDocument();
   });
 
@@ -100,31 +100,31 @@ describe("Kennzahlen", () => {
      * A day without a single tool call has NO error rate. Reading "0%" would be the best day of the
      * week — in fact, nothing was going on.
      */
-    mitDaten(grundgeruest);
-    render(<Kennzahlen />);
+    withData(basic);
+    render(<Metrics />);
 
     await screen.findByText(/Keine Auffälligkeit/);
-    const karte = screen.getByText("Werkzeuge gescheitert").closest(".kennzahl-verlauf");
-    expect(karte?.textContent).toContain("–");
-    expect(karte?.textContent).not.toMatch(/\b0\b/);
+    const card = screen.getByText("Werkzeuge gescheitert").closest(".kennzahl-verlauf");
+    expect(card?.textContent).toContain("–");
+    expect(card?.textContent).not.toMatch(/\b0\b/);
   });
 
   it("shows the open state as a number", async () => {
-    mitDaten({ ...grundgeruest, jetzt: { freigabenOffen: 3, meldungenOffen: 1 } });
-    render(<Kennzahlen />);
+    withData({ ...basic, jetzt: { freigabenOffen: 3, meldungenOffen: 1 } });
+    render(<Metrics />);
 
     await screen.findByText("Freigaben offen");
     expect(screen.getByText("3")).toBeInTheDocument();
   });
 
   it("In the case of failing tools, the reason, not only the number", async () => {
-    mitDaten({
-      ...grundgeruest,
+    withData({
+      ...basic,
       schlechtesteWerkzeuge: [
         { schluessel: "browser_do@kunde.de", fehler: 12, grund: "Element nicht gefunden" },
       ],
     });
-    render(<Kennzahlen />);
+    render(<Metrics />);
 
     expect(await screen.findByText("browser_do@kunde.de")).toBeInTheDocument();
     expect(screen.getByText("Element nicht gefunden")).toBeInTheDocument();
@@ -133,26 +133,26 @@ describe("Kennzahlen", () => {
 
   it("Do not conceal a charge error", async () => {
     vi.stubGlobal("fetch", () => Promise.resolve(new Response("nope", { status: 500 })));
-    render(<Kennzahlen />);
+    render(<Metrics />);
     expect(await screen.findByText(/^Die Kennzahlen konnten nicht geladen werden/)).toBeInTheDocument();
   });
 
   it("Take the token with you", async () => {
     localStorage.setItem("lukas_token", "geheim-123");
-    const rufe: Array<{ url: string; init?: RequestInit }> = [];
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      rufe.push({ url: String(url), init });
+      calls.push({ url: String(url), init });
       return Promise.resolve(
-        new Response(JSON.stringify(String(url).endsWith("/verbrauch") ? { stand: new Date().toISOString(), tageswerte: [], modelle: [], liveModelle: [], guthaben: null } : grundgeruest), {
+        new Response(JSON.stringify(String(url).endsWith("/verbrauch") ? { stand: new Date().toISOString(), tageswerte: [], modelle: [], liveModelle: [], guthaben: null } : basic), {
           status: 200,
           headers: { "content-type": "application/json" },
         }),
       );
     });
-    render(<Kennzahlen />);
+    render(<Metrics />);
 
     await screen.findByText(/Keine Auffälligkeit/);
-    const metrics = rufe.find(r => r.url === "/api/lukas/kennzahlen");
+    const metrics = calls.find(r => r.url === "/api/lukas/kennzahlen");
     expect(metrics).toBeDefined();
     expect((metrics?.init?.headers as Record<string, string>).Authorization).toBe(
       "Bearer geheim-123",

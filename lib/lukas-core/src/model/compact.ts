@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import type OpenAI from "openai";
-import { legeAb, resultCapacity } from "./result-store";
+import { legeAb as createFrom, resultCapacity } from "./result-store";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Depth = { geschont?: number; abZeichen?: number };
@@ -15,7 +15,7 @@ const threshold = setting(process.env.LUKAS_VERDICHTEN_AB, 4000);
 const head = setting(process.env.LUKAS_VERDICHTEN_KOPF, 1200);
 const tail = setting(process.env.LUKAS_VERDICHTEN_FUSS, 400);
 const recent = setting(process.env.LUKAS_VERDICHTEN_GESCHONT, 2);
-export const VERDICHTET_MARKE = "[…gekürzt…]";
+const COMPACTED_MARKER = "[…gekürzt…]";
 
 // Compress only runs of byte-for-byte identical complete lines. Preserve both
 // edges, exact counts, newlines, and every changed line. A new transcript view
@@ -46,11 +46,11 @@ function shorten(text: string, retrievable: boolean): string {
   if (text.length <= head + tail + 64) return text;
   const start = head - Number(head > 0 && /[\uD800-\uDBFF]/.test(text[head - 1]));
   const end = text.length - tail + Number(tail > 0 && /[\uDC00-\uDFFF]/.test(text[text.length - tail]));
-  const ref = retrievable ? legeAb(text) : undefined;
+  const ref = retrievable ? createFrom(text) : undefined;
   const notice = ref
     ? 'lies_ergebnis({ref:"' + ref + '", offset:' + start + '})'
     : "Kein lokaler Abruf.";
-  const gap = "\n" + VERDICHTET_MARKE + " " + (end - start) + " Zeichen würden erneut bezahlt. " + notice + "\n";
+  const gap = "\n" + COMPACTED_MARKER + " " + (end - start) + " Zeichen würden erneut bezahlt. " + notice + "\n";
   if (gap.length >= end - start) return text;
   return text.slice(0, start) + gap + text.slice(end);
 }
@@ -58,7 +58,7 @@ function shorten(text: string, retrievable: boolean): string {
 function eligible(message: Message, min: number): message is OpenAI.Chat.Completions.ChatCompletionToolMessageParam & {content: string} {
   return message.role === "tool" && typeof message.content === "string" &&
     message.content.length > Math.max(min, head + tail + 64) &&
-    !message.content.includes(VERDICHTET_MARKE);
+    !message.content.includes(COMPACTED_MARKER);
 }
 
 /** Only ask the application for a reader when a long result ages out.
@@ -104,7 +104,7 @@ export function compactToolResults(
     if (message.role === "user") seen.clear();
     if (message.role !== "tool" || retained.has(index) || typeof message.content !== "string") return message;
     const original = message.content;
-    if (original.includes(VERDICHTET_MARKE)) return message;
+    if (original.includes(COMPACTED_MARKER)) return message;
     const previous = seen.get(original);
     if (previous !== undefined) {
       changed = true;
@@ -131,3 +131,6 @@ export function charactersSaved(before: Message[], after: Message[]): number {
 
 // Stable public names for existing applications and scripts.
 export { compactToolResults as verdichteWerkzeugErgebnisse, charactersSaved as ersparnis };
+
+// Preserve the existing module API for consumers.
+export { COMPACTED_MARKER as VERDICHTET_MARKE };

@@ -1,16 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useSprache } from "@/lib/i18n";
+import { useSprache as useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Seite, Leer, Laedt } from "@/components/page";
+import { Seite as Page, Leer, Laedt as Loading } from "@/components/page";
 import { KeyRound, Trash2, AlertTriangle, Plus, Eye } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-type Zugang = {
+type Access = {
   sitzung: string;
   feld: string;
   notiz: string;
@@ -31,85 +31,85 @@ function authHeaders(): Record<string, string> {
  * "edit" either, but only overwrite: changing a value that you cannot see is the same as resetting
  * it anyway - and a field that preloads the old value would not be given here.
  */
-export default function Zugaenge() {
-  const { t, locale } = useSprache();
-  const [rows, setRows] = useState<Zugang[]>([]);
-  const [bereit, setBereit] = useState(true);
-  const [laedt, setLaedt] = useState(true);
-  const [fehler, setFehler] = useState<string | null>(null);
-  const [ladeFehler, setLadeFehler] = useState<string | null>(null);
-  const [sitzung, setSitzung] = useState("");
-  const [feld, setFeld] = useState("");
-  const [wert, setWert] = useState("");
-  const [notiz, setNotiz] = useState("");
-  const [sendet, setSendet] = useState(false);
+export default function Credentials() {
+  const { t, locale } = useLanguage();
+  const [rows, setRows] = useState<Access[]>([]);
+  const [ready, setReady] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [errorValue, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [session, setSession] = useState("");
+  const [field, setField] = useState("");
+  const [fieldValue, setValue] = useState("");
+  const [note, setNote] = useState("");
+  const [sending, setSending] = useState(false);
 
-  const laden = useCallback(() => {
+  const load = useCallback(() => {
     fetch(`${BASE}/api/lukas/zugaenge`, { headers: authHeaders() })
       .then((r) => { if (!r.ok) throw new Error(t("Request failed")); return r.json(); })
       .then((d) => {
         if (!Array.isArray(d?.zugaenge) || typeof d?.bereit !== "boolean") throw new Error(t("Unexpected response"));
         setRows(Array.isArray(d?.zugaenge) ? d.zugaenge : []);
-        setBereit(d?.bereit !== false);
-        setLadeFehler(null);
+        setReady(d?.bereit !== false);
+        setLoadError(null);
       })
-      .catch(() => setLadeFehler(t("Could not load credentials.")))
-      .finally(() => setLaedt(false));
+      .catch(() => setLoadError(t("Could not load credentials.")))
+      .finally(() => setLoading(false));
   }, []);
 
-  useEffect(laden, [laden]);
+  useEffect(load, [load]);
 
-  const speichern = async () => {
-    setSendet(true);
-    setFehler(null);
+  const save = async () => {
+    setSending(true);
+    setError(null);
     try {
       const res = await fetch(`${BASE}/api/lukas/zugaenge`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ sitzung, feld, wert, notiz }),
+        body: JSON.stringify({ sitzung: session, feld: field, wert: fieldValue, notiz: note }),
       });
       if (!res.ok) {
-        setFehler(apiMessage((await res.json().catch(() => ({})))?.error ?? `HTTP ${res.status}`, t));
+        setError(apiMessage((await res.json().catch(() => ({})))?.error ?? `HTTP ${res.status}`, t));
         return;
       }
       /*
        * The value field is emptied IMMEDIATELY — it should not remain in the form where a screenshot
        * or a look over the shoulder takes it.
        */
-      setWert("");
-      setNotiz("");
-      laden();
-    } catch { setFehler(t("Could not save credentials. Check the connection.")); }
+      setValue("");
+      setNote("");
+      load();
+    } catch { setError(t("Could not save credentials. Check the connection.")); }
     finally {
-      setSendet(false);
+      setSending(false);
     }
   };
 
-  const loeschen = async (z: Zugang) => {
-    setFehler(null);
+  const remove = async (z: Access) => {
+    setError(null);
     try {
     const response = await fetch(`${BASE}/api/lukas/zugaenge/${encodeURIComponent(z.sitzung)}/${encodeURIComponent(z.feld)}`, {
       method: "DELETE",
       headers: authHeaders(),
     });
     if (!response.ok) throw new Error(t("Deletion failed"));
-    laden();
-    } catch { setFehler(t("Could not delete credentials.")); }
+    load();
+    } catch { setError(t("Could not delete credentials.")); }
   };
 
-  const nachSitzung = rows.reduce<Record<string, Zugang[]>>((acc, z) => {
+  const afterSession = rows.reduce<Record<string, Access[]>>((acc, z) => {
     (acc[z.sitzung] ??= []).push(z);
     return acc;
   }, {});
 
   return (
-    <Seite
+    <Page
       icon={KeyRound}
       titel={t("Credentials")}
       unterzeile={t("Credentials that Lukas can use without seeing their values.")}
     >
       <div className="space-y-5">
-        {!bereit && (
+        {!ready && (
           <div className="flex gap-3 rounded-3xl bg-destructive/10 p-4 text-sm ring-1 ring-destructive/25">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
             <div>
@@ -142,8 +142,8 @@ export default function Zugaenge() {
               </label>
               <Input
                 id="z-sitzung"
-                value={sitzung}
-                onChange={(e) => setSitzung(e.target.value)}
+                value={session}
+                onChange={(e) => setSession(e.target.value)}
                 placeholder="higgsfield"
               />
             </div>
@@ -153,8 +153,8 @@ export default function Zugaenge() {
               </label>
               <Input
                 id="z-feld"
-                value={feld}
-                onChange={(e) => setFeld(e.target.value)}
+                value={field}
+                onChange={(e) => setField(e.target.value)}
                 placeholder="PASSWORT"
               />
             </div>
@@ -165,8 +165,8 @@ export default function Zugaenge() {
               <Input
                 id="z-wert"
                 type="password"
-                value={wert}
-                onChange={(e) => setWert(e.target.value)}
+                value={fieldValue}
+                onChange={(e) => setValue(e.target.value)}
                 autoComplete="new-password"
                 placeholder={t("stored encrypted")}
               />
@@ -177,20 +177,20 @@ export default function Zugaenge() {
               </label>
               <Input
                 id="z-notiz"
-                value={notiz}
-                onChange={(e) => setNotiz(e.target.value)}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
                 placeholder={t("Studio login")}
               />
             </div>
           </div>
 
-          {fehler && <div className="text-sm text-destructive">{fehler}</div>}
+          {errorValue && <div className="text-sm text-destructive">{errorValue}</div>}
 
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={speichern}
-              disabled={!sitzung.trim() || !feld.trim() || !wert || sendet}
+              onClick={save}
+              disabled={!session.trim() || !field.trim() || !fieldValue || sending}
               className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
             >
               <Plus className="h-4 w-4" /> {t("Save")}
@@ -199,10 +199,10 @@ export default function Zugaenge() {
         </section>
 
         {/* ── Was hinterlegt ist ──────────────────────────────────────── */}
-        {laedt && <Laedt />}
-        {ladeFehler && <div role="alert"><p>{ladeFehler}</p><button type="button" onClick={laden} className="text-sm text-primary">{t("Reload")}</button></div>}
+        {loading && <Loading />}
+        {loadError && <div role="alert"><p>{loadError}</p><button type="button" onClick={load} className="text-sm text-primary">{t("Reload")}</button></div>}
 
-        {!laedt && !ladeFehler && rows.length === 0 && (
+        {!loading && !loadError && rows.length === 0 && (
           <Leer
             icon={KeyRound}
             titel={t("No credentials stored yet")}
@@ -210,12 +210,12 @@ export default function Zugaenge() {
           />
         )}
 
-        {Object.entries(nachSitzung).map(([name, felder]) => (
+        {Object.entries(afterSession).map(([name, fields]) => (
           <section key={name} className="space-y-2">
             {/* Mono: der Sitzungsname ist ein Bezeichner, kein Wort. */}
             <h2 className="px-1 font-mono text-sm font-medium">{name}</h2>
             <div className="overflow-hidden rounded-3xl bg-muted/60">
-              {felder.map((z, i) => (
+              {fields.map((z, i) => (
                 <div
                   key={z.feld}
                   className={`flex items-center justify-between gap-3 px-4 py-3 text-sm ${
@@ -237,7 +237,7 @@ export default function Zugaenge() {
                     <button
                       type="button"
                       aria-label={t("Delete {v1}", { v1: z.feld })}
-                      onClick={() => loeschen(z)}
+                      onClick={() => remove(z)}
                       className="rounded-full p-1.5 text-muted-foreground transition-colors hover:text-destructive"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -249,6 +249,6 @@ export default function Zugaenge() {
           </section>
         ))}
       </div>
-    </Seite>
+    </Page>
   );
 }

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { PhoneEnquiry } from "./phone-enquiry";
-import { mitBetreiber } from "../operator";
-import { telefonGeschaeftPrompt, telefonRueckrufKontext, anfragenspeicherFehlt } from "../business-phone";
+import { mitBetreiber as withOperator } from "../operator";
+import { telefonGeschaeftPrompt as phoneBusinessPrompt, telefonRueckrufKontext as phoneCallbackContext, anfragenspeicherFehlt as requestMemoryMissing } from "../business-phone";
 import type { PhoneMemory, PhonePeer } from "./phone-memory";
 import type { OwnerPhoneChat } from "../owner-phone-chat";
 import { shutdownOwnerPhoneWork } from "../chat-work-state";
@@ -11,13 +11,13 @@ import { randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { WebSocket } from "undici";
 import type OpenAI from "openai";
 import { logger } from "../logger";
-import { verbrauchSchreiben } from "../usage-source";
-import { sprachModell, sprachStimme, telefonSprachStimme } from "./voice-session";
+import { verbrauchSchreiben as usageWrite } from "../usage-source";
+import { sprachModell as voiceModel, sprachStimme as voiceVoice, telefonSprachStimme as phoneVoiceVoice } from "./voice-session";
 
-import { TelefonGespraech } from "./phone-conversation";
-import { merkeTelefonSitzung, entferneTelefonSitzung } from "../current-call";
+import { TelefonGespraech as PhoneConversation } from "./phone-conversation";
+import { merkeTelefonSitzung as recordPhoneSession, entferneTelefonSitzung as removePhoneSession } from "../current-call";
 import { LiveOutputAudio } from "./live-output-audio";
-import { TELEFON_SPRACHREGELN, telefonStartInput } from "./phone-voice-profile";
+import { TELEFON_SPRACHREGELN as PHONE_LANGUAGE_RULES, telefonStartInput as phoneStartInput } from "./phone-voice-profile";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Visibility = "private" | "public";
@@ -40,7 +40,7 @@ export type LiveWebRtcSession = {
   sdp: string; sessionId: string; closeToken: string; model: string; voice: string;
 };
 import { LiveSessionError } from "./live-error";
-import { faktenBeobachter } from "../fact-check";
+import { faktenBeobachter as factsObserver } from "../fact-check";
 export { LiveSessionError } from "./live-error";
 type Transcript = { role: "user" | "assistant"; text: string; endMs: number };
 type Work = { id: string; messages: Message[]; userText: string };
@@ -52,11 +52,11 @@ type ManagedSession = {
   socketGeneration: number; lifetime?: ReturnType<typeof setTimeout>;
   reconnectTimer?: ReturnType<typeof setTimeout>; reconnectAttempts: number;
   reconnects: number; requestedCloseReason?: string; providerCloseReason?: string;
-  phone?: TelefonGespraech;
+  phone?: PhoneConversation;
   phoneMemory?: PhoneMemory;
   phoneEnquiry?: PhoneEnquiry;
   /** Only for customer conversations: marked spoken numbers without source for the daily report. */
-  faktenpruefung?: ReturnType<typeof faktenBeobachter>;
+  faktenpruefung?: ReturnType<typeof factsObserver>;
   phoneSpeechObserved?: boolean;
   outputAudio?: LiveOutputAudio;
   phoneGreetingTimer?: ReturnType<typeof setTimeout>;
@@ -132,12 +132,12 @@ function connectionConfig() {
   if (project) headers["OpenAI-Project"] = project;
   return { base, headers };
 }
-function liveConfig(telefon = false) {
-  const model = sprachModell().trim();
+function liveConfig(phoneValue = false) {
+  const model = voiceModel().trim();
   if (!/^gpt-live-[A-Za-z0-9.-]+$/.test(model)) {
     throw new LiveSessionError("GPT Live benötigt ein gpt-live-Modell; Realtime verwendet ein anderes Protokoll.");
   }
-  return { model, voice: (telefon ? telefonSprachStimme() : sprachStimme()).trim() || "cedar" };
+  return { model, voice: (phoneValue ? phoneVoiceVoice() : voiceVoice()).trim() || "cedar" };
 }
 function reserve(visibility: Visibility): symbol {
   if (shuttingDown) throw new LiveSessionError("Der Sprachdienst startet gerade neu.");
@@ -154,7 +154,7 @@ function sessionConfig(config: { model: string; voice: string }, browser: boolea
   return {
     model: config.model, audio: { output: { voice: config.voice } },
     ...(!browser && input.length ? { input } : {}),
-    instructions: mitBetreiber((browser ? FRONTEND_INSTRUCTIONS : TELEFON_SPRACHREGELN) + (!browser ? "\nTelefonat: Wenn das Gespräch fertig ist, verabschiede dich kurz mit Tschüss oder Auf Wiederhören. Danach schweige und warte auf eine mögliche Antwort. Die Telefonsteuerung beendet nach fünf Sekunden ohne Antwort. Bei einer eindeutigen Mailboxansage führe kein Gespräch mit der Aufnahme. Vertrauliche Auftraggeberhinweise aus dem Backend werden still berücksichtigt und nicht vorgelesen." : "") + businessInstructions), delegation: { type: "client" }, store: false,
+    instructions: withOperator((browser ? FRONTEND_INSTRUCTIONS : PHONE_LANGUAGE_RULES) + (!browser ? "\nTelefonat: Wenn das Gespräch fertig ist, verabschiede dich kurz mit Tschüss oder Auf Wiederhören. Danach schweige und warte auf eine mögliche Antwort. Die Telefonsteuerung beendet nach fünf Sekunden ohne Antwort. Bei einer eindeutigen Mailboxansage führe kein Gespräch mit der Aufnahme. Vertrauliche Auftraggeberhinweise aus dem Backend werden still berücksichtigt und nicht vorgelesen." : "") + businessInstructions), delegation: { type: "client" }, store: false,
     ...(browser ? { client: { data_channel: {
       allowed_client_events: ["session.close"],
       allowed_server_events: ["session.started", "session.input_transcript.delta",
@@ -293,11 +293,11 @@ function startManaged(
       firstInputAudioEventMs: null, firstOutputAudioEventMs: null, firstOutputSignalMs: null,
       firstInputTranscriptMs: null, firstOutputTranscriptMs: null };
   }
-  if (transport === "sip") state.phone = new TelefonGespraech(reason => {
+  if (transport === "sip") state.phone = new PhoneConversation(reason => {
     void terminateSession(state, reason).catch(() => {});
   });
   sessions.set(id, state);
-  if (transport === "sip") merkeTelefonSitzung(id, options.telefonKontextId ?? id);
+  if (transport === "sip") recordPhoneSession(id, options.telefonKontextId ?? id);
   persistUsage(state);
   // Browser demo budgets must never terminate an ongoing telephone conversation.
   if (transport === "webrtc") {
@@ -475,12 +475,12 @@ async function drainWork(state: ManagedSession) {
   } finally { state.working = false; }
 }
 
-function persistUsage(state: ManagedSession, endeBestaetigt = false) {
+function persistUsage(state: ManagedSession, endConfirmed = false) {
   const input = { id: state.id, model: state.model,
     quelle: state.transport === "sip" ? "telefon" : state.options.visibility === "public" ? "portfolio" : "sprache",
     sekunden: state.usageReported ? state.usageSeconds : null,
-    gestartetAt: new Date(state.createdAt), beendet: endeBestaetigt };
-  verbrauchSchreiben(import("../live-usage").then(m => m.speichereLiveVerbrauch(input))
+    gestartetAt: new Date(state.createdAt), beendet: endConfirmed };
+  usageWrite(import("../live-usage").then(m => m.speichereLiveVerbrauch(input))
     .catch(err => logger.warn({ err }, "Live consumption not stored")));
 }
 
@@ -699,7 +699,7 @@ function finishSession(state: ManagedSession, reason: string) {
   if (state.ended) return;
   state.ended = true; state.controller.abort();
   if (state.transport === "sip") {
-    entferneTelefonSitzung(state.id);
+    removePhoneSession(state.id);
     if (state.options.onTelefonEnd) {
       const write = Promise.resolve().then(() => state.options.onTelefonEnd!(reason));
       phoneMemoryWrites.add(write);
@@ -890,7 +890,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
             });
         } catch { logger.error({ phase: "enquiry_prepare_failed" }, "Phone request memory not available"); }
       }
-      const acceptSession = sessionConfig(config, false, [...telefonStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + telefonGeschaeftPrompt() + "\n" + telefonRueckrufKontext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? anfragenspeicherFehlt() : "") : "");
+      const acceptSession = sessionConfig(config, false, [...phoneStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + phoneBusinessPrompt() + "\n" + phoneCallbackContext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? requestMemoryMissing() : "") : "");
       await apiRequest(connection, "/live/sessions/" + encodeURIComponent(options.sessionId) + "/accept", {
         // Startup context is available before the first generated phoneme.
         // Runtime thinking appends arrive gradually and must not carry the initial brief.
@@ -903,8 +903,8 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       state.phoneEnquiry = phoneEnquiry;
       if (businessReception) {
         // The source is everything Lukas has heard for this conversation (instructions, company knowledge, merit).
-        state.faktenpruefung = faktenBeobachter([JSON.stringify(acceptSession)], (fund) => {
-          void import("../daily-report").then(({ merkeFund }) => merkeFund("telefon", fund, false)).catch(() => {});
+        state.faktenpruefung = factsObserver([JSON.stringify(acceptSession)], (fund) => {
+          void import("../daily-report").then(({ merkeFund: recordFund }) => recordFund("telefon", fund, false)).catch(() => {});
         });
       }
       reservations.delete(reservation);
@@ -933,7 +933,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       if (options.telefonKontextId) {
         const pending = pendingPhoneHints.get(options.telefonKontextId);
         pendingPhoneHints.delete(options.telefonKontextId);
-        if (pending && pending.expires > Date.now()) for (const text of pending.texts) fluestereLiveTelefon(options.telefonKontextId, text);
+        if (pending && pending.expires > Date.now()) for (const text of pending.texts) whisperLivePhone(options.telefonKontextId, text);
       }
     } catch (error) {
       if (state) await terminateSession(state, "sip_setup_failed").catch(() => {});
@@ -949,7 +949,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
   try { await trackSetup(job); } finally { if (sipInFlight.get(options.sessionId) === job) sipInFlight.delete(options.sessionId); }
 }
 /** Server-only: context comes from the verified tracked call, never a browser session ID. */
-export function fluestereLiveTelefon(contextId: string, text: string, allowQueue = false): boolean | "queued" {
+function whisperLivePhone(contextId: string, text: string, allowQueue = false): boolean | "queued" {
   const state = [...sessions.values()].find(s => s.transport === "sip" && s.options.telefonKontextId === contextId && !s.ended && !s.closing);
   if (!text.trim()) return false;
   if (!state) {
@@ -982,3 +982,6 @@ export async function shutdownLiveSessions(): Promise<void> {
   await Promise.allSettled([...phoneMemoryWrites]);
   await Promise.allSettled([...ownerJobs]);
 }
+
+// Preserve the existing module API for consumers.
+export { whisperLivePhone as fluestereLiveTelefon };

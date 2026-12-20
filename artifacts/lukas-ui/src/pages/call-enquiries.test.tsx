@@ -4,7 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import Telefonanfragen from "./call-enquiries";
+import CallEnquiries from "./call-enquiries";
 const row = { id: 7, nummer: "4915100000001", status: "neu", kategorie: "anfrage", zusammenfassung: "Website mit Terminbuchung gewünscht", details: { name: "Max", unternehmen: "Musterfirma", wuensche: "Terminbuchung" } as Record<string, string>, weitergabe: "erlaubt", auswertung: "fertig", notiz: "", email_status: "fehler", beendet_am: "2026-10-15T17:00:00Z", created_at: "2026-10-15T16:55:00Z", updated_at: "2026-10-15T17:00:00Z" };
 function setup(rows = [row], patchStatus=200) {
   const calls: {url:string; init?:RequestInit}[] = [];
@@ -12,7 +12,7 @@ function setup(rows = [row], patchStatus=200) {
     if (init?.method === "POST") return Response.json({}, {status:patchStatus});
     return Response.json(init?.method === "PATCH" ? {ok:patchStatus===200} : {rows,total:rows.length}, {status:init?.method === "PATCH" ? patchStatus : 200}); });
   const client = new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
-  render(<QueryClientProvider client={client}><Telefonanfragen /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><CallEnquiries /></QueryClientProvider>);
   return calls;
 }
 describe("Phone inquiries", () => {

@@ -9,12 +9,12 @@
  * (human or test run) and Lukas' own benefit indication are indicated next to it. The effort is
  * measured, the benefit an indication — so it is also in the text that Lukas sees.
  */
-import { db, zielArbeitTable, verbrauchAufrufe, verbrauchAbnahmen } from "@workspace/db";
+import { db, zielArbeitTable as goalWorkTable, verbrauchAufrufe as usageCalls, verbrauchAbnahmen as usageReviews } from "@workspace/db";
 import { eq, inArray, sql } from "drizzle-orm";
-import { aktuellerAuftragId } from "./usage-job";
+import { aktuellerAuftragId as currentJobId } from "./usage-job";
 import { logger } from "./logger";
 
-export type ZielBilanz = {
+type GoalSummary = {
   arbeitsgaenge: number;
   aufrufe: number;
   eingabe: number;
@@ -25,76 +25,84 @@ export type ZielBilanz = {
   abnahmenAbgelehnt: number;
 };
 
-const LEER: ZielBilanz = { arbeitsgaenge: 0, aufrufe: 0, eingabe: 0, cacheLesen: 0, ausgabe: 0, modellSekunden: 0, abnahmenBestanden: 0, abnahmenAbgelehnt: 0 };
+const LEER: GoalSummary = { arbeitsgaenge: 0, aufrufe: 0, eingabe: 0, cacheLesen: 0, ausgabe: 0, modellSekunden: 0, abnahmenBestanden: 0, abnahmenAbgelehnt: 0 };
 
 /** Assigns the current operation to the target. Errors never slow down the tool. */
-export async function merkeZielArbeit(goalId: number): Promise<void> {
-  const rootId = aktuellerAuftragId();
+async function recordGoalWork(goalId: number): Promise<void> {
+  const rootId = currentJobId();
   if (!rootId || !Number.isInteger(goalId) || goalId <= 0) return;
   try {
-    await db.insert(zielArbeitTable).values({ goalId, rootId }).onConflictDoNothing();
+    await db.insert(goalWorkTable).values({ goalId, rootId }).onConflictDoNothing();
   } catch (err) {
     logger.warn({ err, goalId }, "Target balance: assignment not stored");
   }
 }
 
 /** Sums the measured calls and decreases of all the working ranges of a target. */
-export async function zielBilanz(goalId: number): Promise<ZielBilanz> {
-  const roots = (await db.select({ rootId: zielArbeitTable.rootId }).from(zielArbeitTable).where(eq(zielArbeitTable.goalId, goalId)))
+async function goalSummary(goalId: number): Promise<GoalSummary> {
+  const roots = (await db.select({ rootId: goalWorkTable.rootId }).from(goalWorkTable).where(eq(goalWorkTable.goalId, goalId)))
     .map((r) => r.rootId);
   if (!roots.length) return { ...LEER };
   const [a] = await db.select({
     aufrufe: sql<number>`count(*)::int`,
-    eingabe: sql<number>`coalesce(sum(${verbrauchAufrufe.eingabe}),0)::bigint`,
-    cacheLesen: sql<number>`coalesce(sum(${verbrauchAufrufe.cacheLesen}),0)::bigint`,
-    ausgabe: sql<number>`coalesce(sum(${verbrauchAufrufe.ausgabe}),0)::bigint`,
-    dauerMs: sql<number>`coalesce(sum(${verbrauchAufrufe.dauerMs}),0)::bigint`,
-  }).from(verbrauchAufrufe).where(inArray(verbrauchAufrufe.rootId, roots));
-  const abnahmen = await db.select({ ergebnis: verbrauchAbnahmen.ergebnis }).from(verbrauchAbnahmen).where(inArray(verbrauchAbnahmen.rootId, roots));
-  return bilanzAus(roots.length, a, abnahmen.map((x) => x.ergebnis));
+    eingabe: sql<number>`coalesce(sum(${usageCalls.eingabe}),0)::bigint`,
+    cacheLesen: sql<number>`coalesce(sum(${usageCalls.cacheLesen}),0)::bigint`,
+    ausgabe: sql<number>`coalesce(sum(${usageCalls.ausgabe}),0)::bigint`,
+    dauerMs: sql<number>`coalesce(sum(${usageCalls.dauerMs}),0)::bigint`,
+  }).from(usageCalls).where(inArray(usageCalls.rootId, roots));
+  const reviews = await db.select({ ergebnis: usageReviews.ergebnis }).from(usageReviews).where(inArray(usageReviews.rootId, roots));
+  return summaryOff(roots.length, a, reviews.map((x) => x.ergebnis));
 }
 
 /** Pure, so testable: Numbers from the database -> balance sheet. */
-export function bilanzAus(
-  arbeitsgaenge: number,
+function summaryOff(
+  jobs: number,
   a: { aufrufe?: unknown; eingabe?: unknown; cacheLesen?: unknown; ausgabe?: unknown; dauerMs?: unknown } | undefined,
-  abnahmen: string[],
-): ZielBilanz {
+  reviews: string[],
+): GoalSummary {
   const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   return {
-    arbeitsgaenge,
+    arbeitsgaenge: jobs,
     aufrufe: n(a?.aufrufe),
     eingabe: n(a?.eingabe),
     cacheLesen: n(a?.cacheLesen),
     ausgabe: n(a?.ausgabe),
     modellSekunden: Math.round(n(a?.dauerMs) / 1000),
-    abnahmenBestanden: abnahmen.filter((e) => e === "erfolgreich").length,
-    abnahmenAbgelehnt: abnahmen.filter((e) => e === "fehlgeschlagen").length,
+    abnahmenBestanden: reviews.filter((e) => e === "erfolgreich").length,
+    abnahmenAbgelehnt: reviews.filter((e) => e === "fehlgeschlagen").length,
   };
 }
 
 const tsd = (x: number) => (x >= 1_000_000 ? `${(x / 1_000_000).toFixed(1)} Mio.` : x >= 1000 ? `${Math.round(x / 1000)} Tsd.` : String(x));
 
 /** A line for prompt and tool response. */
-export function bilanzZeile(b: ZielBilanz, seit?: Date, jetzt = new Date()): string {
+function summaryLine(b: GoalSummary, since?: Date, now = new Date()): string {
   if (!b.arbeitsgaenge) return "Aufwand: noch nichts gemessen";
-  const tage = seit ? Math.max(0, Math.round((jetzt.getTime() - seit.getTime()) / 86_400_000)) : undefined;
-  const teile = [
+  const days = since ? Math.max(0, Math.round((now.getTime() - since.getTime()) / 86_400_000)) : undefined;
+  const parts = [
     `${b.arbeitsgaenge} ${b.arbeitsgaenge === 1 ? "Arbeitsgang" : "Arbeitsgänge"}`,
     `${b.aufrufe} Modellaufrufe`,
     `${tsd(b.eingabe + b.cacheLesen)} Tokens rein (davon ${tsd(b.cacheLesen)} Cache), ${tsd(b.ausgabe)} raus`,
     `${Math.round(b.modellSekunden / 60)} min Modellzeit`,
   ];
-  if (tage !== undefined) teile.push(`seit ${tage} Tag${tage === 1 ? "" : "en"}`);
-  if (b.abnahmenBestanden || b.abnahmenAbgelehnt) teile.push(`Abnahmen: ${b.abnahmenBestanden} bestanden, ${b.abnahmenAbgelehnt} abgelehnt`);
-  return `Aufwand (gemessen): ${teile.join(" · ")}`;
+  if (days !== undefined) parts.push(`seit ${days} Tag${days === 1 ? "" : "en"}`);
+  if (b.abnahmenBestanden || b.abnahmenAbgelehnt) parts.push(`Abnahmen: ${b.abnahmenBestanden} bestanden, ${b.abnahmenAbgelehnt} abgelehnt`);
+  return `Aufwand (gemessen): ${parts.join(" · ")}`;
 }
 
 /** Balance sheets of several goals at once; errors result in an empty balance sheet instead of a cancellation. */
-export async function zielBilanzen(goalIds: number[]): Promise<Map<number, ZielBilanz>> {
-  const out = new Map<number, ZielBilanz>();
+async function goalSummaries(goalIds: number[]): Promise<Map<number, GoalSummary>> {
+  const out = new Map<number, GoalSummary>();
   await Promise.all(goalIds.map(async (id) => {
-    try { out.set(id, await zielBilanz(id)); } catch { out.set(id, { ...LEER }); }
+    try { out.set(id, await goalSummary(id)); } catch { out.set(id, { ...LEER }); }
   }));
   return out;
 }
+
+// Preserve the existing module API for consumers.
+export type { GoalSummary as ZielBilanz };
+export { recordGoalWork as merkeZielArbeit };
+export { goalSummary as zielBilanz };
+export { summaryOff as bilanzAus };
+export { summaryLine as bilanzZeile };
+export { goalSummaries as zielBilanzen };

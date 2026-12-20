@@ -28,10 +28,10 @@ export const navigation = [
   { href: "/einstellungen", label: "Einstellungen", icon: SlidersHorizontal, group: "System", bereich: "system", tone: "cyan" },
 ] as const;
 
-export type Seite = (typeof navigation)[number];
-export type BereichId = Seite["bereich"];
+type Page = (typeof navigation)[number];
+type AreaId = Page["bereich"];
 
-export const bereiche = [
+const areas = [
   { id: "start", label: "Übersicht", icon: House, start: "/" },
   { id: "chat", label: "Chat", icon: MessageSquare, start: "/chat" },
   { id: "posteingang", label: "Posteingang", icon: Inbox, start: "/approvals" },
@@ -40,19 +40,28 @@ export const bereiche = [
   { id: "studio", label: "Studio", icon: Film, start: "/studio" },
   { id: "wissen", label: "Wissen", icon: Layers, start: "/gehirn" },
   { id: "system", label: "System", icon: Settings2, start: "/kennzahlen" },
-] as const satisfies readonly { id: BereichId; label: string; icon: unknown; start: string }[];
+] as const satisfies readonly { id: AreaId; label: string; icon: unknown; start: string }[];
 
 export const navigationGroups = ["Arbeitsraum", "Wissen", "Entscheidungen", "System"] as const;
 
-export const seiteFuer = (pfad: string) => navigation.find((n) => n.href === pfad);
-export const bereichFuer = (pfad: string) => bereiche.find((b) => b.id === seiteFuer(pfad)?.bereich);
-export const seitenImBereich = (id: BereichId) => navigation.filter((n) => n.bereich === id);
+const pageFor = (path: string) => navigation.find((n) => n.href === path);
+const areaFor = (path: string) => areas.find((b) => b.id === pageFor(path)?.bereich);
+const pagesInArea = (id: AreaId) => navigation.filter((n) => n.bereich === id);
 
-export function indexImBereich(pfad: string) {
-  const seite = seiteFuer(pfad);
-  if (!seite) return null;
-  return { bereich: seite.bereich, index: seitenImBereich(seite.bereich).findIndex((n) => n.href === pfad) };
+function indexInArea(path: string) {
+  const page = pageFor(path);
+  if (!page) return null;
+  return { bereich: page.bereich, index: pagesInArea(page.bereich).findIndex((n) => n.href === path) };
 }
 
 /** Lower bar on mobile: the four most common destinations, then “More”. */
 export const mobileNavigation = ["start", "chat", "posteingang", "telefon"] as const;
+
+// Preserve the existing module API for consumers.
+export type { Page as Seite };
+export type { AreaId as BereichId };
+export { areas as bereiche };
+export { pageFor as seiteFuer };
+export { areaFor as bereichFuer };
+export { pagesInArea as seitenImBereich };
+export { indexInArea as indexImBereich };

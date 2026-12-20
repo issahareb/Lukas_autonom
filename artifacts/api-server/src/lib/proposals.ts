@@ -5,7 +5,7 @@ import { codeProposals, type CodeProposal, type ProposalFile } from "@workspace/
 import { desc, eq, inArray } from "drizzle-orm";
 import { githubRequest, resolveGithubOwner, selfBranch } from "./github";
 import { logger } from "./logger";
-import { betreiberName } from "./operator";
+import { betreiberName as operatorName } from "./operator";
 
 /*
  * Lukas' code proposition. The path is intentionally short: Lukas creates a suggestion, Operator
@@ -15,7 +15,7 @@ import { betreiberName } from "./operator";
  * itself can't break anything, and the decision about it IS approval.
  */
 
-// Branch on which an assumed change is written — the same one that Luke also uses when reading his
+// Branch on which an assumed change is written — the same one that Lukas also uses when reading his
 // own code (lib/github.ts).
 export const targetBranch = selfBranch;
 
@@ -23,13 +23,13 @@ export const targetBranch = selfBranch;
  * The current blob SHA of a file on the target branch. `zero` if the file does not (yet) exist
  * there.
  */
-async function aktuelleSha(
+async function currentSha(
   owner: string,
   repo: string,
-  pfad: string,
+  pathValue: string,
   branch: string | null,
 ): Promise<string | null> {
-  const apiPath = `/repos/${owner}/${repo}/contents/${pfad
+  const apiPath = `/repos/${owner}/${repo}/contents/${pathValue
     .split("/")
     .map(encodeURIComponent)
     .join("/")}`;
@@ -59,11 +59,11 @@ export async function createProposal(args: {
   const branch = targetBranch();
   const files: ProposalFile[] = [];
   for (const file of args.files) {
-    const pfad = file.path.replace(/^\/+/, "");
+    const pathValue = file.path.replace(/^\/+/, "");
     files.push({
       ...file,
-      path: pfad,
-      baseSha: await aktuelleSha(owner, repo, pfad, branch),
+      path: pathValue,
+      baseSha: await currentSha(owner, repo, pathValue, branch),
     });
   }
 
@@ -75,7 +75,7 @@ export async function createProposal(args: {
    */
   let baseCommit: string | null = null;
   try {
-    baseCommit = await kopfCommit(owner, repo, branch);
+    baseCommit = await headerCommit(owner, repo, branch);
   } catch (err) {
     logger.warn({ err }, "Basiccommit not determinable — proposal without basis");
   }
@@ -107,7 +107,7 @@ export async function getProposal(id: number): Promise<CodeProposal | null> {
 }
 
 /** A file that has changed since the proposal. */
-export type Konflikt = { pfad: string; grund: string };
+type Conflict = { pfad: string; grund: string };
 
 /*
  * Is the proposal still up to date? That's the check that was missing. One proposal contains the
@@ -115,36 +115,36 @@ export type Konflikt = { pfad: string; grund: string };
  * has changed in the meantime, then the interim is lost without anyone noticing, and so when it was
  * accepted, suggestion #3 removed a line that had just been added.
  */
-async function pruefeAktualitaet(proposal: CodeProposal): Promise<Konflikt[]> {
+async function checkFreshness(proposal: CodeProposal): Promise<Conflict[]> {
   const { owner, repo } = await resolveGithubOwner(proposal.repo);
   const branch = targetBranch();
-  const konflikte: Konflikt[] = [];
+  const conflicts: Conflict[] = [];
 
   for (const file of proposal.files) {
-    const pfad = file.path.replace(/^\/+/, "");
-    const jetzt = await aktuelleSha(owner, repo, pfad, branch);
+    const pathValue = file.path.replace(/^\/+/, "");
+    const now = await currentSha(owner, repo, pathValue, branch);
 
     // Old propositions have no baseSha — then no examination is possible.
     if (file.baseSha === undefined) continue;
 
-    if ((file.baseSha ?? null) === jetzt) continue;
+    if ((file.baseSha ?? null) === now) continue;
 
-    konflikte.push({
-      pfad,
+    conflicts.push({
+      pfad: pathValue,
       grund:
         file.baseSha === null
           ? "Die Datei gab es beim Vorschlag noch nicht, inzwischen schon."
-          : jetzt === null
+          : now === null
             ? "Die Datei wurde inzwischen gelöscht."
             : "Die Datei wurde seit dem Vorschlag geändert.",
     });
   }
 
-  return konflikte;
+  return conflicts;
 }
 
 /** The commit on which the target branch is currently standing. */
-async function kopfCommit(owner: string, repo: string, branch: string | null): Promise<string> {
+async function headerCommit(owner: string, repo: string, branch: string | null): Promise<string> {
   if (branch) {
     const ref = (await githubRequest(
       `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
@@ -178,8 +178,8 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
   const { owner, repo } = await resolveGithubOwner(proposal.repo);
   const branch = targetBranch();
 
-  const basis = proposal.baseCommit ?? (await kopfCommit(owner, repo, branch));
-  const ohneBasis = !proposal.baseCommit;
+  const basis = proposal.baseCommit ?? (await headerCommit(owner, repo, branch));
+  const withoutBasis = !proposal.baseCommit;
 
   // Tree with ALL files at once, on the tree of the basic commit.
   const basisCommit = (await githubRequest(`/repos/${owner}/${repo}/git/commits/${basis}`)) as {
@@ -212,7 +212,7 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
     body: {
       message:
         `${proposal.title}\n\n${proposal.summary}\n\n` +
-        `Vorschlag #${proposal.id} von Lukas, angenommen von ${betreiberName()}.`,
+        `Vorschlag #${proposal.id} von Lukas, angenommen von ${operatorName()}.`,
       tree: baum.sha,
       parents: [basis],
     },
@@ -220,24 +220,24 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
   if (!commit?.sha) throw new Error("GitHub hat keinen Commit zurueckgegeben.");
 
   // It's only here that the change becomes visible at all.
-  const vorschlagsBranch = `lukas/vorschlag-${proposal.id}`;
+  const proposalBranch = `lukas/vorschlag-${proposal.id}`;
   await githubRequest(`/repos/${owner}/${repo}/git/refs`, {
     method: "POST",
-    body: { ref: `refs/heads/${vorschlagsBranch}`, sha: commit.sha },
+    body: { ref: `refs/heads/${proposalBranch}`, sha: commit.sha },
   });
 
   // Pull Request. If that goes wrong (lack of rights, branch rule), the branch still stops — the
   // work is not lost, it just needs a handle. So this is not a hard break.
-  const ziel = branch ?? undefined;
+  const goal = branch ?? undefined;
   let prUrl: string | null = null;
-  let prHinweis = "";
+  let prHint = "";
   try {
     const pr = (await githubRequest(`/repos/${owner}/${repo}/pulls`, {
       method: "POST",
       body: {
         title: proposal.title,
-        head: vorschlagsBranch,
-        ...(ziel ? { base: ziel } : {}),
+        head: proposalBranch,
+        ...(goal ? { base: goal } : {}),
         body:
           `${proposal.summary}\n\n**Warum:** ${proposal.reasoning}\n\n` +
           `Vorschlag #${proposal.id}, im Dashboard angenommen.\n` +
@@ -246,32 +246,32 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
     })) as { html_url?: string; mergeable?: boolean };
     prUrl = pr?.html_url ?? null;
   } catch (err) {
-    prHinweis =
+    prHint =
       `\n\nDer Pull Request liess sich nicht anlegen (${(err as Error).message}). ` +
-      `Der Branch \`${vorschlagsBranch}\` steht aber — von dort aus ist alles erhalten.`;
+      `Der Branch \`${proposalBranch}\` steht aber — von dort aus ist alles erhalten.`;
   }
 
   await db
     .update(codeProposals)
-    .set({ branchName: vorschlagsBranch, pullRequestUrl: prUrl })
+    .set({ branchName: proposalBranch, pullRequestUrl: prUrl })
     .where(eq(codeProposals.id, proposal.id));
 
   logger.info(
-    { proposalId: proposal.id, commit: commit.sha, branch: vorschlagsBranch, pr: prUrl },
+    { proposalId: proposal.id, commit: commit.sha, branch: proposalBranch, pr: prUrl },
     "Proposal filed as a commit",
   );
 
-  const basisHinweis = ohneBasis
+  const basisHint = withoutBasis
     ? "\n\nHinweis: Dieser Vorschlag stammt von vor der Einführung des Basiscommits — " +
       "er wurde gegen den aktuellen Stand gebaut. Bitte den Commit kurz ansehen."
     : "";
 
-  const dateien = proposal.files.map((f) => f.path).join(", ");
+  const filesValue = proposal.files.map((f) => f.path).join(", ");
   return (
-    `Übernommen als **ein** Commit auf \`${vorschlagsBranch}\` (${proposal.files.length} Datei(en): ${dateien}).` +
+    `Übernommen als **ein** Commit auf \`${proposalBranch}\` (${proposal.files.length} Datei(en): ${filesValue}).` +
     (prUrl ? `\n\nPull Request: ${prUrl}` : "") +
-    basisHinweis +
-    prHinweis
+    basisHint +
+    prHint
   );
 }
 
@@ -307,24 +307,24 @@ export async function decideProposal(
    * difference between "Operator has agreed" and "Operators have agreed that the work of the last
    * hour be deleted".
    */
-  const konflikte = await pruefeAktualitaet(proposal);
-  if (konflikte.length > 0) {
-    const begruendung =
+  const conflicts = await checkFreshness(proposal);
+  if (conflicts.length > 0) {
+    const rationale =
       `Nicht übernommen — der Vorschlag ist nicht mehr aktuell:\n` +
-      konflikte.map((k) => `- ${k.pfad}: ${k.grund}`).join("\n") +
+      conflicts.map((k) => `- ${k.pfad}: ${k.grund}`).join("\n") +
       `\n\nEr enthält den vollständigen Dateiinhalt von damals. Übernommen würde er ` +
       `alles überschreiben, was seitdem an diesen Dateien passiert ist. ` +
       `Lukas soll die betroffenen Dateien neu lesen und den Vorschlag gegen den ` +
       `jetzigen Stand noch einmal schreiben.`;
 
-    logger.warn({ proposalId: id, konflikte }, "Proposal obsolete — not adopted");
+    logger.warn({ proposalId: id, konflikte: conflicts }, "Proposal obsolete — not adopted");
 
     const [row] = await db
       .update(codeProposals)
       .set({
         status: "revision",
-        comment: [comment, begruendung].filter(Boolean).join("\n\n"),
-        appliedResult: begruendung,
+        comment: [comment, rationale].filter(Boolean).join("\n\n"),
+        appliedResult: rationale,
         decidedAt: new Date(),
       })
       .where(eq(codeProposals.id, id))
@@ -388,3 +388,6 @@ export async function getProposalContext(): Promise<string> {
 
   return ["## DEINE OFFENEN CODE-VORSCHLÄGE", ...lines].join("\n");
 }
+
+// Preserve the existing module API for consumers.
+export type { Conflict as Konflikt };

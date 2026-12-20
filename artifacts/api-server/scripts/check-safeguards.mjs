@@ -27,26 +27,26 @@ await build({
 });
 
 const {
-  herkunftErlaubt,
-  korsRegeln,
-  sicherheitsKopfzeilen,
-  apiDrossel,
-  klientIp,
-  drosselZuruecksetzen,
-  gleicherToken,
+  herkunftErlaubt: originAllowed,
+  korsRegeln: korsRules,
+  sicherheitsKopfzeilen: securityHeaders,
+  apiDrossel: apiThrottle,
+  klientIp: clientIp,
+  drosselZuruecksetzen: throttleReset,
+  gleicherToken: sameToken,
 } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
-const anfrage = (pfad, { origin, ip, proto, host = "lukas.beispiel.de" } = {}) => ({
-  path: pfad,
+const enquiry = (pathValue, { origin, ip, proto, host = "lukas.beispiel.de" } = {}) => ({
+  path: pathValue,
   ip: ip ?? "203.0.113.7",
   secure: false,
   headers: {
@@ -57,169 +57,169 @@ const anfrage = (pfad, { origin, ip, proto, host = "lukas.beispiel.de" } = {}) =
   },
 });
 
-const antwort = () => {
-  const kopf = {};
+const answer = () => {
+  const header = {};
   return {
-    kopf,
+    kopf: header,
     status: null,
     koerper: null,
-    setHeader(name, wert) {
-      kopf[name] = wert;
+    setHeader(name, value) {
+      header[name] = value;
     },
     status(code) {
       this.statusCode = code;
       return this;
     },
-    json(daten) {
-      this.koerper = daten;
+    json(data) {
+      this.koerper = data;
       return this;
     },
   };
 };
 
-const durch = (mw, req) => {
-  const res = antwort();
-  let weiter = false;
+const through = (mw, req) => {
+  const res = answer();
+  let next = false;
   mw(req, res, () => {
-    weiter = true;
+    next = true;
   });
-  return { weiter, res };
+  return { weiter: next, res };
 };
 
 // Strategie Modell Edelstein Fähigkeiten Strategie — — — — —
 process.env.LUKAS_ALLOWED_ORIGINS = "https://beispiel.de, www.beispiel.de";
 
-pruefe(
+check(
   "Your own host may",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.beispiel.de"),
+  originAllowed(enquiry("/api/lukas/memories"), "https://lukas.beispiel.de"),
 );
-pruefe(
+check(
   "a registered origin may be:",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://beispiel.de"),
+  originAllowed(enquiry("/api/lukas/memories"), "https://beispiel.de"),
 );
-pruefe(
+check(
   "Also entered without a diagram",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://www.beispiel.de"),
+  originAllowed(enquiry("/api/lukas/memories"), "https://www.beispiel.de"),
 );
-pruefe(
+check(
   "A foreign side must not",
-  !herkunftErlaubt(anfrage("/api/lukas/memories"), "https://boese.example"),
+  !originAllowed(enquiry("/api/lukas/memories"), "https://boese.example"),
 );
-pruefe(
+check(
   "An origin that looks like one's own must not be",
-  !herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.beispiel.de.boese.example"),
+  !originAllowed(enquiry("/api/lukas/memories"), "https://lukas.beispiel.de.boese.example"),
 );
-pruefe(
+check(
   "Nonsense in the Origin Head must not",
-  !herkunftErlaubt(anfrage("/api/lukas/memories"), "nicht-mal-eine-url"),
+  !originAllowed(enquiry("/api/lukas/memories"), "nicht-mal-eine-url"),
 );
-pruefe(
+check(
   "without origin (server call, curl, same page)",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), undefined),
+  originAllowed(enquiry("/api/lukas/memories"), undefined),
 );
 
 // Contrary: the public part must remain open.
-pruefe(
+check(
   "The widget comes from a foreign side",
-  herkunftErlaubt(anfrage("/api/public/chat"), "https://irgendein-portfolio.example"),
+  originAllowed(enquiry("/api/public/chat"), "https://irgendein-portfolio.example"),
 );
-pruefe(
+check(
   "The WhatsApp webhook also",
-  herkunftErlaubt(anfrage("/api/whatsapp/webhook"), "https://graph.facebook.com"),
+  originAllowed(enquiry("/api/whatsapp/webhook"), "https://graph.facebook.com"),
 );
-pruefe(
+check(
   "and static files outside the API anyway",
-  herkunftErlaubt(anfrage("/widget.js"), "https://irgendwo.example"),
+  originAllowed(enquiry("/widget.js"), "https://irgendwo.example"),
 );
 
 // Without a list, only your own host remains.
 delete process.env.LUKAS_ALLOWED_ORIGINS;
-pruefe(
+check(
   "without LUKAS_ALLOWED_ORIGINS, your own host still applies",
-  herkunftErlaubt(anfrage("/api/lukas/memories"), "https://lukas.beispiel.de"),
+  originAllowed(enquiry("/api/lukas/memories"), "https://lukas.beispiel.de"),
 );
-pruefe(
+check(
   "and no one else",
-  !herkunftErlaubt(anfrage("/api/lukas/memories"), "https://beispiel.de"),
+  !originAllowed(enquiry("/api/lukas/memories"), "https://beispiel.de"),
 );
 
 // The rulebook for the cors package passes the decision.
-let regel = null;
-korsRegeln(anfrage("/api/lukas/memories", { origin: "https://boese.example" }), (_e, o) => {
-  regel = o;
+let rule = null;
+korsRules(enquiry("/api/lukas/memories", { origin: "https://boese.example" }), (_e, o) => {
+  rule = o;
 });
-pruefe("The Kors Rules reject foreign origin", regel?.origin === false);
-korsRegeln(anfrage("/api/public/chat", { origin: "https://boese.example" }), (_e, o) => {
-  regel = o;
+check("The Kors Rules reject foreign origin", rule?.origin === false);
+korsRules(enquiry("/api/public/chat", { origin: "https://boese.example" }), (_e, o) => {
+  rule = o;
 });
-pruefe("and allows the public part", regel?.origin === true);
+check("and allows the public part", rule?.origin === true);
 
 // Headers Strategie Modell Fähigkeiten Edelstein konzept ++ ÷ philosophie Protein —
 {
-  const { weiter, res } = durch(sicherheitsKopfzeilen, anfrage("/chat"));
-  pruefe("The headers don't stop anything", weiter);
-  pruefe("No guesses on the content type", res.kopf["X-Content-Type-Options"] === "nosniff");
-  pruefe("No foreign framework", res.kopf["X-Frame-Options"] === "SAMEORIGIN");
-  pruefe("Referrers restricted", Boolean(res.kopf["Referrer-Policy"]));
-  pruefe(
+  const { weiter: next, res } = through(securityHeaders, enquiry("/chat"));
+  check("The headers don't stop anything", next);
+  check("No guesses on the content type", res.kopf["X-Content-Type-Options"] === "nosniff");
+  check("No foreign framework", res.kopf["X-Frame-Options"] === "SAMEORIGIN");
+  check("Referrers restricted", Boolean(res.kopf["Referrer-Policy"]));
+  check(
     "das MIKROFON bleibt erlaubt — sonst ist der Sprachkanal stumm",
     /microphone=\(self\)/.test(res.kopf["Permissions-Policy"] ?? ""),
   );
-  pruefe(
+  check(
     "Kamera und Ort sind zu",
     /camera=\(\)/.test(res.kopf["Permissions-Policy"] ?? "") &&
       /geolocation=\(\)/.test(res.kopf["Permissions-Policy"] ?? ""),
   );
-  pruefe("Without HTTPS, no HSTS", !res.kopf["Strict-Transport-Security"]);
+  check("Without HTTPS, no HSTS", !res.kopf["Strict-Transport-Security"]);
 }
 {
-  const { res } = durch(sicherheitsKopfzeilen, anfrage("/chat", { proto: "https" }));
-  pruefe("But behind HTTPS,", Boolean(res.kopf["Strict-Transport-Security"]));
+  const { res } = through(securityHeaders, enquiry("/chat", { proto: "https" }));
+  check("But behind HTTPS,", Boolean(res.kopf["Strict-Transport-Security"]));
 }
 
 // Strategie Edelstein ÷ konzept struktur — – • • the only realistic way to read it is through a
 // script introduced — which is opposed to script-src.
 {
-  const { res } = durch(sicherheitsKopfzeilen, anfrage("/chat"));
+  const { res } = through(securityHeaders, enquiry("/chat"));
   const csp = res.kopf["Content-Security-Policy"] ?? "";
-  pruefe("There is a CSP", csp.length > 0);
-  pruefe("Foreign scripts are locked out", /script-src 'self'(;|$)/.test(csp));
-  pruefe("and no 'unsafe-inline' in the script", !/script-src[^;]*unsafe-inline/.test(csp));
-  pruefe("Nothing can embed us except ourselves.", /frame-ancestors 'self'/.test(csp));
-  pruefe("Plugins are made of", /object-src 'none'/.test(csp));
+  check("There is a CSP", csp.length > 0);
+  check("Foreign scripts are locked out", /script-src 'self'(;|$)/.test(csp));
+  check("and no 'unsafe-inline' in the script", !/script-src[^;]*unsafe-inline/.test(csp));
+  check("Nothing can embed us except ourselves.", /frame-ancestors 'self'/.test(csp));
+  check("Plugins are made of", /object-src 'none'/.test(csp));
 
   // Counter direction: what the dashboard really needs has to come through.
-  pruefe("The voice channel reaches OpenAI directly", /connect-src[^;]*api\.openai\.com/.test(csp));
-  pruefe("Listening gets an explicit own WebSocket original for Safari", csp.includes("wss://" + anfrage("/chat").headers.host));
-  pruefe("and by WebSocket", /connect-src[^;]*wss:\/\/\*\.openai\.com/.test(csp));
-  pruefe("foreign images (appendices, media) are displayed", /img-src[^;]*https:/.test(csp));
-  pruefe("Term styles are allowed", /style-src[^;]*'unsafe-inline'/.test(csp));
-  pruefe("Workers from Blobs too", /worker-src[^;]*blob:/.test(csp));
+  check("The voice channel reaches OpenAI directly", /connect-src[^;]*api\.openai\.com/.test(csp));
+  check("Listening gets an explicit own WebSocket original for Safari", csp.includes("wss://" + enquiry("/chat").headers.host));
+  check("and by WebSocket", /connect-src[^;]*wss:\/\/\*\.openai\.com/.test(csp));
+  check("foreign images (appendices, media) are displayed", /img-src[^;]*https:/.test(csp));
+  check("Term styles are allowed", /style-src[^;]*'unsafe-inline'/.test(csp));
+  check("Workers from Blobs too", /worker-src[^;]*blob:/.test(csp));
 }
 {
   // The widget is embedded in foreign pages – their CSP applies there.
-  const { res } = durch(sicherheitsKopfzeilen, anfrage("/widget.js"));
-  pruefe("The widget does not have a CSP", !res.kopf["Content-Security-Policy"]);
+  const { res } = through(securityHeaders, enquiry("/widget.js"));
+  check("The widget does not have a CSP", !res.kopf["Content-Security-Policy"]);
 }
 {
   process.env.LUKAS_CSP = "report";
-  const { res } = durch(sicherheitsKopfzeilen, anfrage("/chat"));
-  pruefe("Report mode is only reported", Boolean(res.kopf["Content-Security-Policy-Report-Only"]));
-  pruefe("and nothing is blocked", !res.kopf["Content-Security-Policy"]);
+  const { res } = through(securityHeaders, enquiry("/chat"));
+  check("Report mode is only reported", Boolean(res.kopf["Content-Security-Policy-Report-Only"]));
+  check("and nothing is blocked", !res.kopf["Content-Security-Policy"]);
   process.env.LUKAS_CSP = "off";
-  const aus = durch(sicherheitsKopfzeilen, anfrage("/chat")).res;
-  pruefe("and completely switched off if something breaks", !aus.kopf["Content-Security-Policy"]);
+  const off = through(securityHeaders, enquiry("/chat")).res;
+  check("and completely switched off if something breaks", !off.kopf["Content-Security-Policy"]);
   delete process.env.LUKAS_CSP;
 }
 
 // Strategie Edelstein Strategie ÷ ÷ Edelstein – – — — `a !== b` breaks off at the first false sign,
 // and from this one can guess a token piece by piece.
-pruefe("The right token fits", gleicherToken("geheim-123", "geheim-123"));
-pruefe("a false not", !gleicherToken("geheim-124", "geheim-123"));
-pruefe("A shorter not", !gleicherToken("geheim", "geheim-123"));
-pruefe("a longer not", !gleicherToken("geheim-123-mehr", "geheim-123"));
-pruefe("No token is not access", !gleicherToken(undefined, "geheim-123"));
-pruefe("And an empty one, especially not", !gleicherToken("", ""));
+check("The right token fits", sameToken("geheim-123", "geheim-123"));
+check("a false not", !sameToken("geheim-124", "geheim-123"));
+check("A shorter not", !sameToken("geheim", "geheim-123"));
+check("a longer not", !sameToken("geheim-123-mehr", "geheim-123"));
+check("No token is not access", !sameToken(undefined, "geheim-123"));
+check("And an empty one, especially not", !sameToken("", ""));
 
 /*
  * And now the real promise — that the six lines do NOT check on it. "" And what you noticed in a
@@ -234,81 +234,81 @@ pruefe("And an empty one, especially not", !gleicherToken("", ""));
  * false impression that something is secured here that it is not.
  */
 {
-  const quelle = readFileSync(
+  const source = readFileSync(
     new URL("../src/middlewares/safeguards.ts", import.meta.url),
     "utf8",
   );
-  const rumpf = quelle.slice(
-    quelle.indexOf("export function gleicherToken"),
-    quelle.indexOf("export function klientIp"),
+  const body = source.slice(
+    source.indexOf("function sameToken"),
+    source.indexOf("function clientIp"),
   );
-  pruefe("same token compares time constant", /timingSafeEqual\(einA, einB\)/.test(rumpf));
-  pruefe(
+  check("same token compares time constant", /timingSafeEqual\(oneA, oneB\)/.test(body));
+  check(
     "und nirgends direkt mit === oder !==",
-    !/\b(a|einA)\s*[!=]==\s*(b|einB)\b/.test(rumpf),
+    !/\b(a|oneA)\s*[!=]==\s*(b|oneB)\b/.test(body),
   );
 }
 
 // 3. Limit Edelstein Edelstein Edelstein — —
 process.env.LUKAS_RATE_LIMIT = "5";
-drosselZuruecksetzen();
+throttleReset();
 
-let durchgelassen = 0;
-let geblockt = 0;
+let permitted = 0;
+let blocked = 0;
 for (let i = 0; i < 8; i++) {
-  const { weiter, res } = durch(apiDrossel, anfrage("/api/lukas/memories", { ip: "198.51.100.4" }));
-  if (weiter) durchgelassen++;
+  const { weiter: next, res } = through(apiThrottle, enquiry("/api/lukas/memories", { ip: "198.51.100.4" }));
+  if (next) permitted++;
   else {
-    geblockt++;
-    pruefe("The block says 429", res.statusCode === 429);
-    pruefe("and when it will be again", Number(res.kopf["Retry-After"]) > 0);
+    blocked++;
+    check("The block says 429", res.statusCode === 429);
+    check("and when it will be again", Number(res.kopf["Retry-After"]) > 0);
   }
 }
-pruefe(`genau 5 kommen durch (waren ${durchgelassen})`, durchgelassen === 5);
-pruefe(`der Rest wird geblockt (waren ${geblockt})`, geblockt === 3);
+check(`genau 5 kommen durch (waren ${permitted})`, permitted === 5);
+check(`der Rest wird geblockt (waren ${blocked})`, blocked === 3);
 
-pruefe(
+check(
   "Another address is unaffected.",
-  durch(apiDrossel, anfrage("/api/lukas/memories", { ip: "198.51.100.99" })).weiter,
+  through(apiThrottle, enquiry("/api/lukas/memories", { ip: "198.51.100.99" })).weiter,
 );
-pruefe(
+check(
   "Lukas himself (localhost) is never braked",
   Array.from({ length: 50 }, () =>
-    durch(apiDrossel, anfrage("/api/lukas/memories", { ip: "127.0.0.1" })).weiter,
+    through(apiThrottle, enquiry("/api/lukas/memories", { ip: "127.0.0.1" })).weiter,
   ).every(Boolean),
 );
-pruefe(
+check(
   "a webhook is never slowed down – a discarded message is gone",
   Array.from({ length: 50 }, () =>
-    durch(apiDrossel, anfrage("/api/whatsapp/webhook", { ip: "198.51.100.4" })).weiter,
+    through(apiThrottle, enquiry("/api/whatsapp/webhook", { ip: "198.51.100.4" })).weiter,
   ).every(Boolean),
 );
-pruefe(
+check(
   "The public chat has its own, narrower limit and is not double braked here",
-  durch(apiDrossel, anfrage("/api/public/chat", { ip: "198.51.100.4" })).weiter,
+  through(apiThrottle, enquiry("/api/public/chat", { ip: "198.51.100.4" })).weiter,
 );
-pruefe(
+check(
   "the health check always comes through – otherwise Railway kills the deployment",
   Array.from({ length: 50 }, () =>
-    durch(apiDrossel, anfrage("/healthz", { ip: "198.51.100.4" })).weiter,
+    through(apiThrottle, enquiry("/healthz", { ip: "198.51.100.4" })).weiter,
   ).every(Boolean),
 );
 
 // The address behind the proxy counts, not the proxy's.
-pruefe(
+check(
   "behind the proxy counts the real address",
-  klientIp({ ip: "10.0.0.1", headers: { "x-forwarded-for": "198.51.100.4, 10.0.0.1" } }) ===
+  clientIp({ ip: "10.0.0.1", headers: { "x-forwarded-for": "198.51.100.4, 10.0.0.1" } }) ===
     "198.51.100.4",
 );
 
 // A limit of 0 or nonsense turns off the brake instead of locking everything.
 process.env.LUKAS_RATE_LIMIT = "keine-zahl";
-drosselZuruecksetzen();
-pruefe(
+throttleReset();
+check(
   "A nonsensical limit does not lock everything out",
-  durch(apiDrossel, anfrage("/api/lukas/memories", { ip: "198.51.100.4" })).weiter,
+  through(apiThrottle, enquiry("/api/lukas/memories", { ip: "198.51.100.4" })).weiter,
 );
 delete process.env.LUKAS_RATE_LIMIT;
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log("OK — Protection: Stranger origin outside, widget and webhooks inside, limit only brakes strangers.");

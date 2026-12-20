@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 // Start only the built server against a temporary PGlite cluster.
-import { startePglite } from "../lib/db/pglite.mjs";
+import { startePglite as startPglite } from "../lib/db/pglite.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -55,7 +55,7 @@ async function check(previous) {
       await wait(250);
     }
     assert.ok(ready, "Local startup failed");
-    await assert.rejects(startePglite({ ordner: dir }), /läuft dort bereits/);
+    await assert.rejects(startPglite({ ordner: dir }), /läuft dort bereits/);
     const keys = JSON.parse(await readFile(file, "utf8"));
     assert.equal((await stat(file)).mode & 0o777, 0o600);
     for (const k of ["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL"]) {

@@ -14,9 +14,9 @@
  */
 
 /** This is how long the last reported work is still in demand. */
-export const GEDULD_MS = 90_000;
+const PATIENCE_MS = 90_000;
 
-export type Warteschritt = {
+type WaitingStep = {
   /** Date until which further requests are made. */
   frist: number;
   /** Give up and show the error. */
@@ -31,14 +31,19 @@ export type Warteschritt = {
  * @param frist     die bisherige Frist
  * @param geduldMs  Zugabe nach jedem Lebenszeichen
  */
-export function warteSchritt(
-  jetzt: number,
-  laeuft: boolean,
-  frist: number,
-  geduldMs: number = GEDULD_MS,
-): Warteschritt {
+function waitStep(
+  now: number,
+  running: boolean,
+  deadline: number,
+  patienceMs: number = PATIENCE_MS,
+): WaitingStep {
   // A sign of life resets the deadline — so it can never expire as long as he works, no matter how
   // long the train takes.
-  const neueFrist = laeuft ? jetzt + geduldMs : frist;
-  return { frist: neueFrist, aufgeben: jetzt > neueFrist };
+  const newDeadline = running ? now + patienceMs : deadline;
+  return { frist: newDeadline, aufgeben: now > newDeadline };
 }
+
+// Preserve the existing module API for consumers.
+export { PATIENCE_MS as GEDULD_MS };
+export type { WaitingStep as Warteschritt };
+export { waitStep as warteSchritt };

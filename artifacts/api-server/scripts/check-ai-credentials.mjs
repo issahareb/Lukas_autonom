@@ -48,11 +48,11 @@ rmSync(dir, { recursive: true, force: true });
 
 let n = 0;
 const ok = (bed, text) => { assert.ok(bed, text); n++; console.log("  OK", text); };
-const wirft = async (f, muster, text) => {
-  let fehler;
-  try { await f(); } catch (e) { fehler = e; }
-  assert.ok(fehler instanceof m.ZugangsFehler, `${text}: erwartet ZugangsFehler, bekam ${fehler}`);
-  assert.match(fehler.message, muster, text);
+const throws = async (f, muster, text) => {
+  let error;
+  try { await f(); } catch (e) { error = e; }
+  assert.ok(error instanceof m.ZugangsFehler, `${text}: erwartet ZugangsFehler, bekam ${error}`);
+  assert.match(error.message, muster, text);
   n++; console.log("  OK", text);
 };
 
@@ -65,9 +65,9 @@ ok(m.falscherAnbieter("openai", "sk-proj-abcdef123") === null, "Passender Schlü
 ok(m.maskiere("sk-proj-1234567890abcd") === "••••abcd", "Nur die letzten vier Zeichen sind sichtbar");
 
 // --- Netz-Attrappe ---
-const anfragen = [];
+const enquiries = [];
 globalThis.fetch = async (url, init = {}) => {
-  anfragen.push({ url: String(url), headers: init.headers ?? {} });
+  enquiries.push({ url: String(url), headers: init.headers ?? {} });
   const auth = JSON.stringify(init.headers ?? {});
   if (/api\.openai\.com\/v1\/models/.test(url)) {
     return auth.includes("sk-proj-gut") ? Response.json({ data: [{ id: "gpt-6.3-terra" }, { id: "gpt-6.3-luna" }] }) : new Response("{}", { status: 401 });
@@ -78,17 +78,17 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 await m.ladeKiZugaenge();
-await wirft(() => m.verbindeKi({ id: "openai", schluessel: "sk-xxxxxxxxxxxx" }), /Platzhalter/, "Platzhalter wird nicht einmal geprüft");
-ok(anfragen.length === 0, "… und es ging keine Anfrage raus");
-await wirft(() => m.verbindeKi({ id: "openai", schluessel: "sk-ant-api03-echt-aussehend" }), /Anthropic/, "Vertauschter Schlüssel wird benannt");
-await wirft(() => m.verbindeKi({ id: "openai", schluessel: "sk-proj-schlecht-123456" }), /lehnt den Schlüssel ab/, "Vom Anbieter abgelehnter Schlüssel wird nicht gespeichert");
+await throws(() => m.verbindeKi({ id: "openai", schluessel: "sk-xxxxxxxxxxxx" }), /Platzhalter/, "Platzhalter wird nicht einmal geprüft");
+ok(enquiries.length === 0, "… und es ging keine Anfrage raus");
+await throws(() => m.verbindeKi({ id: "openai", schluessel: "sk-ant-api03-echt-aussehend" }), /Anthropic/, "Vertauschter Schlüssel wird benannt");
+await throws(() => m.verbindeKi({ id: "openai", schluessel: "sk-proj-schlecht-123456" }), /lehnt den Schlüssel ab/, "Vom Anbieter abgelehnter Schlüssel wird nicht gespeichert");
 ok(globalThis.__kiZeilen.length === 0, "… Datenbank bleibt leer");
-await wirft(() => m.verbindeKi({ id: "anthropic", schluessel: "sk-ant-api03-neu-abcdef" }), /beim Hoster hinterlegt/, "Hoster-Variable gewinnt, Dashboard überschreibt sie nicht");
+await throws(() => m.verbindeKi({ id: "anthropic", schluessel: "sk-ant-api03-neu-abcdef" }), /beim Hoster hinterlegt/, "Hoster-Variable gewinnt, Dashboard überschreibt sie nicht");
 
 const r = await m.verbindeKi({ id: "openai", schluessel: "sk-proj-gut-1234567890" });
 ok(r.modelle === 2, "Geprüfter Schlüssel: Modellzahl kommt zurück");
-const gespeichert = globalThis.__kiZeilen.find((z) => z.id === "openai");
-ok(gespeichert && !gespeichert.geheim.includes("sk-proj"), "Gespeichert wird nur verschlüsselt");
+const saved = globalThis.__kiZeilen.find((z) => z.id === "openai");
+ok(saved && !saved.geheim.includes("sk-proj"), "Gespeichert wird nur verschlüsselt");
 ok(process.env.AI_INTEGRATIONS_OPENAI_API_KEY === "sk-proj-gut-1234567890", "Schlüssel gilt sofort zur Laufzeit");
 const ueb = m.kiZugaengeUebersicht();
 const openai = ueb.zugaenge.find((z) => z.id === "openai");
@@ -96,21 +96,21 @@ ok(openai.verbunden && openai.quelle === "dashboard" && openai.hinweis === "•�
 ok(!JSON.stringify(ueb).includes("sk-proj-gut"), "Übersicht enthält den Schlüssel nirgends");
 ok(ueb.zugaenge.find((z) => z.id === "anthropic").quelle === "hoster", "Hoster-Zugang als solcher markiert");
 
-const lokal = await m.sucheLokal();
-ok(lokal.length === 1 && lokal[0].id === "ollama" && lokal[0].modelle.includes("qwen3:14b"), "Lokale Suche findet Ollama mit Modellen, ignoriert tote Ports");
+const local = await m.sucheLokal();
+ok(local.length === 1 && local[0].id === "ollama" && local[0].modelle.includes("qwen3:14b"), "Lokale Suche findet Ollama mit Modellen, ignoriert tote Ports");
 await m.verbindeKi({ id: "endpunkt", basisUrl: "http://127.0.0.1:11434/v1/", bezeichnung: "Ollama" });
 ok(process.env.LUKAS_LOCAL_BASE_URL === "http://127.0.0.1:11434/v1", "Lokaler Endpunkt ohne Schlüssel verbunden (Schrägstrich am Ende entfernt)");
 ok(globalThis.__kiZeilen.find((z) => z.id === "endpunkt").art === "lokal", "Art: lokal");
-await wirft(() => m.verbindeKi({ id: "endpunkt", basisUrl: "file:///etc/passwd" }), /http/, "Nur http(s)-Adressen");
+await throws(() => m.verbindeKi({ id: "endpunkt", basisUrl: "file:///etc/passwd" }), /http/, "Nur http(s)-Adressen");
 
 ok(await m.trenneKi("openai"), "Trennen meldet Erfolg");
 ok(process.env.AI_INTEGRATIONS_OPENAI_API_KEY === undefined, "Nach dem Trennen ist der Schlüssel weg");
 ok(process.env.ANTHROPIC_API_KEY === "sk-ant-vom-hoster-gesetzt-1234", "Hoster-Variable bleibt beim Trennen unberührt");
 ok(!(await m.trenneKi("gibtsnicht")), "Unbekannter Anbieter: nichts getrennt");
 
-await wirft(() => m.openrouterAnmeldung("x", "y"), /Ungültig/, "OpenRouter: ungültiger Code wird vor jedem Netzaufruf abgelehnt");
+await throws(() => m.openrouterAnmeldung("x", "y"), /Ungültig/, "OpenRouter: ungültiger Code wird vor jedem Netzaufruf abgelehnt");
 
 delete process.env.LUKAS_TRESOR_SCHLUESSEL;
-await wirft(() => m.verbindeKi({ id: "google", schluessel: "AIzaSyEchtAussehend123" }), /LUKAS_TRESOR_SCHLUESSEL/, "Ohne Tresor-Schlüssel wird nie im Klartext gespeichert");
+await throws(() => m.verbindeKi({ id: "google", schluessel: "AIzaSyEchtAussehend123" }), /LUKAS_TRESOR_SCHLUESSEL/, "Ohne Tresor-Schlüssel wird nie im Klartext gespeichert");
 
 console.log(`OK — KI verbinden: ${n} Prüfungen`);

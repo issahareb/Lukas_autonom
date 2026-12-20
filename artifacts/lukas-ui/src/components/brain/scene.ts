@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { t as translate } from "@/lib/i18n";
 import * as THREE from "three";
-import { neuronSteuerung } from "./controls";
-import { BEREICHE, hash, istHub, type Gehirn, type Raum } from "./model";
+import { neuronSteuerung as neuronControls } from "./controls";
+import { BEREICHE as AREAS, hash, istHub as isHub, type Gehirn as Brain, type Raum as Room } from "./model";
 
-export type Ansicht = {
+type View = {
   sichtbar: Set<string>;
   umfeld: Map<string, number>;
   treffer: Set<string> | null;
@@ -13,10 +13,10 @@ export type Ansicht = {
   bewegung: boolean;
   invertiert?: boolean;
 };
-export type Szene = {
-  update: (a: Ansicht) => void;
+type SceneValue = {
+  update: (a: View) => void;
   fokus: (id: string | null) => void;
-  zoom: (faktor: number) => void;
+  zoom: (factorValue: number) => void;
   eintauchen: (id: string) => void;
   dispose: () => void;
 };
@@ -30,14 +30,14 @@ const FRAGMENT = `
   void main() { if(vAlpha<.001) discard; gl_FragColor=vec4(vTint,vAlpha); }
 `;
 
-export function erschaffeSzene(
+function createScene(
   box: HTMLDivElement,
   labels: HTMLDivElement,
-  g: Gehirn,
-  r: Raum,
-  waehle: (id: string | null) => void,
-  fehler: (text: string) => void,
-): Szene {
+  g: Brain,
+  r: Room,
+  choose: (id: string | null) => void,
+  error: (text: string) => void,
+): SceneValue {
   const renderer = new THREE.WebGLRenderer({
     antialias: true,
     alpha: false,
@@ -56,7 +56,7 @@ export function erschaffeSzene(
   renderer.domElement.style.touchAction = "none";
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 5000);
-  const controls = neuronSteuerung(camera, renderer.domElement);
+  const controls = neuronControls(camera, renderer.domElement);
   const ids = new Map(g.knoten.map((k, i) => [k.id, i]));
   const points = g.knoten.map((_, i) =>
     new THREE.Vector3().fromArray(r.positionen, i * 3),
@@ -64,7 +64,7 @@ export function erschaffeSzene(
   const colors = g.knoten.map(
     (k, i) =>
       new THREE.Color(
-        k.art === "identitaet" ? "#d4ed8a" : BEREICHE[r.regionen[i]].farbe,
+        k.art === "identitaet" ? "#d4ed8a" : AREAS[r.regionen[i]].farbe,
       ),
   );
   const bounds = new THREE.Box3().setFromPoints(points);
@@ -136,7 +136,7 @@ export function erschaffeSzene(
     g.knoten.map((k, i) =>
       k.art === "identitaet"
         ? 13
-        : istHub(k.art)
+        : isHub(k.art)
           ? 5.5 + Math.min(3, Math.log2(r.grad[i] + 1))
           : 3 + k.gewicht * 2,
     ),
@@ -173,7 +173,7 @@ export function erschaffeSzene(
     owners.push(owner, owner);
   };
   points.forEach((p, i) => {
-    const large = istHub(g.knoten[i].art),
+    const large = isHub(g.knoten[i].art),
       arms = large ? 7 : 3;
     const length = g.knoten[i].art === "identitaet" ? 14 : large ? 8 : 3.5;
     for (let arm = 0; arm < arms; arm++) {
@@ -220,17 +220,17 @@ export function erschaffeSzene(
     fiberColors: number[] = [],
     along: number[] = [];
   const edgePairs = g.kanten.map((e) => [ids.get(e.von)!, ids.get(e.nach)!]);
-  edgePairs.forEach(([a, b], ei) => {
+  edgePairs.forEach(([a, b], egg) => {
     const pa = points[a],
       pb = points[b],
       distance = pa.distanceTo(pb);
-    const ca = new THREE.Vector3(...BEREICHE[r.regionen[a]].mitte),
-      cb = new THREE.Vector3(...BEREICHE[r.regionen[b]].mitte);
+    const ca = new THREE.Vector3(...AREAS[r.regionen[a]].mitte),
+      cb = new THREE.Vector3(...AREAS[r.regionen[b]].mitte);
     const cross = r.regionen[a] !== r.regionen[b];
     const bend = new THREE.Vector3(
       0,
       Math.min(18, distance * 0.12),
-      (hash(g.kanten[ei].von + g.kanten[ei].nach) % 20) - 10,
+      (hash(g.kanten[egg].von + g.kanten[egg].nach) % 20) - 10,
     );
     const c1 = cross
       ? pa.clone().lerp(ca.clone().lerp(cb, 0.36), 0.7)
@@ -285,7 +285,7 @@ export function erschaffeSzene(
     el.className = "gehirn-label";
     el.hidden = true;
     el.addEventListener("click", () => {
-      if (el.dataset.id) waehle(el.dataset.id);
+      if (el.dataset.id) choose(el.dataset.id);
     });
     labels.appendChild(el);
     return el;
@@ -296,14 +296,14 @@ export function erschaffeSzene(
       const score = (i: number) =>
         (g.knoten[i].art === "identitaet"
           ? 10000
-          : istHub(g.knoten[i].art)
+          : isHub(g.knoten[i].art)
             ? 200
             : 0) + r.grad[i];
       return score(b) - score(a);
     })
     .slice(0, 90);
   const projected = new THREE.Vector3();
-  let state: Ansicht = {
+  let state: View = {
     sichtbar: new Set(g.knoten.map((k) => k.id)),
     umfeld: new Map(),
     treffer: null,
@@ -371,7 +371,7 @@ export function erschaffeSzene(
     nodeMat.uniforms.resolution.value = h * pixelRatio * 1.6;
     if (overview) home();
   };
-  const update = (a: Ansicht) => {
+  const update = (a: View) => {
     const changedSelection = a.auswahl !== state.auswahl;
     if (a.bewegung && !state.bewegung && !a.auswahl) interacted = false;
     dirty = true;
@@ -394,11 +394,11 @@ export function erschaffeSzene(
       dendriteAlpha[i] = nodeAlpha[owner] * 0.24;
     });
     g.kanten.forEach((e, i) => {
-      const da = state.umfeld.get(e.von),
+      const present = state.umfeld.get(e.von),
         db = state.umfeld.get(e.nach);
       const shown = state.sichtbar.has(e.von) && state.sichtbar.has(e.nach);
       const active =
-        state.auswahl !== null && da !== undefined && db !== undefined;
+        state.auswahl !== null && present !== undefined && db !== undefined;
       const matches =
         !state.treffer || state.treffer.has(e.von) || state.treffer.has(e.nach);
       const alpha = !shown
@@ -413,9 +413,9 @@ export function erschaffeSzene(
       for (let j = 0; j < verticesPerEdge; j++) {
         const v = i * verticesPerEdge + j;
         fiberAlpha[v] = alpha;
-        trace[v] = active && da !== db && matches ? 1 : 0;
-        phase[v] = Math.min(da ?? 0, db ?? 0);
-        direction[v] = (da ?? 0) > (db ?? 0) ? 1 : 0;
+        trace[v] = active && present !== db && matches ? 1 : 0;
+        phase[v] = Math.min(present ?? 0, db ?? 0);
+        direction[v] = (present ?? 0) > (db ?? 0) ? 1 : 0;
       }
     });
     nodeGeo.attributes.alpha.needsUpdate = true;
@@ -589,7 +589,7 @@ export function erschaffeSzene(
         best = g.knoten[i].id;
       }
     });
-    waehle(best);
+    choose(best);
   };
   const interruptFlight = () => {
     flight = null;
@@ -602,7 +602,7 @@ export function erschaffeSzene(
     e.preventDefault();
     contextLost = true;
     run();
-    fehler(
+    error(
       translate("Your device paused the 3D view. Entries are still available in the list."),
     );
   };
@@ -726,3 +726,8 @@ export function erschaffeSzene(
     },
   };
 }
+
+// Preserve the existing module API for consumers.
+export type { View as Ansicht };
+export type { SceneValue as Szene };
+export { createScene as erschaffeSzene };

@@ -24,30 +24,30 @@ import type { Request, Response, NextFunction } from "express";
  * this is hard to do over the Internet — but it costs three lines to get it right, and this token
  * opens Daechtnis, GitHub and infrastructure.
  */
-export function gleicherToken(a: string | undefined, b: string | undefined): boolean {
+function sameToken(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
-  const einA = Buffer.from(a, "utf8");
-  const einB = Buffer.from(b, "utf8");
+  const oneA = Buffer.from(a, "utf8");
+  const oneB = Buffer.from(b, "utf8");
   // Match lengths first: timingSafeEqual throws at unequal length, and one exception throws the
   // length the same way.
-  if (einA.length !== einB.length) {
+  if (oneA.length !== oneB.length) {
     // Nevertheless, compare so that the duration does not depend on the length.
-    timingSafeEqual(einA, einA);
+    timingSafeEqual(oneA, oneA);
     return false;
   }
-  return timingSafeEqual(einA, einB);
+  return timingSafeEqual(oneA, oneB);
 }
 
 /** The real address behind Railways Proxy – otherwise everything counts on an IP. */
-export function klientIp(req: Request): string {
-  const weitergeleitet = req.headers["x-forwarded-for"];
-  const erste = Array.isArray(weitergeleitet)
-    ? weitergeleitet[0]
-    : weitergeleitet?.split(",")[0];
-  return erste?.trim() || req.ip || "?";
+function clientIp(req: Request): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  const first = Array.isArray(forwarded)
+    ? forwarded[0]
+    : forwarded?.split(",")[0];
+  return first?.trim() || req.ip || "?";
 }
 
-const istSchleife = (ip: string) =>
+const isLoop = (ip: string) =>
   ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
 
 /*
@@ -55,32 +55,32 @@ const istSchleife = (ip: string) =>
  * where it's right. It's protected elsewhere — its own host list and its own narrower limit in
  * public.ts.
  */
-const istOeffentlich = (pfad: string) =>
-  pfad.startsWith("/api/public/") ||
-  pfad === "/api/whatsapp/webhook" ||
-  pfad === "/api/telefon/eingehend" ||
-  pfad === "/api/sms/eingehend" ||
-  pfad === "/healthz";
+const isPublic = (pathValue: string) =>
+  pathValue.startsWith("/api/public/") ||
+  pathValue === "/api/whatsapp/webhook" ||
+  pathValue === "/api/telefon/eingehend" ||
+  pathValue === "/api/sms/eingehend" ||
+  pathValue === "/healthz";
 
-const istApi = (pfad: string) => pfad.startsWith("/api/");
+const isApi = (pathValue: string) => pathValue.startsWith("/api/");
 
-function eigeneHosts(req: Request): string[] {
+function ownHosts(req: Request): string[] {
   const host = req.headers.host?.split(":")[0];
   return host ? [host] : [];
 }
 
-function erlaubteListe(): string[] {
+function permittedList(): string[] {
   return (process.env.LUKAS_ALLOWED_ORIGINS ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
-    .map((eintrag) => {
+    .map((entry) => {
       // Both "https://foo.de" and "foo.com" should work - otherwise it will fail on a forgotten
       // scheme.
       try {
-        return new URL(eintrag).hostname;
+        return new URL(entry).hostname;
       } catch {
-        return eintrag.replace(/^https?:\/\//, "").split("/")[0];
+        return entry.replace(/^https?:\/\//, "").split("/")[0];
       }
     });
 }
@@ -89,19 +89,19 @@ function erlaubteListe(): string[] {
  * Can this origin read the private API in the browser? No origin header means no browser
  * cross-origin — a server call, curl, or the same page. That's allowed; it's secured by the token.
  */
-export function herkunftErlaubt(req: Request, herkunft: string | undefined): boolean {
-  if (!istApi(req.path) || istOeffentlich(req.path)) return true;
-  if (!herkunft) return true;
+function originAllowed(req: Request, originValue: string | undefined): boolean {
+  if (!isApi(req.path) || isPublic(req.path)) return true;
+  if (!originValue) return true;
 
   let host: string;
   try {
-    host = new URL(herkunft).hostname;
+    host = new URL(originValue).hostname;
   } catch {
     return false;
   }
 
-  if (eigeneHosts(req).includes(host)) return true;
-  if (erlaubteListe().includes(host)) return true;
+  if (ownHosts(req).includes(host)) return true;
+  if (permittedList().includes(host)) return true;
   // In development operation, the surface runs on its own port.
   if (process.env.NODE_ENV === "development" && (host === "localhost" || host === "127.0.0.1")) {
     return true;
@@ -113,12 +113,12 @@ export function herkunftErlaubt(req: Request, herkunft: string | undefined): boo
  * Consciously, the library, and not its own headers: answering the pre-request (OPTIONS) correctly
  * has more pitfalls than it looks.
  */
-export function korsRegeln(
+function korsRules(
   req: Request,
-  callback: (fehler: Error | null, optionen: { origin: boolean; credentials: boolean }) => void,
+  callback: (errorValue: Error | null, options: { origin: boolean; credentials: boolean }) => void,
 ): void {
   callback(null, {
-    origin: herkunftErlaubt(req, req.headers.origin),
+    origin: originAllowed(req, req.headers.origin),
     credentials: false,
   });
 }
@@ -151,18 +151,18 @@ const CSP = [
  * The widget and its demo page are left out: they are embedded in foreign sites, and there the
  * foreign side's CSP applies anyway.
  */
-const ohneCsp = (pfad: string) => pfad === "/widget.js" || pfad.startsWith("/embed-demo");
+const withoutCsp = (pathValue: string) => pathValue === "/widget.js" || pathValue.startsWith("/embed-demo");
 
-export function sicherheitsKopfzeilen(req: Request, res: Response, next: NextFunction): void {
+function securityHeaders(req: Request, res: Response, next: NextFunction): void {
   /*
    * LUKAS_CSP=off turns it off, LUKAS-CSP=report only reports instead of blocking. Report mode is
    * the honest way to introduce a CSP: if something breaks, you see it in the browser console,
    * instead of the dashboard remaining white.
    */
-  const modus = (process.env.LUKAS_CSP ?? "an").trim().toLowerCase();
-  if (modus !== "off" && !ohneCsp(req.path)) {
+  const mode = (process.env.LUKAS_CSP ?? "an").trim().toLowerCase();
+  if (mode !== "off" && !withoutCsp(req.path)) {
     res.setHeader(
-      modus === "report" ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy",
+      mode === "report" ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy",
       // Safari does not consistently match a WebSocket against connect-src self.
       // Allow only this response's validated host, never a scheme-wide wildcard.
       /^[a-z0-9.-]+(?::[0-9]{1,5})?$/i.test(req.headers.host ?? "")
@@ -184,20 +184,20 @@ export function sicherheitsKopfzeilen(req: Request, res: Response, next: NextFun
    */
   res.setHeader("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)");
 
-  const ueberHttps =
+  const overHttps =
     req.secure || String(req.headers["x-forwarded-proto"] ?? "").split(",")[0].trim() === "https";
-  if (ueberHttps) {
+  if (overHttps) {
     res.setHeader("Strict-Transport-Security", "max-age=15552000; includeSubDomains");
   }
   next();
 }
 
-type Eimer = { anzahl: number; zuruecksetzenUm: number };
-const eimer = new Map<string, Eimer>();
+type Buckets = { anzahl: number; zuruecksetzenUm: number };
+const buckets = new Map<string, Buckets>();
 
 /** Only for the test: empty the number. */
-export function drosselZuruecksetzen(): void {
-  eimer.clear();
+function throttleReset(): void {
+  buckets.clear();
 }
 
 /*
@@ -207,39 +207,48 @@ export function drosselZuruecksetzen(): void {
  * several lists every half minute, and a long chat response is ONE request that stays open for
  * minutes — so it counts only once.
  */
-export function apiDrossel(req: Request, res: Response, next: NextFunction): void {
-  if (!istApi(req.path) || istOeffentlich(req.path)) return void next();
+function apiThrottle(req: Request, res: Response, next: NextFunction): void {
+  if (!isApi(req.path) || isPublic(req.path)) return void next();
 
-  const ip = klientIp(req);
+  const ip = clientIp(req);
   // Lukas himself calls over the loop, not the net. Locking himself out would be the most dumb way
   // to get to a limit.
-  if (istSchleife(ip)) return void next();
+  if (isLoop(ip)) return void next();
 
-  const grenze = Number(process.env.LUKAS_RATE_LIMIT ?? 240);
-  if (!Number.isFinite(grenze) || grenze <= 0) return void next();
+  const limit = Number(process.env.LUKAS_RATE_LIMIT ?? 240);
+  if (!Number.isFinite(limit) || limit <= 0) return void next();
 
-  const fenster = 60_000;
-  const jetzt = Date.now();
-  const vorhanden = eimer.get(ip);
+  const window = 60_000;
+  const nowValue = Date.now();
+  const existing = buckets.get(ip);
 
-  if (!vorhanden || vorhanden.zuruecksetzenUm <= jetzt) {
+  if (!existing || existing.zuruecksetzenUm <= nowValue) {
     // Clean up as long as it is cheap: otherwise the table will continue to change with each new
     // address, even if there is no one left.
-    if (eimer.size > 5000) {
-      for (const [schluessel, wert] of eimer) {
-        if (wert.zuruecksetzenUm <= jetzt) eimer.delete(schluessel);
+    if (buckets.size > 5000) {
+      for (const [key, value] of buckets) {
+        if (value.zuruecksetzenUm <= nowValue) buckets.delete(key);
       }
     }
-    eimer.set(ip, { anzahl: 1, zuruecksetzenUm: jetzt + fenster });
+    buckets.set(ip, { anzahl: 1, zuruecksetzenUm: nowValue + window });
     return void next();
   }
 
-  vorhanden.anzahl++;
-  if (vorhanden.anzahl > grenze) {
-    const sekunden = Math.max(1, Math.ceil((vorhanden.zuruecksetzenUm - jetzt) / 1000));
-    res.setHeader("Retry-After", String(sekunden));
-    res.status(429).json({ error: "Zu viele Anfragen — kurz durchatmen.", retryAfter: sekunden });
+  existing.anzahl++;
+  if (existing.anzahl > limit) {
+    const seconds = Math.max(1, Math.ceil((existing.zuruecksetzenUm - nowValue) / 1000));
+    res.setHeader("Retry-After", String(seconds));
+    res.status(429).json({ error: "Zu viele Anfragen — kurz durchatmen.", retryAfter: seconds });
     return;
   }
   next();
 }
+
+// Preserve the existing module API for consumers.
+export { sameToken as gleicherToken };
+export { clientIp as klientIp };
+export { originAllowed as herkunftErlaubt };
+export { korsRules as korsRegeln };
+export { securityHeaders as sicherheitsKopfzeilen };
+export { throttleReset as drosselZuruecksetzen };
+export { apiThrottle as apiDrossel };

@@ -9,38 +9,43 @@
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
 
-const ABSTAND_MS = 30 * 60_000;
-let letzteMail = 0;
+const DISTANCE_MS = 30 * 60_000;
+let lastMail = 0;
 
-export function alarmText(zeilen: { id: number; betreff: string; text: string }[]): string {
-  return `Lukas meldet ${zeilen.length} dringende Sache${zeilen.length === 1 ? "" : "n"}:\n\n` +
-    zeilen.map(z => `#${z.id} ${z.betreff}\n${z.text.slice(0, 600)}`).join("\n\n") +
+export function alarmText(lines: { id: number; betreff: string; text: string }[]): string {
+  return `Lukas meldet ${lines.length} dringende Sache${lines.length === 1 ? "" : "n"}:\n\n` +
+    lines.map(z => `#${z.id} ${z.betreff}\n${z.text.slice(0, 600)}`).join("\n\n") +
     "\n\nDashboard: Posteingang. Diese Mail ist automatisch und gebündelt.";
 }
 
-export async function pruefeAlarme(senden: (an: string, betreff: string, text: string) => Promise<unknown>, jetzt = Date.now()): Promise<number> {
+async function checkAlerts(send: (an: string, subject: string, text: string) => Promise<unknown>, nowValue = Date.now()): Promise<number> {
   const an = process.env.LUKAS_ALARM_EMAIL?.trim();
-  if (!an || jetzt - letzteMail < ABSTAND_MS) return 0;
+  if (!an || nowValue - lastMail < DISTANCE_MS) return 0;
   const { rows } = await pool.query<{ id: number; betreff: string; text: string }>(`SELECT id, betreff, text FROM lukas_meldungen
     WHERE dringend AND status='offen' AND alarmiert_at IS NULL AND created_at > now() - interval '24 hours' ORDER BY id LIMIT 10`);
   if (!rows.length) return 0;
   // First mark, then send: rather missed one mail than ten double.
   await pool.query("UPDATE lukas_meldungen SET alarmiert_at=now() WHERE id = ANY($1::int[])", [rows.map(r => r.id)]);
-  letzteMail = jetzt;
-  await senden(an, `Lukas: ${rows.length} dringende Meldung${rows.length === 1 ? "" : "en"}`, alarmText(rows));
+  lastMail = nowValue;
+  await send(an, `Lukas: ${rows.length} dringende Meldung${rows.length === 1 ? "" : "en"}`, alarmText(rows));
   return rows.length;
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
-export function starteAlarme(): void {
+function startAlerts(): void {
   if (timer || !process.env.LUKAS_ALARM_EMAIL?.trim()) return;
-  const tick = () => void import("./email").then(({ sendEmail }) => pruefeAlarme(sendEmail))
+  const tick = () => void import("./email").then(({ sendEmail }) => checkAlerts(sendEmail))
     .catch(() => logger.warn("Alarm failed"));
   timer = setInterval(tick, 2 * 60_000);
   timer.unref();
   logger.info("Alert mails for urgent notifications active");
 }
-export function stopAlarme(): void {
+function stopAlerts(): void {
   if (timer) clearInterval(timer);
   timer = undefined;
 }
+
+// Preserve the existing module API for consumers.
+export { checkAlerts as pruefeAlarme };
+export { startAlerts as starteAlarme };
+export { stopAlerts as stopAlarme };

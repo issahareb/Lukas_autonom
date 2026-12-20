@@ -9,7 +9,7 @@
  * pulling half the server along.
  */
 
-const MCP_WICHTIG: RegExp[] = [
+const MCP_IMPORTANT: RegExp[] = [
   /*
    * The INSTRUCTION is before the tool – and that is not a question of taste. Higgsfield delivers a
    * finished workflow for each multi-stage production: multi-scene narrative video, edit as a
@@ -34,13 +34,16 @@ const MCP_WICHTIG: RegExp[] = [
  * Sort by purpose: Important first, within one stage the order of the server is preserved, the rest
  * hangs at the back and falls under the lid first.
  */
-export function ordneMcpWerkzeuge<T extends { name: string }>(tools: T[]): T[] {
+function sortMcpTools<T extends { name: string }>(tools: T[]): T[] {
   const rang = (name: string) => {
-    const i = MCP_WICHTIG.findIndex((re) => re.test(name));
-    return i === -1 ? MCP_WICHTIG.length : i;
+    const i = MCP_IMPORTANT.findIndex((re) => re.test(name));
+    return i === -1 ? MCP_IMPORTANT.length : i;
   };
   return tools
     .map((tool, i) => ({ tool, rang: rang(tool.name), i }))
     .sort((a, b) => a.rang - b.rang || a.i - b.i)
     .map((e) => e.tool);
 }
+
+// Preserve the existing module API for consumers.
+export { sortMcpTools as ordneMcpWerkzeuge };

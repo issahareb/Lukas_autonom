@@ -65,10 +65,10 @@ try {
   assert.equal(rows.get('call-c').auswertung,'fehler','visible failure instead of dropped lead');
   assert.equal(mails.length,1);
   modelFails=false;
-  for (const kategorie of ['anfrage','sonstiges','unklar']) {
-    const id='internal-'+kategorie;
+  for (const category of ['anfrage','sonstiges','unklar']) {
+    const id='internal-'+category;
     const call=await preparePhoneEnquiry(id,'4915100000004',undefined,()=>{});
-    summary={...base,kategorie,weitergabe:'offen',zusammenfassung:'Die Person fragt nach dem Firmeneintrag.',ergebnis:'Adresse abgeglichen.',naechsteSchritte:'Unterlagen anfordern.'};
+    summary={...base,kategorie: category,weitergabe:'offen',zusammenfassung:'Die Person fragt nach dem Firmeneintrag.',ergebnis:'Adresse abgeglichen.',naechsteSchritte:'Unterlagen anfordern.'};
     call.observe(fragment);await call.close();
     assert.equal(rows.get(id).zusammenfassung,summary.zusammenfassung,'every category retains its internal note with pending forwarding');
     assert.equal(JSON.parse(rows.get(id).details).naechsteSchritte,'Unterlagen anfordern.');

@@ -3,7 +3,7 @@
 import { Router } from "express";
 import { pool } from "@workspace/db";
 import { z } from "zod";
-import { telefonNummer } from "../lib/phone-number";
+import { telefonNummer as phoneNumber } from "../lib/phone-number";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -42,7 +42,7 @@ router.put("/telefon/anfragen/personal-number", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   const input = z.object({ number: z.string().trim().max(48).regex(/^\+?[0-9][0-9 ()/.-]*$/).nullable() }).strict().safeParse(req.body);
   if (!input.success) return void res.status(400).json({ error: "Invalid number." });
-  const number = input.data.number === null ? null : telefonNummer(input.data.number);
+  const number = input.data.number === null ? null : phoneNumber(input.data.number);
   if (number === "") return void res.status(400).json({ error: "Invalid number." });
   try {
     await pool.query(`INSERT INTO lukas_phone_inbox_settings(id,personal_number) VALUES(1,$1)

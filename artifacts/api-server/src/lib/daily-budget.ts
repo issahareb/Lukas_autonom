@@ -14,15 +14,15 @@
  * LUKAS_LOCAL_BILLABLE=true includes the local route in this product's UTC daily count.
  */
 import { db } from "@workspace/db";
-import { tageskostenTable } from "@workspace/db";
+import { tageskostenTable as dailyCostsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { hasUnmeasuredUsage, isBillable, noteUnmeasuredUsage } from "./daily-usage-gaps";
 export { noteUnmeasuredUsage };
 import { logger } from "./logger";
-import type { VerbrauchsQuelle } from "./usage-source";
+import type { VerbrauchsQuelle as UsageSource } from "./usage-source";
 
-const WARNUNG = () => Number(process.env.LUKAS_TAGESBUDGET_WARNUNG ?? 2_000_000);
-const STOPP = () => Number(process.env.LUKAS_TAGESBUDGET_STOPP ?? 0);
+const WARNING = () => Number(process.env.LUKAS_TAGESBUDGET_WARNUNG ?? 2_000_000);
+const STOP = () => Number(process.env.LUKAS_TAGESBUDGET_STOPP ?? 0);
 
 // A later successful read cannot recover a missed asynchronous write. Hold
 // unattended work in this process for the affected UTC day if a limit is set.
@@ -30,19 +30,19 @@ const STOPP = () => Number(process.env.LUKAS_TAGESBUDGET_STOPP ?? 0);
 let lastMissingWrite = "";
 
 /** The tag in UTC — same limit as in the protocols. */
-export function heute(): string {
+function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
 
-export async function verbucheTag(input: {
+async function recordTag(input: {
   provider: string;
   model: string;
   rein: number;
   raus: number;
   ausCache?: number;
   inCache?: number;
-  quelle?: VerbrauchsQuelle;
+  quelle?: UsageSource;
 }): Promise<void> {
   if (!isBillable(input.provider)) return;
   if (![input.rein, input.raus, input.ausCache ?? 0, input.inCache ?? 0]
@@ -50,10 +50,10 @@ export async function verbucheTag(input: {
     noteUnmeasuredUsage(input.provider);
     return;
   }
-  const tag = heute();
+  const tag = today();
   try {
     await db
-      .insert(tageskostenTable)
+      .insert(dailyCostsTable)
       .values({
         tag,
         provider: input.provider,
@@ -71,13 +71,13 @@ export async function verbucheTag(input: {
        * autonomen Betrieb laufen Dinge nebeneinander.
        */
       .onConflictDoUpdate({
-        target: [tageskostenTable.tag, tageskostenTable.provider, tageskostenTable.model, tageskostenTable.quelle],
+        target: [dailyCostsTable.tag, dailyCostsTable.provider, dailyCostsTable.model, dailyCostsTable.quelle],
         set: {
-          aufrufe: sql`${tageskostenTable.aufrufe} + 1`,
-          rein: sql`${tageskostenTable.rein} + ${input.rein}`,
-          raus: sql`${tageskostenTable.raus} + ${input.raus}`,
-          ausCache: sql`${tageskostenTable.ausCache} + ${input.ausCache ?? 0}`,
-          inCache: sql`${tageskostenTable.inCache} + ${input.inCache ?? 0}`,
+          aufrufe: sql`${dailyCostsTable.aufrufe} + 1`,
+          rein: sql`${dailyCostsTable.rein} + ${input.rein}`,
+          raus: sql`${dailyCostsTable.raus} + ${input.raus}`,
+          ausCache: sql`${dailyCostsTable.ausCache} + ${input.ausCache ?? 0}`,
+          inCache: sql`${dailyCostsTable.inCache} + ${input.inCache ?? 0}`,
           aktualisiert: new Date(),
         },
       });
@@ -88,7 +88,7 @@ export async function verbucheTag(input: {
   }
 }
 
-export type Tagesstand = {
+type DailyTotal = {
   tag: string;
   tokens: number;
   aufrufe: number;
@@ -100,57 +100,57 @@ export type Tagesstand = {
   jeModell: Array<{ model: string; provider: string; tokens: number; aufrufe: number }>;
 };
 
-export async function tagesstand(): Promise<Tagesstand> {
-  const tag = heute();
-  let problem: Tagesstand["problem"];
-  let zeilen: Array<{ provider: string; model: string; rein: number; raus: number; ausCache: number; inCache: number; aufrufe: number }> = [];
+async function dailyTotal(): Promise<DailyTotal> {
+  const tag = today();
+  let problem: DailyTotal["problem"];
+  let lines: Array<{ provider: string; model: string; rein: number; raus: number; ausCache: number; inCache: number; aufrufe: number }> = [];
   try {
-    zeilen = await db
+    lines = await db
       .select({
-        provider: tageskostenTable.provider,
-        model: tageskostenTable.model,
-        rein: tageskostenTable.rein,
-        raus: tageskostenTable.raus,
-        ausCache: tageskostenTable.ausCache,
-        inCache: tageskostenTable.inCache,
-        aufrufe: tageskostenTable.aufrufe,
+        provider: dailyCostsTable.provider,
+        model: dailyCostsTable.model,
+        rein: dailyCostsTable.rein,
+        raus: dailyCostsTable.raus,
+        ausCache: dailyCostsTable.ausCache,
+        inCache: dailyCostsTable.inCache,
+        aufrufe: dailyCostsTable.aufrufe,
       })
-      .from(tageskostenTable)
-      .where(eq(tageskostenTable.tag, tag));
+      .from(dailyCostsTable)
+      .where(eq(dailyCostsTable.tag, tag));
   } catch (err) {
     problem = "read";
     logger.debug({ err }, "Day not readable");
   }
 
-  const summe = (z: typeof zeilen[number]) => z.rein + z.raus + (z.ausCache ?? 0) + (z.inCache ?? 0);
-  const tokens = zeilen.reduce((s, z) => s + summe(z), 0);
-  const aufrufe = zeilen.reduce((s, z) => s + z.aufrufe, 0);
-  const warnung = WARNUNG();
-  const stopp = STOPP();
+  const sum = (z: typeof lines[number]) => z.rein + z.raus + (z.ausCache ?? 0) + (z.inCache ?? 0);
+  const tokens = lines.reduce((s, z) => s + sum(z), 0);
+  const calls = lines.reduce((s, z) => s + z.aufrufe, 0);
+  const warning = WARNING();
+  const stop = STOP();
   if (hasUnmeasuredUsage(tag)) problem = "invalid-usage";
   if (lastMissingWrite === tag) problem = "write";
   const valid = (value: number) => Number.isSafeInteger(value) && value >= 0;
-  if (!valid(tokens) || !valid(aufrufe) || zeilen.some(z =>
+  if (!valid(tokens) || !valid(calls) || lines.some(z =>
     ![z.rein, z.raus, z.ausCache ?? 0, z.inCache ?? 0, z.aufrufe].every(valid))) problem = "invalid-usage";
-  if (!valid(stopp)) problem = "invalid-limit";
+  if (!valid(stop)) problem = "invalid-limit";
 
-  const modelle = new Map<string, Tagesstand["jeModell"][number]>();
-  for (const z of zeilen) {
+  const models = new Map<string, DailyTotal["jeModell"][number]>();
+  for (const z of lines) {
     const key = JSON.stringify([z.provider, z.model]);
-    const m = modelle.get(key) ?? { model: z.model, provider: z.provider, tokens: 0, aufrufe: 0 };
-    m.tokens += summe(z); m.aufrufe += z.aufrufe; modelle.set(key, m);
+    const m = models.get(key) ?? { model: z.model, provider: z.provider, tokens: 0, aufrufe: 0 };
+    m.tokens += sum(z); m.aufrufe += z.aufrufe; models.set(key, m);
   }
 
   return {
     tag,
     tokens,
-    aufrufe,
-    warnung,
-    stopp,
+    aufrufe: calls,
+    warnung: warning,
+    stopp: stop,
     ...(problem ? { problem } : {}),
-    ueberWarnung: warnung > 0 && tokens >= warnung,
-    ueberStopp: stopp > 0 && tokens >= stopp,
-    jeModell: [...modelle.values()]
+    ueberWarnung: warning > 0 && tokens >= warning,
+    ueberStopp: stop > 0 && tokens >= stop,
+    jeModell: [...models.values()]
       .sort((a, b) => b.tokens - a.tokens),
   };
 }
@@ -161,29 +161,29 @@ export async function tagesstand(): Promise<Tagesstand> {
  * for himself whether it is worth it. Autonomous runs are braked, i.e. exactly what spends money
  * without supervision.
  */
-export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<{ weiter: boolean; grund?: string; stand: Tagesstand }> {
-  const stand = await tagesstand();
+export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<{ weiter: boolean; grund?: string; stand: DailyTotal }> {
+  const stand = await dailyTotal();
   if (stand.problem && !opts.istBetreiber && (stand.stopp > 0 || stand.problem === "invalid-limit")) {
-    const grund = stand.problem === "invalid-limit"
+    const reason = stand.problem === "invalid-limit"
       ? "Die Tagesgrenze ist ungültig. Autonome Läufe pausieren, bis eine gültige Grenze festgelegt ist."
       : "Der heutige Tokenverbrauch ist unvollständig. Autonome Läufe pausieren, solange die Tagesgrenze nicht verlässlich geprüft werden kann.";
     logger.warn({ problem: stand.problem }, "Daily budget not verifiable");
-    return { weiter: false, grund, stand };
+    return { weiter: false, grund: reason, stand };
   }
   if (stand.ueberStopp && !opts.istBetreiber) {
-    const grund =
+    const reason =
       `Tagesbudget aufgebraucht: ${stand.tokens.toLocaleString("de-DE")} von ` +
       `${stand.stopp.toLocaleString("de-DE")} Tokens. Autonome Läufe pausieren bis morgen; ` +
       `{{BETREIBERS}} eigene Anfragen laufen weiter.`;
     logger.warn({ tokens: stand.tokens, stopp: stand.stopp }, "Daily budget reached — pause autonomous runs");
-    return { weiter: false, grund, stand };
+    return { weiter: false, grund: reason, stand };
   }
   return { weiter: true, stand };
 }
 
 /** The set for the system prompt when it gets tight. */
-export async function budgetHinweis(): Promise<string> {
-  const stand = await tagesstand();
+async function budgetHint(): Promise<string> {
+  const stand = await dailyTotal();
   if (stand.problem) return "Der Tagesverbrauch oder die Tagesgrenze lässt sich gerade nicht zuverlässig prüfen. Keine Aussagen über verbleibendes Guthaben ableiten.";
   if (!stand.ueberWarnung) return "";
   return (
@@ -193,3 +193,10 @@ export async function budgetHinweis(): Promise<string> {
     `Wenn eine Aufgabe teuer wird, sag es {{BETREIBER}}, statt sie stillschweigend durchzuziehen.`
   );
 }
+
+// Preserve the existing module API for consumers.
+export { today as heute };
+export { recordTag as verbucheTag };
+export type { DailyTotal as Tagesstand };
+export { dailyTotal as tagesstand };
+export { budgetHint as budgetHinweis };

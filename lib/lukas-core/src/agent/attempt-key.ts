@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { aktionsFingerabdruck } from "./action-ledger.ts";
+import { aktionsFingerabdruck as actionFingerprint } from "./action-ledger.ts";
 import { toolArguments } from "./strict-json.ts";
 
 /** For per-turn duplicate detection only. Never use as authorization.
@@ -11,11 +11,11 @@ export function attemptKey(call: {name: string; arguments: string}): string {
   const input = toolArguments(call.arguments);
   if (input) {
     try {
-      return aktionsFingerabdruck(call.name, input);
+      return actionFingerprint(call.name, input);
     } catch (error) {
       // A very deep tree can exceed the recursive canonicalizer's stack.
       if (!(error instanceof RangeError)) throw error;
     }
   }
-  return aktionsFingerabdruck(call.name, call.arguments);
+  return actionFingerprint(call.name, call.arguments);
 }

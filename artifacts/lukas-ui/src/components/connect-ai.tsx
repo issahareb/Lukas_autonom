@@ -5,10 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { ExternalLink, HardDrive, KeyRound, LogIn, Plug, RefreshCw, Search, ShieldCheck, Unplug } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { KiLogo } from "@/components/ai-logo";
-import { MorphKnopf, type KnopfZustand } from "@/components/morph-button";
+import { KiLogo as AiLogo } from "@/components/ai-logo";
+import { MorphKnopf, type KnopfZustand as KnopfState } from "@/components/morph-button";
 import { api } from "@/lib/lukas-api";
-import { useSprache } from "@/lib/i18n";
+import { useSprache as useLanguage } from "@/lib/i18n";
 
 /*
  * Connect AI — three ways, as with Hermes Agent, only without terminal: login — OpenRouter account
@@ -17,107 +17,107 @@ import { useSprache } from "@/lib/i18n";
  * automatically searched for each key is checked before being saved with the provider. The server
  * never shows more than the last four characters.
  */
-export type Zugang = {
+type Access = {
   id: "openai" | "anthropic" | "google" | "openrouter" | "endpunkt";
   name: string; verbunden: boolean; quelle: "hoster" | "dashboard" | null;
   art?: "schluessel" | "anmeldung" | "lokal"; hinweis?: string; basisUrl?: string | null; schluesselUrl: string;
 };
 type Vorlage = { id: string; name: string; basisUrl: string; schluessel: boolean; lokal?: boolean; schluesselUrl?: string };
-type Uebersicht = { zugaenge: Zugang[]; vorlagen: Vorlage[]; tresor: boolean; modelle?: number };
-type Lokal = { id: string; name: string; basisUrl: string; modelle: string[] };
+type Overview = { zugaenge: Access[]; vorlagen: Vorlage[]; tresor: boolean; modelle?: number };
+type Local = { id: string; name: string; basisUrl: string; modelle: string[] };
 
-type Weg = "anmelden" | "schluessel" | "lokal";
+type Away = "anmelden" | "schluessel" | "lokal";
 
 const LOGO: Record<string, string> = { openai: "openai", anthropic: "claude", google: "gemini", openrouter: "openrouter", xai: "grok" };
 const MUSTER: Record<string, RegExp> = { openai: /^sk-(?!ant-|or-)/, anthropic: /^sk-ant-/, google: /^AIza/, openrouter: /^sk-or-/ };
-const NAMEN: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter" };
+const NAMES: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter" };
 
 /* - - - PKCE for OpenRouter registration - -- */
-function zufall(laenge = 64): string {
+function random(lengthValue = 64): string {
   const z = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
-  const b = crypto.getRandomValues(new Uint8Array(laenge));
+  const b = crypto.getRandomValues(new Uint8Array(lengthValue));
   return Array.from(b, (x) => z[x % z.length]).join("");
 }
 async function challenge(verifier: string): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-function rueckkehrUrl(): string {
+function returnPathUrl(): string {
   const basis = (import.meta.env.BASE_URL ?? "/").replace(/\/?$/, "/");
   return `${location.origin}${basis}oauth-return.html`;
 }
 
-export function KiVerbinden({ onVerbunden, kompakt = false }: { onVerbunden?: (anzahl: number) => void; kompakt?: boolean }) {
-  const { t } = useSprache();
-  const [daten, setDaten] = useState<Uebersicht | null>(null);
-  const [weg, setWeg] = useState<Weg>("anmelden");
-  const [fehler, setFehler] = useState<string | null>(null);
-  const [meldung, setMeldung] = useState<string | null>(null);
+function AiConnect({ onVerbunden: onConnected, kompakt: compact = false }: { onVerbunden?: (count: number) => void; kompakt?: boolean }) {
+  const { t } = useLanguage();
+  const [dataValue, setData] = useState<Overview | null>(null);
+  const [away, setAway] = useState<Away>("anmelden");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const laden = useCallback(async () => {
-    try { setDaten(await api<Uebersicht>("/lukas/ki/zugaenge")); }
-    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Error")); }
+  const load = useCallback(async () => {
+    try { setData(await api<Overview>("/lukas/ki/zugaenge")); }
+    catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Error")); }
   }, [t]);
-  useEffect(() => { void laden(); }, [laden]);
+  useEffect(() => { void load(); }, [load]);
 
-  const verbundene = (daten?.zugaenge ?? []).filter((z) => z.verbunden);
-  useEffect(() => { onVerbunden?.(verbundene.length); }, [verbundene.length, onVerbunden]);
+  const connected = (dataValue?.zugaenge ?? []).filter((z) => z.verbunden);
+  useEffect(() => { onConnected?.(connected.length); }, [connected.length, onConnected]);
 
-  const nachVerbinden = (d: Uebersicht, name: string) => {
-    setDaten(d); setFehler(null);
-    setMeldung(d.modelle ? t("{name} connected — {n} models available.", { name, n: d.modelle }) : t("{name} connected.", { name }));
+  const afterConnect = (d: Overview, name: string) => {
+    setData(d); setError(null);
+    setNotice(d.modelle ? t("{name} connected — {n} models available.", { name, n: d.modelle }) : t("{name} connected.", { name }));
   };
 
   /* --- OpenRouter registration: popup, otherwise forwarding --- */
-  const [anmeldung, setAnmeldung] = useState<KnopfZustand>("bereit");
+  const [login, setLogin] = useState<KnopfState>("bereit");
   const verifierRef = useRef<string | null>(null);
-  const codeEinloesen = useCallback(async (code: string, verifier: string) => {
-    setAnmeldung("laedt"); setFehler(null);
+  const codeRedeem = useCallback(async (code: string, verifier: string) => {
+    setLogin("laedt"); setError(null);
     try {
-      nachVerbinden(await api<Uebersicht>("/lukas/ki/openrouter/code", { body: { code, verifier } }), "OpenRouter");
-      setAnmeldung("ok");
-    } catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Sign-in failed")); setAnmeldung("bereit"); }
+      afterConnect(await api<Overview>("/lukas/ki/openrouter/code", { body: { code, verifier } }), "OpenRouter");
+      setLogin("ok");
+    } catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Sign-in failed")); setLogin("bereit"); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t]);
   useEffect(() => {
-    const nachricht = (e: MessageEvent) => {
+    const messageValue = (e: MessageEvent) => {
       if (e.origin !== location.origin || e.data?.lukasOauth !== "openrouter" || !verifierRef.current) return;
-      void codeEinloesen(String(e.data.code), verifierRef.current);
+      void codeRedeem(String(e.data.code), verifierRef.current);
       verifierRef.current = null;
     };
-    window.addEventListener("message", nachricht);
+    window.addEventListener("message", messageValue);
     // Return by forwarding (popup was blocked)
     const code = sessionStorage.getItem("lukas_oauth_code");
     const verifier = sessionStorage.getItem("lukas_oauth_verifier");
     if (code && verifier) {
       sessionStorage.removeItem("lukas_oauth_code"); sessionStorage.removeItem("lukas_oauth_verifier");
-      void codeEinloesen(code, verifier);
+      void codeRedeem(code, verifier);
     }
-    return () => window.removeEventListener("message", nachricht);
-  }, [codeEinloesen]);
+    return () => window.removeEventListener("message", messageValue);
+  }, [codeRedeem]);
 
-  const anmelden = async () => {
-    setFehler(null);
-    const verifier = zufall();
-    const url = `https://openrouter.ai/auth?${new URLSearchParams({ callback_url: rueckkehrUrl(), code_challenge: await challenge(verifier), code_challenge_method: "S256" })}`;
+  const loginValue = async () => {
+    setError(null);
+    const verifier = random();
+    const url = `https://openrouter.ai/auth?${new URLSearchParams({ callback_url: returnPathUrl(), code_challenge: await challenge(verifier), code_challenge_method: "S256" })}`;
     verifierRef.current = verifier;
-    const fenster = window.open(url, "lukas-openrouter", "popup,width=520,height=720");
-    if (!fenster) {
+    const windowValue = window.open(url, "lukas-openrouter", "popup,width=520,height=720");
+    if (!windowValue) {
       sessionStorage.setItem("lukas_oauth_verifier", verifier);
       sessionStorage.setItem("lukas_einrichtung_weiter", "ki");
       location.assign(url);
       return;
     }
-    setAnmeldung("laedt");
-    const blick = setInterval(() => { if (fenster.closed) { clearInterval(blick); setAnmeldung((z) => (z === "laedt" && verifierRef.current ? "bereit" : z)); } }, 600);
+    setLogin("laedt");
+    const view = setInterval(() => { if (windowValue.closed) { clearInterval(view); setLogin((z) => (z === "laedt" && verifierRef.current ? "bereit" : z)); } }, 600);
   };
 
-  const trennen = async (z: Zugang) => {
-    try { setDaten(await api<Uebersicht>(`/lukas/ki/zugaenge/${z.id}`, { method: "DELETE" })); setMeldung(null); }
-    catch (e) { setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Error")); }
+  const disconnect = async (z: Access) => {
+    try { setData(await api<Overview>(`/lukas/ki/zugaenge/${z.id}`, { method: "DELETE" })); setNotice(null); }
+    catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Error")); }
   };
 
-  const WEGE: Array<{ id: Weg; label: string; icon: typeof LogIn }> = [
+  const PATHS: Array<{ id: Away; label: string; icon: typeof LogIn }> = [
     { id: "anmelden", label: t("Sign in"), icon: LogIn },
     { id: "schluessel", label: t("Own key"), icon: KeyRound },
     { id: "lokal", label: t("Local"), icon: HardDrive },
@@ -126,15 +126,15 @@ export function KiVerbinden({ onVerbunden, kompakt = false }: { onVerbunden?: (a
   return (
     <div className="kiv">
       <AnimatePresence initial={false}>
-        {verbundene.length > 0 && (
+        {connected.length > 0 && (
           <motion.ul className="kiv-verbunden" layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
-            {verbundene.map((z) => (
+            {connected.map((z) => (
               <motion.li key={z.id} layout initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}>
-                <span className="kiv-logo"><KiLogo id={LOGO[z.id] ?? "openrouter"} groesse={16} />{!LOGO[z.id] && <Plug size={14} />}</span>
+                <span className="kiv-logo"><AiLogo id={LOGO[z.id] ?? "openrouter"} groesse={16} />{!LOGO[z.id] && <Plug size={14} />}</span>
                 <span className="kiv-name">{z.name}</span>
                 <span className="kiv-quelle">{z.quelle === "hoster" ? t("set by host") : z.art === "anmeldung" ? t("signed in") : z.art === "lokal" ? t("local") : z.hinweis}</span>
                 {z.quelle === "dashboard" && (
-                  <button type="button" className="kiv-trennen" onClick={() => void trennen(z)} aria-label={t("Disconnect {name}", { name: z.name })}><Unplug size={14} /></button>
+                  <button type="button" className="kiv-trennen" onClick={() => void disconnect(z)} aria-label={t("Disconnect {name}", { name: z.name })}><Unplug size={14} /></button>
                 )}
               </motion.li>
             ))}
@@ -144,9 +144,9 @@ export function KiVerbinden({ onVerbunden, kompakt = false }: { onVerbunden?: (a
 
       <LayoutGroup id="kiv-wege">
         <div role="tablist" aria-label={t("How do you want to connect?")} className="kiv-wege">
-          {WEGE.map((w) => (
-            <button key={w.id} type="button" role="tab" aria-selected={weg === w.id} className={`kiv-weg ${weg === w.id ? "is-aktiv" : ""}`} onClick={() => { setWeg(w.id); setFehler(null); setMeldung(null); }}>
-              {weg === w.id && <motion.span layoutId="kiv-weg-hg" className="kiv-weg-hg" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+          {PATHS.map((w) => (
+            <button key={w.id} type="button" role="tab" aria-selected={away === w.id} className={`kiv-weg ${away === w.id ? "is-aktiv" : ""}`} onClick={() => { setAway(w.id); setError(null); setNotice(null); }}>
+              {away === w.id && <motion.span layoutId="kiv-weg-hg" className="kiv-weg-hg" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
               <span className="relative inline-flex items-center gap-1.5"><w.icon size={15} aria-hidden="true" />{w.label}</span>
             </button>
           ))}
@@ -155,155 +155,155 @@ export function KiVerbinden({ onVerbunden, kompakt = false }: { onVerbunden?: (a
 
       <motion.div layout className="kiv-flaeche" transition={{ type: "spring", stiffness: 300, damping: 34 }}>
         <AnimatePresence mode="popLayout" initial={false}>
-          <motion.div key={weg} role="tabpanel"
+          <motion.div key={away} role="tabpanel"
             initial={{ opacity: 0, y: 10, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, y: -10, filter: "blur(4px)" }}
             transition={{ duration: 0.25, ease: [0.2, 0.8, 0.2, 1] }}>
-            {weg === "anmelden" && (
+            {away === "anmelden" && (
               <div className="kiv-anmelden">
                 <p className="kiv-text">{t("One account, all major models: GPT, Claude, Gemini, Grok, DeepSeek, Llama and more. You only pay for what you use and can revoke access any time in your OpenRouter account.")}</p>
-                <MorphKnopf gross zustand={anmeldung} onClick={() => void anmelden()} laedtText={t("Waiting for sign-in …")} okText={t("Signed in")} inhaltKey="or">
-                  <KiLogo id="openrouter" groesse={18} /> {t("Sign in with OpenRouter")}
+                <MorphKnopf gross zustand={login} onClick={() => void loginValue()} laedtText={t("Waiting for sign-in …")} okText={t("Signed in")} inhaltKey="or">
+                  <AiLogo id="openrouter" groesse={18} /> {t("Sign in with OpenRouter")}
                 </MorphKnopf>
-                {!kompakt && (
+                {!compact && (
                   <p className="kiv-klein"><ShieldCheck size={13} aria-hidden="true" /> {t("Signing in with a ChatGPT or Claude subscription is deliberately not offered: those logins are only allowed in the providers' own apps and could put your account at risk. Use your own key instead.")}</p>
                 )}
               </div>
             )}
-            {weg === "schluessel" && <SchluesselEingabe vorlagen={daten?.vorlagen ?? []} zugaenge={daten?.zugaenge ?? []} tresor={daten?.tresor !== false} onFertig={nachVerbinden} onFehler={setFehler} />}
-            {weg === "lokal" && <LokalSuche onFertig={nachVerbinden} onFehler={setFehler} />}
+            {away === "schluessel" && <KeyInput vorlagen={dataValue?.vorlagen ?? []} zugaenge={dataValue?.zugaenge ?? []} tresor={dataValue?.tresor !== false} onFertig={afterConnect} onFehler={setError} />}
+            {away === "lokal" && <LocalSearch onFertig={afterConnect} onFehler={setError} />}
           </motion.div>
         </AnimatePresence>
       </motion.div>
 
       <AnimatePresence>
-        {meldung && <motion.p key="m" role="status" className="ki-ok" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>{meldung}</motion.p>}
-        {fehler && <motion.p key="f" role="alert" className="ki-fehler" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>{fehler}</motion.p>}
+        {notice && <motion.p key="m" role="status" className="ki-ok" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>{notice}</motion.p>}
+        {error && <motion.p key="f" role="alert" className="ki-fehler" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>{error}</motion.p>}
       </AnimatePresence>
     </div>
   );
 }
 
-function SchluesselEingabe({ vorlagen, zugaenge, tresor, onFertig, onFehler }: {
-  vorlagen: Vorlage[]; zugaenge: Zugang[]; tresor: boolean;
-  onFertig: (d: Uebersicht, name: string) => void; onFehler: (f: string | null) => void;
+function KeyInput({ vorlagen: templates, zugaenge: credentials, tresor: vault, onFertig: onDone, onFehler: onError }: {
+  vorlagen: Vorlage[]; zugaenge: Access[]; tresor: boolean;
+  onFertig: (d: Overview, name: string) => void; onFehler: (f: string | null) => void;
 }) {
-  const { t } = useSprache();
-  const [wahl, setWahl] = useState<string>("openai");
-  const [schluessel, setSchluessel] = useState("");
-  const [zustand, setZustand] = useState<KnopfZustand>("bereit");
-  const weitere = vorlagen.filter((v) => !v.lokal);
-  const vorlage = weitere.find((v) => v.id === wahl);
-  const hauptId = vorlage ? "endpunkt" : wahl;
-  const hoster = zugaenge.find((z) => z.id === hauptId)?.quelle === "hoster";
-  const link = vorlage?.schluesselUrl ?? zugaenge.find((z) => z.id === wahl)?.schluesselUrl;
+  const { t } = useLanguage();
+  const [choice, setChoice] = useState<string>("openai");
+  const [keyValue, setKey] = useState("");
+  const [state, setState] = useState<KnopfState>("bereit");
+  const other = templates.filter((v) => !v.lokal);
+  const vorlage = other.find((v) => v.id === choice);
+  const mainId = vorlage ? "endpunkt" : choice;
+  const hoster = credentials.find((z) => z.id === mainId)?.quelle === "hoster";
+  const link = vorlage?.schluesselUrl ?? credentials.find((z) => z.id === choice)?.schluesselUrl;
 
   // Obviously reversed key: notice immediately, not only after sending.
-  const verwechselt = useMemo(() => {
-    const s = schluessel.trim();
+  const confused = useMemo(() => {
+    const s = keyValue.trim();
     if (!s || vorlage) return null;
-    const passt = MUSTER[wahl]?.test(s);
-    const anderer = Object.entries(MUSTER).find(([id, re]) => id !== wahl && re.test(s))?.[0];
-    return !passt && anderer ? NAMEN[anderer] : null;
-  }, [schluessel, wahl, vorlage]);
+    const matches = MUSTER[choice]?.test(s);
+    const otherValue = Object.entries(MUSTER).find(([id, re]) => id !== choice && re.test(s))?.[0];
+    return !matches && otherValue ? NAMES[otherValue] : null;
+  }, [keyValue, choice, vorlage]);
 
-  const verbinden = async () => {
-    setZustand("laedt"); onFehler(null);
+  const connect = async () => {
+    setState("laedt"); onError(null);
     try {
-      const d = await api<Uebersicht>(`/lukas/ki/zugaenge/${hauptId}`, {
-        method: "PUT", body: vorlage ? { schluessel, basisUrl: vorlage.basisUrl, bezeichnung: vorlage.name } : { schluessel },
+      const d = await api<Overview>(`/lukas/ki/zugaenge/${mainId}`, {
+        method: "PUT", body: vorlage ? { schluessel: keyValue, basisUrl: vorlage.basisUrl, bezeichnung: vorlage.name } : { schluessel: keyValue },
       });
-      setZustand("ok"); setSchluessel("");
-      onFertig(d, vorlage?.name ?? NAMEN[wahl] ?? wahl);
-      setTimeout(() => setZustand("bereit"), 2200);
-    } catch (e) { onFehler(e instanceof Error ? apiMessage(e.message, t) : t("Check failed")); setZustand("bereit"); }
+      setState("ok"); setKey("");
+      onDone(d, vorlage?.name ?? NAMES[choice] ?? choice);
+      setTimeout(() => setState("bereit"), 2200);
+    } catch (e) { onError(e instanceof Error ? apiMessage(e.message, t) : t("Check failed")); setState("bereit"); }
   };
 
   return (
     <div className="kiv-schluessel">
       <div className="kiv-anbieter" role="radiogroup" aria-label={t("Provider")}>
         {(["openai", "anthropic", "google", "openrouter"] as const).map((id) => (
-          <button key={id} type="button" role="radio" aria-checked={wahl === id} className={`kiv-anbieter-knopf ${wahl === id ? "is-aktiv" : ""}`} onClick={() => setWahl(id)}>
-            <KiLogo id={LOGO[id]} groesse={18} /> {NAMEN[id]}
+          <button key={id} type="button" role="radio" aria-checked={choice === id} className={`kiv-anbieter-knopf ${choice === id ? "is-aktiv" : ""}`} onClick={() => setChoice(id)}>
+            <AiLogo id={LOGO[id]} groesse={18} /> {NAMES[id]}
           </button>
         ))}
-        <select aria-label={t("More providers")} className={`kiv-anbieter-knopf kiv-weitere ${vorlage ? "is-aktiv" : ""}`} value={vorlage ? wahl : ""} onChange={(e) => e.target.value && setWahl(e.target.value)}>
+        <select aria-label={t("More providers")} className={`kiv-anbieter-knopf kiv-weitere ${vorlage ? "is-aktiv" : ""}`} value={vorlage ? choice : ""} onChange={(e) => e.target.value && setChoice(e.target.value)}>
           <option value="">{t("More …")}</option>
-          {weitere.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          {other.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
         </select>
       </div>
       {hoster ? (
         <p className="kiv-text">{t("This provider is already configured by your host — nothing else to do.")}</p>
       ) : (
-        <form className="kiv-feldzeile" onSubmit={(e) => { e.preventDefault(); if (schluessel.trim()) void verbinden(); }}>
-          <Input type="password" autoComplete="off" spellCheck={false} placeholder={t("Paste key")} value={schluessel}
-            onChange={(e) => setSchluessel(e.target.value)} aria-label={t("API key")} aria-invalid={!!verwechselt || undefined} />
-          <MorphKnopf type="submit" zustand={zustand} disabled={!schluessel.trim() || !tresor} laedtText={t("Checking …")} okText={t("Connected")} inhaltKey="v">
+        <form className="kiv-feldzeile" onSubmit={(e) => { e.preventDefault(); if (keyValue.trim()) void connect(); }}>
+          <Input type="password" autoComplete="off" spellCheck={false} placeholder={t("Paste key")} value={keyValue}
+            onChange={(e) => setKey(e.target.value)} aria-label={t("API key")} aria-invalid={!!confused || undefined} />
+          <MorphKnopf type="submit" zustand={state} disabled={!keyValue.trim() || !vault} laedtText={t("Checking …")} okText={t("Connected")} inhaltKey="v">
             {t("Check & connect")}
           </MorphKnopf>
         </form>
       )}
       <AnimatePresence>
-        {verwechselt && (
+        {confused && (
           <motion.p className="kiv-warnung" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
-            {t("That looks like a {name} key.", { name: verwechselt })}
+            {t("That looks like a {name} key.", { name: confused })}
           </motion.p>
         )}
       </AnimatePresence>
-      {!tresor && <p className="kiv-warnung">{t("To store keys, the server needs LUKAS_TRESOR_SCHLUESSEL (a long random passphrase). The desktop app takes care of this automatically.")}</p>}
+      {!vault && <p className="kiv-warnung">{t("To store keys, the server needs LUKAS_TRESOR_SCHLUESSEL (a long random passphrase). The desktop app takes care of this automatically.")}</p>}
       {link && !hoster && (
-        <a className="kiv-link" href={link} target="_blank" rel="noopener noreferrer">{t("Get a key from {name}", { name: vorlage?.name ?? NAMEN[wahl] })} <ExternalLink size={13} /></a>
+        <a className="kiv-link" href={link} target="_blank" rel="noopener noreferrer">{t("Get a key from {name}", { name: vorlage?.name ?? NAMES[choice] })} <ExternalLink size={13} /></a>
       )}
       <p className="kiv-klein"><ShieldCheck size={13} aria-hidden="true" /> {t("The key is checked with the provider before saving and stored encrypted only.")}</p>
     </div>
   );
 }
 
-function LokalSuche({ onFertig, onFehler }: { onFertig: (d: Uebersicht, name: string) => void; onFehler: (f: string | null) => void }) {
-  const { t } = useSprache();
-  const [gefunden, setGefunden] = useState<Lokal[] | null>(null);
-  const [sucht, setSucht] = useState(false);
+function LocalSearch({ onFertig: onDone, onFehler: onError }: { onFertig: (d: Overview, name: string) => void; onFehler: (f: string | null) => void }) {
+  const { t } = useLanguage();
+  const [found, setFound] = useState<Local[] | null>(null);
+  const [searching, setSearching] = useState(false);
   const [url, setUrl] = useState("");
-  const [zustand, setZustand] = useState<Record<string, KnopfZustand>>({});
+  const [state, setState] = useState<Record<string, KnopfState>>({});
 
-  const suchen = useCallback(async () => {
-    setSucht(true); onFehler(null);
-    try { setGefunden((await api<{ gefunden: Lokal[] }>("/lukas/ki/lokal")).gefunden ?? []); }
-    catch (e) { onFehler(e instanceof Error ? apiMessage(e.message, t) : t("Search failed")); setGefunden([]); }
-    finally { setSucht(false); }
-  }, [onFehler, t]);
-  useEffect(() => { void suchen(); }, [suchen]);
+  const search = useCallback(async () => {
+    setSearching(true); onError(null);
+    try { setFound((await api<{ gefunden: Local[] }>("/lukas/ki/lokal")).gefunden ?? []); }
+    catch (e) { onError(e instanceof Error ? apiMessage(e.message, t) : t("Search failed")); setFound([]); }
+    finally { setSearching(false); }
+  }, [onError, t]);
+  useEffect(() => { void search(); }, [search]);
 
-  const verbinden = async (id: string, basisUrl: string, name: string) => {
-    setZustand((z) => ({ ...z, [id]: "laedt" })); onFehler(null);
+  const connect = async (id: string, basisUrl: string, name: string) => {
+    setState((z) => ({ ...z, [id]: "laedt" })); onError(null);
     try {
-      const d = await api<Uebersicht>("/lukas/ki/zugaenge/endpunkt", { method: "PUT", body: { basisUrl, bezeichnung: name } });
-      setZustand((z) => ({ ...z, [id]: "ok" }));
-      onFertig(d, name);
-    } catch (e) { onFehler(e instanceof Error ? apiMessage(e.message, t) : t("Connecting failed")); setZustand((z) => ({ ...z, [id]: "bereit" })); }
+      const d = await api<Overview>("/lukas/ki/zugaenge/endpunkt", { method: "PUT", body: { basisUrl, bezeichnung: name } });
+      setState((z) => ({ ...z, [id]: "ok" }));
+      onDone(d, name);
+    } catch (e) { onError(e instanceof Error ? apiMessage(e.message, t) : t("Connecting failed")); setState((z) => ({ ...z, [id]: "bereit" })); }
   };
 
   return (
     <div className="kiv-lokal">
       <div className="flex items-center justify-between gap-2">
         <p className="kiv-text">{t("Models running on your own computer — free and private.")}</p>
-        <button type="button" className="kiv-neu" onClick={() => void suchen()} disabled={sucht} aria-label={t("Search again")}>
-          <RefreshCw size={14} className={sucht ? "animate-spin" : ""} />
+        <button type="button" className="kiv-neu" onClick={() => void search()} disabled={searching} aria-label={t("Search again")}>
+          <RefreshCw size={14} className={searching ? "animate-spin" : ""} />
         </button>
       </div>
       <AnimatePresence mode="popLayout" initial={false}>
-        {sucht && gefunden === null ? (
+        {searching && found === null ? (
           <motion.p key="s" className="kiv-suche" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
             <Search size={15} className="kiv-suche-lupe" aria-hidden="true" /> {t("Looking for Ollama, LM Studio, llama.cpp, vLLM, Jan …")}
           </motion.p>
-        ) : gefunden && gefunden.length > 0 ? (
+        ) : found && found.length > 0 ? (
           <motion.ul key="g" className="kiv-gefunden" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            {gefunden.map((g, i) => (
+            {found.map((g, i) => (
               <motion.li key={g.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }}>
                 <div className="min-w-0">
                   <p className="font-semibold">{g.name}</p>
                   <p className="kiv-modelle">{g.modelle.slice(0, 6).join(" · ") || t("no models loaded")}{g.modelle.length > 6 ? " …" : ""}</p>
                 </div>
-                <MorphKnopf zustand={zustand[g.id] ?? "bereit"} onClick={() => void verbinden(g.id, g.basisUrl, g.name)} laedtText="" okText={t("Connected")} inhaltKey={g.id}>{t("Connect")}</MorphKnopf>
+                <MorphKnopf zustand={state[g.id] ?? "bereit"} onClick={() => void connect(g.id, g.basisUrl, g.name)} laedtText="" okText={t("Connected")} inhaltKey={g.id}>{t("Connect")}</MorphKnopf>
               </motion.li>
             ))}
           </motion.ul>
@@ -313,10 +313,14 @@ function LokalSuche({ onFertig, onFehler }: { onFertig: (d: Uebersicht, name: st
           </motion.p>
         )}
       </AnimatePresence>
-      <form className="kiv-feldzeile" onSubmit={(e) => { e.preventDefault(); if (url.trim()) void verbinden("eigen", url.trim(), t("Custom endpoint")); }}>
+      <form className="kiv-feldzeile" onSubmit={(e) => { e.preventDefault(); if (url.trim()) void connect("eigen", url.trim(), t("Custom endpoint")); }}>
         <Input placeholder="http://127.0.0.1:11434/v1" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t("Endpoint address")} inputMode="url" />
-        <MorphKnopf variante="umriss" type="submit" zustand={zustand.eigen ?? "bereit"} disabled={!url.trim()} laedtText="" okText={t("Connected")} inhaltKey="e">{t("Connect")}</MorphKnopf>
+        <MorphKnopf variante="umriss" type="submit" zustand={state.eigen ?? "bereit"} disabled={!url.trim()} laedtText="" okText={t("Connected")} inhaltKey="e">{t("Connect")}</MorphKnopf>
       </form>
     </div>
   );
 }
+
+// Preserve the existing module API for consumers.
+export type { Access as Zugang };
+export { AiConnect as KiVerbinden };

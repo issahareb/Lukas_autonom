@@ -1,40 +1,40 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 // Must load first: creates missing secrets before another module reads process.env.
-import { geheimnisStand, GEHEIMNIS_DATEI } from "./lib/secrets";
+import { geheimnisStand as secretStand, GEHEIMNIS_DATEI as SECRET_FILE } from "./lib/secrets";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
-import { sperreSelbststart } from "./lib/emergency-stop-state";
-import { ladeNotstopp, starteNotstoppAbgleich } from "./lib/emergency-stop";
-import { starteInstanzBus, stoppeInstanzBus, hintergrundHier, lukasRolle } from "./lib/instance-bus";
+import { sperreSelbststart as lockAutoStart } from "./lib/emergency-stop-state";
+import { ladeNotstopp as loadEmergencyStop, starteNotstoppAbgleich as startEmergencyStopComparison } from "./lib/emergency-stop";
+import { starteInstanzBus as startInstanceBus, stoppeInstanzBus as stopInstanceBus, hintergrundHier as backgroundHere, lukasRolle as lukasRole } from "./lib/instance-bus";
 import { stopConversationWork } from "./lib/chat-work-state";
-import { markiereVerwaisteAktionen } from "./lib/action-ledger";
-import { startVerbrauchsArchiv, stopVerbrauchsArchiv } from "./lib/usage-archive";
-import { startRueckrufe, stopRueckrufe } from "./lib/callbacks";
-import { inspectTelefonOwnerContact } from "./lib/phone-owner";
-import { inspectTelefonCodeAccess } from "./lib/phone-code-diagnostics";
-import { inspectRecentTelefonMedia } from "./lib/phone-media-diagnostics";
-import { configureTelefonAudioOnce } from "./lib/phone-audio-setup";
-import { repairTelefonWebhookOnce } from "./lib/phone-webhook-repair";
+import { markiereVerwaisteAktionen as markOrphanedActions } from "./lib/action-ledger";
+import { startVerbrauchsArchiv as startUsageArchive, stopVerbrauchsArchiv as stopUsageArchive } from "./lib/usage-archive";
+import { startRueckrufe as startCallbacks, stopRueckrufe as stopCallbacks } from "./lib/callbacks";
+import { inspectTelefonOwnerContact as inspectPhoneOwnerContact } from "./lib/phone-owner";
+import { inspectTelefonCodeAccess as inspectPhoneCodeAccess } from "./lib/phone-code-diagnostics";
+import { inspectRecentTelefonMedia as inspectRecentPhoneMedia } from "./lib/phone-media-diagnostics";
+import { configureTelefonAudioOnce as configurePhoneAudioOnce } from "./lib/phone-audio-setup";
+import { repairTelefonWebhookOnce as repairPhoneWebhookOnce } from "./lib/phone-webhook-repair";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { inspectTelefonSetup } from "./lib/phone-diagnostics";
-import { pruefeLetzteTelefonAufnahme } from "./lib/phone-recording";
+import { inspectTelefonSetup as inspectPhoneSetup } from "./lib/phone-diagnostics";
+import { pruefeLetzteTelefonAufnahme as checkLastPhoneRecording } from "./lib/phone-recording";
 import app from "./app";
-import { starteTelefonMithoeren } from "./lib/call-monitor";
+import { starteTelefonMithoeren as startPhoneMonitor } from "./lib/call-monitor";
 import { startMoltbookWorker, stopMoltbookWorker } from "./lib/moltbook-worker";
 import { startAutonomy, stopAutonomy } from "./lib/autonomy";
-import { starteZeitplan, stopZeitplan } from "./lib/schedule";
-import { starteAlarme, stopAlarme } from "./lib/alarm";
-import { starteTagesbericht, stoppeTagesbericht } from "./lib/daily-report";
-import { startSelbstheilung, stopSelbstheilung } from "./lib/self-repair";
+import { starteZeitplan as startSchedule, stopZeitplan as stopSchedule } from "./lib/schedule";
+import { starteAlarme as startAlerts, stopAlarme as stopAlerts } from "./lib/alarm";
+import { starteTagesbericht as startDailyReport, stoppeTagesbericht as stopDailyReport } from "./lib/daily-report";
+import { startSelbstheilung as startSelfRepair, stopSelbstheilung as stopSelfRepair } from "./lib/self-repair";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
 import { startConsolidationWorker, stopConsolidationWorker } from "./lib/consolidation-worker";
-import { starteProfilTakt } from "./lib/profile";
-import { richteAbschiedEin } from "./lib/farewell";
+import { starteProfilTakt as startProfileInterval } from "./lib/profile";
+import { richteAbschiedEin as setFarewellOne } from "./lib/farewell";
 import { logger } from "./lib/logger";
 import { shutdownLiveSessions } from "./lib/ai/live-session";
-import { istTelnyx, telnyxStand, telnyxXml } from "./lib/telnyx";
+import { istTelnyx as isTelnyx, telnyxStand, telnyxXml } from "./lib/telnyx";
 
 const rawPort = process.env["PORT"];
 
@@ -63,25 +63,25 @@ if(process.env.LUKAS_SUPERVISION==="true" && process.env.LUKAS_GOAL_EVENTS_ONLY=
     await requireReviewReceipt();
     await initReviews();
   } catch(e){
-    const grund = `Startpruefung der Ziel-Ereignisse fehlgeschlagen (${e instanceof Error ? e.name : "unbekannt"})`;
-    sperreSelbststart(grund);
-    logger.error({ grund }, "Self-started work blocked; chat and phone continue to run");
+    const reason = `Startpruefung der Ziel-Ereignisse fehlgeschlagen (${e instanceof Error ? e.name : "unbekannt"})`;
+    lockAutoStart(reason);
+    logger.error({ grund: reason }, "Self-started work blocked; chat and phone continue to run");
   }
 }
 // In front of the workers: a set emergency stop applies from the first second.
 await Promise.race([
-  ladeNotstopp().catch(() => logger.warn("Emergency stop not readable at start; adjustment continues")),
+  loadEmergencyStop().catch(() => logger.warn("Emergency stop not readable at start; adjustment continues")),
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
-starteNotstoppAbgleich();
+startEmergencyStopComparison();
 // Profile and company knowledge before the first conversation: prompts use the name synchronously.
 await Promise.race([
-  starteProfilTakt().catch(() => logger.warn("Profile not readable at start; clock continues")),
+  startProfileInterval().catch(() => logger.warn("Profile not readable at start; clock continues")),
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
 // Other instances: Reload emergency stop immediately, apply stop a conversation here.
-starteInstanzBus({ notstopp: () => ladeNotstopp(), stopp: (id) => stopConversationWork(id) });
-void markiereVerwaisteAktionen().then(n => { if (n) logger.warn({ anzahl: n }, "Interrupted actions marked as unclear"); })
+startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: (id) => stopConversationWork(id) });
+void markOrphanedActions().then(n => { if (n) logger.warn({ anzahl: n }, "Interrupted actions marked as unclear"); })
   .catch(() => logger.warn("Action book not auditable at start"));
 const bind = process.env.LUKAS_DATENBANK === "pglite" ? { port, host: "127.0.0.1" } : { port };
 const server = app.listen(bind, (err) => {
@@ -107,14 +107,14 @@ const server = app.listen(bind, (err) => {
     ].map((k) => [k, process.env[k] ? "gesetzt" : "FEHLT"]),
   );
   logger.info(envStatus, "Env-Status");
-  if (geheimnisStand.erzeugt.length) {
+  if (secretStand.erzeugt.length) {
     logger.warn(
-      { erzeugt: geheimnisStand.erzeugt, datei: `${geheimnisStand.verzeichnis}/${GEHEIMNIS_DATEI}` },
+      { erzeugt: secretStand.erzeugt, datei: `${secretStand.verzeichnis}/${SECRET_FILE}` },
       "First start: missing secrets are created and stored in the data folder (values are only in the file)",
     );
   }
-  if (geheimnisStand.fehler) {
-    logger.error({ fehler: geheimnisStand.fehler }, "Secrets in the data folder not readable/writable");
+  if (secretStand.fehler) {
+    logger.error({ fehler: secretStand.fehler }, "Secrets in the data folder not readable/writable");
   }
   if (!process.env.AI_INTEGRATIONS_OPENAI_API_KEY) {
     logger.warn(
@@ -138,17 +138,17 @@ const server = app.listen(bind, (err) => {
 
   // Resolve the configured owner without logging phone numbers or private content.
   // This only reads configuration, contact metadata and one repository file.
-  void inspectTelefonOwnerContact().then(async owner => {
-    if (owner.enabled) logger.info({ ...owner, code: await inspectTelefonCodeAccess() }, "Telephone owner access checked");
+  void inspectPhoneOwnerContact().then(async owner => {
+    if (owner.enabled) logger.info({ ...owner, code: await inspectPhoneCodeAccess() }, "Telephone owner access checked");
   }).catch(() => logger.warn("Phone owner access could not be checked"));
 
   // One setup pass per startup; no calls and no autonomous work.
-  void configureTelefonAudioOnce().then(report => {
+  void configurePhoneAudioOnce().then(report => {
     if (report.enabled) logger.info(report, "Telephone Audio Quality: Setup tested");
   }).catch(() => logger.warn("Phone audio quality could not be set up"));
 
   // One read-only provider check per startup; never log keys or the signed XML.
-  if (istTelnyx()) {
+  if (isTelnyx()) {
     void Promise.resolve().then(() => {
       telnyxXml("", "eingehend"); // Validate the configured OpenAI SIP destination.
       return telnyxStand();
@@ -159,12 +159,12 @@ const server = app.listen(bind, (err) => {
   if (process.env.LUKAS_TELEFON_DIAGNOSE === "true" || process.env.LUKAS_TELEFON_WEBHOOK_REPAIR === "true") {
     void (async () => {
       const options = { publicBaseUrl: process.env.LUKAS_PUBLIC_URL };
-      const repair = await repairTelefonWebhookOnce(options);
+      const repair = await repairPhoneWebhookOnce(options);
       if (repair.enabled) logger.info(repair, "Telephony webhook facility");
-      const report = await inspectTelefonSetup(options);
+      const report = await inspectPhoneSetup(options);
       logger.info(report, "Telephony configuration check");
-      if (istTelnyx()) logger.info(await pruefeLetzteTelefonAufnahme(), "Telephone recording check");
-      if (istTelnyx()) logger.info(await inspectRecentTelefonMedia(), "Telephone media checking services");
+      if (isTelnyx()) logger.info(await checkLastPhoneRecording(), "Telephone recording check");
+      if (isTelnyx()) logger.info(await inspectRecentPhoneMedia(), "Telephone media checking services");
     })().catch(() => logger.warn("Telephony configuration check failed"));
   }
 
@@ -184,37 +184,37 @@ const server = app.listen(bind, (err) => {
    * LUKAS_ROLLE=web: this instance only serves requests (chat, telephone, dashboard); the background
    * work runs in an instance with LUKAS-ROLLE = worker.
    */
-  if (hintergrundHier()) {
-    startVerbrauchsArchiv();
-    startRueckrufe();
+  if (backgroundHere()) {
+    startUsageArchive();
+    startCallbacks();
     startMoltbookWorker();
     startAutonomy();
-    startSelbstheilung();
+    startSelfRepair();
     startConsolidationWorker();
     startSandboxCleanup();
-    starteZeitplan();
-    starteAlarme();
-    starteTagesbericht();
+    startSchedule();
+    startAlerts();
+    startDailyReport();
   } else {
-    logger.info({ rolle: lukasRolle() }, "Role web: no background work in this instance");
+    logger.info({ rolle: lukasRole() }, "Role web: no background work in this instance");
   }
 
   /*
    * Only now that the clocks are running is it known what to stop at the shutdown. Railway sends a
    * SIGTERM every deployment — without this, it cuts off in the middle of a response.
    */
-  const stopMithoeren = starteTelefonMithoeren(server);
-  richteAbschiedEin(server, () => {
-    stopVerbrauchsArchiv();
-    stopMithoeren();
+  const stopMonitor = startPhoneMonitor(server);
+  setFarewellOne(server, () => {
+    stopUsageArchive();
+    stopMonitor();
     stopAutonomy();
     stopMoltbookWorker();
-    stopSelbstheilung();
+    stopSelfRepair();
     stopConsolidationWorker();
     stopSandboxCleanup();
-    stopZeitplan();
-    stopAlarme();
-    stoppeTagesbericht();
-    return Promise.all([stopRueckrufe(), shutdownLiveSessions(), stoppeInstanzBus()]).then(() => {});
+    stopSchedule();
+    stopAlerts();
+    stopDailyReport();
+    return Promise.all([stopCallbacks(), shutdownLiveSessions(), stopInstanceBus()]).then(() => {});
   });
 });

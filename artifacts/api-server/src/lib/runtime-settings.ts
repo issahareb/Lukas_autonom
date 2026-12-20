@@ -13,9 +13,9 @@
  * environment variable wins at the hoster (LUKAS_AUTONOMY_INTERVAL_MIN,
  * LUKAS_AutONOMY-MIN_PAUSE_MIN); the dashboard shows this.
  */
-import { setzeEskalationErlaubt, setzeAnbieterWechselErlaubt, premiumKandidatenJetzt, modellWechselProtokoll } from "../../../../lib/lukas-core/src/model/escalation";
+import { setzeEskalationErlaubt as setEscalationAllowed, setzeAnbieterWechselErlaubt as setProviderSwitchAllowed, premiumKandidatenJetzt as premiumCandidatesNow, modellWechselProtokoll as modelSwitchLog } from "../../../../lib/lukas-core/src/model/escalation";
 
-export type Betrieb = {
+type Runtime = {
   /** Minutes between two heartbeats; 0 = heartbeat off. */
   herzschlagMin: number;
   /** At most, as many minutes without an occasion; 0 = only on occasion. */
@@ -25,49 +25,49 @@ export type Betrieb = {
   anbieterWechselErlaubt: boolean;
 };
 
-export const HERZSCHLAG_STANDARD = 270;
-export const HERZSCHLAG_MIN = 10;
-export const HERZSCHLAG_MAX = 24 * 60;
-export const RUHETAKT_MAX = 7 * 24 * 60;
+const HEARTBEAT_STANDARD = 270;
+const HEARTBEAT_MIN = 10;
+const HEARTBEAT_MAX = 24 * 60;
+const IDLE_INTERVAL_MAX = 7 * 24 * 60;
 
-const STANDARD: Betrieb = { herzschlagMin: HERZSCHLAG_STANDARD, ruhetaktMin: HERZSCHLAG_STANDARD, premiumErlaubt: false, anbieterWechselErlaubt: false };
+const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD, premiumErlaubt: false, anbieterWechselErlaubt: false };
 
-function ganz(wert: unknown): number | undefined {
-  const n = typeof wert === "string" && wert.trim() ? Number(wert) : wert;
+function whole(value: unknown): number | undefined {
+  const n = typeof value === "string" && value.trim() ? Number(value) : value;
   return typeof n === "number" && Number.isFinite(n) ? Math.round(n) : undefined;
 }
 
 /** Unknown things fade away, numbers are placed in the allowed range. */
-export function bereinigeBetrieb(roh: unknown, basis: Betrieb = STANDARD): Betrieb {
-  const r = roh && typeof roh === "object" && !Array.isArray(roh) ? (roh as Record<string, unknown>) : {};
-  let herz = ganz(r.herzschlagMin) ?? basis.herzschlagMin;
-  if (herz !== 0) herz = Math.min(HERZSCHLAG_MAX, Math.max(HERZSCHLAG_MIN, herz));
-  let ruhe = ganz(r.ruhetaktMin) ?? basis.ruhetaktMin;
-  if (ruhe !== 0) ruhe = Math.min(RUHETAKT_MAX, Math.max(herz || HERZSCHLAG_MIN, ruhe));
+function cleanRuntime(raw: unknown, basis: Runtime = STANDARD): Runtime {
+  const r = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  let heart = whole(r.herzschlagMin) ?? basis.herzschlagMin;
+  if (heart !== 0) heart = Math.min(HEARTBEAT_MAX, Math.max(HEARTBEAT_MIN, heart));
+  let idle = whole(r.ruhetaktMin) ?? basis.ruhetaktMin;
+  if (idle !== 0) idle = Math.min(IDLE_INTERVAL_MAX, Math.max(heart || HEARTBEAT_MIN, idle));
   const premium = typeof r.premiumErlaubt === "boolean" ? r.premiumErlaubt : basis.premiumErlaubt;
-  const wechsel = typeof r.anbieterWechselErlaubt === "boolean" ? r.anbieterWechselErlaubt : basis.anbieterWechselErlaubt;
-  return { herzschlagMin: herz, ruhetaktMin: ruhe, premiumErlaubt: premium, anbieterWechselErlaubt: wechsel };
+  const change = typeof r.anbieterWechselErlaubt === "boolean" ? r.anbieterWechselErlaubt : basis.anbieterWechselErlaubt;
+  return { herzschlagMin: heart, ruhetaktMin: idle, premiumErlaubt: premium, anbieterWechselErlaubt: change };
 }
 
-let aktuell: Betrieb = STANDARD;
-const beobachter = new Set<() => void>();
+let current: Runtime = STANDARD;
+const observer = new Set<() => void>();
 
-export function setzeBetrieb(roh: unknown): void {
-  const vorher = aktuell;
-  aktuell = Object.freeze(bereinigeBetrieb(roh, STANDARD));
-  setzeEskalationErlaubt(aktuell.premiumErlaubt);
-  setzeAnbieterWechselErlaubt(aktuell.anbieterWechselErlaubt);
-  if (vorher.herzschlagMin !== aktuell.herzschlagMin || vorher.ruhetaktMin !== aktuell.ruhetaktMin) {
-    for (const f of beobachter) f();
+function setRuntime(raw: unknown): void {
+  const before = current;
+  current = Object.freeze(cleanRuntime(raw, STANDARD));
+  setEscalationAllowed(current.premiumErlaubt);
+  setProviderSwitchAllowed(current.anbieterWechselErlaubt);
+  if (before.herzschlagMin !== current.herzschlagMin || before.ruhetaktMin !== current.ruhetaktMin) {
+    for (const f of observer) f();
   }
 }
-export function betriebJetzt(): Betrieb {
-  return aktuell;
+function runtimeNow(): Runtime {
+  return current;
 }
 /** Called when heartbeat or rest time changes (autonomy.ts reschedules). */
-export function beiTaktAenderung(f: () => void): () => void {
-  beobachter.add(f);
-  return () => beobachter.delete(f);
+function atIntervalChange(f: () => void): () => void {
+  observer.add(f);
+  return () => observer.delete(f);
 }
 
 function envMin(name: string): number | undefined {
@@ -78,15 +78,15 @@ function envMin(name: string): number | undefined {
 }
 
 /** Heartbeat in minutes, which is just valid, and where it comes from. 0 = from. */
-export function herzschlag(): { minuten: number; quelle: "variable" | "dashboard" } {
+function heartbeat(): { minuten: number; quelle: "variable" | "dashboard" } {
   const env = envMin("LUKAS_AUTONOMY_INTERVAL_MIN");
-  return env !== undefined ? { minuten: env, quelle: "variable" } : { minuten: aktuell.herzschlagMin, quelle: "dashboard" };
+  return env !== undefined ? { minuten: env, quelle: "variable" } : { minuten: current.herzschlagMin, quelle: "dashboard" };
 }
 /** Rest in minutes, which is just valid. 0 = only on occasion. */
-export function ruhetakt(): { minuten: number; quelle: "variable" | "dashboard" } {
+function idleInterval(): { minuten: number; quelle: "variable" | "dashboard" } {
   const env = envMin("LUKAS_AUTONOMY_MIN_PAUSE_MIN");
   // As before: 0 or nonsense in the variable counts as "not set".
-  return env !== undefined && env > 0 ? { minuten: env, quelle: "variable" } : { minuten: aktuell.ruhetaktMin, quelle: "dashboard" };
+  return env !== undefined && env > 0 ? { minuten: env, quelle: "variable" } : { minuten: current.ruhetaktMin, quelle: "dashboard" };
 }
 
 /** For the dashboard: Setting what applies and what premium model it would be. */
@@ -94,19 +94,34 @@ export function ruhetakt(): { minuten: number; quelle: "variable" | "dashboard" 
  * When does the heart sleep next? Only autonomy.ts knows that — but it shouldn't import the route
  * (the brain, tools and phone into every building API building block).
  */
-type HerzschlagStand = { naechster: string | null; letzter: string | null };
-let standQuelle: () => HerzschlagStand = () => ({ naechster: null, letzter: null });
-export function meldeHerzschlagQuelle(f: () => HerzschlagStand): void { standQuelle = f; }
+type HeartbeatStand = { naechster: string | null; letzter: string | null };
+let standSource: () => HeartbeatStand = () => ({ naechster: null, letzter: null });
+function reportHeartbeatSource(f: () => HeartbeatStand): void { standSource = f; }
 
-export function betriebUebersicht() {
-  const stand = standQuelle();
+function runtimeOverview() {
+  const stand = standSource();
   return {
-    betrieb: aktuell,
-    herzschlag: herzschlag(),
-    ruhetakt: ruhetakt(),
-    premiumKandidaten: premiumKandidatenJetzt(),
-    modellWechsel: modellWechselProtokoll().slice(0, 20),
+    betrieb: current,
+    herzschlag: heartbeat(),
+    ruhetakt: idleInterval(),
+    premiumKandidaten: premiumCandidatesNow(),
+    modellWechsel: modelSwitchLog().slice(0, 20),
     naechsterHerzschlag: stand.naechster,
     letzterLauf: stand.letzter,
   };
 }
+
+// Preserve the existing module API for consumers.
+export type { Runtime as Betrieb };
+export { HEARTBEAT_STANDARD as HERZSCHLAG_STANDARD };
+export { HEARTBEAT_MIN as HERZSCHLAG_MIN };
+export { HEARTBEAT_MAX as HERZSCHLAG_MAX };
+export { IDLE_INTERVAL_MAX as RUHETAKT_MAX };
+export { cleanRuntime as bereinigeBetrieb };
+export { setRuntime as setzeBetrieb };
+export { runtimeNow as betriebJetzt };
+export { atIntervalChange as beiTaktAenderung };
+export { heartbeat as herzschlag };
+export { idleInterval as ruhetakt };
+export { reportHeartbeatSource as meldeHerzschlagQuelle };
+export { runtimeOverview as betriebUebersicht };

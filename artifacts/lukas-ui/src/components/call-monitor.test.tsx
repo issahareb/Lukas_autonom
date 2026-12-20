@@ -3,8 +3,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { LiveMithoeren } from "./call-monitor";
-import { aktiviereTelefonWiedergabe, decodeTelefonAudio, TelefonAudio } from "@/lib/phone-audio";
+import { LiveMithoeren as LiveMonitor } from "./call-monitor";
+import { aktiviereTelefonWiedergabe as activatePhonePlayback, decodeTelefonAudio as decodePhoneAudio, TelefonAudio as PhoneAudio } from "@/lib/phone-audio";
 
 function audioFixture() {
   const order: string[] = [], sources: Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }> = [];
@@ -23,10 +23,10 @@ function audioFixture() {
   return { order, sources, Context };
 }
 it("decodes known G.711 samples and mixes both tracks on the same timeline without duplicates", async () => {
-  expect(Array.from(decodeTelefonAudio(btoa(String.fromCharCode(255, 127, 0, 128)), "PCMU"))).toEqual([0, -0, -32124 / 32768, 32124 / 32768]);
-  expect(Array.from(decodeTelefonAudio(btoa(String.fromCharCode(213, 85, 170, 42)), "PCMA"))).toEqual([8 / 32768, -8 / 32768, 32256 / 32768, -32256 / 32768]);
+  expect(Array.from(decodePhoneAudio(btoa(String.fromCharCode(255, 127, 0, 128)), "PCMU"))).toEqual([0, -0, -32124 / 32768, 32124 / 32768]);
+  expect(Array.from(decodePhoneAudio(btoa(String.fromCharCode(213, 85, 170, 42)), "PCMA"))).toEqual([8 / 32768, -8 / 32768, 32256 / 32768, -32256 / 32768]);
   const { Context, sources } = audioFixture(); const context = new Context(); await context.resume();
-  const player = new TelefonAudio(context as unknown as AudioContext);
+  const player = new PhoneAudio(context as unknown as AudioContext);
   player.format("PCMU", "stream");
   const frame = { streamId: "stream", track: "inbound", chunk: 1, timestamp: 200, payload: btoa("\xff".repeat(160)) };
   player.play(frame); player.play({ ...frame, track: "outbound" }); player.play(frame);
@@ -53,7 +53,7 @@ it("unlocks iPhone audio on tap, uses bearer auth, receives audio and stops with
     order.push("fetch"); requests.push({ url, init });
     return Response.json({ ticket: "one-use-ticket" });
   });
-  render(<LiveMithoeren id={9} aktiv zustimmung />);
+  render(<LiveMonitor id={9} aktiv zustimmung />);
   expect(requests).toHaveLength(0);
   await userEvent.click(screen.getByRole("button", { name: "Live mithören" }));
   await waitFor(() => expect(requests).toHaveLength(1));
@@ -78,26 +78,26 @@ it("unlocks iPhone audio on tap, uses bearer auth, receives audio and stops with
 it("keeps media playback active until the last listener stops and preserves microphone sessions", () => {
   const audioSession = { type: "ambient" };
   Object.defineProperty(navigator, "audioSession", { configurable: true, value: audioSession });
-  const first = aktiviereTelefonWiedergabe(), second = aktiviereTelefonWiedergabe();
+  const first = activatePhonePlayback(), second = activatePhonePlayback();
   expect(audioSession.type).toBe("playback"); first(); first();
   expect(audioSession.type).toBe("playback"); second();
   expect(audioSession.type).toBe("ambient");
   audioSession.type = "play-and-record";
-  const recording = aktiviereTelefonWiedergabe();
+  const recording = activatePhonePlayback();
   expect(audioSession.type).toBe("play-and-record"); recording();
   expect(audioSession.type).toBe("play-and-record");
   Reflect.deleteProperty(navigator, "audioSession");
 });
 it("hides playback for missing prior consent and finished calls", () => {
-  const { rerender } = render(<LiveMithoeren id={1} aktiv zustimmung={false} />);
+  const { rerender } = render(<LiveMonitor id={1} aktiv zustimmung={false} />);
   expect(screen.queryByRole("button", { name: "Live mithören" })).toBeNull();
-  rerender(<LiveMithoeren id={1} aktiv={false} zustimmung />);
+  rerender(<LiveMonitor id={1} aktiv={false} zustimmung />);
   expect(screen.queryByRole("button", { name: "Live mithören" })).toBeNull();
 });
 it("shows provider refusal without pretending that audio is playing", async () => {
   audioFixture();
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "Zustimmung fehlt." }), { status: 409 }));
-  render(<LiveMithoeren id={1} aktiv zustimmung />);
+  render(<LiveMonitor id={1} aktiv zustimmung />);
   await userEvent.click(screen.getByRole("button", { name: "Live mithören" }));
   expect(await screen.findByText("Zustimmung fehlt.")).toBeVisible();
   expect(screen.queryByText(/Gesprächsaudio empfangen/)).toBeNull();
@@ -105,7 +105,7 @@ it("shows provider refusal without pretending that audio is playing", async () =
 
 it("drops late old frames on either track without flushing fresh audio", async () => {
   const { Context, sources } = audioFixture(); const context = new Context(); await context.resume();
-  const player = new TelefonAudio(context as unknown as AudioContext);
+  const player = new PhoneAudio(context as unknown as AudioContext);
   player.format("PCMU", "stream");
   const frame = { streamId: "stream", track: "inbound", chunk: 1, timestamp: 1000, payload: btoa("\xff".repeat(160)) };
   expect(player.play(frame)).toBe(true);
@@ -122,7 +122,7 @@ it("drops late old frames on either track without flushing fresh audio", async (
 });
 it("keeps timely out-of-order frames and interleaved tracks on the shared timeline", async () => {
   const { Context, sources } = audioFixture(); const context = new Context(); await context.resume();
-  const player = new TelefonAudio(context as unknown as AudioContext);
+  const player = new PhoneAudio(context as unknown as AudioContext);
   player.format("PCMU", "stream");
   const frame = { streamId: "stream", track: "inbound", chunk: 21, timestamp: 1400, payload: btoa("\xff".repeat(160)) };
   expect(player.play(frame)).toBe(true);
@@ -136,7 +136,7 @@ it("keeps timely out-of-order frames and interleaved tracks on the shared timeli
 });
 it("recovers forward backlog and resets timestamp history for a new stream", async () => {
   const { Context, sources } = audioFixture(); const context = new Context(); await context.resume();
-  const player = new TelefonAudio(context as unknown as AudioContext);
+  const player = new PhoneAudio(context as unknown as AudioContext);
   player.format("PCMU", "first");
   const frame = { streamId: "first", track: "inbound", chunk: 1, timestamp: 1400, payload: btoa("\xff".repeat(160)) };
   expect(player.play(frame)).toBe(true);

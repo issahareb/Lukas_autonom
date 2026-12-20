@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-export function TelefonHinweis({ id, onRecording }: { id: number; onRecording: (active: boolean) => void }) {
+function PhoneHint({ id, onRecording }: { id: number; onRecording: (active: boolean) => void }) {
   const t = useT();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");
@@ -74,3 +74,6 @@ export function TelefonHinweis({ id, onRecording }: { id: number; onRecording: (
     <p className="text-xs text-muted-foreground">{t("Your voice stays out of the call. Monitoring is muted briefly while you record.")}</p>
   </div>;
 }
+
+// Preserve the existing module API for consumers.
+export { PhoneHint as TelefonHinweis };

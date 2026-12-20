@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useSprache } from "@/lib/i18n";
+import { useSprache as useLanguage } from "@/lib/i18n";
 import { useState } from "react";
 import {
   useGetGoals,
@@ -18,8 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Trash2, CheckCircle2, Target, Clock, AlertCircle, RotateCcw, Search } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
-import { prioritaet, zielstand } from "@/lib/words";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
+import { prioritaet as priorityValue, zielstand as goalState } from "@/lib/words";
 
 const PRIO_TON = { high: "schlecht", medium: "warnung", low: "gut" } as const;
 
@@ -32,7 +32,7 @@ const STAND_SYMBOL: Record<string, React.ReactNode> = {
 const FILTER = ["all", "active", "completed", "failed"];
 
 export default function Goals() {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
@@ -77,15 +77,15 @@ export default function Goals() {
     } catch { setWriteError(t("Could not delete goal.")); }
   };
 
-  const aktiv = goals.filter((g) => g.status === "active").length;
-  const erledigt = goals.filter((g) => g.status === "completed").length;
+  const activeValue = goals.filter((g) => g.status === "active").length;
+  const done = goals.filter((g) => g.status === "completed").length;
 
   return (
-    <Seite
+    <Page
       breit
       icon={Target}
       titel={t("Goals")}
-      unterzeile={t("{v1} active, {v2} completed", { v1: aktiv, v2: erledigt })}
+      unterzeile={t("{v1} active, {v2} completed", { v1: activeValue, v2: done })}
       aktionen={
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
@@ -123,7 +123,7 @@ export default function Goals() {
               >
                 {t("Set goal")}
               </Button>
-              {writeError && <Fehler text={writeError} />}
+              {writeError && <Error text={writeError} />}
             </div>
           </DialogContent>
         </Dialog>
@@ -136,22 +136,22 @@ export default function Goals() {
          */
         <div className="workspace-filters">
           {FILTER.map((s) => {
-            const gewaehlt = filter === s;
-            const anzahl = s === "all" ? goals.length : goals.filter((g) => g.status === s).length;
+            const selected = filter === s;
+            const count = s === "all" ? goals.length : goals.filter((g) => g.status === s).length;
             return (
               <button
                 key={s}
                 type="button"
                 onClick={() => setFilter(s)}
-                aria-pressed={gewaehlt}
+                aria-pressed={selected}
                 className={`rounded-full px-4 py-1.5 text-sm transition-colors ${
-                  gewaehlt
+                  selected
                     ? "bg-primary text-primary-foreground"
                     : "bg-muted/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                 }`}
               >
-                {zielstand(s, t)}
-                <span className="ml-1.5 opacity-60">{anzahl}</span>
+                {goalState(s, t)}
+                <span className="ml-1.5 opacity-60">{count}</span>
               </button>
             );
           })}
@@ -159,13 +159,13 @@ export default function Goals() {
         </div>
       }
     >
-      {isLoading && <Laedt was={t("Loading goals…")} />}
-      {isError && <><Fehler text={t("Could not load goals.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
-      {!open && writeError && <Fehler text={writeError} />}
+      {isLoading && <Loading was={t("Loading goals…")} />}
+      {isError && <><Error text={t("Could not load goals.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
+      {!open && writeError && <Error text={writeError} />}
 
       <div className="goal-grid">
         {filtered.map((g, idx) => (
-          <Karte key={g.id} verzoegerung={staffel(idx)} className={`group goal-card goal-card--${g.status}`}>
+          <Card key={g.id} verzoegerung={stagger(idx)} className={`group goal-card goal-card--${g.status}`}>
             <div className="flex items-start gap-3">
               <span className="mt-0.5 shrink-0">{STAND_SYMBOL[g.status] ?? <Clock className="h-4 w-4" />}</span>
               <div className="min-w-0 flex-1">
@@ -174,7 +174,7 @@ export default function Goals() {
                     {g.title}
                   </h2>
                   <Chip ton={PRIO_TON[g.priority as keyof typeof PRIO_TON] ?? "neutral"}>
-                    {prioritaet(g.priority, t)}
+                    {priorityValue(g.priority, t)}
                   </Chip>
                 </div>
                 <p className="mt-1.5 text-sm leading-relaxed break-words text-muted-foreground">
@@ -233,14 +233,14 @@ export default function Goals() {
                 </div>
               </div>
             </div>
-          </Karte>
+          </Card>
         ))}
       </div>
 
       {!isLoading && !isError && filtered.length === 0 && (
         <Leer
           icon={Target}
-          titel={search ? t("No matching goals") : filter === "all" ? t("No goals yet") : t("No goals under “{v1}”", { v1: zielstand(filter, t) })}
+          titel={search ? t("No matching goals") : filter === "all" ? t("No goals yet") : t("No goals under “{v1}”", { v1: goalState(filter, t) })}
           hinweis={
             filter === "all"
               ? t("A goal tells Lukas what to work on between conversations.")
@@ -248,6 +248,6 @@ export default function Goals() {
           }
         />
       )}
-    </Seite>
+    </Page>
   );
 }

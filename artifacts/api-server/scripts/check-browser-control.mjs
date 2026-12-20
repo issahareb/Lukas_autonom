@@ -20,13 +20,13 @@ delete process.env.LUKAS_BROWSER_URL;
 
 const dir = mkdtempSync(join(process.cwd(), ".browser-check-"));
 const out = join(dir, "browser.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 /*
  * It remembers every command and every input — that's exactly what would have gone out of it.
  */
 writeFileSync(
-  attrappe,
+  mock,
   `globalThis.__ssh = [];
 export async function sshExec(befehl, _timeout, eingabe) {
   globalThis.__ssh.push({ befehl, eingabe });
@@ -71,28 +71,28 @@ await build({
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)(code-sandbox|logger)$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)(code-sandbox|logger)$/ }, () => ({ path: mock }));
       },
     },
   ],
   logLevel: "silent",
 });
 
-const { bedienePage } = await import(`file://${out}`);
+const { bedienePage: operatePage } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
-const GEHEIM = "supergeheimes-passwort-42";
+const SECRET = "supergeheimes-passwort-42";
 
 globalThis.__ssh = [];
-const ergebnis = await bedienePage(
+const result = await operatePage(
   "higgsfield",
   [
     { art: "oeffne", url: "https://higgsfield.ai/login" },
@@ -100,76 +100,76 @@ const ergebnis = await bedienePage(
     { art: "tippe", wahl: "input[type=password]", text: "{{PASSWORT}}" },
     { art: "klicke", wahl: "Anmelden" },
   ],
-  { BENUTZER: "anna@example.com", PASSWORT: GEHEIM },
+  { BENUTZER: "anna@example.com", PASSWORT: SECRET },
 );
 
 // Edelstein
-pruefe("The steps are carried out through", ergebnis.ok === true);
-pruefe("He knows where he landed.", ergebnis.url === "https://higgsfield.ai/dashboard");
-pruefe("and what he did", ergebnis.schritte?.length === 3);
-pruefe(
+check("The steps are carried out through", result.ok === true);
+check("He knows where he landed.", result.url === "https://higgsfield.ai/dashboard");
+check("and what he did", result.schritte?.length === 3);
+check(
   "the operable elements come with him — so he can plan the next step",
-  (ergebnis.felder ?? []).some((f) => f.includes("Neues Projekt")),
+  (result.felder ?? []).some((f) => f.includes("Neues Projekt")),
 );
 
 /*
  * The screenshot must be passed through — otherwise it will work blindly. The text of a page will
  * not reveal whether a banner is above the button.
  */
-pruefe("The screenshot comes with", ergebnis.bild === "BILDSCHIRMFOTO-BASE64");
+check("The screenshot comes with", result.bild === "BILDSCHIRMFOTO-BASE64");
 
 // The plan goes completely over —
-const planEingabe = globalThis.__ssh.find((a) => a.befehl.includes("plan.json"))?.eingabe ?? "";
-pruefe("The plan is placed in the container", planEingabe.length > 0);
-const plan = JSON.parse(planEingabe);
-pruefe("with all four steps", plan.length === 4);
-pruefe("and with the placeholder instead of the value", plan[2].text === "{{PASSWORT}}");
+const planInput = globalThis.__ssh.find((a) => a.befehl.includes("plan.json"))?.eingabe ?? "";
+check("The plan is placed in the container", planInput.length > 0);
+const plan = JSON.parse(planInput);
+check("with all four steps", plan.length === 4);
+check("and with the placeholder instead of the value", plan[2].text === "{{PASSWORT}}");
 
 // The password — the actual check Edelstein •
-pruefe("The password is NOT in the step plan", !planEingabe.includes(GEHEIM));
+check("The password is NOT in the step plan", !planInput.includes(SECRET));
 
-const aufruf = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
-pruefe(
+const call = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
+check(
   "it is sent to the container as an environment variable",
-  aufruf.includes("-e LUKAS_WEB_PASSWORT=") && aufruf.includes(GEHEIM),
+  call.includes("-e LUKAS_WEB_PASSWORT=") && call.includes(SECRET),
 );
-pruefe("The username as well", aufruf.includes("-e LUKAS_WEB_BENUTZER="));
+check("The username as well", call.includes("-e LUKAS_WEB_BENUTZER="));
 // Double quoted, because the name goes through two shells (docker exec → sh -lc).
-pruefe(
+check(
   "and the session is designated — same session, same registration",
-  /node bedienen\.cjs .*higgsfield/.test(aufruf),
+  /node bedienen\.cjs .*higgsfield/.test(call),
 );
 
 // A session name from a foreign source may not attach a command.
 globalThis.__ssh = [];
-await bedienePage("boese; rm -rf /", [{ art: "oeffne", url: "https://example.com" }]);
-const boese = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
-pruefe(
+await operatePage("boese; rm -rf /", [{ art: "oeffne", url: "https://example.com" }]);
+const malicious = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
+check(
   "a session name with semicolon does not attach a second order",
   // The name is in quotation marks; after the script call, only the plan file follows, no second
   // command. Without quoting, it would say "operate.cjs boese; rm -rf /" — and the shell executed
   // the second part as its own command.
-  /node bedienen\.cjs '/.test(boese) && /rm -rf/.test(boese),
+  /node bedienen\.cjs '/.test(malicious) && /rm -rf/.test(malicious),
 );
 
 // Only allowed variable names go through.
 globalThis.__ssh = [];
-await bedienePage("test", [{ art: "oeffne", url: "https://example.com" }], {
+await operatePage("test", [{ art: "oeffne", url: "https://example.com" }], {
   "BOESE; export PATH": "x",
   RICHTIG: "y",
 });
-const gefiltert = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
-pruefe("A crumbly variable name flies out", !gefiltert.includes("BOESE"));
-pruefe("Remaining clean", gefiltert.includes("LUKAS_WEB_RICHTIG"));
+const filtered = globalThis.__ssh.find((a) => a.befehl.includes("node bedienen.cjs"))?.befehl ?? "";
+check("A crumbly variable name flies out", !filtered.includes("BOESE"));
+check("Remaining clean", filtered.includes("LUKAS_WEB_RICHTIG"));
 
 // 4. bounds ++ ++ ++
-pruefe("Without steps nothing happens", (await bedienePage("x", [])).ok === false);
-pruefe(
+check("Without steps nothing happens", (await operatePage("x", [])).ok === false);
+check(
   "and a plan with 50 steps is rejected instead of half executed",
-  (await bedienePage("x", Array.from({ length: 50 }, () => ({ art: "scrolle" })))).ok === false,
+  (await operatePage("x", Array.from({ length: 50 }, () => ({ art: "scrolle" })))).ok === false,
 );
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Use browsers: Steps arrive, session remains named, the password never goes through the plan.",
 );

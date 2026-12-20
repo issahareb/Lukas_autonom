@@ -12,9 +12,9 @@ import { join } from "node:path";
 const dir = mkdtempSync(join(process.cwd(), ".ausgabe-check-"));
 const out = join(dir, "voice.mjs");
 
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 writeFileSync(
-  attrappe,
+  mock,
   `globalThis.__gesendet = [];
 globalThis.__sollScheitern = false;
 export const openai = {
@@ -38,12 +38,12 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/integrations-openai-ai": attrappe },
+  alias: { "@workspace/integrations-openai-ai": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
       },
     },
   ],
@@ -53,15 +53,15 @@ await build({
 const { renderLukasVoice } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
-const verlaufMitWerkzeug = [
+const historyWithTool = [
   { role: "system", content: "Du bist Lukas." },
   { role: "user", content: "Schau dir die Seite an." },
   {
@@ -75,7 +75,7 @@ const verlaufMitWerkzeug = [
   { role: "assistant", content: "Ich habe sie gelesen." },
 ];
 
-const privaterVollkontext = [
+const privateFullContext = [
   "SOUL_SECRET_MARKER",
   "MEMORY_MARKER",
   "DIARY_MARKER",
@@ -87,54 +87,54 @@ globalThis.__sollScheitern = false;
 
 // This regression checks the explicitly activated polish path.
 process.env.LUKAS_VOICE_POLISH = "true";
-const antwort = await renderLukasVoice({
-  systemPrompt: privaterVollkontext,
-  conversation: verlaufMitWerkzeug,
+const answer = await renderLukasVoice({
+  systemPrompt: privateFullContext,
+  conversation: historyWithTool,
   draft: "Die Seite zeigt drei Clips. Quelle B ist noch unsicher.",
 });
 
-pruefe("Exactly one call was made", globalThis.__gesendet.length === 1);
+check("Exactly one call was made", globalThis.__gesendet.length === 1);
 
 const req = globalThis.__gesendet[0] ?? {};
-const serialisiert = JSON.stringify(req);
-const eingabe = JSON.stringify(req.input ?? []);
+const serialised = JSON.stringify(req);
+const inputValue = JSON.stringify(req.input ?? []);
 
-pruefe("The call has no tools", !req.tools || req.tools.length === 0);
-pruefe("and therefore also NOT a function_call", !eingabe.includes("function_call"));
-pruefe("and no function_call_output", !eingabe.includes("function_call_output"));
-pruefe("The draft is still in it", eingabe.includes("Die Seite zeigt drei Clips"));
-pruefe("The uncertainty of the draft is in it", eingabe.includes("Quelle B ist noch unsicher"));
-pruefe("and dialogue also", eingabe.includes("Schau dir die Seite an"));
-pruefe("The visible identity of Lukas remains firm", eingabe.includes("sichtbare Identitaet ist Lukas"));
-pruefe("The output layer must not invent", eingabe.includes("Erfinde nichts"));
-pruefe("the draft is treated as content only", eingabe.includes("zu formulierenden Inhalt"));
-pruefe("Soul is not sent a second time", !serialisiert.includes("SOUL_SECRET_MARKER"));
-pruefe("Memories are not sent a second time", !serialisiert.includes("MEMORY_MARKER"));
-pruefe("Diary is not sent a second time", !serialisiert.includes("DIARY_MARKER"));
-pruefe("Targets are not sent a second time", !serialisiert.includes("GOAL_MARKER"));
-pruefe("The polished answer comes back", antwort === "Poliert.");
+check("The call has no tools", !req.tools || req.tools.length === 0);
+check("and therefore also NOT a function_call", !inputValue.includes("function_call"));
+check("and no function_call_output", !inputValue.includes("function_call_output"));
+check("The draft is still in it", inputValue.includes("Die Seite zeigt drei Clips"));
+check("The uncertainty of the draft is in it", inputValue.includes("Quelle B ist noch unsicher"));
+check("and dialogue also", inputValue.includes("Schau dir die Seite an"));
+check("The visible identity of Lukas remains firm", inputValue.includes("sichtbare Identitaet ist Lukas"));
+check("The output layer must not invent", inputValue.includes("Erfinde nichts"));
+check("the draft is treated as content only", inputValue.includes("zu formulierenden Inhalt"));
+check("Soul is not sent a second time", !serialised.includes("SOUL_SECRET_MARKER"));
+check("Memories are not sent a second time", !serialised.includes("MEMORY_MARKER"));
+check("Diary is not sent a second time", !serialised.includes("DIARY_MARKER"));
+check("Targets are not sent a second time", !serialised.includes("GOAL_MARKER"));
+check("The polished answer comes back", answer === "Poliert.");
 
 // If the call fails, the answer must NOT be lost.
 globalThis.__gesendet = [];
 globalThis.__sollScheitern = true;
 
-const trotzdem = await renderLukasVoice({
-  systemPrompt: privaterVollkontext,
-  conversation: verlaufMitWerkzeug,
+const anyway = await renderLukasVoice({
+  systemPrompt: privateFullContext,
+  conversation: historyWithTool,
   draft: "Die Seite zeigt drei Clips.",
 });
-pruefe("If there is a mistake, the draft goes out", trotzdem === "Die Seite zeigt drei Clips.");
+check("If there is a mistake, the draft goes out", anyway === "Die Seite zeigt drei Clips.");
 
 // Without a draft, there is nothing to formulate — and no appeal.
 globalThis.__gesendet = [];
 globalThis.__sollScheitern = false;
 const leer = await renderLukasVoice({
-  systemPrompt: privaterVollkontext,
-  conversation: verlaufMitWerkzeug,
+  systemPrompt: privateFullContext,
+  conversation: historyWithTool,
   draft: "   ",
 });
-pruefe("without draft no response", leer === "");
-pruefe("And not an unneeded appeal.", globalThis.__gesendet.length === 0);
+check("without draft no response", leer === "");
+check("And not an unneeded appeal.", globalThis.__gesendet.length === 0);
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log("OK — output layer: no tool elements and no private full context in the second call; response is never lost.");

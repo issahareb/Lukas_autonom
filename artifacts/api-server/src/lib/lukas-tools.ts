@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { webSearch } from "./web-search";
-import { waehleWerkzeuge, stabilerWerkzeugsatz } from "./tool-selection";
+import { waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { memoriesTable, goalsTable, diaryTable } from "@workspace/db";
@@ -15,25 +15,25 @@ import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
 import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
 import { createProposal } from "./proposals";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool } from "./mcp";
-import { runSubagent, subagentUebersicht, createSubagent, fixError } from "./subagents";
-import { meldeDichBeimBetreiber } from "./notify";
-import { starteAnruf } from "./phone";
-import { telefonStatus } from "./phone-status";
-import { telefonKontakte } from "./phone-contacts";
+import { runSubagent, subagentUebersicht as subagentOverview, createSubagent, fixError } from "./subagents";
+import { meldeDichBeimBetreiber as reportYouDuringOperator } from "./notify";
+import { starteAnruf as startCall } from "./phone";
+import { telefonStatus as phoneStatus } from "./phone-status";
+import { telefonKontakte as phoneContacts } from "./phone-contacts";
 import type { OwnerCallGrant } from "./owner-call-grant";
-import { fehlerGruppen } from "./debug-log";
-import { verbrauchsUebersicht } from "./ai/model-client";
+import { fehlerGruppen as errorGroups } from "./debug-log";
+import { verbrauchsUebersicht as usageOverview } from "./ai/model-client";
 import { logger } from "./logger";
-import { checkPolicy, setMcpRiskTiers, policyHinweis, markiereFremdinhalt, riskFor } from "./policy";
-import { notstoppAktiv, notstoppMeldung } from "./emergency-stop-state";
-import { brauchtAktionsbuch, mitAktionsbuch } from "./action-ledger";
+import { checkPolicy, setMcpRiskTiers, policyHinweis as policyHint, markiereFremdinhalt as markExternalContent, riskFor } from "./policy";
+import { notstoppAktiv as emergencyStopActive, notstoppMeldung as emergencyStopNotice } from "./emergency-stop-state";
+import { brauchtAktionsbuch as needsActionLedger, mitAktionsbuch as withActionLedger } from "./action-ledger";
 import { istCachebar, readOnce, leseCacheLeeren } from "./read-cache";
-import { sendeSms } from "./sms";
-import { bedienePage, type Schritt } from "./browser";
-import { merkeBild, bildschirmfotoErlaubt } from "./image-storage";
-import { merkeZielArbeit, zielBilanz, bilanzZeile } from "./goal-summary";
-import { zugangFuer } from "./credentials";
-import { nurEinmal, fingerabdruck } from "./send-guard";
+import { sendeSms as sendSms } from "./sms";
+import { bedienePage as operatePage, type Schritt as Step } from "./browser";
+import { merkeBild as recordImage, bildschirmfotoErlaubt as screenshotAllowed } from "./image-storage";
+import { merkeZielArbeit as recordGoalWork, zielBilanz as goalSummary, bilanzZeile as summaryLine } from "./goal-summary";
+import { zugangFuer as accessFor } from "./credentials";
+import { nurEinmal as onlyOnce, fingerabdruck as fingerprint } from "./send-guard";
 
 export { LUKAS_TOOLS } from "./lukas-tool-catalog";
 import { LUKAS_TOOLS } from "./lukas-tool-catalog";
@@ -45,27 +45,27 @@ import { fetchUrl, browsePage } from "./web-reader";
  * couldn't report or fix them. Summary instead of line by line: individual entries say little, "this
  * error came 14x" says everything.
  */
-async function leseDiagnose(stunden: number): Promise<string> {
-  const gruppen = await fehlerGruppen(Math.max(1, Math.min(stunden, 168)));
-  if (gruppen.length === 0) {
-    return `In den letzten ${stunden} Stunden ist kein Fehler protokolliert worden.`;
+async function readDiagnose(hours: number): Promise<string> {
+  const groups = await errorGroups(Math.max(1, Math.min(hours, 168)));
+  if (groups.length === 0) {
+    return `In den letzten ${hours} Stunden ist kein Fehler protokolliert worden.`;
   }
 
-  const zeilen = gruppen.slice(0, 20).map((g, i) => {
-    const wiederkehrend = g.anzahl >= 3 ? "  ← das wiederholt sich, das ist Code" : "";
+  const linesValue = groups.slice(0, 20).map((g, i) => {
+    const recurrent = g.anzahl >= 3 ? "  ← das wiederholt sich, das ist Code" : "";
     return (
-      `${i + 1}. [${g.scope}] ${g.anzahl}×${wiederkehrend}\n` +
+      `${i + 1}. [${g.scope}] ${g.anzahl}×${recurrent}\n` +
       `   zuletzt ${g.zuletzt}\n` +
       `   ${g.beispiel.slice(0, 500)}`
     );
   });
 
-  const haeufig = gruppen.filter((g) => g.anzahl >= 3).length;
+  const frequent = groups.filter((g) => g.anzahl >= 3).length;
   return (
-    `Fehler der letzten ${stunden} Stunden, nach Häufigkeit (${gruppen.length} Gruppen):\n\n` +
-    zeilen.join("\n\n") +
-    (haeufig > 0
-      ? `\n\n${haeufig} davon wiederholen sich. Ein einzelner Fehler kann ein Ausrutscher sein — ` +
+    `Fehler der letzten ${hours} Stunden, nach Häufigkeit (${groups.length} Gruppen):\n\n` +
+    linesValue.join("\n\n") +
+    (frequent > 0
+      ? `\n\n${frequent} davon wiederholen sich. Ein einzelner Fehler kann ein Ausrutscher sein — ` +
         `was sich wiederholt, ist ein Fehler im Code. Schick den obersten durch fix_error.`
       : `\n\nNichts davon wiederholt sich — das sieht nach Einzelfällen aus.`)
   );
@@ -128,11 +128,11 @@ async function githubListRepos(): Promise<string> {
  * the return value ends up in the context of the next model call, so the budget here is a token
  * decision, not a matter of taste.
  */
-const GITHUB_LESE_BUDGET = 18000;
-const GITHUB_MAX_PFADE = 6;
+const GITHUB_READ_BUDGET = 18000;
+const GITHUB_MAX_PATHS = 6;
 
 /** A file or directory. The caller has already solved Owner and Branch. */
-async function leseEinenPfad(
+async function readOnePath(
   owner: string,
   repo: string,
   ref: string | null,
@@ -168,28 +168,28 @@ async function leseEinenPfad(
  * result. An error on a file doesn’t tip the entire call — otherwise a single typo in the path would
  * throw away the other five results.
  */
-async function githubReadPath(repoInput: string, pfade: string[]): Promise<string> {
+async function githubReadPath(repoInput: string, pathsValue: string[]): Promise<string> {
   const { owner, repo } = await resolveGithubOwner(repoInput);
   const ref = ownRepoRef(repo);
 
-  const liste = (pfade.length > 0 ? pfade : [""]).slice(0, GITHUB_MAX_PFADE);
-  const proDatei = Math.max(1500, Math.floor(GITHUB_LESE_BUDGET / liste.length));
+  const list = (pathsValue.length > 0 ? pathsValue : [""]).slice(0, GITHUB_MAX_PATHS);
+  const proFile = Math.max(1500, Math.floor(GITHUB_READ_BUDGET / list.length));
 
-  if (liste.length === 1) {
-    return await leseEinenPfad(owner, repo, ref, liste[0], GITHUB_LESE_BUDGET);
+  if (list.length === 1) {
+    return await readOnePath(owner, repo, ref, list[0], GITHUB_READ_BUDGET);
   }
 
-  const ergebnisse = await Promise.all(
-    liste.map(async (pfad) => {
+  const results = await Promise.all(
+    list.map(async (pathValue) => {
       try {
-        return { pfad, text: await leseEinenPfad(owner, repo, ref, pfad, proDatei) };
+        return { pfad: pathValue, text: await readOnePath(owner, repo, ref, pathValue, proFile) };
       } catch (err) {
-        return { pfad, text: `[Fehler: ${err instanceof Error ? err.message : String(err)}]` };
+        return { pfad: pathValue, text: `[Fehler: ${err instanceof Error ? err.message : String(err)}]` };
       }
     }),
   );
 
-  return ergebnisse
+  return results
     .map((e) => `───── ${e.pfad || "/"} ─────\n${e.text}`)
     .join("\n\n");
 }
@@ -266,11 +266,11 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
   return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
 }
 
-type WerkzeugKontext = { rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
-  ctx: WerkzeugKontext = {},
+  ctx: ToolContext = {},
 ): Promise<string> {
   // Resolve a discovered built-in to its canonical tool, then apply THAT
   // tool's unchanged policy (including raw owner message and call grants).
@@ -287,7 +287,7 @@ export async function executeLukasTool(
    * Not stopping before anything else, even before the policy: even a permit request would already
    * have an effect. Reading (R0) remains allowed so that Lukas can explain what is going on.
    */
-  if (notstoppAktiv() && riskFor(name, input, ctx.conversationId) !== "R0") return notstoppMeldung(name);
+  if (emergencyStopActive() && riskFor(name, input, ctx.conversationId) !== "R0") return emergencyStopNotice(name);
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error("Dieser Durchlauf ist an das freigegebene Ziel gebunden");
@@ -297,54 +297,54 @@ export async function executeLukasTool(
   if (!decision.allow) return decision.message;
   // From here, foreign text is in context — tools with a great impact need approval (see policy.ts,
   // FREMDINTENT).
-  await markiereFremdinhalt(ctx.conversationId, name, ctx.progressKey);
+  await markExternalContent(ctx.conversationId, name, ctx.progressKey);
   ctx.signal?.throwIfAborted();
   // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
-  if (brauchtAktionsbuch(name)) {
+  if (needsActionLedger(name)) {
     leseCacheLeeren();
     try {
-      return await mitAktionsbuch(name, input, ctx.conversationId, () => fuehreWerkzeugAus(name, input, ctx));
+      return await withActionLedger(name, input, ctx.conversationId, () => runToolImplementation(name, input, ctx));
     } finally { leseCacheLeeren(); }
   }
   // Read sharing never bypasses authorization or crosses an effect boundary.
   const readOnly = riskFor(name, input, ctx.conversationId) === "R0";
   if (readOnly && istCachebar(name))
-    return readOnce(name, input, () => fuehreWerkzeugAus(name, input, ctx), ctx.signal);
+    return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
   if (!readOnly) leseCacheLeeren();
   try {
-    return await fuehreWerkzeugAus(name, input, ctx);
+    return await runToolImplementation(name, input, ctx);
   } finally { if (!readOnly) leseCacheLeeren(); }
 }
 
-async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, ctx: WerkzeugKontext): Promise<string> {
+async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext): Promise<string> {
   // Tools of external MCP servers. AFTER the policy gate — they're not a special case that passes,
   // but run through the same check.
   if (name.startsWith(MCP_TOOL_PREFIX)) return await runMcpTool(name, input, ctx.conversationId);
 
   switch (name) {
     case 'frage_betreiber': {
-      const { frageBetreiber } = await import('./ask-operator');
-      return frageBetreiber(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
+      const { frageBetreiber: questionOperator } = await import('./ask-operator');
+      return questionOperator(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
     }
     case "lese_website_kennzahlen": {
-      const { leseWebsiteKennzahlen } = await import("./website-metrics");
-      return await leseWebsiteKennzahlen(input);
+      const { leseWebsiteKennzahlen: readWebsiteMetrics } = await import("./website-metrics");
+      return await readWebsiteMetrics(input);
     }
     case "lese_anfragen": {
-      const { leseAnfragen } = await import("./read-enquiries");
-      return await leseAnfragen(input);
+      const { leseAnfragen: readEnquiries } = await import("./read-enquiries");
+      return await readEnquiries(input);
     }
     case "plane_rueckruf": {
-      const { planeRueckruf } = await import("./callbacks");
-      return await planeRueckruf(input, ctx);
+      const { planeRueckruf: planeCallback } = await import("./callbacks");
+      return await planeCallback(input, ctx);
     }
     case "rueckruf_status": {
-      const { rueckrufStatus } = await import("./callbacks");
-      return JSON.stringify(await rueckrufStatus());
+      const { rueckrufStatus: callbackStatus } = await import("./callbacks");
+      return JSON.stringify(await callbackStatus());
     }
     case "storniere_rueckruf": {
-      const { storniereRueckruf } = await import("./callbacks");
-      return JSON.stringify(await storniereRueckruf(String(input.id ?? "")));
+      const { storniereRueckruf: cancelCallback } = await import("./callbacks");
+      return JSON.stringify(await cancelCallback(String(input.id ?? "")));
     }
     case "set_expression": {
       const expression = input.expression;
@@ -352,30 +352,30 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       return JSON.stringify({ ok: true, expression, surface: "lukas-web-chat" });
     }
     case "firmenwissen_lesen": {
-      const { wissenJetzt, ladeWissen } = await import("./profile");
-      const alle = wissenJetzt().length ? wissenJetzt() : await ladeWissen();
+      const { wissenJetzt: knowledgeNow, ladeWissen: loadKnowledge } = await import("./profile");
+      const allValue = knowledgeNow().length ? knowledgeNow() : await loadKnowledge();
       const id = Number(input.id);
-      const suche = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
+      const search = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
       if (Number.isInteger(id) && id > 0) {
-        const e = alle.find((w) => w.id === id);
+        const e = allValue.find((w) => w.id === id);
         return e ? `#${e.id} [${e.bereich}${e.oeffentlich ? ", öffentlich" : ", intern"}] ${e.titel}\n${e.inhalt}` : `Kein Firmenwissen mit #${id}.`;
       }
-      const treffer = suche ? alle.filter((w) => (w.titel + " " + w.inhalt).toLowerCase().includes(suche)) : alle;
-      if (!treffer.length) return suche ? `Kein Firmenwissen zu "${suche}".` : "Es ist noch kein Firmenwissen hinterlegt. Dein Betreiber kann es im Dashboard unter Firmenwissen anlegen oder es dir im Chat sagen.";
-      return suche
-        ? treffer.slice(0, 8).map((e) => `#${e.id} [${e.bereich}] ${e.titel}\n${e.inhalt.slice(0, 4000)}`).join("\n\n")
-        : treffer.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
+      const hits = search ? allValue.filter((w) => (w.titel + " " + w.inhalt).toLowerCase().includes(search)) : allValue;
+      if (!hits.length) return search ? `Kein Firmenwissen zu "${search}".` : "Es ist noch kein Firmenwissen hinterlegt. Dein Betreiber kann es im Dashboard unter Firmenwissen anlegen oder es dir im Chat sagen.";
+      return search
+        ? hits.slice(0, 8).map((e) => `#${e.id} [${e.bereich}] ${e.titel}\n${e.inhalt.slice(0, 4000)}`).join("\n\n")
+        : hits.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
     }
     case "firmenwissen_speichern": {
-      const { legeWissenAn, aendereWissen } = await import("./profile");
-      const daten = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
+      const { legeWissenAn: createKnowledgeAn, aendereWissen: changeKnowledge } = await import("./profile");
+      const dataValue = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
         oeffentlich: input.oeffentlich !== false, quelle: "chat" };
-      const ersetzt = Number(input.ersetzt);
-      if (Number.isInteger(ersetzt) && ersetzt > 0) {
-        const e = await aendereWissen(ersetzt, daten);
-        return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : `Kein Firmenwissen mit #${ersetzt}; nichts geändert.`;
+      const replaced = Number(input.ersetzt);
+      if (Number.isInteger(replaced) && replaced > 0) {
+        const e = await changeKnowledge(replaced, dataValue);
+        return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : `Kein Firmenwissen mit #${replaced}; nichts geändert.`;
       }
-      const e = await legeWissenAn(daten);
+      const e = await createKnowledgeAn(dataValue);
       return `Firmenwissen #${e.id} "${e.titel}" gespeichert (${e.bereich}, ${e.oeffentlich ? "öffentlich — gilt ab sofort auch im Website-Chat und am Telefon" : "nur intern"}).`;
     }
     case "save_memory": {
@@ -389,36 +389,36 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         })
         .returning();
       // Versioning: the replaced memory no longer applies from now on, but remains readable.
-      const ersetzt = Number(input.ersetzt);
-      if (Number.isInteger(ersetzt) && ersetzt > 0 && ersetzt !== row.id) {
-        const alt = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
-          .where(and(eq(memoriesTable.id, ersetzt), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
-        return alt.length ? `Erinnerung #${row.id} gespeichert; #${ersetzt} gilt nicht mehr (als Geschichte erhalten).`
-          : `Erinnerung #${row.id} gespeichert. #${ersetzt} war nicht (mehr) gültig und blieb unverändert.`;
+      const replaced = Number(input.ersetzt);
+      if (Number.isInteger(replaced) && replaced > 0 && replaced !== row.id) {
+        const old = await db.update(memoriesTable).set({ gueltigBis: new Date(), ersetztDurch: row.id })
+          .where(and(eq(memoriesTable.id, replaced), isNull(memoriesTable.gueltigBis))).returning({ id: memoriesTable.id });
+        return old.length ? `Erinnerung #${row.id} gespeichert; #${replaced} gilt nicht mehr (als Geschichte erhalten).`
+          : `Erinnerung #${row.id} gespeichert. #${replaced} war nicht (mehr) gültig und blieb unverändert.`;
       }
       return `Erinnerung #${row.id} gespeichert.`;
     }
     case "lies_ergebnis": {
-      const { liesAusschnitt } = await import("./ai/result-store");
-      return liesAusschnitt(input.ref, input.offset, input.laenge);
+      const { liesAusschnitt: liesExcerpt } = await import("./ai/result-store");
+      return liesExcerpt(input.ref, input.offset, input.laenge);
     }
     case "skill_lesen": {
-      const { skillLesen } = await import("./skills");
-      return await skillLesen(input.name);
+      const { skillLesen: skillRead } = await import("./skills");
+      return await skillRead(input.name);
     }
     case "skill_entwerfen": {
-      const { skillEntwerfen } = await import("./skills");
-      try { return await skillEntwerfen(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
+      const { skillEntwerfen: skillDraft } = await import("./skills");
+      try { return await skillDraft(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
       catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
     }
     case "skill_importieren": {
-      const { skillImportieren } = await import("./skill-learning");
-      try { return await skillImportieren(input as { url?: unknown; text?: unknown }); }
+      const { skillImportieren: skillImport } = await import("./skill-learning");
+      try { return await skillImport(input as { url?: unknown; text?: unknown }); }
       catch (err) { return err instanceof RangeError ? `Nicht importiert: ${err.message}` : Promise.reject(err); }
     }
     case "plane_dauerauftrag": {
-      const { legeDauerauftragAn } = await import("./schedule");
-      try { const a = await legeDauerauftragAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
+      const { legeDauerauftragAn: createRecurringJobAn } = await import("./schedule");
+      try { const a = await createRecurringJobAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
       catch (err) { return err instanceof RangeError ? `Nicht angelegt: ${err.message}` : Promise.reject(err); }
     }
     case "create_goal": {
@@ -433,7 +433,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           erledigtWenn: typeof input.erledigt_wenn === "string" ? input.erledigt_wenn.trim().slice(0, 1000) : "",
         })
         .returning();
-      await merkeZielArbeit(row.id);
+      await recordGoalWork(row.id);
       return `Ziel #${row.id} angelegt: ${row.title}`;
     }
     case "update_goal": {
@@ -446,31 +446,31 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
        * "done" would be again only an assertion.
        */
       if (input.status === "completed") {
-        const [vorher] = await db.select().from(goalsTable).where(eq(goalsTable.id, id)).limit(1);
-        const nachweis = typeof input.nachweis === "string" ? input.nachweis.trim() : "";
-        if (vorher?.erledigtWenn && nachweis.length < 10) {
-          return `Ziel #${id} NICHT abgeschlossen: Abnahmekriterium ist "${vorher.erledigtWenn}". Gib im Feld nachweis den konkreten Beleg an, dass es erfüllt ist — oder lass den Status auf active.`;
+        const [before] = await db.select().from(goalsTable).where(eq(goalsTable.id, id)).limit(1);
+        const evidence = typeof input.nachweis === "string" ? input.nachweis.trim() : "";
+        if (before?.erledigtWenn && evidence.length < 10) {
+          return `Ziel #${id} NICHT abgeschlossen: Abnahmekriterium ist "${before.erledigtWenn}". Gib im Feld nachweis den konkreten Beleg an, dass es erfüllt ist — oder lass den Status auf active.`;
         }
-        if (nachweis) updates.nachweis = nachweis.slice(0, 2000);
+        if (evidence) updates.nachweis = evidence.slice(0, 2000);
       }
       /*
        * Target balance: whoever completes or abandons a goal, mentions the benefit (or why there was
        * none).
        */
-      const nutzen = typeof input.nutzen === "string" ? input.nutzen.trim().slice(0, 600) : "";
-      const abschluss = input.status === "completed" || input.status === "abandoned" || input.status === "failed";
-      if (abschluss && nutzen) {
+      const use = typeof input.nutzen === "string" ? input.nutzen.trim().slice(0, 600) : "";
+      const completion = input.status === "completed" || input.status === "abandoned" || input.status === "failed";
+      if (completion && use) {
         const basis = typeof updates.nachweis === "string" ? updates.nachweis : "";
-        updates.nachweis = `${basis}${basis ? "\n" : ""}Nutzen: ${nutzen}`.slice(0, 2600);
+        updates.nachweis = `${basis}${basis ? "\n" : ""}Nutzen: ${use}`.slice(0, 2600);
       }
-      await merkeZielArbeit(id);
+      await recordGoalWork(id);
       const [row] = await db
         .update(goalsTable)
         .set(updates)
         .where(eq(goalsTable.id, id))
         .returning();
       if (!row) return `Ziel #${id} nicht gefunden.`;
-      // Successes and failures touch Luke – like a human being.
+      // Successes and failures touch Lukas – like a human being.
       if (input.status === "completed") {
         await recordEmotion({
           emotion: "pride",
@@ -488,10 +488,10 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
           source: "goal",
         });
       }
-      if (abschluss) {
-        const bilanz = bilanzZeile(await zielBilanz(row.id).catch(() => ({ arbeitsgaenge: 0 } as any)), row.createdAt);
-        const fehlt = nutzen ? "" : " Nenne beim nächsten Mal im Feld nutzen, was das Ziel konkret gebracht hat (oder warum nichts) — sonst ist der Aufwand nicht bewertbar.";
-        return `Ziel #${row.id} aktualisiert (Status: ${row.status}). ${bilanz}.${nutzen ? ` Nutzen (deine Angabe): ${nutzen}` : ""}${fehlt}`;
+      if (completion) {
+        const summaryValue = summaryLine(await goalSummary(row.id).catch(() => ({ arbeitsgaenge: 0 } as any)), row.createdAt);
+        const missing = use ? "" : " Nenne beim nächsten Mal im Feld nutzen, was das Ziel konkret gebracht hat (oder warum nichts) — sonst ist der Aufwand nicht bewertbar.";
+        return `Ziel #${row.id} aktualisiert (Status: ${row.status}). ${summaryValue}.${use ? ` Nutzen (deine Angabe): ${use}` : ""}${missing}`;
       }
       return `Ziel #${row.id} aktualisiert (Status: ${row.status}, Fortschritt: ${row.progress}).`;
     }
@@ -551,18 +551,18 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "github_list_repos":
       return await githubListRepos();
     case "ruf_an":
-      return await starteAnruf(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true);
+      return await startCall(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true);
     case "telefon_hinweis": {
       if (!ctx.conversationId) return "Nutze für Hinweise das Feld beim laufenden Anruf im Telefonbereich.";
-      const { telefonHinweis } = await import("./phone-notice");
-      return await telefonHinweis(Number(input.anruf_id), String(input.text ?? ""), ctx.conversationId > 0 ? ctx.conversationId : undefined);
+      const { telefonHinweis: phoneHint } = await import("./phone-notice");
+      return await phoneHint(Number(input.anruf_id), String(input.text ?? ""), ctx.conversationId > 0 ? ctx.conversationId : undefined);
     }
     case "telefon_status":
-      return await telefonStatus(input);
+      return await phoneStatus(input);
     case "telefon_einrichtung":
       return (await import("./phone-setup")).telefonEinrichtungsStand();
     case "telefon_kontakte":
-      return await telefonKontakte(typeof input.suche === "string" ? input.suche : "");
+      return await phoneContacts(typeof input.suche === "string" ? input.suche : "");
     case "github_read_path":
       return await githubReadPath(
         String(input.repo),
@@ -577,13 +577,13 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
     case "ask_subagent":
       return await runSubagent(String(input.agent), String(input.auftrag ?? ""));
     case "read_usage": {
-      const { fallstudienBericht, formatiereFallstudie } = await import("./usage-case-study");
-      return formatiereFallstudie(await fallstudienBericht({von:input.von,bis:input.bis,vergleichVon:input.vergleichVon,vergleichBis:input.vergleichBis}));
+      const { fallstudienBericht: caseStudiesReport, formatiereFallstudie: formatCaseStudy } = await import("./usage-case-study");
+      return formatCaseStudy(await caseStudiesReport({von:input.von,bis:input.bis,vergleichVon:input.vergleichVon,vergleichBis:input.vergleichBis}));
     }
     case "read_diagnostics":
-      return await leseDiagnose(typeof input.stunden === "number" ? input.stunden : 24);
+      return await readDiagnose(typeof input.stunden === "number" ? input.stunden : 24);
     case "melde_dich_beim_betreiber":
-      return await meldeDichBeimBetreiber({
+      return await reportYouDuringOperator({
         betreff: String(input.betreff ?? ""),
         text: String(input.text ?? ""),
         dringend: input.dringend === true,
@@ -600,7 +600,7 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
         ctx.conversationId,
       );
     case "list_subagents":
-      return await subagentUebersicht();
+      return await subagentOverview();
     case "create_subagent":
       return await createSubagent({
         slug: String(input.slug ?? ""),
@@ -652,15 +652,15 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
        * recipient is a third party, not an operator.
        */
       const an = String(input.to);
-      const betreff = String(input.subject);
-      const rumpf = String(input.body);
-      const versand = await nurEinmal("email", fingerabdruck(an, betreff, rumpf), () =>
-        sendEmail(an, betreff, rumpf),
+      const subjectValue = String(input.subject);
+      const bodyValue = String(input.body);
+      const delivery = await onlyOnce("email", fingerprint(an, subjectValue, bodyValue), () =>
+        sendEmail(an, subjectValue, bodyValue),
       );
-      return versand.wiederholung
+      return delivery.wiederholung
         ? `Diese Mail ging vor Kurzem schon an ${an} — nicht erneut gesendet.` +
-            (versand.ergebnis ? ` Damals: ${versand.ergebnis}` : "")
-        : String(versand.ergebnis);
+            (delivery.ergebnis ? ` Damals: ${delivery.ergebnis}` : "")
+        : String(delivery.ergebnis);
     }
     case "execute_command": {
       if (!ctx.conversationId) throw new Error("Keine Conversation-ID für die Sandbox verfügbar.");
@@ -671,15 +671,15 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
       );
     }
     case "browser_do": {
-      const sitzung = String(input.sitzung ?? "standard");
-      const schritte = Array.isArray(input.schritte) ? (input.schritte as Schritt[]) : [];
+      const session = String(input.sitzung ?? "standard");
+      const steps = Array.isArray(input.schritte) ? (input.schritte as Step[]) : [];
 
       /*
        * The login data for this session. They come out of the safe (or, as a backstop, from the
        * surrounding area) and go straight into the container — Lukas never sees them, and what he
        * doesn't know can't elicit a foreign website from him.
        */
-      const zugang = await zugangFuer(sitzung);
+      const access = await accessFor(session);
 
       /*
        * If a placeholder is missing, the plan is NOT executed, otherwise the browser will type the
@@ -687,23 +687,23 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
        * account is blocked. An honest "that's missing" is cheaper than a blocked access, which
        * operator then has to open by hand.
        */
-      const gebraucht = [...JSON.stringify(schritte).matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(
+      const used = [...JSON.stringify(steps).matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(
         (m) => m[1],
       );
-      const fehlend = [...new Set(gebraucht)].filter((f) => !(f in zugang));
-      if (fehlend.length > 0) {
-        const da = Object.keys(zugang).sort();
+      const missingValue = [...new Set(used)].filter((f) => !(f in access));
+      if (missingValue.length > 0) {
+        const present = Object.keys(access).sort();
         return (
-          `Für die Sitzung "${sitzung}" fehlt: ${fehlend.map((f) => `{{${f}}}`).join(", ")}. ` +
-          (da.length
-            ? `Hinterlegt ist dort bisher: ${da.map((f) => `{{${f}}}`).join(", ")}. `
+          `Für die Sitzung "${session}" fehlt: ${missingValue.map((f) => `{{${f}}}`).join(", ")}. ` +
+          (present.length
+            ? `Hinterlegt ist dort bisher: ${present.map((f) => `{{${f}}}`).join(", ")}. `
             : `Dort ist bisher nichts hinterlegt. `) +
           `{{BETREIBER}} legt das im Dashboard unter "Zugänge" an — du bekommst die Werte nie zu sehen, ` +
           `du setzt nur die Platzhalter ein. Sag es ihm über melde_dich_beim_betreiber, statt hier zu raten.`
         );
       }
 
-      const e = await bedienePage(sitzung, schritte, zugang);
+      const e = await operatePage(session, steps, access);
       if (!e.ok && e.fehler) return `Die Seite liess sich nicht bedienen: ${e.fehler}`;
 
       /*
@@ -712,24 +712,24 @@ async function fuehreWerkzeugAus(name: string, input: Record<string, unknown>, c
        * image with a cookie banner across the page is a diagnosis; "Button is not found" alone is
        * guessing.
        */
-      const bildErlaubt = bildschirmfotoErlaubt(e.url);
-      if (e.bild && bildErlaubt) merkeBild(ctx.conversationId, `Bildschirmfoto von ${e.url ?? sitzung}`, e.bild);
+      const imageAllowed = screenshotAllowed(e.url);
+      if (e.bild && imageAllowed) recordImage(ctx.conversationId, `Bildschirmfoto von ${e.url ?? session}`, e.bild);
 
-      const protokoll = (e.schritte ?? [])
+      const log = (e.schritte ?? [])
         .map((s) => `${s.ok ? "✓" : "✗"} ${s.nummer}. ${s.art}: ${s.info}`)
         .join("\n");
-      const felder = e.felder?.length
+      const fields = e.felder?.length
         ? `\n\nBedienbar auf dieser Seite:\n${e.felder.slice(0, 30).join("\n")}`
         : "";
 
       return (
         `${e.ok ? "Alle Schritte durch" : "Abgebrochen"} — jetzt auf: ${e.titel ?? ""} (${e.url ?? "?"})\n\n` +
-        `${protokoll}${felder}\n\nSeiteninhalt:\n${(e.text ?? "").slice(0, 6000)}`
-        + (e.bild && !bildErlaubt ? "\n\n(Kein Bildschirmfoto an das Modell: vom Betreiber für diese Seite abgeschaltet.)" : "")
+        `${log}${fields}\n\nSeiteninhalt:\n${(e.text ?? "").slice(0, 6000)}`
+        + (e.bild && !imageAllowed ? "\n\n(Kein Bildschirmfoto an das Modell: vom Betreiber für diese Seite abgeschaltet.)" : "")
       );
     }
     case "send_sms": {
-      const e = await sendeSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas" });
+      const e = await sendSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas" });
       return e.ok
         ? `SMS an ${e.nummer} ist raus (${e.segmente} Segment${e.segmente === 1 ? "" : "e"}${e.preis ? `, ${e.preis}` : ""}).`
         : `SMS an ${e.nummer} nicht zugestellt: ${e.fehler ?? e.status}`;
@@ -784,22 +784,22 @@ export async function mcpFindTool(query: string): Promise<string> {
   const servers = (await activeServers()).filter((s) => s.enabled);
 
 
-  const suche = query.trim().toLowerCase();
-  const treffer: string[] = [];
-  const words = suche.split(/\s+/).filter(Boolean);
+  const search = query.trim().toLowerCase();
+  const hits: string[] = [];
+  const words = search.split(/\s+/).filter(Boolean);
   const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
   for (const t of LUKAS_TOOLS) {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
-    treffer.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
+    hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
   }
-  let gesamt = LUKAS_TOOLS.length;
+  let total = LUKAS_TOOLS.length;
 
   for (const server of servers) {
     for (const tool of server.tools) {
-      gesamt++;
+      total++;
       const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
       if (!matches(text)) continue;
-      treffer.push(
+      hits.push(
         `\n■ ${MCP_TOOL_PREFIX}${server.slug}__${tool.name}  [Server: ${server.slug}]\n` +
           `  ${(tool.description ?? "(keine Beschreibung)").slice(0, 400)}\n` +
           `  Schema: ${JSON.stringify(tool.inputSchema ?? {}).slice(0, 900)}`,
@@ -807,21 +807,21 @@ export async function mcpFindTool(query: string): Promise<string> {
     }
   }
 
-  if (treffer.length === 0) {
-    return `Nichts zu "${query}" gefunden. Insgesamt gibt es ${gesamt} Werkzeuge — ruf mcp_find_tool ohne Suchbegriff auf, um alle zu sehen.`;
+  if (hits.length === 0) {
+    return `Nichts zu "${query}" gefunden. Insgesamt gibt es ${total} Werkzeuge — ruf mcp_find_tool ohne Suchbegriff auf, um alle zu sehen.`;
   }
 
   // For many hits, leave out the schemes, otherwise the answer will blow the window that the cover
   // is supposed to protect.
-  const kurz = treffer.length > 25;
-  const liste = kurz
-    ? treffer.map((t) => t.split("\n").slice(0, 3).join("\n")).join("")
-    : treffer.join("");
+  const short = hits.length > 25;
+  const list = short
+    ? hits.map((t) => t.split("\n").slice(0, 3).join("\n")).join("")
+    : hits.join("");
 
   return (
-    `${treffer.length} von ${gesamt} Werkzeugen${suche ? ` zu "${query}"` : ""}:\n${liste.slice(0, 10000)}\n\n` +
-    (kurz
-      ? `Für das Eingabeschema such gezielter (z.B. mcp_find_tool("${suche || "upscale"}")).\n`
+    `${hits.length} von ${total} Werkzeugen${search ? ` zu "${query}"` : ""}:\n${list.slice(0, 10000)}\n\n` +
+    (short
+      ? `Für das Eingabeschema such gezielter (z.B. mcp_find_tool("${search || "upscale"}")).\n`
       : "") +
     `Aufrufen mit mcp_call(tool="…", args={…}).`
   );
@@ -838,38 +838,38 @@ export async function mcpCallByName(
   if (!name) throw new Error("Ohne Werkzeugnamen geht nichts — nutze zuerst mcp_find_tool.");
 
   const servers = (await activeServers()).filter((s) => s.enabled);
-  const passende = servers.filter(
+  const suitable = servers.filter(
     (s) => (!slug || s.slug === slug) && s.tools.some((t) => t.name === name),
   );
 
-  if (passende.length === 0) {
+  if (suitable.length === 0) {
     throw new Error(
       `Kein verbundener Server bietet "${name}" an. Such mit mcp_find_tool nach dem richtigen Namen.`,
     );
   }
-  if (passende.length > 1 && !slug) {
+  if (suitable.length > 1 && !slug) {
     throw new Error(
-      `"${name}" gibt es bei mehreren Servern (${passende.map((s) => s.slug).join(", ")}). ` +
+      `"${name}" gibt es bei mehreren Servern (${suitable.map((s) => s.slug).join(", ")}). ` +
         `Gib mit server= an, welchen du meinst.`,
     );
   }
 
-  return await callMcpTool(passende[0].id, name, args, conversationId);
+  return await callMcpTool(suitable[0].id, name, args, conversationId);
 }
 
 /**
  * Apply to each tool what the policy says about it — instead of someone writing it in the
  * description and obsolete it there.
  */
-export function mitPolicyHinweis(
+function withPolicyHint(
   tools: OpenAI.Chat.Completions.ChatCompletionTool[],
 ): OpenAI.Chat.Completions.ChatCompletionTool[] {
   return tools.map((t) => {
     if (t.type !== "function") return t;
     const f = (t as any).function;
-    const hinweis = policyHinweis(String(f.name));
-    if (!hinweis) return t;
-    return { ...t, function: { ...f, description: `${f.description ?? ""}${hinweis}` } };
+    const hint = policyHint(String(f.name));
+    if (!hint) return t;
+    return { ...t, function: { ...f, description: `${f.description ?? ""}${hint}` } };
   });
 }
 
@@ -901,11 +901,11 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
  * MCP policy tiers are refreshed independently of schema selection.
  */
 export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
-  const gewaehlt = waehleWerkzeuge(LUKAS_TOOLS, task);
-  // Same entertainment, same prefix: see stable tool set().
-  const namen = stabilerWerkzeugsatz(opts.stabilKey, gewaehlt.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
+  const selectedValue = chooseTools(LUKAS_TOOLS, task);
+  // Reuse the stable tool prefix within one conversation.
+  const names = stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
-  const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = namen.flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
+  const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = names.flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
   if (!discovered && selected.length === 0) return [];
   let servers: Awaited<ReturnType<typeof activeServers>> = [];
   try {
@@ -917,7 +917,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     logger.warn({ err }, "MCP catalogue not available; own tools remain usable");
     // Unknown external servers remain fail-closed in riskFor().
   }
-  if (!discovered) return mitPolicyHinweis(selected);
+  if (!discovered) return withPolicyHint(selected);
   const wanted = new Set(discovered.slice(0, 8));
   const extra: OpenAI.Chat.Completions.ChatCompletionTool[] = [];
   for (const server of servers) {
@@ -931,5 +931,8 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
       } });
     }
   }
-  return mitPolicyHinweis([...LUKAS_TOOLS.filter(t => t.type === "function" && wanted.has(t.function.name)), ...extra]);
+  return withPolicyHint([...LUKAS_TOOLS.filter(t => t.type === "function" && wanted.has(t.function.name)), ...extra]);
 }
+
+// Preserve the existing module API for consumers.
+export { withPolicyHint as mitPolicyHinweis };

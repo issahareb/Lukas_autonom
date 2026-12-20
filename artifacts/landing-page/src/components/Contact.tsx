@@ -27,12 +27,12 @@ export function Contact() {
     const name = String(data.get("name") ?? "");
     const budget = String(data.get("budget") ?? "");
     const message = String(data.get("message") ?? "");
-    const from = String(data.get("email") ?? "");
+    const sourceValue = String(data.get("email") ?? "");
 
     const subject = `Projektanfrage von ${name}`;
     const body = [
       `Name: ${name}`,
-      `E-Mail: ${from}`,
+      `E-Mail: ${sourceValue}`,
       `Budget: ${budget}`,
       "",
       message,

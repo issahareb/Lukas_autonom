@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Request, Response, NextFunction } from "express";
 import { logger } from "../lib/logger";
-import { gleicherToken } from "./safeguards";
+import { gleicherToken as sameToken } from "./safeguards";
 
 /*
  * Bearer-Auth for the private API. Always stay open: /healthz Railways Healthcheck — otherwise the
@@ -35,7 +35,7 @@ export function lukasAuth(req: Request, res: Response, next: NextFunction): void
   const readProvided = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : undefined;
   const usageRead = ["/lukas/verbrauch", "/lukas/verbrauch/fallstudie"].includes(req.path) ||
     /^\/lukas\/verbrauch\/archiv\/usage-v2-\d{4}-\d{2}-\d{2}$/.test(req.path);
-  if (req.method === "GET" && usageRead && readToken && gleicherToken(readProvided,readToken)) return void next();
+  if (req.method === "GET" && usageRead && readToken && sameToken(readProvided,readToken)) return void next();
   const token = process.env.LUKAS_API_TOKEN?.trim();
 
   if (!token) {
@@ -66,7 +66,7 @@ export function lukasAuth(req: Request, res: Response, next: NextFunction): void
 
   const header = req.headers.authorization;
   const provided = header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
-  if (!gleicherToken(provided, token)) {
+  if (!sameToken(provided, token)) {
     return void res.status(401).json({ error: "Unauthorized" });
   }
   next();

@@ -19,10 +19,10 @@ delete process.env.LUKAS_BROWSER_URL;
 
 const dir = mkdtempSync(join(process.cwd(), ".ssh-check-"));
 const out = join(dir, "s.mjs");
-const attrappe = join(dir, "a.mjs");
+const mock = join(dir, "a.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `export const db = new Proxy({}, { get: () => () => ({}) });
 export default new Proxy({}, { get: () => () => ({}) });
 export const logger = { info(){},warn(){},error(){},debug(){} };
@@ -36,9 +36,9 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe, ssh2: attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock, ssh2: mock },
   plugins: [
-    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe })); } },
+    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } },
   ],
   logLevel: "silent",
 }).catch((e) => {
@@ -50,15 +50,15 @@ process.env.VPS_SSH_HOST = "203.0.113.7";
 const { sshDiagnose } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
-const mitCode = (msg, code) => Object.assign(new Error(msg), { code });
+const withCode = (msg, code) => Object.assign(new Error(msg), { code });
 
 // Each cause gets its own sentence
-const faelle = [
+const cases = [
   ["Timed out while waiting for handshake", undefined, /antwortet nicht auf SSH|Server ist aus/i],
   ["All configured authentication methods failed", undefined, /Schlüssel|VPS_SSH_KEY/i],
   ["connect ECONNREFUSED 203.0.113.7:22", "ECONNREFUSED", /nimmt niemand ab|SSH-Dienst/i],
@@ -66,30 +66,30 @@ const faelle = [
   ["connect ETIMEDOUT", "ETIMEDOUT", /über das Netz nicht erreichbar/i],
 ];
 
-const saetze = new Set();
-for (const [msg, code, muster] of faelle) {
-  const text = sshDiagnose(mitCode(msg, code));
-  pruefe(`"${msg.slice(0, 34)}…" wird erkannt`, muster.test(text));
-  pruefe("... and calls the host", text.includes("203.0.113.7"));
-  saetze.add(text.split(" Betroffen")[0]);
+const sentences = new Set();
+for (const [msg, code, muster] of cases) {
+  const text = sshDiagnose(withCode(msg, code));
+  check(`"${msg.slice(0, 34)}…" wird erkannt`, muster.test(text));
+  check("... and calls the host", text.includes("203.0.113.7"));
+  sentences.add(text.split(" Betroffen")[0]);
 }
-pruefe(
+check(
   "The five causes result in five different diagnoses",
-  saetze.size === faelle.length,
+  sentences.size === cases.length,
 );
 
 // Edelstein — — – – ++ Edelstein • •
-for (const [msg, code] of faelle) {
-  const text = sshDiagnose(mitCode(msg, code));
-  pruefe(
+for (const [msg, code] of cases) {
+  const text = sshDiagnose(withCode(msg, code));
+  check(
     `"${msg.slice(0, 24)}…": es steht dabei, dass alle Droplet-Werkzeuge betroffen sind`,
     /Sandbox, Browser/.test(text),
   );
-  pruefe(
+  check(
     `"${msg.slice(0, 24)}…": und dass er die Geschwister nicht durchprobieren soll`,
     /nicht die anderen Werkzeuge durch/.test(text),
   );
-  pruefe(
+  check(
     `"${msg.slice(0, 24)}…": und dass Anna ran muss`,
     /melde_dich_beim_betreiber/.test(text),
   );
@@ -102,15 +102,15 @@ for (const [msg, code] of faelle) {
  */
 {
   const text = sshDiagnose(new Error("Etwas völlig Unerwartetes ist passiert"));
-  pruefe("The original message shall be retained", text.includes("Etwas völlig Unerwartetes"));
-  pruefe("with prior arrangement", /SSH zum Droplet/.test(text));
-  pruefe("and the extent of the", /Sandbox, Browser/.test(text));
+  check("The original message shall be retained", text.includes("Etwas völlig Unerwartetes"));
+  check("with prior arrangement", /SSH zum Droplet/.test(text));
+  check("and the extent of the", /Sandbox, Browser/.test(text));
 }
 
 // The raw library message is never alone ÷ — – - konzept
 {
   const text = sshDiagnose(new Error("Timed out while waiting for handshake"));
-  pruefe(
+  check(
     "die nackte ssh2-Meldung wird NICHT einfach durchgereicht",
     text !== "Timed out while waiting for handshake" && text.length > 120,
   );
@@ -124,7 +124,7 @@ for (const [msg, code] of faelle) {
  * counter-test "pass through raw error" went through the green.
  */
 {
-  const quelle = await import("node:fs").then((fs) =>
+  const source = await import("node:fs").then((fs) =>
     fs.readFileSync("src/lib/code-sandbox.ts", "utf8"),
   );
   /*
@@ -133,31 +133,31 @@ for (const [msg, code] of faelle) {
    * failed once the line was rebuilt for another reason, although the feature continued to be true.
    * A test that turns red when renamed will teach you to adjust it instead of reading it.
    */
-  pruefe(
+  check(
     "die Diagnose wird im Fehlerpfad erzeugt",
-    /sshDiagnose\(err\)/.test(quelle),
+    /sshDiagnose\(err\)/.test(source),
   );
-  pruefe(
+  check(
     "und geworfen wird sie, nicht der rohe Fehler",
-    /reject\(new Error\(diagnose\)\)|reject\(new Error\(sshDiagnose\(err\)\)\)/.test(quelle) &&
-      !/finish\(\(\) => reject\(err\)\)/.test(quelle),
+    /reject\(new Error\(diagnose\)\)|reject\(new Error\(sshDiagnose\(err\)\)\)/.test(source) &&
+      !/finish\(\(\) => reject\(err\)\)/.test(source),
   );
   /*
    * The connection setup has always been given ssh2s default of 20 seconds — even if the caller had
    * 180 — which is exactly why the call failed in the dashboard after 20.0 seconds.
    */
-  pruefe(
+  check(
     "das Zeitlimit des Aufrufers gilt auch für den Verbindungsaufbau",
-    /readyTimeout:\s*Math\.min\(Math\.max\(timeoutMs/.test(quelle),
+    /readyTimeout:\s*Math\.min\(Math\.max\(timeoutMs/.test(source),
   );
 }
 
 process.env.LUKAS_BROWSER_URL = "http://browser.internal:8080";
 const unabhängig = sshDiagnose(new Error("All configured authentication methods failed"));
-pruefe("VPS error does not declare the Railway browser to be failed", /bleiben verfügbar/.test(unabhängig) && !/Sandbox, Browser/.test(unabhängig));
+check("VPS error does not declare the Railway browser to be failed", /bleiben verfügbar/.test(unabhängig) && !/Sandbox, Browser/.test(unabhängig));
 delete process.env.LUKAS_BROWSER_URL;
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — SSH diagnosis: each cause has its own sentence, with scope and jurisdiction instead of a nude library message.",
 );

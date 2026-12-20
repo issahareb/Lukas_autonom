@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
-import { pruefeArgumente, schemaHinweis } from "@workspace/lukas-core/agent/argument-schema";
+import { pruefeArgumente as validateArguments, schemaHinweis as schemaHint } from "@workspace/lukas-core/agent/argument-schema";
 import { attemptKey } from "@workspace/lukas-core/agent/attempt-key";
 import { isReusableRead, retryAfterMs } from "./read-outcome";
 import type OpenAI from "openai";
@@ -107,10 +107,10 @@ export function validateToolCall(
   if (!input) return { error: "Fehler: Werkzeugargumente müssen ein gültiges JSON-Objekt mit eindeutigen Schlüsseln und endlichen Zahlen sein." };
   // Enforce schema: unknown fields do not reach the tool, wrong types, foreign status values and
   // names in identifier fields stop it.
-  const geprueft = pruefeArgumente(input, tool.function.parameters);
-  const hinweis = schemaHinweis(geprueft);
-  if (geprueft.fehler.length) return { error: hinweis! };
-  return hinweis ? { input: geprueft.input, hinweis } : { input: geprueft.input };
+  const checked = validateArguments(input, tool.function.parameters);
+  const hint = schemaHint(checked);
+  if (checked.fehler.length) return { error: hint! };
+  return hint ? { input: checked.input, hinweis: hint } : { input: checked.input };
 }
 
 /** Only audited, stateless reads may overlap. Unknown tools are write barriers. */

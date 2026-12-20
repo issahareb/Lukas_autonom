@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { db } from "@workspace/db";
-import { episodesTable, laufSchritteTable } from "@workspace/db";
+import { episodesTable, laufSchritteTable as runStepsTable } from "@workspace/db";
 import { and, asc, eq, inArray, isNull, lt } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -41,7 +41,7 @@ export async function recordCheckpoint(
       .replace(/\s+/g, " ")
       .slice(0, 200);
     await db
-      .insert(laufSchritteTable)
+      .insert(runStepsTable)
       .values({ episode, schritt: step, werkzeug: tool, ok, kurz: excerpt });
   } catch (err) {
     logger.warn(
@@ -94,14 +94,14 @@ export async function closeInterruptedRuns(): Promise<InterruptedRun[]> {
     try {
       const checkpoints = await db
         .select()
-        .from(laufSchritteTable)
+        .from(runStepsTable)
         .where(
           inArray(
-            laufSchritteTable.episode,
+            runStepsTable.episode,
             interrupted.map((a) => a.id),
           ),
         )
-        .orderBy(asc(laufSchritteTable.schritt))
+        .orderBy(asc(runStepsTable.schritt))
         .limit(400);
       for (const a of interrupted)
         a.schritte = checkpoints.filter((s) => s.episode === a.id).slice(-15);

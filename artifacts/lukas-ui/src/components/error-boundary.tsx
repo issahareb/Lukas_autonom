@@ -26,23 +26,23 @@ export class Fehlergrenze extends Component<
 > {
   state: Stand = { fehler: null };
 
-  static getDerivedStateFromError(fehler: Error): Stand {
-    return { fehler };
+  static getDerivedStateFromError(errorValue: Error): Stand {
+    return { fehler: errorValue };
   }
 
-  componentDidCatch(fehler: Error, info: ErrorInfo) {
+  componentDidCatch(errorValue: Error, info: ErrorInfo) {
     // Into the console so that it can be found when it is checked, and a message that is only on the
     // screen is worthless when it is searched.
-    console.error("Fehler in der Seite:", fehler, info.componentStack);
+    console.error("Fehler in der Seite:", errorValue, info.componentStack);
   }
 
-  componentDidUpdate(vorher: { schluessel?: string }) {
+  componentDidUpdate(before: { schluessel?: string }) {
     /*
      * If you switch sides, the error message would stop, even if you're somewhere else — and the
      * application would be unusable until reloaded, which would be almost as bad as the black
      * screen.
      */
-    if (this.state.fehler && vorher.schluessel !== this.props.schluessel) {
+    if (this.state.fehler && before.schluessel !== this.props.schluessel) {
       this.setState({ fehler: null });
     }
   }

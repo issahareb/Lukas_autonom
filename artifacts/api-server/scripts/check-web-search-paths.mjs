@@ -21,46 +21,46 @@ const HTML = '<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg
   + '<a class="result__snippet" href="x">Ausschnitt A</a>';
 const LITE = `<a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fb&amp;rut=y" class='result-link'>Titel B</a>`
   + `<td class='result-snippet'>Ausschnitt B</td>`;
-const PRUEFSEITE = '<html><body>anomaly</body></html>';
+const TEST_PAGE = '<html><body>anomaly</body></html>';
 
-const alt = globalThis.fetch;
+const old = globalThis.fetch;
 try {
-  const { webSearch, parseHtmlTreffer, parseLiteTreffer } = await import(output);
+  const { webSearch, parseHtmlTreffer: parseHtmlHits, parseLiteTreffer: parseLiteHits } = await import(output);
 
   // Parser
-  assert.deepEqual(parseHtmlTreffer(HTML), [{ url: 'https://example.com/a', title: 'Titel A', snippet: 'Ausschnitt A' }]);
-  assert.deepEqual(parseLiteTreffer(LITE), [{ url: 'https://example.org/b', title: 'Titel B', snippet: 'Ausschnitt B' }]);
-  assert.deepEqual(parseHtmlTreffer(PRUEFSEITE), []);
+  assert.deepEqual(parseHtmlHits(HTML), [{ url: 'https://example.com/a', title: 'Titel A', snippet: 'Ausschnitt A' }]);
+  assert.deepEqual(parseLiteHits(LITE), [{ url: 'https://example.org/b', title: 'Titel B', snippet: 'Ausschnitt B' }]);
+  assert.deepEqual(parseHtmlHits(TEST_PAGE), []);
 
   // GET works: no further call
-  let aufrufe = [];
-  globalThis.fetch = async (url, opt) => { aufrufe.push([String(url), opt?.method ?? 'GET']); return new Response(HTML, { status: 200 }); };
+  let callsValue = [];
+  globalThis.fetch = async (url, opt) => { callsValue.push([String(url), opt?.method ?? 'GET']); return new Response(HTML, { status: 200 }); };
   assert.match(await webSearch('test'), /Titel A/);
-  assert.equal(aufrufe.length, 1);
+  assert.equal(callsValue.length, 1);
 
   // GET throttled (202 + test side), POST delivers
-  aufrufe = [];
+  callsValue = [];
   globalThis.fetch = async (url, opt) => {
-    aufrufe.push([String(url), opt?.method ?? 'GET', opt?.body ? String(opt.body) : '']);
-    return (opt?.method === 'POST') ? new Response(HTML, { status: 200 }) : new Response(PRUEFSEITE, { status: 202 });
+    callsValue.push([String(url), opt?.method ?? 'GET', opt?.body ? String(opt.body) : '']);
+    return (opt?.method === 'POST') ? new Response(HTML, { status: 200 }) : new Response(TEST_PAGE, { status: 202 });
   };
   assert.match(await webSearch('新能源汽车'), /Titel A/);
-  assert.deepEqual(aufrufe.map(a => a[1]), ['GET', 'GET', 'POST']);
-  assert.match(aufrufe[0][0], /duckduckgo\.com\/html\?q=/);
-  assert.match(aufrufe[1][0], /duckduckgo\.com\/html\/\?q=/);
-  assert.equal(new URLSearchParams(aufrufe[2][2]).get('q'), '新能源汽车');
+  assert.deepEqual(callsValue.map(a => a[1]), ['GET', 'GET', 'POST']);
+  assert.match(callsValue[0][0], /duckduckgo\.com\/html\?q=/);
+  assert.match(callsValue[1][0], /duckduckgo\.com\/html\/\?q=/);
+  assert.equal(new URLSearchParams(callsValue[2][2]).get('q'), '新能源汽车');
 
   // 3. both GET and POST throttled, Lite delivers
-  aufrufe = [];
+  callsValue = [];
   globalThis.fetch = async (url) => {
-    aufrufe.push(String(url));
-    return String(url).includes('lite.duckduckgo.com') ? new Response(LITE, { status: 200 }) : new Response(PRUEFSEITE, { status: 202 });
+    callsValue.push(String(url));
+    return String(url).includes('lite.duckduckgo.com') ? new Response(LITE, { status: 200 }) : new Response(TEST_PAGE, { status: 202 });
   };
   assert.match(await webSearch('test'), /Titel B/);
-  assert.equal(aufrufe.length, 4);
+  assert.equal(callsValue.length, 4);
 
   // Everything throttled, no browser: honest error message instead of "no hits"
-  globalThis.fetch = async () => new Response(PRUEFSEITE, { status: 202 });
+  globalThis.fetch = async () => new Response(TEST_PAGE, { status: 202 });
   assert.match(await webSearch('test'), /keine Suchergebnisse verifiziert/);
 
   // 5 Network errors in all ways
@@ -69,17 +69,17 @@ try {
 
   // Happening ways: common deadline instead of 4 x 10 s
   process.env.LUKAS_WEBSUCHE_FRIST_MS = '600';
-  aufrufe = [];
-  globalThis.fetch = (url, opt) => new Promise((_, nein) => {
-    aufrufe.push(String(url));
-    opt.signal.addEventListener('abort', () => nein(opt.signal.reason));
+  callsValue = [];
+  globalThis.fetch = (url, opt) => new Promise((_, no) => {
+    callsValue.push(String(url));
+    opt.signal.addEventListener('abort', () => no(opt.signal.reason));
   });
-  const wach = setInterval(() => {}, 100); // AbortSignal.timeout alone does not keep the process awake
+  const awake = setInterval(() => {}, 100); // AbortSignal.timeout alone does not keep the process awake
   const start = Date.now();
   assert.match(await webSearch('test'), /keine Suchergebnisse verifiziert/);
   assert.ok(Date.now() - start < 1500, `Frist ueberschritten: ${Date.now() - start} ms`);
-  assert.equal(aufrufe.length, 1, 'nach abgelaufener Frist kein weiterer Weg');
-  clearInterval(wach);
+  assert.equal(callsValue.length, 1, 'nach abgelaufener Frist kein weiterer Weg');
+  clearInterval(awake);
   delete process.env.LUKAS_WEBSUCHE_FRIST_MS;
 
   // A denial or a rate limit is final for this search, even if another route exists.
@@ -96,6 +96,6 @@ try {
   }
   console.log("Check web search ways: 9 Faelle ok");
 } finally {
-  globalThis.fetch = alt;
+  globalThis.fetch = old;
   rmSync(dir, { recursive: true, force: true });
 }

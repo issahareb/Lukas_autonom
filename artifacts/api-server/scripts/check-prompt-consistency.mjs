@@ -13,23 +13,23 @@ import { pathToFileURL } from 'node:url';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-let fehler = 0;
-const pruefe = (was, ok) => { if (!ok) { console.error('FEHLER: ' + was); fehler++; } };
+let errorValue = 0;
+const check = (was, ok) => { if (!ok) { console.error('FEHLER: ' + was); errorValue++; } };
 
-const seele = await readFile('src/lib/lukas-soul.ts', 'utf8');
-const quellen = await Promise.all([
+const soul = await readFile('src/lib/lukas-soul.ts', 'utf8');
+const sources = await Promise.all([
   'src/lib/lukas-soul.ts', 'src/lib/system-prompt.ts', 'src/lib/public-prompt.ts', 'src/lib/sales.ts', 'src/lib/business-phone.ts',
   'src/lib/ai/live-session.ts', 'src/lib/ai/phone-voice-profile.ts', 'src/lib/lukas-tools.ts', 'src/lib/lukas-tool-catalog.ts',
 ].map(async p => [p, await readFile(p, 'utf8')]));
 
 // Email: exactly one rule — —
-pruefe("No \"send mail\" without a question", !/Mails?\s+schreiben\s+und\s+verschicken/.test(seele));
-pruefe("no \"ONLY when the operator says send\"", !/NUR wenn (?:\{\{BETREIBER\}\}|Anna) in derselben Nachricht/.test(seele));
-pruefe("email_send described as permission", /email_send: Fertigen Entwurf[\s\S]{0,120}Freigabe/.test(seele));
+check("No \"send mail\" without a question", !/Mails?\s+schreiben\s+und\s+verschicken/.test(soul));
+check("no \"ONLY when the operator says send\"", !/NUR wenn (?:\{\{BETREIBER\}\}|Anna) in derselben Nachricht/.test(soul));
+check("email_send described as permission", /email_send: Fertigen Entwurf[\s\S]{0,120}Freigabe/.test(soul));
 
 // Host: Prompt says what the code does — — —
-pruefe("No blanket \"That's why R3\" for the host", !/Deshalb R3/.test(seele));
-pruefe("Host exception described by third party content", /fremde\s+Inhalte gelesen[\s\S]{0,200}Freigabe/.test(seele));
+check("No blanket \"That's why R3\" for the host", !/Deshalb R3/.test(soul));
+check("Host exception described by third party content", /fremde\s+Inhalte gelesen[\s\S]{0,200}Freigabe/.test(soul));
 const dir = await mkdtemp(join(process.cwd(), '.check-prompt-wahrheit-'));
 try {
   const out = join(dir, 'policy.mjs');
@@ -39,43 +39,43 @@ try {
       b.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: 'export const db = { execute: async () => ({rows:[]}) }; export const approvalsTable = {}; export const approvals = {}; export const isLinkFromEmail = () => false; export const logger = { info(){}, warn(){}, error(){} }; export const mcpServerRisiko = () => undefined; export const isIsolatedBackend = () => false; export default {};' }));
     } }], external: ['drizzle-orm'] });
   const policy = await import(pathToFileURL(out).href);
-  const ohne = policy.riskFor('execute_on_host', {});
-  pruefe(`Host ohne fremde Inhalte = R1 wie im Prompt (ist ${ohne})`, ohne === 'R1');
+  const without = policy.riskFor('execute_on_host', {});
+  check(`Host ohne fremde Inhalte = R1 wie im Prompt (ist ${without})`, without === 'R1');
   if (typeof policy.markiereFremdinhalt === 'function') {
-    pruefe("without third-party content, the host remains free", policy.riskFor('execute_on_host', {}, 4711) === 'R1');
+    check("without third-party content, the host remains free", policy.riskFor('execute_on_host', {}, 4711) === 'R1');
     await policy.markiereFremdinhalt(4711, 'memory_search');
-    pruefe("Your own right is not considered a foreigner.", policy.riskFor('execute_on_host', {}, 4711) === 'R1');
+    check("Your own right is not considered a foreigner.", policy.riskFor('execute_on_host', {}, 4711) === 'R1');
     await policy.markiereFremdinhalt(4711, 'web_search');
-    pruefe("Host for third-party content needs approval", policy.needsApproval(policy.riskFor('execute_on_host', {}, 4711)));
-    pruefe("Call for third-party content needs approval", policy.needsApproval(policy.riskFor('ruf_an', {}, 4711)));
-    pruefe("Other entertainment remains untroubled", policy.riskFor('execute_on_host', {}, 4712) === 'R1');
+    check("Host for third-party content needs approval", policy.needsApproval(policy.riskFor('execute_on_host', {}, 4711)));
+    check("Call for third-party content needs approval", policy.needsApproval(policy.riskFor('ruf_an', {}, 4711)));
+    check("Other entertainment remains untroubled", policy.riskFor('execute_on_host', {}, 4712) === 'R1');
     await policy.markiereFremdinhalt(4713, 'mcp__github__get_issue');
-    pruefe("Count foreign MCP tools as foreign content", policy.riskFor('propose_code_change', {}, 4713) !== 'R1' || policy.riskFor('propose_code_change', {}) !== 'R1');
-    pruefe("Reading tools themselves do not rise", policy.riskFor('web_search', {}, 4711) === policy.riskFor('web_search', {}));
+    check("Count foreign MCP tools as foreign content", policy.riskFor('propose_code_change', {}, 4713) !== 'R1' || policy.riskFor('propose_code_change', {}) !== 'R1');
+    check("Reading tools themselves do not rise", policy.riskFor('web_search', {}, 4711) === policy.riskFor('web_search', {}));
   } else {
-    pruefe("External content exists (prompt promises the exception)", false);
+    check("External content exists (prompt promises the exception)", false);
   }
 } catch (err) {
   // If the policy cannot be isolated, the text checker holds.
   console.error("Note: Policy not auditable in isolation —", err.message.split('\n')[0]);
-  fehler++;
+  errorValue++;
 } finally { await rm(dir, { recursive: true, force: true }); }
 
 // sentence structure: no sentence in the middle of the sentence —
-pruefe("No cut-up telephone_reference sentence", !/Aufnahme erst, wenn telefon_hinweis/.test(seele));
-pruefe("No line starting with a lowercase toolname without a count",
-  !/^telefon_status den Aufnahmestatus/m.test(seele));
+check("No cut-up telephone_reference sentence", !/Aufnahme erst, wenn telefon_hinweis/.test(soul));
+check("No line starting with a lowercase toolname without a count",
+  !/^telefon_status den Aufnahmestatus/m.test(soul));
 
 // AI clue in every imagination Edelstein
-for (const [pfad, text] of quellen) {
-  pruefe(`${pfad}: kein "ohne den Zusatz KI"`, !/ohne den Zusatz\s*[„'"]KI/.test(text));
-  pruefe(`${pfad}: kein "KI-Natur nicht ungefragt"`, !/KI-Natur nicht ungefragt/.test(text));
-  pruefe(`${pfad}: keine Vorstellung als blosser "Assistent"`, !/hier ist Lukas, ein Assistent[“'"]/.test(text));
+for (const [pathValue, text] of sources) {
+  check(`${pathValue}: kein "ohne den Zusatz KI"`, !/ohne den Zusatz\s*[„'"]KI/.test(text));
+  check(`${pathValue}: kein "KI-Natur nicht ungefragt"`, !/KI-Natur nicht ungefragt/.test(text));
+  check(`${pathValue}: keine Vorstellung als blosser "Assistent"`, !/hier ist Lukas, ein Assistent[“'"]/.test(text));
 }
 
 // Mood must not deteriorate work — —
-pruefe("No \"be kuerzer, kuehler\" at Kraenkung", !/sei kürzer, kühler/.test(seele));
-pruefe("Mood does not affect care", /NIE davon betroffen: Sorgfalt/.test(seele));
+check("No \"be kuerzer, kuehler\" at Kraenkung", !/sei kürzer, kühler/.test(soul));
+check("Mood does not affect care", /NIE davon betroffen: Sorgfalt/.test(soul));
 
-if (fehler) { console.error(`${fehler} Widerspruch/Widersprueche zwischen Prompt und Code.`); process.exit(1); }
+if (errorValue) { console.error(`${errorValue} Widerspruch/Widersprueche zwischen Prompt und Code.`); process.exit(1); }
 console.log("OK — prompt truth: an email rule, host level as in code, AI clue in every imagination, mood without loss of quality.");

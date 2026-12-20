@@ -11,11 +11,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import Zugaenge from "./credentials";
+import Credentials from "./credentials";
 
-type Ruf = { url: string; init?: RequestInit };
+type Call = { url: string; init?: RequestInit };
 
-const eintrag = {
+const entry = {
   sitzung: "higgsfield",
   feld: "PASSWORT",
   notiz: "Studio-Login",
@@ -23,11 +23,11 @@ const eintrag = {
   createdAt: new Date().toISOString(),
 };
 
-function mitAntwort(daten: unknown): Ruf[] {
-  const rufe: Ruf[] = [];
+function withAnswer(data: unknown): Call[] {
+  const calls: Call[] = [];
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    rufe.push({ url: String(url), init });
-    const body = init && init.method && init.method !== "GET" ? {} : daten;
+    calls.push({ url: String(url), init });
+    const body = init && init.method && init.method !== "GET" ? {} : data;
     return Promise.resolve(
       new Response(JSON.stringify(body), {
         status: 200,
@@ -35,7 +35,7 @@ function mitAntwort(daten: unknown): Ruf[] {
       }),
     );
   });
-  return rufe;
+  return calls;
 }
 
 describe("Access", () => {
@@ -45,11 +45,11 @@ describe("Access", () => {
      * inadvertent change. If something comes on the screen, the test will fall — even if it is
      * "only" the cryptotext.
      */
-    mitAntwort({
+    withAnswer({
       bereit: true,
-      zugaenge: [{ ...eintrag, geheim: "AAA:BBB:CCC", wert: "S3hr-Geheim!" }],
+      zugaenge: [{ ...entry, geheim: "AAA:BBB:CCC", wert: "S3hr-Geheim!" }],
     });
-    render(<Zugaenge />);
+    render(<Credentials />);
 
     expect(await screen.findByText("{{PASSWORT}}")).toBeInTheDocument();
     expect(screen.getByText("higgsfield")).toBeInTheDocument();
@@ -60,8 +60,8 @@ describe("Access", () => {
   });
 
   it("Send the new access to the right route", async () => {
-    const rufe = mitAntwort({ bereit: true, zugaenge: [] });
-    render(<Zugaenge />);
+    const calls = withAnswer({ bereit: true, zugaenge: [] });
+    render(<Credentials />);
     await screen.findByText(/Noch nichts hinterlegt/);
 
     await userEvent.type(screen.getByLabelText(/Sitzung/), "higgsfield");
@@ -70,7 +70,7 @@ describe("Access", () => {
     await userEvent.click(screen.getByRole("button", { name: /Speichern/ }));
 
     await waitFor(() => {
-      const put = rufe.find((r) => r.init?.method === "PUT");
+      const put = calls.find((r) => r.init?.method === "PUT");
       expect(put?.url).toBe("/api/lukas/zugaenge");
       expect(JSON.parse(String(put?.init?.body))).toMatchObject({
         sitzung: "higgsfield",
@@ -81,29 +81,29 @@ describe("Access", () => {
   });
 
   it("emptys the value field immediately after saving", async () => {
-    mitAntwort({ bereit: true, zugaenge: [] });
-    render(<Zugaenge />);
+    withAnswer({ bereit: true, zugaenge: [] });
+    render(<Credentials />);
     await screen.findByText(/Noch nichts hinterlegt/);
 
     await userEvent.type(screen.getByLabelText(/Sitzung/), "x");
     await userEvent.type(screen.getByLabelText(/^Feld$/), "PIN");
-    const wertfeld = screen.getByLabelText(/^Wert$/);
-    await userEvent.type(wertfeld, "4711");
+    const valueField = screen.getByLabelText(/^Wert$/);
+    await userEvent.type(valueField, "4711");
     await userEvent.click(screen.getByRole("button", { name: /Speichern/ }));
 
-    await waitFor(() => expect(wertfeld).toHaveValue(""));
+    await waitFor(() => expect(valueField).toHaveValue(""));
   });
 
   it("And then you start to hide the input when you tap.", async () => {
-    mitAntwort({ bereit: true, zugaenge: [] });
-    render(<Zugaenge />);
+    withAnswer({ bereit: true, zugaenge: [] });
+    render(<Credentials />);
     await screen.findByText(/Noch nichts hinterlegt/);
     expect(screen.getByLabelText(/^Wert$/)).toHaveAttribute("type", "password");
   });
 
   it("does not store without session, field and value", async () => {
-    const rufe = mitAntwort({ bereit: true, zugaenge: [] });
-    render(<Zugaenge />);
+    const calls = withAnswer({ bereit: true, zugaenge: [] });
+    render(<Credentials />);
     await screen.findByText(/Noch nichts hinterlegt/);
 
     const taste = screen.getByRole("button", { name: /Speichern/ });
@@ -112,7 +112,7 @@ describe("Access", () => {
     await userEvent.type(screen.getByLabelText(/Sitzung/), "x");
     await userEvent.type(screen.getByLabelText(/^Feld$/), "PIN");
     expect(taste).toBeDisabled(); // The value is still missing
-    expect(rufe.some((r) => r.init?.method === "PUT")).toBe(false);
+    expect(calls.some((r) => r.init?.method === "PUT")).toBe(false);
   });
 
   /*
@@ -121,22 +121,22 @@ describe("Access", () => {
    * login.
    */
   it("says it when no key is set", async () => {
-    mitAntwort({ bereit: false, zugaenge: [] });
-    render(<Zugaenge />);
+    withAnswer({ bereit: false, zugaenge: [] });
+    render(<Credentials />);
     expect(await screen.findByText(/Kein Schlüssel gesetzt/)).toBeInTheDocument();
     expect(screen.getByText(/LUKAS_TRESOR_SCHLUESSEL/)).toBeInTheDocument();
   });
 
   it("Deletes over session and field", async () => {
-    const rufe = mitAntwort({ bereit: true, zugaenge: [eintrag] });
-    render(<Zugaenge />);
+    const calls = withAnswer({ bereit: true, zugaenge: [entry] });
+    render(<Credentials />);
     await screen.findByText("{{PASSWORT}}");
 
     await userEvent.click(screen.getByRole("button", { name: /PASSWORT löschen/ }));
 
     await waitFor(() => {
-      const weg = rufe.find((r) => r.init?.method === "DELETE");
-      expect(weg?.url).toBe("/api/lukas/zugaenge/higgsfield/PASSWORT");
+      const away = calls.find((r) => r.init?.method === "DELETE");
+      expect(away?.url).toBe("/api/lukas/zugaenge/higgsfield/PASSWORT");
     });
   });
 
@@ -154,7 +154,7 @@ describe("Access", () => {
             }),
       ),
     );
-    render(<Zugaenge />);
+    render(<Credentials />);
     await screen.findByText(/Noch nichts hinterlegt/);
 
     await userEvent.type(screen.getByLabelText(/Sitzung/), "x");

@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Only authorized idempotent reads may share a response within one task.
 // Callers still run policy, provenance and stop checks separately.
-import { auftragsSpeicher } from "./ai/result-store";
-import { aktionsFingerabdruck } from "@workspace/lukas-core/agent/action-ledger";
+import { auftragsSpeicher as jobStorage } from "./ai/result-store";
+import { aktionsFingerabdruck as actionFingerprint } from "@workspace/lukas-core/agent/action-ledger";
 import { isReusableRead, unusableRead } from "./read-outcome";
 
 const ttl = Number(process.env.LUKAS_LESE_CACHE_TTL_MS ?? 5 * 60_000);
 const maximum = 200;
 type Pending = { ticket: symbol; signal?: AbortSignal; result: Promise<string> };
-const cache = auftragsSpeicher(() => ({
+const cache = jobStorage(() => ({
   entries: new Map<string, { text: string; until: number }>(),
   pending: new Map<string, Pending>(),
   hits: 0,
@@ -42,11 +42,11 @@ function put(key: string, text: string, now: number): void {
 }
 
 export function cachedRead(name: string, input: Input, now = Date.now()): string | undefined {
-  return canCacheRead(name) ? get(aktionsFingerabdruck(name, input), now) : undefined;
+  return canCacheRead(name) ? get(actionFingerprint(name, input), now) : undefined;
 }
 
 export function rememberRead(name: string, input: Input, text: string, now = Date.now()): void {
-  if (canCacheRead(name)) put(aktionsFingerabdruck(name, input), text, now);
+  if (canCacheRead(name)) put(actionFingerprint(name, input), text, now);
 }
 
 export function invalidateReads(): void {
@@ -63,7 +63,7 @@ export async function readOnce(
   signal?.throwIfAborted();
   const state = canCacheRead(name) ? cache() : undefined;
   if (!state) return load();
-  const key = aktionsFingerabdruck(name, input);
+  const key = actionFingerprint(name, input);
   const known = get(key, Date.now());
   if (known !== undefined) return known;
   const current = state.pending.get(key);
@@ -88,8 +88,11 @@ export async function readOnce(
   }
 }
 
-export const leseCacheStand = () => ({ eintraege: cache()?.entries.size ?? 0, treffer: cache()?.hits ?? 0 });
+const readCacheStand = () => ({ eintraege: cache()?.entries.size ?? 0, treffer: cache()?.hits ?? 0 });
 
 // Existing API names and counter keys remain unchanged.
 export { canCacheRead as istCachebar, cachedRead as leseCacheHole,
   rememberRead as leseCacheMerke, invalidateReads as leseCacheLeeren };
+
+// Preserve the existing module API for consumers.
+export { readCacheStand as leseCacheStand };

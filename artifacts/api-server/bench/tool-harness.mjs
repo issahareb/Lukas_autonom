@@ -27,7 +27,7 @@ export async function toolHarness({baselineRef,live=false}={}) {
   // edits must not invalidate the historical selector or skew byte savings.
   // Keep the pinned source intact for the baseline selection/loading logic.
   const schemaSource=readFileSync('src/lib/lukas-tool-catalog.ts','utf8');
-  writeFileSync(join(dir,'selection.ts'),fromRepo('src/lib/tool-selection.ts'));
+  writeFileSync(join(dir,'selection.ts'),fromRepo(baselineRef ? 'src/lib/werkzeug-auswahl.ts' : 'src/lib/tool-selection.ts'));
   writeFileSync(join(dir,'task-requirements.ts'),readFileSync('src/lib/task-requirements.ts','utf8'));
   const external=join(dir,'external.mjs');
   writeFileSync(external,`
@@ -52,10 +52,11 @@ export async function toolHarness({baselineRef,live=false}={}) {
     const stabilerWerkzeugsatz=(auswahl as any).stabilerWerkzeugsatz??((_k:unknown,g:string[])=>g);
     import {policyHinweis,setMcpRiskTiers} from '../src/lib/policy';
     import {ordneMcpWerkzeuge} from '../src/lib/mcp-selection';
+    const chooseTools=waehleWerkzeuge, stableToolSet=stabilerWerkzeugsatz, policyHint=policyHinweis;
     const MCP_TOOL_PREFIX='mcp__'; const MCP_TOOLS_PER_SERVER=18;
     const activeServers=async()=>globalThis.__toolBenchServers??[];
     const logger={info(){},warn(){}};
-    ${['LUKAS_TOOLS','sanitizeToolSchema','mitPolicyHinweis','allLukasTools','mcpFindTool'].map(n=>declaration(n==='LUKAS_TOOLS'?schemaSource:toolsSource,n)).join('\n')}
+    ${['LUKAS_TOOLS','sanitizeToolSchema',toolsSource.includes('function withPolicyHint(')?'withPolicyHint':'mitPolicyHinweis','allLukasTools','mcpFindTool'].map(n=>declaration(n==='LUKAS_TOOLS'?schemaSource:toolsSource,n)).join('\n')}
     export {waehleWerkzeuge};
     export {riskFor} from '../src/lib/policy';
     export * from '../src/lib/ai/model-client';

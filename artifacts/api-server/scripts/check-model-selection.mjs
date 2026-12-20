@@ -31,9 +31,9 @@ const savedEnv = { ...process.env };
 let checks = 0;
 const equal = (name, actual, expected) => { assert.deepEqual(actual, expected, name); checks++; };
 const ok = (name, value) => { assert.ok(value, name); checks++; };
-const SCHLUESSEL = ["AI_INTEGRATIONS_OPENAI_API_KEY", "AI_INTEGRATIONS_OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"];
+const KEY = ["AI_INTEGRATIONS_OPENAI_API_KEY", "AI_INTEGRATIONS_OPENAI_BASE_URL", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY"];
 function reset() {
-  for (const k of Object.keys(process.env)) if (/^LUKAS_(MODEL|CORE_MODEL|FAST_MODEL|LOCAL)/.test(k) || SCHLUESSEL.includes(k)) delete process.env[k];
+  for (const k of Object.keys(process.env)) if (/^LUKAS_(MODEL|CORE_MODEL|FAST_MODEL|LOCAL)/.test(k) || KEY.includes(k)) delete process.env[k];
   process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "sk-openai-GEHEIM";
   m.setzeModellWahl({});
   m.setzeAutoWahl({});
@@ -110,28 +110,28 @@ try {
       : {};
     return new Response(JSON.stringify(body), { status: 200 });
   };
-  const katalog = await m.modellKatalog(true);
-  const nach = Object.fromEntries(katalog.map((a) => [a.id, a]));
-  equal("OpenAI nur Chatmodelle", nach.openai.modelle.map((x) => x.id).sort(), ["gpt-6.3-astra", "gpt-6.3-luna"]);
-  equal("Anthropic mit Anzeigenamen", nach.anthropic.modelle, [{ id: "claude-opus-5", name: "Claude Opus 5" }]);
-  equal("OpenRouter als local", nach.local.name, "OpenRouter");
-  ok("Google without key not connected and not queried", !nach.google.verbunden && !urls.some((x) => x.url.includes("googleapis")));
-  equal("Schluessel-Variable genannt", nach.google.schluessel, "GEMINI_API_KEY");
-  ok("No key value in the catalogue", !/GEHEIM/.test(JSON.stringify(katalog)));
+  const catalog = await m.modellKatalog(true);
+  const after = Object.fromEntries(catalog.map((a) => [a.id, a]));
+  equal("OpenAI nur Chatmodelle", after.openai.modelle.map((x) => x.id).sort(), ["gpt-6.3-astra", "gpt-6.3-luna"]);
+  equal("Anthropic mit Anzeigenamen", after.anthropic.modelle, [{ id: "claude-opus-5", name: "Claude Opus 5" }]);
+  equal("OpenRouter als local", after.local.name, "OpenRouter");
+  ok("Google without key not connected and not queried", !after.google.verbunden && !urls.some((x) => x.url.includes("googleapis")));
+  equal("Schluessel-Variable genannt", after.google.schluessel, "GEMINI_API_KEY");
+  ok("No key value in the catalogue", !/GEHEIM/.test(JSON.stringify(catalog)));
   ok("Anthropic keys only in the header", urls.find((x) => x.url.includes("anthropic.com")).headers["x-api-key"] === "sk-ant-GEHEIM");
 
-  const vorher = urls.length;
+  const before = urls.length;
   await m.modellKatalog();
-  equal("Zwischenspeicher: keine neue Abfrage", urls.length, vorher);
+  equal("Zwischenspeicher: keine neue Abfrage", urls.length, before);
 
   globalThis.fetch = async () => new Response("nein", { status: 401 });
-  const kaputt = await m.modellKatalog(true);
-  ok("Mistakes per provider instead of crash", kaputt.find((a) => a.id === "openai").fehler && kaputt.find((a) => a.id === "openai").modelle.length === 2);
+  const broken = await m.modellKatalog(true);
+  ok("Mistakes per provider instead of crash", broken.find((a) => a.id === "openai").fehler && broken.find((a) => a.id === "openai").modelle.length === 2);
 
   m.setzeModellWahl({ haupt: "anthropic:claude-opus-5" });
-  const plaetze = m.modellPlaetze();
-  equal("Plaetze: Haupt, sechs Profile, Stimme", plaetze.map((p) => p.platz), ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"]);
-  equal("Platz zeigt aktive Route", plaetze.find((p) => p.platz === "general").aktiv, "anthropic:claude-opus-5");
+  const slots = m.modellPlaetze();
+  equal("Plaetze: Haupt, sechs Profile, Stimme", slots.map((p) => p.platz), ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"]);
+  equal("Platz zeigt aktive Route", slots.find((p) => p.platz === "general").aktiv, "anthropic:claude-opus-5");
 
   // --- Automatic choice from the live catalogue ---
   reset();
@@ -175,15 +175,15 @@ try {
   await m.modellKatalog(true);
   equal("Ausfall laesst letzte Automatik stehen", m.profilAngabe("fast").spec, "openai:gpt-7-luna");
 
-  // --- Self-image: Luke sees what he runs on ---
+  // --- Self-image: Lukas sees what he runs on ---
   reset();
   m.setzeAutoWahl({ general: "openai:gpt-7-terra" });
   process.env.ANTHROPIC_API_KEY = "sk-ant-GEHEIM";
-  const bild = m.selbstbild({ provider: "openai", model: "gpt-7-terra", profile: "general" });
-  ok("Self-image calls current model", bild.includes("Diese Antwort schreibst du mit openai:gpt-7-terra (Aufgabe: Allgemein)"));
-  ok("Self-image calls source of choice", /Allgemein: openai:gpt-7-terra \(automatisch/.test(bild));
-  ok("Self-image calls connected providers", bild.includes("OpenAI, Anthropic (Claude)"));
-  ok("Self-image without a key", !/GEHEIM/.test(bild));
+  const image = m.selbstbild({ provider: "openai", model: "gpt-7-terra", profile: "general" });
+  ok("Self-image calls current model", image.includes("Diese Antwort schreibst du mit openai:gpt-7-terra (Aufgabe: Allgemein)"));
+  ok("Self-image calls source of choice", /Allgemein: openai:gpt-7-terra \(automatisch/.test(image));
+  ok("Self-image calls connected providers", image.includes("OpenAI, Anthropic (Claude)"));
+  ok("Self-image without a key", !/GEHEIM/.test(image));
   m.setzeModellWahl({ haupt: "anthropic:claude-opus-5" });
   ok("Self-image follows Dashboard", m.selbstbild().includes("Allgemein: anthropic:claude-opus-5 (Hauptmodell aus dem Dashboard)"));
 

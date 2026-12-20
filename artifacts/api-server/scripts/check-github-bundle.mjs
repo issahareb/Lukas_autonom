@@ -14,10 +14,10 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".ghbuendel-check-"));
 const out = join(dir, "tools.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `
 export const db = new Proxy({}, { get: () => () => ({}) });
 export const memoriesTable = {}; export const goalsTable = {}; export const diaryTable = {};
@@ -99,7 +99,7 @@ await build({
   platform: "node",
   outfile: out,
   external: ["openai"],
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
@@ -107,7 +107,7 @@ await build({
         // Replace everything local except the entry file with the dummy.
         b.onResolve({ filter: /^\.\// }, (args) =>
           // Tool selection and catalogue (pure data) remain real.
-          args.importer.endsWith("lukas-tools.ts") && !["./tool-selection", "./lukas-tool-catalog", "./read-cache"].includes(args.path) ? { path: attrappe } : undefined,
+          args.importer.endsWith("lukas-tools.ts") && !["./tool-selection", "./lukas-tool-catalog", "./read-cache"].includes(args.path) ? { path: mock } : undefined,
         );
       },
     },
@@ -120,21 +120,21 @@ assert.equal(await executeLukasTool("telefon_status", historyFilter), "mock phon
 assert.deepEqual(globalThis.__phoneStatusArgs, historyFilter, "History filters reach the phone reader through the real dispatcher");
 delete globalThis.__phoneStatusArgs;
 
-let fehler = 0;
-const pruefe = (bedingung, text) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (condition, text) => {
+  if (!condition) {
     console.error("FEHLER — " + text);
-    fehler++;
+    errorValue++;
   }
 };
 
 // GitHub dummy: each file delivers 40,000 characters to make the budget work.
-const datei = (name) => ({ type: "file", encoding: "utf-8", content: `${name}:` + "x".repeat(40000) });
-let abrufe = [];
-globalThis.__gh = async (pfad) => {
-  abrufe.push(pfad);
-  if (pfad.includes("kaputt")) throw new Error("GitHub API 404: Not Found");
-  return datei(pfad);
+const file = (name) => ({ type: "file", encoding: "utf-8", content: `${name}:` + "x".repeat(40000) });
+let retrieval = [];
+globalThis.__gh = async (pathValue) => {
+  retrieval.push(pathValue);
+  if (pathValue.includes("kaputt")) throw new Error("GitHub API 404: Not Found");
+  return file(pathValue);
 };
 
 // The same read can arrive via either schema. Every call, including a cache
@@ -146,7 +146,7 @@ await withResultStore(async () => {
   const before = globalThis.__policyCalls.length;
   const [a,b] = await Promise.all([start(),discovered()]);
   assert.equal(a,b);
-  assert.equal(abrufe.length,1);
+  assert.equal(retrieval.length,1);
   assert.equal(globalThis.__policyCalls.length,before+2);
   globalThis.__deny = "github_read_path";
   try {
@@ -154,74 +154,74 @@ await withResultStore(async () => {
     assert.equal(globalThis.__policyCalls.length,before+3);
   } finally { delete globalThis.__deny; }
   assert.equal(await start(),a);
-  assert.equal(abrufe.length,1);
+  assert.equal(retrieval.length,1);
   assert.equal(globalThis.__policyCalls.length,before+4);
 });
 console.log("PASS one shared read, four distinct authorization checks, denial honored");
 
 // 1st single path, old call form
-abrufe = [];
-const einzeln = await executeLukasTool("github_read_path", { repo: "lukas", path: "src/a.ts" });
-pruefe(abrufe.length === 1, `Ein Pfad = ein Abruf, waren: ${abrufe.length}`);
-pruefe(einzeln.includes("[... gekürzt]"), "Eine grosse Datei muss weiterhin gekuerzt werden");
-const einzelLaenge = einzeln.length;
+retrieval = [];
+const individual = await executeLukasTool("github_read_path", { repo: "lukas", path: "src/a.ts" });
+check(retrieval.length === 1, `Ein Pfad = ein Abruf, waren: ${retrieval.length}`);
+check(individual.includes("[... gekürzt]"), "Eine grosse Datei muss weiterhin gekuerzt werden");
+const singleLength = individual.length;
 
 // Strategie Edelstein konzept — Wafer
-abrufe = [];
-const viele = await executeLukasTool("github_read_path", {
+retrieval = [];
+const many = await executeLukasTool("github_read_path", {
   repo: "lukas",
   paths: ["src/a.ts", "src/b.ts", "src/c.ts"],
 });
-pruefe(abrufe.length === 3, `Drei Pfade = drei Abrufe in EINEM Werkzeugaufruf, waren: ${abrufe.length}`);
+check(retrieval.length === 3, `Drei Pfade = drei Abrufe in EINEM Werkzeugaufruf, waren: ${retrieval.length}`);
 for (const p of ["src/a.ts", "src/b.ts", "src/c.ts"]) {
-  pruefe(viele.includes(p), `Der Inhalt von ${p} muss im Ergebnis stehen`);
+  check(many.includes(p), `Der Inhalt von ${p} muss im Ergebnis stehen`);
 }
-pruefe(
-  viele.length < einzelLaenge * 2,
-  `Drei Dateien duerfen nicht dreimal so viel Text liefern — sonst wandert die Last nur vom Prompt ins Ergebnis (${viele.length} vs. ${einzelLaenge})`,
+check(
+  many.length < singleLength * 2,
+  `Drei Dateien duerfen nicht dreimal so viel Text liefern — sonst wandert die Last nur vom Prompt ins Ergebnis (${many.length} vs. ${singleLength})`,
 );
 
 // A broken path does not tear the others with • — - – ÷ Strategie
-const gemischt = await executeLukasTool("github_read_path", {
+const mixed = await executeLukasTool("github_read_path", {
   repo: "lukas",
   paths: ["src/a.ts", "src/kaputt.ts", "src/c.ts"],
 });
-pruefe(gemischt.includes("src/a.ts"), "Die heile Datei muss trotz Fehler geliefert werden");
-pruefe(gemischt.includes("src/c.ts"), "Auch die Datei NACH dem Fehler muss geliefert werden");
-pruefe(gemischt.includes("404"), "Der Fehler muss sichtbar bleiben statt still zu verschwinden");
+check(mixed.includes("src/a.ts"), "Die heile Datei muss trotz Fehler geliefert werden");
+check(mixed.includes("src/c.ts"), "Auch die Datei NACH dem Fehler muss geliefert werden");
+check(mixed.includes("404"), "Der Fehler muss sichtbar bleiben statt still zu verschwinden");
 
 // 4. Cover against too many paths
-abrufe = [];
+retrieval = [];
 await executeLukasTool("github_read_path", {
   repo: "lukas",
   paths: Array.from({ length: 20 }, (_, i) => `src/f${i}.ts`),
 });
-pruefe(abrufe.length <= 6, `Hoechstens 6 Pfade je Aufruf, waren: ${abrufe.length}`);
+check(retrieval.length <= 6, `Hoechstens 6 Pfade je Aufruf, waren: ${retrieval.length}`);
 
 // Discovered built-ins must pass their own gate, not just the dispatcher's.
 globalThis.__deny = "github_read_path";
-const beforeDeny = abrufe.length;
+const beforeDeny = retrieval.length;
 let denied = false;
 try { denied = (await executeLukasTool("mcp_call", { tool: "github_read_path", args: {repo: "lukas", path: "src/a.ts"} }, {rawUserMessage: "Lies die Datei", conversationId: 7})) === "test denied"; }
 catch { denied = true; }
-pruefe(denied && abrufe.length === beforeDeny, "mcp_call cannot bypass the target policy");
-pruefe(globalThis.__policyCalls.at(-1).name === "github_read_path", "canonical target is checked");
-pruefe(globalThis.__policyCalls.at(-1).rawUserMessage === "Lies die Datei", "original owner context survives discovery");
+check(denied && retrieval.length === beforeDeny, "mcp_call cannot bypass the target policy");
+check(globalThis.__policyCalls.at(-1).name === "github_read_path", "canonical target is checked");
+check(globalThis.__policyCalls.at(-1).rawUserMessage === "Lies die Datei", "original owner context survives discovery");
 delete globalThis.__deny;
 
 // Model-generated tool fields cannot mint the server-only call capability.
 await executeLukasTool("ruf_an", { nummer: "+4915112345678", anlass: "Test", ownerCallGrant: true, ownerApproved: true },
   { rawUserMessage: "Ruf +4915112345678 an", conversationId: 7 });
-pruefe(globalThis.__phoneArgs[2] === undefined, "User text/tool flags alone cannot authorize an unknown call");
+check(globalThis.__phoneArgs[2] === undefined, "User text/tool flags alone cannot authorize an unknown call");
 const serverGrant = () => true;
 await executeLukasTool("ruf_an", { nummer: "+4915112345678", anlass: "Test" }, { ownerCallGrant: serverGrant });
-pruefe(globalThis.__phoneArgs[2] === serverGrant, "Only the server context passes its call capability");
+check(globalThis.__phoneArgs[2] === serverGrant, "Only the server context passes its call capability");
 delete globalThis.__phoneArgs;
 
 rmSync(dir, { recursive: true, force: true });
 
-if (fehler > 0) {
-  console.error(`\n${fehler} Fehler beim GitHub-Bündeln.`);
+if (errorValue > 0) {
+  console.error(`\n${errorValue} Fehler beim GitHub-Bündeln.`);
   process.exit(1);
 }
 console.log("OK — GitHub bundles: multiple files per call, a common budget, errors remain local.");

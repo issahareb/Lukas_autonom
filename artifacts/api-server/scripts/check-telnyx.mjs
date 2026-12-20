@@ -141,7 +141,7 @@ export const sendeSms = async () => ({}), letzteSms = async () => [], zugangVorh
   } }] });
   const require = createRequire(import.meta.url);
   symlinkSync(require.resolve('express/package.json').replace(/\/express\/package.json$/, ''), join(dir, 'node_modules'));
-  const { telefonWebhookRouter, default: telefonRouter } = await import(routes);
+  const { telefonWebhookRouter: phoneWebhookRouter, default: phoneRouter } = await import(routes);
   const authOut = join(dir, 'auth.mjs');
   await build({ entryPoints: ['src/middlewares/auth.ts'], outfile: authOut, bundle: true, platform: 'node', format: 'esm',
     plugins: [{ name: 'logger', setup(b) { b.onResolve({ filter: /\/logger$/ }, () => ({ path: stub })); } }] });
@@ -151,8 +151,8 @@ export const sendeSms = async () => ({}), letzteSms = async () => [], zugangVorh
   const app = express(), capture = (req, _res, bytes) => { req.rawBody = bytes; };
   // Match app.ts: public assets are served before private API authentication.
   app.use(express.static('public'));
-  app.use(express.json({ verify: capture })); app.use(express.urlencoded({ extended: false, verify: capture })); app.use('/api', telefonWebhookRouter);
-  app.use('/api', lukasAuth, telefonRouter);
+  app.use(express.json({ verify: capture })); app.use(express.urlencoded({ extended: false, verify: capture })); app.use('/api', phoneWebhookRouter);
+  app.use('/api', lukasAuth, phoneRouter);
   server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const silentAudio = await oldFetch(new URL(new URL(ringbackUrl).pathname, base));

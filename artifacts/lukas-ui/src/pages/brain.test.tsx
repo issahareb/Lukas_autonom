@@ -3,7 +3,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { lege, type Gehirn } from "@/components/brain/model";
+import { lege as create, type Gehirn as Brain } from "@/components/brain/model";
 const scene = vi.hoisted(() => ({
   update: vi.fn(),
   fokus: vi.fn(),
@@ -13,9 +13,9 @@ const scene = vi.hoisted(() => ({
 }));
 const createScene = vi.hoisted(() => vi.fn(() => scene));
 vi.mock("@/components/brain/scene", () => ({ erschaffeSzene: createScene }));
-import GehirnSeite from "./brain";
+import BrainPage from "./brain";
 
-const knoten = [
+const nodes = [
   { id: "a", art: "thema", titel: "Beispiel Studio" },
   { id: "b", art: "erinnerung", titel: "Website planen" },
   { id: "c", art: "aussage", titel: "Domainwissen" },
@@ -27,10 +27,10 @@ const knoten = [
   datei: "",
   ordner: "",
 }));
-const graph: Gehirn = {
+const graph: Brain = {
   stand: "2026-09-15T10:00:00Z",
   zahlen: {},
-  knoten,
+  knoten: nodes,
   kanten: [
     { von: "a", nach: "b", art: "Thema", gewicht: 0.5 },
     { von: "b", nach: "c", art: "belegt", gewicht: 0.5 },
@@ -49,14 +49,14 @@ beforeEach(() => {
     "Worker",
     class {
       onmessage:
-        ((e: { data: { raum: ReturnType<typeof lege> } }) => void) | null =
+        ((e: { data: { raum: ReturnType<typeof create> } }) => void) | null =
         null;
       terminate = vi.fn();
       constructor() {
         workers.push(this);
       }
-      postMessage(g: Gehirn) {
-        queueMicrotask(() => this.onmessage?.({ data: { raum: lege(g) } }));
+      postMessage(g: Brain) {
+        queueMicrotask(() => this.onmessage?.({ data: { raum: create(g) } }));
       }
     },
   );
@@ -66,7 +66,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("Gehirnansicht", () => {
   it("saves the reverse direction of rotation and passes it to the scene", async () => {
     const user = userEvent.setup();
-    const view = render(<GehirnSeite />);
+    const view = render(<BrainPage />);
     await waitFor(() => expect(createScene).toHaveBeenCalled());
     await user.click(
       screen.getByRole("button", { name: "Darstellung erklären" }),
@@ -82,7 +82,7 @@ describe("Gehirnansicht", () => {
     );
     expect(localStorage.getItem("lukas_gehirn_invertiert")).toBe("false");
     view.unmount();
-    render(<GehirnSeite />);
+    render(<BrainPage />);
     await waitFor(() => expect(createScene).toHaveBeenCalledTimes(2));
     expect(scene.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ invertiert: false }),
@@ -91,7 +91,7 @@ describe("Gehirnansicht", () => {
 
   it("offers mobile close-by, return and a great view", async () => {
     const user = userEvent.setup();
-    render(<GehirnSeite />);
+    render(<BrainPage />);
     await user.click(
       await screen.findByRole("button", { name: /Beispiel Studio/i }),
     );
@@ -120,7 +120,7 @@ describe("Gehirnansicht", () => {
   it("searches in real entries, focuses the selection and pauses the movement", async () => {
     const user = userEvent.setup();
     localStorage.setItem("lukas_token", "test-token");
-    render(<GehirnSeite />);
+    render(<BrainPage />);
     await waitFor(() => expect(createScene).toHaveBeenCalled());
     expect(fetch).toHaveBeenCalledWith(
       "/api/lukas/gehirn",
@@ -146,7 +146,7 @@ describe("Gehirnansicht", () => {
   });
   it("also opens relationships outside the range filter", async () => {
     const user = userEvent.setup();
-    render(<GehirnSeite />);
+    render(<BrainPage />);
     await waitFor(() => expect(createScene).toHaveBeenCalled());
     await user.click(screen.getByRole("button", { name: /Erinnerungen.*2/ }));
     await user.click(
@@ -173,28 +173,28 @@ describe("Gehirnansicht", () => {
   });
   it("shows and copies long content completely and gets the search on closing", async () => {
     const user = userEvent.setup();
-    const inhalt =
+    const content =
       "Nordwind Crew: ".repeat(80) + "Letzter vollständiger Satz.";
     vi.mocked(fetch).mockResolvedValue({
       ok: true,
       json: async () => ({
         ...graph,
         knoten: graph.knoten.map((k) =>
-          k.id === "b" ? { ...k, text: inhalt } : k,
+          k.id === "b" ? { ...k, text: content } : k,
         ),
       }),
     } as Response);
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-    render(<GehirnSeite />);
+    render(<BrainPage />);
     await user.type(screen.getByRole("searchbox"), "Nordwind");
     await user.click(
       await screen.findByRole("button", { name: /Website planen/ }),
     );
     expect(screen.getByText(/Letzter vollständiger Satz/)).toHaveTextContent(
-      inhalt,
+      content,
     );
     await user.click(screen.getByRole("button", { name: "Text kopieren" }));
-    expect(copy).toHaveBeenCalledWith(inhalt);
+    expect(copy).toHaveBeenCalledWith(content);
     await user.click(screen.getByRole("button", { name: "Auswahl schließen" }));
     expect(screen.getByRole("searchbox")).toHaveValue("Nordwind");
     expect(
@@ -204,11 +204,11 @@ describe("Gehirnansicht", () => {
   it("opens a reader on iPhone with a return path between entries and the map", async () => {
     vi.stubGlobal("innerWidth", 393);
     const user = userEvent.setup();
-    render(<GehirnSeite />);
-    const ausloeser = await screen.findByRole("button", {
+    render(<BrainPage />);
+    const trigger = await screen.findByRole("button", {
       name: /Beispiel Studio/,
     });
-    await user.click(ausloeser);
+    await user.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: "Beispiel Studio" });
     await user.click(
       within(dialog).getByRole("button", { name: /Verbindungen 1/ }),
@@ -269,7 +269,7 @@ describe("Gehirnansicht", () => {
     });
 
     const user = userEvent.setup();
-    render(<GehirnSeite />);
+    render(<BrainPage />);
     await user.click(
       await screen.findByRole("button", { name: /Beispiel Studio/i }),
     );
@@ -292,7 +292,7 @@ describe("Gehirnansicht", () => {
       throw new Error("No WebGL");
     });
     const user = userEvent.setup(),
-      { unmount } = render(<GehirnSeite />);
+      { unmount } = render(<BrainPage />);
     await user.click(
       await screen.findByRole("button", { name: "Einträge anzeigen" }),
     );
@@ -305,7 +305,7 @@ describe("Gehirnansicht", () => {
   });
   it("Shows HTTP errors and cancels pending requests when leaving", async () => {
     vi.mocked(fetch).mockResolvedValue({ ok: false, status: 503 } as Response);
-    const { unmount } = render(<GehirnSeite />);
+    const { unmount } = render(<BrainPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("HTTP 503");
     const signal = vi.mocked(fetch).mock.calls[0][1]?.signal;
     unmount();

@@ -15,11 +15,11 @@
  * LUKAS_CONTEXT_OBERGRENZE) and how much of old tool outputs remains.
  */
 
-export const KONTEXT_SIGNALE = ["nachgelesen", "fenster_voll", "fehlrunden", "lange_arbeit"] as const;
-export type KontextSignal = (typeof KONTEXT_SIGNALE)[number];
+const CONTEXT_SIGNALS = ["nachgelesen", "fenster_voll", "fehlrunden", "lange_arbeit"] as const;
+type ContextSignal = (typeof CONTEXT_SIGNALS)[number];
 
 /** What makes a model call different at the current level. */
-export type KontextEinstellung = {
+type ContextSetting = {
   stufe: number;
   /** Factor to the base limit of the window (chat 32k/60k, coder 400k characters). */
   faktor: number;
@@ -29,52 +29,52 @@ export type KontextEinstellung = {
   abZeichen: number;
 };
 
-export const KONTEXT_STUFEN: readonly KontextEinstellung[] = [
+const CONTEXT_STAGES: readonly ContextSetting[] = [
   { stufe: 0, faktor: 1, geschont: 2, abZeichen: 4_000 },
   { stufe: 1, faktor: 2, geschont: 6, abZeichen: 12_000 },
   { stufe: 2, faktor: 4, geschont: 12, abZeichen: 32_000 },
 ];
 
 /** At least as many rounds between two raises. */
-export const ABSTAND = 5;
+const DISTANCE = 5;
 
 /** On these rounds, a task is considered long work (once, not every round). */
-export const LANGE_ARBEIT_RUNDEN: readonly number[] = [40, 80];
+const LONG_TERM_WORK_ROUNDS: readonly number[] = [40, 80];
 
 /** Hard upper limit in characters, no matter at which level (protect model windows). */
-export function kontextObergrenze(): number {
-  const wert = Number(process.env.LUKAS_CONTEXT_OBERGRENZE);
-  return Number.isFinite(wert) && wert > 0 ? Math.floor(wert) : 600_000;
+function contextUpperLimit(): number {
+  const value = Number(process.env.LUKAS_CONTEXT_OBERGRENZE);
+  return Number.isFinite(value) && value > 0 ? Math.floor(value) : 600_000;
 }
 
 export class KontextRegler {
   private index = 0;
   private letzteAnhebung = -Infinity;
-  private readonly gruende: Array<{ signal: KontextSignal; runde: number; stufe: number }> = [];
+  private readonly gruende: Array<{ signal: ContextSignal; runde: number; stufe: number }> = [];
 
   private readonly fest: boolean;
 
   /** fixed: remains at level 0 (for comparison with the old behavior). */
-  constructor(fest = false) {
-    this.fest = fest;
+  constructor(fixed = false) {
+    this.fest = fixed;
   }
 
-  get einstellung(): KontextEinstellung {
-    return KONTEXT_STUFEN[this.index];
+  get einstellung(): ContextSetting {
+    return CONTEXT_STAGES[this.index];
   }
 
   /** Reports a signal; true, if the level has increased as a result. */
-  melde(signal: KontextSignal, runde: number): boolean {
-    if (this.fest || this.index >= KONTEXT_STUFEN.length - 1) return false;
-    if (runde - this.letzteAnhebung < ABSTAND) return false;
+  melde(signal: ContextSignal, round: number): boolean {
+    if (this.fest || this.index >= CONTEXT_STAGES.length - 1) return false;
+    if (round - this.letzteAnhebung < DISTANCE) return false;
     this.index++;
-    this.letzteAnhebung = runde;
-    this.gruende.push({ signal, runde, stufe: this.index });
+    this.letzteAnhebung = round;
+    this.gruende.push({ signal, runde: round, stufe: this.index });
     return true;
   }
 
   /** For protocol and result.json: which stage, why, from which round. */
-  bericht(): { stufe: number; anhebungen: Array<{ signal: KontextSignal; runde: number; stufe: number }> } {
+  bericht(): { stufe: number; anhebungen: Array<{ signal: ContextSignal; runde: number; stufe: number }> } {
     return { stufe: this.index, anhebungen: [...this.gruende] };
   }
 }
@@ -83,16 +83,26 @@ export class KontextRegler {
  * Derives the signals of a lap: what the model called, whether the hard limit has cut off, how many
  * laps in a row have failed.
  */
-export function kontextSignaleDerRunde(r: {
+function roundContextSignals(r: {
   runde: number;
   werkzeuge: string[];
   fensterVoll?: boolean;
   fehlrunden: number;
-}): KontextSignal[] {
-  const signale: KontextSignal[] = [];
-  if (r.werkzeuge.includes("lies_ergebnis")) signale.push("nachgelesen");
-  if (r.fensterVoll) signale.push("fenster_voll");
-  if (r.fehlrunden >= 2) signale.push("fehlrunden");
-  if (LANGE_ARBEIT_RUNDEN.includes(r.runde)) signale.push("lange_arbeit");
-  return signale;
+}): ContextSignal[] {
+  const signals: ContextSignal[] = [];
+  if (r.werkzeuge.includes("lies_ergebnis")) signals.push("nachgelesen");
+  if (r.fensterVoll) signals.push("fenster_voll");
+  if (r.fehlrunden >= 2) signals.push("fehlrunden");
+  if (LONG_TERM_WORK_ROUNDS.includes(r.runde)) signals.push("lange_arbeit");
+  return signals;
 }
+
+// Preserve the existing module API for consumers.
+export { CONTEXT_SIGNALS as KONTEXT_SIGNALE };
+export type { ContextSignal as KontextSignal };
+export type { ContextSetting as KontextEinstellung };
+export { CONTEXT_STAGES as KONTEXT_STUFEN };
+export { DISTANCE as ABSTAND };
+export { LONG_TERM_WORK_ROUNDS as LANGE_ARBEIT_RUNDEN };
+export { contextUpperLimit as kontextObergrenze };
+export { roundContextSignals as kontextSignaleDerRunde };

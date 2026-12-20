@@ -51,22 +51,22 @@ try {
   const m = await import(pathToFileURL(join(dir, "b.mjs")));
   let n = 0;
   const ok = (bed, text) => { assert.ok(bed, text); n++; console.log("  OK", text); };
-  const warte = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+  const wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
   delete process.env.LUKAS_SUPERVISION; delete process.env.LUKAS_BACKGROUND_PAUSED; delete process.env.LUKAS_GOAL_EVENTS_ONLY;
 
   // 1. without supervision, without just waking up: silent
-  let laeufe = 0;
-  let stop = m.startReviews(async () => { laeufe++; return true; });
-  await warte();
-  ok(laeufe === 0 && !w.sql.some((s) => s.startsWith("UPDATE lukas_wake")), "Ohne Aufsicht und ohne nurWecken: kein Lauf, kein Weckabruf (altes Verhalten)");
+  let runs = 0;
+  let stop = m.startReviews(async () => { runs++; return true; });
+  await wait();
+  ok(runs === 0 && !w.sql.some((s) => s.startsWith("UPDATE lukas_wake")), "Ohne Aufsicht und ohne nurWecken: kein Lauf, kein Weckabruf (altes Verhalten)");
   stop();
 
   // 2. without supervision, with only wakes: Run, but no examination
-  w.sql.length = 0; w.wachPending = true; laeufe = 0;
-  stop = m.startReviews(async () => { laeufe++; return true; }, { nurWecken: true });
-  await warte();
-  ok(laeufe === 1, "Ohne Aufsicht mit nurWecken: ein anstehendes Ereignis startet genau einen Lauf");
+  w.sql.length = 0; w.wachPending = true; runs = 0;
+  stop = m.startReviews(async () => { runs++; return true; }, { nurWecken: true });
+  await wait();
+  ok(runs === 1, "Ohne Aufsicht mit nurWecken: ein anstehendes Ereignis startet genau einen Lauf");
   ok(!w.sql.some((s) => /lukas_review_queue/.test(s)) && !w.sql.some((s) => s.startsWith("WITH")), "Ohne Aufsicht wird keine Pruefwarteschlange angefasst");
   ok(w.sql.some((s) => s.startsWith("LISTEN lukas_autonomy")), "Hoert auf NOTIFY lukas_autonomy");
 
@@ -74,34 +74,34 @@ try {
   w.wachPending = true;
   w.notify?.();
   await new Promise((r) => setTimeout(r, 5800));
-  ok(laeufe === 2, "Ein neues Ereignis (NOTIFY) weckt nach wenigen Sekunden erneut");
+  ok(runs === 2, "Ein neues Ereignis (NOTIFY) weckt nach wenigen Sekunden erneut");
 
   // Lock occupies → Wacks remains open
   stop();
-  w.wachPending = true; laeufe = 0;
-  stop = m.startReviews(async () => { laeufe++; return false; }, { nurWecken: true });
-  await warte();
-  ok(laeufe === 1 && w.wachPending === true, "Ist die Sperre belegt (Lauf gab false), bleibt das Ereignis fuer den naechsten Abruf offen");
+  w.wachPending = true; runs = 0;
+  stop = m.startReviews(async () => { runs++; return false; }, { nurWecken: true });
+  await wait();
+  ok(runs === 1 && w.wachPending === true, "Ist die Sperre belegt (Lauf gab false), bleibt das Ereignis fuer den naechsten Abruf offen");
   stop();
 
   // Break and emergency stop also stop the wake-up
-  for (const [art, an, aus] of [
+  for (const [art, an, off] of [
     ["Pause", () => { process.env.LUKAS_BACKGROUND_PAUSED = "true"; }, () => { delete process.env.LUKAS_BACKGROUND_PAUSED; }],
     ["Not-Stopp", () => { w.gesperrt = true; }, () => { w.gesperrt = false; }],
   ]) {
-    an(); w.wachPending = true; laeufe = 0; w.sql.length = 0;
-    stop = m.startReviews(async () => { laeufe++; return true; }, { nurWecken: true });
-    await warte();
-    ok(laeufe === 0 && w.wachPending, `${art}: kein Lauf, das Ereignis bleibt liegen`);
-    stop(); aus();
+    an(); w.wachPending = true; runs = 0; w.sql.length = 0;
+    stop = m.startReviews(async () => { runs++; return true; }, { nurWecken: true });
+    await wait();
+    ok(runs === 0 && w.wachPending, `${art}: kein Lauf, das Ereignis bleibt liegen`);
+    stop(); off();
   }
 
   // Throttle and trigger are in the scheme
-  const quelle = readFileSync("src/lib/autonomy-review.ts", "utf8");
-  ok(/next_at=now\(\)\+interval '5 minutes'/.test(quelle), "Hoechstens ein Weckstart alle 5 Minuten");
-  ok(/lukas_goal_wake[\s\S]*lukas_approval_wake[\s\S]*lukas_reply_wake/.test(quelle), "Trigger fuer Ziele, Freigaben und Antworten sind angelegt");
-  const autonomie = readFileSync("src/lib/autonomy.ts", "utf8");
-  ok(/startReviews\([\s\S]{0,200}\{ nurWecken: true \}\)/.test(autonomie), "startAutonomy startet den Wecker auch ohne Aufsicht");
+  const source = readFileSync("src/lib/autonomy-review.ts", "utf8");
+  ok(/next_at=now\(\)\+interval '5 minutes'/.test(source), "Hoechstens ein Weckstart alle 5 Minuten");
+  ok(/lukas_goal_wake[\s\S]*lukas_approval_wake[\s\S]*lukas_reply_wake/.test(source), "Trigger fuer Ziele, Freigaben und Antworten sind angelegt");
+  const autonomy = readFileSync("src/lib/autonomy.ts", "utf8");
+  ok(/startReviews\([\s\S]{0,200}\{ nurWecken: true \}\)/.test(autonomy), "startAutonomy startet den Wecker auch ohne Aufsicht");
 
   console.log(`OK — Ereignis-Wecken: ${n} Pruefungen; Ziele, Freigaben und Antworten wecken Lukas ohne auf den Herzschlag zu warten.`);
 } finally {

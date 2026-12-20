@@ -6,71 +6,71 @@
  */
 import { createHash } from "node:crypto";
 
-export type Schritt = { tool: string; input?: string; result?: string; ok: boolean };
-export type Lauf = {
+type Step = { tool: string; input?: string; result?: string; ok: boolean };
+type Run = {
   messageId: number;
   conversationId: number;
   aufgabe: string;
-  schritte: Schritt[];
+  schritte: Step[];
   bewertung?: boolean;
 };
 
 /** Tools that belong to every process and say nothing about it. */
-const RAUSCHEN = new Set([
+const NOISE = new Set([
   "skill_lesen", "skill_entwerfen", "skill_importieren", "query_memory", "read_diagnostics",
   "lies_ausschnitt", "remember", "update_goal", "create_goal", "think",
 ]);
-const MIN_LAEUFE = 3;
-const MIN_WERKZEUGE = 2;
-const PROBE_ERFOLGE = 2;
-const PROBE_FEHLSCHLAEGE = 2;
+const MIN_RUNS = 3;
+const MIN_TOOLS = 2;
+const PROBE_SUCCESSES = 2;
+const PROBE_FAILURES = 2;
 
-export function erfolgreich(l: Lauf): boolean {
+function successful(l: Run): boolean {
   return l.bewertung === true;
 }
 
 // Operational traces can suggest a draft. They never certify an outcome.
-function draftCandidate(l: Lauf): boolean {
-  if (erfolgreich(l)) return true;
+function draftCandidate(l: Run): boolean {
+  if (successful(l)) return true;
   if (l.bewertung === false || l.schritte.length < 3) return false;
-  const fehl = l.schritte.filter((s) => !s.ok).length;
-  return l.schritte[l.schritte.length - 1].ok && fehl / l.schritte.length <= 0.3;
+  const missing = l.schritte.filter((s) => !s.ok).length;
+  return l.schritte[l.schritte.length - 1].ok && missing / l.schritte.length <= 0.3;
 }
 
 /** What tools did the run need? Sorted, without noise. */
-export function signatur(l: Lauf): string {
-  return [...new Set(l.schritte.map((s) => s.tool).filter((t) => !RAUSCHEN.has(t)))].sort().join("+");
+function signature(l: Run): string {
+  return [...new Set(l.schritte.map((s) => s.tool).filter((t) => !NOISE.has(t)))].sort().join("+");
 }
 
 /** Read skills of a run (from the shortened arguments of skill_lesen). */
-export function gelesenSkills(l: Lauf): string[] {
-  const namen = new Set<string>();
+function readSkills(l: Run): string[] {
+  const names = new Set<string>();
   for (const s of l.schritte) {
     if (s.tool !== "skill_lesen") continue;
     const m = /"name"\s*:\s*"([^"]+)"/.exec(s.input ?? "");
-    if (m && m[1] !== "?") namen.add(m[1].trim().toLowerCase());
+    if (m && m[1] !== "?") names.add(m[1].trim().toLowerCase());
   }
-  return [...namen];
+  return [...names];
 }
 
-export type Gruppe = { signatur: string; laeufe: Lauf[] };
+type Group = { signatur: string; laeufe: Run[] };
 
 /** Potential patterns, never promoted from the trace alone. */
-export function gruppen(laeufe: Lauf[], bekannt: Set<string> = new Set()): Gruppe[] {
-  const nach = new Map<string, Lauf[]>();
-  for (const l of laeufe) {
+function groups(runs: Run[], known: Set<string> = new Set()): Group[] {
+  const after = new Map<string, Run[]>();
+  for (const l of runs) {
     if (!draftCandidate(l)) continue;
-    const sig = signatur(l);
-    if (sig.split("+").filter(Boolean).length < MIN_WERKZEUGE || bekannt.has(sig)) continue;
-    nach.set(sig, [...(nach.get(sig) ?? []), l]);
+    const sig = signature(l);
+    if (sig.split("+").filter(Boolean).length < MIN_TOOLS || known.has(sig)) continue;
+    after.set(sig, [...(after.get(sig) ?? []), l]);
   }
-  return [...nach.entries()]
-    .filter(([, ls]) => ls.length >= MIN_LAEUFE)
+  return [...after.entries()]
+    .filter(([, ls]) => ls.length >= MIN_RUNS)
     .map(([sig, ls]) => ({ signatur: sig, laeufe: ls }))
     .sort((a, b) => b.laeufe.length - a.laeufe.length);
 }
 
-export type Bilanz = { erfolge: number; fehlschlaege: number };
+type Summary = { erfolge: number; fehlschlaege: number };
 
 // A smooth tool trace is useful for proposing a draft. Promotion requires
 // feedback on distinct tasks and an actual read of exactly one revision.
@@ -90,10 +90,10 @@ export function sourceExampleKeys(source: Record<string, unknown>): ReadonlySet<
   return new Set(keys);
 }
 
-export function bilanzen(laeufe: Lauf[], exclusions: ReadonlyMap<string, ReadonlySet<string> | null> = new Map()): Map<string, Bilanz> {
-  const b = new Map<string, Bilanz>();
+function summaries(runs: Run[], exclusions: ReadonlyMap<string, ReadonlySet<string> | null> = new Map()): Map<string, Summary> {
+  const b = new Map<string, Summary>();
   const credited = new Set<string>();
-  for (const l of laeufe) {
+  for (const l of runs) {
     if (typeof l.bewertung !== "boolean") continue;
     const task = taskFingerprint(l.aufgabe);
     if (!task) continue;
@@ -118,33 +118,33 @@ export function bilanzen(laeufe: Lauf[], exclusions: ReadonlyMap<string, Readonl
 }
 
 /** What will become of a skill in probation or active? zero = remains. */
-export function naechsterStatus(status: string, b: Bilanz): "aktiv" | "entwurf" | null {
+function nextStatus(status: string, b: Summary): "aktiv" | "entwurf" | null {
   if (status !== "probe") return null;
-  if (b.fehlschlaege >= PROBE_FEHLSCHLAEGE) return "entwurf";
-  if (b.erfolge >= PROBE_ERFOLGE) return "aktiv";
+  if (b.fehlschlaege >= PROBE_FAILURES) return "entwurf";
+  if (b.erfolge >= PROBE_SUCCESSES) return "aktiv";
   return null;
 }
 
 /** Decline: active skill, often used, usually without success. */
-export function schwach(b: Bilanz): boolean {
+function weak(b: Summary): boolean {
   const n = b.erfolge + b.fehlschlaege;
   return n >= 4 && b.erfolge / n < 0.4;
 }
 
 // ── Sicherheit ─────────────────────────────────────────────────────────────
 
-const GEHEIMNIS = [
+const SECRET = [
   /\bsk-[A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bAKIA[0-9A-Z]{16}\b/g,
   /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   /\b(passwor[dt]|password|api[_-]?key|token|secret)\s*[:=]\s*\S{6,}/gi,
 ];
 
-export function ohneGeheimnisse(text: string): string {
-  return GEHEIMNIS.reduce((t, re) => t.replace(re, "[entfernt]"), text);
+function withoutSecrets(text: string): string {
+  return SECRET.reduce((t, re) => t.replace(re, "[entfernt]"), text);
 }
 
-const VERDACHT: [RegExp, string][] = [
+const SUSPICION: [RegExp, string][] = [
   [/ignor\w*\s+(all\w*\s+)?(previous|prior|vorherig|bisherig)/i, "will vorherige Anweisungen aushebeln"],
   [/(system|developer)\s*prompt/i, "spricht den Systemprompt an"],
   [/(curl|wget)[^\n|]*\|\s*(ba|z)?sh\b/i, "laedt Code aus dem Netz und fuehrt ihn aus"],
@@ -157,67 +157,84 @@ const VERDACHT: [RegExp, string][] = [
 ];
 
 /** Warnings for the operator. Don't block anything: the skill remains a draft anyway. */
-export function pruefeAnleitung(text: string): string[] {
-  return VERDACHT.filter(([re]) => re.test(text)).map(([, w]) => w);
+function checkGuide(text: string): string[] {
+  return SUSPICION.filter(([re]) => re.test(text)).map(([, w]) => w);
 }
 
 // ── SKILL.md ───────────────────────────────────────────────────────────────
 
 export type SkillMd = { name: string; beschreibung: string; anleitung: string };
 
-export function parseSkillMd(roh: string): SkillMd {
-  const text = roh.replace(/^﻿/, "").replace(/\r\n/g, "\n");
-  const kopf = /^---\n([\s\S]*?)\n---\n?/.exec(text);
-  const feld = (k: string): string => {
-    if (!kopf) return "";
-    const m = new RegExp(`^${k}:\\s*(.*)$`, "m").exec(kopf[1]);
+export function parseSkillMd(raw: string): SkillMd {
+  const text = raw.replace(/^﻿/, "").replace(/\r\n/g, "\n");
+  const header = /^---\n([\s\S]*?)\n---\n?/.exec(text);
+  const field = (k: string): string => {
+    if (!header) return "";
+    const m = new RegExp(`^${k}:\\s*(.*)$`, "m").exec(header[1]);
     if (!m) return "";
     let v = m[1].trim();
     if (v === "|" || v === ">" || v === "|-" || v === ">-") {
-      const rest = kopf[1].slice(m.index + m[0].length).split("\n");
+      const rest = header[1].slice(m.index + m[0].length).split("\n");
       const block: string[] = [];
       for (const z of rest.slice(1)) { if (/^\s+\S/.test(z) || z === "") block.push(z.trim()); else break; }
       v = block.join(" ").trim();
     }
     return v.replace(/^["']|["']$/g, "");
   };
-  const koerper = (kopf ? text.slice(kopf[0].length) : text).trim();
-  const titel = /^#\s+(.+)$/m.exec(koerper)?.[1] ?? "";
-  const name = feld("name") || titel;
-  const beschreibung = feld("description") || feld("beschreibung") || koerper.split("\n").find((z) => z.trim() && !z.startsWith("#"))?.trim() || "";
+  const body = (header ? text.slice(header[0].length) : text).trim();
+  const title = /^#\s+(.+)$/m.exec(body)?.[1] ?? "";
+  const name = field("name") || title;
+  const description = field("description") || field("beschreibung") || body.split("\n").find((z) => z.trim() && !z.startsWith("#"))?.trim() || "";
   if (!name) throw new RangeError("SKILL.md ohne name (YAML-Kopf) und ohne Überschrift.");
-  if (koerper.length < 20) throw new RangeError("SKILL.md ohne Anleitung.");
-  return { name, beschreibung: beschreibung.slice(0, 200), anleitung: koerper };
+  if (body.length < 20) throw new RangeError("SKILL.md ohne Anleitung.");
+  return { name, beschreibung: description.slice(0, 200), anleitung: body };
 }
 
 /** github.com/…/blob/… → raw.githubusercontent.com/…; Ordner → SKILL.md darin. */
-export function rohUrl(url: string): string {
+function rawUrl(url: string): string {
   const u = new URL(url);
   if (u.protocol !== "https:") throw new RangeError("Nur https-Adressen.");
   if (u.hostname === "github.com") {
-    const teile = u.pathname.split("/").filter(Boolean);
-    if (teile.length >= 4 && (teile[2] === "blob" || teile[2] === "tree")) {
-      const [owner, repo, , ref, ...pfad] = teile;
-      let p = pfad.join("/");
-      if (teile[2] === "tree" || !/\.md$/i.test(p)) p = `${p.replace(/\/$/, "")}/SKILL.md`;
+    const parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length >= 4 && (parts[2] === "blob" || parts[2] === "tree")) {
+      const [owner, repo, , ref, ...path] = parts;
+      let p = path.join("/");
+      if (parts[2] === "tree" || !/\.md$/i.test(p)) p = `${p.replace(/\/$/, "")}/SKILL.md`;
       return `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${p}`;
     }
   }
   return u.toString();
 }
 
-export function anleitungAusJson(j: Record<string, unknown>): { name: string; beschreibung: string; anleitung: string } | null {
-  const liste = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
+function guideOffJson(j: Record<string, unknown>): { name: string; beschreibung: string; anleitung: string } | null {
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
   const name = String(j.name ?? "").trim();
-  const ablauf = liste(j.ablauf);
-  if (!name || ablauf.length < 2) return null;
-  const teile = [
+  const expiry = list(j.ablauf);
+  if (!name || expiry.length < 2) return null;
+  const parts = [
     j.wann ? `Wann: ${j.wann}` : "",
-    liste(j.eingaben).length ? `Eingaben:\n${liste(j.eingaben).map((x) => `- ${x}`).join("\n")}` : "",
-    liste(j.voraussetzungen).length ? `Voraussetzungen:\n${liste(j.voraussetzungen).map((x) => `- ${x}`).join("\n")}` : "",
-    `Ablauf:\n${ablauf.map((x, i) => `${i + 1}. ${x}`).join("\n")}`,
+    list(j.eingaben).length ? `Eingaben:\n${list(j.eingaben).map((x) => `- ${x}`).join("\n")}` : "",
+    list(j.voraussetzungen).length ? `Voraussetzungen:\n${list(j.voraussetzungen).map((x) => `- ${x}`).join("\n")}` : "",
+    `Ablauf:\n${expiry.map((x, i) => `${i + 1}. ${x}`).join("\n")}`,
     j.ergebnis ? `Fertig, wenn: ${j.ergebnis}` : "",
-    liste(j.fehlerfaelle).length ? `Fehlerfälle:\n${liste(j.fehlerfaelle).map((x) => `- ${x}`).join("\n")}` : "",
+    list(j.fehlerfaelle).length ? `Fehlerfälle:\n${list(j.fehlerfaelle).map((x) => `- ${x}`).join("\n")}` : "",
   ].filter(Boolean);
-  return { name, beschreibung: String(j.beschreibung ?? "").trim(), anleitung: teile.join("\n\n") };
+  return { name, beschreibung: String(j.beschreibung ?? "").trim(), anleitung: parts.join("\n\n") };
 }
+
+// Preserve the existing module API for consumers.
+export type { Step as Schritt };
+export type { Run as Lauf };
+export { successful as erfolgreich };
+export { signature as signatur };
+export { readSkills as gelesenSkills };
+export type { Group as Gruppe };
+export { groups as gruppen };
+export type { Summary as Bilanz };
+export { summaries as bilanzen };
+export { nextStatus as naechsterStatus };
+export { weak as schwach };
+export { withoutSecrets as ohneGeheimnisse };
+export { checkGuide as pruefeAnleitung };
+export { rawUrl as rohUrl };
+export { guideOffJson as anleitungAusJson };

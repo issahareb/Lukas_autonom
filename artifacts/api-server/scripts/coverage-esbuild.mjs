@@ -14,33 +14,33 @@ import { dirname, join, resolve, basename } from "node:path";
 export * from "esbuild";
 export default echt.default ?? echt;
 
-const ablage = process.env.LUKAS_ABDECKUNG_ABLAGE;
-if (ablage) mkdirSync(ablage, { recursive: true });
+const storage = process.env.LUKAS_ABDECKUNG_ABLAGE;
+if (storage) mkdirSync(storage, { recursive: true });
 
 export async function build(opts) {
-  if (!ablage) return echt.build(opts);
-  const ergebnis = await echt.build({ ...opts, sourcemap: "inline", sourcesContent: false, metafile: true });
+  if (!storage) return echt.build(opts);
+  const result = await echt.build({ ...opts, sourcemap: "inline", sourcesContent: false, metafile: true });
   // outfile and outdir alike: the metafile names every written file.
   const basis = opts.absWorkingDir ?? process.cwd();
-  for (const ausgabe of Object.keys(ergebnis.metafile?.outputs ?? {})) {
-    const datei = resolve(basis, ausgabe);
-    if (/\.(m?js|cjs)$/.test(datei) && existsSync(datei)) sichern(datei);
+  for (const output of Object.keys(result.metafile?.outputs ?? {})) {
+    const file = resolve(basis, output);
+    if (/\.(m?js|cjs)$/.test(file) && existsSync(file)) save(file);
   }
-  return ergebnis;
+  return result;
 }
 
-let zaehler = 0;
-function sichern(datei) {
-  const ziel = join(ablage, `${process.pid}-${zaehler++}-${basename(datei)}`);
-  copyFileSync(datei, ziel);
-  const text = readFileSync(ziel, "utf8");
-  const marke = "//# sourceMappingURL=data:application/json;base64,";
-  const i = text.lastIndexOf(marke);
+let counter = 0;
+function save(file) {
+  const goal = join(storage, `${process.pid}-${counter++}-${basename(file)}`);
+  copyFileSync(file, goal);
+  const text = readFileSync(goal, "utf8");
+  const marker = "//# sourceMappingURL=data:application/json;base64,";
+  const i = text.lastIndexOf(marker);
   if (i >= 0) {
-    const karte = JSON.parse(Buffer.from(text.slice(i + marke.length).trim(), "base64").toString("utf8"));
-    karte.sources = karte.sources.map((s) => resolve(dirname(datei), s));
-    delete karte.sourceRoot;
-    writeFileSync(ziel, text.slice(0, i) + marke + Buffer.from(JSON.stringify(karte)).toString("base64") + "\n");
+    const card = JSON.parse(Buffer.from(text.slice(i + marker.length).trim(), "base64").toString("utf8"));
+    card.sources = card.sources.map((s) => resolve(dirname(file), s));
+    delete card.sourceRoot;
+    writeFileSync(goal, text.slice(0, i) + marker + Buffer.from(JSON.stringify(card)).toString("base64") + "\n");
   }
-  appendFileSync(join(ablage, "zuordnung.jsonl"), JSON.stringify({ von: datei, nach: ziel }) + "\n");
+  appendFileSync(join(storage, "zuordnung.jsonl"), JSON.stringify({ von: file, nach: goal }) + "\n");
 }

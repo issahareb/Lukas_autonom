@@ -11,9 +11,9 @@
  * it, even in checks without Postgres. The author is something else: it is permanently in
  * lukas-core/author.ts and does not depend on any profile.
  */
-import { istUrheber } from "../../../../lib/lukas-core/src/author";
+import { istUrheber as isAuthor } from "../../../../lib/lukas-core/src/author";
 
-export type ProfilStand = {
+type ProfileStand = {
   name: string | null;
   art: "selbststaendig" | "privat" | null;
   firma: string | null;
@@ -29,51 +29,60 @@ export type ProfilStand = {
 const NEUTRAL = "Betreiber";
 const NAME_MUSTER = /^\p{L}[\p{L} .'-]{0,60}$/u;
 
-let stand: ProfilStand | null = null;
+let stand: ProfileStand | null = null;
 
-function gueltigerName(name: string | null | undefined): string | null {
+function validName(name: string | null | undefined): string | null {
   const n = name?.trim().replace(/\s+/g, " ");
   return n && NAME_MUSTER.test(n) ? n : null;
 }
 
 /** The first name is sufficient in prompts ("Anna", not "Anna example"). */
-function rufname(name: string): string {
+function preferredName(name: string): string {
   return name.split(" ")[0] || name;
 }
 
-export function profilJetzt(): ProfilStand | null {
+function profileNow(): ProfileStand | null {
   return stand;
 }
 
 /** For tests and after a writing process. */
-export function setzeProfilStand(p: ProfilStand | null): void {
+function setProfileStand(p: ProfileStand | null): void {
   stand = p;
 }
 
 /** Full name, as entered in the profile (for display and author matching). */
-export function betreiberVollname(): string | null {
-  return gueltigerName(stand?.name) ?? gueltigerName(process.env.LUKAS_OWNER_NAME);
+function operatorFullName(): string | null {
+  return validName(stand?.name) ?? validName(process.env.LUKAS_OWNER_NAME);
 }
 
-export function betreiberName(): string {
-  const voll = betreiberVollname();
-  return voll ? rufname(voll) : NEUTRAL;
+function operatorName(): string {
+  const full = operatorFullName();
+  return full ? preferredName(full) : NEUTRAL;
 }
 
-export function betreiberIstUrheber(): boolean {
-  return istUrheber(betreiberVollname());
+function operatorIsAuthor(): boolean {
+  return isAuthor(operatorFullName());
 }
 
 /** German genitive: "Annas", but "Hans'" at s/ß/x/z at the end. */
-function genitiv(name: string): string {
+function genitive(name: string): string {
   return /[sßxz]$/i.test(name) ? `${name}'` : `${name}s`;
 }
 
-export function mitBetreiber(text: string): string {
+function withOperator(text: string): string {
   if (!text.includes("{{BETREIBER")) return text;
-  const name = betreiberName();
+  const name = operatorName();
   return text
     .replace(/\{\{BETREIBER_GROSS\}\}/g, name.toUpperCase())
-    .replace(/\{\{BETREIBERS\}\}/g, genitiv(name))
+    .replace(/\{\{BETREIBERS\}\}/g, genitive(name))
     .replace(/\{\{BETREIBER\}\}/g, name);
 }
+
+// Preserve the existing module API for consumers.
+export type { ProfileStand as ProfilStand };
+export { profileNow as profilJetzt };
+export { setProfileStand as setzeProfilStand };
+export { operatorFullName as betreiberVollname };
+export { operatorName as betreiberName };
+export { operatorIsAuthor as betreiberIstUrheber };
+export { withOperator as mitBetreiber };

@@ -10,10 +10,10 @@
  */
 import { render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { Fehlergrenze } from "./error-boundary";
+import { Fehlergrenze as ErrorBoundary } from "./error-boundary";
 
-function Stolpert({ wirft }: { wirft: boolean }) {
-  if (wirft) throw new Error("unerwartete Antwort vom Server");
+function Fails({ wirft: throws }: { wirft: boolean }) {
+  if (throws) throw new Error("unerwartete Antwort vom Server");
   return <p>Inhalt der Seite</p>;
 }
 
@@ -27,9 +27,9 @@ afterAll(() => vi.restoreAllMocks());
 describe("Fehlergrenze", () => {
   it("Stay out as long as nothing goes wrong", () => {
     render(
-      <Fehlergrenze>
-        <Stolpert wirft={false} />
-      </Fehlergrenze>,
+      <ErrorBoundary>
+        <Fails wirft={false} />
+      </ErrorBoundary>,
     );
     expect(screen.getByText("Inhalt der Seite")).toBeInTheDocument();
     expect(screen.queryByText(/gestolpert/)).toBeNull();
@@ -39,9 +39,9 @@ describe("Fehlergrenze", () => {
     render(
       <div>
         <nav>Menü</nav>
-        <Fehlergrenze>
-          <Stolpert wirft={true} />
-        </Fehlergrenze>
+        <ErrorBoundary>
+          <Fails wirft={true} />
+        </ErrorBoundary>
       </div>,
     );
     expect(screen.getByText(/gestolpert/)).toBeInTheDocument();
@@ -53,16 +53,16 @@ describe("Fehlergrenze", () => {
 
   it("Releases again when changing sides", () => {
     const { rerender } = render(
-      <Fehlergrenze schluessel="/telefon">
-        <Stolpert wirft={true} />
-      </Fehlergrenze>,
+      <ErrorBoundary schluessel="/telefon">
+        <Fails wirft={true} />
+      </ErrorBoundary>,
     );
     expect(screen.getByText(/gestolpert/)).toBeInTheDocument();
 
     rerender(
-      <Fehlergrenze schluessel="/diary">
-        <Stolpert wirft={false} />
-      </Fehlergrenze>,
+      <ErrorBoundary schluessel="/diary">
+        <Fails wirft={false} />
+      </ErrorBoundary>,
     );
     expect(screen.getByText("Inhalt der Seite")).toBeInTheDocument();
     expect(screen.queryByText(/gestolpert/)).toBeNull();

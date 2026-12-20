@@ -15,7 +15,7 @@ export type Skill = {
 };
 export type SkillStatus = "entwurf" | "probe" | "aktiv" | "archiviert";
 
-const PROMPT_DECKEL = 900;
+const PROMPT_CAP = 900;
 let cache: { text: string; bis: number } | null = null;
 
 export function skillName(name: unknown): string {
@@ -25,15 +25,15 @@ export function skillName(name: unknown): string {
 }
 
 /** Line for the prompt; capped so that many skills do not inflate the prompt. */
-export function skillUebersicht(skills: (Pick<Skill, "name" | "beschreibung"> & { status?: string; id?: number })[], deckel = PROMPT_DECKEL): string {
+function skillOverview(skills: (Pick<Skill, "name" | "beschreibung"> & { status?: string; id?: number })[], cap = PROMPT_CAP): string {
   if (!skills.length) return "";
-  const kopf = "SKILLS (Anleitung bei Bedarf mit skill_lesen holen):\n";
-  let text = kopf;
+  const header = "SKILLS (Anleitung bei Bedarf mit skill_lesen holen):\n";
+  let text = header;
   for (const s of skills) {
     const probe = s.status === "probe" ? ` (Probe: gezielt mit ${s.name}#${s.id} lesen)` : "";
-    const zeile = `- ${s.name}${probe}: ${s.beschreibung.slice(0, 140)}\n`;
-    if (text.length + zeile.length > deckel) { text += `- … weitere mit skill_lesen("?")\n`; break; }
-    text += zeile;
+    const line = `- ${s.name}${probe}: ${s.beschreibung.slice(0, 140)}\n`;
+    if (text.length + line.length > cap) { text += `- … weitere mit skill_lesen("?")\n`; break; }
+    text += line;
   }
   return text.trimEnd();
 }
@@ -42,12 +42,12 @@ export async function skillPromptText(): Promise<string> {
   if (cache && cache.bis > Date.now()) return cache.text;
   try {
     const { rows } = await pool.query<Skill>("SELECT id, name, beschreibung, status FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY (status='aktiv') DESC, nutzungen DESC, name LIMIT 40");
-    cache = { text: skillUebersicht(rows), bis: Date.now() + 60_000 };
+    cache = { text: skillOverview(rows), bis: Date.now() + 60_000 };
   } catch { cache = { text: "", bis: Date.now() + 60_000 }; }
   return cache.text;
 }
 
-export async function skillLesen(name: unknown): Promise<string> {
+async function skillRead(name: unknown): Promise<string> {
   if (String(name ?? "").trim() === "?") {
     const { rows } = await pool.query<Skill>("SELECT id, name, beschreibung, status FROM lukas_skills WHERE status IN ('aktiv','probe') ORDER BY name LIMIT 200");
     return rows.length ? rows.map(r => `- ${r.name}${r.status === "probe" ? "#" + r.id + " (Probe)" : ""}: ${r.beschreibung}`).join("\n") : "Es gibt noch keine aktiven Skills.";
@@ -62,28 +62,28 @@ export async function skillLesen(name: unknown): Promise<string> {
   return `SKILL ${rows[0].name} (v${rows[0].version}) [${rows[0].id}:${rows[0].quelle?.trialId ?? "0"}]${probe}\n${rows[0].anleitung}`;
 }
 
-export async function skillEntwerfen(input: { name: unknown; beschreibung: unknown; anleitung: unknown }): Promise<string> {
+async function skillDraft(input: { name: unknown; beschreibung: unknown; anleitung: unknown }): Promise<string> {
   const name = skillName(input.name);
-  const beschreibung = String(input.beschreibung ?? "").trim().slice(0, 200);
-  const anleitung = String(input.anleitung ?? "").trim().slice(0, 6000);
-  if (!beschreibung || anleitung.length < 20) throw new RangeError("beschreibung und eine Anleitung (mind. 20 Zeichen) erforderlich.");
+  const description = String(input.beschreibung ?? "").trim().slice(0, 200);
+  const guide = String(input.anleitung ?? "").trim().slice(0, 6000);
+  if (!description || guide.length < 20) throw new RangeError("beschreibung und eine Anleitung (mind. 20 Zeichen) erforderlich.");
   const { rows } = await pool.query<{ v: number }>("SELECT COALESCE(MAX(version),0)::int AS v FROM lukas_skills WHERE name=$1", [name]);
   const version = rows[0].v + 1;
   const r = await pool.query<Skill>("INSERT INTO lukas_skills(name, beschreibung, anleitung, version) VALUES ($1,$2,$3,$4) RETURNING id",
-    [name, beschreibung, anleitung, version]);
+    [name, description, guide, version]);
   return `Skill-Entwurf #${r.rows[0].id} "${name}" v${version} angelegt. Aktiv wird er erst, wenn {{BETREIBER}} ihn im Dashboard freigibt.`;
 }
 
-export async function listeSkills(): Promise<Skill[]> {
+async function listSkills(): Promise<Skill[]> {
   const { rows } = await pool.query<Skill>("SELECT * FROM lukas_skills ORDER BY name, version DESC LIMIT 300");
   return rows;
 }
 
 /** Operator approval: active switches older active versions of the same name to archived. */
-export function skillCacheLeeren(): void { cache = null; }
+function skillCacheClear(): void { cache = null; }
 
 /** Operators decision: sample (retest), active (direct), archived, draft (back). */
-export async function setzeSkillStatus(id: number, status: SkillStatus): Promise<boolean> {
+async function setSkillStatus(id: number, status: SkillStatus): Promise<boolean> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -97,3 +97,11 @@ export async function setzeSkillStatus(id: number, status: SkillStatus): Promise
   } catch (err) { await client.query("ROLLBACK").catch(() => {}); throw err; }
   finally { client.release(); }
 }
+
+// Preserve the existing module API for consumers.
+export { skillOverview as skillUebersicht };
+export { skillRead as skillLesen };
+export { skillDraft as skillEntwerfen };
+export { listSkills as listeSkills };
+export { skillCacheClear as skillCacheLeeren };
+export { setSkillStatus as setzeSkillStatus };

@@ -14,10 +14,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".spar-check-"));
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `const t = (name) => ({ __name: name });
 export const goalsTable = t("goals");
 export const approvals = t("approvals");
@@ -82,47 +82,47 @@ await build({
   outdir: dir,
   outExtension: { ".js": ".mjs" },
   alias: {
-    "@workspace/db": attrappe,
-    "drizzle-orm": attrappe,
-    "@workspace/integrations-openai-ai": attrappe,
+    "@workspace/db": mock,
+    "drizzle-orm": mock,
+    "@workspace/integrations-openai-ai": mock,
   },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
       },
     },
   ],
   logLevel: "silent",
 });
 
-const { anlass, laufNotiert, anlassZuruecksetzen } = await import(
+const { anlass: trigger, laufNotiert: recordRun, anlassZuruecksetzen: triggerReset } = await import(
   `file://${join(dir, "autonomy-trigger.mjs")}`
 );
-const { fitLukasContext, wechselndenTeilHinterVerlauf } = await import(`file://${join(dir, "ai", "context-window.mjs")}`);
-const { callLukasModel, verbrauchsUebersicht, markiereLetzteNachricht } = await import(
+const { fitLukasContext, wechselndenTeilHinterVerlauf: changingPartHinterHistory } = await import(`file://${join(dir, "ai", "context-window.mjs")}`);
+const { callLukasModel, verbrauchsUebersicht: usageOverview, markiereLetzteNachricht: markLastMessage } = await import(
   `file://${join(dir, "ai", "model-client.mjs")}`
 );
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 // Edelstein Strategie Fähigkeiten konzept ÷ — – • struktur kette Edelstein — • Strategie Wafer
 // Edelmetall Fonds Wafer Edelmetall Fonds Fonds Fonds ≤
-const quoteAus = (zeilen) => {
-  const gelesen = zeilen.reduce((n, z) => n + z.ausCache, 0);
-  const ganz = zeilen.reduce((n, z) => n + z.rein + z.ausCache + z.inCache, 0);
-  return { gelesen, ganz, prozent: ganz > 0 ? Math.round((gelesen / ganz) * 100) : 0 };
+const quoteOff = (lines) => {
+  const read = lines.reduce((n, z) => n + z.ausCache, 0);
+  const whole = lines.reduce((n, z) => n + z.rein + z.ausCache + z.inCache, 0);
+  return { gelesen: read, ganz: whole, prozent: whole > 0 ? Math.round((read / whole) * 100) : 0 };
 };
 
-const ruf = async (model, usage) => {
+const call = async (model, usage) => {
   globalThis.__usage = usage;
   await callLukasModel({
     route: { provider: "openai", model, profile: "general", reason: "test" },
@@ -132,20 +132,20 @@ const ruf = async (model, usage) => {
 
 // OpenAI: input_tokens DISCLOSURE the 8,000 from the cache. The whole input is 10,000 — not 18,000,
 // as the old calculation showed.
-await ruf("test-openai", { input_tokens: 10000, output_tokens: 100, input_tokens_details: { cached_tokens: 8000 } });
+await call("test-openai", { input_tokens: 10000, output_tokens: 100, input_tokens_details: { cached_tokens: 8000 } });
 {
-  const zeile = verbrauchsUebersicht().find((z) => z.model === "test-openai");
-  pruefe("OpenAI: freshly paid entrance is 2,000", zeile.rein === 2000);
-  pruefe("OpenAI: 8,000 came out of the cache", zeile.ausCache === 8000);
-  const q = quoteAus([zeile]);
-  pruefe("OpenAI: the whole entrance remains 10,000", q.ganz === 10000);
-  pruefe(`OpenAI: die Quote ist 80% (war ${q.prozent}%)`, q.prozent === 80);
+  const line = usageOverview().find((z) => z.model === "test-openai");
+  check("OpenAI: freshly paid entrance is 2,000", line.rein === 2000);
+  check("OpenAI: 8,000 came out of the cache", line.ausCache === 8000);
+  const q = quoteOff([line]);
+  check("OpenAI: the whole entrance remains 10,000", q.ganz === 10000);
+  check(`OpenAI: die Quote ist 80% (war ${q.prozent}%)`, q.prozent === 80);
 }
 
 // Missing or impossible receipts must never look like measured zero-cost calls.
 for (const [model,usage] of [["invalid-empty",{}],["invalid-missing",{input_tokens:100}],["invalid-cache",{input_tokens:100,output_tokens:1,input_tokens_details:{cached_tokens:200}}]]) {
-  await ruf(model,usage);
-  pruefe("Ungueltiger Nutzungsbeleg bleibt unbekannt: " + model, !verbrauchsUebersicht().some(z=>z.model===model));
+  await call(model,usage);
+  check("Ungueltiger Nutzungsbeleg bleibt unbekannt: " + model, !usageOverview().some(z=>z.model===model));
 }
 
 // Anthropic reports the same situation differently: 2,000 fresh, 8,000 next to it.
@@ -165,12 +165,12 @@ await callLukasModel({
   messages: [{ role: "user", content: "hallo" }],
 });
 {
-  const zeile = verbrauchsUebersicht().find((z) => z.model === "test-anthropic");
-  pruefe("Anthropic: fresh entrance remains 2,000", zeile.rein === 2000);
-  pruefe("Anthropic: 8,000 from the cache", zeile.ausCache === 8000);
-  const q = quoteAus([zeile]);
-  pruefe("Anthropic: same input, same number — 10,000", q.ganz === 10000);
-  pruefe(`Anthropic: dieselbe Quote wie bei OpenAI (war ${q.prozent}%)`, q.prozent === 80);
+  const line = usageOverview().find((z) => z.model === "test-anthropic");
+  check("Anthropic: fresh entrance remains 2,000", line.rein === 2000);
+  check("Anthropic: 8,000 from the cache", line.ausCache === 8000);
+  const q = quoteOff([line]);
+  check("Anthropic: same input, same number — 10,000", q.ganz === 10000);
+  check(`Anthropic: dieselbe Quote wie bei OpenAI (war ${q.prozent}%)`, q.prozent === 80);
 }
 delete process.env.ANTHROPIC_API_KEY;
 
@@ -178,30 +178,30 @@ delete process.env.ANTHROPIC_API_KEY;
 process.env.LUKAS_CONTEXT_MAX_CHARS = "20000";
 {
   const lang = (n, text) => Array.from({ length: n }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `${text} ${i}`.padEnd(2000, ".") }));
-  const nachrichten = [{ role: "system", content: "SEELE".padEnd(3000, "!") }, ...lang(40, "alt")];
-  nachrichten.push({ role: "user", content: "DIE AKTUELLE FRAGE" });
+  const messagesValue = [{ role: "system", content: "SEELE".padEnd(3000, "!") }, ...lang(40, "alt")];
+  messagesValue.push({ role: "user", content: "DIE AKTUELLE FRAGE" });
 
-  const gekuerzt = fitLukasContext(nachrichten);
-  pruefe("It is cut at all", gekuerzt.length < nachrichten.length);
-  pruefe(
+  const truncated = fitLukasContext(messagesValue);
+  check("It is cut at all", truncated.length < messagesValue.length);
+  check(
     "der System-Prompt überlebt",
-    gekuerzt.some((m) => m.role === "system" && String(m.content).startsWith("SEELE")),
+    truncated.some((m) => m.role === "system" && String(m.content).startsWith("SEELE")),
   );
-  pruefe(
+  check(
     "die aktuelle Frage überlebt — sonst antwortet er auf die falsche",
-    gekuerzt[gekuerzt.length - 1].content === "DIE AKTUELLE FRAGE",
+    truncated[truncated.length - 1].content === "DIE AKTUELLE FRAGE",
   );
-  pruefe(
+  check(
     "geschnitten wird am ALTEN Ende",
-    !gekuerzt.some((m) => String(m.content).startsWith("alt 0")),
+    !truncated.some((m) => String(m.content).startsWith("alt 0")),
   );
 }
 {
-  const kurz = [
+  const short = [
     { role: "system", content: "SEELE" },
     { role: "user", content: "hallo" },
   ];
-  pruefe("A short conversation remains untouched", fitLukasContext(kurz).length === 2);
+  check("A short conversation remains untouched", fitLukasContext(short).length === 2);
 }
 delete process.env.LUKAS_CONTEXT_MAX_CHARS;
 
@@ -210,39 +210,39 @@ delete process.env.LUKAS_CONTEXT_MAX_CHARS;
 {
   delete process.env.LUKAS_CONTEXT_MAX_CHARS;
   delete process.env.LUKAS_CONTEXT_COMPLEX_MAX_CHARS;
-  const seele = { role: "system", content: "SEELE".padEnd(24_000, "!") };
-  const wechsel = (n, von = 0) => Array.from({ length: n }, (_, i) => [
-    { role: "user", content: `frage ${von + i}`.padEnd(1500, ".") },
-    { role: "assistant", content: `antwort ${von + i}`.padEnd(1500, ".") },
+  const soul = { role: "system", content: "SEELE".padEnd(24_000, "!") };
+  const change = (n, sourceValue = 0) => Array.from({ length: n }, (_, i) => [
+    { role: "user", content: `frage ${sourceValue + i}`.padEnd(1500, ".") },
+    { role: "assistant", content: `antwort ${sourceValue + i}`.padEnd(1500, ".") },
   ]).flat();
   // 8 Change = about 25,000 characters progression, plus 24,000 system prompt.
-  const acht = [seele, ...wechsel(8), { role: "user", content: "und jetzt?" }];
-  pruefe(
+  const eight = [soul, ...change(8), { role: "user", content: "und jetzt?" }];
+  check(
     "ein langer System-Prompt frisst den Verlauf nicht mehr auf (alle 8 Wechsel bleiben)",
-    fitLukasContext(acht).length === acht.length,
+    fitLukasContext(eight).length === eight.length,
   );
 
   // Stepped cut: the beginning remains the same over several messages.
-  const anfaenge = [];
+  const beginnings = [];
   for (let n = 14; n < 26; n++) {
-    const packed = fitLukasContext([seele, ...wechsel(n), { role: "user", content: "weiter so" }]);
-    const ersterNutzer = packed.find((m) => m.role === "user");
-    anfaenge.push(String(ersterNutzer.content).split(".")[0]);
+    const packed = fitLukasContext([soul, ...change(n), { role: "user", content: "weiter so" }]);
+    const firstUser = packed.find((m) => m.role === "user");
+    beginnings.push(String(firstUser.content).split(".")[0]);
   }
-  const wechselDesAnfangs = anfaenge.filter((a, i) => i > 0 && a !== anfaenge[i - 1]).length;
-  pruefe(
-    `der Schnitt springt in Stufen statt jede Nachricht (${wechselDesAnfangs} Spruenge auf 12 Nachrichten)`,
-    wechselDesAnfangs > 0 && wechselDesAnfangs <= 4,
+  const switchDesInitial = beginnings.filter((a, i) => i > 0 && a !== beginnings[i - 1]).length;
+  check(
+    `der Schnitt springt in Stufen statt jede Nachricht (${switchDesInitial} Spruenge auf 12 Nachrichten)`,
+    switchDesInitial > 0 && switchDesInitial <= 4,
   );
   for (let n = 14; n < 26; n++) {
-    const packed = fitLukasContext([seele, ...wechsel(n), { role: "user", content: "weiter so" }]);
-    const verlauf = packed.filter((m) => m.role !== "system").reduce((s, m) => s + String(m.content).length + 100, 0);
-    if (verlauf > 32_000 + 3100) { pruefe(`die Stufe kuerzt nie zu wenig (n=${n}, ${verlauf})`, false); break; }
+    const packed = fitLukasContext([soul, ...change(n), { role: "user", content: "weiter so" }]);
+    const history = packed.filter((m) => m.role !== "system").reduce((s, m) => s + String(m.content).length + 100, 0);
+    if (history > 32_000 + 3100) { check(`die Stufe kuerzt nie zu wenig (n=${n}, ${history})`, false); break; }
   }
 
   // Alternating part behind the course.
   const T = "<<<T>>>";
-  const bau = (stand) => [
+  const buildValue = (stand) => [
     { role: "system", content: `KERN${T}STAND ${stand}` },
     { role: "user", content: "alt" }, { role: "assistant", content: "alte antwort" },
     { role: "user", content: "neu" },
@@ -250,30 +250,30 @@ delete process.env.LUKAS_CONTEXT_MAX_CHARS;
     { role: "tool", tool_call_id: "x", content: "ergebnis" },
     { role: "user", content: [{ type: "text", text: "Bild  [Werkzeugbild]" }] },
   ];
-  const a = wechselndenTeilHinterVerlauf(bau("A"), T);
-  const b = wechselndenTeilHinterVerlauf(bau("B"), T);
-  const istNeu = a.findIndex((m) => m.content === "neu");
-  pruefe("The core is at the forefront without a brand", a[0].content === "KERN");
-  pruefe("the status is directly before the current question", String(a[istNeu - 1].content).includes("STAND A"));
-  pruefe("A tool image does not count as a new question", !String(a.at(-2).content).includes("STAND"));
-  pruefe(
+  const a = changingPartHinterHistory(buildValue("A"), T);
+  const b = changingPartHinterHistory(buildValue("B"), T);
+  const isNew = a.findIndex((m) => m.content === "neu");
+  check("The core is at the forefront without a brand", a[0].content === "KERN");
+  check("the status is directly before the current question", String(a[isNew - 1].content).includes("STAND A"));
+  check("A tool image does not count as a new question", !String(a.at(-2).content).includes("STAND"));
+  check(
     "alles vor dem Stand ist zwischen zwei Nachrichten byte-gleich (Cache trifft den Verlauf)",
-    JSON.stringify(a.slice(0, istNeu - 1)) === JSON.stringify(b.slice(0, istNeu - 1)),
+    JSON.stringify(a.slice(0, isNew - 1)) === JSON.stringify(b.slice(0, isNew - 1)),
   );
-  pruefe("Without a brand, everything remains as it was", wechselndenTeilHinterVerlauf(bau("A").slice(1), T).length === 6);
-  pruefe("no brand remains in the text", !JSON.stringify(a).includes(T));
+  check("Without a brand, everything remains as it was", changingPartHinterHistory(buildValue("A").slice(1), T).length === 6);
+  check("no brand remains in the text", !JSON.stringify(a).includes(T));
 
   // Anthropic: third cache mark on the last message, never on empty text.
-  const nachrichten = [{ role: "user", content: [{ type: "text", text: "frage" }] },
+  const messagesValue = [{ role: "user", content: [{ type: "text", text: "frage" }] },
     { role: "user", content: [{ type: "tool_result", tool_use_id: "x", content: "r" }, { type: "text", text: "" }] }];
-  markiereLetzteNachricht(nachrichten);
-  pruefe("The last message carries the brand", nachrichten[1].content[0].cache_control?.type === "ephemeral");
-  pruefe("Empty text does not get a brand", !nachrichten[1].content[1].cache_control);
-  pruefe("Previous messages remain unmarked", !nachrichten[0].content[0].cache_control);
+  markLastMessage(messagesValue);
+  check("The last message carries the brand", messagesValue[1].content[0].cache_control?.type === "ephemeral");
+  check("Empty text does not get a brand", !messagesValue[1].content[1].cache_control);
+  check("Previous messages remain unmarked", !messagesValue[0].content[0].cache_control);
 }
 
 // 3rd Event Gate Strategie Strategie Strategie Strategie Strategie Strategie Modell Modell Modell Modell Edelstein Edelstein —
-const D = (msVorher) => new Date(Date.now() - msVorher);
+const D = (msBefore) => new Date(Date.now() - msBefore);
 globalThis.__welt = {
   goals: [{ id: 1, status: "active", progress: "läuft", updatedAt: D(60000) }],
   approvals: [],
@@ -281,45 +281,45 @@ globalThis.__welt = {
   debug: [],
 };
 process.env.LUKAS_AUTONOMY_MIN_PAUSE_MIN = "180";
-anlassZuruecksetzen();
+triggerReset();
 
-pruefe("After the start, it runs immediately", (await anlass()).starten === true);
-await laufNotiert();
+check("After the start, it runs immediately", (await trigger()).starten === true);
+await recordRun();
 
-pruefe("immediately afterwards and without change not again", (await anlass()).starten === false);
+check("immediately afterwards and without change not again", (await trigger()).starten === false);
 
 // Anna releases something — that MUST wake him up.
 globalThis.__welt.approvals = [{ id: 5, status: "allowed" }];
-let a = await anlass();
-pruefe("A permit wakes him up", a.starten === true);
-pruefe("And he knows why.", /bewegt/.test(a.grund));
-await laufNotiert();
-pruefe("After that, rest again", (await anlass()).starten === false);
+let a = await trigger();
+check("A permit wakes him up", a.starten === true);
+check("And he knows why.", /bewegt/.test(a.grund));
+await recordRun();
+check("After that, rest again", (await trigger()).starten === false);
 
 // Anna responds to a message.
 globalThis.__welt.meldungen = [
   { id: 1, status: "erledigt", antwort: "Nimm meinen Account.", gelesen: false },
 ];
-pruefe("An answer from Anna wakes him up", (await anlass()).starten === true);
-await laufNotiert();
-pruefe("The same answer does not wake him a second time", (await anlass()).starten === false);
+check("An answer from Anna wakes him up", (await trigger()).starten === true);
+await recordRun();
+check("The same answer does not wake him a second time", (await trigger()).starten === false);
 
 // A target is moving.
 globalThis.__welt.goals = [{ id: 1, status: "active", progress: "weiter", updatedAt: new Date() }];
-pruefe("A change in purpose awakens him.", (await anlass()).starten === true);
-await laufNotiert();
+check("A change in purpose awakens him.", (await trigger()).starten === true);
+await recordRun();
 
 // Mistakes are frequent – and indeed, different ones.
 globalThis.__welt.debug = [
   { id: 1, scope: "tool:fetch_url", message: "getaddrinfo ENOTFOUND", createdAt: new Date() },
   { id: 2, scope: "chat", message: "Leere Antwort", createdAt: new Date() },
 ];
-pruefe("Two mistakes are not yet a cause", (await anlass()).starten === false);
+check("Two mistakes are not yet a cause", (await trigger()).starten === false);
 globalThis.__welt.debug.push({
   id: 3, scope: "tool:browser_do", message: "Zeitüberschreitung", createdAt: new Date(),
 });
-const f = await anlass();
-pruefe("Three are one", f.starten === true);
+const f = await trigger();
+check("Three are one", f.starten === true);
 
 /*
  * And the case that cost 4.2 million tokens for a whole day: the droplet is dead, EVERY tool reports
@@ -328,39 +328,39 @@ pruefe("Three are one", f.starten === true);
  * when it failed, created new mistakes for the next one, a back-up coupling that keeps itself alive.
  * Thirty times the same is ONE problem, no reason for thirty runs.
  */
-await laufNotiert();
+await recordRun();
 globalThis.__welt.debug = Array.from({ length: 30 }, (_, i) => ({
   id: 100 + i,
   scope: "tool:browse_page",
   message: "Der Droplet (1.2.3.4:22) antwortet nicht auf SSH — der Verbindungsaufbau lief in die Zeitüberschreitung.",
   createdAt: new Date(),
 }));
-const gleiche = await anlass();
-pruefe(
+const same = await trigger();
+check(
   "30 Times the Same Mistake Is Not a Cause for 30 Runs",
-  gleiche.starten === false,
+  same.starten === false,
 );
 
 /*
- * And the second half of the same thing: a new start is not an event in Luke's world, but one in
+ * And the second half of the same thing: a new start is not an event in Lukas's world, but one in
  * mine. After each deploy, it was empty, and "first run after launch" immediately triggered a full
  * agent run — in a day with a dozen deployments, a dozen additional runs. And because a run itself
  * changes goals and diary, the next regular bar was also run afterwards.
  */
 globalThis.__welt.debug = [];
-await laufNotiert();
-pruefe("After the run, a stand is stored", globalThis.__stand.length === 1);
+await recordRun();
+check("After the run, a stand is stored", globalThis.__stand.length === 1);
 {
   // The restart: the memory is empty, the database is not.
-  anlassZuruecksetzen();
-  const nachNeustart = await anlass();
-  pruefe(
+  triggerReset();
+  const afterRestart = await trigger();
+  check(
     "ein Neustart allein löst KEINEN Lauf mehr aus",
-    nachNeustart.starten === false,
+    afterRestart.starten === false,
   );
-  pruefe(
+  check(
     "und der Grund nennt den Grundtakt statt 'erster Lauf'",
-    /Grundtakt/.test(nachNeustart.grund),
+    /Grundtakt/.test(afterRestart.grund),
   );
 }
 
@@ -371,29 +371,29 @@ pruefe("After the run, a stand is stored", globalThis.__stand.length === 1);
  * nobody considers this an oversight and "optimizes the way".
  */
 globalThis.__stand = [{ id: 1, letzterLauf: new Date(), stand: null }];
-anlassZuruecksetzen();
+triggerReset();
 {
-  const e = await anlass();
-  pruefe("without stored worldview is consciously run", e.starten === true);
+  const e = await trigger();
+  check("without stored worldview is consciously run", e.starten === true);
 }
 
 // Never really walked: then of course.
 globalThis.__stand = [];
-anlassZuruecksetzen();
-pruefe("The very first time he runs immediately", (await anlass()).starten === true);
-pruefe("and standing at the bottom", /Fehler/.test(f.grund));
-await laufNotiert();
+triggerReset();
+check("The very first time he runs immediately", (await trigger()).starten === true);
+check("and standing at the bottom", /Fehler/.test(f.grund));
+await recordRun();
 
 // Basic tact: at some point it runs again without an occasion.
 globalThis.__welt.debug = [];
 process.env.LUKAS_AUTONOMY_MIN_PAUSE_MIN = "0.0001"; // ~6 ms
 await new Promise((r) => setTimeout(r, 30));
-const g = await anlass();
-pruefe("After the basic clock, he continues to work even without an occasion", g.starten === true);
-pruefe("And say it that way.", /Grundtakt/.test(g.grund));
+const g = await trigger();
+check("After the basic clock, he continues to work even without an occasion", g.starten === true);
+check("And say it that way.", /Grundtakt/.test(g.grund));
 delete process.env.LUKAS_AUTONOMY_MIN_PAUSE_MIN;
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — economy: Cache quota is right for both providers, only old things are shortened, the gate always lets events through.",
 );

@@ -1,19 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { isDailyReport } from "@/lib/daily-report";
-import { useSprache } from "@/lib/i18n";
+import { useSprache as useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { aktualisiereWartet } from "@/hooks/use-pending";
+import { aktualisiereWartet as updatePending } from "@/hooks/use-pending";
 import { Textarea } from "@/components/ui/textarea";
 import { Inbox, AlertTriangle, Check, Loader2, Send } from "lucide-react";
-import { Seite, Chip, Leer, Laedt, staffel } from "@/components/page";
+import { Seite as Page, Chip, Leer, Laedt as Loading, staffel as stagger } from "@/components/page";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-type Meldung = {
+type Notice = {
   id: number;
   betreff: string;
   text: string;
@@ -32,98 +32,98 @@ function authHeaders(): Record<string, string> {
 }
 
 /*
- * What Luke needs from the operator. Consciously, a page of his own and no chat history: a message
+ * What Lukas needs from the operator. Consciously, a page of his own and no chat history: a message
  * has a state. It's OPEN until the operator responds — and that's what you want to see without
  * searching. In the chat, it would go down between messages. The answer is obligatory and not
  * decorative: it goes back to Lukas and is the reason why he can continue working again, so the
  * field is right on the open message and not behind a click.
  */
-export default function Meldungen() {
-  const { t, locale } = useSprache();
-  const [rows, setRows] = useState<Meldung[]>([]);
-  const [laedt, setLaedt] = useState(true);
-  const [entwuerfe, setEntwuerfe] = useState<Record<number, string>>({});
-  const [mergeZiele, setMergeZiele] = useState<Record<number, string>>({});
-  const [fehler, setFehler] = useState("");
-  const [alteZeigen, setAlteZeigen] = useState(false);
-  const [sendet, setSendet] = useState<number | null>(null);
+export default function Notifications() {
+  const { t, locale } = useLanguage();
+  const [rows, setRows] = useState<Notice[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [mergeGoals, setMergeGoals] = useState<Record<number, string>>({});
+  const [error, setError] = useState("");
+  const [oldShow, setOldShow] = useState(false);
+  const [sending, setSending] = useState<number | null>(null);
 
-  const laden = useCallback(() => {
+  const load = useCallback(() => {
     fetch(`${BASE}/api/lukas/meldungen`, { headers: authHeaders() })
       .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
-      .then((d: Meldung[]) => { setRows(Array.isArray(d) ? d : []); setFehler(""); })
-      .catch(() => setFehler(t("Could not refresh notifications.")))
-      .finally(() => setLaedt(false));
+      .then((d: Notice[]) => { setRows(Array.isArray(d) ? d : []); setError(""); })
+      .catch(() => setError(t("Could not refresh notifications.")))
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
-    laden();
+    load();
     // He also reports while you look — every 30 seconds.
-    const t = setInterval(laden, 30000);
+    const t = setInterval(load, 30000);
     return () => clearInterval(t);
-  }, [laden]);
+  }, [load]);
 
-  const antworten = async (id: number, erledigen = false, report = false) => {
-    const antwort = erledigen ? t("Marked as resolved.") : (entwuerfe[id] ?? "").trim();
-    if (!report && !antwort) return;
-    setSendet(id);
+  const answers = async (id: number, complete = false, report = false) => {
+    const answer = complete ? t("Marked as resolved.") : (drafts[id] ?? "").trim();
+    if (!report && !answer) return;
+    setSending(id);
     try {
       const response = await fetch(`${BASE}/api/lukas/meldungen/${id}/${report ? "read" : "antwort"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: report ? undefined : JSON.stringify({ antwort }),
+        body: report ? undefined : JSON.stringify({ antwort: answer }),
       });
       if (!response.ok) throw new Error();
-      setEntwuerfe((v) => ({ ...v, [id]: "" }));
-      laden();
-      void aktualisiereWartet();
-    } catch { setFehler(t("Could not save your reply. Your draft is still here.")); } finally {
-      setSendet(null);
+      setDrafts((v) => ({ ...v, [id]: "" }));
+      load();
+      void updatePending();
+    } catch { setError(t("Could not save your reply. Your draft is still here.")); } finally {
+      setSending(null);
     }
   };
 
-  const bestaetigen = async (id: number) => {
-    setSendet(id);
+  const confirm = async (id: number) => {
+    setSending(id);
     try {
       const r = await fetch(`${BASE}/api/lukas/meldungen/${id}/bestaetigen`, {method: "POST", headers: authHeaders()});
       if (!r.ok) throw new Error();
-      laden();
-      void aktualisiereWartet();
-    } catch { setFehler(t("Could not acknowledge the notification.")); }
-    finally { setSendet(null); }
+      load();
+      void updatePending();
+    } catch { setError(t("Could not acknowledge the notification.")); }
+    finally { setSending(null); }
   };
-  const zusammenfassen = async (id: number) => {
-    setSendet(id);
+  const summarize = async (id: number) => {
+    setSending(id);
     try {
-      const r = await fetch(`${BASE}/api/lukas/meldungen/${id}/zusammenfassen`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ zielId: Number(mergeZiele[id]) }) });
+      const r = await fetch(`${BASE}/api/lukas/meldungen/${id}/zusammenfassen`, { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify({ zielId: Number(mergeGoals[id]) }) });
       if (!r.ok) throw new Error();
-      laden();
-      void aktualisiereWartet();
-    } catch { setFehler(t("Could not merge notifications.")); }
-    finally { setSendet(null); }
+      load();
+      void updatePending();
+    } catch { setError(t("Could not merge notifications.")); }
+    finally { setSending(null); }
   };
-  const offen = rows.filter((m) => m.status === "offen");
-  const alt = offen.filter(m => m.veraltet);
-  const sichtbar = offen.filter(m => !m.veraltet || alteZeigen);
-  const erledigt = rows.filter((m) => m.status !== "offen");
+  const pending = rows.filter((m) => m.status === "offen");
+  const old = pending.filter(m => m.veraltet);
+  const visible = pending.filter(m => !m.veraltet || oldShow);
+  const done = rows.filter((m) => m.status !== "offen");
 
   return (
-    <Seite
+    <Page
       icon={Inbox}
       titel={t("Notifications")}
       unterzeile={t("What Lukas needs from you to continue.")}
       aktionen={
-        <Chip ton={offen.length > 0 ? "warnung" : "neutral"}>
-          {offen.length > 0 ? t("{v1} pending", { v1: offen.length }) : t("nothing pending")}
+        <Chip ton={pending.length > 0 ? "warnung" : "neutral"}>
+          {pending.length > 0 ? t("{v1} pending", { v1: pending.length }) : t("nothing pending")}
         </Chip>
       }
     >
       <div className="space-y-9">
-        {laedt && <Laedt />}
-        {fehler && <p role="alert" className="text-sm text-[color:var(--warn)]">{fehler}</p>}
-        {alt.length > 0 && <div className="card-soft rounded-3xl p-4 text-sm space-y-2"><p>{alt.length} {t("older notification(s) awaiting confirmation. They stay open until reviewed. Their current impact is unknown.")}</p><button onClick={() => setAlteZeigen(v => !v)} className="underline">{alteZeigen ? t("Collapse older notifications") : t("Review older notifications")}</button></div>}
+        {loading && <Loading />}
+        {error && <p role="alert" className="text-sm text-[color:var(--warn)]">{error}</p>}
+        {old.length > 0 && <div className="card-soft rounded-3xl p-4 text-sm space-y-2"><p>{old.length} {t("older notification(s) awaiting confirmation. They stay open until reviewed. Their current impact is unknown.")}</p><button onClick={() => setOldShow(v => !v)} className="underline">{oldShow ? t("Collapse older notifications") : t("Review older notifications")}</button></div>}
 
-        {!laedt && !fehler && rows.length === 0 && (
+        {!loading && !error && rows.length === 0 && (
           <Leer
             icon={Inbox}
             titel={t("No notifications from Lukas yet")}
@@ -131,13 +131,13 @@ export default function Meldungen() {
           />
         )}
 
-        {offen.length > 0 && (
+        {pending.length > 0 && (
           <section className="space-y-3">
             <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">
-              {t("Waiting for you (")}{offen.length})
+              {t("Waiting for you (")}{pending.length})
             </h2>
             <AnimatePresence initial={false}>
-            {sichtbar.map((m, i) => (
+            {visible.map((m, i) => (
               <motion.div
                 key={m.id}
                 layout
@@ -146,7 +146,7 @@ export default function Meldungen() {
                 className={`card-soft rise space-y-3 rounded-3xl p-5 ${
                   m.dringend ? "ring-1 ring-[color:var(--warn-line)]" : ""
                 }`}
-                style={{ animationDelay: `${staffel(i)}ms` }}
+                style={{ animationDelay: `${stagger(i)}ms` }}
               >
                 <div className="space-y-1">
                   <div className="font-medium flex items-start gap-2">
@@ -168,29 +168,29 @@ export default function Meldungen() {
                 {isDailyReport(m) ? <div className="space-y-3">
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{m.text}</p>
                   <p className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</p>
-                  <button disabled={sendet === m.id} className="rounded-full border px-3 py-2" onClick={() => antworten(m.id, false, true)}>{t("Mark as read")}</button>
+                  <button disabled={sending === m.id} className="rounded-full border px-3 py-2" onClick={() => answers(m.id, false, true)}>{t("Mark as read")}</button>
                 </div> : <>
                 {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Needs confirmation")}</p>}
                 {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you #2")} {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
-                <div className="flex flex-wrap gap-3 text-sm"><button disabled={sendet === m.id} onClick={() => bestaetigen(m.id)} className="rounded-full border px-3 py-2">{t("Still relevant")}</button><button disabled={sendet === m.id} onClick={() => antworten(m.id, true)} className="rounded-full border px-3 py-2">{t("Mark resolved")}</button></div>
-                {offen.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Link duplicate notification")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("The content will be added to the selected notification, which will stay open.")}</p><select aria-label={t("Merge into {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeZiele[m.id] ?? ""} onChange={e => setMergeZiele(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Choose an open notification")}</option>{offen.filter(z => z.id !== m.id).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeZiele[m.id] || sendet === m.id} onClick={() => zusammenfassen(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("Merge into selected notification")}</button></div></details>}
+                <div className="flex flex-wrap gap-3 text-sm"><button disabled={sending === m.id} onClick={() => confirm(m.id)} className="rounded-full border px-3 py-2">{t("Still relevant")}</button><button disabled={sending === m.id} onClick={() => answers(m.id, true)} className="rounded-full border px-3 py-2">{t("Mark resolved")}</button></div>
+                {pending.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Link duplicate notification")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("The content will be added to the selected notification, which will stay open.")}</p><select aria-label={t("Merge into {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeGoals[m.id] ?? ""} onChange={e => setMergeGoals(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Choose an open notification")}</option>{pending.filter(z => z.id !== m.id).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeGoals[m.id] || sending === m.id} onClick={() => summarize(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("Merge into selected notification")}</button></div></details>}
                 <p className="text-sm leading-relaxed whitespace-pre-wrap text-pretty">{m.text}</p>
 
                 <div className="space-y-2 pt-1">
                   <Textarea
-                    value={entwuerfe[m.id] ?? ""}
-                    onChange={(e) => setEntwuerfe((v) => ({ ...v, [m.id]: e.target.value }))}
+                    value={drafts[m.id] ?? ""}
+                    onChange={(e) => setDrafts((v) => ({ ...v, [m.id]: e.target.value }))}
                     placeholder={t("Your reply. One sentence is usually enough.")}
                     className="min-h-[80px] resize-none rounded-2xl border-0 bg-muted/60 text-sm"
                   />
                   <div className="flex justify-end">
                     <button
                       type="button"
-                      onClick={() => antworten(m.id)}
-                      disabled={!(entwuerfe[m.id] ?? "").trim() || sendet === m.id}
+                      onClick={() => answers(m.id)}
+                      disabled={!(drafts[m.id] ?? "").trim() || sending === m.id}
                       className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03] disabled:opacity-40 disabled:hover:scale-100"
                     >
-                      {sendet === m.id ? (
+                      {sending === m.id ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
                         <Send className="h-4 w-4" />
@@ -206,10 +206,10 @@ export default function Meldungen() {
           </section>
         )}
 
-        {erledigt.length > 0 && (
+        {done.length > 0 && (
           <section className="space-y-3">
             <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("Completed")}</h2>
-            {erledigt.map((m) => (
+            {done.map((m) => (
               <div key={m.id} className="card-soft space-y-2 rounded-3xl p-4 opacity-80">
                 <div className="flex items-start justify-between gap-3">
                   <div className="font-medium flex items-start gap-2 min-w-0">
@@ -234,6 +234,6 @@ export default function Meldungen() {
           </section>
         )}
       </div>
-    </Seite>
+    </Page>
   );
 }

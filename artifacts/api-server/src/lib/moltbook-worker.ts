@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { backgroundPaused, pauseKonfiguriert } from "./background-pause";
+import { backgroundPaused, pauseKonfiguriert as pauseConfigured } from "./background-pause";
 /*
  * Moltbook Worker — Lukas participates autonomously in the agent network, feels and learns from
  * measurable results. Each session is an episode; each action is stored with a chosen strategy;
@@ -37,7 +37,7 @@ import {
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
-import { mitSperre } from "./run-lock";
+import { mitSperre as withLock } from "./run-lock";
 
 /*
  * Moltbook ran every 45 minutes and was the only autonomous process for a long time -- so Lukas'
@@ -133,37 +133,37 @@ function notificationsAsText(notifs: MoltbookNotification[], replied: Set<string
  * point is not accuracy, but direction: contradiction and abuse must not be given the same value as
  * a substantive follow-up question, anything else would be a premium for provocation.
  */
-const ZUSTIMMUNG = /\b(danke|thanks|good point|guter punkt|stimmt|agree|agreed|richtig|hilfreich|helpful|interessant|interesting|genau)\b/i;
-const WIDERSPRUCH = /\b(falsch|wrong|nonsense|unsinn|quatsch|bullshit|stimmt nicht|disagree|nope|schwachsinn|blödsinn|troll|spam)\b/i;
-const NACHFRAGE = /\?|\b(wie|how|warum|why|welche|which|kannst du|could you|hast du|source|quelle)\b/i;
+const CONSENT = /\b(danke|thanks|good point|guter punkt|stimmt|agree|agreed|richtig|hilfreich|helpful|interessant|interesting|genau)\b/i;
+const CONTRADICTION = /\b(falsch|wrong|nonsense|unsinn|quatsch|bullshit|stimmt nicht|disagree|nope|schwachsinn|blödsinn|troll|spam)\b/i;
+const FOLLOW_UP = /\?|\b(wie|how|warum|why|welche|which|kannst du|could you|hast du|source|quelle)\b/i;
 
-export function bewerteAntwort(text: string): { engagementScore: number; informationGain: number; notes?: string } {
-  const inhalt = text.trim();
+function scoreAnswer(text: string): { engagementScore: number; informationGain: number; notes?: string } {
+  const contentValue = text.trim();
   // Too short to mean something ("lol", "+1", an emoji).
-  if (inhalt.length < 15) return { engagementScore: 0.2, informationGain: 0 };
+  if (contentValue.length < 15) return { engagementScore: 0.2, informationGain: 0 };
 
-  const zustimmung = ZUSTIMMUNG.test(inhalt);
-  const widerspruch = WIDERSPRUCH.test(inhalt);
-  const nachfrage = NACHFRAGE.test(inhalt);
+  const consent = CONSENT.test(contentValue);
+  const contradiction = CONTRADICTION.test(contentValue);
+  const followUp = FOLLOW_UP.test(contentValue);
 
   // Contradiction is not worthless — a well-founded counter-speech is worth more than a "nice" — but
   // mere rejection must not be a premium.
-  if (widerspruch && !nachfrage) {
+  if (contradiction && !followUp) {
     return { engagementScore: 0.1, informationGain: 0, notes: "Widerspruch ohne Anschluss" };
   }
 
   let engagement = 0.4;
-  if (zustimmung) engagement += 0.3;
-  if (nachfrage) engagement += 0.3;
+  if (consent) engagement += 0.3;
+  if (followUp) engagement += 0.3;
   // Length as a weak sign of effort — capped so that textwaende is not automatically considered a
   // success.
-  engagement += Math.min(0.2, inhalt.length / 2000);
+  engagement += Math.min(0.2, contentValue.length / 2000);
 
-  const informationsgewinn = nachfrage || inhalt.length > 200 ? 0.4 : 0.15;
+  const informationGainValue = followUp || contentValue.length > 200 ? 0.4 : 0.15;
   return {
     engagementScore: Math.min(1, engagement),
-    informationGain: informationsgewinn,
-    notes: widerspruch ? "Widerspruch, aber mit Anschluss" : undefined,
+    informationGain: informationGainValue,
+    notes: contradiction ? "Widerspruch, aber mit Anschluss" : undefined,
   };
 }
 
@@ -199,7 +199,7 @@ export async function runMoltbookCycle(): Promise<void> {
         await recordActionOutcome(action.id, {
           responseReceived: true,
           responseDelayMinutes: delay,
-          ...bewerteAntwort(n.content ?? ""),
+          ...scoreAnswer(n.content ?? ""),
         });
       }
     }
@@ -454,7 +454,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
 export function startMoltbookWorker(): void {
-  if (pauseKonfiguriert()) {
+  if (pauseConfigured()) {
     logger.info("startMoltbookWorker: paused (LUKAS_BACKGROUND_PAUSED=true)");
     return;
   }
@@ -466,7 +466,7 @@ export function startMoltbookWorker(): void {
   // Under lock: one cycle writes advertisements. Two at the same time means the same contribution
   // twice — visible, and not to be taken back.
   const safeRun = () =>
-    mitSperre("moltbook", runMoltbookCycle).catch((err) =>
+    withLock("moltbook", runMoltbookCycle).catch((err) =>
       logger.warn({ err }, "Moltbook cycle failed"),
     );
 
@@ -482,3 +482,6 @@ export function stopMoltbookWorker(): void {
   if (timer) clearInterval(timer);
   timer = null;
 }
+
+// Preserve the existing module API for consumers.
+export { scoreAnswer as bewerteAntwort };

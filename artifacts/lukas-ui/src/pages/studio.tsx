@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useT, useSprache } from "@/lib/i18n";
+import { useT, useSprache as useLanguage } from "@/lib/i18n";
 import { useState, useEffect, useCallback } from "react";
 import {
   useGenerateHiggsfieldPrompt,
@@ -34,11 +34,11 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 import { PageHeader } from "@/components/page-header";
-import { Fehler } from "@/components/page";
+import { Fehler as ErrorValue } from "@/components/page";
 
 type MediaType = "image" | "video";
 type Step = "vision" | "prompt" | "generating" | "done";
-type KatalogModell = { id: string; wofuer: string };
+type CatalogModel = { id: string; wofuer: string };
 
 interface GeneratedPromptData {
   prompt: string;
@@ -73,7 +73,7 @@ function JobStatusBadge({ status }: { status: string }) {
 }
 
 function JobCard({ job }: { job: { id: number; requestId?: string | null; status: string; prompt: string; vision?: string | null; mediaType: string; resultUrl?: string | null; error?: string | null; createdAt: string } }) {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const qc = useQueryClient();
   const { data: statusData } = useGetMediaStatus(job.requestId!, {
     query: {
@@ -162,7 +162,7 @@ export default function Studio() {
    * would be outdated by the next new model — and that's exactly how the studio has previously been
    * left with three names that are not available in the MCP catalog.
    */
-  const [katalog, setKatalog] = useState<Record<MediaType, KatalogModell[]>>({
+  const [catalog, setCatalog] = useState<Record<MediaType, CatalogModel[]>>({
     image: [],
     video: [],
   });
@@ -185,7 +185,7 @@ export default function Studio() {
               new Set(list.map(m => m.id)).size !== list.length) throw Error();
         }
         if (!controller.signal.aborted) {
-          setKatalog(data);
+          setCatalog(data);
           setCatalogError(false);
         }
       })
@@ -193,8 +193,8 @@ export default function Studio() {
     return () => controller.abort();
   }, [reload]);
 
-  const modelle = katalog[mediaType];
-  const knownModel = modelle.some(m => m.id === chosenModel);
+  const models = catalog[mediaType];
+  const knownModel = models.some(m => m.id === chosenModel);
 
   const { data: jobs = [], isError: jobsError, isLoading: jobsLoading, refetch: refetchJobs } = useGetMediaJobs();
   const generatePrompt = useGenerateHiggsfieldPrompt();
@@ -287,10 +287,10 @@ export default function Studio() {
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
             {catalogError && <>
-              <Fehler text={t("Could not load the model catalog. Your draft is still here.")} />
+              <ErrorValue text={t("Could not load the model catalog. Your draft is still here.")} />
               <Button variant="outline" onClick={() => setReload(n => n + 1)}>{t("Reload model catalog")}</Button>
             </>}
-            {actionError && <Fehler text={actionError} />}
+            {actionError && <ErrorValue text={actionError} />}
             {/* Step 1: Vision */}
             {step === "vision" && (
               <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-300">
@@ -403,7 +403,7 @@ export default function Studio() {
                       className="w-full bg-secondary/50 rounded-full bg-muted/60 px-4 py-2.5 text-sm outline-none transition-colors focus:bg-muted/60"
                     >
                       {!knownModel && <option value="" disabled>{t("Choose an available model")}</option>}
-                      {modelle.map((m) => (
+                      {models.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.id} — {m.wofuer}
                         </option>
@@ -498,7 +498,7 @@ export default function Studio() {
             {jobs.map((job) => (
               <JobCard key={job.id} job={job} />
             ))}
-            {jobsError && <><Fehler text={t("Could not load media jobs.")} /><Button variant="outline" onClick={() => void refetchJobs()}>{t("Reload")}</Button></>}
+            {jobsError && <><ErrorValue text={t("Could not load media jobs.")} /><Button variant="outline" onClick={() => void refetchJobs()}>{t("Reload")}</Button></>}
             {!jobsLoading && !jobsError && jobs.length === 0 && (
               <div className="text-center py-12">
                 <Film className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />

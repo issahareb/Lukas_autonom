@@ -11,14 +11,14 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import Meldungen from "./notifications";
+import Notifications from "./notifications";
 
-type Ruf = { url: string; init?: RequestInit };
+type Call = { url: string; init?: RequestInit };
 
-function mitMeldungen(rows: unknown[]): Ruf[] {
-  const rufe: Ruf[] = [];
+function withNotifications(rows: unknown[]): Call[] {
+  const callsValue: Call[] = [];
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    rufe.push({ url: String(url), init });
+    callsValue.push({ url: String(url), init });
     const body = init?.method === "POST" ? {} : rows;
     return Promise.resolve(
       new Response(JSON.stringify(body), {
@@ -27,10 +27,10 @@ function mitMeldungen(rows: unknown[]): Ruf[] {
       }),
     );
   });
-  return rufe;
+  return callsValue;
 }
 
-const offen = {
+const pending = {
   id: 7,
   betreff: "Zugang zum Kundenpostfach fehlt",
   text: "Ich komme an die Mails nicht ran und kann das Angebot nicht nachfassen.",
@@ -43,21 +43,21 @@ const offen = {
 
 describe("Meldungen", () => {
   it("keeps old messages open and requires an explicit confirmation of timeliness", async () => {
-    const rufe = mitMeldungen([{ ...offen, veraltet: true }]);
-    render(<Meldungen />);
+    const callsValue = withNotifications([{ ...pending, veraltet: true }]);
+    render(<Notifications />);
     await screen.findByText(/ältere Meldung/);
-    expect(screen.queryByText(offen.betreff)).not.toBeInTheDocument();
+    expect(screen.queryByText(pending.betreff)).not.toBeInTheDocument();
     expect(screen.getByText("1 offen")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Ältere Meldungen prüfen" }));
-    expect(screen.getByText(offen.betreff)).toBeInTheDocument();
+    expect(screen.getByText(pending.betreff)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Weiterhin aktuell" }));
-    expect(rufe.find(r => r.init?.method === "POST")?.url).toBe("/api/lukas/meldungen/7/bestaetigen");
+    expect(callsValue.find(r => r.init?.method === "POST")?.url).toBe("/api/lukas/meldungen/7/bestaetigen");
   });
 
   it("retains the response draft in the event of a server error", async () => {
-    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => init?.method === "POST" ? new Response("", {status:503}) : Response.json([offen]));
-    render(<Meldungen />);
-    await screen.findByText(offen.betreff);
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => init?.method === "POST" ? new Response("", {status:503}) : Response.json([pending]));
+    render(<Notifications />);
+    await screen.findByText(pending.betreff);
     await userEvent.type(screen.getByRole("textbox"), "Mein Entwurf");
     await userEvent.click(screen.getByRole("button", {name:/Antworten/}));
     await screen.findByRole("alert");
@@ -65,8 +65,8 @@ describe("Meldungen", () => {
   });
 
   it("Shows the subject and text of the open message", async () => {
-    mitMeldungen([offen]);
-    render(<Meldungen />);
+    withNotifications([pending]);
+    render(<Notifications />);
 
     expect(await screen.findByText("Zugang zum Kundenpostfach fehlt")).toBeInTheDocument();
     expect(screen.getByText(/nicht nachfassen/)).toBeInTheDocument();
@@ -74,15 +74,15 @@ describe("Meldungen", () => {
   });
 
   it("sends the answer as JSON to the correct message", async () => {
-    const rufe = mitMeldungen([offen]);
-    render(<Meldungen />);
+    const callsValue = withNotifications([pending]);
+    render(<Notifications />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
 
     await userEvent.type(screen.getByRole("textbox"), "Zugang liegt im Passwortmanager.");
     await userEvent.click(screen.getByRole("button", { name: /Antworten/ }));
 
     await waitFor(() => {
-      const post = rufe.find((r) => r.init?.method === "POST");
+      const post = callsValue.find((r) => r.init?.method === "POST");
       expect(post?.url).toBe("/api/lukas/meldungen/7/antwort");
       expect(JSON.parse(String(post?.init?.body))).toEqual({
         antwort: "Zugang liegt im Passwortmanager.",
@@ -96,8 +96,8 @@ describe("Meldungen", () => {
    * is not answered.
    */
   it("Do not send an empty reply", async () => {
-    const rufe = mitMeldungen([offen]);
-    render(<Meldungen />);
+    const callsValue = withNotifications([pending]);
+    render(<Notifications />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
 
     const taste = screen.getByRole("button", { name: /Antworten/ });
@@ -105,35 +105,35 @@ describe("Meldungen", () => {
 
     await userEvent.type(screen.getByRole("textbox"), "   ");
     expect(taste).toBeDisabled();
-    expect(rufe.some((r) => r.init?.method === "POST")).toBe(false);
+    expect(callsValue.some((r) => r.init?.method === "POST")).toBe(false);
   });
 
   it("Then empty the draft so that it does not go out a second time.", async () => {
-    mitMeldungen([offen]);
-    render(<Meldungen />);
+    withNotifications([pending]);
+    render(<Notifications />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
 
-    const feld = screen.getByRole("textbox");
-    await userEvent.type(feld, "Erledigt.");
+    const field = screen.getByRole("textbox");
+    await userEvent.type(field, "Erledigt.");
     await userEvent.click(screen.getByRole("button", { name: /Antworten/ }));
 
-    await waitFor(() => expect(feld).toHaveValue(""));
+    await waitFor(() => expect(field).toHaveValue(""));
   });
 
   it("Take the token with you", async () => {
     localStorage.setItem("lukas_token", "geheim-123");
-    const rufe = mitMeldungen([offen]);
-    render(<Meldungen />);
+    const callsValue = withNotifications([pending]);
+    render(<Notifications />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
 
     await userEvent.type(screen.getByRole("textbox"), "Ja.");
     await userEvent.click(screen.getByRole("button", { name: /Antworten/ }));
 
     await waitFor(() => {
-      const post = rufe.find((r) => r.init?.method === "POST");
-      const kopf = post?.init?.headers as Record<string, string>;
-      expect(kopf.Authorization).toBe("Bearer geheim-123");
-      expect(kopf["Content-Type"]).toBe("application/json");
+      const post = callsValue.find((r) => r.init?.method === "POST");
+      const header = post?.init?.headers as Record<string, string>;
+      expect(header.Authorization).toBe("Bearer geheim-123");
+      expect(header["Content-Type"]).toBe("application/json");
     });
   });
 
@@ -142,37 +142,37 @@ describe("Meldungen", () => {
    * no one on an expression.
    */
   it("Makes urgent things visible without color", async () => {
-    mitMeldungen([{ ...offen, dringend: true }]);
-    render(<Meldungen />);
+    withNotifications([{ ...pending, dringend: true }]);
+    render(<Notifications />);
     expect(await screen.findByLabelText("dringend")).toBeInTheDocument();
   });
 
   it("shows Anna's response to a completed message", async () => {
-    mitMeldungen([
+    withNotifications([
       {
-        ...offen,
+        ...pending,
         status: "erledigt",
         antwort: "Steht im Passwortmanager unter 'Kunde X'.",
         erledigtAt: new Date().toISOString(),
       },
     ]);
-    render(<Meldungen />);
+    render(<Notifications />);
 
     expect(await screen.findByText(/Steht im Passwortmanager/)).toBeInTheDocument();
     expect(screen.getByText("nichts offen")).toBeInTheDocument();
   });
 
   it("says it if Lukas has never spoken before", async () => {
-    mitMeldungen([]);
-    render(<Meldungen />);
+    withNotifications([]);
+    render(<Notifications />);
     expect(await screen.findByText(/hat sich noch nicht gemeldet/)).toBeInTheDocument();
   });
 });
 
 it("acknowledges daily reports without submitting a reply", async () => {
-  const report = { ...offen, betreff: "Tagesbericht 17.12.2026", text: "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard." };
-  const calls = mitMeldungen([report]);
-  render(<Meldungen />);
+  const report = { ...pending, betreff: "Tagesbericht 17.12.2026", text: "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard." };
+  const calls = withNotifications([report]);
+  render(<Notifications />);
   await userEvent.click(await screen.findByRole("button",{name:"Als gelesen markieren"}));
   expect(screen.queryByRole("textbox")).toBeNull();
   const post = calls.find(call=>call.init?.method==="POST");

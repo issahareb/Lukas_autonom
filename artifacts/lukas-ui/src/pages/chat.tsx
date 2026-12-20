@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { currentLocale, t as translate, useSprache, useT } from "@/lib/i18n";
+import { currentLocale, t as translate, useSprache as useLanguage, useT } from "@/lib/i18n";
 import { Fragment, useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import {
   useListAnthropicConversations,
@@ -19,17 +19,17 @@ import {
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
-import { warteSchritt, GEDULD_MS } from "@/lib/patience";
+import { warteSchritt as waitStep, GEDULD_MS as PATIENCE_MS } from "@/lib/patience";
 import { type ToolStep } from "@/components/tool-steps";
-import { Arbeitsverlauf, verlaufAusSchritten, type VerlaufEintrag } from "@/components/work-history";
+import { Arbeitsverlauf as WorkHistory, verlaufAusSchritten as historyOffSteps, type VerlaufEintrag as HistoryEntry } from "@/components/work-history";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
-import { useSprachsitzung } from "@/hooks/use-voice-session";
+import { useSprachsitzung as useVoiceSession } from "@/hooks/use-voice-session";
 import { useAppNavigation } from "@/components/app-navigation";
-import { useMeldeLukasZustand } from "@/lib/lukas-state";
+import { useMeldeLukasZustand as useReportLukasState } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
-import { rueckfrageAus, RueckfrageFenster } from "@/components/clarification";
+import { rueckfrageAus as clarificationOff, RueckfrageFenster as ClarificationWindow } from "@/components/clarification";
 import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -89,11 +89,11 @@ function renderWithLinks(text: string) {
 /** Distinct message surfaces with a shared, readable measure. */
 function Bubble({
   own,
-  zeit,
-  wartet,
+  zeit: timeValue,
+  wartet: pendingValue,
   copyText,
   expression = "neutral",
-  onBewerten,
+  onBewerten: onEvaluate,
   children,
 }: {
   own: boolean;
@@ -101,16 +101,16 @@ function Bubble({
   wartet?: boolean;
   copyText?: string;
   expression?: Expression;
-  onBewerten?: (gut: boolean, notiz: string) => Promise<boolean>;
+  onBewerten?: (gut: boolean, note: string) => Promise<boolean>;
   children: React.ReactNode;
 }) {
   const t = useT();
-  const [bewertet, setBewertet] = useState<"gut" | "schlecht" | null>(null);
-  async function bewerte(gut: boolean) {
-    if (!onBewerten || bewertet) return;
+  const [assessed, setAssessed] = useState<"gut" | "schlecht" | null>(null);
+  async function score(gut: boolean) {
+    if (!onEvaluate || assessed) return;
     // When "down" a sentence, which was not true - that is exactly what lands as a correction in Lukas' prompt.
-    const notiz = gut ? "" : window.prompt(t("What could be better? (Optional, one sentence is enough)")) ?? "";
-    if (await onBewerten(gut, notiz)) setBewertet(gut ? "gut" : "schlecht");
+    const note = gut ? "" : window.prompt(t("What could be better? (Optional, one sentence is enough)")) ?? "";
+    if (await onEvaluate(gut, note)) setAssessed(gut ? "gut" : "schlecht");
   }
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
@@ -139,18 +139,18 @@ function Bubble({
       >
         {children}
       </div>
-      {zeit && (
+      {timeValue && (
         <div className="chat-message-meta">
-          {wartet && <Loader2 className="w-3 h-3 animate-spin" />}
-          <span>{own ? t("You") : "Lukas"}</span><span aria-hidden="true">·</span>{zeit}
+          {pendingValue && <Loader2 className="w-3 h-3 animate-spin" />}
+          <span>{own ? t("You") : "Lukas"}</span><span aria-hidden="true">·</span>{timeValue}
           {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? t("Copied") : t("Copy message")}>{copied ? <Check size={13} /> : <Copy size={13} />}<span>{copied ? t("Copied") : t("Copy")}</span></button>}
-          {onBewerten && (
+          {onEvaluate && (
             <span className="chat-feedback">
-              <button type="button" className="chat-copy" onClick={() => bewerte(true)} disabled={bewertet !== null} aria-pressed={bewertet === "gut"} aria-label={t("Good reply")}><ThumbsUp size={13} /></button>
-              <button type="button" className="chat-copy" onClick={() => bewerte(false)} disabled={bewertet !== null} aria-pressed={bewertet === "schlecht"} aria-label={t("Poor reply")}><ThumbsDown size={13} /></button>
+              <button type="button" className="chat-copy" onClick={() => score(true)} disabled={assessed !== null} aria-pressed={assessed === "gut"} aria-label={t("Good reply")}><ThumbsUp size={13} /></button>
+              <button type="button" className="chat-copy" onClick={() => score(false)} disabled={assessed !== null} aria-pressed={assessed === "schlecht"} aria-label={t("Poor reply")}><ThumbsDown size={13} /></button>
             </span>
           )}
-          <span role="status">{copyError ? t("Could not copy") : bewertet ? t("Thanks for your feedback") : ""}</span>
+          <span role="status">{copyError ? t("Could not copy") : assessed ? t("Thanks for your feedback") : ""}</span>
         </div>
       )}
     </div>
@@ -158,17 +158,17 @@ function Bubble({
 }
 
 /** The text of the thoughts will hang on the last thought or begin a new one. */
-function mitGedanke(v: VerlaufEintrag[], text: string): VerlaufEintrag[] {
-  const letzter = v[v.length - 1];
-  if (letzter?.art === "gedanke") return [...v.slice(0, -1), { art: "gedanke", text: letzter.text + text }];
+function withThought(v: HistoryEntry[], text: string): HistoryEntry[] {
+  const lastValue = v[v.length - 1];
+  if (lastValue?.art === "gedanke") return [...v.slice(0, -1), { art: "gedanke", text: lastValue.text + text }];
   return [...v, { art: "gedanke", text: text.replace(/^\s+/, "") }];
 }
 
 export default function Chat() {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const qc = useQueryClient();
   const openMenu = useAppNavigation();
-  const voice = useSprachsitzung();
+  const voice = useVoiceSession();
   const voiceRunning = voice.aktiv || voice.status === "verbindet";
   const autoVoice = new URLSearchParams(window.location.search).get("voice") === "auto";
   useEffect(() => { if (autoVoice) void voice.starten(); }, [autoVoice, voice.starten]);
@@ -187,7 +187,7 @@ export default function Chat() {
   const [creating, setCreating] = useState(false);
   const [conversationSearch, setConversationSearch] = useState("");
   const [streaming, setStreaming] = useState(false);
-  useMeldeLukasZustand("chat", streaming ? "thinking" : "idle");
+  useReportLukasState("chat", streaming ? "thinking" : "idle");
   const [streamContent, setStreamContent] = useState("");
   const [pending, setPending] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -195,13 +195,13 @@ export default function Chat() {
   const [optimisticMsg, setOptimisticMsg] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   /** Connect away, answer still on the way — we invite to complain instead. */
-  const [wartetAufNachzuegler, setWartetAufNachzuegler] = useState(false);
+  const [pendingOnLateArrival, setPendingOnLateArrival] = useState(false);
   /** Tool that's running right now — for the think-in. */
   const [liveTool, setLiveTool] = useState<string | null>(null);
   /** Finished steps of this train so that you can click while watching. */
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([]);
   // Work history live: thoughts and steps in order (components/work history.tsx).
-  const [liveVerlauf, setLiveVerlauf] = useState<VerlaufEintrag[]>([]);
+  const [liveHistory, setLiveHistory] = useState<HistoryEntry[]>([]);
   const liveTextRef = useRef("");
   const [sentAttachments, setSentAttachments] = useState<Attachment[]>([]);
   const [atBottom, setAtBottom] = useState(true);
@@ -280,17 +280,17 @@ export default function Chat() {
   }, [activeConv]);
 
   useEffect(() => {
-    if (!wartetAufNachzuegler || !activeId) return;
-    const NACHFRAGE_MS = 4000;
-    let frist = Date.now() + GEDULD_MS;
+    if (!pendingOnLateArrival || !activeId) return;
+    const FOLLOW_UP_MS = 4000;
+    let deadline = Date.now() + PATIENCE_MS;
 
     const poll = setInterval(() => {
       // Every "I still work" prolongs patience — see lib/patience.ts.
-      const schritt = warteSchritt(Date.now(), convRef.current?.laeuft ?? false, frist);
-      frist = schritt.frist;
+      const stepValue = waitStep(Date.now(), convRef.current?.laeuft ?? false, deadline);
+      deadline = stepValue.frist;
 
-      if (schritt.aufgeben) {
-        setWartetAufNachzuegler(false);
+      if (stepValue.aufgeben) {
+        setPendingOnLateArrival(false);
         setStreamError(
           t("The connection dropped and Lukas no longer reports any work in progress. ") +
             t("Reload the page to see the reply if the task finished."),
@@ -298,9 +298,9 @@ export default function Chat() {
         return;
       }
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
-    }, NACHFRAGE_MS);
+    }, FOLLOW_UP_MS);
     return () => clearInterval(poll);
-  }, [wartetAufNachzuegler, activeId, qc, t]);
+  }, [pendingOnLateArrival, activeId, qc, t]);
 
   /*
    * And then the tab -- look right away -- the one where he didn't answer: mobile phone puts the tab
@@ -310,15 +310,15 @@ export default function Chat() {
    */
   useEffect(() => {
     if (!activeId) return;
-    const nachsehen = () => {
+    const inspect = () => {
       if (document.visibilityState !== "visible") return;
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
     };
-    document.addEventListener("visibilitychange", nachsehen);
-    window.addEventListener("focus", nachsehen);
+    document.addEventListener("visibilitychange", inspect);
+    window.addEventListener("focus", inspect);
     return () => {
-      document.removeEventListener("visibilitychange", nachsehen);
-      window.removeEventListener("focus", nachsehen);
+      document.removeEventListener("visibilitychange", inspect);
+      window.removeEventListener("focus", inspect);
     };
   }, [activeId, qc]);
 
@@ -328,15 +328,15 @@ export default function Chat() {
    * working, and if it reports a work in progress, we resume the waiting.
    */
   useEffect(() => {
-    if (streaming || wartetAufNachzuegler) return;
-    if (activeConv?.laeuft) setWartetAufNachzuegler(true);
-  }, [activeConv?.laeuft, streaming, wartetAufNachzuegler]);
+    if (streaming || pendingOnLateArrival) return;
+    if (activeConv?.laeuft) setPendingOnLateArrival(true);
+  }, [activeConv?.laeuft, streaming, pendingOnLateArrival]);
 
   // When a new answer arrives, the wait is over.
   useEffect(() => {
     const letzte = activeConv?.messages?.[activeConv.messages.length - 1];
-    if (wartetAufNachzuegler && letzte?.role === "assistant") setWartetAufNachzuegler(false);
-  }, [activeConv?.messages, wartetAufNachzuegler]);
+    if (pendingOnLateArrival && letzte?.role === "assistant") setPendingOnLateArrival(false);
+  }, [activeConv?.messages, pendingOnLateArrival]);
 
   const selectConversation = (id: number | null) => {
     saveDraft(activeId, input);
@@ -347,7 +347,7 @@ export default function Chat() {
     }
     setActiveId(id); setInput(readDraft(id));
     setPending([]); setUploadError(null); setStreamError(null);
-    setLiveSteps([]); setWartetAufNachzuegler(false); setNavigationError(null);
+    setLiveSteps([]); setPendingOnLateArrival(false); setNavigationError(null);
   };
   useEffect(() => { rememberChat(activeId); }, [activeId]);
   useEffect(() => { if (!streaming) saveDraft(activeId, input); }, [activeId, input, streaming]);
@@ -375,13 +375,13 @@ export default function Chat() {
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
-  const bewerteAntwort = async (messageId: number, gut: boolean, notiz: string): Promise<boolean> => {
+  const scoreAnswer = async (messageId: number, gut: boolean, note: string): Promise<boolean> => {
     if (!activeId) return false;
     try {
       const res = await fetch(`${BASE}/api/anthropic/conversations/${activeId}/messages/${messageId}/feedback`, {
         method: "POST",
         headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ gut, notiz }),
+        body: JSON.stringify({ gut, notiz: note }),
       });
       return res.ok;
     } catch {
@@ -459,16 +459,16 @@ export default function Chat() {
      * not (or if you are left after a pause), the line is terminated and waiting for the stored
      * response.
      */
-    let letzteDaten = Date.now();
-    let stillstand = false;
-    const beendeHaengendeLeitung = (grenzeMs: number) => {
-      if (stillstand || controller.signal.aborted || Date.now() - letzteDaten < grenzeMs) return;
-      stillstand = true;
+    let lastData = Date.now();
+    let standstill = false;
+    const finishPendingLine = (limitMs: number) => {
+      if (standstill || controller.signal.aborted || Date.now() - lastData < limitMs) return;
+      standstill = true;
       controller.abort();
     };
-    const waechter = setInterval(() => beendeHaengendeLeitung(30000), 5000);
-    const beimZurueckkommen = () => { if (document.visibilityState === "visible") beendeHaengendeLeitung(12000); };
-    document.addEventListener("visibilitychange", beimZurueckkommen);
+    const guard = setInterval(() => finishPendingLine(30000), 5000);
+    const duringReturn = () => { if (document.visibilityState === "visible") finishPendingLine(12000); };
+    document.addEventListener("visibilitychange", duringReturn);
 
     const confirmSaved = () => {
       if (confirmed) return;
@@ -491,10 +491,10 @@ export default function Chat() {
     setStreaming(true);
     setStreamContent("");
     setStreamError(null);
-    setWartetAufNachzuegler(false);
+    setPendingOnLateArrival(false);
     setLiveTool(null);
     setLiveSteps([]);
-    setLiveVerlauf([]);
+    setLiveHistory([]);
     liveTextRef.current = "";
     setAtBottom(true);
 
@@ -529,28 +529,28 @@ export default function Chat() {
        * operator sees as "he often does not answer" - and today especially often because every
        * deploy cuts off running trains.
        */
-      let abschlussGesehen = false;
+      let completionSeen = false;
       while (!done && !controller.signal.aborted) {
         const { value, done: streamDone } = await reader.read();
-        letzteDaten = Date.now();
+        lastData = Date.now();
         if (streamDone) done = true;
         if (value) puffer += decoder.decode(value, { stream: true });
 
-        const { zeilen, rest } = takeCompleteLines(puffer);
+        const { zeilen: lines, rest } = takeCompleteLines(puffer);
         puffer = rest;
 
-        for (const zeile of zeilen) {
-          const parsed = parseSseData(zeile);
+        for (const lineValue of lines) {
+          const parsed = parseSseData(lineValue);
           if (!parsed) continue;
           if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
           // Answer is created token by token; "content" is the verified final version and replaces it.
           if (parsed.delta) { liveTextRef.current += String(parsed.delta); setStreamContent(liveTextRef.current); }
           if (parsed.neustart) { liveTextRef.current = ""; setStreamContent(""); }
-          if (parsed.denken) setLiveVerlauf((v) => mitGedanke(v, String(parsed.denken)));
+          if (parsed.denken) setLiveHistory((v) => withThought(v, String(parsed.denken)));
           if (parsed.zwischen) {
             // Text of a round, after which tools follow, is an intermediate step.
-            const zwischen = liveTextRef.current.trim();
-            if (zwischen) setLiveVerlauf((v) => mitGedanke(v, "\n\n" + zwischen));
+            const between = liveTextRef.current.trim();
+            if (between) setLiveHistory((v) => withThought(v, "\n\n" + between));
             liveTextRef.current = ""; setStreamContent("");
           }
           if (parsed.content) { liveTextRef.current = String(parsed.content); setStreamContent(liveTextRef.current); }
@@ -564,7 +564,7 @@ export default function Chat() {
               try { if (JSON.parse(step.result).surface === "lukas-web-chat") setFaceOverride({ id: activeId, expression: selected }); } catch {}
             }
             setLiveSteps((prev) => [...prev, parsed.step as ToolStep]);
-            setLiveVerlauf((v) => [...v, { art: "schritt", schritt: parsed.step as ToolStep }]);
+            setLiveHistory((v) => [...v, { art: "schritt", schritt: parsed.step as ToolStep }]);
             setLiveTool(null);
           }
           // An error is visible in the chat, not in the console.
@@ -572,12 +572,12 @@ export default function Chat() {
             setStreamError(apiMessage(String(parsed.error), t));
             if (!confirmed) {
               if (!preserveDraft) setInput(text);
-              setPending(pending); done = true; abschlussGesehen = true;
+              setPending(pending); done = true; completionSeen = true;
             }
           }
           if (parsed.done) {
             done = true;
-            abschlussGesehen = true;
+            completionSeen = true;
           }
         }
       }
@@ -588,19 +588,19 @@ export default function Chat() {
        * identical from here, and in both cases the question is correct: if the answer comes, it is
        * reloaded; if it does not come, says the logic of patience honestly after its deadline.
        */
-      if (!confirmed && !controller.signal.aborted && !abschlussGesehen) throw new Error(t("Could not confirm that your message was saved. Check the conversation before resending."));
-      if (!abschlussGesehen && (!controller.signal.aborted || stillstand)) {
+      if (!confirmed && !controller.signal.aborted && !completionSeen) throw new Error(t("Could not confirm that your message was saved. Check the conversation before resending."));
+      if (!completionSeen && (!controller.signal.aborted || standstill)) {
         setStreamError(null);
-        setWartetAufNachzuegler(true);
+        setPendingOnLateArrival(true);
       }
     } catch (err) {
       if (!confirmed) {
         if (!preserveDraft) setInput(text);
         setPending(pending);
       }
-      if (stillstand) {
+      if (standstill) {
         // Haengende line terminated: waiting for the saved response.
-        if (confirmed) { setStreamError(null); setWartetAufNachzuegler(true); }
+        if (confirmed) { setStreamError(null); setPendingOnLateArrival(true); }
         else setStreamError(t("The connection dropped before your message was confirmed. Check the conversation before sending again."));
       } else if (err instanceof DOMException && err.name === "AbortError") {
         // Vom Stopp-Knopf — kein Fehler.
@@ -613,12 +613,12 @@ export default function Chat() {
         if (!confirmed) {
           setStreamError(err instanceof Error ? apiMessage(err.message, t) : t("Could not send. Your draft is still here. #2"));
         } else {
-          setStreamError(null); setWartetAufNachzuegler(true);
+          setStreamError(null); setPendingOnLateArrival(true);
         }
       }
     } finally {
-      clearInterval(waechter);
-      document.removeEventListener("visibilitychange", beimZurueckkommen);
+      clearInterval(guard);
+      document.removeEventListener("visibilitychange", duringReturn);
       sendLock.current = false;
       if (abortRef.current === controller) abortRef.current = null;
       setStreaming(false);
@@ -628,7 +628,7 @@ export default function Chat() {
       // The steps now hang on the saved message — the local copy is allowed away, otherwise they
       // will wander twice there.
       setLiveSteps([]);
-      setLiveVerlauf([]);
+      setLiveHistory([]);
       liveTextRef.current = "";
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
     }
@@ -672,7 +672,7 @@ export default function Chat() {
 
   const allMessages = activeConv?.messages ?? [];
   const last = allMessages.at(-1);
-  const candidate = last?.role === 'assistant' ? rueckfrageAus((last as { steps?: ToolStep[] }).steps ?? [], activeId) : null;
+  const candidate = last?.role === 'assistant' ? clarificationOff((last as { steps?: ToolStep[] }).steps ?? [], activeId) : null;
   const question = candidate && !answeredQuestions.has(candidate.id) ? candidate : null;
   const face = faceOverride?.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
   const isMobile = useIsMobile();
@@ -733,14 +733,14 @@ export default function Chat() {
 
                 <div ref={scrollRef} onScroll={handleScroll} className="chat-scroll">
                   <div className="chat-messages">
-                    {activeConv && allMessages.length === 0 && !optimisticMsg && !streaming && !wartetAufNachzuegler && (
+                    {activeConv && allMessages.length === 0 && !optimisticMsg && !streaming && !pendingOnLateArrival && (
                       <div className="chat-thread-empty">
                         <span className="chat-kicker">{t("A fresh start")}</span>
                         <h2>{t("What’s on your mind?")}</h2>
                         <p>{t("Tell Lukas what you are working on.")}</p>
                         <div className="chat-suggestions">
-                          {[t("What matters today?"), t("Help me organize my goals.")].map((vorschlag) => (
-                            <button type="button" key={vorschlag} onClick={() => { setInput(vorschlag); textareaRef.current?.focus(); }}>{vorschlag}<ArrowUp size={15} aria-hidden="true" /></button>
+                          {[t("What matters today?"), t("Help me organize my goals.")].map((proposal) => (
+                            <button type="button" key={proposal} onClick={() => { setInput(proposal); textareaRef.current?.focus(); }}>{proposal}<ArrowUp size={15} aria-hidden="true" /></button>
                           ))}
                         </div>
                       </div>
@@ -748,16 +748,16 @@ export default function Chat() {
                     {allMessages.map((m, index) => {
                       const own = m.role === "user";
                       const files = sentAttachments.filter((a) => a.messageId === m.id);
-                      const alleSchritte = (m as { steps?: ToolStep[] | null }).steps ?? [];
-                      const steps = alleSchritte.filter((st) => st.tool !== "gedanke" && st.tool !== "gedankengang");
-                      const vorher = allMessages[index - 1];
-                      const arbeitMs = !own && vorher?.role === "user" ? new Date(m.createdAt).getTime() - new Date(vorher.createdAt).getTime() : undefined;
+                      const allSteps = (m as { steps?: ToolStep[] | null }).steps ?? [];
+                      const steps = allSteps.filter((st) => st.tool !== "gedanke" && st.tool !== "gedankengang");
+                      const before = allMessages[index - 1];
+                      const workMs = !own && before?.role === "user" ? new Date(m.createdAt).getTime() - new Date(before.createdAt).getTime() : undefined;
                       return (
                         <Fragment key={m.id}>
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
                         <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content} expression={expressionFromSteps(steps)}
-                          onBewerten={!own && typeof m.id === "number" && activeId ? (gut, notiz) => bewerteAntwort(m.id as number, gut, notiz) : undefined}>
-                          {!own && alleSchritte.length > 0 && <Arbeitsverlauf eintraege={verlaufAusSchritten(alleSchritte)} dauerMs={arbeitMs && arbeitMs > 0 ? arbeitMs : undefined} />}
+                          onBewerten={!own && typeof m.id === "number" && activeId ? (gut, note) => scoreAnswer(m.id as number, gut, note) : undefined}>
+                          {!own && allSteps.length > 0 && <WorkHistory eintraege={historyOffSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} />}
                           {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
                           {files.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">
@@ -802,7 +802,7 @@ export default function Chat() {
 
                     {streaming && (
                       <Bubble own={false} expression={face}>
-                        <Arbeitsverlauf eintraege={liveVerlauf} live aktuellesWerkzeug={liveTool} />
+                        <WorkHistory eintraege={liveHistory} live aktuellesWerkzeug={liveTool} />
                         {streamContent && (
                           <div className="chat-streaming-content">
                             <ChatContent text={streamContent} />
@@ -812,7 +812,7 @@ export default function Chat() {
                       </Bubble>
                     )}
 
-                    {wartetAufNachzuegler && (
+                    {pendingOnLateArrival && (
                       <div className="flex min-w-0 animate-in fade-in slide-in-from-left-3 duration-300">
                         <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm border border-[color:var(--warn-line)] bg-[var(--warn-soft)] px-4 py-3">
                           <div className="text-sm font-medium text-[color:var(--warn)] mb-1 flex items-center gap-2">
@@ -901,14 +901,14 @@ export default function Chat() {
           </div>
         )}
       </div>
-      {question && <div className="absolute bottom-24 right-5 z-30"><RueckfrageFenster key={question.id} frage={question} busy={streaming} antworten={text => handleSend(text, question.id)} /></div>}
+      {question && <div className="absolute bottom-24 right-5 z-30"><ClarificationWindow key={question.id} frage={question} busy={streaming} antworten={text => handleSend(text, question.id)} /></div>}
       {!activeId && <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>{t("Prefer to talk?")}</span><VoiceButton voice={voice} /></div></div>}
     </div>
   );
 }
 
 
-type VoiceSession = ReturnType<typeof useSprachsitzung>;
+type VoiceSession = ReturnType<typeof useVoiceSession>;
 function VoiceButton({ voice }: { voice: VoiceSession }) {
   const t = useT();
   const running = voice.aktiv || voice.status === "verbindet";

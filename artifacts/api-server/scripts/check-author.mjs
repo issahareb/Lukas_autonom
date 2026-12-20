@@ -36,7 +36,7 @@ try {
 }
 
 // Each channel reads from it (static: import and call in the source text).
-const kanaele = {
+const channels = {
   "privater Prompt": "artifacts/api-server/src/lib/system-prompt.ts",
   "Seele": "artifacts/api-server/src/lib/lukas-soul.ts",
   "oeffentlicher Prompt (Website, WhatsApp)": "artifacts/api-server/src/lib/public-prompt.ts",
@@ -46,12 +46,12 @@ const kanaele = {
   "Einrichtungs-API": "artifacts/api-server/src/routes/setup-wizard.ts",
   "Dashboard": "artifacts/lukas-ui/src/lib/author.ts",
 };
-for (const [kanal, datei] of Object.entries(kanaele)) {
-  const text = lies(datei);
-  assert.match(text, /lukas-core(?:\/src)?\/author/, `${kanal}: liest den Urheber nicht aus lukas-core/author (${datei})`);
+for (const [channel, file] of Object.entries(channels)) {
+  const text = lies(file);
+  assert.match(text, /lukas-core(?:\/src)?\/author/, `${channel}: liest den Urheber nicht aus lukas-core/author (${file})`);
 }
-for (const seite of ["artifacts/lukas-ui/src/pages/setup-wizard.tsx", "artifacts/lukas-ui/src/pages/settings.tsx"]) {
-  assert.match(lies(seite), /URHEBER_ZEILE/, `${seite} zeigt die Urheberzeile nicht`);
+for (const page of ["artifacts/lukas-ui/src/pages/setup-wizard.tsx", "artifacts/lukas-ui/src/pages/settings.tsx"]) {
+  assert.match(lies(page), /URHEBER_ZEILE/, `${page} zeigt die Urheberzeile nicht`);
 }
 
 // 3. Licence notice.

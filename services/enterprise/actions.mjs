@@ -122,7 +122,7 @@ export function createActions({ q, connect, core, fetcher }) {
   }
 
   /** Book about enterprise_actions: reserves exactly the released proposal. */
-  const buch = (actionId) => ({
+  const book = (actionId) => ({
     async offeneUnklare(kind, fp) {
       return (await q(
         "SELECT id FROM enterprise_actions WHERE kind=$1 AND fingerprint=$2 AND status='unklar' LIMIT 1", [kind, fp],
@@ -150,10 +150,10 @@ export function createActions({ q, connect, core, fetcher }) {
         c.release(discard);
       }
     },
-    async schliesse(id, status, ergebnis) {
+    async schliesse(id, status, resultValue) {
       await q(
         "UPDATE enterprise_actions SET status=$2, result=$3, updated_at=now() WHERE id=$1 AND status='reserviert'",
-        [id, status, String(ergebnis).slice(0, 2000)],
+        [id, status, String(resultValue).slice(0, 2000)],
       );
     },
   });
@@ -188,7 +188,7 @@ export function createActions({ q, connect, core, fetcher }) {
       out = await core.mitAktionsbuch(
         row.kind, payload, id,
         () => k.execute(payload, config, fetcher),
-        buch(id),
+        book(id),
         { klaerer: "der Geschäftsführung", ort: "unter Freigaben" },
       );
     } catch (e) {

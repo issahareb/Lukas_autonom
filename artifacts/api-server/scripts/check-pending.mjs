@@ -15,10 +15,10 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".wartet-check-"));
 const out = join(dir, "w.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
 export const approvals = t("approvals");
 export const meldungen = t("meldungen");
@@ -65,55 +65,55 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
-    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe })); } },
+    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } },
   ],
   logLevel: "silent",
 });
 
-const { wartendes } = await import(`file://${out}`);
+const { wartendes: pending } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
-const JETZT = Date.now();
-const freigabe = (id, minutenBisAblauf, tool = "email_send") => ({
+const NOW = Date.now();
+const approval = (id, minutesUntilExpiry, tool = "email_send") => ({
   id,
   tool,
   riskTier: "R3",
   argumentsPreview: `an: "kunde${id}@example.com"`,
   status: "pending",
-  createdAt: new Date(JETZT - id * 1000),
-  expiresAt: new Date(JETZT + minutenBisAblauf * 60_000),
+  createdAt: new Date(NOW - id * 1000),
+  expiresAt: new Date(NOW + minutesUntilExpiry * 60_000),
 });
-const meldung = (id, dringend, alterMin, betreff = `Betreff ${id}`) => ({
+const notice = (id, urgent, alterMin, subject = `Betreff ${id}`) => ({
   id,
-  betreff,
+  betreff: subject,
   text: `Text ${id}`,
-  dringend,
+  dringend: urgent,
   status: "offen",
-  createdAt: new Date(JETZT - alterMin * 60_000),
+  createdAt: new Date(NOW - alterMin * 60_000),
 });
 
 // Expired permits do NOT appear • • — — —
 globalThis.__meldungen = [];
 globalThis.__freigaben = [
-  freigabe(1, 30),        // gültig
-  freigabe(2, -5),        // vor fünf Minuten abgelaufen
-  freigabe(3, -1440),     // gestern
-  freigabe(4, 60),        // gültig
+  approval(1, 30),        // gültig
+  approval(2, -5),        // vor fünf Minuten abgelaufen
+  approval(3, -1440),     // gestern
+  approval(4, 60),        // gültig
 ];
 {
-  const w = await wartendes(JETZT);
+  const w = await pending(NOW);
   const ids = w.freigaben.map((f) => f.id).sort();
-  pruefe("Only the valid ones come through", ids.join() === "1,4");
-  pruefe("The total number also counts only the valid ones", w.gesamt.freigaben === 2);
-  pruefe("The arguments are there", /kunde1@example\.com/.test(w.freigaben[0].argumentsPreview));
-  pruefe("and the stage", w.freigaben[0].riskTier === "R3");
+  check("Only the valid ones come through", ids.join() === "1,4");
+  check("The total number also counts only the valid ones", w.gesamt.freigaben === 2);
+  check("The arguments are there", /kunde1@example\.com/.test(w.freigaben[0].argumentsPreview));
+  check("and the stage", w.freigaben[0].riskTier === "R3");
 }
 
 // ÷ Strategie Edelstein Strategie
@@ -121,71 +121,71 @@ globalThis.__freigaben = [
  * The limit itself, because here is a > against a >=. A permit that expires right now has expired —
  * to offer it afterwards would be a race against the clock, which Anna loses.
  */
-globalThis.__freigaben = [{ ...freigabe(9, 0), expiresAt: new Date(JETZT) }];
+globalThis.__freigaben = [{ ...approval(9, 0), expiresAt: new Date(NOW) }];
 {
-  const w = await wartendes(JETZT);
-  pruefe("Exactly expired counts as expired", w.freigaben.length === 0);
+  const w = await pending(NOW);
+  check("Exactly expired counts as expired", w.freigaben.length === 0);
 }
 
 // only open, nothing decided — Edelstein • Strategie ÷ ++ konzept struktur holz
 globalThis.__freigaben = [
-  freigabe(1, 30),
-  { ...freigabe(2, 30), status: "allowed" },
-  { ...freigabe(3, 30), status: "denied" },
-  { ...freigabe(4, 30), status: "used" },
+  approval(1, 30),
+  { ...approval(2, 30), status: "allowed" },
+  { ...approval(3, 30), status: "denied" },
+  { ...approval(4, 30), status: "used" },
 ];
 {
-  const w = await wartendes(JETZT);
-  pruefe("The decisive is no longer waiting", w.freigaben.map((f) => f.id).join() === "1");
+  const w = await pending(NOW);
+  check("The decisive is no longer waiting", w.freigaben.map((f) => f.id).join() === "1");
 }
 
 // 4. messages: urgent first, then the oldest konzept Strategie struktur Edelstein • —
 globalThis.__freigaben = [];
 globalThis.__meldungen = [
-  meldung(1, false, 10, "neu und normal"),
-  meldung(2, false, 600, "alt und normal"),
-  meldung(3, true, 5, "frisch und dringend"),
+  notice(1, false, 10, "neu und normal"),
+  notice(2, false, 600, "alt und normal"),
+  notice(3, true, 5, "frisch und dringend"),
 ];
 {
-  const w = await wartendes(JETZT);
-  pruefe("Urgent is on top", w.meldungen[0].betreff === "frisch und dringend");
-  pruefe(
+  const w = await pending(NOW);
+  check("Urgent is on top", w.meldungen[0].betreff === "frisch und dringend");
+  check(
     "danach das Älteste — es blockiert Lukas am längsten",
     w.meldungen[1].betreff === "alt und normal",
   );
-  pruefe("The text comes along, not just the subject", w.meldungen[0].text === "Text 3");
+  check("The text comes along, not just the subject", w.meldungen[0].text === "Text 3");
 }
 
 // Strategie Edelstein — konzept ÷ –
-globalThis.__freigaben = Array.from({ length: 9 }, (_, i) => freigabe(i + 1, 30));
+globalThis.__freigaben = Array.from({ length: 9 }, (_, i) => approval(i + 1, 30));
 {
-  const w = await wartendes(JETZT);
-  pruefe("shown at most five", w.freigaben.length === 5);
-  pruefe("The total number of them all nine", w.gesamt.freigaben === 9);
+  const w = await pending(NOW);
+  check("shown at most five", w.freigaben.length === 5);
+  check("The total number of them all nine", w.gesamt.freigaben === 9);
 }
 
-globalThis.__meldungen = Array.from({ length: 9 }, (_, i) => meldung(i + 1, false, i));
+globalThis.__meldungen = Array.from({ length: 9 }, (_, i) => notice(i + 1, false, i));
 {
-  const w = await wartendes(JETZT);
-  pruefe("Also reports are counted honestly", w.meldungen.length === 5 && w.gesamt.meldungen === 9);
+  const w = await pending(NOW);
+  check("Also reports are counted honestly", w.meldungen.length === 5 && w.gesamt.meldungen === 9);
 }
-globalThis.__meldungen = [meldung(1, true, 20_000), meldung(2, false, 5)];
+globalThis.__meldungen = [notice(1, true, 20_000), notice(2, false, 5)];
 {
-  const w = await wartendes(JETZT);
-  pruefe("Current message long ago unchecked", w.meldungen[0].id === 2);
-  pruefe("old message remains open and recognizable as unchecked", w.meldungen[1].veraltet === true && w.gesamt.meldungen === 2);
+  const w = await pending(NOW);
+  check("Current message long ago unchecked", w.meldungen[0].id === 2);
+  check("old message remains open and recognizable as unchecked", w.meldungen[1].veraltet === true && w.gesamt.meldungen === 2);
 }
 
 // Nothing open is a valid result, not an error konzept —
 globalThis.__freigaben = [];
 globalThis.__meldungen = [];
 {
-  const w = await wartendes(JETZT);
-  pruefe("empty is through", w.meldungen.length === 0 && w.freigaben.length === 0);
-  pruefe("And the numbers are zero.", w.gesamt.meldungen === 0 && w.gesamt.freigaben === 0);
+  const w = await pending(NOW);
+  check("empty is through", w.meldungen.length === 0 && w.freigaben.length === 0);
+  check("And the numbers are zero.", w.gesamt.meldungen === 0 && w.gesamt.freigaben === 0);
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Home page: only really decisive approvals, urgent first, shortened but honestly counted.",
 );

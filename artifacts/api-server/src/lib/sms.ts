@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
 import { db } from "@workspace/db";
-import { smsNachrichten, telefonNummern } from "@workspace/db";
+import { smsNachrichten as smsMessages, telefonNummern as phoneNumbers } from "@workspace/db";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -24,9 +24,9 @@ const BASIS = "https://rest.clicksend.com/v3";
  * a train generates (timeout, net break, a second attempt on the model), short enough that "I'm
  * right there" goes through later in the day.
  */
-const IDEMPOTENZ_FENSTER_MS = 5 * 60 * 1000;
+const IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000;
 
-export type SmsErgebnis = {
+type SmsResult = {
   ok: boolean;
   status: string;
   nummer: string;
@@ -37,12 +37,12 @@ export type SmsErgebnis = {
   wiederholung?: boolean;
 };
 
-export function zugangVorhanden(): boolean {
+function accessExisting(): boolean {
   return Boolean(process.env.CLICKSEND_USERNAME?.trim() && process.env.CLICKSEND_API_KEY?.trim());
 }
 
 /** The sender that the recipient sees. Empty = the account number. */
-function absender(): string | undefined {
+function sender(): string | undefined {
   return process.env.CLICKSEND_ABSENDER?.trim() || undefined;
 }
 
@@ -51,8 +51,8 @@ function absender(): string | undefined {
  * it's a German one, so it can only be done with expressive prefixes from the surrounding area.
  * Guesses would be the wrong service to the customer here: the SMS would go to someone.
  */
-export function normalisiereNummer(roh: string): string | null {
-  const knapp = String(roh ?? "").replace(/[\s/\-().]/g, "");
+function normalizeNumber(raw: string): string | null {
+  const knapp = String(raw ?? "").replace(/[\s/\-().]/g, "");
   if (/^\+[1-9]\d{7,14}$/.test(knapp)) return knapp;
 
   const land = process.env.LUKAS_LAENDERVORWAHL?.trim();
@@ -72,21 +72,21 @@ const GSM7 =
   "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà" +
   "^{}\\[~]|€";
 
-export function segmente(text: string): number {
+function segments(text: string): number {
   const unicode = [...text].some((z) => !GSM7.includes(z));
-  const einzeln = unicode ? 70 : 160;
-  const inKette = unicode ? 67 : 153;
-  if (text.length <= einzeln) return 1;
-  return Math.ceil(text.length / inKette);
+  const individual = unicode ? 70 : 160;
+  const inChain = unicode ? 67 : 153;
+  if (text.length <= individual) return 1;
+  return Math.ceil(text.length / inChain);
 }
 
-export async function sendeSms(opts: {
+async function sendSms(opts: {
   an: string;
   text: string;
   quelle?: "dashboard" | "lukas";
-}): Promise<SmsErgebnis> {
+}): Promise<SmsResult> {
   const text = String(opts.text ?? "").trim();
-  const quelle = opts.quelle ?? "dashboard";
+  const sourceValue = opts.quelle ?? "dashboard";
 
   if (!text) throw new Error("Ohne Text keine SMS.");
   if (text.length > 1200) {
@@ -96,8 +96,8 @@ export async function sendeSms(opts: {
     );
   }
 
-  const nummer = normalisiereNummer(opts.an);
-  if (!nummer) {
+  const number = normalizeNumber(opts.an);
+  if (!number) {
     throw new Error(
       `"${opts.an}" ist keine Nummer in internationaler Schreibweise (+49…). Ohne Ländervorwahl ` +
         `wird nicht geraten — die SMS ginge sonst an irgendwen.`,
@@ -112,48 +112,48 @@ export async function sendeSms(opts: {
    * the re-try comes from the model, and that cannot lead to a stable key. Too short and the
    * protection does not work; too long and "Am there" can not be sent twice on the same day.
    */
-  const fingerabdruck = createHash("sha256")
-    .update(`${nummer}\u0000${text}\u0000${quelle}`)
+  const fingerprint = createHash("sha256")
+    .update(`${number}\u0000${text}\u0000${sourceValue}`)
     .digest("hex")
     .slice(0, 32);
-  const fensterBeginn = new Date(Date.now() - IDEMPOTENZ_FENSTER_MS);
-  const [schonRaus] = await db
+  const windowStart = new Date(Date.now() - IDEMPOTENCY_WINDOW_MS);
+  const [alreadyOut] = await db
     .select()
-    .from(smsNachrichten)
+    .from(smsMessages)
     .where(
       and(
-        eq(smsNachrichten.fingerabdruck, fingerabdruck),
-        gte(smsNachrichten.createdAt, fensterBeginn),
+        eq(smsMessages.fingerabdruck, fingerprint),
+        gte(smsMessages.createdAt, windowStart),
       ),
     )
     .limit(1);
 
-  if (schonRaus) {
+  if (alreadyOut) {
     logger.info(
-      { nummer, fingerabdruck, id: schonRaus.id },
+      { nummer: number, fingerabdruck: fingerprint, id: alreadyOut.id },
       "The same text message recently came out — not resent",
     );
     return {
       ok: true,
-      nummer,
-      status: schonRaus.status,
+      nummer: number,
+      status: alreadyOut.status,
       segmente: 0,
-      preis: schonRaus.preis ?? undefined,
+      preis: alreadyOut.preis ?? undefined,
       wiederholung: true,
     };
   }
 
   // Anyone who is rejected on the phone will not receive a text message.
-  const [eintrag] = await db
+  const [entry] = await db
     .select()
-    .from(telefonNummern)
-    .where(eq(telefonNummern.nummer, nummer))
+    .from(phoneNumbers)
+    .where(eq(phoneNumbers.nummer, number))
     .limit(1);
-  if (eintrag?.stufe === "gesperrt") {
-    throw new Error(`${nummer} steht in der Telefonliste auf "gesperrt" — an die geht nichts raus.`);
+  if (entry?.stufe === "gesperrt") {
+    throw new Error(`${number} steht in der Telefonliste auf "gesperrt" — an die geht nichts raus.`);
   }
 
-  if (!zugangVorhanden()) {
+  if (!accessExisting()) {
     throw new Error(
       "Für SMS fehlen die Zugangsdaten: CLICKSEND_USERNAME und CLICKSEND_API_KEY setzen " +
         "(optional CLICKSEND_ABSENDER als sichtbarer Absender).",
@@ -164,19 +164,19 @@ export async function sendeSms(opts: {
     `${process.env.CLICKSEND_USERNAME!.trim()}:${process.env.CLICKSEND_API_KEY!.trim()}`,
   ).toString("base64");
 
-  const [zeile] = await db
-    .insert(smsNachrichten)
+  const [line] = await db
+    .insert(smsMessages)
     /*
      * Die Zeile entsteht VOR dem Versand, mit Status "offen" — das war schon
      * so und ist genau richtig: damit wirkt der Fingerabdruck oben wie eine
      * Reservierung. Ein zweiter Anlauf findet die Zeile auch dann, wenn der
      * erste Versand noch unterwegs ist.
      */
-    .values({ richtung: "raus", nummer, text, quelle, status: "offen", fingerabdruck })
+    .values({ richtung: "raus", nummer: number, text, quelle: sourceValue, status: "offen", fingerabdruck: fingerprint })
     .returning();
 
   try {
-    const antwort = await fetch(`${BASIS}/sms/send`, {
+    const answer = await fetch(`${BASIS}/sms/send`, {
       method: "POST",
       headers: {
         Authorization: `Basic ${auth}`,
@@ -185,65 +185,65 @@ export async function sendeSms(opts: {
       body: JSON.stringify({
         messages: [
           {
-            to: nummer,
+            to: number,
             body: text,
-            ...(absender() ? { from: absender() } : {}),
+            ...(sender() ? { from: sender() } : {}),
             source: "lukas",
-            custom_string: `${quelle}-${zeile.id}`,
+            custom_string: `${sourceValue}-${line.id}`,
           },
         ],
       }),
       signal: AbortSignal.timeout(20000),
     });
 
-    const roh = await antwort.text();
-    let daten: any = null;
+    const raw = await answer.text();
+    let dataValue: any = null;
     try {
-      daten = JSON.parse(roh);
+      dataValue = JSON.parse(raw);
     } catch {
       /* Der Text unten reicht als Fehlerbild. */
     }
 
-    const meldung = daten?.data?.messages?.[0];
-    const status = String(meldung?.status ?? daten?.response_code ?? `HTTP ${antwort.status}`);
-    const ok = antwort.ok && /success/i.test(status);
+    const notice = dataValue?.data?.messages?.[0];
+    const status = String(notice?.status ?? dataValue?.response_code ?? `HTTP ${answer.status}`);
+    const ok = answer.ok && /success/i.test(status);
 
     await db
-      .update(smsNachrichten)
+      .update(smsMessages)
       .set({
         status,
-        anbieterId: meldung?.message_id ? String(meldung.message_id) : null,
-        preis: meldung?.message_price != null ? String(meldung.message_price) : null,
+        anbieterId: notice?.message_id ? String(notice.message_id) : null,
+        preis: notice?.message_price != null ? String(notice.message_price) : null,
         // Consciously, only the beginning: an error response can be long, and something readable
         // should appear in the line.
-        fehler: ok ? null : roh.slice(0, 500),
+        fehler: ok ? null : raw.slice(0, 500),
       })
-      .where(eq(smsNachrichten.id, zeile.id));
+      .where(eq(smsMessages.id, line.id));
 
     // Intentionally without text and without access data in the protocol.
-    logger.info({ nummer, status, quelle, segmente: segmente(text) }, "SMS sent");
+    logger.info({ nummer: number, status, quelle: sourceValue, segmente: segments(text) }, "SMS sent");
 
     return {
       ok,
       status,
-      nummer,
-      segmente: segmente(text),
-      preis: meldung?.message_price != null ? String(meldung.message_price) : undefined,
-      fehler: ok ? undefined : (meldung?.status ?? roh.slice(0, 200)),
+      nummer: number,
+      segmente: segments(text),
+      preis: notice?.message_price != null ? String(notice.message_price) : undefined,
+      fehler: ok ? undefined : (notice?.status ?? raw.slice(0, 200)),
     };
   } catch (err) {
-    const grund = err instanceof Error ? err.message : String(err);
+    const reason = err instanceof Error ? err.message : String(err);
     await db
-      .update(smsNachrichten)
-      .set({ status: "fehlgeschlagen", fehler: grund.slice(0, 500) })
-      .where(eq(smsNachrichten.id, zeile.id));
-    logger.warn({ nummer, err }, "SMS failed");
-    throw new Error(`SMS an ${nummer} ging nicht raus: ${grund}`);
+      .update(smsMessages)
+      .set({ status: "fehlgeschlagen", fehler: reason.slice(0, 500) })
+      .where(eq(smsMessages.id, line.id));
+    logger.warn({ nummer: number, err }, "SMS failed");
+    throw new Error(`SMS an ${number} ging nicht raus: ${reason}`);
   }
 }
 
-export async function letzteSms(grenze = 50) {
-  return db.select().from(smsNachrichten).orderBy(desc(smsNachrichten.createdAt)).limit(grenze);
+async function lastSms(limitValue = 50) {
+  return db.select().from(smsMessages).orderBy(desc(smsMessages.createdAt)).limit(limitValue);
 }
 
 /*
@@ -256,7 +256,7 @@ export async function letzteSms(grenze = 50) {
  * authenticated, the sender number claims the network, and anything else would be a way to control
  * Lukas from the outside.
  */
-export type SmsEingang = {
+type SmsInbox = {
   /**
    * The message was readable — the number and text are there. Consciously separate from `stored':
    * whether we could file it is a question to our database, not to the sender. If you put both in a
@@ -270,43 +270,43 @@ export type SmsEingang = {
   stufe: string;
 };
 
-export async function nimmSmsEntgegen(roh: Record<string, unknown>): Promise<SmsEingang> {
-  const wert = (...namen: string[]): string => {
-    for (const n of namen) {
-      const v = roh[n];
+async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> {
+  const value = (...names: string[]): string => {
+    for (const n of names) {
+      const v = raw[n];
       if (typeof v === "string" && v.trim()) return v.trim();
       if (typeof v === "number") return String(v);
     }
     return "";
   };
 
-  const rohNummer = wert("from", "originalsenderid", "sender", "msisdn");
-  const text = wert("body", "message", "text").slice(0, 2000);
-  const nummer = normalisiereNummer(rohNummer) ?? rohNummer;
+  const rawNumber = value("from", "originalsenderid", "sender", "msisdn");
+  const text = value("body", "message", "text").slice(0, 2000);
+  const number = normalizeNumber(rawNumber) ?? rawNumber;
 
-  if (!text || !nummer) {
-    logger.warn({ felder: Object.keys(roh) }, "Incoming SMS without number or text — discarded");
-    return { angenommen: false, gespeichert: false, nummer, text, stufe: "unbekannt" };
+  if (!text || !number) {
+    logger.warn({ felder: Object.keys(raw) }, "Incoming SMS without number or text — discarded");
+    return { angenommen: false, gespeichert: false, nummer: number, text, stufe: "unbekannt" };
   }
 
   /*
    * The same block list as on the phone. If you are rejected, Lukas should not reach by SMS -
    * otherwise the block would only be half the door.
    */
-  let stufe = "oeffentlich";
+  let tier = "oeffentlich";
   try {
-    const [eintrag] = await db
+    const [entry] = await db
       .select()
-      .from(telefonNummern)
-      .where(eq(telefonNummern.nummer, nummer.replace(/[^0-9]/g, "").replace(/^00/, "")))
+      .from(phoneNumbers)
+      .where(eq(phoneNumbers.nummer, number.replace(/[^0-9]/g, "").replace(/^00/, "")))
       .limit(1);
-    if (eintrag) stufe = eintrag.stufe;
+    if (entry) tier = entry.stufe;
   } catch (err) {
     logger.debug({ err }, "Stage of incoming number not determinable");
   }
 
-  if (stufe === "gesperrt") {
-    logger.info({ nummer }, "SMS from blocked number — filed but not reported");
+  if (tier === "gesperrt") {
+    logger.info({ nummer: number }, "SMS from blocked number — filed but not reported");
   }
 
   /*
@@ -315,16 +315,26 @@ export async function nimmSmsEntgegen(roh: Record<string, unknown>): Promise<Sms
    * customer’s message to disappear silently – that would be the most expensive of all silent
    * errors.
    */
-  let gespeichert = true;
+  let saved = true;
   try {
     await db
-      .insert(smsNachrichten)
-      .values({ richtung: "rein", nummer, text, quelle: "antwort", status: "empfangen" });
+      .insert(smsMessages)
+      .values({ richtung: "rein", nummer: number, text, quelle: "antwort", status: "empfangen" });
   } catch (err) {
-    gespeichert = false;
-    logger.warn({ err, nummer }, "Incoming SMS not stored — still reported");
+    saved = false;
+    logger.warn({ err, nummer: number }, "Incoming SMS not stored — still reported");
   }
 
-  logger.info({ nummer, stufe, laenge: text.length, gespeichert }, "SMS received");
-  return { angenommen: true, gespeichert, nummer, text, stufe };
+  logger.info({ nummer: number, stufe: tier, laenge: text.length, gespeichert: saved }, "SMS received");
+  return { angenommen: true, gespeichert: saved, nummer: number, text, stufe: tier };
 }
+
+// Preserve the existing module API for consumers.
+export type { SmsResult as SmsErgebnis };
+export { accessExisting as zugangVorhanden };
+export { normalizeNumber as normalisiereNummer };
+export { segments as segmente };
+export { sendSms as sendeSms };
+export { lastSms as letzteSms };
+export type { SmsInbox as SmsEingang };
+export { takeSmsOpposite as nimmSmsEntgegen };

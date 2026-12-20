@@ -6,13 +6,13 @@ import type { LucideIcon } from "lucide-react";
 
 import { PageHeader } from "./page-header";
 
-export function Seite({
+function Page({
   icon: Icon,
-  titel,
-  unterzeile,
-  aktionen,
-  unterKopf,
-  breit = false,
+  titel: titleValue,
+  unterzeile: subHeading,
+  aktionen: actionsValue,
+  unterKopf: underHeader,
+  breit: wide = false,
   children,
 }: {
   icon?: LucideIcon;
@@ -24,9 +24,9 @@ export function Seite({
   children: ReactNode;
 }) {
   return (
-    <div className={`workspace-page ${breit ? "workspace-page--wide" : ""}`}>
-      <PageHeader icon={Icon} title={titel} subtitle={unterzeile} actions={aktionen} />
-      {unterKopf && <div className="workspace-toolbar">{unterKopf}</div>}
+    <div className={`workspace-page ${wide ? "workspace-page--wide" : ""}`}>
+      <PageHeader icon={Icon} title={titleValue} subtitle={subHeading} actions={actionsValue} />
+      {underHeader && <div className="workspace-toolbar">{underHeader}</div>}
       <div className="workspace-content">{children}</div>
     </div>
   );
@@ -37,8 +37,8 @@ export function Seite({
  * looks like there and not like rows of tables. `delay' staggers the emergence; without it, twenty
  * cards appear at once, and the animation looks like a twitch.
  */
-export function Karte({
-  verzoegerung = 0,
+function Card({
+  verzoegerung: delays = 0,
   className = "",
   children,
 }: {
@@ -48,7 +48,7 @@ export function Karte({
 }) {
   return (
     <div
-      style={verzoegerung ? { animationDelay: `${verzoegerung}ms` } : undefined}
+      style={delays ? { animationDelay: `${delays}ms` } : undefined}
       className={`card-soft rise rounded-3xl p-5 ${className}`}
     >
       {children}
@@ -60,7 +60,7 @@ export function Karte({
  * Staggering for lists: do not delay after the eighth entry, otherwise the thirtyth entry will wait
  * two seconds for its appearance — and if you scroll down quickly, you will see a blank page.
  */
-export const staffel = (i: number) => Math.min(i, 8) * 45;
+const stagger = (i: number) => Math.min(i, 8) * 45;
 
 type Ton = "neutral" | "gut" | "warnung" | "schlecht" | "info" | "akzent";
 
@@ -98,8 +98,8 @@ export function Chip({
 /** Nothing there. With a sentence that says why — not just "No data." */
 export function Leer({
   icon: Icon,
-  titel,
-  hinweis,
+  titel: titleValue,
+  hinweis: hint,
 }: {
   icon: LucideIcon;
   titel: string;
@@ -110,16 +110,16 @@ export function Leer({
       <span className="flex h-16 w-16 items-center justify-center rounded-full bg-muted/60">
         <Icon className="h-7 w-7 text-muted-foreground/50" />
       </span>
-      <p className="mt-4 font-medium">{titel}</p>
-      {hinweis && (
-        <p className="mt-1.5 max-w-sm text-sm text-pretty text-muted-foreground">{hinweis}</p>
+      <p className="mt-4 font-medium">{titleValue}</p>
+      {hint && (
+        <p className="mt-1.5 max-w-sm text-sm text-pretty text-muted-foreground">{hint}</p>
       )}
     </div>
   );
 }
 
 /** Consciously restrained — it's not an event. */
-export function Laedt({ was: label }: { was?: string }) {
+function Loading({ was: label }: { was?: string }) {
   const t = useT();
   const was = label ?? t("Loading…");
   return <div className="laedt-skelett" role="status" aria-label={was}>
@@ -132,8 +132,15 @@ export function Laedt({ was: label }: { was?: string }) {
  * A page that just stays empty when it's bugged looks like a page with no data — and you search in
  * the wrong place.
  */
-export function Fehler({ text }: { text: string }) {
+function Error({ text }: { text: string }) {
   return (
     <div role="alert" className="rise rounded-2xl bg-[var(--bad-soft)] px-4 py-3 text-sm text-[color:var(--bad)]">{text}</div>
   );
 }
+
+// Preserve the existing module API for consumers.
+export { Page as Seite };
+export { Card as Karte };
+export { stagger as staffel };
+export { Loading as Laedt };
+export { Error as Fehler };

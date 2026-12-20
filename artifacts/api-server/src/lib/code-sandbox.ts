@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { spawn } from "node:child_process";
 import { Client } from "ssh2";
-import { ausgefallen, merkeAusfall, merkeErfolg } from "./outage";
+import { ausgefallen as unavailable, merkeAusfall as recordOutage, merkeErfolg as recordSuccess } from "./outage";
 import { logger } from "./logger";
 
 /**
@@ -91,14 +91,14 @@ function requireSshConfig(): { host: string; user: string; key: string; port: nu
  * a turned off server by another attempt will try it up to the round limit.
  */
 /** Everything that goes to the droplet via SSH falls out together. */
-const SSH_BEREICH = "droplet-ssh";
+const SSH_AREA = "droplet-ssh";
 
 export function sshDiagnose(err: unknown): string {
-  const roh = err instanceof Error ? err.message : String(err);
+  const raw = err instanceof Error ? err.message : String(err);
   const code = (err as { code?: string } | null)?.code ?? "";
   const wo = `${process.env.VPS_SSH_HOST ?? "?"}:${process.env.VPS_SSH_PORT ?? "22"}`;
 
-  const nachsatz = process.env.LUKAS_BROWSER_URL?.trim()
+  const suffix = process.env.LUKAS_BROWSER_URL?.trim()
     ? ` Betroffen sind die VPS-Shell und die VPS-Sandbox. Der separate Railway-Browser ` +
       `ist davon unabhängig: browse_page, browser_do und web_search bleiben verfügbar. ` +
       `Wiederhole keine SSH-Versuche; melde das Zugangsproblem über melde_dich_beim_betreiber.`
@@ -107,36 +107,36 @@ export function sshDiagnose(err: unknown): string {
     `am selben Punkt. Das kannst du nicht selbst reparieren: sag es {{BETREIBER}} über ` +
     `melde_dich_beim_betreiber.`;
 
-  if (/waiting for handshake/i.test(roh)) {
+  if (/waiting for handshake/i.test(raw)) {
     return (
       `Der Droplet (${wo}) antwortet nicht auf SSH — der Verbindungsaufbau lief in ` +
       `die Zeitüberschreitung. Meistens heißt das: der Server ist aus, oder eine ` +
-      `Firewall lässt uns nicht mehr durch.` + nachsatz
+      `Firewall lässt uns nicht mehr durch.` + suffix
     );
   }
-  if (/authentication|All configured authentication methods failed/i.test(roh)) {
+  if (/authentication|All configured authentication methods failed/i.test(raw)) {
     return (
       `Der Droplet (${wo}) ist erreichbar, weist den Schlüssel aber ab. Der ` +
-      `Zugang in VPS_SSH_KEY passt nicht (mehr) zum Server.` + nachsatz
+      `Zugang in VPS_SSH_KEY passt nicht (mehr) zum Server.` + suffix
     );
   }
-  if (code === "ECONNREFUSED" || /ECONNREFUSED/.test(roh)) {
+  if (code === "ECONNREFUSED" || /ECONNREFUSED/.test(raw)) {
     return (
       `Der Droplet (${wo}) ist da, aber auf dem SSH-Port nimmt niemand ab — der ` +
-      `SSH-Dienst läuft nicht oder hört auf einem anderen Port.` + nachsatz
+      `SSH-Dienst läuft nicht oder hört auf einem anderen Port.` + suffix
     );
   }
-  if (code === "ENOTFOUND" || /ENOTFOUND|EAI_AGAIN/.test(roh)) {
+  if (code === "ENOTFOUND" || /ENOTFOUND|EAI_AGAIN/.test(raw)) {
     return (
       `Der Name in VPS_SSH_HOST (${wo}) lässt sich nicht auflösen — die Adresse ` +
-      `stimmt nicht oder der Droplet existiert nicht mehr.` + nachsatz
+      `stimmt nicht oder der Droplet existiert nicht mehr.` + suffix
     );
   }
-  if (code === "ETIMEDOUT" || /ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/.test(roh)) {
-    return `Der Droplet (${wo}) ist über das Netz nicht erreichbar.` + nachsatz;
+  if (code === "ETIMEDOUT" || /ETIMEDOUT|EHOSTUNREACH|ENETUNREACH/.test(raw)) {
+    return `Der Droplet (${wo}) ist über das Netz nicht erreichbar.` + suffix;
   }
   // Unknown: the original message MIT classification, not instead of it.
-  return `SSH zum Droplet (${wo}) fehlgeschlagen: ${roh}` + nachsatz;
+  return `SSH zum Droplet (${wo}) fehlgeschlagen: ${raw}` + suffix;
 }
 
 export function sshExec(
@@ -152,8 +152,8 @@ export function sshExec(
    * the next model call and get paid there. Forty misses in a train are forty laps of context, and
    * the autonomous run starts again and again.
    */
-  const bekannt = ausgefallen(SSH_BEREICH);
-  if (bekannt) return Promise.reject(new Error(bekannt));
+  const known = unavailable(SSH_AREA);
+  if (known) return Promise.reject(new Error(known));
 
   return new Promise((resolve, reject) => {
     const conn = new Client();
@@ -184,7 +184,7 @@ export function sshExec(
             .on("close", (code: number) => {
               clearTimeout(timer);
               // It went through: the way stands again.
-              merkeErfolg(SSH_BEREICH);
+              recordSuccess(SSH_AREA);
               finish(() => resolve({ stdout, stderr, code: code ?? 0 }));
             })
             .on("data", (d: Buffer) => { stdout += d.toString(); })
@@ -194,7 +194,7 @@ export function sshExec(
       .on("error", (err) => {
         clearTimeout(timer);
         const diagnose = sshDiagnose(err);
-        merkeAusfall(SSH_BEREICH, diagnose);
+        recordOutage(SSH_AREA, diagnose);
         finish(() => reject(new Error(diagnose)));
       })
       .connect({
@@ -392,7 +392,7 @@ export async function executeCommand(
  * Lukas has root there anyway, and an assistant who asks for each `apt install` is none. With
  * LUKAS_HOST_APPROVAL=true, the approval requirement comes back.This function only performs what the
  * policy has previously allowed through in both cases. The sentence here is deliberately not a
- * second truth about the stage—which is in policy.ts, and what Luke learns about it generates
+ * second truth about the stage—which is in policy.ts, and what Lukas learns about it generates
  * policyhint() from it.
  */
 export async function executeOnHost(command: string, timeoutSeconds = 120): Promise<string> {

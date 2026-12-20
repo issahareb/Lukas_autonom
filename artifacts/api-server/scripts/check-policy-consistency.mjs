@@ -17,10 +17,10 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".policy-check-"));
 const out = join(dir, "policy.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `export const approvals = {};
 export const db = { select: () => ({ from: () => ({ where: () => ({ orderBy: () => ({ limit: async () => [] }) }) }) }) };
 export const and = () => ({});
@@ -43,54 +43,54 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)(logger|code-sandbox|email)$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)(logger|code-sandbox|email)$/ }, () => ({ path: mock }));
       },
     },
   ],
   logLevel: "silent",
 });
 
-const { riskFor, needsApproval, policyHinweis } = await import(`file://${out}`);
+const { riskFor, needsApproval, policyHinweis: policyHint } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 // The descriptions from the source — — — — —— – – –— – – — —
-const quelle = readFileSync(join(process.cwd(), "src/lib/lukas-tool-catalog.ts"), "utf-8");
-const werkzeuge = [];
-for (const m of quelle.matchAll(/name:\s*"([a-z0-9_]+)",\s*\n\s*description:\s*\n?\s*("(?:[^"\\]|\\.)*")/g)) {
-  werkzeuge.push({ name: m[1], beschreibung: JSON.parse(m[2]) });
+const source = readFileSync(join(process.cwd(), "src/lib/lukas-tool-catalog.ts"), "utf-8");
+const tools = [];
+for (const m of source.matchAll(/name:\s*"([a-z0-9_]+)",\s*\n\s*description:\s*\n?\s*("(?:[^"\\]|\\.)*")/g)) {
+  tools.push({ name: m[1], beschreibung: JSON.parse(m[2]) });
 }
-pruefe(`die Werkzeuge werden gefunden (gefunden: ${werkzeuge.length})`, werkzeuge.length >= 25);
+check(`die Werkzeuge werden gefunden (gefunden: ${tools.length})`, tools.length >= 25);
 
 // Edelstein konzept — Wafer
-const zusage = /freigabe|freigeben|genehmig|erlaubnis|zustimmung|braucht (?:\{\{betreibers\}\}|\p{L}+s) ok/iu;
-for (const w of werkzeuge) {
-  pruefe(
+const commitment = /freigabe|freigeben|genehmig|erlaubnis|zustimmung|braucht (?:\{\{betreibers\}\}|\p{L}+s) ok/iu;
+for (const w of tools) {
+  check(
     `"${w.name}" verspricht keine Freigabe von Hand (das erzeugt policyHinweis)`,
-    !zusage.test(w.beschreibung),
+    !commitment.test(w.beschreibung),
   );
 }
 
 // The set produced matches the level — — - -
-for (const w of werkzeuge) {
-  const stufe = riskFor(w.name);
-  const hinweis = policyHinweis(w.name);
-  if (needsApproval(stufe)) {
-    pruefe(`"${w.name}" ist ${stufe} — Lukas erfährt von der Freigabe`, zusage.test(hinweis));
+for (const w of tools) {
+  const tier = riskFor(w.name);
+  const hint = policyHint(w.name);
+  if (needsApproval(tier)) {
+    check(`"${w.name}" ist ${tier} — Lukas erfährt von der Freigabe`, commitment.test(hint));
   } else {
-    pruefe(`"${w.name}" ist ${stufe} — es wird ihm keine Freigabe versprochen`, hinweis === "");
+    check(`"${w.name}" ist ${tier} — es wird ihm keine Freigabe versprochen`, hint === "");
   }
 }
 
@@ -102,49 +102,49 @@ for (const w of werkzeuge) {
  * here as a pen so that it does not happen again in silence.
  */
 delete process.env.LUKAS_HOST_APPROVAL;
-pruefe("Without a switch, the host is R1 — Anna's decision", riskFor("execute_on_host") === "R1");
-pruefe("and Luke is not promised any approval", policyHinweis("execute_on_host") === "");
+check("Without a switch, the host is R1 — Anna's decision", riskFor("execute_on_host") === "R1");
+check("and Luke is not promised any approval", policyHint("execute_on_host") === "");
 
 process.env.LUKAS_HOST_APPROVAL = "true";
-pruefe("The switch is the host R3.", riskFor("execute_on_host") === "R3");
-pruefe("And Luke finds out at the same moment", zusage.test(policyHinweis("execute_on_host")));
+check("The switch is the host R3.", riskFor("execute_on_host") === "R3");
+check("And Luke finds out at the same moment", commitment.test(policyHint("execute_on_host")));
 delete process.env.LUKAS_HOST_APPROVAL;
 
 // Isolation from Host — also called execute_command —
 globalThis.__isoliert = true;
-pruefe("In the container is execute_command R1", riskFor("execute_command") === "R1");
+check("In the container is execute_command R1", riskFor("execute_command") === "R1");
 globalThis.__isoliert = false;
 /*
  * Now, the AN switch is checked, and that's not a detail: if it's out, the host and the container
  * are both R1, then a comparison of the two looks right, even if the fork isn't working.
  */
 process.env.LUKAS_HOST_APPROVAL = "true";
-pruefe(
+check(
   "without a container, execute_command is the same as a host command",
   riskFor("execute_command") === "R3",
 );
 delete process.env.LUKAS_HOST_APPROVAL;
-pruefe(
+check(
   "And follow the switch down.",
   riskFor("execute_command") === riskFor("execute_on_host"),
 );
 globalThis.__isoliert = true;
 
 // Unknown remains fail closed Strategie — — Edelstein Edelstein
-pruefe("An unknown tool is R2", riskFor("irgendwas_neues") === "R2");
-pruefe("and is declared as a release subject", zusage.test(policyHinweis("irgendwas_neues")));
+check("An unknown tool is R2", riskFor("irgendwas_neues") === "R2");
+check("and is declared as a release subject", commitment.test(policyHint("irgendwas_neues")));
 
 // No second truth claim in the documentary — — — The architectural documentary may name the stage,
 // but may not claim that every single host command needs approval as long as the policy does not
 // provide it.
-const doku = readFileSync(join(process.cwd(), "..", "..", "docs", "architecture-decisions.md"), "utf-8");
-const hostZusage = /`execute_on_host`[^\n]*\n?[^\n]*Jeder einzelne Befehl braucht (?:\{\{BETREIBERS\}\}|\p{L}+s) Freigabe/u;
-pruefe(
+const docs = readFileSync(join(process.cwd(), "..", "..", "docs", "architecture-decisions.md"), "utf-8");
+const hostCommitment = /`execute_on_host`[^\n]*\n?[^\n]*Jeder einzelne Befehl braucht (?:\{\{BETREIBERS\}\}|\p{L}+s) Freigabe/u;
+check(
   "the architecture documentary does not claim any approval obligation, which does not exist",
-  needsApproval(riskFor("execute_on_host")) || !hostZusage.test(doku),
+  needsApproval(riskFor("execute_on_host")) || !hostCommitment.test(docs),
 );
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
-  `OK — Policy-Wahrheit: ${werkzeuge.length} Werkzeuge, keine handgeschriebene Zusage, jeder Hinweis stimmt mit seiner Stufe überein.`,
+  `OK — Policy-Wahrheit: ${tools.length} Werkzeuge, keine handgeschriebene Zusage, jeder Hinweis stimmt mit seiner Stufe überein.`,
 );

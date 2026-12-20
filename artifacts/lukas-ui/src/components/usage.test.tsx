@@ -3,12 +3,12 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import Verbrauch from "./usage";
+import Usage from "./usage";
 
 vi.mock("./usage-case-study", () => ({default: () => null}));
 
 const tokens = { aufrufe: 12, eingabe: 1_000_000, ausgabe: 200_000, cacheLesen: 400_000, cacheSchreiben: 100, gesamt: 1_600_100 };
-const bericht = {
+const report = {
   stand: "2026-10-05T10:00:00Z", guthaben: { usd: 42.5, organisation: "Anna", bestaetigtAt: "2026-10-04T09:00:00Z" },
   tageswerte: [
     { ...tokens, tag: "2026-10-04", erfasst: true, liveSekunden: 120, liveSitzungen: 1, liveOhneMesswert: 0, liveOffen: 0 },
@@ -20,8 +20,8 @@ const bericht = {
 
 describe("Consumption and balances", () => {
   it("Shows exact numbers, measurement gaps and the dated manual balance", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(bericht)));
-    render(<Verbrauch />);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(report)));
+    render(<Usage />);
     expect(await screen.findByText("1.600.100 Tokens")).toBeInTheDocument();
     expect(screen.getByText("Keine Tokenmessung")).toBeInTheDocument();
     expect(screen.getByText(/Manuell bestätigt/)).toHaveTextContent("Anna");
@@ -33,10 +33,10 @@ describe("Consumption and balances", () => {
   it("saves USD with organization and keeps the previous status in the event of errors", async () => {
     const calls: {url: string; init?: RequestInit}[] = [];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-      calls.push({url, init}); return init?.method === "PUT" ? new Response("", {status:503}) : Response.json(bericht);
+      calls.push({url, init}); return init?.method === "PUT" ? new Response("", {status:503}) : Response.json(report);
     });
     localStorage.setItem("lukas_token", "test-only");
-    render(<Verbrauch />);
+    render(<Usage />);
     await screen.findByText(/Manuell bestätigt/);
     await userEvent.click(screen.getByText("Guthabenstand übernehmen"));
     await userEvent.type(screen.getByLabelText("OpenAI-Organisation"), "Meine Organisation");
@@ -51,8 +51,8 @@ describe("Consumption and balances", () => {
     expect(screen.getByText(/Manuell bestätigt/)).toHaveTextContent("Anna");
   });
   it("keeps readings visible in the event of a failed update", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(bericht)).mockResolvedValue(new Response("", {status:503})));
-    render(<Verbrauch />);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json(report)).mockResolvedValue(new Response("", {status:503})));
+    render(<Usage />);
     await screen.findByText("1.600.100 Tokens");
     await userEvent.click(screen.getByRole("button", {name:"Aktualisieren"}));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("letzten erfolgreichen Abruf"));
@@ -63,9 +63,9 @@ describe("Consumption and balances", () => {
 it("formats usage for English, keeps UTC times and preserves the balance payload", async () => {
   localStorage.setItem("lukas_sprache","en");
   const fetch = vi.fn(async (_url:string, init?: RequestInit) =>
-    init?.method==="PUT" ? new Response("", {status:200}) : Response.json(bericht));
+    init?.method==="PUT" ? new Response("", {status:200}) : Response.json(report));
   vi.stubGlobal("fetch",fetch);
-  render(<Verbrauch />);
+  render(<Usage />);
   expect(await screen.findByText("1,600,100 tokens")).toBeInTheDocument();
   expect(screen.getByText("$42.50")).toBeInTheDocument();
   expect(screen.getByText(/Manually confirmed/)).toHaveTextContent("UTC");
@@ -84,11 +84,11 @@ it("distinguishes no measurement, incomplete receipts and an explicitly measured
   localStorage.setItem("lukas_sprache","en");
   const context = {systemZeichen:1024,verlaufZeichen:0,ergebnisZeichen:500,schemaZeichen:100,werkzeuge:2};
   const partial={id:"x",model:"model-a",quelle:"autonomie",phase:"start",status:"ok",eingabe:24,ausgabe:null,cacheLesen:0,cacheSchreiben:null,kontext:context};
-  const item={id:"1",conversationId:42,quelle:"autonomie",status:"antwort",gestartetAt:bericht.stand,gesamt:0,ohneMesswert:1,aufrufe:[partial]};
-  const data={...bericht,tageswerte:[bericht.tageswerte[1]],modelle:[],guthaben:null,
+  const item={id:"1",conversationId:42,quelle:"autonomie",status:"antwort",gestartetAt:report.stand,gesamt:0,ohneMesswert:1,aufrufe:[partial]};
+  const data={...report,tageswerte:[report.tageswerte[1]],modelle:[],guthaben:null,
     auftraege:[item,{...item,id:"2",ohneMesswert:0,aufrufe:[{...partial,ausgabe:0,eingabe:0,cacheSchreiben:0}]}]};
   vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json(data)));
-  render(<Verbrauch/>);
+  render(<Usage/>);
   expect(await screen.findByText("No measurements for this period.")).toBeInTheDocument();
   expect(screen.getByText(/No complete token record/)).toHaveTextContent("Autonomous work");
   expect(screen.getByText(/1 incomplete record/)).toHaveTextContent("partial total");

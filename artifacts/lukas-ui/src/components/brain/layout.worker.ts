@@ -1,17 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { lege, type Gehirn } from "./model";
+import { lege as create, type Gehirn as Brain } from "./model";
 
-self.onmessage = (e: MessageEvent<Gehirn>) => {
+self.onmessage = (e: MessageEvent<Brain>) => {
   try {
-    const raum = lege(e.data);
+    const room = create(e.data);
     self.postMessage(
-      { raum },
+      { raum: room },
       {
         transfer: [
-          raum.positionen.buffer,
-          raum.regionen.buffer,
-          raum.grad.buffer,
+          room.positionen.buffer,
+          room.regionen.buffer,
+          room.grad.buffer,
         ],
       },
     );

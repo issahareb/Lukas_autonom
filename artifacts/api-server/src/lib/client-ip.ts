@@ -49,23 +49,23 @@ function inV6(ip: string, cidr: string): boolean {
   return v6ToBigInt(ip) >> shift === v6ToBigInt(base) >> shift;
 }
 
-export function istCloudflare(ip: string): boolean {
+function isCloudflare(ip: string): boolean {
   const kind = isIP(ip);
   if (kind === 4) return CLOUDFLARE_V4.some((c) => inV4(ip, c));
   if (kind === 6) return CLOUDFLARE_V6.some((c) => inV6(ip.toLowerCase(), c));
   return false;
 }
 
-function kopf(req: Request, name: string): string {
+function header(req: Request, name: string): string {
   const v = req.headers[name];
   return (Array.isArray(v) ? v[0] : v ?? "").trim();
 }
 
 /** The address that counts for rate limits, never from freely writable pens alone. */
 export function clientIp(req: Request): string {
-  const edge = kopf(req, "x-real-ip") || req.socket?.remoteAddress?.replace(/^::ffff:/, "") || "";
-  if (edge && istCloudflare(edge)) {
-    const cf = kopf(req, "cf-connecting-ip");
+  const edge = header(req, "x-real-ip") || req.socket?.remoteAddress?.replace(/^::ffff:/, "") || "";
+  if (edge && isCloudflare(edge)) {
+    const cf = header(req, "cf-connecting-ip");
     if (isIP(cf)) return cf;
   }
   return isIP(edge) ? edge : "unbekannt";
@@ -77,17 +77,17 @@ export function clientIp(req: Request): string {
  * expired intakes are dropped. If the table is still full, all NEW addresses share a common overflow
  * pot with the same limit: existing borders remain, and a flood costs a pot full of requests.
  */
-export function erstelleRateLimiter(maxEintraege = 10_000) {
+function createRateLimiter(maxEntries = 10_000) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
-  return function rateLimit(req: Request, limit: number, windowMs: number, bereich = "standard"): boolean {
-    let key = `${bereich}:${clientIp(req)}`;
+  return function rateLimit(req: Request, limit: number, windowMs: number, area = "standard"): boolean {
+    let key = `${area}:${clientIp(req)}`;
     const now = Date.now();
     let bucket = buckets.get(key);
     if (bucket && bucket.resetAt < now) { buckets.delete(key); bucket = undefined; }
-    if (!bucket && buckets.size >= maxEintraege) {
+    if (!bucket && buckets.size >= maxEntries) {
       for (const [k, v] of buckets) if (v.resetAt < now) buckets.delete(k);
-      if (buckets.size >= maxEintraege) {
-        key = `${bereich}:__ueberlauf__`;
+      if (buckets.size >= maxEntries) {
+        key = `${area}:__ueberlauf__`;
         bucket = buckets.get(key);
       }
     }
@@ -99,3 +99,7 @@ export function erstelleRateLimiter(maxEintraege = 10_000) {
     return bucket.count <= limit;
   };
 }
+
+// Preserve the existing module API for consumers.
+export { isCloudflare as istCloudflare };
+export { createRateLimiter as erstelleRateLimiter };

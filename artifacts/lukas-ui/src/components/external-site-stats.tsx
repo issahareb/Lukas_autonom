@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { t as translate, useSprache } from "@/lib/i18n";
+import { t as translate, useSprache as useLanguage } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 
 type Metrics = {
@@ -26,8 +26,8 @@ export function clickLabel(target: string): string {
 /*
  * Evaluation of a website with its own statistical interface (LUKAS_WEBSITES_EXTERN).
  */
-export default function ExterneWebsiteStats({ site }: { site: string }) {
-  const { t, locale } = useSprache();
+export default function ExternalWebsiteStats({ site }: { site: string }) {
+  const { t, locale } = useLanguage();
   const [days, setDays] = useState(30);
   const [refresh, setRefresh] = useState(0);
   const [data, setData] = useState<Metrics | null>(null);

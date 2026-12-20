@@ -3,28 +3,28 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import Telefon from "./phone";
+import Phone from "./phone";
 
-const kontakt = { id: 7, nummer: "4915112345678", name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true,
+const contact = { id: 7, nummer: "4915112345678", name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true,
   aufnahmeZustimmung: true, aufnahmeQuelle: "homepage", aufnahmeBestaetigtAm: "2026-10-04T10:00:00Z" };
-function setup(nummern: unknown[] = [], anrufe: unknown[] = [], rueckrufe: Array<Record<string, unknown>> = []) {
+function setup(numbers: unknown[] = [], callsValue: unknown[] = [], callbacks: Array<Record<string, unknown>> = []) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), init });
-    if (String(url).endsWith("/stornieren")) rueckrufe.forEach(r => { r.status = "storniert"; });
-    const body = String(url).endsWith("/rueckrufe") ? rueckrufe : String(url).endsWith("/telnyx") ? {} : String(url).endsWith("/sms") ? { sms: [], bereit: false }
-      : { nummern, anrufe, bereit: { webhook: true, anrufen: true }, anbieter: "telnyx" };
+    if (String(url).endsWith("/stornieren")) callbacks.forEach(r => { r.status = "storniert"; });
+    const body = String(url).endsWith("/rueckrufe") ? callbacks : String(url).endsWith("/telnyx") ? {} : String(url).endsWith("/sms") ? { sms: [], bereit: false }
+      : { nummern: numbers, anrufe: callsValue, bereit: { webhook: true, anrufen: true }, anbieter: "telnyx" };
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   return calls;
 }
 describe("Telefonkontakte", () => {
   it("does not count unconfirmed old calls as ongoing conversations", async () => {
-    setup([kontakt], [
-      { id: 1, nummer: kontakt.nummer, richtung: "ausgehend", ergebnis: "unbekannt", createdAt: "2026-10-04T10:05:00Z" },
-      { id: 2, nummer: kontakt.nummer, richtung: "eingehend", ergebnis: "unbekannt", createdAt: "2026-10-04T11:05:00Z" },
+    setup([contact], [
+      { id: 1, nummer: contact.nummer, richtung: "ausgehend", ergebnis: "unbekannt", createdAt: "2026-10-04T10:05:00Z" },
+      { id: 2, nummer: contact.nummer, richtung: "eingehend", ergebnis: "unbekannt", createdAt: "2026-10-04T11:05:00Z" },
     ]);
-    render(<Telefon />);
+    render(<Phone />);
     await screen.findByText("Dein direkter Draht");
     expect(screen.queryByText(/Gespräche laufen|Gespräch läuft|Anrufe laufen/)).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: /Anrufe/ }));
@@ -33,7 +33,7 @@ describe("Telefonkontakte", () => {
   });
   it("Stores names and explicit recording consent separately from call sharing", async () => {
     const calls = setup();
-    render(<Telefon />);
+    render(<Phone />);
     await userEvent.click(screen.getByRole("button", { name: "Kontakt hinzufügen" }));
     await userEvent.type(screen.getByLabelText("Telefonnummer"), "+4915112345678");
     await userEvent.type(screen.getByLabelText("Kontaktname"), "Max Muster");
@@ -48,8 +48,8 @@ describe("Telefonkontakte", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
   it("can withdraw the consent of an existing contact", async () => {
-    const calls = setup([kontakt]);
-    render(<Telefon />);
+    const calls = setup([contact]);
+    render(<Phone />);
     await screen.findAllByText("Max Muster");
     await userEvent.click(screen.getByText("Kontakt bearbeiten"));
     await userEvent.selectOptions(screen.getByLabelText(/Zustimmung zur Gesprächsaufzeichnung/), "");
@@ -60,15 +60,15 @@ describe("Telefonkontakte", () => {
     expect(calls.some(c => c.url.includes("testanruf"))).toBe(false);
   });
   it("shows recordings only after confirmed completion and loads them only on click", async () => {
-    const calls = setup([kontakt], [{ id: 12, nummer: kontakt.nummer, richtung: "ausgehend", ergebnis: "beendet", createdAt: "2026-10-04T10:05:00Z", aufnahmeStatus: "completed", aufnahmeDauer: 34 }]);
-    render(<Telefon />);
+    const calls = setup([contact], [{ id: 12, nummer: contact.nummer, richtung: "ausgehend", ergebnis: "beendet", createdAt: "2026-10-04T10:05:00Z", aufnahmeStatus: "completed", aufnahmeDauer: 34 }]);
+    render(<Phone />);
     await userEvent.click(await screen.findByRole("tab", { name: /Aufnahmen/ }));
     expect(await screen.findByRole("button", { name: /Aufnahme anhören/ })).toBeEnabled();
     expect(calls.some(c => c.url.endsWith("/aufnahme"))).toBe(false);
   });
   it("shows compact contacts, searches through non-shown contacts and reaches recordings directly", async () => {
-    setup(Array.from({ length: 25 }, (_, i) => ({ ...kontakt, id: i + 1, name: `Kontakt ${i + 1}`, nummer: `4915112300${i + 1}` })), [{ id: 90, nummer: kontakt.nummer, richtung: "ausgehend", ergebnis: "beendet", createdAt: "2026-10-04T10:05:00Z", aufnahmeStatus: "completed" }]);
-    render(<Telefon />);
+    setup(Array.from({ length: 25 }, (_, i) => ({ ...contact, id: i + 1, name: `Kontakt ${i + 1}`, nummer: `4915112300${i + 1}` })), [{ id: 90, nummer: contact.nummer, richtung: "ausgehend", ergebnis: "beendet", createdAt: "2026-10-04T10:05:00Z", aufnahmeStatus: "completed" }]);
+    render(<Phone />);
     await screen.findByRole("heading", { name: "Kontakt 1" });
     expect(screen.queryByRole("heading", { name: "Kontakt 25" })).toBeNull();
     expect(screen.queryByRole("textbox", { name: "Kontaktname" })).toBeNull();
@@ -83,8 +83,8 @@ describe("Telefonkontakte", () => {
 
 it("Shows due calls and cancels them without triggering a call", async () => {
   localStorage.setItem("lukas_token", "test-owner");
-  const calls = setup([kontakt], [], [{ id: "callback-test", kontakt_id: 7, status: "geplant", faellig_am: "2026-10-26T18:00:00Z", ergebnis: "" }]);
-  render(<Telefon />);
+  const calls = setup([contact], [], [{ id: "callback-test", kontakt_id: 7, status: "geplant", faellig_am: "2026-10-26T18:00:00Z", ergebnis: "" }]);
+  render(<Phone />);
   await userEvent.click(screen.getByRole("tab", { name: "Rückrufe" }));
   const cancel = await screen.findByRole("button", { name: "Rückruf stornieren" });
   await userEvent.click(cancel);

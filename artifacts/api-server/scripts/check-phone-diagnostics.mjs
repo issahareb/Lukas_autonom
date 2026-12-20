@@ -82,14 +82,14 @@ globalThis.fetch = async (input, options) => {
 try {
   await build({ entryPoints: [resolve(dirname(fileURLToPath(import.meta.url)), "../src/lib/phone-diagnostics.ts")],
     outfile: output, bundle: true, platform: "node", format: "esm", target: "node22", logLevel: "silent" });
-  const { inspectTelefonSetup } = await import(pathToFileURL(output).href);
+  const { inspectTelefonSetup: inspectPhoneSetup } = await import(pathToFileURL(output).href);
   assert.equal(requests.length, 0); reset();
-  const good = await inspectTelefonSetup({ publicBaseUrl });
+  const good = await inspectPhoneSetup({ publicBaseUrl });
   assert.equal(good.configurationChecksPassed, true);
   assert.equal(good.openai.apiOrigin, "https://api.openai.com");
   assert.equal(good.openai.model, "gpt-live-1"); assert.equal(good.openai.voice, "cedar");
   process.env.LUKAS_TELEFON_LIVE_VOICE = "marin";
-  assert.equal((await inspectTelefonSetup({ publicBaseUrl })).openai.voice, "marin",
+  assert.equal((await inspectPhoneSetup({ publicBaseUrl })).openai.voice, "marin",
     "phone diagnostics must report the SIP voice, not the dashboard fallback");
   delete process.env.LUKAS_TELEFON_LIVE_VOICE; requests.splice(6);
   assert.equal(good.openai.projectHeaderSentByLive, true);
@@ -127,43 +127,43 @@ try {
     ["network_error", r => r.openai.catalog.status === "network_error"],
   ];
   for (const [failure, check] of failures) {
-    reset(); mode = failure; const report = await inspectTelefonSetup({ publicBaseUrl });
+    reset(); mode = failure; const report = await inspectPhoneSetup({ publicBaseUrl });
     assert.equal(report.configurationChecksPassed, false, failure);
     assert.ok(check(report), failure); assert.ok(!JSON.stringify(report).includes(PRIVATE_TEXT));
   }
   reset(); mode = "second_page";
-  const second = await inspectTelefonSetup({ publicBaseUrl });
+  const second = await inspectPhoneSetup({ publicBaseUrl });
   assert.equal(second.openaiWebhooks.pagesScanned, 2); assert.equal(second.configurationChecksPassed, true);
   reset(); process.env.AI_INTEGRATIONS_OPENAI_BASE_URL = "  'https://gateway.example/v1/'  ";
-  const gateway = await inspectTelefonSetup({ publicBaseUrl });
+  const gateway = await inspectPhoneSetup({ publicBaseUrl });
   assert.equal(gateway.openai.apiOrigin, "https://gateway.example"); assert.equal(gateway.configurationChecksPassed, true);
   assert.ok(requests.some(request => request.url.href === "https://gateway.example/v1/models/gpt-live-1"));
   reset(); process.env.AI_INTEGRATIONS_OPENAI_BASE_URL = "https://user:" + PRIVATE_TEXT + "@api.openai.com/v1";
-  const badBase = await inspectTelefonSetup({ publicBaseUrl });
+  const badBase = await inspectPhoneSetup({ publicBaseUrl });
   assert.equal(badBase.openai.apiOrigin, null); assert.equal(badBase.openai.catalog.status, "invalid_config");
   assert.ok(requests.every(request => request.url.hostname === "api.telnyx.com"));
   assert.ok(!JSON.stringify(badBase).includes(PRIVATE_TEXT));
   reset(); delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY; process.env.OPENAI_API_KEY = OPENAI_KEY;
-  const fallback = await inspectTelefonSetup({ publicBaseUrl });
+  const fallback = await inspectPhoneSetup({ publicBaseUrl });
   assert.equal(fallback.openai.keySource, "OPENAI_API_KEY"); assert.equal(fallback.openai.modelIdMatches, true);
   assert.equal(fallback.openai.webhookVerifierKeyConfigured, false); assert.equal(fallback.configurationChecksPassed, false);
   reset(); process.env.AI_INTEGRATIONS_OPENAI_API_KEY = ""; process.env.OPENAI_API_KEY = OPENAI_KEY;
-  const blank = await inspectTelefonSetup({ publicBaseUrl });
+  const blank = await inspectPhoneSetup({ publicBaseUrl });
   assert.equal(blank.openai.catalog.status, "missing_config");
   assert.ok(requests.every(request => request.url.hostname === "api.telnyx.com"));
   reset(); process.env.OPENAI_PROJECT_ID = "invalid-project";
-  const badProject = await inspectTelefonSetup({ publicBaseUrl });
+  const badProject = await inspectPhoneSetup({ publicBaseUrl });
   assert.equal(badProject.openai.catalog.status, "invalid_config"); assert.equal(badProject.openai.projectHeaderSentByLive, false);
   assert.ok(requests.every(request => request.url.hostname === "api.telnyx.com"));
   reset(); delete process.env.TELNYX_PUBLIC_KEY;
-  const missing = await inspectTelefonSetup({ publicBaseUrl });
+  const missing = await inspectPhoneSetup({ publicBaseUrl });
   assert.ok(missing.telnyx.missingEnvironment.includes("TELNYX_PUBLIC_KEY")); assert.equal(missing.configurationChecksPassed, false);
-  reset(); const noDomain = await inspectTelefonSetup();
+  reset(); const noDomain = await inspectPhoneSetup();
   assert.equal(noDomain.telnyx.voiceUrlMatches, null); assert.equal(noDomain.configurationChecksPassed, false);
   process.env.RAILWAY_PUBLIC_DOMAIN = "app.example";
-  assert.equal((await inspectTelefonSetup()).configurationChecksPassed, true);
+  assert.equal((await inspectPhoneSetup()).configurationChecksPassed, true);
   reset(); process.env.LUKAS_TELEFON_ANBIETER = "twilio";
-  assert.equal((await inspectTelefonSetup({ publicBaseUrl })).telnyx.selected, false); assert.equal(requests.length, 3);
+  assert.equal((await inspectPhoneSetup({ publicBaseUrl })).telnyx.selected, false); assert.equal(requests.length, 3);
   console.log("Telephone diagnostics passed: metadata-only requests, sanitized output, project isolation and configuration failures.");
 } finally {
   globalThis.fetch = originalFetch;

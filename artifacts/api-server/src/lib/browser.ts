@@ -29,7 +29,7 @@ const NETWORK = "lukas-sandbox";
  * Running containers. A stopped or just created container was thus "not there", so a new one was
  * created, and Docker replied with "The container name /lukas-browser is already in use".
  */
-async function zustand(): Promise<"laeuft" | "gestoppt" | "fehlt"> {
+async function state(): Promise<"laeuft" | "gestoppt" | "fehlt"> {
   const r = await sshExec(
     `docker ps -a --filter name=^/${CONTAINER}$ --format '{{.State}}'`,
     20000,
@@ -40,7 +40,7 @@ async function zustand(): Promise<"laeuft" | "gestoppt" | "fehlt"> {
 }
 
 /** Does the browser really run in it? A container alone is not enough. */
-async function browserBereit(): Promise<boolean> {
+async function browserReady(): Promise<boolean> {
   const r = await sshExec(
     `docker exec ${CONTAINER} sh -lc ${shQuote(
       "cd /browser && node -e \"require('playwright').chromium.executablePath()\" >/dev/null 2>&1 && echo ja",
@@ -56,14 +56,14 @@ async function browserBereit(): Promise<boolean> {
  * version will not fail until the first call. `npx playwright install` gets exactly the browser
  * belonging to the library that has just been installed — nothing can break up.
  */
-async function starteContainer(): Promise<void> {
+async function startContainer(): Promise<void> {
   await sshExec(`docker network create ${NETWORK} 2>/dev/null || true`, 30000);
 
   // First try to restart an existing one. Throw away and rebuild it means paying for the browser
   // installation once again.
-  if ((await zustand()) === "gestoppt") {
+  if ((await state()) === "gestoppt") {
     const an = await sshExec(`docker start ${CONTAINER}`, 60000);
-    if (an.code === 0 && (await browserBereit())) return;
+    if (an.code === 0 && (await browserReady())) return;
   }
 
   // Only now throw away – and with `|| true`, so that a rest does not block the rebuilding.
@@ -141,21 +141,21 @@ async function starteContainer(): Promise<void> {
  * second one ran in "name is already in use." As long as one facility is running, everyone else is
  * waiting for the same promise.
  */
-let laufendeEinrichtung: Promise<void> | null = null;
+let runningSetup: Promise<void> | null = null;
 
 export async function ensureBrowser(): Promise<void> {
   if (browserServiceConfigured()) { await browserServiceCall("healthz"); return; }
-  if ((await zustand()) === "laeuft" && (await browserBereit())) return;
+  if ((await state()) === "laeuft" && (await browserReady())) return;
 
-  if (!laufendeEinrichtung) {
-    laufendeEinrichtung = starteContainer().finally(() => {
-      laufendeEinrichtung = null;
+  if (!runningSetup) {
+    runningSetup = startContainer().finally(() => {
+      runningSetup = null;
     });
   }
-  await laufendeEinrichtung;
+  await runningSetup;
 }
 
-export type BrowseErgebnis = {
+type BrowseResult = {
   ok: boolean;
   fehler?: string;
   status?: number | null;
@@ -171,8 +171,8 @@ export type BrowseErgebnis = {
  * A page really open: wait until it is built, scroll, press "load more", and then publish text,
  * links and media.
  */
-export async function renderPage(url: string, scrolls = 12): Promise<BrowseErgebnis> {
-  if (browserServiceConfigured()) return browserServiceCall<BrowseErgebnis>("render", { url, scrolls });
+export async function renderPage(url: string, scrolls = 12): Promise<BrowseResult> {
+  if (browserServiceConfigured()) return browserServiceCall<BrowseResult>("render", { url, scrolls });
   const parsed = new URL(url);
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new Error("Nur http/https URLs sind erlaubt");
@@ -181,38 +181,38 @@ export async function renderPage(url: string, scrolls = 12): Promise<BrowseErgeb
 
   // Write the script freshly on each call: the version from this repo always applies, even if the
   // container comes from an old deploy.
-  const schreiben = await sshExec(
+  const write = await sshExec(
     `docker exec -i ${CONTAINER} sh -lc ${shQuote("cat > /browser/browse.cjs")}`,
     60000,
     BROWSER_SCRIPT,
   );
-  if (schreiben.code !== 0) {
-    throw new Error(`Browser-Skript liess sich nicht ablegen: ${schreiben.stderr.slice(0, 300)}`);
+  if (write.code !== 0) {
+    throw new Error(`Browser-Skript liess sich nicht ablegen: ${write.stderr.slice(0, 300)}`);
   }
 
-  const lauf = await sshExec(
+  const run = await sshExec(
     `docker exec ${CONTAINER} sh -lc ${shQuote(
       `cd /browser && node browse.cjs ${shQuote(url)} ${Number(scrolls) || 12}`,
     )}`,
     180000,
   );
 
-  const zeile = lauf.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+  const line = run.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   try {
-    return JSON.parse(zeile) as BrowseErgebnis;
+    return JSON.parse(line) as BrowseResult;
   } catch {
     return {
       ok: false,
       fehler:
-        `Der Browser hat nichts Lesbares zurueckgegeben (Exit ${lauf.code}).\n` +
-        `${lauf.stderr.slice(0, 500)}`,
+        `Der Browser hat nichts Lesbares zurueckgegeben (Exit ${run.code}).\n` +
+        `${run.stderr.slice(0, 500)}`,
     };
   }
 }
 
 // ── BEDIENEN ────────────────────────────────────────────────────────────────
 
-export type Schritt = {
+type Step = {
   art: "oeffne" | "klicke" | "tippe" | "taste" | "waehle" | "lade_hoch" | "scrolle" | "warte";
   wahl?: string;
   url?: string;
@@ -225,7 +225,7 @@ export type Schritt = {
   timeout?: number;
 };
 
-export type BedienErgebnis = {
+type OperationResult = {
   ok: boolean;
   fehler?: string;
   url?: string;
@@ -242,36 +242,36 @@ export type BedienErgebnis = {
  * the environment of THE CONTAINER. They are therefore neither in the step plan nor in the
  * conversation; in the plan only {{USER}} or {{PASSWORT}}.
  */
-export async function bedienePage(
-  sitzung: string,
-  schritte: Schritt[],
-  zugang?: Record<string, string>,
-): Promise<BedienErgebnis> {
-  if (!Array.isArray(schritte) || schritte.length === 0) {
+async function operatePage(
+  session: string,
+  steps: Step[],
+  access?: Record<string, string>,
+): Promise<OperationResult> {
+  if (!Array.isArray(steps) || steps.length === 0) {
     return { ok: false, fehler: "Kein Schritt angegeben." };
   }
-  if (schritte.length > 40) {
+  if (steps.length > 40) {
     return { ok: false, fehler: "Mehr als 40 Schritte auf einmal — teil das in mehrere Aufrufe." };
   }
-  if (browserServiceConfigured()) return browserServiceCall<BedienErgebnis>("operate", { sitzung, schritte, zugang });
+  if (browserServiceConfigured()) return browserServiceCall<OperationResult>("operate", { sitzung: session, schritte: steps, zugang: access });
   await ensureBrowser();
 
-  const ablegen = await sshExec(
+  const store = await sshExec(
     `docker exec -i ${CONTAINER} sh -lc ${shQuote("cat > /browser/bedienen.cjs")}`,
     60000,
     BROWSER_OPERATOR_SCRIPT,
   );
-  if (ablegen.code !== 0) {
-    return { ok: false, fehler: `Skript liess sich nicht ablegen: ${ablegen.stderr.slice(0, 300)}` };
+  if (store.code !== 0) {
+    return { ok: false, fehler: `Skript liess sich nicht ablegen: ${store.stderr.slice(0, 300)}` };
   }
 
-  const planAblegen = await sshExec(
+  const planStore = await sshExec(
     `docker exec -i ${CONTAINER} sh -lc ${shQuote("cat > /browser/plan.json")}`,
     30000,
-    JSON.stringify(schritte),
+    JSON.stringify(steps),
   );
-  if (planAblegen.code !== 0) {
-    return { ok: false, fehler: `Plan liess sich nicht ablegen: ${planAblegen.stderr.slice(0, 300)}` };
+  if (planStore.code !== 0) {
+    return { ok: false, fehler: `Plan liess sich nicht ablegen: ${planStore.stderr.slice(0, 300)}` };
   }
 
   /*
@@ -279,27 +279,33 @@ export async function bedienePage(
    * droplet — this is Operator’s own server, and the alternative way (write file) would not be
    * better. What matters is that they do NOT go through the model and are not in any protocol.
    */
-  const umgebung = Object.entries(zugang ?? {})
+  const environment = Object.entries(access ?? {})
     .filter(([name]) => /^[A-Z_]+$/.test(name))
-    .map(([name, wert]) => `-e LUKAS_WEB_${name}=${shQuote(wert)}`)
+    .map(([name, value]) => `-e LUKAS_WEB_${name}=${shQuote(value)}`)
     .join(" ");
 
-  const lauf = await sshExec(
-    `docker exec ${umgebung} ${CONTAINER} sh -lc ${shQuote(
-      `cd /browser && node bedienen.cjs ${shQuote(sitzung)} plan.json`,
+  const run = await sshExec(
+    `docker exec ${environment} ${CONTAINER} sh -lc ${shQuote(
+      `cd /browser && node bedienen.cjs ${shQuote(session)} plan.json`,
     )}`,
     240000,
   );
 
-  const zeile = lauf.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
+  const line = run.stdout.trim().split("\n").filter(Boolean).pop() ?? "";
   try {
-    return JSON.parse(zeile) as BedienErgebnis;
+    return JSON.parse(line) as OperationResult;
   } catch {
     return {
       ok: false,
       fehler:
-        `Der Browser hat nichts Lesbares zurueckgegeben (Exit ${lauf.code}).\n` +
-        `${lauf.stderr.slice(0, 500)}`,
+        `Der Browser hat nichts Lesbares zurueckgegeben (Exit ${run.code}).\n` +
+        `${run.stderr.slice(0, 500)}`,
     };
   }
 }
+
+// Preserve the existing module API for consumers.
+export type { BrowseResult as BrowseErgebnis };
+export type { Step as Schritt };
+export type { OperationResult as BedienErgebnis };
+export { operatePage as bedienePage };

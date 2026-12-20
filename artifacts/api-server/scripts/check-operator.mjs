@@ -12,28 +12,28 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 
 const dir = mkdtempSync(join(process.cwd(), ".betreiber-check-"));
-const eintrag = join(dir, "e.ts");
+const entry = join(dir, "e.ts");
 const src = (f) => join(process.cwd(), "src/lib", f);
-writeFileSync(eintrag, `
+writeFileSync(entry, `
 export { LUKAS_SOUL, LUKAS_SYSTEM_PROMPT } from "${src("lukas-soul.ts")}";
 export * from "${src("lukas-prompt-selection.ts")}";
 export * from "${src("operator.ts")}";
 `);
 const out = join(dir, "t.mjs");
-await build({ entryPoints: [eintrag], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent", packages: "external" });
+await build({ entryPoints: [entry], bundle: true, format: "esm", platform: "node", outfile: out, logLevel: "silent", packages: "external" });
 
 try {
   delete process.env.LUKAS_OWNER_NAME;
-  const std = await import(`file://${out}?standard`);
-  assert.equal(std.betreiberName(), "Betreiber");
+  const hours = await import(`file://${out}?standard`);
+  assert.equal(hours.betreiberName(), "Betreiber");
   const probe = "{{BETREIBER}} und {{BETREIBERS}} Droplet, OWNER: {{BETREIBER_GROSS}}, melde_dich_beim_betreiber";
-  assert.equal(std.mitBetreiber(probe), "Betreiber und Betreibers Droplet, OWNER: BETREIBER, melde_dich_beim_betreiber");
-  assert.equal(std.mitBetreiber("ohne Platzhalter"), "ohne Platzhalter", "Text ohne Platzhalter bleibt byte-gleich");
-  assert.match(std.LUKAS_SOUL, /## OWNER: \{\{BETREIBER_GROSS\}\}/, "die Rohfassung traegt nur Platzhalter");
-  for (const [name, text] of [["LUKAS_SOUL", std.LUKAS_SOUL], ["LUKAS_SYSTEM_PROMPT", std.LUKAS_SYSTEM_PROMPT]]) {
-    const ohneUrheber = text.replaceAll("Issa Hareb", "").replaceAll("issahareb.me", "");
+  assert.equal(hours.mitBetreiber(probe), "Betreiber und Betreibers Droplet, OWNER: BETREIBER, melde_dich_beim_betreiber");
+  assert.equal(hours.mitBetreiber("ohne Platzhalter"), "ohne Platzhalter", "Text ohne Platzhalter bleibt byte-gleich");
+  assert.match(hours.LUKAS_SOUL, /## OWNER: \{\{BETREIBER_GROSS\}\}/, "die Rohfassung traegt nur Platzhalter");
+  for (const [name, text] of [["LUKAS_SOUL", hours.LUKAS_SOUL], ["LUKAS_SYSTEM_PROMPT", hours.LUKAS_SYSTEM_PROMPT]]) {
+    const withoutAuthor = text.replaceAll("Issa Hareb", "").replaceAll("issahareb.me", "");
     assert.match(text, /Issa Hareb/, `${name} nennt den Urheber`);
-    assert.doesNotMatch(ohneUrheber, /\bIssas?\b|\bISSAS?\b/, `${name} enthaelt ausser dem Urheber noch persoenliche Daten`);
+    assert.doesNotMatch(withoutAuthor, /\bIssas?\b|\bISSAS?\b/, `${name} enthaelt ausser dem Urheber noch persoenliche Daten`);
   }
 
   process.env.LUKAS_OWNER_NAME = "Max Mustermann";
@@ -56,8 +56,8 @@ try {
   assert.equal(lena.betreiberIstUrheber(), true, "der Urheber wird am vollen Namen erkannt");
 
   process.env.LUKAS_OWNER_NAME = "<script>";
-  const boese = await import(`file://${out}?boese`);
-  assert.equal(boese.betreiberName(), "Betreiber", "ungueltiger Name faellt auf neutral zurueck");
+  const malicious = await import(`file://${out}?boese`);
+  assert.equal(malicious.betreiberName(), "Betreiber", "ungueltiger Name faellt auf neutral zurueck");
   console.log("OK — operator name: neutral without indication, profile before env, first name and genitive, tool name and creator recognition intact.");
 } finally {
   delete process.env.LUKAS_OWNER_NAME;

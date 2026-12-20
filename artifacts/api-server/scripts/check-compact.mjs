@@ -9,7 +9,7 @@
  * short; 2 short things remain as they are — shorts cost information, that is only worthwhile with
  * masses. 3 The most recent results remain untouched. What was just picked up is what he works with.
  * 4. Cutting off is visible, not silent. Cutting it off would be a worse version of the same
- * savings: Luke thought he had read the whole page. 5. Cutting twice doesn't eat himself further.
+ * savings: Lukas thought he had read the whole page. 5. Cutting twice doesn't eat himself further.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -30,78 +30,78 @@ await build({
   logLevel: "silent",
 });
 
-const { verdichteWerkzeugErgebnisse, ersparnis, VERDICHTET_MARKE, mitErgebnisAblage } = await import(`file://${out}`);
+const { verdichteWerkzeugErgebnisse: compactToolResults, ersparnis: savings, VERDICHTET_MARKE: COMPACTED_MARKER, mitErgebnisAblage: withResultStorage } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
-const werkzeug = (id, text) => ({ role: "tool", tool_call_id: id, content: text });
-const lang = (n, zeichen = 15000) =>
-  `SEITE ${n} ANFANG ` + "x".repeat(zeichen) + ` SEITE ${n} ENDE`;
+const tool = (id, text) => ({ role: "tool", tool_call_id: id, content: text });
+const lang = (n, characters = 15000) =>
+  `SEITE ${n} ANFANG ` + "x".repeat(characters) + ` SEITE ${n} ENDE`;
 
 // A typical five-round research ÷ — - – —
 {
   const convo = [
     { role: "system", content: "Du bist Lukas." },
     { role: "user", content: "Recherchier das mal." },
-    werkzeug("a", lang("A")),
-    werkzeug("b", lang("B")),
-    werkzeug("c", lang("C")),
-    werkzeug("d", lang("D")),
-    werkzeug("e", lang("E")),
+    tool("a", lang("A")),
+    tool("b", lang("B")),
+    tool("c", lang("C")),
+    tool("d", lang("D")),
+    tool("e", lang("E")),
   ];
 
-  const neu = verdichteWerkzeugErgebnisse(convo);
-  const gespart = ersparnis(convo, neu);
+  const newValue = compactToolResults(convo);
+  const saved = savings(convo, newValue);
 
-  pruefe("The list remains the same length – nothing is thrown away", neu.length === convo.length);
-  pruefe("It is noticeably saved", gespart > 30_000);
+  check("The list remains the same length – nothing is thrown away", newValue.length === convo.length);
+  check("It is noticeably saved", saved > 30_000);
 
   // The three oldest are shortened...
   for (const [i, name] of [[2, "A"], [3, "B"], [4, "C"]]) {
-    pruefe(`Ergebnis ${name} ist gekürzt`, neu[i].content.includes(VERDICHTET_MARKE));
-    pruefe(`von ${name} steht der Anfang noch da`, neu[i].content.includes(`SEITE ${name} ANFANG`));
-    pruefe("And the end too", neu[i].content.includes(`SEITE ${name} ENDE`));
+    check(`Ergebnis ${name} ist gekürzt`, newValue[i].content.includes(COMPACTED_MARKER));
+    check(`von ${name} steht der Anfang noch da`, newValue[i].content.includes(`SEITE ${name} ANFANG`));
+    check("And the end too", newValue[i].content.includes(`SEITE ${name} ENDE`));
   }
 
   /*
    * Two, not one: in a round, several tools can run, and the model regularly compares the result of
    * just with the one before it.
    */
-  pruefe("The most recent result remains complete", neu[6].content === convo[6].content);
-  pruefe("The penultimate also", neu[5].content === convo[5].content);
+  check("The most recent result remains complete", newValue[6].content === convo[6].content);
+  check("The penultimate also", newValue[5].content === convo[5].content);
 
   // Other roles are never touched.
-  pruefe("The system prompt remains", neu[0].content === "Du bist Lukas.");
-  pruefe("The question remains", neu[1].content === "Recherchier das mal.");
+  check("The system prompt remains", newValue[0].content === "Du bist Lukas.");
+  check("The question remains", newValue[1].content === "Recherchier das mal.");
 }
 
 // Short is short Strategie Modell Edelstein Fähigkeiten konzept ++ — – ÷ philosophie • Protein
 {
   const convo = [
-    werkzeug("a", "Der Befehl lief durch. Exit 0."),
-    werkzeug("b", "OK"),
-    werkzeug("c", "fertig"),
-    werkzeug("d", "auch fertig"),
+    tool("a", "Der Befehl lief durch. Exit 0."),
+    tool("b", "OK"),
+    tool("c", "fertig"),
+    tool("d", "auch fertig"),
   ];
-  const neu = verdichteWerkzeugErgebnisse(convo);
-  pruefe("Short results are not touched", neu === convo);
+  const newValue = compactToolResults(convo);
+  check("Short results are not touched", newValue === convo);
 }
 
 // 3. abbreviated to visible, with way back —
 {
-  const convo = [werkzeug("a", lang("A")), werkzeug("b", "x"), werkzeug("c", "y")];
-  const eingeschraenkt = verdichteWerkzeugErgebnisse(convo);
-  pruefe("without order no foreign reference", !eingeschraenkt[0].content.includes("lies_ergebnis"));
-  const neu = await mitErgebnisAblage(async () => verdichteWerkzeugErgebnisse(convo));
-  const text = neu[0].content;
-  pruefe("It says that it has been cut.", text.includes(VERDICHTET_MARKE));
-  pruefe("with the number of characters removed", /\d[\d.]* Zeichen/.test(text));
-  pruefe("How to get the rest back", /offset/.test(text));
-  pruefe(
+  const convo = [tool("a", lang("A")), tool("b", "x"), tool("c", "y")];
+  const limited = compactToolResults(convo);
+  check("without order no foreign reference", !limited[0].content.includes("lies_ergebnis"));
+  const newValue = await withResultStorage(async () => compactToolResults(convo));
+  const text = newValue[0].content;
+  check("It says that it has been cut.", text.includes(COMPACTED_MARKER));
+  check("with the number of characters removed", /\d[\d.]* Zeichen/.test(text));
+  check("How to get the rest back", /offset/.test(text));
+  check(
     "der Grund steht dabei, nicht nur die Tatsache",
     /erneut bezahlt|bezahlt würden/.test(text),
   );
@@ -131,19 +131,19 @@ const lang = (n, zeichen = 15000) =>
   const eng = await import(`file://${out3}`);
   rmSync(dir3, { recursive: true, force: true });
 
-  const convo = [werkzeug("a", lang("A")), werkzeug("b", "x"), werkzeug("c", "y")];
-  const einmal = eng.verdichteWerkzeugErgebnisse(convo);
-  pruefe("for narrow threshold is shortened at all", einmal[0].content !== convo[0].content);
-  pruefe(
+  const convo = [tool("a", lang("A")), tool("b", "x"), tool("c", "y")];
+  const once = eng.verdichteWerkzeugErgebnisse(convo);
+  check("for narrow threshold is shortened at all", once[0].content !== convo[0].content);
+  check(
     "und das Ergebnis liegt WIEDER über der Schwelle — sonst prüft dieser Test nichts",
-    einmal[0].content.length > 800,
+    once[0].content.length > 800,
   );
 
-  const zweimal = eng.verdichteWerkzeugErgebnisse(einmal);
-  const dreimal = eng.verdichteWerkzeugErgebnisse(zweimal);
-  pruefe("Cutting twice doesn't change anything", zweimal[0].content === einmal[0].content);
-  pruefe("Three times not even three times.", dreimal[0].content === einmal[0].content);
-  pruefe("And nothing is saved anymore", eng.ersparnis(einmal, dreimal) === 0);
+  const twice = eng.verdichteWerkzeugErgebnisse(once);
+  const thrice = eng.verdichteWerkzeugErgebnisse(twice);
+  check("Cutting twice doesn't change anything", twice[0].content === once[0].content);
+  check("Three times not even three times.", thrice[0].content === once[0].content);
+  check("And nothing is saved anymore", eng.ersparnis(once, thrice) === 0);
 
   delete process.env.LUKAS_VERDICHTEN_AB;
   delete process.env.LUKAS_VERDICHTEN_KOPF;
@@ -157,9 +157,9 @@ const lang = (n, zeichen = 15000) =>
  */
 {
   const original = lang("A");
-  const convo = [werkzeug("a", original), werkzeug("b", "x"), werkzeug("c", "y")];
-  verdichteWerkzeugErgebnisse(convo);
-  pruefe("The handed over list is not changed", convo[0].content === original);
+  const convo = [tool("a", original), tool("b", "x"), tool("c", "y")];
+  compactToolResults(convo);
+  check("The handed over list is not changed", convo[0].content === original);
 }
 
 // Without tool results, nothing happens ÷ Strategie konzept Strategie
@@ -174,13 +174,13 @@ const lang = (n, zeichen = 15000) =>
     { role: "user", content: "y".repeat(50_000) },
     { role: "assistant", content: "z".repeat(50_000) },
   ];
-  pruefe(
+  check(
     "ein langer System-Prompt wird NICHT gekürzt — der ist der gecachte Teil",
-    verdichteWerkzeugErgebnisse(convo) === convo,
+    compactToolResults(convo) === convo,
   );
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Consolidation: Old and long are shortened, the youngest remains visible instead of silent, and not twice.",
 );

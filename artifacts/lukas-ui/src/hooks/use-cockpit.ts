@@ -7,68 +7,74 @@ import { useEffect, useState } from "react";
  * available", not 0.
  */
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
-const kopf = (): Record<string, string> => {
+const header = (): Record<string, string> => {
   const t = localStorage.getItem("lukas_token");
   return t ? { Authorization: `Bearer ${t}` } : {};
 };
-async function holen(pfad: string) {
-  const r = await fetch(`${BASE}${pfad}`, { headers: kopf() });
+async function fetchForAgent(path: string) {
+  const r = await fetch(`${BASE}${path}`, { headers: header() });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
 
-export type TelefonStand = { neu: number; letzte: { zusammenfassung: string; created_at: string } | null; rueckrufe: number };
+type PhoneStand = { neu: number; letzte: { zusammenfassung: string; created_at: string } | null; rueckrufe: number };
 export type WebsiteStand = { aktiv: number; besuche: number; aufrufe: number; domain: string };
-export type VerbrauchStand = { heute: number; aufrufeHeute: number; verlauf: number[] };
+type UsageStand = { heute: number; aufrufeHeute: number; verlauf: number[] };
 
-function useAbfrage<T>(laden: () => Promise<T | null>, intervall: number) {
-  const [wert, setWert] = useState<T | null>(null);
+function useQuery<T>(load: () => Promise<T | null>, interval: number) {
+  const [value, setValue] = useState<T | null>(null);
   useEffect(() => {
-    let aus = false;
-    const lauf = () => { if (!document.hidden) laden().then((w) => { if (!aus) setWert(w); }).catch(() => {}); };
-    lauf();
-    const t = setInterval(lauf, intervall);
-    return () => { aus = true; clearInterval(t); };
+    let off = false;
+    const run = () => { if (!document.hidden) load().then((w) => { if (!off) setValue(w); }).catch(() => {}); };
+    run();
+    const t = setInterval(run, interval);
+    return () => { off = true; clearInterval(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intervall]);
-  return wert;
+  }, [interval]);
+  return value;
 }
 
-export function useTelefonStand() {
-  return useAbfrage<TelefonStand>(async () => {
-    const [anfragen, rueckrufe] = await Promise.all([
-      holen("/api/telefon/anfragen?status=neu").catch(() => null),
-      holen("/api/lukas/telefon/rueckrufe").catch(() => null),
+function usePhoneStand() {
+  return useQuery<PhoneStand>(async () => {
+    const [enquiries, callbacks] = await Promise.all([
+      fetchForAgent("/api/telefon/anfragen?status=neu").catch(() => null),
+      fetchForAgent("/api/lukas/telefon/rueckrufe").catch(() => null),
     ]);
-    if (!anfragen && !rueckrufe) return null;
-    const rows = Array.isArray(anfragen?.rows) ? anfragen.rows : [];
+    if (!enquiries && !callbacks) return null;
+    const rows = Array.isArray(enquiries?.rows) ? enquiries.rows : [];
     return {
-      neu: typeof anfragen?.total === "number" ? anfragen.total : rows.length,
+      neu: typeof enquiries?.total === "number" ? enquiries.total : rows.length,
       letzte: rows[0] ? { zusammenfassung: String(rows[0].zusammenfassung ?? ""), created_at: String(rows[0].created_at ?? "") } : null,
-      rueckrufe: Array.isArray(rueckrufe) ? rueckrufe.filter((r: { status?: string }) => r.status === "geplant" || r.status === "faellig").length : 0,
+      rueckrufe: Array.isArray(callbacks) ? callbacks.filter((r: { status?: string }) => r.status === "geplant" || r.status === "faellig").length : 0,
     };
   }, 60_000);
 }
 
 /** First own website from LUKAS_WEBSITES; without configuration there is no tile. */
 export function useWebsiteStand(site?: string) {
-  return useAbfrage<WebsiteStand>(async () => {
-    const domain = site ?? (await holen("/api/lukas/websites").catch(() => null))?.websites?.find((w: { art?: string }) => w.art === "eigen")?.domain;
+  return useQuery<WebsiteStand>(async () => {
+    const domain = site ?? (await fetchForAgent("/api/lukas/websites").catch(() => null))?.websites?.find((w: { art?: string }) => w.art === "eigen")?.domain;
     if (!domain) return null;
-    const d = await holen(`/api/lukas/websites/analytics?site=${encodeURIComponent(domain)}&days=7`);
+    const d = await fetchForAgent(`/api/lukas/websites/analytics?site=${encodeURIComponent(domain)}&days=7`);
     const s = d?.summary;
     if (!s || typeof s.sessions !== "number") return null;
     return { domain, aktiv: Number(s.active) || 0, besuche: s.sessions, aufrufe: Number(s.views) || 0 };
   }, 20_000);
 }
 
-export function useVerbrauchStand() {
-  return useAbfrage<VerbrauchStand>(async () => {
-    const d = await holen("/api/lukas/verbrauch");
-    const tage: { tag: string; gesamt: number; aufrufe: number }[] = Array.isArray(d?.tageswerte) ? d.tageswerte : [];
-    if (!tage.length) return { heute: 0, aufrufeHeute: 0, verlauf: [] };
-    const sortiert = [...tage].sort((a, b) => a.tag.localeCompare(b.tag)).slice(-14);
-    const heute = sortiert[sortiert.length - 1];
-    return { heute: heute.gesamt || 0, aufrufeHeute: heute.aufrufe || 0, verlauf: sortiert.map((t) => t.gesamt || 0) };
+function useUsageStand() {
+  return useQuery<UsageStand>(async () => {
+    const d = await fetchForAgent("/api/lukas/verbrauch");
+    const days: { tag: string; gesamt: number; aufrufe: number }[] = Array.isArray(d?.tageswerte) ? d.tageswerte : [];
+    if (!days.length) return { heute: 0, aufrufeHeute: 0, verlauf: [] };
+    const sorted = [...days].sort((a, b) => a.tag.localeCompare(b.tag)).slice(-14);
+    const today = sorted[sorted.length - 1];
+    return { heute: today.gesamt || 0, aufrufeHeute: today.aufrufe || 0, verlauf: sorted.map((t) => t.gesamt || 0) };
   }, 60_000);
 }
+
+// Preserve the existing module API for consumers.
+export type { PhoneStand as TelefonStand };
+export type { UsageStand as VerbrauchStand };
+export { usePhoneStand as useTelefonStand };
+export { useUsageStand as useVerbrauchStand };

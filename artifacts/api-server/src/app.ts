@@ -7,9 +7,9 @@ import path from "path";
 import fs from "fs";
 import router from "./routes";
 import whatsappRouter from "./routes/whatsapp";
-import { telefonWebhookRouter } from "./routes/phone";
+import { telefonWebhookRouter as phoneWebhookRouter } from "./routes/phone";
 import { lukasAuth } from "./middlewares/auth";
-import { korsRegeln, sicherheitsKopfzeilen, apiDrossel } from "./middlewares/safeguards";
+import { korsRegeln as korsRules, sicherheitsKopfzeilen as securityHeaders, apiDrossel as apiThrottle } from "./middlewares/safeguards";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
@@ -44,9 +44,9 @@ app.use(
  * deliberately open, everything else is limited to your own host plus LUKAS_ALLOWED_ORIGINS —
  * details in middlewares/safeguards.ts.
  */
-app.use(sicherheitsKopfzeilen);
-app.use(cors(korsRegeln));
-app.use(apiDrossel);
+app.use(securityHeaders);
+app.use(cors(korsRules));
+app.use(apiThrottle);
 // Raw body recording: the WhatsApp webhook signature (HMAC-SHA256) is formed via the exact bytes –
 // after JSON parsing it can no longer be reliably recalculated.
 const jsonParser = express.json({
@@ -59,8 +59,8 @@ const jsonParser = express.json({
  * router — HACK of registration. If the global parser were to accept 30 MB here, any unregistered
  * person could employ the server with it.
  */
-const GROSSER_BODY = /^\/api\/lukas\/(?:sicherung\/import|erinnerungen\/|firmenwissen\/import)/;
-app.use((req, res, next) => (GROSSER_BODY.test(req.path) ? next() : jsonParser(req, res, next)));
+const LARGER_BODY = /^\/api\/lukas\/(?:sicherung\/import|erinnerungen\/|firmenwissen\/import)/;
+app.use((req, res, next) => (LARGER_BODY.test(req.path) ? next() : jsonParser(req, res, next)));
 app.use(express.urlencoded({ extended: false, verify: (req, _res, buf) => {
   (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
 } }));
@@ -86,7 +86,7 @@ app.use("/api", whatsappRouter);
 // For the same reason, the phone webhook: OpenAI calls him when he receives a call and cannot send a
 // private bearer token, but instead, he is protected by the signed delivery — without a gullible
 // signature, not even the call_id is read.
-app.use("/api", telefonWebhookRouter);
+app.use("/api", phoneWebhookRouter);
 
 // All other private API routes remain behind LUKAS_API_TOKEN.
 app.use("/api", lukasAuth, router);

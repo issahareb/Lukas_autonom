@@ -14,49 +14,49 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const bau = mkdtempSync(join(process.cwd(), ".geheimnis-check-"));
-const daten = mkdtempSync(join(tmpdir(), "lukas-daten-"));
+const buildValue = mkdtempSync(join(process.cwd(), ".geheimnis-check-"));
+const data = mkdtempSync(join(tmpdir(), "lukas-daten-"));
 let n = 0;
 try {
   await build({
     entryPoints: [join(process.cwd(), "src/lib/secrets.ts")],
-    bundle: true, platform: "node", format: "esm", outfile: join(bau, "g.mjs"), logLevel: "silent",
+    bundle: true, platform: "node", format: "esm", outfile: join(buildValue, "g.mjs"), logLevel: "silent",
   });
-  const { ladeOderErzeugeGeheimnisse, GEHEIMNIS_DATEI } = await import(pathToFileURL(join(bau, "g.mjs")).href);
+  const { ladeOderErzeugeGeheimnisse: loadOrCreateSecrets, GEHEIMNIS_DATEI: SECRET_FILE } = await import(pathToFileURL(join(buildValue, "g.mjs")).href);
 
-  const ohne = {};
-  const s0 = ladeOderErzeugeGeheimnisse(ohne);
-  assert.equal(s0.erzeugt.length, 0); assert.equal(ohne.LUKAS_API_TOKEN, undefined); n++;
+  const without = {};
+  const s0 = loadOrCreateSecrets(without);
+  assert.equal(s0.erzeugt.length, 0); assert.equal(without.LUKAS_API_TOKEN, undefined); n++;
 
-  const env1 = { LUKAS_DATEN_DIR: join(daten, "neu") };
-  const s1 = ladeOderErzeugeGeheimnisse(env1);
+  const env1 = { LUKAS_DATEN_DIR: join(data, "neu") };
+  const s1 = loadOrCreateSecrets(env1);
   assert.deepEqual(s1.erzeugt.sort(), ["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL"]); n++;
   assert.ok(env1.LUKAS_API_TOKEN.length >= 40 && env1.LUKAS_TRESOR_SCHLUESSEL.length >= 40); n++;
   assert.notEqual(env1.LUKAS_API_TOKEN, env1.LUKAS_TRESOR_SCHLUESSEL); n++;
-  const datei = join(daten, "neu", GEHEIMNIS_DATEI);
-  assert.equal(statSync(datei).mode & 0o777, 0o600); n++;
+  const file = join(data, "neu", SECRET_FILE);
+  assert.equal(statSync(file).mode & 0o777, 0o600); n++;
 
-  const env2 = { LUKAS_DATEN_DIR: join(daten, "neu") };
-  const s2 = ladeOderErzeugeGeheimnisse(env2);
+  const env2 = { LUKAS_DATEN_DIR: join(data, "neu") };
+  const s2 = loadOrCreateSecrets(env2);
   assert.equal(s2.erzeugt.length, 0); assert.equal(s2.geladen.length, 2); n++;
   assert.equal(env2.LUKAS_TRESOR_SCHLUESSEL, env1.LUKAS_TRESOR_SCHLUESSEL); n++;
 
-  const env3 = { LUKAS_DATEN_DIR: join(daten, "gesetzt"), LUKAS_API_TOKEN: "vom-betreiber-gesetzt-123" };
-  ladeOderErzeugeGeheimnisse(env3);
+  const env3 = { LUKAS_DATEN_DIR: join(data, "gesetzt"), LUKAS_API_TOKEN: "vom-betreiber-gesetzt-123" };
+  loadOrCreateSecrets(env3);
   assert.equal(env3.LUKAS_API_TOKEN, "vom-betreiber-gesetzt-123"); n++;
-  const inhalt = JSON.parse(readFileSync(join(daten, "gesetzt", GEHEIMNIS_DATEI), "utf8"));
-  assert.equal(inhalt.LUKAS_API_TOKEN, undefined); assert.ok(inhalt.LUKAS_TRESOR_SCHLUESSEL); n++;
+  const content = JSON.parse(readFileSync(join(data, "gesetzt", SECRET_FILE), "utf8"));
+  assert.equal(content.LUKAS_API_TOKEN, undefined); assert.ok(content.LUKAS_TRESOR_SCHLUESSEL); n++;
 
-  const env4 = { LUKAS_DATEN_DIR: join(daten, "voll"), LUKAS_API_TOKEN: "a".repeat(20), LUKAS_TRESOR_SCHLUESSEL: "b".repeat(20) };
-  ladeOderErzeugeGeheimnisse(env4);
-  assert.equal(existsSync(join(daten, "voll", GEHEIMNIS_DATEI)), false); n++;
+  const env4 = { LUKAS_DATEN_DIR: join(data, "voll"), LUKAS_API_TOKEN: "a".repeat(20), LUKAS_TRESOR_SCHLUESSEL: "b".repeat(20) };
+  loadOrCreateSecrets(env4);
+  assert.equal(existsSync(join(data, "voll", SECRET_FILE)), false); n++;
 
   if (process.platform === "linux") {
     // Use a private mount table fixture. Nothing is mounted on the test host.
     const entry = readFileSync(new URL("../../../scripts/container-entrypoint.sh",import.meta.url),"utf8");
     const start = entry.replaceAll("/proc/self/mounts", '"$TEST_MOUNTS"');
     assert.notEqual(start, entry);
-    const mounts = join(daten,"mount table");
+    const mounts = join(data,"mount table");
     for (const [table,setting,expected] of [
       ["",undefined,"unset"],
       ["/dev/test /daten-other ext4 rw 0 0",undefined,"unset"],
@@ -79,6 +79,6 @@ try {
 
   console.log(`check-geheimnisse: ${n} Prüfungen ok`);
 } finally {
-  rmSync(bau, { recursive: true, force: true });
-  rmSync(daten, { recursive: true, force: true });
+  rmSync(buildValue, { recursive: true, force: true });
+  rmSync(data, { recursive: true, force: true });
 }

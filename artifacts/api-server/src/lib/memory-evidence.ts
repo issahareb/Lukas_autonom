@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { workReferences, hasWorkReference } from "@workspace/lukas-core/agent/work-references";
-import { auftragsSpeicher } from "./ai/result-store";
+import { auftragsSpeicher as jobStorage } from "./ai/result-store";
 
 // A just-inserted user request is not an independent source. Match both
 // representations written by the chat, without deleting their history.
-const currentInput = auftragsSpeicher(() => ({ id: 0, copy: "" }));
+const currentInput = jobStorage(() => ({ id: 0, copy: "" }));
 export function markCurrentInput(id: number, speaker: string, text: string) {
   const local = currentInput();
   if (!local) return;

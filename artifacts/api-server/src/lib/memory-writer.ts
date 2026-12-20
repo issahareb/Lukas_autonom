@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { projektSchluessel } from "./project-aliases";
+import { projektSchluessel as projectKey } from "./project-aliases";
 /*
  * Memory writer — the only place to write into long-term memory. Principle against false memories:
  * model text is NEVER automatically stored as truth. Evidence levels: 0 = own thought 1 = own
@@ -101,7 +101,7 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "_").slice(0,
  */
 export async function upsertClaim(input: ClaimInput): Promise<Claim> {
   const sourceId = typeof input.sourceId === "string" ? input.sourceId.trim() || null : null;
-  const subject = projektSchluessel(input.subject);
+  const subject = projectKey(input.subject);
   const predicate = norm(input.predicate);
   const value = input.value.trim().slice(0, 500);
   const level = clamp(Math.round(input.evidenceLevel ?? 2), 0, 2);

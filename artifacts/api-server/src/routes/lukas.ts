@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { fallstudienBericht, nehmeAuftragAb } from "../lib/usage-case-study";
-import { fuehreMeldungenZusammen } from "../lib/merge-notifications";
-import { meldungIstVeraltet } from "../lib/notification-status";
-import { verbrauchsbericht, bestaetigeGuthaben } from "../lib/usage-report";
+import { fallstudienBericht as caseStudiesReport, nehmeAuftragAb as takeJobFrom } from "../lib/usage-case-study";
+import { fuehreMeldungenZusammen as executeNotificationsTogether } from "../lib/merge-notifications";
+import { meldungIstVeraltet as noticeIsStale } from "../lib/notification-status";
+import { verbrauchsbericht as usageReport, bestaetigeGuthaben as confirmBalance } from "../lib/usage-report";
 import { Router } from "express";
-import { db, verbrauchBerichte } from "@workspace/db";
+import { db, verbrauchBerichte as usageReports } from "@workspace/db";
 import {
   memoriesTable,
   goalsTable,
@@ -19,14 +19,14 @@ import { getLukasStatus, DEFAULT_STATUS } from "../lib/lukas-status";
 import { getCharacter } from "../lib/emotion-engine";
 import { runReflection } from "../lib/reflection";
 import { getDebugLog, recordDebugEvent } from "../lib/debug-log";
-import { listeMeldungen, beantworteMeldung, bestaetigeMeldung } from "../lib/notify";
-import { kennzahlen } from "../lib/metrics";
-import { wartendes } from "../lib/pending";
-import { listeZugaenge, setzeZugang, loescheZugang } from "../lib/credentials";
-import { tresorBereit } from "../lib/vault";
-import { baueGehirn, gehirnVault } from "../lib/brain";
-import { themenPdf } from "../lib/brain-pdf";
-import { packeZip } from "../lib/zip";
+import { listeMeldungen as listNotifications, beantworteMeldung as answerNotice, bestaetigeMeldung as confirmNotice } from "../lib/notify";
+import { kennzahlen as metrics } from "../lib/metrics";
+import { wartendes as pending } from "../lib/pending";
+import { listeZugaenge as listCredentials, setzeZugang as setAccess, loescheZugang as deleteAccess } from "../lib/credentials";
+import { tresorBereit as vaultReady } from "../lib/vault";
+import { baueGehirn as buildBrain, gehirnVault as brainVault } from "../lib/brain";
+import { themenPdf as topicsPdf } from "../lib/brain-pdf";
+import { packeZip as packZip } from "../lib/zip";
 import { buildSystemPrompt } from "../lib/system-prompt";
 import { z } from "zod";
 import { logger } from "../lib/logger";
@@ -399,7 +399,7 @@ router.get("/lukas/debug-log", async (req, res) => {
  */
 router.get("/lukas/wartet", async (_req, res) => {
   try {
-    res.json(await wartendes());
+    res.json(await pending());
   } catch (err) {
     logger.error({ err }, "Waiting could not be read");
     res.status(500).json({ error: "Failed to load pending items" });
@@ -413,7 +413,7 @@ router.get("/lukas/wartet", async (_req, res) => {
  */
 router.get("/lukas/zugaenge", async (_req, res) => {
   try {
-    res.json({ bereit: tresorBereit(), zugaenge: await listeZugaenge() });
+    res.json({ bereit: vaultReady(), zugaenge: await listCredentials() });
   } catch (err) {
     logger.error({ err }, "Accesses could not be read");
     res.status(500).json({ error: "Failed to list credentials" });
@@ -424,7 +424,7 @@ router.put("/lukas/zugaenge", async (req, res) => {
   try {
     const b = (req.body ?? {}) as Record<string, unknown>;
     res.json(
-      await setzeZugang({
+      await setAccess({
         sitzung: String(b.sitzung ?? ""),
         feld: String(b.feld ?? ""),
         wert: String(b.wert ?? ""),
@@ -436,16 +436,16 @@ router.put("/lukas/zugaenge", async (req, res) => {
      * The error text goes to the surface, and it can say WHAT is missing (key, field name, value) —
      * but never contains the value itself, so nothing is reflected back from the hull.
      */
-    const grund = err instanceof Error ? err.message : "Fehler";
+    const reason = err instanceof Error ? err.message : "Fehler";
     logger.warn({ err }, "Access could not be deposited");
-    res.status(400).json({ error: grund });
+    res.status(400).json({ error: reason });
   }
 });
 
 router.delete("/lukas/zugaenge/:sitzung/:feld", async (req, res) => {
   try {
-    const weg = await loescheZugang(String(req.params.sitzung), String(req.params.feld));
-    if (!weg) return void res.status(404).json({ error: "Nicht gefunden" });
+    const away = await deleteAccess(String(req.params.sitzung), String(req.params.feld));
+    if (!away) return void res.status(404).json({ error: "Nicht gefunden" });
     res.status(204).end();
   } catch (err) {
     logger.error({ err }, "Access could not be deleted");
@@ -455,16 +455,16 @@ router.delete("/lukas/zugaenge/:sitzung/:feld", async (req, res) => {
 
 // Same authenticated data source for dashboard, CLI and agent; no browser session required.
 router.get("/lukas/verbrauch", async (req, res) => {
-  try { res.setHeader("Cache-Control","no-store"); res.json(await verbrauchsbericht(req.query.von === undefined && req.query.bis === undefined ? 14 : {von:req.query.von,bis:req.query.bis})); }
+  try { res.setHeader("Cache-Control","no-store"); res.json(await usageReport(req.query.von === undefined && req.query.bis === undefined ? 14 : {von:req.query.von,bis:req.query.bis})); }
   catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({ err }, "Consumption not legible"); res.status(503).json({ error: "Verbrauchsdaten gerade nicht verfügbar." }); }
 });
 router.get("/lukas/verbrauch/fallstudie", async (req,res) => {
-  try { res.setHeader("Cache-Control","no-store"); res.json(await fallstudienBericht({von:req.query.von,bis:req.query.bis,vergleichVon:req.query.vergleichVon,vergleichBis:req.query.vergleichBis})); }
+  try { res.setHeader("Cache-Control","no-store"); res.json(await caseStudiesReport({von:req.query.von,bis:req.query.bis,vergleichVon:req.query.vergleichVon,vergleichBis:req.query.vergleichBis})); }
   catch (err) { if (err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Case study not readable"); res.status(503).json({error:"Fallstudie gerade nicht verfügbar."}); }
 });
 router.get("/lukas/verbrauch/archiv/:id", async(req,res)=>{
   try {
-    const [row]=await db.select().from(verbrauchBerichte).where(eq(verbrauchBerichte.id,String(req.params.id))).limit(1);
+    const [row]=await db.select().from(usageReports).where(eq(usageReports.id,String(req.params.id))).limit(1);
     if(!row)return void res.status(404).json({error:"Bericht nicht gefunden."});
     res.setHeader("Cache-Control","no-store");
     res.setHeader("X-Lukas-Bericht",row.id);res.setHeader("X-Lukas-SHA256",row.sha256);
@@ -473,7 +473,7 @@ router.get("/lukas/verbrauch/archiv/:id", async(req,res)=>{
 });
 // Owner/runner acceptance is append-only. There is intentionally no model tool to grant itself success.
 router.post("/lukas/verbrauch/auftraege/:id/abnahme", async(req,res) => {
-  try { res.status(201).json(await nehmeAuftragAb(String(req.params.id),req.body)); }
+  try { res.status(201).json(await takeJobFrom(String(req.params.id),req.body)); }
   catch(err) { if(err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Acceptance not stored"); res.status(503).json({error:"Abnahme nicht gespeichert."}); }
 });
 
@@ -483,13 +483,13 @@ router.put("/lukas/openai-guthaben", async (req, res) => {
       typeof organisation !== "string" || !organisation.trim() || organisation.length > 120) {
     return void res.status(400).json({ error: "Gültigen USD-Betrag und die OpenAI-Organisation angeben." });
   }
-  try { res.json(await bestaetigeGuthaben(usd, organisation.trim())); }
+  try { res.json(await confirmBalance(usd, organisation.trim())); }
   catch (err) { logger.error({ err }, "Balance sheet not stored"); res.status(503).json({ error: "Guthabenstand konnte nicht gespeichert werden." }); }
 });
 
 router.get("/lukas/kennzahlen", async (_req, res) => {
   try {
-    res.json(await kennzahlen(14));
+    res.json(await metrics(14));
   } catch (err) {
     logger.error({ err }, "Key figures could not be calculated");
     res.status(500).json({ error: "Failed to compute metrics" });
@@ -497,20 +497,20 @@ router.get("/lukas/kennzahlen", async (_req, res) => {
 });
 
 /*
- * Messages: what Luke needs from Operator. Deliberately, a list of your own and no chat history — a
+ * Messages: what Lukas needs from Operator. Deliberately, a list of your own and no chat history — a
  * message has a state. It's open until Operator responds, and that's what you want to be able to see
  * without searching.
  */
 router.get("/lukas/meldungen", async (_req, res) => {
   try {
-    const rows = await listeMeldungen();
+    const rows = await listNotifications();
     res.json(
       rows.map((m) => ({
         ...m,
         createdAt: m.createdAt.toISOString(),
         erledigtAt: m.erledigtAt?.toISOString() ?? null,
         geprueftAt: m.geprueftAt?.toISOString() ?? null,
-        veraltet: m.status === "offen" && meldungIstVeraltet(m),
+        veraltet: m.status === "offen" && noticeIsStale(m),
       })),
     );
   } catch (err) {
@@ -520,18 +520,18 @@ router.get("/lukas/meldungen", async (_req, res) => {
 });
 
 router.post("/lukas/meldungen/:id/zusammenfassen", async (req, res) => {
-  const id = Number(req.params.id), zielId = req.body?.zielId;
-  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(zielId) || zielId <= 0 || id === zielId) {
+  const id = Number(req.params.id), goalId = req.body?.zielId;
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(goalId) || goalId <= 0 || id === goalId) {
     return void res.status(400).json({ error: "Zwei verschiedene Meldungs-IDs erforderlich." });
   }
-  try { await fuehreMeldungenZusammen(id, zielId); res.json({ ok: true }); }
+  try { await executeNotificationsTogether(id, goalId); res.json({ ok: true }); }
   catch (err) { logger.warn({ err }, "Not reported in aggregated form"); res.status(409).json({ error: "Meldungen konnten nicht zusammengefasst werden." }); }
 });
 
 router.post("/lukas/meldungen/:id/bestaetigen", async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) return void res.status(400).json({ error: "id ungültig" });
-  try { res.json(await bestaetigeMeldung(id)); }
+  try { res.json(await confirmNotice(id)); }
   catch (err) { logger.warn({ err }, "Notification not confirmed"); res.status(409).json({ error: "Offene Meldung konnte nicht bestätigt werden." }); }
 });
 
@@ -550,7 +550,7 @@ router.post("/lukas/meldungen/:id/antwort", async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (!Number.isFinite(id)) return void res.status(400).json({ error: "id ungültig" });
-    const row = await beantworteMeldung(id, String(req.body?.antwort ?? ""));
+    const row = await answerNotice(id, String(req.body?.antwort ?? ""));
     res.json({
       ...row,
       createdAt: row.createdAt.toISOString(),
@@ -571,10 +571,10 @@ router.post("/lukas/meldungen/:id/antwort", async (req, res) => {
  */
 router.get("/lukas/gehirn", async (_req, res) => {
   try {
-    const gehirn = await baueGehirn();
+    const brain = await buildBrain();
     // The detail view reads the same content as the Vault, only the node label is short; the
     // reminder text remains complete.
-    res.json(gehirn);
+    res.json(brain);
   } catch (err) {
     logger.error({ err }, "Brain graph could not be built");
     recordDebugEvent("gehirn", err);
@@ -584,18 +584,18 @@ router.get("/lukas/gehirn", async (_req, res) => {
 
 router.get("/lukas/gehirn/export/:id", async (req, res) => {
   try {
-    const gehirn = await baueGehirn();
+    const brain = await buildBrain();
     const id = String(req.params.id || "");
-    const exportiert = themenPdf(gehirn, id);
+    const exported = topicsPdf(brain, id);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${exportiert.dateiname.replace(/"/g, "")}"`,
+      `attachment; filename="${exported.dateiname.replace(/"/g, "")}"`,
     );
-    res.setHeader("Content-Length", String(exportiert.pdf.length));
-    res.setHeader("X-Lukas-Export-Nodes", String(exportiert.knoten));
-    res.setHeader("X-Lukas-Export-Edges", String(exportiert.kanten));
-    res.end(exportiert.pdf);
+    res.setHeader("Content-Length", String(exported.pdf.length));
+    res.setHeader("X-Lukas-Export-Nodes", String(exported.knoten));
+    res.setHeader("X-Lukas-Export-Edges", String(exported.kanten));
+    res.end(exported.pdf);
   } catch (err) {
     if (err instanceof Error && err.message === "Eintrag nicht gefunden.") {
       return void res.status(404).json({ error: "Brain entry not found" });
@@ -608,9 +608,9 @@ router.get("/lukas/gehirn/export/:id", async (req, res) => {
 
 router.get("/lukas/gehirn/vault.zip", async (_req, res) => {
   try {
-    const gehirn = await baueGehirn();
-    const zip = packeZip(gehirnVault(gehirn));
-    const name = `lukas-gehirn-${gehirn.stand.slice(0, 10)}.zip`;
+    const brain = await buildBrain();
+    const zip = packZip(brainVault(brain));
+    const name = `lukas-gehirn-${brain.stand.slice(0, 10)}.zip`;
     res.setHeader("Content-Type", "application/zip");
     res.setHeader("Content-Disposition", `attachment; filename="${name}"`);
     res.setHeader("Content-Length", String(zip.length));

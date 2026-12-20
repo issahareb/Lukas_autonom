@@ -27,12 +27,12 @@ const { resolveHiggsfieldModel, higgsfieldMediaType, HIGGSFIELD_MODELS } = await
 );
 rmSync(dir, { recursive: true, force: true });
 
-const gueltig = new Set([
+const valid = new Set([
   ...HIGGSFIELD_MODELS.image.map((m) => m.id),
   ...HIGGSFIELD_MODELS.video.map((m) => m.id),
 ]);
 
-const faelle = [
+const cases = [
   // Old REST paths that were real in the code.
   ["video", "bytedance/seedance/v1/pro/image-to-video", "seedance_2_5"],
   ["video", "kling-video/v2.1/pro/image-to-video", "kling3_0"],
@@ -53,18 +53,18 @@ const faelle = [
   ["typ", "bytedance/seedance/v1/pro/image-to-video", "video"],
 ];
 
-let fehler = 0;
-for (const [typ, eingabe, erwartet] of faelle) {
-  const ist = typ === "typ" ? higgsfieldMediaType(eingabe) : resolveHiggsfieldModel(typ, eingabe);
-  if (ist !== erwartet) {
-    console.error(`FEHLER ${typ} "${eingabe}": erwartet ${erwartet}, war ${ist}`);
-    fehler++;
+let errorValue = 0;
+for (const [type, input, expected] of cases) {
+  const is = type === "typ" ? higgsfieldMediaType(input) : resolveHiggsfieldModel(type, input);
+  if (is !== expected) {
+    console.error(`FEHLER ${type} "${input}": erwartet ${expected}, war ${is}`);
+    errorValue++;
   }
-  if (typ !== "typ" && !gueltig.has(ist)) {
-    console.error(`FEHLER "${eingabe}" ergab die unbekannte ID ${ist}`);
-    fehler++;
+  if (type !== "typ" && !valid.has(is)) {
+    console.error(`FEHLER "${input}" ergab die unbekannte ID ${is}`);
+    errorValue++;
   }
 }
 
-if (fehler > 0) process.exit(1);
-console.log(`OK — Modellwahl: ${faelle.length} Fälle korrekt.`);
+if (errorValue > 0) process.exit(1);
+console.log(`OK — Modellwahl: ${cases.length} Fälle korrekt.`);

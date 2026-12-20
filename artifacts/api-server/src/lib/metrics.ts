@@ -16,9 +16,9 @@ import { db } from "@workspace/db";
 import {
   approvals,
   debugLogTable,
-  erfahrungenTable,
-  meldungen,
-  tageskostenTable,
+  erfahrungenTable as experiencesTable,
+  meldungen as notifications,
+  tageskostenTable as dailyCostsTable,
 } from "@workspace/db";
 import { eq, gte } from "drizzle-orm";
 import { logger } from "./logger";
@@ -29,12 +29,12 @@ const TAG_MS = 24 * 3600 * 1000;
  * Two out of three calls failed, 67% — and yet no results — without that lower limit, surveillance
  * is the loudest on quiet days, and you weigh in the face.
  */
-const MINDESTMENGE = 10;
+const MINIMUM_QUANTITY = 10;
 
 /** Before the end of this time, a day has begun and is worth nothing. */
-const FRUEHESTENS_NACH_H = 2;
+const EARLIEST_AFTER_H = 2;
 
-export type Tageswert = {
+type DailyValue = {
   /** UTC date, "2026-09-02". Same limit as in the daily budget. */
   tag: string;
   werkzeugAufrufe: number;
@@ -55,7 +55,7 @@ export type Tageswert = {
   stoerungen: number;
 };
 
-export type Auffaelligkeit = {
+type Anomaly = {
   /** What was measured as key — for tests and the surface. */
   kennzahl: string;
   heute: number;
@@ -65,29 +65,29 @@ export type Auffaelligkeit = {
   satz: string;
 };
 
-export type Kennzahlen = {
-  reihe: Tageswert[];
-  auffaelligkeiten: Auffaelligkeit[];
+type Metrics = {
+  reihe: DailyValue[];
+  auffaelligkeiten: Anomaly[];
   /** What is open right now — no course, a state. */
   jetzt: { freigabenOffen: number; meldungenOffen: number };
   /** Tools that fail several times today, with the most common reason. */
   schlechtesteWerkzeuge: Array<{ schluessel: string; fehler: number; grund: string }>;
 };
 
-const tagVon = (d: Date | string): string =>
+const tagFrom = (d: Date | string): string =>
   (d instanceof Date ? d : new Date(d)).toISOString().slice(0, 10);
 
-function median(werte: number[]): number {
-  if (werte.length === 0) return 0;
-  const s = [...werte].sort((a, b) => a - b);
+function median(valuesValue: number[]): number {
+  if (valuesValue.length === 0) return 0;
+  const s = [...valuesValue].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
 /** How much of today's UTC day is already over. 0..1. */
-export function anteilDesTages(jetzt = new Date()): number {
-  const mitternacht = Date.UTC(jetzt.getUTCFullYear(), jetzt.getUTCMonth(), jetzt.getUTCDate());
-  return Math.min(1, (jetzt.getTime() - mitternacht) / TAG_MS);
+function shareDesTages(nowValue = new Date()): number {
+  const midnight = Date.UTC(nowValue.getUTCFullYear(), nowValue.getUTCMonth(), nowValue.getUTCDate());
+  return Math.min(1, (nowValue.getTime() - midnight) / TAG_MS);
 }
 
 /*
@@ -96,11 +96,11 @@ export function anteilDesTages(jetzt = new Date()): number {
  * in a string that doesn't touch a type or test. At fourteen days, that is a few thousand lines;
  * that is cheaper than surveillance that no one trusts.
  */
-export async function zeitreihe(tage = 14): Promise<Tageswert[]> {
-  const seit = new Date(Date.now() - tage * TAG_MS);
-  const seitTag = tagVon(seit);
+async function timeSeries(days = 14): Promise<DailyValue[]> {
+  const since = new Date(Date.now() - days * TAG_MS);
+  const sinceTag = tagFrom(since);
 
-  const leer = (tag: string): Tageswert => ({
+  const leer = (tag: string): DailyValue => ({
     tag,
     werkzeugAufrufe: 0,
     werkzeugFehler: 0,
@@ -118,23 +118,23 @@ export async function zeitreihe(tage = 14): Promise<Tageswert[]> {
     stoerungen: 0,
   });
 
-  const nach: Map<string, Tageswert> = new Map();
-  for (let i = tage - 1; i >= 0; i--) {
-    const tag = tagVon(new Date(Date.now() - i * TAG_MS));
-    nach.set(tag, leer(tag));
+  const after: Map<string, DailyValue> = new Map();
+  for (let i = days - 1; i >= 0; i--) {
+    const tag = tagFrom(new Date(Date.now() - i * TAG_MS));
+    after.set(tag, leer(tag));
   }
-  const hol = (tag: string): Tageswert | undefined => nach.get(tag);
+  const getValue = (tag: string): DailyValue | undefined => after.get(tag);
 
-  const [erfahrungen, kosten, freigaben, gemeldet, stoerungen] = await Promise.all([
-    db.select().from(erfahrungenTable).where(gte(erfahrungenTable.createdAt, seit)),
-    db.select().from(tageskostenTable).where(gte(tageskostenTable.tag, seitTag)),
-    db.select().from(approvals).where(gte(approvals.createdAt, seit)),
-    db.select().from(meldungen).where(gte(meldungen.createdAt, seit)),
-    db.select().from(debugLogTable).where(gte(debugLogTable.createdAt, seit)),
+  const [experiences, cost, approvalsValue, reported, disruptions] = await Promise.all([
+    db.select().from(experiencesTable).where(gte(experiencesTable.createdAt, since)),
+    db.select().from(dailyCostsTable).where(gte(dailyCostsTable.tag, sinceTag)),
+    db.select().from(approvals).where(gte(approvals.createdAt, since)),
+    db.select().from(notifications).where(gte(notifications.createdAt, since)),
+    db.select().from(debugLogTable).where(gte(debugLogTable.createdAt, since)),
   ]);
 
-  for (const e of erfahrungen) {
-    const t = hol(tagVon(e.createdAt));
+  for (const e of experiences) {
+    const t = getValue(tagFrom(e.createdAt));
     if (!t) continue;
     t.werkzeugAufrufe++;
     if (!e.gelungen) t.werkzeugFehler++;
@@ -145,8 +145,8 @@ export async function zeitreihe(tage = 14): Promise<Tageswert[]> {
    * the sum of ratios.
    */
   const cache: Map<string, { aus: number; gesamt: number }> = new Map();
-  for (const k of kosten) {
-    const t = hol(k.tag);
+  for (const k of cost) {
+    const t = getValue(k.tag);
     if (!t) continue;
     t.modellAufrufe += k.aufrufe;
     t.tokenRein += k.rein;
@@ -168,26 +168,26 @@ export async function zeitreihe(tage = 14): Promise<Tageswert[]> {
     cache.set(k.tag, c);
   }
 
-  for (const a of freigaben) {
-    const t = hol(tagVon(a.createdAt));
+  for (const a of approvalsValue) {
+    const t = getValue(tagFrom(a.createdAt));
     if (!t) continue;
     t.freigabenGefragt++;
     if (a.status === "allowed" || a.status === "used") t.freigabenErteilt++;
   }
 
-  for (const m of gemeldet) {
-    const t = hol(tagVon(m.createdAt));
+  for (const m of reported) {
+    const t = getValue(tagFrom(m.createdAt));
     if (t) t.meldungenNeu++;
   }
 
-  for (const s of stoerungen) {
-    const t = hol(tagVon(s.createdAt));
+  for (const s of disruptions) {
+    const t = getValue(tagFrom(s.createdAt));
     if (t) t.stoerungen++;
   }
 
-  for (const t of nach.values()) {
+  for (const t of after.values()) {
     t.fehlerquote =
-      t.werkzeugAufrufe >= MINDESTMENGE ? t.werkzeugFehler / t.werkzeugAufrufe : null;
+      t.werkzeugAufrufe >= MINIMUM_QUANTITY ? t.werkzeugFehler / t.werkzeugAufrufe : null;
     const c = cache.get(t.tag);
     /*
      * Capped, and this is not a mistrust of the bill, but of the future: a quota above 100% is
@@ -197,7 +197,7 @@ export async function zeitreihe(tage = 14): Promise<Tageswert[]> {
     t.cacheQuote = c && c.gesamt > 0 ? Math.min(1, c.aus / c.gesamt) : null;
   }
 
-  return [...nach.values()];
+  return [...after.values()];
 }
 
 /*
@@ -207,50 +207,50 @@ export async function zeitreihe(tage = 14): Promise<Tageswert[]> {
  * QUANTITIES is scaled with the already past share of the day; QUOTAS do not need this, they are
  * already standardized.
  */
-export function auffaelligkeiten(reihe: Tageswert[], jetzt = new Date()): Auffaelligkeit[] {
-  if (reihe.length < 3) return [];
-  const heute = reihe[reihe.length - 1];
-  const vortage = reihe.slice(0, -1);
-  const anteil = anteilDesTages(jetzt);
-  const befunde: Auffaelligkeit[] = [];
+function anomalies(row: DailyValue[], nowValue = new Date()): Anomaly[] {
+  if (row.length < 3) return [];
+  const today = row[row.length - 1];
+  const previousDays = row.slice(0, -1);
+  const share = shareDesTages(nowValue);
+  const findings: Anomaly[] = [];
 
-  const prozent = (v: number) => `${Math.round(v * 100)} %`;
+  const percent = (v: number) => `${Math.round(v * 100)} %`;
 
   // Tools fail more often than usual
-  const quoten = vortage.map((t) => t.fehlerquote).filter((q): q is number => q !== null);
-  if (heute.fehlerquote !== null && quoten.length >= 2) {
-    const ueblich = median(quoten);
+  const quotas = previousDays.map((t) => t.fehlerquote).filter((q): q is number => q !== null);
+  if (today.fehlerquote !== null && quotas.length >= 2) {
+    const usual = median(quotas);
     /*
      * At a standard rate of 2%, a doubling to 4% would be an alarm without cause; at 40%, a double
      * would be unattainable and the result would never be obtained.
      */
-    if (heute.fehlerquote >= ueblich + 0.15) {
-      befunde.push({
+    if (today.fehlerquote >= usual + 0.15) {
+      findings.push({
         kennzahl: "werkzeug-fehlerquote",
-        heute: heute.fehlerquote,
-        ueblich,
-        schwere: heute.fehlerquote >= ueblich + 0.3 ? "warnung" : "hinweis",
+        heute: today.fehlerquote,
+        ueblich: usual,
+        schwere: today.fehlerquote >= usual + 0.3 ? "warnung" : "hinweis",
         satz:
-          `Heute scheitern ${prozent(heute.fehlerquote)} der Werkzeugaufrufe ` +
-          `(${heute.werkzeugFehler} von ${heute.werkzeugAufrufe}). Üblich sind ` +
-          `${prozent(ueblich)}.`,
+          `Heute scheitern ${percent(today.fehlerquote)} der Werkzeugaufrufe ` +
+          `(${today.werkzeugFehler} von ${today.werkzeugAufrufe}). Üblich sind ` +
+          `${percent(usual)}.`,
       });
     }
   }
 
   // The cache no longer works – — — — – – –
-  const cq = vortage.map((t) => t.cacheQuote).filter((q): q is number => q !== null);
-  if (heute.cacheQuote !== null && cq.length >= 2) {
-    const ueblich = median(cq);
-    if (ueblich >= 0.2 && heute.cacheQuote <= ueblich - 0.2) {
-      befunde.push({
+  const cq = previousDays.map((t) => t.cacheQuote).filter((q): q is number => q !== null);
+  if (today.cacheQuote !== null && cq.length >= 2) {
+    const usual = median(cq);
+    if (usual >= 0.2 && today.cacheQuote <= usual - 0.2) {
+      findings.push({
         kennzahl: "cache-quote",
-        heute: heute.cacheQuote,
-        ueblich,
+        heute: today.cacheQuote,
+        ueblich: usual,
         schwere: "hinweis",
         satz:
-          `Vom Prompt kommen heute nur ${prozent(heute.cacheQuote)} aus dem Cache, ` +
-          `sonst ${prozent(ueblich)}. Das schlägt direkt auf die Rechnung durch.`,
+          `Vom Prompt kommen heute nur ${percent(today.cacheQuote)} aus dem Cache, ` +
+          `sonst ${percent(usual)}. Das schlägt direkt auf die Rechnung durch.`,
       });
     }
   }
@@ -258,95 +258,95 @@ export function auffaelligkeiten(reihe: Tageswert[], jetzt = new Date()): Auffae
   /*
    * Two hours ago, UTC didn't tell you that: a single run at 00:30 exceeds any scaled expectation.
    */
-  if (anteil * 24 < FRUEHESTENS_NACH_H) return befunde;
+  if (share * 24 < EARLIEST_AFTER_H) return findings;
 
-  const mengeVergleichen = (
-    kennzahl: string,
-    wert: (t: Tageswert) => number,
-    untergrenze: number,
-    satz: (heuteWert: number, erwartet: number) => string,
+  const amountCompare = (
+    metric: string,
+    value: (t: DailyValue) => number,
+    lowerLimit: number,
+    sentence: (todayValue: number, expected: number) => string,
   ) => {
-    const erwartet = median(vortage.map(wert)) * anteil;
-    const ist = wert(heute);
-    if (ist < untergrenze || erwartet <= 0) return;
-    if (ist >= erwartet * 2) {
-      befunde.push({
-        kennzahl,
-        heute: ist,
-        ueblich: erwartet,
-        schwere: ist >= erwartet * 4 ? "warnung" : "hinweis",
-        satz: satz(ist, erwartet),
+    const expected = median(previousDays.map(value)) * share;
+    const is = value(today);
+    if (is < lowerLimit || expected <= 0) return;
+    if (is >= expected * 2) {
+      findings.push({
+        kennzahl: metric,
+        heute: is,
+        ueblich: expected,
+        schwere: is >= expected * 4 ? "warnung" : "hinweis",
+        satz: sentence(is, expected),
       });
     }
   };
 
-  mengeVergleichen(
+  amountCompare(
     "tokenverbrauch",
     (t) => t.tokenGesamt ?? (t.tokenRein + t.tokenRaus),
     100_000,
-    (ist, erwartet) =>
-      `Bis jetzt ${ist.toLocaleString("de-DE")} Tokens verbraucht — um diese Uhrzeit ` +
-      `wären ${Math.round(erwartet).toLocaleString("de-DE")} üblich.`,
+    (is, expected) =>
+      `Bis jetzt ${is.toLocaleString("de-DE")} Tokens verbraucht — um diese Uhrzeit ` +
+      `wären ${Math.round(expected).toLocaleString("de-DE")} üblich.`,
   );
 
-  mengeVergleichen(
+  amountCompare(
     "stoerungen",
     (t) => t.stoerungen,
     5,
-    (ist, erwartet) =>
-      `${ist} Störungen im Fehlerprotokoll, üblich wären um diese Zeit ` +
-      `${Math.round(erwartet)}.`,
+    (is, expected) =>
+      `${is} Störungen im Fehlerprotokoll, üblich wären um diese Zeit ` +
+      `${Math.round(expected)}.`,
   );
 
-  return befunde;
+  return findings;
 }
 
 /** The most common failures of today, with the reason — not just the number. */
-async function schlechtesteWerkzeuge(): Promise<Kennzahlen["schlechtesteWerkzeuge"]> {
-  const heute = new Date();
-  const mitternacht = new Date(
-    Date.UTC(heute.getUTCFullYear(), heute.getUTCMonth(), heute.getUTCDate()),
+async function worstTools(): Promise<Metrics["schlechtesteWerkzeuge"]> {
+  const today = new Date();
+  const midnight = new Date(
+    Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()),
   );
   const rows = await db
     .select()
-    .from(erfahrungenTable)
-    .where(gte(erfahrungenTable.createdAt, mitternacht));
+    .from(experiencesTable)
+    .where(gte(experiencesTable.createdAt, midnight));
 
-  const nach = new Map<string, { fehler: number; gruende: Map<string, number> }>();
+  const after = new Map<string, { fehler: number; gruende: Map<string, number> }>();
   for (const r of rows) {
     if (r.gelungen) continue;
-    const schluessel = r.kontext ? `${r.werkzeug}@${r.kontext}` : r.werkzeug;
-    const e = nach.get(schluessel) ?? { fehler: 0, gruende: new Map() };
+    const key = r.kontext ? `${r.werkzeug}@${r.kontext}` : r.werkzeug;
+    const e = after.get(key) ?? { fehler: 0, gruende: new Map() };
     e.fehler++;
     const g = (r.grund || "ohne Grund").slice(0, 160);
     e.gruende.set(g, (e.gruende.get(g) ?? 0) + 1);
-    nach.set(schluessel, e);
+    after.set(key, e);
   }
 
-  return [...nach.entries()]
+  return [...after.entries()]
     .filter(([, e]) => e.fehler >= 2)
     .sort((a, b) => b[1].fehler - a[1].fehler)
     .slice(0, 5)
-    .map(([schluessel, e]) => ({
-      schluessel,
+    .map(([key, e]) => ({
+      schluessel: key,
       fehler: e.fehler,
       grund: [...e.gruende.entries()].sort((a, b) => b[1] - a[1])[0][0],
     }));
 }
 
-export async function kennzahlen(tage = 14): Promise<Kennzahlen> {
-  const reihe = await zeitreihe(tage);
-  const [offeneFreigaben, offeneMeldungen, schlechteste] = await Promise.all([
+async function metrics(days = 14): Promise<Metrics> {
+  const row = await timeSeries(days);
+  const [pendingApprovals, pendingNotifications, worst] = await Promise.all([
     db.select().from(approvals).where(eq(approvals.status, "pending")),
-    db.select().from(meldungen).where(eq(meldungen.status, "offen")),
-    schlechtesteWerkzeuge(),
+    db.select().from(notifications).where(eq(notifications.status, "offen")),
+    worstTools(),
   ]);
 
   return {
-    reihe,
-    auffaelligkeiten: auffaelligkeiten(reihe),
-    jetzt: { freigabenOffen: offeneFreigaben.length, meldungenOffen: offeneMeldungen.length },
-    schlechtesteWerkzeuge: schlechteste,
+    reihe: row,
+    auffaelligkeiten: anomalies(row),
+    jetzt: { freigabenOffen: pendingApprovals.length, meldungenOffen: pendingNotifications.length },
+    schlechtesteWerkzeuge: worst,
   };
 }
 
@@ -357,24 +357,24 @@ export async function kennzahlen(tage = 14): Promise<Kennzahlen> {
  * "everything normal" would be text, which he leaves after three days - and then he also leaves the
  * one who says something.
  */
-export async function kennzahlenHinweis(): Promise<string> {
+async function metricsHint(): Promise<string> {
   try {
-    const k = await kennzahlen(14);
+    const k = await metrics(14);
     if (k.auffaelligkeiten.length === 0) return "";
 
-    const zeilen = k.auffaelligkeiten.map(
+    const lines = k.auffaelligkeiten.map(
       (a) => `- ${a.schwere === "warnung" ? "WARNUNG" : "Hinweis"}: ${a.satz}`,
     );
 
     if (k.schlechtesteWerkzeuge.length > 0) {
-      zeilen.push("  Was heute am häufigsten scheitert:");
+      lines.push("  Was heute am häufigsten scheitert:");
       for (const w of k.schlechtesteWerkzeuge.slice(0, 3)) {
-        zeilen.push(`  - ${w.schluessel}: ${w.fehler}× — ${w.grund}`);
+        lines.push(`  - ${w.schluessel}: ${w.fehler}× — ${w.grund}`);
       }
     }
 
     return (
-      `\n\nWAS HEUTE ANDERS LÄUFT ALS SONST:\n${zeilen.join("\n")}\n` +
+      `\n\nWAS HEUTE ANDERS LÄUFT ALS SONST:\n${lines.join("\n")}\n` +
       `Das ist kein Auftrag. Aber wenn du gleich dasselbe Werkzeug brauchst, ` +
       `weißt du jetzt, woran es liegt.`
     );
@@ -393,15 +393,15 @@ export async function kennzahlenHinweis(): Promise<string> {
  * is open. Therefore, the subject wears the KENNNBEL and not the measured value – otherwise each
  * percentage point would be a new subject and the block would be ineffective.
  */
-export async function meldeAuffaelligkeiten(): Promise<number> {
+async function reportAnomalies(): Promise<number> {
   try {
-    const k = await kennzahlen(14);
-    const warnungen = k.auffaelligkeiten.filter((a) => a.schwere === "warnung");
-    if (warnungen.length === 0) return 0;
+    const k = await metrics(14);
+    const warnings = k.auffaelligkeiten.filter((a) => a.schwere === "warnung");
+    if (warnings.length === 0) return 0;
 
-    const { meldeDichBeimBetreiber } = await import("./notify");
-    let gemeldet = 0;
-    for (const a of warnungen) {
+    const { meldeDichBeimBetreiber: reportYouDuringOperator } = await import("./notify");
+    let reported = 0;
+    for (const a of warnings) {
       const details =
         a.kennzahl === "werkzeug-fehlerquote" && k.schlechtesteWerkzeuge.length > 0
           ? `\n\nWas dabei am häufigsten scheitert:\n` +
@@ -409,15 +409,26 @@ export async function meldeAuffaelligkeiten(): Promise<number> {
               .map((w) => `- ${w.schluessel}: ${w.fehler}× — ${w.grund}`)
               .join("\n")
           : "";
-      await meldeDichBeimBetreiber({
+      await reportYouDuringOperator({
         betreff: `Auffällig: ${a.kennzahl}`,
         text: `${a.satz}${details}\n\nGemessen über die letzten 14 Tage, Vergleich gegen den Median der Vortage.`,
       });
-      gemeldet++;
+      reported++;
     }
-    return gemeldet;
+    return reported;
   } catch (err) {
     logger.warn({ err }, "Abnormalities could not be reported");
     return 0;
   }
 }
+
+// Preserve the existing module API for consumers.
+export type { DailyValue as Tageswert };
+export type { Anomaly as Auffaelligkeit };
+export type { Metrics as Kennzahlen };
+export { shareDesTages as anteilDesTages };
+export { timeSeries as zeitreihe };
+export { anomalies as auffaelligkeiten };
+export { metrics as kennzahlen };
+export { metricsHint as kennzahlenHinweis };
+export { reportAnomalies as meldeAuffaelligkeiten };

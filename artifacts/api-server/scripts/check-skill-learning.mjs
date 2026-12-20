@@ -19,36 +19,36 @@ await build({ entryPoints: [join(process.cwd(), "src/lib/skill-learning-core.ts"
 try {
   const k = await import(`file://${out}`);
   const s = (tool, ok = true, input = "{}") => ({ tool, ok, input });
-  const lauf = (id, schritte, bewertung) => ({ messageId: id, conversationId: id, aufgabe: `Aufgabe ${id}`, schritte, bewertung });
-  const audit = (id, b) => lauf(id, [s("fetch_url"), s("query_memory"), s("browse_page"), s("email_send")], b);
+  const run = (id, steps, ratingValue) => ({ messageId: id, conversationId: id, aufgabe: `Aufgabe ${id}`, schritte: steps, bewertung: ratingValue });
+  const audit = (id, b) => run(id, [s("fetch_url"), s("query_memory"), s("browse_page"), s("email_send")], b);
 
   // Erfolg
   assert.equal(k.erfolgreich(audit(1)), false, "tool traces alone are not task success");
   assert.equal(k.erfolgreich(audit(2, false)), false, "Daumen runter ist nie Erfolg");
-  assert.equal(k.erfolgreich(lauf(3, [s("a", false)], true)), true, "Daumen hoch ist immer Erfolg");
-  assert.equal(k.erfolgreich(lauf(4, [s("a"), s("b"), s("c", false)])), false, "letzter Schritt gescheitert");
-  assert.equal(k.erfolgreich(lauf(5, [s("a"), s("b")])), false, "zu kurz");
+  assert.equal(k.erfolgreich(run(3, [s("a", false)], true)), true, "Daumen hoch ist immer Erfolg");
+  assert.equal(k.erfolgreich(run(4, [s("a"), s("b"), s("c", false)])), false, "letzter Schritt gescheitert");
+  assert.equal(k.erfolgreich(run(5, [s("a"), s("b")])), false, "zu kurz");
   assert.equal(k.signatur(audit(1)), "browse_page+email_send+fetch_url", "Rauschen raus, sortiert");
 
   // Gruppen
-  const laeufe = [audit(1), audit(2), audit(3), audit(4, false), lauf(9, [s("x"), s("y"), s("z")])];
-  const g = k.gruppen(laeufe);
+  const runs = [audit(1), audit(2), audit(3), audit(4, false), run(9, [s("x"), s("y"), s("z")])];
+  const g = k.gruppen(runs);
   assert.equal(g.length, 1);
   assert.equal(g[0].laeufe.length, 3);
-  assert.deepEqual(k.gruppen(laeufe.slice(0, 2)), [], "zwei Laeufe reichen nicht");
-  assert.deepEqual(k.gruppen(laeufe, new Set([g[0].signatur])), [], "bekannte Signatur nicht doppelt");
-  assert.deepEqual(k.gruppen([1, 2, 3].map((i) => lauf(i, [s("skill_lesen"), s("fetch_url"), s("fetch_url")]))), [], "ein Werkzeug ist kein Ablauf");
+  assert.deepEqual(k.gruppen(runs.slice(0, 2)), [], "zwei Laeufe reichen nicht");
+  assert.deepEqual(k.gruppen(runs, new Set([g[0].signatur])), [], "bekannte Signatur nicht doppelt");
+  assert.deepEqual(k.gruppen([1, 2, 3].map((i) => run(i, [s("skill_lesen"), s("fetch_url"), s("fetch_url")]))), [], "ein Werkzeug ist kein Ablauf");
 
   // Balance sheet and sample
-  const mit = (id, rating, key="12:abc") => lauf(id, [
+  const including = (id, rating, key="12:abc") => run(id, [
     {...s("skill_lesen",true,'{"name":"seo-check"}'),result:`SKILL seo-check (v2) [${key}]`},
     s("fetch_url"), s("browse_page")
   ],rating);
-  assert.deepEqual(k.gelesenSkills(mit(1, true)), ["seo-check"]);
-  assert.equal(k.bilanzen([mit(1),mit(2)]).size,0);
-  const scores = k.bilanzen([mit(1,true),mit(2,true),mit(3,false),mit(4,true,"12:def"),
-    {...mit(5,true),aufgabe:" AUFGABE  1 "}, {...mit(6,true),aufgabe:" "},
-    lauf(7,[mit(7,true).schritte[0],mit(7,true,"13:abc").schritte[0]],true)]);
+  assert.deepEqual(k.gelesenSkills(including(1, true)), ["seo-check"]);
+  assert.equal(k.bilanzen([including(1),including(2)]).size,0);
+  const scores = k.bilanzen([including(1,true),including(2,true),including(3,false),including(4,true,"12:def"),
+    {...including(5,true),aufgabe:" AUFGABE  1 "}, {...including(6,true),aufgabe:" "},
+    run(7,[including(7,true).schritte[0],including(7,true,"13:abc").schritte[0]],true)]);
   assert.deepEqual(scores.get("12:abc"), { erfolge: 2, fehlschlaege: 1 });
   assert.deepEqual(scores.get("12:def"), { erfolge: 1, fehlschlaege: 0 });
   assert.equal(scores.size,2);
@@ -59,9 +59,9 @@ try {
   for (const bad of [{}, {laeufe:[1,2,3],trainingTaskHashes:[old]}, {laeufe:[1,2,3],trainingTaskHashes:[old,old,null]}]) {
     assert.equal(k.sourceExampleKeys(bad), null);
   }
-  assert.deepEqual(k.bilanzen([mit(1,true),mit(2,true),mit(1,false)],
+  assert.deepEqual(k.bilanzen([including(1,true),including(2,true),including(1,false)],
     new Map([["12:abc",keys]])).get("12:abc"),{erfolge:1,fehlschlaege:1});
-  assert.equal(k.bilanzen([mit(1,true),mit(2,true)], new Map([["12:abc",null]])).size,0);
+  assert.equal(k.bilanzen([including(1,true),including(2,true)], new Map([["12:abc",null]])).size,0);
   assert.equal(k.naechsterStatus("probe", { erfolge: 2, fehlschlaege: 0 }), "aktiv");
   assert.equal(k.naechsterStatus("probe", { erfolge: 3, fehlschlaege: 2 }), "entwurf", "zwei Fehlschlaege wiegen schwerer");
   assert.equal(k.naechsterStatus("probe", { erfolge: 1, fehlschlaege: 1 }), null);

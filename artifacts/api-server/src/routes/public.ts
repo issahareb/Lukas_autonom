@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { merkeVerbrauch } from "../lib/ai/model-client";
+import { merkeVerbrauch as recordUsage } from "../lib/ai/model-client";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import type OpenAI from "openai";
@@ -9,15 +9,15 @@ import { memoriesTable } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai";
 import { buildPublicSystemPrompt } from "../lib/public-prompt";
-import { anfrageVonWebsite } from "../lib/notify";
+import { anfrageVonWebsite as enquiryFromWebsite } from "../lib/notify";
 import { logger } from "../lib/logger";
-import { gleicherToken } from "../middlewares/safeguards";
+import { gleicherToken as sameToken } from "../middlewares/safeguards";
 import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
-import { erstelleRateLimiter } from "../lib/client-ip";
-import { websiteChatPrompt, angebotAbschnitt, KONTAKTKARTE_TOOL, bereinigeKontaktkarte } from "../lib/sales";
-import { faktenFilter } from "../lib/fact-check";
-import { merkeFund, zaehleAntwort } from "../lib/daily-report";
+import { erstelleRateLimiter as createRateLimiter } from "../lib/client-ip";
+import { websiteChatPrompt, angebotAbschnitt as offerSection, KONTAKTKARTE_TOOL as CONTACT_CARD_TOOL, bereinigeKontaktkarte as cleanContactCard } from "../lib/sales";
+import { faktenFilter as factsFilter } from "../lib/fact-check";
+import { merkeFund as recordFund, zaehleAntwort as countAnswer } from "../lib/daily-report";
 
 const router = Router();
 
@@ -29,14 +29,14 @@ const router = Router();
  * router, so it is unlocked in the account. And then, by the way, you can choose.
  */
 const PUBLIC_MODEL = process.env.LUKAS_PUBLIC_MODEL?.trim() || "gpt-4.1-mini";
-const VERTRIEBS_CHAT_MODEL = process.env.LUKAS_VERTRIEBS_CHAT_MODEL?.trim() || PUBLIC_MODEL;
+const SALES_CHAT_MODEL = process.env.LUKAS_VERTRIEBS_CHAT_MODEL?.trim() || PUBLIC_MODEL;
 const PUBLIC_FALLBACK_MODEL = process.env.LUKAS_PUBLIC_FALLBACK_MODEL?.trim() || "gpt-4o-mini";
 
 const ELEVENLABS_BASE = "https://api.elevenlabs.io/v1";
 
 // Rate limit per visitor — — The address comes from lib/client-ip.ts: only Koepfe, the Railway or
 // Cloudflare itself set.
-const rateLimit = erstelleRateLimiter();
+const rateLimit = createRateLimiter();
 
 // ORIGIN TEST (only for the browser widget, not for the ElevenLabs Custom LLM endpoint — which is
 // accessed by ElevenLables on the server side and has no browser original; instead, it is protected
@@ -54,7 +54,7 @@ const ALLOWED_WIDGET_HOSTS = [
 // LUKAS_VERTRIEBS_CHAT_ORIGINS: comma-separated origins (https://...) of the company website with
 // the sales text chat. Voice endpoints keep their own host list. Prompt: lib/sales.ts (together
 // with the phone).
-const VERTRIEBS_CHAT_ORIGINS = new Set(
+const SALES_CHAT_ORIGINS = new Set(
   (process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter((o) => /^https:\/\/[a-z0-9.-]+$/i.test(o)),
 );
 
@@ -100,7 +100,7 @@ router.get("/public/token-check", (req, res) => {
 });
 
 // Short, favorable additional call AFTER the actual answer: proposes a natural follow-up question,
-// appropriate to the exchange just conducted – not generically, but specifically to what Luke has
+// appropriate to the exchange just conducted – not generically, but specifically to what Lukas has
 // just answered. Mistakes here must never break the chat (see .catch at the call location).
 async function suggestFollowUp(
   convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
@@ -123,16 +123,16 @@ async function suggestFollowUp(
       { role: "assistant", content: answer.slice(0, 800) },
     ],
   });
-  merkeVerbrauch(PUBLIC_MODEL, resp.usage, "openai", "portfolio");
+  recordUsage(PUBLIC_MODEL, resp.usage, "openai", "portfolio");
   const suggestion = resp.choices[0]?.message?.content?.trim() ?? "";
   return suggestion.length > 0 && suggestion.length < 160 ? suggestion : null;
 }
 
 // PUBLIC CHAT (SSE) Strategie stateless: the client sends the previous conversation with it.
 router.post("/public/chat", async (req, res) => {
-  const vertriebsChat = VERTRIEBS_CHAT_ORIGINS.has(req.headers.origin ?? "");
+  const salesChat = SALES_CHAT_ORIGINS.has(req.headers.origin ?? "");
   try {
-    if (!vertriebsChat && !requireWidgetOrigin(req, res)) return;
+    if (!salesChat && !requireWidgetOrigin(req, res)) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000, "chat")) {
       return void res.status(429).json({ error: "Zu viele Anfragen — kurz warten." });
     }
@@ -160,9 +160,9 @@ router.post("/public/chat", async (req, res) => {
       return void res.status(400).json({ error: "last message must be from user" });
     }
 
-    const systemPrompt = vertriebsChat ? websiteChatPrompt() : await buildPublicSystemPrompt();
-    const model = vertriebsChat ? VERTRIEBS_CHAT_MODEL : PUBLIC_MODEL;
-    const quelle = "portfolio" as const;
+    const systemPrompt = salesChat ? websiteChatPrompt() : await buildPublicSystemPrompt();
+    const model = salesChat ? SALES_CHAT_MODEL : PUBLIC_MODEL;
+    const sourceValue = "portfolio" as const;
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -176,25 +176,25 @@ router.post("/public/chat", async (req, res) => {
      * model only, as long as nothing has been streamed: after that a second attempt would double a
      * half answer.
      */
-    const anfrage = (m: string) => openai.chat.completions.create({
+    const enquiry = (m: string) => openai.chat.completions.create({
       model: m,
       max_completion_tokens: 400,
       messages: [{ role: "system", content: systemPrompt }, ...convo],
-      ...(vertriebsChat ? { tools: [KONTAKTKARTE_TOOL], tool_choice: "auto" as const, parallel_tool_calls: false } : {}),
-      prompt_cache_key: vertriebsChat ? "lukas-vertriebs-chat" : "lukas-widget-chat",
+      ...(salesChat ? { tools: [CONTACT_CARD_TOOL], tool_choice: "auto" as const, parallel_tool_calls: false } : {}),
+      prompt_cache_key: salesChat ? "lukas-vertriebs-chat" : "lukas-widget-chat",
       stream: true,
       stream_options: { include_usage: true },
     });
-    let verwendet = model;
+    let used = model;
     let stream;
     try {
-      stream = await anfrage(model);
+      stream = await enquiry(model);
     } catch (err) {
       if (PUBLIC_FALLBACK_MODEL === model) throw err;
       logger.warn({ err, model }, "Public Chat: Replacement model");
       recordDebugEvent("public/chat", err);
-      verwendet = PUBLIC_FALLBACK_MODEL;
-      stream = await anfrage(PUBLIC_FALLBACK_MODEL);
+      used = PUBLIC_FALLBACK_MODEL;
+      stream = await enquiry(PUBLIC_FALLBACK_MODEL);
     }
 
     /*
@@ -203,47 +203,47 @@ router.post("/public/chat", async (req, res) => {
      */
     // In the sales chat, only the company knowledge counts as a source, not the guide: its example
     // numbers ("5 minutes") are no promises.
-    const filter = faktenFilter(
-      [vertriebsChat ? angebotAbschnitt("web") : systemPrompt, ...convo.filter((m) => m.role === "user").map((m) => String(m.content))],
-      (fund) => merkeFund("web", fund, true),
+    const filter = factsFilter(
+      [salesChat ? offerSection("web") : systemPrompt, ...convo.filter((m) => m.role === "user").map((m) => String(m.content))],
+      (fund) => recordFund("web", fund, true),
     );
     let full = "";
-    let werkzeugArgumente = "";
-    let werkzeugName = "";
-    const sende = (text: string) => {
+    let toolArguments = "";
+    let toolName = "";
+    const send = (text: string) => {
       if (!text) return;
       full += text;
       res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
     };
     for await (const chunk of stream) {
-      if (chunk.usage) merkeVerbrauch(verwendet, chunk.usage, "openai", quelle);
+      if (chunk.usage) recordUsage(used, chunk.usage, "openai", sourceValue);
       const delta = chunk.choices[0]?.delta;
-      if (delta?.content) sende(filter.push(delta.content));
+      if (delta?.content) send(filter.push(delta.content));
       for (const call of delta?.tool_calls ?? []) {
-        if (call.function?.name) werkzeugName = call.function.name;
-        if (call.function?.arguments) werkzeugArgumente += call.function.arguments;
+        if (call.function?.name) toolName = call.function.name;
+        if (call.function?.arguments) toolArguments += call.function.arguments;
       }
     }
-    sende(filter.ende());
-    if (full.trim()) zaehleAntwort("web");
+    send(filter.ende());
+    if (full.trim()) countAnswer("web");
 
     // The card has no effect on the server – the widget shows it, the visitor sends it himself via
     // the contact form of the website.
-    if (vertriebsChat && werkzeugName === KONTAKTKARTE_TOOL.function.name) {
-      let karte = null;
-      try { karte = bereinigeKontaktkarte(JSON.parse(werkzeugArgumente || "{}")); } catch { /* ungueltig: keine Karte */ }
-      if (karte) {
+    if (salesChat && toolName === CONTACT_CARD_TOOL.function.name) {
+      let card = null;
+      try { card = cleanContactCard(JSON.parse(toolArguments || "{}")); } catch { /* ungueltig: keine Karte */ }
+      if (card) {
         if (!full.trim()) {
-          full = kartenSatz(convo[convo.length - 1].content as string);
+          full = cardsSentence(convo[convo.length - 1].content as string);
           res.write(`data: ${JSON.stringify({ content: full })}\n\n`);
         }
-        res.write(`data: ${JSON.stringify({ kontaktkarte: karte })}\n\n`);
+        res.write(`data: ${JSON.stringify({ kontaktkarte: card })}\n\n`);
       }
     }
 
     if (full.trim()) {
       res.write(`data: ${JSON.stringify({ answerComplete: true })}\n\n`);
-      if (!vertriebsChat) {
+      if (!salesChat) {
         const suggestion = await suggestFollowUp(convo, full).catch(() => null);
         if (suggestion) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
       }
@@ -266,9 +266,9 @@ router.post("/public/chat", async (req, res) => {
 });
 
 /** Set to the map if the model has only called the tool. */
-function kartenSatz(letzteNachricht: string): string {
-  if (/\b(the|and|please|website|price|call)\b/i.test(letzteNachricht)) return "I've put your details together — check them and send them off.";
-  if (/\b(el|la|que|por favor|precio|llamada)\b/i.test(letzteNachricht)) return "He preparado tus datos: revísalos y envíalos.";
+function cardsSentence(lastMessage: string): string {
+  if (/\b(the|and|please|website|price|call)\b/i.test(lastMessage)) return "I've put your details together — check them and send them off.";
+  if (/\b(el|la|que|por favor|precio|llamada)\b/i.test(lastMessage)) return "He preparado tus datos: revísalos y envíalos.";
   return "Ich habe deine Angaben zusammengestellt — prüf sie kurz und schick sie ab.";
 }
 
@@ -449,7 +449,7 @@ router.post("/public/realtime-session", (_req, res) => {
 // that a request needs. Auth: Bearer QUESTION_TOKEN. No Origin check, because the caller is the
 // server route of the site, not the visitor's browser — so there is no Origin at all. The token is
 // on both sides as an Env variable and never reaches the browser.
-const PROJEKTARTEN = [
+const PROJECT_TYPES = [
   "Komplett neue Website",
   "Bestehende Website überarbeiten",
   "Automatisierung",
@@ -465,7 +465,7 @@ router.post("/public/anfrage", async (req, res) => {
     }
     const header = req.headers.authorization;
     const provided = header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
-    if (!gleicherToken(provided, token)) {
+    if (!sameToken(provided, token)) {
       recordDebugEvent(
         "public/anfrage",
         `401 Unauthorized — Bearer-Header ${header ? "vorhanden, aber falscher Token" : "fehlt komplett"}`,
@@ -484,12 +484,12 @@ router.post("/public/anfrage", async (req, res) => {
     const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
     const name = str(body.name, 120);
     const email = str(body.email, 200);
-    const nachricht = str(body.nachricht ?? body.message, 5000);
-    const firma = str(body.firma ?? body.company, 160);
-    const quelle = str(body.quelle ?? body.source, 200);
-    const projektartRoh = str(body.projektart ?? body.projectType, 120);
+    const messageValue = str(body.nachricht ?? body.message, 5000);
+    const companyValue = str(body.firma ?? body.company, 160);
+    const sourceValue = str(body.quelle ?? body.source, 200);
+    const projectTypeRaw = str(body.projektart ?? body.projectType, 120);
 
-    if (!name || !email || !nachricht) {
+    if (!name || !email || !messageValue) {
       return void res.status(422).json({ error: "name, email und nachricht sind Pflicht" });
     }
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(email)) {
@@ -498,10 +498,10 @@ router.post("/public/anfrage", async (req, res) => {
 
     // Return to the familiar list instead of accepting free text: the subject is built from it, and
     // a foreign string in it makes the message list unreadable.
-    const projektart =
-      PROJEKTARTEN.find((p) => p.toLowerCase() === projektartRoh.toLowerCase()) ?? "Anfrage ohne Projektart";
+    const projectTypeValue =
+      PROJECT_TYPES.find((p) => p.toLowerCase() === projectTypeRaw.toLowerCase()) ?? "Anfrage ohne Projektart";
 
-    const row = await anfrageVonWebsite({ name, email, projektart, firma, nachricht, quelle });
+    const row = await enquiryFromWebsite({ name, email, projektart: projectTypeValue, firma: companyValue, nachricht: messageValue, quelle: sourceValue });
     res.status(201).json({ ok: true, id: row.id });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -525,7 +525,7 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
     }
     const header = req.headers.authorization;
     const provided = header?.startsWith("Bearer ") ? header.slice(7).trim() : undefined;
-    if (!gleicherToken(provided, token)) {
+    if (!sameToken(provided, token)) {
       recordDebugEvent(
         "public/llm",
         `401 Unauthorized — Bearer-Header ${header ? "vorhanden, aber falscher Token" : "fehlt komplett"}`,
@@ -594,7 +594,7 @@ ${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
         max_completion_tokens: 300,
         messages: messagesForModel,
       });
-      merkeVerbrauch(PUBLIC_MODEL, response.usage, "openai", "portfolio");
+      recordUsage(PUBLIC_MODEL, response.usage, "openai", "portfolio");
       const text = response.choices[0]?.message?.content ?? "";
       if (!text.trim()) {
         const lastUserMsg = String(convo[convo.length - 1]?.content ?? "").slice(0, 200);
@@ -649,7 +649,7 @@ ${extraSystem ? `\nZUSATZKONTEXT DES VOICE-AGENTEN:\n${extraSystem}` : ""}`;
     let receivedAnyContent = false;
     let lastFinishReason: string | null | undefined;
     for await (const ev of stream) {
-      if (ev.usage) merkeVerbrauch(PUBLIC_MODEL, ev.usage, "openai", "portfolio");
+      if (ev.usage) recordUsage(PUBLIC_MODEL, ev.usage, "openai", "portfolio");
       const delta = ev.choices[0]?.delta?.content;
       if (delta) {
         receivedAnyContent = true;

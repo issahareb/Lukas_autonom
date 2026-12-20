@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ohneAuftragsKontext } from "./usage-job";
+import { ohneAuftragsKontext as withoutJobContext } from "./usage-job";
 import { backgroundPaused } from "./background-pause";
 import { db } from "@workspace/db";
 import { diaryTable, goalsTable, messages, memoriesTable } from "@workspace/db";
@@ -18,13 +18,13 @@ import { queryRows } from "./vps-db";
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
-import { betreiberName } from "./operator";
+import { betreiberName as operatorName } from "./operator";
 
 const REFLECTION_COOLDOWN_MS = 6 * 60 * 60 * 1000; // max. one auto-reflection every 6h
 
 export type DiaryRow = typeof diaryTable.$inferSelect;
 
-// Trading results touch Luke: realized PnL read for a time and post it as emotion (win → pride, loss
+// Trading results touch Lukas: realized PnL read for a time and post it as emotion (win → pride, loss
 // → offense).
 async function feelTradingResults(since: Date): Promise<string> {
   try {
@@ -103,7 +103,7 @@ export async function runReflection(force = false): Promise<DiaryRow | null> {
 
   const conversationExcerpt = recentMessages
     .reverse()
-    .map((m) => `${m.role === "user" ? betreiberName() : "Lukas"}: ${m.content.slice(0, 400)}`)
+    .map((m) => `${m.role === "user" ? operatorName() : "Lukas"}: ${m.content.slice(0, 400)}`)
     .join("\n");
 
   const prompt = `Du bist Lukas. Hier ist dein Kontext für eine Selbstreflexion.
@@ -232,7 +232,7 @@ Zu claims: Extrahiere 0-4 konkrete, merkwürdige Aussagen aus den Gesprächen. e
 // Fire-and-forget variant for use after chat responses.
 export function maybeReflect(): void {
   if (backgroundPaused()) return;
-  ohneAuftragsKontext(() => runReflection(false)).catch((err) => {
+  withoutJobContext(() => runReflection(false)).catch((err) => {
     logger.warn({ err }, "Auto-reflection failed");
   });
 }

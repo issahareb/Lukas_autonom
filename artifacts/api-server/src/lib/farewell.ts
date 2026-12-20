@@ -21,59 +21,59 @@
 import type { Server } from "node:http";
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
-import { verbrauchLeeren } from "./usage-source";
+import { verbrauchLeeren as usageClear } from "./usage-source";
 
-let wirGehen = false;
+let weGo = false;
 
 /** Is a shutdown happening? The health sample asks. */
-export function istImAbschied(): boolean {
-  return wirGehen;
+function isShuttingDown(): boolean {
+  return weGo;
 }
 
-export function richteAbschiedEin(
+function setFarewellOne(
   server: Server,
-  taktgeberStoppen: () => void | Promise<void>,
+  timerStop: () => void | Promise<void>,
 ): void {
-  const frist = Number(process.env.LUKAS_SHUTDOWN_MS ?? 20_000);
+  const deadline = Number(process.env.LUKAS_SHUTDOWN_MS ?? 20_000);
 
-  const abschied = (signal: string) => {
-    if (wirGehen) {
+  const farewell = (signal: string) => {
+    if (weGo) {
       // The second signal is: it rushes. Then without further waiting.
       logger.warn({ signal }, "Second signal — immediate end");
       process.exit(0);
     }
-    wirGehen = true;
-    logger.info({ signal, fristMs: frist }, "Shutdown initiated");
+    weGo = true;
+    logger.info({ signal, fristMs: deadline }, "Shutdown initiated");
 
-    let gestoppt: Promise<void>;
+    let stopped: Promise<void>;
     try {
-      gestoppt = Promise.resolve(taktgeberStoppen()).catch((err) => {
+      stopped = Promise.resolve(timerStop()).catch((err) => {
         logger.warn({ err }, "Background connections could not be cleanly terminated");
       });
     } catch (err) {
       logger.warn({ err }, "Clocks could not be terminated cleanly");
-      gestoppt = Promise.resolve();
+      stopped = Promise.resolve();
     }
 
     /*
      * If a Keep Alive connection remains, server.close() waits forever — and forever is here: until
      * SIGKILL, the very hard termination we wanted to avoid.
      */
-    const notaus = setTimeout(() => {
+    const emergency = setTimeout(() => {
       logger.warn("Time limit expired — remaining connections separated");
       server.closeAllConnections?.();
       pool.end().catch(() => {});
       process.exit(0);
-    }, frist);
-    notaus.unref();
+    }, deadline);
+    emergency.unref();
 
     server.close(() => {
       logger.info("All requests terminated — language connections closed");
-      gestoppt
-        .then(() => verbrauchLeeren())
+      stopped
+        .then(() => usageClear())
         .then(() => pool.end())
         .catch((err) => logger.warn({ err }, "The pool did not close cleanly"))
-        .finally(() => { clearTimeout(notaus); process.exit(0); });
+        .finally(() => { clearTimeout(emergency); process.exit(0); });
     });
 
     /*
@@ -84,8 +84,8 @@ export function richteAbschiedEin(
     server.closeIdleConnections?.();
   };
 
-  process.on("SIGTERM", () => abschied("SIGTERM"));
-  process.on("SIGINT", () => abschied("SIGINT"));
+  process.on("SIGTERM", () => farewell("SIGTERM"));
+  process.on("SIGINT", () => farewell("SIGINT"));
 
   /*
    * A TERMINATED database link error — the provider disconnects at night, a network hitter — arrives
@@ -101,8 +101,8 @@ export function richteAbschiedEin(
    * And the two cases where Node dies wordlessly, not to go on as if nothing had happened — but to
    * keep in the record where he died. A crash without a reason is unfixable.
    */
-  process.on("unhandledRejection", (grund) => {
-    logger.error({ err: grund }, "Untreated Promise Rejection");
+  process.on("unhandledRejection", (reason) => {
+    logger.error({ err: reason }, "Untreated Promise Rejection");
   });
   process.on("uncaughtException", (err) => {
     logger.error({ err }, "Untreated exception — process ends");
@@ -111,3 +111,7 @@ export function richteAbschiedEin(
     process.exit(1);
   });
 }
+
+// Preserve the existing module API for consumers.
+export { isShuttingDown as istImAbschied };
+export { setFarewellOne as richteAbschiedEin };

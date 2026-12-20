@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Check that Luke SEEs the page — not just gets her text. The difference is not cosmetic. browser_do
+ * Check that Lukas SEEs the page — not just gets her text. The difference is not cosmetic. browser_do
  * provides text and a list of controls; what is not a good idea is everything rare: a cookie banner
  * across the button, an overlay, a red error message next to the field, a button that is in the DOM
  * but is grayed out. That's exactly why the operation of other pages fails, and that's where an
@@ -18,16 +18,16 @@ import { join, resolve } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".augen-check-"));
 const out = join(dir, "brain.mjs");
-const attrappen = join(dir, "attrappen.mjs");
-const ablage = resolve("src/lib/image-storage.ts");
+const mocks = join(dir, "attrappen.mjs");
+const storage = resolve("src/lib/image-storage.ts");
 
 /*
  * Important: executeLukasTool calls the REAL merkeBild — just like browser_do does. If it was
  * rebuilt, the test tested nothing but its own invention.
  */
 writeFileSync(
-  attrappen,
-  `import { merkeBild } from ${JSON.stringify(ablage)};
+  mocks,
+  `import { merkeBild } from ${JSON.stringify(storage)};
 
 globalThis.__aufrufe = [];
 
@@ -93,7 +93,7 @@ await build({
         // Router and image storage remain ECHT – they are the subject of the examination.
         b.onResolve(
           { filter: /(^|\/)(lukas-tools|system-prompt|emotion-engine|logger|debug-log|model-client|voice-renderer|learning|work-progress|usage-job)$/ },
-          () => ({ path: attrappen }),
+          () => ({ path: mocks }),
         );
       },
     },
@@ -103,111 +103,111 @@ await build({
 
 const { runLukasTurn } = await import(`file://${out}`);
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
 globalThis.__aufrufe = [];
-const antwort = await runLukasTurn({
+const answer = await runLukasTurn({
   history: [{ role: "user", content: "Melde dich bei Higgsfield an." }],
   userText: "Melde dich bei Higgsfield an.",
   conversationId: 4711,
 });
 rmSync(dir, { recursive: true, force: true });
 
-const aufrufe = globalThis.__aufrufe;
-pruefe("Then the answer comes to a response.", typeof antwort === "string" && antwort.length > 0);
-pruefe("and needs three rounds of models for this", aufrufe.length === 3);
+const calls = globalThis.__aufrufe;
+check("Then the answer comes to a response.", typeof answer === "string" && answer.length > 0);
+check("and needs three rounds of models for this", calls.length === 3);
 
 // The image lands as an image in the process • Strategie ÷ — -
-const bildTeile = (nachrichten) =>
-  nachrichten
+const imageParts = (messagesValue) =>
+  messagesValue
     .filter((m) => Array.isArray(m.content))
     .flatMap((m) => m.content)
     .filter((t) => t?.type === "image_url");
 
-const zweite = aufrufe[1].messages;
-pruefe(
+const second = calls[1].messages;
+check(
   "After the click, Lukas sees a picture",
-  bildTeile(zweite).length === 1,
+  imageParts(second).length === 1,
 );
-pruefe(
+check(
   "and it is a JPEG as a data URL, not base64 text in a tool result",
-  bildTeile(zweite)[0]?.image_url?.url?.startsWith("data:image/jpeg;base64,"),
+  imageParts(second)[0]?.image_url?.url?.startsWith("data:image/jpeg;base64,"),
 );
-pruefe(
+check(
   "The Base64 data is NOT in the text – it would only be more expensive garbage",
-  !JSON.stringify(zweite.filter((m) => m.role === "tool")).includes("BILDDATEN"),
+  !JSON.stringify(second.filter((m) => m.role === "tool")).includes("BILDDATEN"),
 );
-pruefe(
+check(
   "the image message is AFTER the tool result (otherwise the API rejects the call)",
-  zweite.findIndex((m) => Array.isArray(m.content) && m.content.some((t) => t?.type === "image_url")) >
-    zweite.findIndex((m) => m.role === "tool"),
+  second.findIndex((m) => Array.isArray(m.content) && m.content.some((t) => t?.type === "image_url")) >
+    second.findIndex((m) => m.role === "tool"),
 );
 
 // The router switches to a model with eyes
-pruefe(
+check(
   "The first round does not need a picture model",
-  aufrufe[0].route.profile !== "vision",
+  calls[0].route.profile !== "vision",
 );
-pruefe(
+check(
   "from the first picture, but already",
-  aufrufe[1].route.profile === "vision" && aufrufe[2].route.profile === "vision",
+  calls[1].route.profile === "vision" && calls[2].route.profile === "vision",
 );
 
 // ++ Edelstein Strategie ÷ Strategie
-const dritte = aufrufe[2].messages;
-pruefe(
+const third = calls[2].messages;
+check(
   "The second click is just one picture in context, not two.",
-  bildTeile(dritte).length === 1,
+  imageParts(third).length === 1,
 );
 // The image from the second round of tools bears the identifier BILDDATEN2 (the dummy counts the
 // model calls); the image from the first BILDDAten1.
-pruefe(
+check(
   "The new, not the overtaken",
-  bildTeile(dritte)[0]?.image_url?.url?.endsWith("BILDDATEN2"),
+  imageParts(third)[0]?.image_url?.url?.endsWith("BILDDATEN2"),
 );
-pruefe(
+check(
   "The old man's line remains so that it remains visible that he has looked",
-  JSON.stringify(dritte).includes("Bild entfernt"),
+  JSON.stringify(third).includes("Bild entfernt"),
 );
 
 // The filing itself is Strategie Strategie Edelstein Edelstein • •
-const { merkeBild, nimmBilder, entwerteAlteBilder, BILD_MARKE, bildschirmfotoErlaubt } = await import(
+const { merkeBild: recordImage, nimmBilder: takeImages, entwerteAlteBilder: invalidateOldImages, BILD_MARKE: IMAGE_MARKER, bildschirmfotoErlaubt: screenshotAllowed } = await import(
   `file://${await (async () => {
     const d2 = mkdtempSync(join(process.cwd(), ".augen-check2-"));
     const o2 = join(d2, "ablage.mjs");
-    await build({ entryPoints: [ablage], bundle: true, format: "esm", platform: "node", outfile: o2, logLevel: "silent" });
+    await build({ entryPoints: [storage], bundle: true, format: "esm", platform: "node", outfile: o2, logLevel: "silent" });
     return o2;
   })()}`
 );
 
 // At most two images per round — each costing around 2,500 tokens.
-for (let i = 0; i < 5; i++) merkeBild(1, "q" + i, "D" + i);
-const geholt = nimmBilder(1);
-pruefe("Not more than two images per round", geholt.length === 2);
-pruefe("And then the youngest", geholt[1].datenUrl.endsWith("D4"));
-pruefe("There is nothing more to pick up twice – otherwise it would be twice in context", nimmBilder(1).length === 0);
-pruefe("Without Conversation ID, nothing is noticed", (merkeBild(undefined, "q", "D"), nimmBilder(undefined).length === 0));
-pruefe("Not even an empty picture", (merkeBild(2, "q", ""), nimmBilder(2).length === 0));
+for (let i = 0; i < 5; i++) recordImage(1, "q" + i, "D" + i);
+const fetched = takeImages(1);
+check("Not more than two images per round", fetched.length === 2);
+check("And then the youngest", fetched[1].datenUrl.endsWith("D4"));
+check("There is nothing more to pick up twice – otherwise it would be twice in context", takeImages(1).length === 0);
+check("Without Conversation ID, nothing is noticed", (recordImage(undefined, "q", "D"), takeImages(undefined).length === 0));
+check("Not even an empty picture", (recordImage(2, "q", ""), takeImages(2).length === 0));
 
 // Anna’s own attachments are NOT tool images and are not allowed to fly away.
-const verlauf = [
+const historyValue = [
   { role: "user", content: [{ type: "text", text: "Was steht auf dem Foto?" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,ANNA" } }] },
-  { role: "user", content: [{ type: "text", text: `Bildschirmfoto${BILD_MARKE}` }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,WERKZEUG" } }] },
+  { role: "user", content: [{ type: "text", text: `Bildschirmfoto${IMAGE_MARKER}` }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,WERKZEUG" } }] },
 ];
-entwerteAlteBilder(verlauf);
-pruefe(
+invalidateOldImages(historyValue);
+check(
   "Anna's own picture remains in the course",
-  verlauf[0].content.some((t) => t.type === "image_url"),
+  historyValue[0].content.some((t) => t.type === "image_url"),
 );
-pruefe(
+check(
   "The tool image, however, does not",
-  !verlauf[1].content.some((t) => t.type === "image_url"),
+  !historyValue[1].content.some((t) => t.type === "image_url"),
 );
 
 for (const rest of (await import("node:fs")).readdirSync(process.cwd()).filter((n) => n.startsWith(".augen-check")))
@@ -226,26 +226,26 @@ for (const invalid of [undefined, "{", "null", "[]"]) {
     tools: [{ type: "function", function: { name: "browser_do" } }],
     scopedExecutor: async () => { executed++; return "ok"; },
   });
-  pruefe("Only valid calls", executed === (invalid ? 0 : 2));
-  pruefe("No learning track", !globalThis.__learned);
-  pruefe("Fixed model route", globalThis.__aufrufe.length === 3 &&
+  check("Only valid calls", executed === (invalid ? 0 : 2));
+  check("No learning track", !globalThis.__learned);
+  check("Fixed model route", globalThis.__aufrufe.length === 3 &&
     globalThis.__aufrufe.every(a => a.allowFallback === false && a.route.model === "fixture"));
 }
 
 // Data protection: disabled, in full or per domain (subdomains included).
 delete process.env.LUKAS_BROWSER_BILDER; delete process.env.LUKAS_BROWSER_BILDER_SPERRE;
-pruefe("without adjustment, the image may be", bildschirmfotoErlaubt("https://shop.example/warenkorb"));
+check("without adjustment, the image may be", screenshotAllowed("https://shop.example/warenkorb"));
 process.env.LUKAS_BROWSER_BILDER_SPERRE = "bank.example, *.intern.example";
-pruefe("blocked domain does not get a picture", !bildschirmfotoErlaubt("https://bank.example/konto"));
-pruefe("No subdomain either", !bildschirmfotoErlaubt("https://online.bank.example/login"));
-pruefe("Wildcard Writing Appears", !bildschirmfotoErlaubt("https://wiki.intern.example/"));
-pruefe("Similar name is not blocked", bildschirmfotoErlaubt("https://notbank.example/"));
-pruefe("unreadable address in case of doubt without picture", !bildschirmfotoErlaubt("kaputt"));
+check("blocked domain does not get a picture", !screenshotAllowed("https://bank.example/konto"));
+check("No subdomain either", !screenshotAllowed("https://online.bank.example/login"));
+check("Wildcard Writing Appears", !screenshotAllowed("https://wiki.intern.example/"));
+check("Similar name is not blocked", screenshotAllowed("https://notbank.example/"));
+check("unreadable address in case of doubt without picture", !screenshotAllowed("kaputt"));
 process.env.LUKAS_BROWSER_BILDER = "aus";
-pruefe("Never completely shut down", !bildschirmfotoErlaubt("https://shop.example/"));
+check("Never completely shut down", !screenshotAllowed("https://shop.example/"));
 delete process.env.LUKAS_BROWSER_BILDER; delete process.env.LUKAS_BROWSER_BILDER_SPERRE;
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Eyes: the screen photo arrives as a picture, the router switches to a model with eyes, old pictures fly out, screen photos can be switched off completely or per domain.",
 );

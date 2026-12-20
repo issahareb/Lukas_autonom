@@ -4,7 +4,7 @@ import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { subagentsTable, type Subagent as DbSubagent } from "@workspace/db";
 import { eq, desc, sql } from "drizzle-orm";
-import { LUKAS_TOOLS, mitPolicyHinweis } from "./lukas-tools";
+import { LUKAS_TOOLS, mitPolicyHinweis as withPolicyHint } from "./lukas-tools";
 import { runLukasTurn } from "./lukas-brain";
 import { logger } from "./logger";
 
@@ -22,7 +22,7 @@ export { SUBAGENTS, type SubagentId } from "./subagent-profiles";
  * realizes that he has the same kind of job constantly, he should create his own role for it - and
  * find them next time. A team that is forgotten after every move is not one.
  */
-export async function eigeneSubagents(): Promise<DbSubagent[]> {
+async function ownSubagents(): Promise<DbSubagent[]> {
   try {
     return await db
       .select()
@@ -35,7 +35,7 @@ export async function eigeneSubagents(): Promise<DbSubagent[]> {
 }
 
 /** Anything else would be a promise to the void. */
-function bekannteWerkzeuge(): Set<string> {
+function knownTools(): Set<string> {
   return new Set(
     LUKAS_TOOLS.filter((t) => t.type === "function").map(
       (t) => (t as any).function.name,
@@ -71,11 +71,11 @@ export async function createSubagent(opts: {
    * hire a worker — a chain that no one else is monitoring or paying for. The same limit applies to
    * the basic roles; it must not fall by Lukas putting together a new helper himself.
    */
-  const bekannt = bekannteWerkzeuge();
-  const unbekannt = opts.tools.filter((t) => !bekannt.has(t));
-  if (unbekannt.length) {
+  const known = knownTools();
+  const unknown = opts.tools.filter((t) => !known.has(t));
+  if (unknown.length) {
     throw new Error(
-      `Diese Werkzeuge gibt es nicht: ${unbekannt.join(", ")}. Verfügbar sind u.a. ` +
+      `Diese Werkzeuge gibt es nicht: ${unknown.join(", ")}. Verfügbar sind u.a. ` +
         `browse_page, fetch_url, web_search, execute_command, query_memory.`,
     );
   }
@@ -110,17 +110,17 @@ export async function createSubagent(opts: {
 }
 
 /** The list Lukas is looking at — basic roles and his own together. */
-export async function subagentUebersicht(): Promise<string> {
-  const zeilen = (Object.keys(SUBAGENTS) as SubagentId[]).map(
+async function subagentOverview(): Promise<string> {
+  const lines = (Object.keys(SUBAGENTS) as SubagentId[]).map(
     (id) => `- ${id} (${SUBAGENTS[id].name}) — Grundrolle`,
   );
-  for (const a of await eigeneSubagents()) {
-    zeilen.push(
+  for (const a of await ownSubagents()) {
+    lines.push(
       `- ${a.slug} (${a.name}) — selbst eingestellt${a.zweck ? `: ${a.zweck}` : ""}` +
         ` · Werkzeuge: ${a.tools.join(", ") || "keine"} · ${a.einsaetze}× eingesetzt`,
     );
   }
-  return zeilen.join("\n");
+  return lines.join("\n");
 }
 
 /*
@@ -133,15 +133,15 @@ export async function subagentUebersicht(): Promise<string> {
  * that is where the real problem usually lies.
  */
 export async function fixError(
-  fehler: string,
-  kontext?: string,
+  error: string,
+  context?: string,
 ): Promise<string> {
-  if (!fehler.trim())
+  if (!error.trim())
     throw new Error("Ohne Fehlertext kann niemand etwas untersuchen.");
 
   const basis =
-    `FEHLER:\n${fehler.trim()}\n\n` +
-    (kontext?.trim() ? `KONTEXT (von Lukas):\n${kontext.trim()}\n\n` : "") +
+    `FEHLER:\n${error.trim()}\n\n` +
+    (context?.trim() ? `KONTEXT (von Lukas):\n${context.trim()}\n\n` : "") +
     `Der Code liegt im Repository fpissaip-source/Lukas_autonom.`;
 
   return withRepairBudget(async (within) => {
@@ -155,7 +155,7 @@ export async function fixError(
       ),
     );
 
-    const aenderung = await within(1, () =>
+    const change = await within(1, () =>
       runSubagent(
         "coder",
         `${basis}\n\nDIAGNOSE DES FEHLERANALYSTEN:\n${diagnose}\n\n` +
@@ -164,10 +164,10 @@ export async function fixError(
       ),
     );
 
-    const pruefung = await within(2, () =>
+    const check = await within(2, () =>
       runSubagent(
         "code_reviewer",
-        `${basis}\n\nDIAGNOSE:\n${diagnose}\n\nVORGESCHLAGENE ÄNDERUNG:\n${aenderung}\n\n` +
+        `${basis}\n\nDIAGNOSE:\n${diagnose}\n\nVORGESCHLAGENE ÄNDERUNG:\n${change}\n\n` +
           `Sieh dir die Änderung an, BEVOR sie {{BETREIBER}} vorgeschlagen wird. Behebt sie die Ursache ` +
           `oder nur das Symptom? Bricht sie etwas anderes?`,
       ),
@@ -176,8 +176,8 @@ export async function fixError(
     return (
       `Die Reparaturkette ist durchgelaufen. Drei Gutachten, drei Meinungen — du entscheidest.\n\n` +
       `═══ 1. FEHLERANALYST ═══\n${diagnose}\n\n` +
-      `═══ 2. ENTWICKLER ═══\n${aenderung}\n\n` +
-      `═══ 3. CODE-PRÜFER ═══\n${pruefung}\n\n` +
+      `═══ 2. ENTWICKLER ═══\n${change}\n\n` +
+      `═══ 3. CODE-PRÜFER ═══\n${check}\n\n` +
       `═══ JETZT DU ═══\n` +
       `Lies die drei gegeneinander. Widersprechen sie sich, liegt dort meistens das ` +
       `eigentliche Problem — dann schick die Kette mit dem Widerspruch als Kontext noch ` +
@@ -195,43 +195,43 @@ export function subagentList(): string {
 
 export async function runSubagent(
   id: string,
-  auftrag: string,
+  job: string,
 ): Promise<string> {
   let agent: Subagent | undefined = Object.hasOwn(SUBAGENTS, id)
     ? SUBAGENTS[id as SubagentId]
     : undefined;
-  let gespeichert: DbSubagent | undefined;
+  let saved: DbSubagent | undefined;
 
   if (!agent) {
     // Own employees come from the database – that’s why they still exist when Lukas needs them weeks
     // later.
-    [gespeichert] = await db
+    [saved] = await db
       .select()
       .from(subagentsTable)
       .where(eq(subagentsTable.slug, id));
-    if (gespeichert) {
+    if (saved) {
       agent = {
-        name: gespeichert.name,
-        tools: gespeichert.tools,
-        prompt: gespeichert.prompt,
+        name: saved.name,
+        tools: saved.tools,
+        prompt: saved.prompt,
       };
     }
   }
 
   if (!agent) {
     throw new Error(
-      `Unbekannter Helfer "${id}".\n\nVerfügbar:\n${await subagentUebersicht()}\n\n` +
+      `Unbekannter Helfer "${id}".\n\nVerfügbar:\n${await subagentOverview()}\n\n` +
         `Passt keiner: stell dir mit create_subagent einen ein, der passt.`,
     );
   }
-  if (!auftrag.trim())
+  if (!job.trim())
     throw new Error("Ohne Auftrag kann der Helfer nichts prüfen.");
 
   // The tool type is a Union (function | custom); only the functional variant has a name that
   // filters. The employee also gets the policy truth attached to his tools — he works with the same
   // levels as Lukas.
   const allowed = new Set(helperTools(agent.tools));
-  const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = mitPolicyHinweis(
+  const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = withPolicyHint(
     LUKAS_TOOLS.filter(
       (t) => t.type === "function" && allowed.has(t.function.name),
     ),
@@ -241,26 +241,26 @@ export async function runSubagent(
 
   // Assignment number: so that Lukas can see in the overview who he really needs – and who he has
   // thought up once and never called again.
-  if (gespeichert) {
+  if (saved) {
     db.update(subagentsTable)
       .set({
         einsaetze: sql`${subagentsTable.einsaetze} + 1`,
         zuletztGenutzt: new Date(),
       })
-      .where(eq(subagentsTable.id, gespeichert.id))
+      .where(eq(subagentsTable.id, saved.id))
       .catch((err) => logger.warn({ err }, "No update of the operational counter"));
   }
 
-  const antwort = await runLukasTurn({
-    history: [{ role: "user", content: auftrag }],
-    userText: auftrag,
+  const answer = await runLukasTurn({
+    history: [{ role: "user", content: job }],
+    userText: job,
     systemPromptOverride: agent.prompt,
     quelle: "unteragent",
     tools,
     profil: agent.profil,
   });
 
-  const text = (antwort || "").trim();
+  const text = (answer || "").trim();
   if (!text) return `${agent.name} hat nichts zurückgegeben.`;
 
   /*
@@ -273,3 +273,7 @@ export async function runSubagent(
     `was du damit machst.]\n\n${text.slice(0, 8000)}`
   );
 }
+
+// Preserve the existing module API for consumers.
+export { ownSubagents as eigeneSubagents };
+export { subagentOverview as subagentUebersicht };

@@ -20,19 +20,19 @@ try {
   // 1 + 2: Rate limit address Strategie Strategie Edelstein
   const ipOut = join(dir, 'ip.mjs');
   await build({ entryPoints: ['src/lib/client-ip.ts'], outfile: ipOut, bundle: true, platform: 'node', format: 'esm', logLevel: 'error' });
-  const { clientIp, erstelleRateLimiter, istCloudflare } = await import(pathToFileURL(ipOut).href);
+  const { clientIp, erstelleRateLimiter: createRateLimiter, istCloudflare: isCloudflare } = await import(pathToFileURL(ipOut).href);
   const req = (headers, remote = '10.0.0.1') => ({ headers, socket: { remoteAddress: remote } });
 
   assert.equal(clientIp(req({ 'x-forwarded-for': '9.9.9.9', 'x-real-ip': '203.0.113.7' })), '203.0.113.7', 'XFF from the client is ignored');
   assert.equal(clientIp(req({ 'x-real-ip': '203.0.113.7', 'cf-connecting-ip': '1.1.1.1' })), '203.0.113.7', 'CF header ignored without Cloudflare edge');
   assert.equal(clientIp(req({ 'x-real-ip': '172.68.10.10', 'cf-connecting-ip': '198.51.100.4' })), '198.51.100.4', 'CF header trusted from Cloudflare');
-  assert.equal(istCloudflare('2606:4700:10::6816:1'), true);
-  assert.equal(istCloudflare('2001:db8::1'), false);
+  assert.equal(isCloudflare('2606:4700:10::6816:1'), true);
+  assert.equal(isCloudflare('2001:db8::1'), false);
 
-  const limit = erstelleRateLimiter(50);
-  let erlaubt = 0;
-  for (let i = 0; i < 30; i++) if (limit(req({ 'x-forwarded-for': `9.9.9.${i}`, 'x-real-ip': '203.0.113.7' }), 5, 60_000, 'chat')) erlaubt++;
-  assert.equal(erlaubt, 5, 'rotating X-Forwarded-For must not bypass the limit');
+  const limit = createRateLimiter(50);
+  let allowed = 0;
+  for (let i = 0; i < 30; i++) if (limit(req({ 'x-forwarded-for': `9.9.9.${i}`, 'x-real-ip': '203.0.113.7' }), 5, 60_000, 'chat')) allowed++;
+  assert.equal(allowed, 5, 'rotating X-Forwarded-For must not bypass the limit');
   // Flood of many addresses does NOT reset existing boundaries.
   for (let i = 0; i < 200; i++) limit(req({ 'x-real-ip': `198.51.100.${i % 250}` }), 5, 60_000, 'flut');
   assert.equal(limit(req({ 'x-real-ip': '203.0.113.7' }), 5, 60_000, 'chat') , false, 'flood does not reset other visitors');
@@ -47,14 +47,14 @@ try {
   const leer = v.websiteChatPrompt();
   assert.ok(leer.includes('noch kein Firmenwissen'), 'without knowledge the chat says so honestly');
   assert.ok(leer.includes('Issa Hareb') && leer.includes('issahareb.me'), 'creator attribution is always present');
-  for (const preis of ['490 €', '990 €', '1.490 €', '39,99 €', '190 €']) assert.ok(!leer.includes(preis), `no built-in price ${preis}`);
+  for (const price of ['490 €', '990 €', '1.490 €', '39,99 €', '190 €']) assert.ok(!leer.includes(price), `no built-in price ${price}`);
   v.setzeProfilStand({ name: 'Anna Beispiel', art: 'selbststaendig', firma: 'Beispiel Studio', branche: null, website: 'https://beispiel.de', ort: null, kontaktEmail: null, telefonOeffentlich: '+49 30 123456', ueber: null, eingerichtet: true });
-  const jetzt = new Date().toISOString();
-  const eintrag = (id, titel, inhalt, bereich, oeffentlich) => ({ id, titel, inhalt, bereich, oeffentlich, quelle: 'text', quelleDetail: null, reihenfolge: 0, createdAt: jetzt, updatedAt: jetzt });
+  const now = new Date().toISOString();
+  const entry = (id, title, contentValue, area, isPublic) => ({ id, titel: title, inhalt: contentValue, bereich: area, oeffentlich: isPublic, quelle: 'text', quelleDetail: null, reihenfolge: 0, createdAt: now, updatedAt: now });
   v.setzeWissen([
-    eintrag(1, 'Website-Paket', 'Website ab 990 €', 'angebot', true),
-    eintrag(2, 'Marge', 'Einkauf 400 €, nie nennen', 'angebot', false),
-    eintrag(3, 'Aussprache', 'Beispiel wie Bei-schpiel', 'telefon', true),
+    entry(1, 'Website-Paket', 'Website ab 990 €', 'angebot', true),
+    entry(2, 'Marge', 'Einkauf 400 €, nie nennen', 'angebot', false),
+    entry(3, 'Aussprache', 'Beispiel wie Bei-schpiel', 'telefon', true),
   ]);
   const chat = v.websiteChatPrompt();
   for (const s of ['Website ab 990 €', 'BEISPIEL STUDIO', 'auf beispiel.de', '+49 30 123456', 'EINWANDBEHANDLUNG', 'PREISFESTIGKEIT', 'ROTE LINIEN', 'kontaktkarte', 'PERSÖNLICHKEIT IM CHAT', 'THEMENGRENZE', 'Notruf 112', 'Issa Hareb'])
@@ -68,14 +68,14 @@ try {
   assert.ok(!chat.includes('{{BETREIBER'), 'no unresolved placeholders');
 
   // 5: Card adjustment Strategie Edelstein Modell — –
-  const karte = v.bereinigeKontaktkarte({ name: 'Max\nMuster', email: 'nicht-gueltig', telefon: '+49 201 123456', leistung: 'Onlineshop', zusammenfassung: 'Fahrradladen, will online verkaufen, Start im März.', naechster_schritt: 'Angebot', extra: 'x' });
-  assert.equal(karte.name, 'Max Muster'); assert.equal(karte.email, ''); assert.equal(karte.telefon, '+49 201 123456');
-  assert.equal('extra' in karte, false);
+  const card = v.bereinigeKontaktkarte({ name: 'Max\nMuster', email: 'nicht-gueltig', telefon: '+49 201 123456', leistung: 'Onlineshop', zusammenfassung: 'Fahrradladen, will online verkaufen, Start im März.', naechster_schritt: 'Angebot', extra: 'x' });
+  assert.equal(card.name, 'Max Muster'); assert.equal(card.email, ''); assert.equal(card.telefon, '+49 201 123456');
+  assert.equal('extra' in card, false);
   assert.equal(v.bereinigeKontaktkarte({ zusammenfassung: 'kurz' }), null);
 
   // 4 + 5: true route, model provider as a dummy — — —
-  const aufrufe = [];
-  let modus = 'karte';
+  const calls = [];
+  let mode = 'karte';
   const fake = {
     name: 'fakes', setup(b) {
       b.onResolve({ filter: /^@workspace\/integrations-openai-ai$/ }, () => ({ path: 'openai', namespace: 'fake' }));
@@ -99,15 +99,15 @@ try {
   };
   globalThis.__bericht = [];
   globalThis.__fakeCreate = async (body) => {
-    aufrufe.push(body);
-    if (modus === 'fehler') throw new Error('provider says: model gpt-geheim not found at /v1/internal');
-    if (modus === 'ersatz' && body.model !== 'gpt-4o-mini') throw new Error('unknown model');
+    calls.push(body);
+    if (mode === 'fehler') throw new Error('provider says: model gpt-geheim not found at /v1/internal');
+    if (mode === 'ersatz' && body.model !== 'gpt-4o-mini') throw new Error('unknown model');
     async function* stream() {
-      if (body.stream && modus === 'erfunden') {
+      if (body.stream && mode === 'erfunden') {
         for (const t of ['Ein Shop ist gut machbar. Für dich nur 1.', '299 € statt regulär, und fertig in 5 Tagen. ', 'Sollen wir starten?']) yield { choices: [{ delta: { content: t } }] };
         return;
       }
-      if (body.stream && modus !== 'karte') { yield { choices: [{ delta: { content: 'Hallo!' } }] }; return; }
+      if (body.stream && mode !== 'karte') { yield { choices: [{ delta: { content: 'Hallo!' } }] }; return; }
       if (body.stream) {
         yield { choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'kontaktkarte', arguments: '{"leistung":"Onlineshop","zusammenfassung":"Fahrradladen will online verkaufen.",' } }] } }] };
         yield { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"naechster_schritt":"Angebot","email":"a@b.de"}' } }] } }] };
@@ -127,38 +127,38 @@ try {
   const url = `http://127.0.0.1:${server.address().port}/api/public/chat`;
   const post = (origin, ip) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Real-IP': ip }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Ich will einen Shop, schick mir ein Angebot' }] }) }).then(async r => ({ status: r.status, text: await r.text() }));
   try {
-    const agentur = await post('https://agentur.example', '203.0.113.20');
-    assert.equal(agentur.status, 200);
-    assert.ok(aufrufe[0].messages[0].content.includes('EINWANDBEHANDLUNG'), 'sales chat gets the sales playbook');
-    assert.deepEqual(aufrufe[0].tools.map(t => t.function.name), ['kontaktkarte']);
-    assert.equal(aufrufe[0].prompt_cache_key, 'lukas-vertriebs-chat');
-    assert.ok(agentur.text.includes('"kontaktkarte"') && agentur.text.includes('"email":"a@b.de"'), 'card reaches the widget');
-    assert.ok(agentur.text.includes('prüf sie kurz'), 'card without text gets a sentence');
-    assert.ok(agentur.text.includes('answerComplete'));
+    const agency = await post('https://agentur.example', '203.0.113.20');
+    assert.equal(agency.status, 200);
+    assert.ok(calls[0].messages[0].content.includes('EINWANDBEHANDLUNG'), 'sales chat gets the sales playbook');
+    assert.deepEqual(calls[0].tools.map(t => t.function.name), ['kontaktkarte']);
+    assert.equal(calls[0].prompt_cache_key, 'lukas-vertriebs-chat');
+    assert.ok(agency.text.includes('"kontaktkarte"') && agency.text.includes('"email":"a@b.de"'), 'card reaches the widget');
+    assert.ok(agency.text.includes('prüf sie kurz'), 'card without text gets a sentence');
+    assert.ok(agency.text.includes('answerComplete'));
 
-    modus = 'text'; aufrufe.length = 0;
+    mode = 'text'; calls.length = 0;
     const portfolio = await post('https://portfolio.example', '203.0.113.21');
     assert.equal(portfolio.status, 200);
-    assert.equal(aufrufe[0].tools, undefined, 'portfolio widget has no tools');
-    assert.equal(aufrufe[0].messages[0].content, 'PORTFOLIO');
+    assert.equal(calls[0].tools, undefined, 'portfolio widget has no tools');
+    assert.equal(calls[0].messages[0].content, 'PORTFOLIO');
 
-    modus = 'ersatz'; aufrufe.length = 0;
+    mode = 'ersatz'; calls.length = 0;
     const ersatz = await post('https://agentur.example', '203.0.113.22');
     assert.ok(ersatz.text.includes('Hallo!'), 'fallback model answers when the primary is unavailable');
-    assert.deepEqual(aufrufe.map(a => a.model), ['gpt-4.1-mini', 'gpt-4o-mini']);
+    assert.deepEqual(calls.map(a => a.model), ['gpt-4.1-mini', 'gpt-4o-mini']);
 
-    modus = 'fehler';
-    const fehler = await post('https://agentur.example', '203.0.113.23');
-    assert.equal(fehler.text.includes('gpt-geheim') || fehler.text.includes('/v1/internal'), false, 'no internal error text to visitors');
+    mode = 'fehler';
+    const error = await post('https://agentur.example', '203.0.113.23');
+    assert.equal(error.text.includes('gpt-geheim') || error.text.includes('/v1/internal'), false, 'no internal error text to visitors');
 
     // Fact check in the real stream: invented price and deadline do not reach the visitor.
-    modus = 'erfunden'; globalThis.__bericht = [];
-    const erfunden = await post('https://agentur.example', '203.0.113.25');
-    const gesendet = [...erfunden.text.matchAll(/"content":"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')).join('');
-    assert.ok(gesendet.startsWith('Ein Shop ist gut machbar. '), gesendet);
-    assert.ok(!gesendet.includes('1.299') && !gesendet.includes('5 Tagen'), 'invented price and deadline must not reach the visitor: ' + gesendet);
-    assert.match(gesendet, /nicht verbindlich nennen/);
-    assert.ok(gesendet.endsWith('Sollen wir starten?'));
+    mode = 'erfunden'; globalThis.__bericht = [];
+    const invented = await post('https://agentur.example', '203.0.113.25');
+    const sent = [...invented.text.matchAll(/"content":"((?:[^"\\]|\\.)*)"/g)].map(m => JSON.parse('"' + m[1] + '"')).join('');
+    assert.ok(sent.startsWith('Ein Shop ist gut machbar. '), sent);
+    assert.ok(!sent.includes('1.299') && !sent.includes('5 Tagen'), 'invented price and deadline must not reach the visitor: ' + sent);
+    assert.match(sent, /nicht verbindlich nennen/);
+    assert.ok(sent.endsWith('Sollen wir starten?'));
     assert.deepEqual(globalThis.__bericht, [['fund', 'web', ['1299', '5'], true], ['antwort', 'web']]);
 
     const fremd = await post('https://evil.example', '203.0.113.24');

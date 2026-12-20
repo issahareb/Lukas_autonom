@@ -24,70 +24,70 @@ await build({
   logLevel: "silent",
 });
 
-const { warteSchritt, GEDULD_MS } = await import(`file://${out}`);
+const { warteSchritt: waitStep, GEDULD_MS: PATIENCE_MS } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (bedingung, text) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (condition, text) => {
+  if (!condition) {
     console.error("FEHLER — " + text);
-    fehler++;
+    errorValue++;
   }
 };
 
-const TAKT = 4000;
+const INTERVAL = 4000;
 
 /** Plays the request and reports when was abandoned. */
-function spiele(dauerMs, laeuftBis) {
-  let jetzt = 0;
-  let frist = GEDULD_MS;
-  for (; jetzt <= dauerMs; jetzt += TAKT) {
-    const schritt = warteSchritt(jetzt, jetzt < laeuftBis, frist);
-    frist = schritt.frist;
-    if (schritt.aufgeben) return jetzt;
+function play(durationMs, runningUntil) {
+  let now = 0;
+  let deadline = PATIENCE_MS;
+  for (; now <= durationMs; now += INTERVAL) {
+    const step = waitStep(now, now < runningUntil, deadline);
+    deadline = step.frist;
+    if (step.aufgeben) return now;
   }
   return null;
 }
 
 // The real error case — ÷ Edelstein Strategie – .
-pruefe(
-  spiele(10 * 60_000, 10 * 60_000) === null,
+check(
+  play(10 * 60_000, 10 * 60_000) === null,
   "Solange der Server arbeitet, darf NIE aufgegeben werden — auch nach zehn Minuten nicht",
 );
 
 // Really broken: he doesn’t report work and doesn’t deliver anything
-const aufgegeben = spiele(10 * 60_000, 0);
-pruefe(aufgegeben !== null, "Meldet der Server keine Arbeit, muss irgendwann aufgegeben werden");
-pruefe(
-  aufgegeben >= GEDULD_MS && aufgegeben <= GEDULD_MS + TAKT,
-  `Aufgeben muss kurz nach der Geduldsfrist passieren, war bei ${aufgegeben} ms`,
+const abandoned = play(10 * 60_000, 0);
+check(abandoned !== null, "Meldet der Server keine Arbeit, muss irgendwann aufgegeben werden");
+check(
+  abandoned >= PATIENCE_MS && abandoned <= PATIENCE_MS + INTERVAL,
+  `Aufgeben muss kurz nach der Geduldsfrist passieren, war bei ${abandoned} ms`,
 );
 
 // He stops waiting to work — — — After the last sign of life, the full deadline runs again—the
 // answer is written only at the end of the turn.
-const ARBEITET_BIS = 5 * 60_000;
-const nachEnde = spiele(20 * 60_000, ARBEITET_BIS);
+const WORKING_UNTIL = 5 * 60_000;
+const afterEnd = play(20 * 60_000, WORKING_UNTIL);
 // The last sign of life observed is up to one bar before the actual end—from this the full period
 // expires.
-const frueheste = ARBEITET_BIS - TAKT + GEDULD_MS;
-pruefe(
-  nachEnde !== null && nachEnde >= frueheste,
-  `Nach dem letzten Lebenszeichen muss die volle Geduld noch greifen (fruehestens ${frueheste}), war ${nachEnde}`,
+const earliest = WORKING_UNTIL - INTERVAL + PATIENCE_MS;
+check(
+  afterEnd !== null && afterEnd >= earliest,
+  `Nach dem letzten Lebenszeichen muss die volle Geduld noch greifen (fruehestens ${earliest}), war ${afterEnd}`,
 );
-pruefe(
-  nachEnde <= ARBEITET_BIS + GEDULD_MS + TAKT,
-  `Danach darf es aber auch nicht ewig weiterlaufen, war ${nachEnde}`,
+check(
+  afterEnd <= WORKING_UNTIL + PATIENCE_MS + INTERVAL,
+  `Danach darf es aber auch nicht ewig weiterlaufen, war ${afterEnd}`,
 );
 
 // A single sign of life saves the deadline -
-const einLebenszeichen = warteSchritt(500_000, true, 1000);
-pruefe(
-  einLebenszeichen.aufgeben === false && einLebenszeichen.frist > 500_000,
+const oneHeartbeat = waitStep(500_000, true, 1000);
+check(
+  oneHeartbeat.aufgeben === false && oneHeartbeat.frist > 500_000,
   "Ein 'ich arbeite noch' muss eine bereits abgelaufene Frist wieder aufheben",
 );
 
-if (fehler > 0) {
-  console.error(`\n${fehler} Fehler in der Warte-Logik.`);
+if (errorValue > 0) {
+  console.error(`\n${errorValue} Fehler in der Warte-Logik.`);
   process.exit(1);
 }
 console.log("OK — Patience: no giving up while he is working, breaking off only with real silence.");

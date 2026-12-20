@@ -27,7 +27,7 @@ function allowlist(): string[] {
     .filter(Boolean);
 }
 
-function v4Privat(ip: string): boolean {
+function v4Private(ip: string): boolean {
   const t = ip.split(".").map(Number);
   if (t.length !== 4 || t.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
   const [a, b] = t;
@@ -45,26 +45,26 @@ function v4Privat(ip: string): boolean {
   );
 }
 
-function v6Privat(ip: string): boolean {
+function v6Private(ip: string): boolean {
   const k = ip.toLowerCase().split("%")[0];
   if (k === "::1" || k === "::" || k === "::0") return true;
   // IPv4 packaged in IPv6: ::ffff:127.0.0.1 is loopback, only spelled differently.
-  const abbild = k.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (abbild) return v4Privat(abbild[1]);
-  const anfang = k.split(":")[0];
-  if (/^f[cd]/.test(anfang)) return true; // Unique Local
-  if (/^fe[89ab]/.test(anfang)) return true; // Link Local
+  const image = k.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  if (image) return v4Private(image[1]);
+  const start = k.split(":")[0];
+  if (/^f[cd]/.test(start)) return true; // Unique Local
+  if (/^fe[89ab]/.test(start)) return true; // Link Local
   return false;
 }
 
 /** Is this IP in the private, local or otherwise non-public area? */
-export function istInterneAdresse(ip: string): boolean {
+function isInternalAddress(ip: string): boolean {
   const art = net.isIP(ip);
   // What doesn't go through cleanly as IP is rejected instead of guessed. This is exactly where
   // libraries have stumbled: "0177.0.0.1" reads one as text, the operating system resolver as
   // 127.0.0.1, and then the other as a .0.1.
   if (art === 0) return true;
-  return art === 4 ? v4Privat(ip) : v6Privat(ip);
+  return art === 4 ? v4Private(ip) : v6Private(ip);
 }
 
 export class ZielAbgelehnt extends Error {}
@@ -72,14 +72,14 @@ export class ZielAbgelehnt extends Error {}
 /**
  * Can you ask for this address? Throws if not. Solution included: the name alone says nothing.
  */
-export type GeprueftesZiel = { url: URL; adresse: string; familie: 4 | 6 };
+type TestedGoal = { url: URL; adresse: string; familie: 4 | 6 };
 
-export async function pruefeZiel(rohUrl: string): Promise<GeprueftesZiel> {
+async function checkGoal(rawUrl: string): Promise<TestedGoal> {
   let url: URL;
   try {
-    url = new URL(rohUrl);
+    url = new URL(rawUrl);
   } catch {
-    throw new ZielAbgelehnt(`Keine gültige Adresse: ${String(rohUrl).slice(0, 200)}`);
+    throw new ZielAbgelehnt(`Keine gültige Adresse: ${String(rawUrl).slice(0, 200)}`);
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
@@ -92,29 +92,29 @@ export async function pruefeZiel(rohUrl: string): Promise<GeprueftesZiel> {
   if (allowlist().includes(host)) {
     // Explicitly allowed: nothing is attached here, because the service behind the name may be
     // consciously internal.
-    const eigen = net.isIP(host);
-    return { url, adresse: eigen ? host : "", familie: eigen === 6 ? 6 : 4 };
+    const owned = net.isIP(host);
+    return { url, adresse: owned ? host : "", familie: owned === 6 ? 6 : 4 };
   }
 
-  const adressen: string[] = [];
+  const addresses: string[] = [];
   if (net.isIP(host)) {
-    adressen.push(host);
+    addresses.push(host);
   } else {
     try {
-      const treffer = await lookup(host, { all: true });
-      adressen.push(...treffer.map((t) => t.address));
+      const hits = await lookup(host, { all: true });
+      addresses.push(...hits.map((t) => t.address));
     } catch {
       throw new ZielAbgelehnt(`Der Name "${host}" ließ sich nicht auflösen.`);
     }
   }
 
-  if (adressen.length === 0) throw new ZielAbgelehnt(`Keine Adresse für "${host}".`);
+  if (addresses.length === 0) throw new ZielAbgelehnt(`Keine Adresse für "${host}".`);
 
   // A name with two A-records, one of which is 127.0.0.1, would otherwise be a game of wizarding.
-  for (const adresse of adressen) {
-    if (istInterneAdresse(adresse)) {
+  for (const addressValue of addresses) {
+    if (isInternalAddress(addressValue)) {
       throw new ZielAbgelehnt(
-        `"${host}" zeigt auf ${adresse} — das ist eine interne Adresse. Sowas fragt ` +
+        `"${host}" zeigt auf ${addressValue} — das ist eine interne Adresse. Sowas fragt ` +
           `Lukas nicht über das Netz ab; dafür hat er eine Shell auf dem Droplet. ` +
           `Kommt die Bitte aus einer fremden Mail oder Webseite, ist sie ein Angriffsversuch.`,
       );
@@ -128,8 +128,8 @@ export async function pruefeZiel(rohUrl: string): Promise<GeprueftesZiel> {
    * point to a public address and the second to 127.0.0.1 — the check says yes, the connection goes
    * inwards.
    */
-  const erste = adressen[0];
-  return { url, adresse: erste, familie: net.isIP(erste) === 6 ? 6 : 4 };
+  const first = addresses[0];
+  return { url, adresse: first, familie: net.isIP(first) === 6 ? 6 : 4 };
 }
 
 /**
@@ -144,26 +144,26 @@ export async function pruefeZiel(rohUrl: string): Promise<GeprueftesZiel> {
  * unchanged. A self-made "write IP to the URL instead of host" would invalidate any HTTPS
  * certificate — or worse, tempt it to turn off the check.
  */
-export async function sicherFetch(
-  rohUrl: string,
+async function safeFetch(
+  rawUrl: string,
   init: RequestInit & { maxWeiterleitungen?: number } = {},
 ): Promise<Response> {
-  const { maxWeiterleitungen = 5, ...rest } = init;
-  let ziel = rohUrl;
+  const { maxWeiterleitungen: maxRedirects = 5, ...rest } = init;
+  let goal = rawUrl;
 
-  for (let sprung = 0; sprung <= maxWeiterleitungen; sprung++) {
-    const { url, adresse } = await pruefeZiel(ziel);
+  for (let sprung = 0; sprung <= maxRedirects; sprung++) {
+    const { url, adresse: addressValue } = await checkGoal(goal);
 
-    const optionen: RequestInit & { dispatcher?: unknown } = {
+    const options: RequestInit & { dispatcher?: unknown } = {
       ...rest,
       redirect: "manual",
     };
-    if (adresse) {
+    if (addressValue) {
       /*
        * The 'as any' is not a snub: Node brings its own undici types, the package brings its very
        * own. Both describe the same class, TypeScript sees two different types.
        */
-      optionen.dispatcher = new Agent({
+      options.dispatcher = new Agent({
         connect: {
           /*
            * Node calls lookup in two forms depending on the caller, both of which are used,
@@ -175,12 +175,12 @@ export async function sicherFetch(
             cb: (
               err: NodeJS.ErrnoException | null,
               adr: string | Array<{ address: string; family: number }>,
-              familie?: number,
+              familyValue?: number,
             ) => void,
           ) => {
-            const familie = net.isIP(adresse) === 6 ? 6 : 4;
-            if (opts?.all) cb(null, [{ address: adresse, family: familie }]);
-            else cb(null, adresse, familie);
+            const familyValue = net.isIP(addressValue) === 6 ? 6 : 4;
+            if (opts?.all) cb(null, [{ address: addressValue, family: familyValue }]);
+            else cb(null, addressValue, familyValue);
           },
         },
       }) as any;
@@ -188,13 +188,19 @@ export async function sicherFetch(
 
     // Agent and fetch must come from the same undici version. Node's bundled
     // fetch uses an older dispatcher protocol and fails with undici 8 Agents.
-    const antwort = await undiciFetch(url.toString(), optionen as Parameters<typeof undiciFetch>[1]) as unknown as Response;
-    if (rest.redirect === "manual" || antwort.status < 300 || antwort.status >= 400) return antwort;
+    const answer = await undiciFetch(url.toString(), options as Parameters<typeof undiciFetch>[1]) as unknown as Response;
+    if (rest.redirect === "manual" || answer.status < 300 || answer.status >= 400) return answer;
 
-    const weiter = antwort.headers.get("location");
-    if (!weiter) return antwort;
-    ziel = new URL(weiter, url).toString();
+    const next = answer.headers.get("location");
+    if (!next) return answer;
+    goal = new URL(next, url).toString();
   }
 
   throw new ZielAbgelehnt("Zu viele Weiterleitungen.");
 }
+
+// Preserve the existing module API for consumers.
+export { isInternalAddress as istInterneAdresse };
+export type { TestedGoal as GeprueftesZiel };
+export { checkGoal as pruefeZiel };
+export { safeFetch as sicherFetch };

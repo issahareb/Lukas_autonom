@@ -18,8 +18,8 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".ausfall-check-"));
 const out = join(dir, "a.mjs");
-const attrappe = join(dir, "l.mjs");
-writeFileSync(attrappe, `export const logger = { info(){},warn(){},error(){},debug(){} };`);
+const mock = join(dir, "l.mjs");
+writeFileSync(mock, `export const logger = { info(){},warn(){},error(){},debug(){} };`);
 
 await build({
   entryPoints: ["src/lib/outage.ts"],
@@ -28,44 +28,44 @@ await build({
   platform: "node",
   outfile: out,
   plugins: [
-    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe })); } },
+    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } },
   ],
   logLevel: "silent",
 });
 
-const { ausgefallen, merkeAusfall, merkeErfolg, ausfallStand, ausfaelleZuruecksetzen } =
+const { ausgefallen: unavailable, merkeAusfall: recordOutage, merkeErfolg: recordSuccess, ausfallStand: outageStand, ausfaelleZuruecksetzen: outagesReset } =
   await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
-const GRUND = "Der Droplet (1.2.3.4:22) antwortet nicht auf SSH.";
+const REASON = "Der Droplet (1.2.3.4:22) antwortet nicht auf SSH.";
 const T0 = 1_000_000;
 const MIN = 60_000;
 
 // A single failure does not densify anything ÷ - — –
-ausfaelleZuruecksetzen();
+outagesReset();
 {
-  merkeAusfall("droplet-ssh", GRUND, T0);
-  pruefe("After a failure, further attempts are made", ausgefallen("droplet-ssh", T0 + 1) === null);
+  recordOutage("droplet-ssh", REASON, T0);
+  check("After a failure, further attempts are made", unavailable("droplet-ssh", T0 + 1) === null);
 }
 
 // From the second, the diagnosis comes immediately Strategie konzept ÷ ++
 {
-  merkeAusfall("droplet-ssh", GRUND, T0 + 1000);
-  const text = ausgefallen("droplet-ssh", T0 + 2000);
-  pruefe("After two failures is close", text !== null);
-  pruefe("and the stored diagnosis comes back", text.includes("antwortet nicht auf SSH"));
-  pruefe("with the indication that was not connected at all", /nicht erst wieder verbunden/.test(text));
-  pruefe("When to try again", /\d+ Sekunden/.test(text));
+  recordOutage("droplet-ssh", REASON, T0 + 1000);
+  const text = unavailable("droplet-ssh", T0 + 2000);
+  check("After two failures is close", text !== null);
+  check("and the stored diagnosis comes back", text.includes("antwortet nicht auf SSH"));
+  check("with the indication that was not connected at all", /nicht erst wieder verbunden/.test(text));
+  check("When to try again", /\d+ Sekunden/.test(text));
   /*
    * The sentence that saves the rounds: another tool on the same path does not help. Without it,
    * Lukas tries the siblings through.
    */
-  pruefe(
+  check(
     "und dass ein anderes Werkzeug auf demselben Weg auch nichts bringt",
     /anderen Werkzeug/.test(text),
   );
@@ -77,31 +77,31 @@ ausfaelleZuruecksetzen();
  * never knew.
  */
 {
-  pruefe("still tight shortly before discharge", ausgefallen("droplet-ssh", T0 + 4 * MIN) !== null);
-  pruefe("After five minutes, another", ausgefallen("droplet-ssh", T0 + 6 * MIN) === null);
+  check("still tight shortly before discharge", unavailable("droplet-ssh", T0 + 4 * MIN) !== null);
+  check("After five minutes, another", unavailable("droplet-ssh", T0 + 6 * MIN) === null);
 }
 
 // If it fails, the window continues.
 {
-  merkeAusfall("droplet-ssh", GRUND, T0 + 6 * MIN);
-  pruefe(
+  recordOutage("droplet-ssh", REASON, T0 + 6 * MIN);
+  check(
     "nach dem gescheiterten Versuch ist wieder dicht",
-    ausgefallen("droplet-ssh", T0 + 7 * MIN) !== null,
+    unavailable("droplet-ssh", T0 + 7 * MIN) !== null,
   );
-  pruefe(
+  check(
     "und zwar erneut fünf Minuten lang",
-    ausgefallen("droplet-ssh", T0 + 12 * MIN) === null,
+    unavailable("droplet-ssh", T0 + 12 * MIN) === null,
   );
 }
 
 // Strategie — — Edelstein
 {
-  merkeAusfall("droplet-ssh", GRUND, T0);
-  merkeAusfall("droplet-ssh", GRUND, T0);
-  pruefe("only close", ausgefallen("droplet-ssh", T0 + 1) !== null);
-  merkeErfolg("droplet-ssh");
-  pruefe("immediately open again after success", ausgefallen("droplet-ssh", T0 + 2) === null);
-  pruefe("And the counter is gone.", ausfallStand().length === 0);
+  recordOutage("droplet-ssh", REASON, T0);
+  recordOutage("droplet-ssh", REASON, T0);
+  check("only close", unavailable("droplet-ssh", T0 + 1) !== null);
+  recordSuccess("droplet-ssh");
+  check("immediately open again after success", unavailable("droplet-ssh", T0 + 2) === null);
+  check("And the counter is gone.", outageStand().length === 0);
 }
 
 // Strategie Fähigkeiten Edelstein Modell – — ++ • -12
@@ -109,34 +109,34 @@ ausfaelleZuruecksetzen();
  * The droplet may be dead, while GitHub answers flawlessly, and throwing them both in the same pot
  * blocks out working paths.
  */
-ausfaelleZuruecksetzen();
+outagesReset();
 {
-  merkeAusfall("droplet-ssh", GRUND, T0);
-  merkeAusfall("droplet-ssh", GRUND, T0);
-  pruefe("The droplet is tight", ausgefallen("droplet-ssh", T0 + 1) !== null);
-  pruefe("No other area", ausgefallen("github", T0 + 1) === null);
+  recordOutage("droplet-ssh", REASON, T0);
+  recordOutage("droplet-ssh", REASON, T0);
+  check("The droplet is tight", unavailable("droplet-ssh", T0 + 1) !== null);
+  check("No other area", unavailable("github", T0 + 1) === null);
 }
 
 // Strategie Fähigkeiten Edelstein Modell — – - -12
 {
-  const quelle = await import("node:fs").then((fs) =>
+  const source = await import("node:fs").then((fs) =>
     fs.readFileSync("src/lib/code-sandbox.ts", "utf8"),
   );
-  pruefe(
+  check(
     "sshExec fragt VOR dem Verbinden, ob der Weg bekannt tot ist",
-    /const bekannt = ausgefallen\(SSH_BEREICH\)/.test(quelle),
+    /const known = unavailable\(SSH_AREA\)/.test(source),
   );
-  pruefe(
+  check(
     "ein Fehlschlag wird gemerkt",
-    /merkeAusfall\(SSH_BEREICH, diagnose\)/.test(quelle),
+    /recordOutage\(SSH_AREA, diagnose\)/.test(source),
   );
-  pruefe(
+  check(
     "und ein Erfolg räumt auf — sonst bleibt der Droplet für immer 'tot'",
-    /merkeErfolg\(SSH_BEREICH\)/.test(quelle),
+    /recordSuccess\(SSH_AREA\)/.test(source),
   );
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — failure brake: one is a trailer, two are a failure, after cooling is tried again, a success cleans up.",
 );

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useSprachsitzung } from "./use-voice-session";
+import { useSprachsitzung as useVoiceSession } from "./use-voice-session";
 class Track extends EventTarget { enabled = true; stop = vi.fn(); }
 class Stream {
   track = new Track();
@@ -63,7 +63,7 @@ afterEach(() => {
 describe("GPT Live Language Session", () => {
   it("exchanges SDP via the authenticated API and waits for session.started", async () => {
     localStorage.setItem("lukas_token", "owner-token");
-    const { result } = renderHook(() => useSprachsitzung());
+    const { result } = renderHook(() => useVoiceSession());
     await act(async () => { await result.current.starten(); });
     expect(request).toHaveBeenCalledWith("/api/lukas/live-session", expect.objectContaining({
       method: "POST", credentials: "same-origin", body: JSON.stringify({ sdp: "offer-sdp" }),
@@ -77,7 +77,7 @@ describe("GPT Live Language Session", () => {
     expect(getUserMedia).toHaveBeenCalledWith({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   });
   it("Measures output activity and keeps the microphone open when speaking", async () => {
-    const { result } = renderHook(() => useSprachsitzung());
+    const { result } = renderHook(() => useVoiceSession());
     await act(async () => { await result.current.starten(); }); ready();
     await act(async () => { latest().remote(new Stream()); }); level = 140;
     act(() => { vi.advanceTimersByTime(100); });
@@ -87,7 +87,7 @@ describe("GPT Live Language Session", () => {
     expect(latest().channel.send).not.toHaveBeenCalled();
   });
   it("Processes overlapping fragments without duplicates", async () => {
-    const { result } = renderHook(() => useSprachsitzung());
+    const { result } = renderHook(() => useVoiceSession());
     await act(async () => { await result.current.starten(); }); ready();
     const delta = (role: "input" | "output", id: string, text: string, start: number, end: number) => ({
       type: "session." + role + "_transcript.delta", event_id: id, delta: text, start_ms: start, end_ms: end,
@@ -105,7 +105,7 @@ describe("GPT Live Language Session", () => {
     ]);
   });
   it("Ends audio and closes over datachannel and HTTP", async () => {
-    const { result } = renderHook(() => useSprachsitzung());
+    const { result } = renderHook(() => useVoiceSession());
     await act(async () => { await result.current.starten(); }); ready(); const peer = latest();
     act(() => { result.current.beenden(); result.current.beenden(); });
     expect(result.current.status).toBe("aus"); expect(mic.track.stop).toHaveBeenCalledTimes(1);
@@ -119,7 +119,7 @@ describe("GPT Live Language Session", () => {
   });
   it("releases the micro again in the event of server errors", async () => {
     request.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: "Kein Live-Zugriff" }) });
-    const { result } = renderHook(() => useSprachsitzung());
+    const { result } = renderHook(() => useVoiceSession());
     await act(async () => { await result.current.starten(); });
     expect(result.current.status).toBe("fehler"); expect(result.current.fehler).toBe("Kein Live-Zugriff");
     expect(mic.track.stop).toHaveBeenCalledTimes(1); expect(latest().close).toHaveBeenCalledTimes(1);
@@ -127,7 +127,7 @@ describe("GPT Live Language Session", () => {
   });
   it("activated after termination no delayed approved microphone track", async () => {
     const pending = deferred<Stream>(); getUserMedia.mockReturnValueOnce(pending.promise);
-    const { result } = renderHook(() => useSprachsitzung()); let start!: Promise<void>;
+    const { result } = renderHook(() => useVoiceSession()); let start!: Promise<void>;
     act(() => { start = result.current.starten(); result.current.beenden(); });
     await act(async () => { pending.resolve(mic); await start; });
     expect(mic.track.stop).toHaveBeenCalledTimes(1); expect(request).not.toHaveBeenCalled();
@@ -135,7 +135,7 @@ describe("GPT Live Language Session", () => {
   });
   it("Closes late server sessions without touching the new run", async () => {
     const pending = deferred<ReturnType<typeof answer>>(); request.mockReturnValueOnce(pending.promise);
-    const { result } = renderHook(() => useSprachsitzung()); let first!: Promise<void>;
+    const { result } = renderHook(() => useVoiceSession()); let first!: Promise<void>;
     act(() => { first = result.current.starten(); }); await flush(); expect(request).toHaveBeenCalledTimes(1);
     const oldPeer = latest(); act(() => { result.current.beenden(); });
     const newMic = new Stream(); getUserMedia.mockResolvedValueOnce(newMic);
@@ -147,14 +147,14 @@ describe("GPT Live Language Session", () => {
     expect(request).toHaveBeenCalledWith("/api/lukas/live-session/session-old/close", expect.anything());
   });
   it("cleans up when leaving and ignores late events", async () => {
-    const { result, unmount } = renderHook(() => useSprachsitzung());
+    const { result, unmount } = renderHook(() => useVoiceSession());
     await act(async () => { await result.current.starten(); }); ready(); const peer = latest(); unmount();
     act(() => { peer.channel.emit({ type: "session.started" }); peer.remote(new Stream()); });
     expect(peer.close).toHaveBeenCalledTimes(1); expect(mic.track.stop).toHaveBeenCalledTimes(1);
     expect(document.querySelector("audio")).toBeNull();
   });
   it("withstands short misfires and ends permanent loss", async () => {
-    const { result } = renderHook(() => useSprachsitzung());
+    const { result } = renderHook(() => useVoiceSession());
     await act(async () => { await result.current.starten(); }); ready();
     act(() => { latest().state("disconnected"); vi.advanceTimersByTime(3000); latest().state("connected"); vi.advanceTimersByTime(3000); });
     expect(result.current.status).toBe("hoert");
@@ -162,7 +162,7 @@ describe("GPT Live Language Session", () => {
     expect(result.current.status).toBe("fehler"); expect(mic.track.stop).toHaveBeenCalledTimes(1);
   });
   it("Limits the setup without live start confirmation", async () => {
-    const { result } = renderHook(() => useSprachsitzung());
+    const { result } = renderHook(() => useVoiceSession());
     await act(async () => { await result.current.starten(); });
     act(() => { vi.advanceTimersByTime(45_000); });
     expect(result.current.status).toBe("fehler"); expect(mic.track.stop).toHaveBeenCalledTimes(1);

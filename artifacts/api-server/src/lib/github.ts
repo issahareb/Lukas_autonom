@@ -87,7 +87,7 @@ const OWN_REPO = (process.env.LUKAS_OWN_REPO?.trim() || "Lukas_autonom").toLower
  * Branch running Lukas' own code — the branch that made THIS server. Railway sets RAILWAY_GIT_BRANCH
  * itself; without Railway (local) it resets to zero. The same logic as in lib/proposals.ts for
  * "where an accepted proposal is written" - both answer the same question: which branch is the
- * living Luke.
+ * living Lukas.
  */
 export function selfBranch(): string | null {
   const explicit = process.env.LUKAS_SELF_PATCH_BRANCH?.trim();

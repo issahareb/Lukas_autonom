@@ -39,7 +39,7 @@ export type ToolStep = {
  * executed" says everything. What is not in the list retains its technical name – rather honestly
  * technical than an invented, possibly false description.
  */
-const NAMEN: Record<string, { label: string; icon: LucideIcon }> = {
+const NAMES: Record<string, { label: string; icon: LucideIcon }> = {
   execute_command: { label: "Befehl ausgeführt", icon: Terminal },
   execute_on_host: { label: "Befehl auf dem Server", icon: Terminal },
   ask_subagent: { label: "Team gefragt", icon: Users },
@@ -65,12 +65,12 @@ const NAMEN: Record<string, { label: string; icon: LucideIcon }> = {
   browse_page: { label: "Seite geöffnet", icon: Globe },
 };
 
-export function beschrifte(tool: string, t = translate) {
-  if (!Object.hasOwn(NAMEN, tool)) return { label: tool.replace(/^mcp__/, "").replace(/_/g, " "), icon: Wrench };
-  return { ...NAMEN[tool], label: t(NAMEN[tool].label) };
+function labelForAgent(tool: string, t = translate) {
+  if (!Object.hasOwn(NAMES, tool)) return { label: tool.replace(/^mcp__/, "").replace(/_/g, " "), icon: Wrench };
+  return { ...NAMES[tool], label: t(NAMES[tool].label) };
 }
 
-export function dauer(ms: number): string {
+function duration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
   return `${Math.round(ms / 60000)} min`;
@@ -81,12 +81,12 @@ export function dauer(ms: number): string {
  * the question. Showing them directly on the chip saves the unfolding in most cases — you can see at
  * a glance WHAT he did, not just THAT he did something.
  */
-export function kernAus(input: string): string | null {
+function coreOff(input: string): string | null {
   try {
-    const werte = JSON.parse(input) as Record<string, unknown>;
-    for (const schluessel of ["command", "cmd", "frage", "question", "task", "url", "query", "prompt", "path", "title", "titel", "name"]) {
-      const wert = werte[schluessel];
-      if (typeof wert === "string" && wert.trim()) return wert.trim();
+    const values = JSON.parse(input) as Record<string, unknown>;
+    for (const keyValue of ["command", "cmd", "frage", "question", "task", "url", "query", "prompt", "path", "title", "titel", "name"]) {
+      const value = values[keyValue];
+      if (typeof value === "string" && value.trim()) return value.trim();
     }
   } catch {
     /* Kein JSON — dann eben nichts. */
@@ -94,10 +94,10 @@ export function kernAus(input: string): string | null {
   return null;
 }
 
-function Block({ titel, text }: { titel: string; text: string }) {
+function Block({ titel: title, text }: { titel: string; text: string }) {
   return (
     <div className="space-y-2">
-      <div className="text-xs font-medium text-muted-foreground">{titel}</div>
+      <div className="text-xs font-medium text-muted-foreground">{title}</div>
       <pre className="max-h-[40vh] overflow-auto rounded-2xl bg-muted p-3.5 text-xs leading-relaxed break-words whitespace-pre-wrap">
         {text || "—"}
       </pre>
@@ -110,32 +110,32 @@ function Block({ titel, text }: { titel: string; text: string }) {
  * What the operator wants to know is "An: Idea Checker" and underneath the question. What's nested
  * is JSON — it's advised to invent something there.
  */
-function Argumente({ input }: { input: string }) {
+function Arguments({ input }: { input: string }) {
   const t = useT();
-  let werte: Record<string, unknown> | null = null;
+  let values: Record<string, unknown> | null = null;
   try {
-    const roh = JSON.parse(input);
-    if (roh && typeof roh === "object" && !Array.isArray(roh)) werte = roh;
+    const raw = JSON.parse(input);
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) values = raw;
   } catch {
     /* kein JSON */
   }
 
-  const eintraege = Object.entries(werte ?? {});
-  if (!werte || eintraege.length === 0) return <Block titel={t("Input #2")} text={input} />;
+  const entriesValue = Object.entries(values ?? {});
+  if (!values || entriesValue.length === 0) return <Block titel={t("Input #2")} text={input} />;
 
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-muted-foreground">{t("Input #2")}</div>
       <div className="divide-y divide-border/60 overflow-hidden rounded-2xl bg-muted/60">
-        {eintraege.map(([schluessel, wert]) => {
-          const einfach = typeof wert !== "object" || wert === null;
+        {entriesValue.map(([keyValue, value]) => {
+          const simple = typeof value !== "object" || value === null;
           return (
-            <div key={schluessel} className="p-3.5 space-y-1">
+            <div key={keyValue} className="p-3.5 space-y-1">
               <div className="text-[11px] tracking-wide text-muted-foreground/70">
-                {schluessel}
+                {keyValue}
               </div>
               <div className="text-sm whitespace-pre-wrap break-words leading-relaxed">
-                {einfach ? String(wert) : JSON.stringify(wert, null, 2)}
+                {simple ? String(value) : JSON.stringify(value, null, 2)}
               </div>
             </div>
           );
@@ -150,19 +150,19 @@ function Argumente({ input }: { input: string }) {
  */
 export function ToolSteps({ steps }: { steps: ToolStep[] }) {
   const t = useT();
-  const [offen, setOffen] = useState<ToolStep | null>(null);
+  const [pending, setPending] = useState<ToolStep | null>(null);
   if (steps.length === 0) return null;
 
   return (
     <>
       <div className="flex flex-wrap gap-1.5 mt-2.5">
         {steps.map((step, i) => {
-          const { label, icon: Icon } = beschrifte(step.tool, t);
-          const kern = kernAus(step.input);
+          const { label, icon: Icon } = labelForAgent(step.tool, t);
+          const core = coreOff(step.input);
           return (
             <button
               key={i}
-              onClick={() => setOffen(step)}
+              onClick={() => setPending(step)}
               style={{ animationDelay: `${i * 60}ms` }}
               className={`group flex items-center gap-2 max-w-full rounded-full border pl-2.5 pr-3 py-1.5 text-xs
                 transition-all duration-200 hover:-translate-y-px active:translate-y-0
@@ -177,41 +177,41 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
                 className={`w-3.5 h-3.5 shrink-0 ${step.ok ? "text-foreground" : "text-destructive"}`}
               />
               <span className="font-medium shrink-0">{label}</span>
-              {kern && (
+              {core && (
                 <span className="text-muted-foreground truncate hidden sm:inline max-w-[22ch]">
-                  {kern}
+                  {core}
                 </span>
               )}
-              <span className="text-muted-foreground/60 shrink-0 tabular-nums">{dauer(step.ms)}</span>
+              <span className="text-muted-foreground/60 shrink-0 tabular-nums">{duration(step.ms)}</span>
             </button>
           );
         })}
       </div>
 
-      <SchrittDetails schritt={offen} onClose={() => setOffen(null)} />
+      <StepDetails schritt={pending} onClose={() => setPending(null)} />
     </>
   );
 }
 
 /** Details of a step as a bottom sheet (arguments and result). */
-export function SchrittDetails({ schritt: offen, onClose }: { schritt: ToolStep | null; onClose: () => void }) {
+function StepDetails({ schritt: pending, onClose }: { schritt: ToolStep | null; onClose: () => void }) {
   const t = useT();
-  const info = offen ? beschrifte(offen.tool, t) : null;
+  const info = pending ? labelForAgent(pending.tool, t) : null;
   return (
-    <Sheet open={offen !== null} onOpenChange={(o) => !o && onClose()}>
+    <Sheet open={pending !== null} onOpenChange={(o) => !o && onClose()}>
       <SheetContent
         side="bottom"
         className="rounded-t-3xl border-border max-h-[85vh] overflow-y-auto p-5 sm:p-6"
       >
         {/* Griff wie bei einem echten Bottom Sheet. */}
         <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-border" />
-        {offen && info && (
+        {pending && info && (
           <>
             <SheetHeader className="text-left space-y-1.5">
               <SheetTitle className="flex items-center gap-2.5 text-base">
                 <span
                   className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                    offen.ok ? "bg-primary/15 text-foreground" : "bg-destructive/15 text-destructive"
+                    pending.ok ? "bg-primary/15 text-foreground" : "bg-destructive/15 text-destructive"
                   }`}
                 >
                   <info.icon className="w-4 h-4" />
@@ -219,24 +219,24 @@ export function SchrittDetails({ schritt: offen, onClose }: { schritt: ToolStep 
                 {info.label}
               </SheetTitle>
               <SheetDescription className="flex items-center gap-2 text-xs">
-                <span className="font-mono">{offen.tool}</span>
+                <span className="font-mono">{pending.tool}</span>
                 <span>·</span>
-                <span>{dauer(offen.ms)}</span>
+                <span>{duration(pending.ms)}</span>
                 <span>·</span>
                 <span
                   className={`inline-flex items-center gap-1 ${
-                    offen.ok ? "text-[color:var(--ok)]" : "text-destructive"
+                    pending.ok ? "text-[color:var(--ok)]" : "text-destructive"
                   }`}
                 >
-                  {offen.ok ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-                  {offen.ok ? t("successful") : t("failed")}
+                  {pending.ok ? <Check className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                  {pending.ok ? t("successful") : t("failed")}
                 </span>
               </SheetDescription>
             </SheetHeader>
 
             <div className="space-y-4 mt-5">
-              <Argumente input={offen.input} />
-              <Block titel={t("Result")} text={offen.result} />
+              <Arguments input={pending.input} />
+              <Block titel={t("Result")} text={pending.result} />
             </div>
           </>
         )}
@@ -244,3 +244,9 @@ export function SchrittDetails({ schritt: offen, onClose }: { schritt: ToolStep 
     </Sheet>
   );
 }
+
+// Preserve the existing module API for consumers.
+export { labelForAgent as beschrifte };
+export { duration as dauer };
+export { coreOff as kernAus };
+export { StepDetails as SchrittDetails };

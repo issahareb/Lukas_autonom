@@ -8,29 +8,32 @@
  * with it, the whole answer. Short answers fit into a bite and arrived, for a long time.
  */
 
-export type SseSchnitt = {
+type SseAverage = {
   /** Lines that are guaranteed to be complete. */
   zeilen: string[];
   /** Started line waiting for the next bite. */
   rest: string;
 };
 
-export function takeCompleteLines(puffer: string): SseSchnitt {
-  const grenze = puffer.lastIndexOf("\n");
-  if (grenze < 0) return { zeilen: [], rest: puffer };
+export function takeCompleteLines(puffer: string): SseAverage {
+  const limit = puffer.lastIndexOf("\n");
+  if (limit < 0) return { zeilen: [], rest: puffer };
   return {
-    zeilen: puffer.slice(0, grenze).split("\n"),
-    rest: puffer.slice(grenze + 1),
+    zeilen: puffer.slice(0, limit).split("\n"),
+    rest: puffer.slice(limit + 1),
   };
 }
 
 /** The payload of a data: line. Everything else (including ":" signs of life) falls out. */
-export function parseSseData(zeile: string): Record<string, unknown> | null {
-  if (!zeile.startsWith("data: ")) return null;
+export function parseSseData(line: string): Record<string, unknown> | null {
+  if (!line.startsWith("data: ")) return null;
   try {
-    const wert = JSON.parse(zeile.slice(6));
-    return wert && typeof wert === "object" ? (wert as Record<string, unknown>) : null;
+    const value = JSON.parse(line.slice(6));
+    return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
   } catch {
     return null;
   }
 }
+
+// Preserve the existing module API for consumers.
+export type { SseAverage as SseSchnitt };

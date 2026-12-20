@@ -9,7 +9,7 @@ import { build } from "esbuild";
 
 const startup = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
 assert.match(startup, /await requireReviewReceipt\(\);\s*await initReviews\(\);/);
-assert.match(startup, /catch\([^)]*\)\s*\{[^}]*[\s\S]{0,300}?sperreSelbststart\(grund\)/);
+assert.match(startup, /catch\([^)]*\)\s*\{[^}]*[\s\S]{0,300}?lockAutoStart\(reason\)/);
 assert.doesNotMatch(startup, /review-probe|reviewProbe\(|manual-review/);
 
 // The coverage preloader saves each bundle before cleanup. c8 requires

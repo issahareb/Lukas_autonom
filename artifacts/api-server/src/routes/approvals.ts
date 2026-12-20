@@ -35,13 +35,13 @@ router.get("/lukas/approvals", async (req, res) => {
  * How far a job release from the dashboard goes, the same values as the consent in the chat — it's
  * the same decision, just made in a different place.
  */
-const AUFTRAG_AUFRUFE = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
-const AUFTRAG_MINUTEN = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
+const JOB_CALLS = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
+const JOB_MINUTES = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
 
 async function decide(
   id: number,
   status: "allowed" | "denied",
-  fuerAuftrag = false,
+  forJob = false,
 ) {
   const now = new Date();
 
@@ -53,22 +53,22 @@ async function decide(
    * here. If one of them is not true, then the caller silently reverts to the one-time share and
    * experiences it on the returned data set.
    */
-  const [vorhanden] = await db.select().from(approvals).where(eq(approvals.id, id)).limit(1);
-  const alsAuftrag =
-    fuerAuftrag &&
+  const [existing] = await db.select().from(approvals).where(eq(approvals.id, id)).limit(1);
+  const alsJob =
+    forJob &&
     status === "allowed" &&
-    vorhanden?.conversationId != null &&
-    vorhanden.conversationId > 0 &&
-    vorhanden.tool !== "mcp_call" &&
-    vorhanden?.riskTier !== "R3";
+    existing?.conversationId != null &&
+    existing.conversationId > 0 &&
+    existing.tool !== "mcp_call" &&
+    existing?.riskTier !== "R3";
 
-  const werte = alsAuftrag
+  const values = alsJob
     ? {
         status,
         decidedAt: now,
         geltung: "auftrag",
-        verbleibend: AUFTRAG_AUFRUFE,
-        expiresAt: new Date(now.getTime() + AUFTRAG_MINUTEN * 60 * 1000),
+        verbleibend: JOB_CALLS,
+        expiresAt: new Date(now.getTime() + JOB_MINUTES * 60 * 1000),
       }
     : { status, decidedAt: now };
 
@@ -76,7 +76,7 @@ async function decide(
   // "revived" afterwards.
   const [row] = await db
     .update(approvals)
-    .set(werte)
+    .set(values)
     .where(
       and(
         eq(approvals.id, id),

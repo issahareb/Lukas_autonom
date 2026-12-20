@@ -6,9 +6,9 @@ import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { parse, serialize as wire } from "pg-protocol";
 import pg from "pg";
-import { startePglite } from "../lib/db/pglite.mjs";
+import { startePglite as startPglite } from "../lib/db/pglite.mjs";
 
-const server = await startePglite();
+const server = await startPglite();
 const clients = new Set();
 const openClient = async () => {
   const socket = createConnection({ port: Number(new URL(server.url).port), host: "127.0.0.1" });

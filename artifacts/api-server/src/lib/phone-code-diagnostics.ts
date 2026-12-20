@@ -3,7 +3,7 @@
 import { githubRequest, ownRepoRef, resolveGithubOwner } from "./github";
 
 /** Read-only startup check of the same repository/ref used by github_read_path. */
-export async function inspectTelefonCodeAccess(): Promise<{ readable: boolean; reason?: string }> {
+async function inspectPhoneCodeAccess(): Promise<{ readable: boolean; reason?: string }> {
   if (!process.env.GITHUB_TOKEN?.trim()) return { readable: false, reason: "github_not_configured" };
   try {
     const { owner, repo } = await resolveGithubOwner("Lukas_autonom");
@@ -17,3 +17,6 @@ export async function inspectTelefonCodeAccess(): Promise<{ readable: boolean; r
     return { readable: false, reason: "github_read_failed" };
   }
 }
+
+// Preserve the existing module API for consumers.
+export { inspectPhoneCodeAccess as inspectTelefonCodeAccess };

@@ -24,8 +24,8 @@ const ALGO = "aes-256-gcm";
  */
 const SALT = "lukas-tresor-v1";
 
-let zwischengespeichert: Buffer | null = null;
-let ausWert: string | null = null;
+let cached: Buffer | null = null;
+let offValue: string | null = null;
 
 /**
  * Two shapes are assumed: 32 bytes as hex or base64 are used directly, everything else is considered
@@ -33,50 +33,50 @@ let ausWert: string | null = null;
  * type in a passphrase, not 64 witch characters — and a passphrace that is rejected will cause
  * someone to fumble "secret 123" as a hex.
  */
-function schluessel(): Buffer {
-  const roh = process.env.LUKAS_TRESOR_SCHLUESSEL?.trim();
-  if (!roh) {
+function keyForAgent(): Buffer {
+  const raw = process.env.LUKAS_TRESOR_SCHLUESSEL?.trim();
+  if (!raw) {
     throw new Error(
       "LUKAS_TRESOR_SCHLUESSEL ist nicht gesetzt — ohne Schlüssel wird nichts gespeichert. " +
         "Setz eine lange, zufällige Passphrase in der Umgebung des Servers.",
     );
   }
-  if (roh.length < 16) {
+  if (raw.length < 16) {
     throw new Error("LUKAS_TRESOR_SCHLUESSEL ist zu kurz — mindestens 16 Zeichen.");
   }
-  if (zwischengespeichert && ausWert === roh) return zwischengespeichert;
+  if (cached && offValue === raw) return cached;
 
   let key: Buffer;
-  if (/^[0-9a-f]{64}$/i.test(roh)) {
-    key = Buffer.from(roh, "hex");
+  if (/^[0-9a-f]{64}$/i.test(raw)) {
+    key = Buffer.from(raw, "hex");
   } else {
-    const b64 = Buffer.from(roh, "base64");
-    key = b64.length === 32 ? b64 : scryptSync(roh, SALT, 32);
+    const b64 = Buffer.from(raw, "base64");
+    key = b64.length === 32 ? b64 : scryptSync(raw, SALT, 32);
   }
 
-  zwischengespeichert = key;
-  ausWert = roh;
+  cached = key;
+  offValue = raw;
   return key;
 }
 
 /** Whether it can be encrypted at all — for the surface, not as a gate. */
-export function tresorBereit(): boolean {
+function vaultReady(): boolean {
   try {
-    schluessel();
+    keyForAgent();
     return true;
   } catch {
     return false;
   }
 }
 
-export function verschluessele(klartext: string): string {
+function encrypt(plainText: string): string {
   const iv = randomBytes(12); // 96 bits — the length foreseen for GCM.
-  const c = createCipheriv(ALGO, schluessel(), iv);
-  const daten = Buffer.concat([c.update(klartext, "utf8"), c.final()]);
+  const c = createCipheriv(ALGO, keyForAgent(), iv);
+  const data = Buffer.concat([c.update(plainText, "utf8"), c.final()]);
   return [
     iv.toString("base64url"),
     c.getAuthTag().toString("base64url"),
-    daten.toString("base64url"),
+    data.toString("base64url"),
   ].join(":");
 }
 
@@ -84,14 +84,19 @@ export function verschluessele(klartext: string): string {
  * Back to plain text — or an error. Never in between. The error text deliberately doesn't mention a
  * field, a session, or any part of the value: it ends up in logs, and a log is not a safe.
  */
-export function entschluessele(gespeichert: string): string {
-  const teile = gespeichert.split(":");
-  if (teile.length !== 3) throw new Error("Gespeicherter Wert hat nicht die erwartete Form.");
-  const [ivB64, tagB64, datenB64] = teile;
+function decrypt(saved: string): string {
+  const parts = saved.split(":");
+  if (parts.length !== 3) throw new Error("Gespeicherter Wert hat nicht die erwartete Form.");
+  const [ivB64, tagB64, dataB64] = parts;
 
-  const d = createDecipheriv(ALGO, schluessel(), Buffer.from(ivB64, "base64url"));
+  const d = createDecipheriv(ALGO, keyForAgent(), Buffer.from(ivB64, "base64url"));
   d.setAuthTag(Buffer.from(tagB64, "base64url"));
   // final() throws if the key is wrong OR someone has turned the cryptotext, both fail, not Muell
   // deliver.
-  return Buffer.concat([d.update(Buffer.from(datenB64, "base64url")), d.final()]).toString("utf8");
+  return Buffer.concat([d.update(Buffer.from(dataB64, "base64url")), d.final()]).toString("utf8");
 }
+
+// Preserve the existing module API for consumers.
+export { vaultReady as tresorBereit };
+export { encrypt as verschluessele };
+export { decrypt as entschluessele };

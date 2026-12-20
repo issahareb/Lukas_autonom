@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import type OpenAI from "openai";
-import { istAntwortEntwurf, requestsPublicSearch } from "./task-requirements";
+import { istAntwortEntwurf as isAnswerDraft, requestsPublicSearch } from "./task-requirements";
 
-const WEBSITE_KENNZAHLEN = /aufrufzahl|\baufrufe\b|seitenaufruf|besucher|pageviews?|scrolltiefe|verweildauer|analytics|website.{0,30}(?:statistik|kennzahl|traffic)|(?:statistik|kennzahl|traffic).{0,30}website/i;
-const GRUPPEN: Array<[RegExp, string[]]> = [
+const WEBSITE_METRICS = /aufrufzahl|\baufrufe\b|seitenaufruf|besucher|pageviews?|scrolltiefe|verweildauer|analytics|website.{0,30}(?:statistik|kennzahl|traffic)|(?:statistik|kennzahl|traffic).{0,30}website/i;
+const GROUPS: Array<[RegExp, string[]]> = [
   [/frage_betreiber|r[uü]ckfrag|frage? mich|entscheidungsfrage|auswahlfenster/i, ['frage_betreiber']],
-  [WEBSITE_KENNZAHLEN, ["lese_website_kennzahlen"]],
+  [WEBSITE_METRICS, ["lese_website_kennzahlen"]],
   [/anfrag|interessent|kunden?anliegen|leads?\b|eingegangen|eingänge|eingange|telefonnotiz|gesprächsnotiz|gespraechsnotiz|(?:anruf|telefonat).*(?:gesagt|wollt|anliegen)|(?:gesagt|wollt|anliegen).*(?:anruf|telefonat)/i, ["lese_anfragen"]],
   [/such|recherch|aktuell|quelle|preis|kostet|internet|öffnungszeit|kommend|protest|news|wetter|ceo|präsident|\bmorgen\b|\bheute\b/i, ["web_search"]],
   [/https?:|webseite|website|fetch|url|link/i, ["fetch_url"]],
@@ -54,15 +54,15 @@ export function waehleWerkzeuge(tools: OpenAI.Chat.Completions.ChatCompletionToo
   // Missing task context must never mean loading the complete catalogue.
   const text = task?.trim() ?? "";
   if (isToolFreeTask(text)) return [];
-  if (istAntwortEntwurf(text)) {
+  if (isAnswerDraft(text)) {
     return tools.filter(t => t.type === 'function' &&
       ['mcp_find_tool', 'mcp_call', 'query_memory'].includes(t.function.name));
   }
   // Discovery remains available, so a missed synonym does not remove a capability.
   const names = new Set(["mcp_find_tool", "mcp_call"]);
   if (requestsPublicSearch(text)) names.add("web_search");
-  for (const [pattern, group] of GRUPPEN) if (pattern.test(text)) group.forEach(n => names.add(n));
-  if (WEBSITE_KENNZAHLEN.test(text) && !/internet|recherch|quelle|vergleich.*konkurrenz/i.test(text)) {
+  for (const [pattern, group] of GROUPS) if (pattern.test(text)) group.forEach(n => names.add(n));
+  if (WEBSITE_METRICS.test(text) && !/internet|recherch|quelle|vergleich.*konkurrenz/i.test(text)) {
     names.delete("web_search"); names.delete("fetch_url");
   }
   if (/anfrag|postfach|posteingang|tokenverbrauch|anrufstatus/i.test(text) &&
@@ -79,18 +79,18 @@ export function waehleWerkzeuge(tools: OpenAI.Chat.Completions.ChatCompletionToo
  * input, so some additional definitions are cheaper than a new prefix. Above the upper limit, the
  * set starts again so that the selection remains sharp.
  */
-const STABILE_SAETZE = new Map<string, string[]>();
-const MAX_SAETZE = 500;
-export function stabilerWerkzeugsatz(key: string | undefined, gewaehlt: string[], max = Number(process.env.LUKAS_STABILE_WERKZEUGE_MAX ?? 24)): string[] {
-  if (!key || gewaehlt.length === 0) return gewaehlt;
-  const vorher = STABILE_SAETZE.get(key) ?? [];
-  const neu = gewaehlt.filter(n => !vorher.includes(n));
-  let satz = [...vorher, ...neu];
-  if (satz.length > max) satz = gewaehlt;
-  STABILE_SAETZE.delete(key);
-  STABILE_SAETZE.set(key, satz);
-  if (STABILE_SAETZE.size > MAX_SAETZE) STABILE_SAETZE.delete(STABILE_SAETZE.keys().next().value!);
-  return satz;
+const STABILE_SENTENCES = new Map<string, string[]>();
+const MAX_SENTENCES = 500;
+function stableToolSet(key: string | undefined, selected: string[], max = Number(process.env.LUKAS_STABILE_WERKZEUGE_MAX ?? 24)): string[] {
+  if (!key || selected.length === 0) return selected;
+  const before = STABILE_SENTENCES.get(key) ?? [];
+  const newValue = selected.filter(n => !before.includes(n));
+  let sentence = [...before, ...newValue];
+  if (sentence.length > max) sentence = selected;
+  STABILE_SENTENCES.delete(key);
+  STABILE_SENTENCES.set(key, sentence);
+  if (STABILE_SENTENCES.size > MAX_SENTENCES) STABILE_SENTENCES.delete(STABILE_SENTENCES.keys().next().value!);
+  return sentence;
 }
 
 /** Names come only from the controlled discovery tool's output. */
@@ -111,7 +111,7 @@ export function mergeDiscoveredTools(
 // Preserve the established export and the wire-level tool identifiers.
 export { waehleWerkzeuge as selectTools };
 
-export function zugangsFehler(name: string, error: unknown): boolean {
+function accessError(name: string, error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error);
   const status = (error as {status?: unknown} | null)?.status;
   if (typeof status === "number") return status === 401 || status === 403;
@@ -121,8 +121,8 @@ export function zugangsFehler(name: string, error: unknown): boolean {
 }
 
 /** Include unavailable siblings even when task routing omitted their schemas. */
-export function gesperrteWerkzeugNamen(name: string, error: unknown): Set<string> {
-  if (!zugangsFehler(name, error)) return new Set();
+function blockedToolNames(name: string, error: unknown): Set<string> {
+  if (!accessError(name, error)) return new Set();
   const text = error instanceof Error ? error.message : String(error);
   return /VPS_SSH_KEY|authentication methods failed/.test(text)
     ? new Set(["execute_command", "execute_on_host", "reset_sandbox", ...(process.env.LUKAS_BROWSER_URL?.trim() ? [] : ["browse_page", "browser_do"])])
@@ -131,7 +131,13 @@ export function gesperrteWerkzeugNamen(name: string, error: unknown): Set<string
     : new Set([name]);
 }
 
-export function werkzeugeNachFehler(tools: OpenAI.Chat.Completions.ChatCompletionTool[], name: string, error: unknown) {
-  const blocked = gesperrteWerkzeugNamen(name, error);
+function toolsAfterError(tools: OpenAI.Chat.Completions.ChatCompletionTool[], name: string, error: unknown) {
+  const blocked = blockedToolNames(name, error);
   return tools.filter(t => t.type !== "function" || !blocked.has(t.function.name));
 }
+
+// Preserve the existing module API for consumers.
+export { stableToolSet as stabilerWerkzeugsatz };
+export { accessError as zugangsFehler };
+export { blockedToolNames as gesperrteWerkzeugNamen };
+export { toolsAfterError as werkzeugeNachFehler };

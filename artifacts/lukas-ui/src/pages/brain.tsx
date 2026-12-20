@@ -24,17 +24,17 @@ import {
   X,
 } from "lucide-react";
 import {
-  ARTEN,
-  BEREICHE,
-  bereich,
-  normalisiere,
-  umfeld,
-  type Gehirn,
-  type Knoten,
-  type Raum,
+  ARTEN as KINDS,
+  BEREICHE as AREAS,
+  bereich as area,
+  normalisiere as normalize,
+  umfeld as environment,
+  type Gehirn as Brain,
+  type Knoten as Nodes,
+  type Raum as Room,
 } from "@/components/brain/model";
-import { erschaffeSzene, type Szene } from "@/components/brain/scene";
-import { GehirnEintrag } from "@/components/brain/entry";
+import { erschaffeSzene as createScene, type Szene as Scene } from "@/components/brain/scene";
+import { GehirnEintrag as BrainEntry } from "@/components/brain/entry";
 import { PageHeader } from "@/components/page-header";
 import { useIsMobile } from "@/hooks/use-mobile";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -45,7 +45,7 @@ function authHeaders(): Record<string, string> {
   const token = localStorage.getItem("lukas_token");
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
-function zeit(iso: string) {
+function time(iso: string) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? translate("Unknown")
@@ -54,40 +54,40 @@ function zeit(iso: string) {
         timeStyle: "short",
       }).format(d);
 }
-const farbe = (k: Knoten) =>
-  k.art === "identitaet" ? "#e8f2ff" : BEREICHE[bereich(k.art)].farbe;
+const color = (k: Nodes) =>
+  k.art === "identitaet" ? "#e8f2ff" : AREAS[area(k.art)].farbe;
 
-export default function GehirnSeite() {
+export default function BrainPage() {
   const t = useT();
-  const [daten, setDaten] = useState<Gehirn | null>(null);
-  const [layout, setLayout] = useState<{ daten: Gehirn; raum: Raum } | null>(
+  const [dataValue, setData] = useState<Brain | null>(null);
+  const [layout, setLayout] = useState<{ daten: Brain; raum: Room } | null>(
     null,
   );
-  const raum = layout?.daten === daten ? (layout?.raum ?? null) : null;
-  const [laedt, setLaedt] = useState(true);
-  const [fehler, setFehler] = useState<string | null>(null);
-  const [raumFehler, setRaumFehler] = useState<string | null>(null);
+  const room = layout?.daten === dataValue ? (layout?.raum ?? null) : null;
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [roomError, setRoomError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [szeneRevision, setSzeneRevision] = useState(0);
-  const [suche, setSuche] = useState("");
+  const [sceneRevision, setSceneRevision] = useState(0);
+  const [search, setSearch] = useState("");
   const [region, setRegion] = useState<number | null>(null);
   const [navigation, setNavigation] = useState<{
     id: string | null;
     verlauf: string[];
   }>({ id: null, verlauf: [] });
-  const auswahl = navigation.id;
+  const selection = navigation.id;
   const mobil = useIsMobile();
-  const ausloeser = useRef<HTMLElement | null>(null);
-  const ausloeserId = useRef<string | null>(null);
-  const [tiefe, setTiefe] = useState(1);
-  const [bewegung, setBewegung] = useState(
+  const trigger = useRef<HTMLElement | null>(null);
+  const triggerId = useRef<string | null>(null);
+  const [depth, setDepth] = useState(1);
+  const [movement, setMovement] = useState(
     () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
-  const [ansicht, setAnsicht] = useState<"raum" | "liste">("raum");
-  const [exportiert, setExportiert] = useState(false);
-  const [exportLaedt, setExportLaedt] = useState(false);
-  const [hilfe, setHilfe] = useState(false);
-  const [invertiert, setInvertiert] = useState(() => {
+  const [view, setView] = useState<"raum" | "liste">("raum");
+  const [exported, setExported] = useState(false);
+  const [exportLoading, setExportLoading] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [inverted, setInverted] = useState(() => {
     try {
       return localStorage.getItem("lukas_gehirn_invertiert") !== "false";
     } catch {
@@ -96,11 +96,11 @@ export default function GehirnSeite() {
   });
   useEffect(() => {
     try {
-      localStorage.setItem("lukas_gehirn_invertiert", String(invertiert));
+      localStorage.setItem("lukas_gehirn_invertiert", String(inverted));
     } catch {
       /* Private browsing may disable storage. */
     }
-  }, [invertiert]);
+  }, [inverted]);
   const [gross, setGross] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -118,13 +118,13 @@ export default function GehirnSeite() {
   const [limit, setLimit] = useState(40);
   const box = useRef<HTMLDivElement>(null),
     labels = useRef<HTMLDivElement>(null);
-  const szene = useRef<Szene | null>(null);
+  const scene = useRef<Scene | null>(null);
   const workerSequence = useRef(0);
 
   useEffect(() => {
     const abort = new AbortController();
-    setLaedt(true);
-    setFehler(null);
+    setLoading(true);
+    setError(null);
     fetch(`${BASE}/api/lukas/gehirn`, {
       headers: authHeaders(),
       signal: abort.signal,
@@ -138,57 +138,57 @@ export default function GehirnSeite() {
       })
       .then((g) => {
         if (!abort.signal.aborted) {
-          setDaten(normalisiere(g));
+          setData(normalize(g));
           setNavigation({ id: null, verlauf: [] });
         }
       })
       .catch((e) => {
         if (!abort.signal.aborted)
-          setFehler(
+          setError(
             e instanceof Error ? apiMessage(e.message, t) : t("Memory unavailable."),
           );
       })
       .finally(() => {
-        if (!abort.signal.aborted) setLaedt(false);
+        if (!abort.signal.aborted) setLoading(false);
       });
     return () => abort.abort();
   }, [revision]);
 
   useEffect(() => {
-    if (!daten?.knoten.length) {
+    if (!dataValue?.knoten.length) {
       setLayout(null);
       return;
     }
     const sequence = ++workerSequence.current;
     let worker: Worker | null = null;
     setLayout(null);
-    setRaumFehler(null);
+    setRoomError(null);
     try {
       worker = new Worker(
         new URL("../components/brain/layout.worker.ts", import.meta.url),
         { type: "module" },
       );
       worker.onmessage = (
-        e: MessageEvent<{ raum?: Raum; fehler?: string }>,
+        e: MessageEvent<{ raum?: Room; fehler?: string }>,
       ) => {
         if (sequence !== workerSequence.current) return;
-        if (e.data.raum) setLayout({ daten, raum: e.data.raum });
+        if (e.data.raum) setLayout({ daten: dataValue, raum: e.data.raum });
         else
-          setRaumFehler(
+          setRoomError(
             e.data.fehler ? t(e.data.fehler) : t("Spatial view unavailable."),
           );
         worker?.terminate();
       };
       worker.onerror = () => {
         if (sequence === workerSequence.current)
-          setRaumFehler(
+          setRoomError(
             t("Spatial view unavailable. You can find all entries in the list."),
           );
         worker?.terminate();
       };
-      worker.postMessage(daten);
+      worker.postMessage(dataValue);
     } catch {
-      setRaumFehler(
+      setRoomError(
         t("This device cannot open the spatial view. You can find all entries in the list."),
       );
     }
@@ -196,167 +196,167 @@ export default function GehirnSeite() {
       ++workerSequence.current;
       worker?.terminate();
     };
-  }, [daten, szeneRevision]);
+  }, [dataValue, sceneRevision]);
 
-  const knotenIndex = useMemo(
-    () => new Map(daten?.knoten.map((k) => [k.id, k]) ?? []),
-    [daten],
+  const nodesIndex = useMemo(
+    () => new Map(dataValue?.knoten.map((k) => [k.id, k]) ?? []),
+    [dataValue],
   );
-  const gewaehlt = auswahl ? (knotenIndex.get(auswahl) ?? null) : null;
-  const sichtbar = useMemo(
+  const selected = selection ? (nodesIndex.get(selection) ?? null) : null;
+  const visible = useMemo(
     () =>
       new Set(
-        daten?.knoten
+        dataValue?.knoten
           .filter(
             (k) =>
               region === null ||
               k.art === "identitaet" ||
-              bereich(k.art) === region,
+              area(k.art) === region,
           )
           .map((k) => k.id) ?? [],
       ),
-    [daten, region],
+    [dataValue, region],
   );
-  const treffer = useMemo(() => {
-    const q = suche.trim().toLocaleLowerCase("de");
-    return q && daten
+  const hits = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase("de");
+    return q && dataValue
       ? new Set(
-          daten.knoten
+          dataValue.knoten
             .filter((k) =>
-              `${k.titel} ${k.text} ${Object.hasOwn(ARTEN, k.art) ? t(ARTEN[k.art]) : k.art}`
+              `${k.titel} ${k.text} ${Object.hasOwn(KINDS, k.art) ? t(KINDS[k.art]) : k.art}`
                 .toLocaleLowerCase("de")
                 .includes(q),
             )
             .map((k) => k.id),
         )
       : null;
-  }, [suche, daten, t]);
-  const nachbarn = useMemo(
+  }, [search, dataValue, t]);
+  const neighbors = useMemo(
     () =>
-      daten
-        ? umfeld(daten, auswahl, sichtbar, tiefe)
+      dataValue
+        ? environment(dataValue, selection, visible, depth)
         : new Map<string, number>(),
-    [daten, auswahl, sichtbar, tiefe],
+    [dataValue, selection, visible, depth],
   );
   const counts = useMemo(
     () =>
-      BEREICHE.map(
+      AREAS.map(
         (_, i) =>
-          daten?.knoten.filter(
-            (k) => k.art !== "identitaet" && bereich(k.art) === i,
+          dataValue?.knoten.filter(
+            (k) => k.art !== "identitaet" && area(k.art) === i,
           ).length ?? 0,
       ),
-    [daten],
+    [dataValue],
   );
   const grad = useMemo(() => {
     const map = new Map<string, number>();
-    for (const e of daten?.kanten ?? [])
+    for (const e of dataValue?.kanten ?? [])
       for (const id of [e.von, e.nach]) map.set(id, (map.get(id) ?? 0) + 1);
     return map;
-  }, [daten]);
-  const ergebnisse = useMemo(
+  }, [dataValue]);
+  const results = useMemo(
     () =>
-      (daten?.knoten ?? [])
-        .filter((k) => sichtbar.has(k.id) && (!treffer || treffer.has(k.id)))
+      (dataValue?.knoten ?? [])
+        .filter((k) => visible.has(k.id) && (!hits || hits.has(k.id)))
         .sort(
           (a, b) =>
             (grad.get(b.id) ?? 0) - (grad.get(a.id) ?? 0) ||
             b.gewicht - a.gewicht,
         ),
-    [daten, sichtbar, treffer, grad],
+    [dataValue, visible, hits, grad],
   );
-  const verbindungen = useMemo(
+  const connections = useMemo(
     () =>
-      (daten?.kanten ?? []).filter(
-        (e) => e.von === auswahl || e.nach === auswahl,
+      (dataValue?.kanten ?? []).filter(
+        (e) => e.von === selection || e.nach === selection,
       ),
-    [daten, auswahl],
+    [dataValue, selection],
   );
-  const sichtbareKanten = useMemo(
+  const visibleEdges = useMemo(
     () =>
-      daten?.kanten.filter((e) => sichtbar.has(e.von) && sichtbar.has(e.nach))
+      dataValue?.kanten.filter((e) => visible.has(e.von) && visible.has(e.nach))
         .length ?? 0,
-    [daten, sichtbar],
+    [dataValue, visible],
   );
-  const waehle = useCallback((id: string | null) => {
+  const choose = useCallback((id: string | null) => {
     if (id && !document.querySelector(".gehirn-reader")) {
-      ausloeser.current =
+      trigger.current =
         document.activeElement instanceof HTMLElement
           ? document.activeElement
           : null;
-      ausloeserId.current = id;
+      triggerId.current = id;
     }
-    setNavigation((vorher) => ({
+    setNavigation((before) => ({
       id,
       verlauf:
-        id && vorher.id && vorher.id !== id
-          ? [...vorher.verlauf, vorher.id]
+        id && before.id && before.id !== id
+          ? [...before.verlauf, before.id]
           : id
-            ? vorher.verlauf
+            ? before.verlauf
             : [],
     }));
-    setTiefe(1);
+    setDepth(1);
   }, []);
 
   useEffect(() => {
     if (
-      !daten ||
-      !raum ||
+      !dataValue ||
+      !room ||
       !box.current ||
       !labels.current ||
-      ansicht !== "raum"
+      view !== "raum"
     )
       return;
-    let instance: Szene | null = null;
+    let instance: Scene | null = null;
     try {
-      instance = erschaffeSzene(
+      instance = createScene(
         box.current,
         labels.current,
-        daten,
-        raum,
-        waehle,
-        setRaumFehler,
+        dataValue,
+        room,
+        choose,
+        setRoomError,
       );
-      szene.current = instance;
+      scene.current = instance;
     } catch {
-      setRaumFehler(
+      setRoomError(
         t("3D is currently unavailable on this device. Open any entry from the list."),
       );
     }
     return () => {
       instance?.dispose();
-      if (szene.current === instance) szene.current = null;
+      if (scene.current === instance) scene.current = null;
     };
-  }, [daten, raum, ansicht, waehle]);
+  }, [dataValue, room, view, choose]);
   useEffect(() => {
-    szene.current?.update({
-      sichtbar,
-      umfeld: nachbarn,
-      treffer,
-      auswahl,
-      bewegung,
-      invertiert,
+    scene.current?.update({
+      sichtbar: visible,
+      umfeld: neighbors,
+      treffer: hits,
+      auswahl: selection,
+      bewegung: movement,
+      invertiert: inverted,
     });
   }, [
-    sichtbar,
-    nachbarn,
-    treffer,
-    auswahl,
-    bewegung,
-    invertiert,
-    raum,
-    ansicht,
+    visible,
+    neighbors,
+    hits,
+    selection,
+    movement,
+    inverted,
+    room,
+    view,
   ]);
   useEffect(() => {
-    szene.current?.fokus(auswahl);
-  }, [auswahl, raum, ansicht, region, tiefe]);
+    scene.current?.fokus(selection);
+  }, [selection, room, view, region, depth]);
   useEffect(() => {
     setLimit(40);
-  }, [suche, region, auswahl]);
+  }, [search, region, selection]);
   useEffect(() => {
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const changed = () => {
-      if (motion.matches) setBewegung(false);
+      if (motion.matches) setMovement(false);
     };
     motion.addEventListener("change", changed);
     return () => motion.removeEventListener("change", changed);
@@ -364,20 +364,20 @@ export default function GehirnSeite() {
 
   const reset = () => {
     setNavigation({ id: null, verlauf: [] });
-    setSuche("");
+    setSearch("");
     setRegion(null);
-    setTiefe(1);
-    szene.current?.fokus(null);
+    setDepth(1);
+    scene.current?.fokus(null);
   };
-  const wechseln = (r: number | null) => {
+  const change = (r: number | null) => {
     setRegion(r);
     setNavigation({ id: null, verlauf: [] });
-    szene.current?.fokus(null);
+    scene.current?.fokus(null);
   };
-  async function exportieren() {
-    setExportLaedt(true);
-    setFehler(null);
-    setExportiert(false);
+  async function exportData() {
+    setExportLoading(true);
+    setError(null);
+    setExported(false);
     try {
       const res = await fetch(`${BASE}/api/lukas/gehirn/vault.zip`, {
         headers: authHeaders(),
@@ -392,15 +392,15 @@ export default function GehirnSeite() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setExportiert(true);
+      setExported(true);
     } catch (e) {
-      setFehler(e instanceof Error ? apiMessage(e.message, t) : t("Export failed."));
+      setError(e instanceof Error ? apiMessage(e.message, t) : t("Export failed."));
     } finally {
-      setExportLaedt(false);
+      setExportLoading(false);
     }
   }
 
-  async function eintragAlsPdf(k: Knoten) {
+  async function entryAlsPdf(k: Nodes) {
     const res = await fetch(
       `${BASE}/api/lukas/gehirn/export/${encodeURIComponent(k.id)}`,
       { headers: authHeaders() },
@@ -432,21 +432,21 @@ export default function GehirnSeite() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  function knotenZeile(k: Knoten) {
+  function nodesLine(k: Nodes) {
     return (
       <button
         type="button"
         key={k.id}
         className="gehirn-entry"
         data-knoten-id={k.id}
-        onClick={() => waehle(k.id)}
-        aria-pressed={auswahl === k.id}
+        onClick={() => choose(k.id)}
+        aria-pressed={selection === k.id}
       >
-        <span className="gehirn-entry-dot" style={{ background: farbe(k) }} />
+        <span className="gehirn-entry-dot" style={{ background: color(k) }} />
         <span className="gehirn-entry-text">
           <span>{k.titel}</span>
           <small>
-            {Object.hasOwn(ARTEN, k.art) ? t(ARTEN[k.art]) : k.art} · {grad.get(k.id) ?? 0} {t("Connections")}
+            {Object.hasOwn(KINDS, k.art) ? t(KINDS[k.art]) : k.art} · {grad.get(k.id) ?? 0} {t("Connections")}
           </small>
         </span>
         <ArrowUpRight size={15} aria-hidden="true" />
@@ -454,16 +454,16 @@ export default function GehirnSeite() {
     );
   }
 
-  const eintrag = gewaehlt && (
-    <GehirnEintrag
-      knoten={gewaehlt}
-      verbindungen={verbindungen.flatMap((e, i) => {
-        const other = knotenIndex.get(e.von === auswahl ? e.nach : e.von);
+  const entry = selected && (
+    <BrainEntry
+      knoten={selected}
+      verbindungen={connections.flatMap((e, i) => {
+        const other = nodesIndex.get(e.von === selection ? e.nach : e.von);
         return other
           ? [
               {
                 knoten: other,
-                beziehung: e.von === auswahl ? `→ ${e.art}` : `← ${e.art}`,
+                beziehung: e.von === selection ? `→ ${e.art}` : `← ${e.art}`,
                 key: `${other.id}-${i}`,
               },
             ]
@@ -471,37 +471,37 @@ export default function GehirnSeite() {
       })}
       zurueck={navigation.verlauf.length > 0}
       onZurueck={() => {
-        setNavigation((vorher) => ({
-          id: vorher.verlauf.at(-1) ?? null,
-          verlauf: vorher.verlauf.slice(0, -1),
+        setNavigation((before) => ({
+          id: before.verlauf.at(-1) ?? null,
+          verlauf: before.verlauf.slice(0, -1),
         }));
-        setTiefe(1);
+        setDepth(1);
       }}
-      onSchliessen={() => waehle(null)}
+      onSchliessen={() => choose(null)}
       onWaehlen={(id) => {
-        if (!sichtbar.has(id)) setRegion(null);
-        waehle(id);
+        if (!visible.has(id)) setRegion(null);
+        choose(id);
       }}
-      tiefe={tiefe}
-      onTiefe={setTiefe}
+      tiefe={depth}
+      onTiefe={setDepth}
       gefiltert={region !== null}
-      onPdf={() => eintragAlsPdf(gewaehlt)}
+      onPdf={() => entryAlsPdf(selected)}
     />
   );
 
   return (
-    <div className="gehirn-page" data-view={ansicht}>
+    <div className="gehirn-page" data-view={view}>
       <PageHeader icon={Network} title={t("Brain")} subtitle={t("Explore memories, relationships and connections.")} actions={
         <div className="gehirn-heading-actions">
           <button
             type="button"
             className="gehirn-button"
             onClick={() => setRevision((v) => v + 1)}
-            disabled={laedt}
+            disabled={loading}
           >
             <RefreshCw
               size={15}
-              className={laedt ? "animate-spin" : ""}
+              className={loading ? "animate-spin" : ""}
               aria-hidden="true"
             />
             <span>{t("Refresh")}</span>
@@ -509,12 +509,12 @@ export default function GehirnSeite() {
           <button
             type="button"
             className="gehirn-button"
-            onClick={exportieren}
-            disabled={!daten || exportLaedt}
+            onClick={exportData}
+            disabled={!dataValue || exportLoading}
           >
-            {exportLaedt ? (
+            {exportLoading ? (
               <Loader2 size={15} className="animate-spin" />
-            ) : exportiert ? (
+            ) : exported ? (
               <Check size={15} />
             ) : (
               <ArrowDownToLine size={15} />
@@ -523,9 +523,9 @@ export default function GehirnSeite() {
           </button>
         </div>
       } />
-      {fehler && (
+      {error && (
         <div className="gehirn-error" role="alert">
-          {fehler}
+          {error}
         </div>
       )}
       <div className="gehirn-workspace">
@@ -536,18 +536,18 @@ export default function GehirnSeite() {
               <Search size={17} aria-hidden="true" />
               <input
                 type="search"
-                value={suche}
+                value={search}
                 onChange={(e) => {
-                  setSuche(e.target.value);
+                  setSearch(e.target.value);
                   setNavigation({ id: null, verlauf: [] });
                 }}
                 placeholder={t("A memory, a topic …")}
                 aria-label={t("Search the brain")}
               />
-              {suche && (
+              {search && (
                 <button
                   type="button"
-                  onClick={() => setSuche("")}
+                  onClick={() => setSearch("")}
                   aria-label={t("Clear search")}
                 >
                   <X size={15} />
@@ -557,16 +557,16 @@ export default function GehirnSeite() {
             <div className="gehirn-view-switch" aria-label={t("View")}>
               <button
                 type="button"
-                onClick={() => setAnsicht("raum")}
-                aria-pressed={ansicht === "raum"}
+                onClick={() => setView("raum")}
+                aria-pressed={view === "raum"}
               >
                 <Layers3 size={15} aria-hidden="true" />
                 {t("Space")}
               </button>
               <button
                 type="button"
-                onClick={() => setAnsicht("liste")}
-                aria-pressed={ansicht === "liste"}
+                onClick={() => setView("liste")}
+                aria-pressed={view === "liste"}
               >
                 <List size={15} aria-hidden="true" />
                 {t("List")}
@@ -577,17 +577,17 @@ export default function GehirnSeite() {
             <button
               type="button"
               aria-pressed={region === null}
-              onClick={() => wechseln(null)}
+              onClick={() => change(null)}
             >
               {t("All #2")}
             </button>
-            {BEREICHE.map((b, i) => (
+            {AREAS.map((b, i) => (
               <button
                 type="button"
                 key={b.name}
                 aria-label={t("{v1}, {v2} entries", { v1: t(b.name), v2: counts[i] })}
                 aria-pressed={region === i}
-                onClick={() => wechseln(region === i ? null : i)}
+                onClick={() => change(region === i ? null : i)}
                 disabled={!counts[i]}
               >
                 <span style={{ background: b.farbe }} />
@@ -597,7 +597,7 @@ export default function GehirnSeite() {
             ))}
           </div>
           </div>
-          {ansicht === "raum" ? (
+          {view === "raum" ? (
             <div
               ref={stage}
               className={`gehirn-stage ${gross ? "is-expanded" : ""}`}
@@ -607,11 +607,11 @@ export default function GehirnSeite() {
               <div className="gehirn-labels" ref={labels} />
               <div className="gehirn-stage-top">
                 <span className="gehirn-stage-caption">
-                  {gewaehlt
+                  {selected
                     ? t("CONNECTIONS IN FOCUS")
                     : region === null
                       ? t("FULL OVERVIEW")
-                      : t(BEREICHE[region].name).toUpperCase()}
+                      : t(AREAS[region].name).toUpperCase()}
                 </span>
                 <button
                   type="button"
@@ -625,56 +625,56 @@ export default function GehirnSeite() {
                   {gross ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
                 </button>
               </div>
-              {((laedt && !daten) ||
-                (daten && daten.knoten.length > 0 && !raum && !raumFehler)) && (
+              {((loading && !dataValue) ||
+                (dataValue && dataValue.knoten.length > 0 && !room && !roomError)) && (
                 <div className="gehirn-stage-message" role="status">
                   <Loader2 size={24} className="animate-spin" />
                   <span>
-                    {laedt
+                    {loading
                       ? t("Loading memory … #2")
                       : t("Connections are taking shape …")}
                   </span>
                 </div>
               )}
-              {raumFehler && (
+              {roomError && (
                 <div className="gehirn-stage-message" role="status">
                   <Network size={28} />
-                  <p>{raumFehler}</p>
+                  <p>{roomError}</p>
                   <div className="gehirn-inline">
                     <button
                       type="button"
                       className="gehirn-button"
-                      onClick={() => setAnsicht("liste")}
+                      onClick={() => setView("liste")}
                     >
                       {t("Show entries")}
                     </button>
                     <button
                       type="button"
                       className="gehirn-button"
-                      onClick={() => setSzeneRevision((v) => v + 1)}
+                      onClick={() => setSceneRevision((v) => v + 1)}
                     >
                       {t("Reload 3D")}
                     </button>
                   </div>
                 </div>
               )}
-              {!laedt && daten && !daten.knoten.length && (
+              {!loading && dataValue && !dataValue.knoten.length && (
                 <div className="gehirn-stage-message">
                   <Network size={28} />
                   <span>{t("Lukas’s memory map will appear here.")}</span>
                   <small>{t("No entries yet.")}</small>
                 </div>
               )}
-              {gewaehlt && raum && !raumFehler && (
+              {selected && room && !roomError && (
                 <button
                   className="gehirn-dive"
                   type="button"
-                  onClick={() => szene.current?.eintauchen(gewaehlt.id)}
+                  onClick={() => scene.current?.eintauchen(selected.id)}
                 >
-                  <ArrowUpRight size={18} /> {t("Fly to")} {gewaehlt.titel}
+                  <ArrowUpRight size={18} /> {t("Fly to")} {selected.titel}
                 </button>
               )}
-              {raum && !raumFehler && (
+              {room && !roomError && (
                 <div className="gehirn-stage-bottom">
                   <button
                     type="button"
@@ -687,44 +687,44 @@ export default function GehirnSeite() {
                   <div className="gehirn-stage-tools">
                     <button
                       type="button"
-                      onClick={() => szene.current?.zoom(1.2)}
+                      onClick={() => scene.current?.zoom(1.2)}
                       aria-label={t("Zoom out")}
                     >
                       <Minus size={17} />
                     </button>
                     <button
                       type="button"
-                      onClick={() => szene.current?.zoom(0.8)}
+                      onClick={() => scene.current?.zoom(0.8)}
                       aria-label={t("Zoom in")}
                     >
                       <Plus size={17} />
                     </button>
                     <button
                       type="button"
-                      onClick={() => setBewegung((v) => !v)}
+                      onClick={() => setMovement((v) => !v)}
                       aria-label={
-                        bewegung ? t("Pause motion") : t("Start motion")
+                        movement ? t("Pause motion") : t("Start motion")
                       }
-                      aria-pressed={bewegung}
+                      aria-pressed={movement}
                     >
-                      {bewegung ? <Pause size={15} /> : <Play size={15} />}
+                      {movement ? <Pause size={15} /> : <Play size={15} />}
                     </button>
                     <button
                       type="button"
-                      onClick={() => setHilfe((v) => !v)}
+                      onClick={() => setHelp((v) => !v)}
                       aria-label={t("Explain this view")}
-                      aria-expanded={hilfe}
+                      aria-expanded={help}
                     >
                       <CircleHelp size={17} />
                     </button>
                   </div>
                 </div>
               )}
-              {hilfe && (
+              {help && (
                 <div className="gehirn-help">
                   <button
                     type="button"
-                    onClick={() => setHilfe(false)}
+                    onClick={() => setHelp(false)}
                     aria-label={t("Close help")}
                   >
                     <X size={15} />
@@ -733,8 +733,8 @@ export default function GehirnSeite() {
                   <label className="gehirn-direction">
                     <input
                       type="checkbox"
-                      checked={invertiert}
-                      onChange={(e) => setInvertiert(e.target.checked)}
+                      checked={inverted}
+                      onChange={(e) => setInverted(e.target.checked)}
                     />
                     {t("Reverse rotation")}
                   </label>
@@ -752,19 +752,19 @@ export default function GehirnSeite() {
               className="gehirn-list-view"
               aria-label={t("All visible entries")}
             >
-              {ergebnisse.slice(0, limit).map(knotenZeile)}
-              {ergebnisse.length > limit && (
+              {results.slice(0, limit).map(nodesLine)}
+              {results.length > limit && (
                 <button
                   type="button"
                   className="gehirn-button"
                   onClick={() => setLimit((v) => v + 60)}
                 >
-                  {t("More entries (")}{ergebnisse.length - limit})
+                  {t("More entries (")}{results.length - limit})
                 </button>
               )}
-              {!ergebnisse.length && (
+              {!results.length && (
                 <p className="gehirn-empty">
-                  {laedt
+                  {loading
                     ? t("Loading memory … #2")
                     : t("No matching entries.")}
                 </p>
@@ -773,46 +773,46 @@ export default function GehirnSeite() {
           )}
           <footer className="gehirn-status">
             <span>
-              <strong>{sichtbar.size.toLocaleString("de")}</strong> {t("nodes")}
+              <strong>{visible.size.toLocaleString("de")}</strong> {t("nodes")}
               <span className="gehirn-status-dot">·</span>
-              <strong>{sichtbareKanten.toLocaleString("de")}</strong>{" "}
+              <strong>{visibleEdges.toLocaleString("de")}</strong>{" "}
               {t("Connections")}
             </span>
             <span>
-              {daten
-                ? t("As of {v1}", { v1: zeit(daten.stand) })
+              {dataValue
+                ? t("As of {v1}", { v1: time(dataValue.stand) })
                 : t("Loading snapshot")}
             </span>
           </footer>
         </section>
         <aside
-          className={`gehirn-inspector ${gewaehlt ? "has-selection" : ""}`}
-          hidden={mobil && !!gewaehlt}
-          aria-label={gewaehlt ? t("Selected entry") : t("Explore memory")}
+          className={`gehirn-inspector ${selected ? "has-selection" : ""}`}
+          hidden={mobil && !!selected}
+          aria-label={selected ? t("Selected entry") : t("Explore memory")}
         >
-          {gewaehlt ? (
-            !mobil && eintrag
+          {selected ? (
+            !mobil && entry
           ) : (
             <>
               <p className="gehirn-eyebrow">
-                {treffer ? t("SEARCH") : t("EXPLORE")}
+                {hits ? t("SEARCH") : t("EXPLORE")}
               </p>
               <h2>
-                {treffer
+                {hits
                   ? t("Found in memory")
                   : t("Where do you want to start?")}
               </h2>
               <p className="gehirn-inspector-intro">
-                {treffer
-                  ? t("{v1} matching entries in the selected area.", { v1: ergebnisse.length })
+                {hits
+                  ? t("{v1} matching entries in the selected area.", { v1: results.length })
                   : t("Open a node and follow its connections.")}
               </p>
-              {!treffer && (
+              {!hits && (
                 <div
                   className="gehirn-distribution"
                   aria-label={t("Breakdown by knowledge area")}
                 >
-                  {BEREICHE.map((b, i) =>
+                  {AREAS.map((b, i) =>
                     counts[i] ? (
                       <span
                         key={b.name}
@@ -824,9 +824,9 @@ export default function GehirnSeite() {
                 </div>
               )}
               <div className="gehirn-discovery-list">
-                {ergebnisse.slice(0, treffer ? limit : 8).map(knotenZeile)}
+                {results.slice(0, hits ? limit : 8).map(nodesLine)}
               </div>
-              {treffer && ergebnisse.length > limit && (
+              {hits && results.length > limit && (
                 <button
                   type="button"
                   className="gehirn-button"
@@ -835,17 +835,17 @@ export default function GehirnSeite() {
                   {t("More results")}
                 </button>
               )}
-              {!treffer && ergebnisse.length > 8 && (
+              {!hits && results.length > 8 && (
                 <button
                   type="button"
                   className="gehirn-all"
-                  onClick={() => setAnsicht("liste")}
+                  onClick={() => setView("liste")}
                 >
-                  {t("All")} {ergebnisse.length} {t("View entries")}
+                  {t("All")} {results.length} {t("View entries")}
                   <ArrowUpRight size={16} aria-hidden="true" />
                 </button>
               )}
-              {!ergebnisse.length && !laedt && (
+              {!results.length && !loading && (
                 <p className="gehirn-note">
                   {t("No entries found. Adjust your search or the selected area.")}
                 </p>
@@ -856,9 +856,9 @@ export default function GehirnSeite() {
       </div>
       {mobil && (
         <Dialog.Root
-          open={!!gewaehlt}
-          onOpenChange={(offen) => {
-            if (!offen) waehle(null);
+          open={!!selected}
+          onOpenChange={(pending) => {
+            if (!pending) choose(null);
           }}
         >
           <Dialog.Portal>
@@ -870,34 +870,34 @@ export default function GehirnSeite() {
                 e.preventDefault();
                 // The Discover list is replaced during selection and, after closing, find its newly
                 // rendered trigger.
-                const ziel = ausloeser.current?.isConnected
-                  ? ausloeser.current
+                const goal = trigger.current?.isConnected
+                  ? trigger.current
                   : (Array.from(
                       document.querySelectorAll<HTMLElement>(
                         "[data-knoten-id]",
                       ),
                     ).find(
-                      (el) => el.dataset.knotenId === ausloeserId.current,
+                      (el) => el.dataset.knotenId === triggerId.current,
                     ) ??
                     document.querySelector<HTMLElement>(
                       ".gehirn-search input",
                     ));
-                ziel?.focus({ preventScroll: true });
+                goal?.focus({ preventScroll: true });
               }}
             >
               <Dialog.Title className="gehirn-sr">
-                {gewaehlt?.titel}
+                {selected?.titel}
               </Dialog.Title>
-              {eintrag}
+              {entry}
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
       )}
       <div className="gehirn-sr" role="status" aria-live="polite">
-        {gewaehlt
-          ? t("Selected {v1}. {v2} direct connections.", { v1: gewaehlt.titel, v2: verbindungen.length })
-          : treffer
-            ? t("{v1} search results.", { v1: ergebnisse.length })
+        {selected
+          ? t("Selected {v1}. {v2} direct connections.", { v1: selected.titel, v2: connections.length })
+          : hits
+            ? t("{v1} search results.", { v1: results.length })
             : ""}
       </div>
     </div>

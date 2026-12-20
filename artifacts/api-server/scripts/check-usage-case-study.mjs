@@ -30,13 +30,13 @@ try {
     cost_details:{upstream_inference_cost:0.00004}});
  assert.deepEqual(m.usageBeleg({input_tokens:100,output_tokens:4,output_tokens_details:{reasoning_tokens:2},secret:'no',prompt:'no'}),{input_tokens:100,output_tokens:4,output_tokens_details:{reasoning_tokens:2}});
  let jobs=[],calls=[],accept=[];
- function sample(id,date,tokens,quelle='chat',kind='coding') {
-  jobs.push({id,rootId:id,parentId:null,quelle,status:'antwort',gestartetAt:new Date(date+'T10:00:00Z'),beendetAt:new Date(date+'T10:01:00Z'),messung:{version:2,revision:'a',aufgabenart:kind,promptHash:'same-user-prompt',fallstudie:{serie:'case-v1',fall:'fix-1',abnahme:'same acceptance'}}});
-  calls.push({id:'c-'+id,rootId:id,auftragId:id,quelle,phase:'start',status:'ok',provider:'openai',model:'test',eingabe:tokens-20,ausgabe:10,cacheLesen:10,cacheSchreiben:null,dauerMs:100,gestartetAt:new Date(date+'T10:00:01Z'),nachweis:{version:2}});
+ function sample(id,date,tokens,source='chat',kind='coding') {
+  jobs.push({id,rootId:id,parentId:null,quelle: source,status:'antwort',gestartetAt:new Date(date+'T10:00:00Z'),beendetAt:new Date(date+'T10:01:00Z'),messung:{version:2,revision:'a',aufgabenart:kind,promptHash:'same-user-prompt',fallstudie:{serie:'case-v1',fall:'fix-1',abnahme:'same acceptance'}}});
+  calls.push({id:'c-'+id,rootId:id,auftragId:id,quelle: source,phase:'start',status:'ok',provider:'openai',model:'test',eingabe:tokens-20,ausgabe:10,cacheLesen:10,cacheSchreiben:null,dauerMs:100,gestartetAt:new Date(date+'T10:00:01Z'),nachweis:{version:2}});
   accept.push({id:'a-'+id,rootId:id,ergebnis:'erfolgreich',beleg:'test log sha256:example',pruefer:'independent-runner',erstelltAt:new Date(date+'T11:00:00Z')});
  }
  for(let i=0;i<3;i++){sample('old'+i,'2026-11-05',100);sample('new'+i,'2026-11-12',70);}
- const report=(from,to)=>m.werteVerbrauchAus(jobs,calls,accept,from,to,now);
+ const report=(sourceValue,to)=>m.werteVerbrauchAus(jobs,calls,accept,sourceValue,to,now);
  const compare=()=>m.vergleicheVerbrauch(report('2026-11-07','2026-11-13'),report('2026-10-31','2026-11-06'));
  let r=compare();assert.equal(r.length,1);assert.equal(r[0].bewertung,'besser');assert.equal(Math.round(r[0].aenderungProzent),-30);
  sample('phone','2026-11-12',10000,'telefon');r=compare();assert.equal(r.length,2);assert.equal(r.find(r=>r.kanal==='telefon').bewertung,'nicht_belastbar');assert.equal(r.find(r=>r.kanal==='chat').bewertung,'besser');

@@ -6,7 +6,7 @@
 // in-memory buffer would practically always be empty as soon as you look at it.
 
 import { db } from "@workspace/db";
-import { fehlerText } from "./error-message";
+import { fehlerText as errorText } from "./error-message";
 import { debugLogTable } from "@workspace/db";
 import { desc, gte } from "drizzle-orm";
 import { logger } from "./logger";
@@ -25,7 +25,7 @@ export function recordDebugEvent(scope: string, err: unknown): void {
    * DNS errors, certificate errors and time limits coincided to ONE group — and the repair chain was
    * presented with a group of thirty errors that had nothing to do with each other.
    */
-  const message = fehlerText(err);
+  const message = errorText(err);
   db.insert(debugLogTable)
     .values({ scope, message })
     .catch((dbErr) => logger.warn({ dbErr }, "Debug log could not be saved"));
@@ -47,8 +47,8 @@ export async function getDebugLog(limit = 50): Promise<DebugLogEntry[]> {
  * same thing is the same, and everything that differs from case to case comes away — numbers, IDs,
  * UUIDs, addresses, paths, times.
  */
-export function fehlerSignatur(scope: string, message: string): string {
-  const kern = message
+function errorSignature(scope: string, message: string): string {
+  const core = message
     .toLowerCase()
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<id>")
     .replace(/https?:\/\/\S+/g, "<url>")
@@ -57,10 +57,10 @@ export function fehlerSignatur(scope: string, message: string): string {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 180);
-  return `${scope}::${kern}`;
+  return `${scope}::${core}`;
 }
 
-export type Fehlergruppe = {
+type FaultGroup = {
   signatur: string;
   scope: string;
   /** The last wording seen — that goes into diagnosis. */
@@ -74,25 +74,25 @@ export type Fehlergruppe = {
  * basis for Lukas to notice what is happening — instead of seeing each entry individually and not in
  * context.
  */
-export async function fehlerGruppen(stunden = 24, ausserScopes: string[] = []): Promise<Fehlergruppe[]> {
-  const seit = new Date(Date.now() - stunden * 3600 * 1000);
+async function errorGroups(hours = 24, exceptScopes: string[] = []): Promise<FaultGroup[]> {
+  const since = new Date(Date.now() - hours * 3600 * 1000);
   const rows = await db
     .select()
     .from(debugLogTable)
-    .where(gte(debugLogTable.createdAt, seit))
+    .where(gte(debugLogTable.createdAt, since))
     .orderBy(desc(debugLogTable.createdAt))
     .limit(500);
 
-  const gruppen = new Map<string, Fehlergruppe>();
+  const groups = new Map<string, FaultGroup>();
   for (const r of rows) {
-    if (ausserScopes.includes(r.scope)) continue;
-    const signatur = fehlerSignatur(r.scope, r.message);
-    const vorhanden = gruppen.get(signatur);
-    if (vorhanden) {
-      vorhanden.anzahl++;
+    if (exceptScopes.includes(r.scope)) continue;
+    const signature = errorSignature(r.scope, r.message);
+    const existing = groups.get(signature);
+    if (existing) {
+      existing.anzahl++;
     } else {
-      gruppen.set(signatur, {
-        signatur,
+      groups.set(signature, {
+        signatur: signature,
         scope: r.scope,
         beispiel: r.message,
         anzahl: 1,
@@ -101,5 +101,10 @@ export async function fehlerGruppen(stunden = 24, ausserScopes: string[] = []): 
     }
   }
 
-  return [...gruppen.values()].sort((a, b) => b.anzahl - a.anzahl);
+  return [...groups.values()].sort((a, b) => b.anzahl - a.anzahl);
 }
+
+// Preserve the existing module API for consumers.
+export { errorSignature as fehlerSignatur };
+export type { FaultGroup as Fehlergruppe };
+export { errorGroups as fehlerGruppen };

@@ -16,52 +16,52 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-export const GEHEIMNIS_DATEI = "geheimnisse.json";
+const SECRET_FILE = "geheimnisse.json";
 
-type Geheimnisse = { LUKAS_API_TOKEN?: string; LUKAS_TRESOR_SCHLUESSEL?: string };
+type Secrets = { LUKAS_API_TOKEN?: string; LUKAS_TRESOR_SCHLUESSEL?: string };
 
-export type GeheimnisStand = {
+type SecretStand = {
   verzeichnis: string | null;
   erzeugt: string[];
   geladen: string[];
   fehler?: string;
 };
 
-function zufall(bytes: number): string {
+function random(bytes: number): string {
   return randomBytes(bytes).toString("base64url");
 }
 
-export function ladeOderErzeugeGeheimnisse(env: NodeJS.ProcessEnv = process.env): GeheimnisStand {
-  const verzeichnis = env.LUKAS_DATEN_DIR?.trim() || null;
-  const stand: GeheimnisStand = { verzeichnis, erzeugt: [], geladen: [] };
-  const fehlend = (["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL"] as const).filter((k) => !env[k]?.trim());
-  if (!verzeichnis || fehlend.length === 0) return stand;
+function loadOrCreateSecrets(env: NodeJS.ProcessEnv = process.env): SecretStand {
+  const directory = env.LUKAS_DATEN_DIR?.trim() || null;
+  const stand: SecretStand = { verzeichnis: directory, erzeugt: [], geladen: [] };
+  const missing = (["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL"] as const).filter((k) => !env[k]?.trim());
+  if (!directory || missing.length === 0) return stand;
 
-  const datei = path.join(verzeichnis, GEHEIMNIS_DATEI);
+  const file = path.join(directory, SECRET_FILE);
   try {
-    fs.mkdirSync(verzeichnis, { recursive: true, mode: 0o700 });
-    let gespeichert: Geheimnisse = {};
-    if (fs.existsSync(datei)) {
-      gespeichert = JSON.parse(fs.readFileSync(datei, "utf8")) as Geheimnisse;
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    let saved: Secrets = {};
+    if (fs.existsSync(file)) {
+      saved = JSON.parse(fs.readFileSync(file, "utf8")) as Secrets;
     }
-    let geaendert = false;
-    for (const k of fehlend) {
-      const vorhanden = typeof gespeichert[k] === "string" && gespeichert[k]!.length >= 16;
-      if (vorhanden) {
+    let changed = false;
+    for (const k of missing) {
+      const existing = typeof saved[k] === "string" && saved[k]!.length >= 16;
+      if (existing) {
         stand.geladen.push(k);
       } else {
         // 32 bytes base64url: the safe takes this as a passphrase (scrypt), the token is long enough
         // not to be advised.
-        gespeichert[k] = zufall(32);
+        saved[k] = random(32);
         stand.erzeugt.push(k);
-        geaendert = true;
+        changed = true;
       }
-      env[k] = gespeichert[k];
+      env[k] = saved[k];
     }
-    if (geaendert) {
-      const tmp = `${datei}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(gespeichert, null, 2) + "\n", { mode: 0o600 });
-      fs.renameSync(tmp, datei);
+    if (changed) {
+      const tmp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(saved, null, 2) + "\n", { mode: 0o600 });
+      fs.renameSync(tmp, file);
     }
   } catch (e) {
     stand.fehler = e instanceof Error ? e.message : String(e);
@@ -69,4 +69,10 @@ export function ladeOderErzeugeGeheimnisse(env: NodeJS.ProcessEnv = process.env)
   return stand;
 }
 
-export const geheimnisStand: GeheimnisStand = ladeOderErzeugeGeheimnisse();
+const secretStand: SecretStand = loadOrCreateSecrets();
+
+// Preserve the existing module API for consumers.
+export { SECRET_FILE as GEHEIMNIS_DATEI };
+export type { SecretStand as GeheimnisStand };
+export { loadOrCreateSecrets as ladeOderErzeugeGeheimnisse };
+export { secretStand as geheimnisStand };

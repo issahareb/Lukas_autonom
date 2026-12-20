@@ -15,7 +15,7 @@ import { useEffect, useRef } from "react";
  */
 
 /** Both are allowed at the same time (louder wins). */
-export type PegelQuelle = {
+type LevelSource = {
   stream?: MediaStream | null;
   element?: HTMLAudioElement | null;
   /** Without that, it is not measured — saves audio context and rAF in idle. */
@@ -25,12 +25,12 @@ export type PegelQuelle = {
 /**
  * Measures the current level (0...1) and writes it continuously into the returned ref.
  */
-export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
-  const pegel = useRef(0);
+function useAudioLevel({ stream, element, aktiv: active }: LevelSource) {
+  const level = useRef(0);
 
   useEffect(() => {
-    if (!aktiv || (!stream && !element)) {
-      pegel.current = 0;
+    if (!active || (!stream && !element)) {
+      level.current = 0;
       return;
     }
 
@@ -41,9 +41,9 @@ export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
 
     const ctx = new Ctor();
     const analysers: AnalyserNode[] = [];
-    let abgebrochen = false;
+    let aborted = false;
 
-    const neuerAnalyser = () => {
+    const newAnalyser = () => {
       const a = ctx.createAnalyser();
       // Small enough for fast response, big enough not to flicker.
       a.fftSize = 512;
@@ -54,11 +54,11 @@ export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
 
     try {
       if (stream) {
-        ctx.createMediaStreamSource(stream).connect(neuerAnalyser());
+        ctx.createMediaStreamSource(stream).connect(newAnalyser());
       }
       if (element?.srcObject && "getAudioTracks" in element.srcObject) {
         // Measure the stream without redirecting the element’s playback path.
-        ctx.createMediaStreamSource(element.srcObject as MediaStream).connect(neuerAnalyser());
+        ctx.createMediaStreamSource(element.srcObject as MediaStream).connect(newAnalyser());
       }
     } catch {
       // A non-analyzable stream must not cost the conversation.
@@ -73,34 +73,38 @@ export function useAudioPegel({ stream, element, aktiv }: PegelQuelle) {
     const puffer = new Uint8Array(analysers[0]?.frequencyBinCount ?? 0);
     let handle = 0;
 
-    const messen = () => {
-      if (abgebrochen) return;
-      let lauteste = 0;
+    const measure = () => {
+      if (aborted) return;
+      let loudest = 0;
       for (const a of analysers) {
         a.getByteTimeDomainData(puffer);
         // Rms value instead of peak value: this follows the perceived volume, instead of turning out
         // at every crack.
-        let summe = 0;
+        let sum = 0;
         for (let i = 0; i < puffer.length; i++) {
           const v = (puffer[i] - 128) / 128;
-          summe += v * v;
+          sum += v * v;
         }
-        lauteste = Math.max(lauteste, Math.sqrt(summe / puffer.length));
+        loudest = Math.max(loudest, Math.sqrt(sum / puffer.length));
       }
       // Language is practically never above ~0.4 RMS – without lifting the Orb would remain almost
       // motionless even at normal volume.
-      pegel.current = Math.min(1, lauteste * 2.8);
-      handle = requestAnimationFrame(messen);
+      level.current = Math.min(1, loudest * 2.8);
+      handle = requestAnimationFrame(measure);
     };
-    handle = requestAnimationFrame(messen);
+    handle = requestAnimationFrame(measure);
 
     return () => {
-      abgebrochen = true;
+      aborted = true;
       cancelAnimationFrame(handle);
-      pegel.current = 0;
+      level.current = 0;
       void ctx.close();
     };
-  }, [stream, element, aktiv]);
+  }, [stream, element, active]);
 
-  return pegel;
+  return level;
 }
+
+// Preserve the existing module API for consumers.
+export type { LevelSource as PegelQuelle };
+export { useAudioLevel as useAudioPegel };

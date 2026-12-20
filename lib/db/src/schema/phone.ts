@@ -7,7 +7,7 @@ import { z } from "zod";
 /*
  * If you're allowed to talk to Lukas, a phone line is open: any number in the world can choose, so
  * without a list, any caller operator would have private agents and a merit in his ear. So the
- * caller's number decides WHAT Luke he gets — not whether anyone is ranking at all — in the
+ * caller's number decides WHAT Lukas he gets — not whether anyone is ranking at all — in the
  * database, not in an environment variable, because operator should be able to maintain numbers in
  * the dashboard without re-installing.
  */
@@ -25,7 +25,7 @@ export const telefonNummern = pgTable(
     name: text("name").notNull().default(""),
 
     /*
-     * private = full access with merit, goals, diary. public = same Luke as on the website, without
+     * private = full access with merit, goals, diary. public = same Lukas as on the website, without
      * everything private. blocked = rejected before a session arises.
      */
     stufe: text("stufe").notNull().default("oeffentlich"),

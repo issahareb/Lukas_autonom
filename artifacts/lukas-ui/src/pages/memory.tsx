@@ -19,8 +19,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Trash2, Search, Brain, Star } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
-import { useSprache } from "@/lib/i18n";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
+import { useSprache as useLanguage } from "@/lib/i18n";
 
 const CATEGORIES = ["personal", "preference", "goal", "project", "finance", "gaming", "health", "learning", "trading", "work", "other"];
 
@@ -53,8 +53,8 @@ function preview(content: string): string {
 }
 
 export default function Memory() {
-  const { t, sprache } = useSprache();
-  const dateLocale = sprache === "de" ? de : enUS;
+  const { t, sprache: language } = useLanguage();
+  const dateLocale = language === "de" ? de : enUS;
   const categoryLabel = (category: string) => {
     switch (category) {
       case "personal": return t("personal");
@@ -104,8 +104,8 @@ export default function Memory() {
   const isError = readError || !Array.isArray(response) || response.length !== memories.length;
 
   // The status count includes stored items beyond the first page.
-  const { data: uebersicht } = useGetLukasStatus();
-  const gesamt = uebersicht?.memoriesCount;
+  const { data: overview } = useGetLukasStatus();
+  const total = overview?.memoriesCount;
 
   const createMemory = useCreateMemory();
   const deleteMemory = useDeleteMemory();
@@ -162,13 +162,13 @@ export default function Memory() {
   };
 
   return (
-    <Seite
+    <Page
       icon={Brain}
       titel={t("Memory")}
       breit
       unterzeile={
-        gesamt !== undefined && Number.isSafeInteger(gesamt) && gesamt >= memories.length
-          ? t("{n} of {gesamt} loaded", { n: memories.length, gesamt })
+        total !== undefined && Number.isSafeInteger(total) && total >= memories.length
+          ? t("{n} of {gesamt} loaded", { n: memories.length, gesamt: total })
           : t("{n} loaded", { n: memories.length })
       }
       aktionen={
@@ -214,8 +214,8 @@ export default function Memory() {
               <Button onClick={handleCreate} className="w-full rounded-full" disabled={!validImportance || !newContent.trim() || createMemory.isPending}>
                 {t("Save")}
               </Button>
-              {!validImportance && <Fehler text={t("Choose a whole number from 1 to 10.")} />}
-              {saveError && <Fehler text={saveError} />}
+              {!validImportance && <Error text={t("Choose a whole number from 1 to 10.")} />}
+              {saveError && <Error text={saveError} />}
             </div>
           </DialogContent>
         </Dialog>
@@ -247,14 +247,14 @@ export default function Memory() {
         </div>
       }
     >
-      {isLoading && <Laedt was={t("Loading memories…")} />}
-      {isError && <><Fehler text={t("Could not load all memories.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
-      {!open && saveError && <Fehler text={saveError} />}
-      {writeError === "delete" && <Fehler text={t("Could not delete this memory.")} />}
+      {isLoading && <Loading was={t("Loading memories…")} />}
+      {isError && <><Error text={t("Could not load all memories.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
+      {!open && saveError && <Error text={saveError} />}
+      {writeError === "delete" && <Error text={t("Could not delete this memory.")} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {memories.map((m, idx) => (
-          <Karte key={m.id} verzoegerung={staffel(idx)} className="group">
+          <Card key={m.id} verzoegerung={stagger(idx)} className="group">
             <div className="flex items-start justify-between gap-3">
               {/* Let unbroken IDs wrap even on a narrow phone screen. */}
               <div className="min-w-0 flex-1"><p id={`memory-content-${m.id}`} className="text-[15px] leading-relaxed break-words whitespace-pre-wrap">{m.content.length > 400 && !expanded.has(m.id) ? preview(m.content) : m.content}</p>
@@ -283,7 +283,7 @@ export default function Memory() {
                 {formatDistanceToNow(new Date(m.createdAt), { addSuffix: true, locale: dateLocale })}
               </span>
             </div>
-          </Karte>
+          </Card>
         ))}
       </div>
 
@@ -298,6 +298,6 @@ export default function Memory() {
           }
         />
       )}
-    </Seite>
+    </Page>
   );
 }

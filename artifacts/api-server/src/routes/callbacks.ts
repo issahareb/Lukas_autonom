@@ -5,12 +5,12 @@ const router = Router();
 // These routes share the existing private telephone API authentication.
 router.get("/lukas/telefon/rueckrufe", async (_req, res) => {
   res.set("Cache-Control", "no-store");
-  try { const { rueckrufStatus } = await import("../lib/callbacks"); res.json(await rueckrufStatus()); }
+  try { const { rueckrufStatus: callbackStatus } = await import("../lib/callbacks"); res.json(await callbackStatus()); }
   catch { res.status(503).json({ error: "Rückrufstatus nicht verfügbar" }); }
 });
 router.post("/lukas/telefon/rueckrufe/:id/stornieren", async (req, res) => {
   res.set("Cache-Control", "no-store");
-  try { const { storniereRueckruf } = await import("../lib/callbacks"); res.json(await storniereRueckruf(String(req.params.id))); }
+  try { const { storniereRueckruf: cancelCallback } = await import("../lib/callbacks"); res.json(await cancelCallback(String(req.params.id))); }
   catch { res.status(409).json({ error: "Rückruf nicht storniert; Status prüfen" }); }
 });
 export default router;

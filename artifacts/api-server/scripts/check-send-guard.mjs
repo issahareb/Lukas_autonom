@@ -24,14 +24,14 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".versand-check-"));
 const out = join(dir, "sperre.mjs");
-const attrappe = join(dir, "db.mjs");
+const mock = join(dir, "db.mjs");
 
 /*
  * The dummy replicates the ONLY INDEX — that's where the whole mechanism rests. Without it, this
  * would be a reading-then-writing, and two simultaneous moves would both get through.
  */
 writeFileSync(
-  attrappe,
+  mock,
   `globalThis.__zeilen = [];
 globalThis.__dbKaputt = false;
 const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
@@ -82,66 +82,66 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
-    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe })); } },
+    { name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } },
   ],
   logLevel: "silent",
 });
 
-const { nurEinmal, fingerabdruck } = await import(`file://${out}`);
+const { nurEinmal: onlyOnce, fingerabdruck: fingerprint } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) {
     console.error(`FEHLER: ${was}`);
-    fehler++;
+    errorValue++;
   }
 };
 
-const schluessel = (...t) => fingerabdruck(...t);
+const key = (...t) => fingerprint(...t);
 
 // 1st twice the same → once executed Strategie Strategie
 globalThis.__zeilen = [];
 {
-  let gelaufen = 0;
-  const mail = schluessel("kunde@example.com", "Angebot", "Anbei.");
-  const eins = await nurEinmal("email", mail, async () => {
-    gelaufen++;
+  let ran = 0;
+  const mail = key("kunde@example.com", "Angebot", "Anbei.");
+  const one = await onlyOnce("email", mail, async () => {
+    ran++;
     return "akzeptiert";
   });
-  const zwei = await nurEinmal("email", mail, async () => {
-    gelaufen++;
+  const two = await onlyOnce("email", mail, async () => {
+    ran++;
     return "akzeptiert";
   });
 
-  pruefe("The first mail goes out", eins.wiederholung === false && eins.ergebnis === "akzeptiert");
-  pruefe("The second is recognized as repetition.", zwei.wiederholung === true);
-  pruefe("and the shipment ran only once", gelaufen === 1);
-  pruefe(
+  check("The first mail goes out", one.wiederholung === false && one.ergebnis === "akzeptiert");
+  check("The second is recognized as repetition.", two.wiederholung === true);
+  check("and the shipment ran only once", ran === 1);
+  check(
     "das Ergebnis von damals kommt zurück, nicht ein leeres 'ok'",
-    zwei.ergebnis === "akzeptiert",
+    two.ergebnis === "akzeptiert",
   );
 }
 
 // Edelstein —
 {
-  let gelaufen = 0;
-  const andere = await nurEinmal("email", schluessel("kunde@example.com", "Angebot", "Anderer Text."), async () => {
-    gelaufen++;
+  let ran = 0;
+  const other = await onlyOnce("email", key("kunde@example.com", "Angebot", "Anderer Text."), async () => {
+    ran++;
     return "akzeptiert";
   });
-  pruefe("Another email will come out anyway.", andere.wiederholung === false && gelaufen === 1);
+  check("Another email will come out anyway.", other.wiederholung === false && ran === 1);
 }
 
 // And the same string under another ART is something different.
 {
-  let gelaufen = 0;
-  const gleich = schluessel("a", "b", "c");
-  await nurEinmal("email", gleich, async () => { gelaufen++; return "x"; });
-  await nurEinmal("mcp", gleich, async () => { gelaufen++; return "x"; });
-  pruefe("the same fingerprint is independently printed under another type", gelaufen === 2);
+  let ran = 0;
+  const same = key("a", "b", "c");
+  await onlyOnce("email", same, async () => { ran++; return "x"; });
+  await onlyOnce("mcp", same, async () => { ran++; return "x"; });
+  check("the same fingerprint is independently printed under another type", ran === 2);
 }
 
 // Strategie Edelstein
@@ -151,38 +151,38 @@ globalThis.__zeilen = [];
  */
 globalThis.__zeilen = [];
 {
-  const abbruch = schluessel("abbruch@example.com", "X", "Y");
-  let geworfen = false;
+  const abort = key("abbruch@example.com", "X", "Y");
+  let thrown = false;
   try {
-    await nurEinmal("email", abbruch, async () => {
+    await onlyOnce("email", abort, async () => {
       throw new Error("Netz weg, mitten im Versand");
     });
   } catch {
-    geworfen = true;
+    thrown = true;
   }
-  pruefe("a crash in the shipment is passed", geworfen);
-  pruefe("But the reservation is already", globalThis.__zeilen.length === 1);
+  check("a crash in the shipment is passed", thrown);
+  check("But the reservation is already", globalThis.__zeilen.length === 1);
 
-  let nochmal = 0;
-  const danach = await nurEinmal("email", abbruch, async () => {
-    nochmal++;
+  let again = 0;
+  const afterwards = await onlyOnce("email", abort, async () => {
+    again++;
     return "doch noch";
   });
-  pruefe("and the next attempt does not send a second time", nochmal === 0);
-  pruefe("He reports it as a repetition.", danach.wiederholung === true);
+  check("and the next attempt does not send a second time", again === 0);
+  check("He reports it as a repetition.", afterwards.wiederholung === true);
 }
 
 // Without a database, it runs, not blocks —
 globalThis.__zeilen = [];
 globalThis.__dbKaputt = true;
 {
-  let gelaufen = 0;
-  const trotzdem = await nurEinmal("email", schluessel("x", "y", "z"), async () => {
-    gelaufen++;
+  let ran = 0;
+  const anyway = await onlyOnce("email", key("x", "y", "z"), async () => {
+    ran++;
     return "akzeptiert";
   });
-  pruefe("If the database is broken, the mail will still be out", gelaufen === 1);
-  pruefe("And it is not a repetition.", trotzdem.wiederholung === false);
+  check("If the database is broken, the mail will still be out", ran === 1);
+  check("And it is not a repetition.", anyway.wiederholung === false);
 }
 globalThis.__dbKaputt = false;
 
@@ -197,46 +197,46 @@ globalThis.__dbKaputt = false;
  */
 globalThis.__zeilen = [];
 {
-  const spaeter = schluessel("kunde@example.com", "Rechnung", "Anbei.");
-  let gelaufen = 0;
+  const later = key("kunde@example.com", "Rechnung", "Anbei.");
+  let ran = 0;
 
-  const erste = await nurEinmal("email", spaeter, async () => {
-    gelaufen++;
+  const first = await onlyOnce("email", later, async () => {
+    ran++;
     return "erste";
   });
-  pruefe("The first one goes out", erste.wiederholung === false && gelaufen === 1);
+  check("The first one goes out", first.wiederholung === false && ran === 1);
 
   // Immediately, again: must remain blocked.
-  const sofort = await nurEinmal("email", spaeter, async () => {
-    gelaufen++;
+  const immediately = await onlyOnce("email", later, async () => {
+    ran++;
     return "zweite";
   });
-  pruefe("Immediately afterwards, it remains blocked", sofort.wiederholung === true && gelaufen === 1);
+  check("Immediately afterwards, it remains blocked", immediately.wiederholung === true && ran === 1);
 
   // Fast forward for 11 minutes.
   for (const z of globalThis.__zeilen) z.createdAt = new Date(Date.now() - 11 * 60 * 1000);
 
-  const danach = await nurEinmal("email", spaeter, async () => {
-    gelaufen++;
+  const afterwards = await onlyOnce("email", later, async () => {
+    ran++;
     return "nach elf Minuten";
   });
-  pruefe(
+  check(
     "nach elf Minuten darf dieselbe Mail WIEDER raus — genau das ging vorher nicht",
-    danach.wiederholung === false && danach.ergebnis === "nach elf Minuten" && gelaufen === 2,
+    afterwards.wiederholung === false && afterwards.ergebnis === "nach elf Minuten" && ran === 2,
   );
-  pruefe(
+  check(
     "und es entsteht keine zweite Zeile, die Sperre wird übernommen",
     globalThis.__zeilen.length === 1,
   );
 
   // And the accepted ban is now again from now.
-  const gleichDanach = await nurEinmal("email", spaeter, async () => {
-    gelaufen++;
+  const sameAfterwards = await onlyOnce("email", later, async () => {
+    ran++;
     return "drittes";
   });
-  pruefe(
+  check(
     "die übernommene Sperre greift sofort wieder",
-    gleichDanach.wiederholung === true && gelaufen === 2,
+    sameAfterwards.wiederholung === true && ran === 2,
   );
 }
 
@@ -249,19 +249,19 @@ globalThis.__zeilen = [];
 globalThis.__zeilen = [];
 globalThis.__dbSchreibKaputt = true;
 {
-  let gelaufen = 0;
-  const trotzdem = await nurEinmal("email", schluessel("stoerung", "x", "y"), async () => {
-    gelaufen++;
+  let ran = 0;
+  const anyway = await onlyOnce("email", key("stoerung", "x", "y"), async () => {
+    ran++;
     return "akzeptiert";
   });
-  pruefe(
+  check(
     "eine Schreibstörung blockiert nicht, sie lässt durch",
-    gelaufen === 1 && trotzdem.wiederholung === false,
+    ran === 1 && anyway.wiederholung === false,
   );
 }
 globalThis.__dbSchreibKaputt = false;
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Versandsperre: einmal ausgeführt, Anderes läuft weiter, reserviert vor der Arbeit, " +
     "ohne DB nicht blockiert, und nach dem Fenster wieder offen.",

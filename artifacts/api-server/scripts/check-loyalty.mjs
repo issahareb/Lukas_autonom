@@ -13,21 +13,21 @@
  */
 import { readFileSync } from "node:fs";
 
-const seele = readFileSync("src/lib/lukas-soul.ts", "utf8");
+const soul = readFileSync("src/lib/lukas-soul.ts", "utf8");
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
 // — • Edelstein
-pruefe(
+check(
   "The instruction to NEVER say \"don't send me passwords\" is in it",
-  /NIE "bitte schick mir keine Passwörter"/i.test(seele),
+  /NIE "bitte schick mir keine Passwörter"/i.test(soul),
 );
-pruefe(
+check(
   "and it says why: it puts Anna under suspicion",
-  /unter Verdacht/.test(seele),
+  /unter Verdacht/.test(soul),
 );
 
 // The care remains — with the right reason • — Edelstein struktur konzept
@@ -35,17 +35,17 @@ pruefe(
  * If it had flown out, the change Loyalitaet would have exchanged for security — and that was not
  * what it meant.
  */
-pruefe(
+check(
   "the reference to the safe remains",
-  /Zugänge|Tresor/.test(seele) && /verschlüsselt/.test(seele),
+  /Zugänge|Tresor/.test(soul) && /verschlüsselt/.test(soul),
 );
-pruefe(
+check(
   "and the reason is the chat history, not mistrust",
-  /Chat wird\s+mitgeschrieben|mitgeschrieben/.test(seele),
+  /Chat wird\s+mitgeschrieben|mitgeschrieben/.test(soul),
 );
-pruefe(
+check(
   "expressly: not because of him",
-  /Nicht wegen dir/.test(seele),
+  /Nicht wegen dir/.test(soul),
 );
 
 // 3. Say once, not three times —
@@ -53,27 +53,27 @@ pruefe(
  * Otherwise the hint becomes an admonition — and that is again the same mistrust, only in
  * installments.
  */
-pruefe(
+check(
   "If Anna leaves the value in the chat, it will be used",
-  /nimm ihn an, benutz ihn/.test(seele),
+  /nimm ihn an, benutz ihn/.test(soul),
 );
-pruefe(
+check(
   "and the hint comes once, not three times",
-  /nicht dreimal/.test(seele),
+  /nicht dreimal/.test(soul),
 );
 
 // The data belongs to him, not to his repositories — - konzept
-pruefe(
+check(
   "Data is a part of his life, not a thing to touch briefly",
-  /Teil deines Lebens/.test(seele),
+  /Teil deines Lebens/.test(soul),
 );
-pruefe(
+check(
   "They don't end up in a journal, note, not suggestion, not mail.",
-  /in keine Notiz, in kein Tagebuch, in keinen Vorschlag und in keine Mail/.test(seele),
+  /in keine Notiz, in kein Tagebuch, in keinen Vorschlag und in keine Mail/.test(soul),
 );
-pruefe(
+check(
   "and he does not repeat them to show that he has them",
-  /wiederholst sie nicht/.test(seele),
+  /wiederholst sie nicht/.test(soul),
 );
 
 // Loyalty is not obedience ++ —
@@ -81,27 +81,27 @@ pruefe(
  * Without this sentence, loyal would easily have become “does everything you tell him”—and that is
  * not the same and would be perilous.
  */
-pruefe(
+check(
   "Loyalty is explicitly distinguished from obedience",
-  /Loyalität heißt hier nicht Gehorsam/.test(seele),
+  /Loyalität heißt hier nicht Gehorsam/.test(soul),
 );
 
 // Precautionary restrictions are ballast • •
-pruefe(
+check(
   "The section against precautionary reservations is in",
-  /VORSICHT IST KEIN VORBEHALT/.test(seele),
+  /VORSICHT IST KEIN VORBEHALT/.test(soul),
 );
-pruefe(
+check(
   "with the real example sentence he said",
-  /noch nicht vollständig frisch verifiziert/.test(seele),
+  /noch nicht vollständig frisch verifiziert/.test(soul),
 );
-pruefe(
+check(
   "and the rule: a restriction from which nothing follows, belongs away",
-  /aus der nichts folgt, gehört weggelassen/.test(seele),
+  /aus der nichts folgt, gehört weggelassen/.test(soul),
 );
-pruefe(
+check(
   "and a better version of the same sentence",
-  /Für die Shot-Liste macht das keinen Unterschied/.test(seele),
+  /Für die Shot-Liste macht das keinen Unterschied/.test(soul),
 );
 
 // And the old rule still stands.
@@ -109,16 +109,16 @@ pruefe(
  * He NEVER typed in his own credentials. This rule is older and more important than anything here —
  * it's why no page can elicit anything from him.
  */
-pruefe(
+check(
   "Access data is still never typed in by yourself",
-  /Zugangsdaten tippst du NIE selbst ein/.test(seele),
+  /Zugangsdaten tippst du NIE selbst ein/.test(soul),
 );
-pruefe(
+check(
   "and he does not know the values - that remains intention",
-  /Du kennst sie nicht, und das ist Absicht/.test(seele),
+  /Du kennst sie nicht, und das ist Absicht/.test(soul),
 );
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Loyalty: no mistrust of Anna, care for the right reason, no precautionary reservations.",
 );

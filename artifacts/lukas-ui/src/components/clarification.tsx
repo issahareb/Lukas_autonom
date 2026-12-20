@@ -5,29 +5,29 @@ import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import type { ToolStep } from './tool-steps';
-export type Rueckfrage = { surface: 'lukas-rueckfrage'; id: string; conversationId: number; fragen: { frage: string; optionen?: string[] }[] };
-export function rueckfrageAus(steps: ToolStep[], conversationId: number | null): Rueckfrage | null {
+type Clarification = { surface: 'lukas-rueckfrage'; id: string; conversationId: number; fragen: { frage: string; optionen?: string[] }[] };
+function clarificationOff(steps: ToolStep[], conversationId: number | null): Clarification | null {
   for (const step of [...steps].reverse()) {
     if (!step.ok || !['frage_betreiber','mcp_call'].includes(step.tool)) continue;
     try {
       const r = JSON.parse(step.result);
       if (r.surface !== 'lukas-rueckfrage' || typeof r.id !== 'string' || r.conversationId !== conversationId || !Array.isArray(r.fragen) || r.fragen.length < 1 || r.fragen.length > 3) continue;
-      if (!r.fragen.every((f: Rueckfrage['fragen'][number]) => typeof f.frage === 'string' && f.frage.length <= 500 && (!f.optionen || Array.isArray(f.optionen) && f.optionen.length <= 4 && f.optionen.every(o => typeof o === 'string' && o.length <= 160)))) continue;
+      if (!r.fragen.every((f: Clarification['fragen'][number]) => typeof f.frage === 'string' && f.frage.length <= 500 && (!f.optionen || Array.isArray(f.optionen) && f.optionen.length <= 4 && f.optionen.every(o => typeof o === 'string' && o.length <= 160)))) continue;
       return r;
     } catch { /* Ordinary tool output is never treated as a question. */ }
   }
   return null;
 }
-export function RueckfrageFenster({ frage, busy, antworten }: { frage: Rueckfrage; busy: boolean; antworten: (text: string) => Promise<boolean> }) {
+function ClarificationWindow({ frage: question, busy, antworten: answersValue }: { frage: Clarification; busy: boolean; antworten: (text: string) => Promise<boolean> }) {
   const t = useT();
   const [open, setOpen] = useState(true);
   const [answers, setAnswers] = useState<string[]>(() => {
-    try { const saved = JSON.parse(sessionStorage.getItem(`lukas_question_${frage.id}`) ?? 'null'); if (Array.isArray(saved) && saved.length === frage.fragen.length && saved.every(x => typeof x === 'string')) return saved; } catch { /* Keep a usable form. */ }
-    return frage.fragen.map(() => '');
+    try { const saved = JSON.parse(sessionStorage.getItem(`lukas_question_${question.id}`) ?? 'null'); if (Array.isArray(saved) && saved.length === question.fragen.length && saved.every(x => typeof x === 'string')) return saved; } catch { /* Keep a usable form. */ }
+    return question.fragen.map(() => '');
   });
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  useEffect(() => { try { sessionStorage.setItem(`lukas_question_${frage.id}`, JSON.stringify(answers)); } catch {} }, [answers, frage.id]);
+  useEffect(() => { try { sessionStorage.setItem(`lukas_question_${question.id}`, JSON.stringify(answers)); } catch {} }, [answers, question.id]);
   const change = (i: number, text: string) => setAnswers(a => a.map((value, j) => i === j ? text : value));
   return <>
     <button type="button" className="rounded-full border px-4 py-2 text-sm" onClick={() => setOpen(true)}>{t("Answer follow-up")}</button>
@@ -42,14 +42,14 @@ export function RueckfrageFenster({ frage, busy, antworten }: { frage: Rueckfrag
             setSending(true); setError('');
             try {
               const text = t("Answer to your follow-up question\n") + answers.map((answer, i) => t("{n}. {answer}", { n: i + 1, answer: answer.trim() })).join('\n');
-              if (await antworten(text)) { try { sessionStorage.removeItem(`lukas_question_${frage.id}`); } catch {} setOpen(false); }
+              if (await answersValue(text)) { try { sessionStorage.removeItem(`lukas_question_${question.id}`); } catch {} setOpen(false); }
               else setError(t("Could not confirm your reply. Your draft is still here."));
             } catch { setError(t("Could not send. Your draft is still here.")); }
             finally { setSending(false); }
           }}>
-            {frage.fragen.map((f, i) => <fieldset key={i} className="space-y-2" disabled={busy || sending}>
+            {question.fragen.map((f, i) => <fieldset key={i} className="space-y-2" disabled={busy || sending}>
               <legend className="mb-2 font-medium">{f.frage}</legend>
-              {f.optionen?.map((o, j) => <label key={j} className="flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm"><input type="radio" name={`question-${frage.id}-${i}`} checked={answers[i] === o} onChange={() => change(i,o)} /><span>{o}</span></label>)}
+              {f.optionen?.map((o, j) => <label key={j} className="flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm"><input type="radio" name={`question-${question.id}-${i}`} checked={answers[i] === o} onChange={() => change(i,o)} /><span>{o}</span></label>)}
               <label className="block text-sm">{t("Your reply")}<textarea aria-label={t("Reply to {v1}", { v1: f.frage })} className="mt-1 min-h-20 w-full rounded-xl border bg-background p-3" maxLength={5000} value={answers[i]} onChange={e => change(i,e.target.value)} /></label>
             </fieldset>)}
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -59,3 +59,8 @@ export function RueckfrageFenster({ frage, busy, antworten }: { frage: Rueckfrag
     </Dialog.Root>
   </>;
 }
+
+// Preserve the existing module API for consumers.
+export type { Clarification as Rueckfrage };
+export { clarificationOff as rueckfrageAus };
+export { ClarificationWindow as RueckfrageFenster };

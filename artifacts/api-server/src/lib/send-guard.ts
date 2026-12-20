@@ -23,56 +23,56 @@
  */
 import { createHash } from "node:crypto";
 import { db } from "@workspace/db";
-import { versandTable } from "@workspace/db";
+import { versandTable as deliveryTable } from "@workspace/db";
 import { and, eq, gte, lt } from "drizzle-orm";
 import { logger } from "./logger";
 
-const FENSTER_MS = Number(process.env.LUKAS_VERSAND_FENSTER_MS ?? 10 * 60 * 1000);
+const WINDOW_MS = Number(process.env.LUKAS_VERSAND_FENSTER_MS ?? 10 * 60 * 1000);
 
 /*
  * Postgres reports a breach of a unique index as SQLSTATE 23505, which — and only this — identifies
  * the conflict, and looking at the text of the message would depend on the language of the database.
  */
-function istEindeutigkeitskonflikt(err: unknown): boolean {
+function isUniquenessConflict(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
   return code === "23505";
 }
 
-export function fingerabdruck(...teile: unknown[]): string {
-  return createHash("sha256").update(teile.map(String).join(" ")).digest("hex").slice(0, 32);
+function fingerprint(...parts: unknown[]): string {
+  return createHash("sha256").update(parts.map(String).join(" ")).digest("hex").slice(0, 32);
 }
 
-export type VersandErgebnis<T> = { wiederholung: boolean; ergebnis: T | string };
+type DeliveryResult<T> = { wiederholung: boolean; ergebnis: T | string };
 
 /**
  * Do `work` exactly once per fingerprint and time window. When it is repeated, what came out the
  * first time comes back — with `repeat: true' so that the caller can name it. A silent "worked out"
  * would be worse: Lukas would think he had just done something that in truth happened minutes ago.
  */
-export async function nurEinmal<T>(
+async function onlyOnce<T>(
   art: string,
-  schluessel: string,
-  arbeit: () => Promise<T>,
-): Promise<VersandErgebnis<T>> {
-  const seit = new Date(Date.now() - FENSTER_MS);
+  key: string,
+  work: () => Promise<T>,
+): Promise<DeliveryResult<T>> {
+  const since = new Date(Date.now() - WINDOW_MS);
 
   // Did that happen?
   try {
-    const [vorhanden] = await db
+    const [existing] = await db
       .select()
-      .from(versandTable)
+      .from(deliveryTable)
       .where(
         and(
-          eq(versandTable.art, art),
-          eq(versandTable.fingerabdruck, schluessel),
-          gte(versandTable.createdAt, seit),
+          eq(deliveryTable.art, art),
+          eq(deliveryTable.fingerabdruck, key),
+          gte(deliveryTable.createdAt, since),
         ),
       )
       .limit(1);
 
-    if (vorhanden) {
-      logger.info({ art, schluessel }, "The same action has been going on recently – not repeatedly");
-      return { wiederholung: true, ergebnis: vorhanden.ergebnis };
+    if (existing) {
+      logger.info({ art, schluessel: key }, "The same action has been going on recently – not repeatedly");
+      return { wiederholung: true, ergebnis: existing.ergebnis };
     }
   } catch (err) {
     /*
@@ -81,7 +81,7 @@ export async function nurEinmal<T>(
      * The protection is an improvement, not a condition.
      */
     logger.warn({ err, art }, "Shipping block not readable — action runs without it");
-    return { wiederholung: false, ergebnis: await arbeit() };
+    return { wiederholung: false, ergebnis: await work() };
   }
 
   /*
@@ -90,8 +90,8 @@ export async function nurEinmal<T>(
    */
   try {
     await db
-      .insert(versandTable)
-      .values({ art, fingerabdruck: schluessel, ergebnis: "", erledigt: false });
+      .insert(deliveryTable)
+      .values({ art, fingerabdruck: key, ergebnis: "", erledigt: false });
   } catch (err) {
     /*
      * ONLY a real conflict of clarity counts here as "another was faster." Before that branch caught
@@ -99,9 +99,9 @@ export async function nurEinmal<T>(
      * silence. This contradicts the rule a few lines above: without database is EXPECTed, not
      * blocked.
      */
-    if (!istEindeutigkeitskonflikt(err)) {
+    if (!isUniquenessConflict(err)) {
       logger.warn({ err, art }, "Shipping block not writable — action runs without it");
-      return { wiederholung: false, ergebnis: await arbeit() };
+      return { wiederholung: false, ergebnis: await work() };
     }
 
     /*
@@ -111,50 +111,55 @@ export async function nurEinmal<T>(
      * the WHERE. Two simultaneous moves can not both get a line back — the second sees an empty
      * result and knows that he has lost.
      */
-    const uebernommen = await db
-      .update(versandTable)
+    const applied = await db
+      .update(deliveryTable)
       .set({ ergebnis: "", erledigt: false, createdAt: new Date() })
       .where(
         and(
-          eq(versandTable.art, art),
-          eq(versandTable.fingerabdruck, schluessel),
-          lt(versandTable.createdAt, seit),
+          eq(deliveryTable.art, art),
+          eq(deliveryTable.fingerabdruck, key),
+          lt(deliveryTable.createdAt, since),
         ),
       )
-      .returning({ id: versandTable.id })
-      .catch((fehler: unknown) => {
-        logger.warn({ err: fehler, art }, "Expired lock not transferable");
+      .returning({ id: deliveryTable.id })
+      .catch((error: unknown) => {
+        logger.warn({ err: error, art }, "Expired lock not transferable");
         return [] as { id: number }[];
       });
 
-    if (uebernommen.length === 0) {
-      logger.info({ art, schluessel }, "A simultaneous call was faster — not repeated");
+    if (applied.length === 0) {
+      logger.info({ art, schluessel: key }, "A simultaneous call was faster — not repeated");
       /*
        * What came out the first time, if it is already clear. Before it was hard `""` — Lukas got
        * then an empty result reported, even though the mail was demonstrably out.
        */
-      const [bestehend] = await db
+      const [existingValue] = await db
         .select()
-        .from(versandTable)
-        .where(and(eq(versandTable.art, art), eq(versandTable.fingerabdruck, schluessel)))
+        .from(deliveryTable)
+        .where(and(eq(deliveryTable.art, art), eq(deliveryTable.fingerabdruck, key)))
         .limit(1)
         .catch(() => []);
-      return { wiederholung: true, ergebnis: bestehend?.ergebnis ?? "" };
+      return { wiederholung: true, ergebnis: existingValue?.ergebnis ?? "" };
     }
 
     logger.info(
-      { art, schluessel },
+      { art, schluessel: key },
       "The ban expired – the same action can run again",
     );
   }
 
-  const ergebnis = await arbeit();
+  const result = await work();
 
   await db
-    .update(versandTable)
-    .set({ ergebnis: typeof ergebnis === "string" ? ergebnis.slice(0, 2000) : "", erledigt: true })
-    .where(and(eq(versandTable.art, art), eq(versandTable.fingerabdruck, schluessel)))
+    .update(deliveryTable)
+    .set({ ergebnis: typeof result === "string" ? result.slice(0, 2000) : "", erledigt: true })
+    .where(and(eq(deliveryTable.art, art), eq(deliveryTable.fingerabdruck, key)))
     .catch(() => {});
 
-  return { wiederholung: false, ergebnis };
+  return { wiederholung: false, ergebnis: result };
 }
+
+// Preserve the existing module API for consumers.
+export { fingerprint as fingerabdruck };
+export type { DeliveryResult as VersandErgebnis };
+export { onlyOnce as nurEinmal };

@@ -21,7 +21,7 @@
  * the first word of a command.
  */
 import { db } from "@workspace/db";
-import { erfahrungenTable, type Erfahrung } from "@workspace/db";
+import { erfahrungenTable as experiencesTable, type Erfahrung as Experience } from "@workspace/db";
 import { and, desc, eq, gte, ne } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -31,27 +31,27 @@ import { logger } from "./logger";
  * teaching. The domain is the level at which something repeats itself: the same page behaves
  * tomorrow as today.
  */
-export function kontextAus(werkzeug: string, eingabe: Record<string, unknown>): string {
-  const domain = (wert: unknown): string => {
-    if (typeof wert !== "string") return "";
+function contextOff(tool: string, inputValue: Record<string, unknown>): string {
+  const domain = (value: unknown): string => {
+    if (typeof value !== "string") return "";
     try {
-      return new URL(wert).hostname.replace(/^www\./, "");
+      return new URL(value).hostname.replace(/^www\./, "");
     } catch {
       return "";
     }
   };
 
-  if (werkzeug === "browser_do") return String(eingabe.sitzung ?? "").slice(0, 60);
-  if (werkzeug === "browse_page" || werkzeug === "fetch_url") return domain(eingabe.url);
-  if (werkzeug.startsWith("github_")) return String(eingabe.repo ?? eingabe.owner ?? "").slice(0, 60);
-  if (werkzeug === "execute_command" || werkzeug === "execute_on_host") {
+  if (tool === "browser_do") return String(inputValue.sitzung ?? "").slice(0, 60);
+  if (tool === "browse_page" || tool === "fetch_url") return domain(inputValue.url);
+  if (tool.startsWith("github_")) return String(inputValue.repo ?? inputValue.owner ?? "").slice(0, 60);
+  if (tool === "execute_command" || tool === "execute_on_host") {
     // Only the program, not the arguments: "npm" is repeated, "npM run build --workspace=x" is not.
-    return String(eingabe.command ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
+    return String(inputValue.command ?? "").trim().split(/\s+/)[0]?.slice(0, 40) ?? "";
   }
-  if (werkzeug === "send_sms" || werkzeug === "ruf_an") return "";
-  if (werkzeug === "email_send") return domain(`mailto://${String(eingabe.to ?? "")}`) || "";
-  if (werkzeug.startsWith("mcp__")) {
-    const rest = werkzeug.slice("mcp__".length);
+  if (tool === "send_sms" || tool === "ruf_an") return "";
+  if (tool === "email_send") return domain(`mailto://${String(inputValue.to ?? "")}`) || "";
+  if (tool.startsWith("mcp__")) {
+    const rest = tool.slice("mcp__".length);
     const sep = rest.indexOf("__");
     return sep > 0 ? rest.slice(0, sep) : "";
   }
@@ -69,15 +69,15 @@ import { istMisserfolg } from "./tool-result";
 export { istMisserfolg } from "./tool-result";
 
 /** The first line of reason — more fits into no teaching. */
-function grundAus(ergebnis: string): string {
-  return ergebnis.trim().split("\n")[0]?.slice(0, 200) ?? "";
+function reasonOff(result: string): string {
+  return result.trim().split("\n")[0]?.slice(0, 200) ?? "";
 }
 
 /**
  * If you call for EVERY tool call and therefore never throw: a mistake in learning must not tip the
  * train.
  */
-export async function merkeErfahrung(input: {
+async function recordExperience(input: {
   werkzeug: string;
   eingabe: Record<string, unknown>;
   ergebnis: string;
@@ -86,12 +86,12 @@ export async function merkeErfahrung(input: {
   episodeId?: number;
 }): Promise<void> {
   try {
-    const gelungen = input.gelungen ?? !istMisserfolg(input.ergebnis);
-    await db.insert(erfahrungenTable).values({
+    const succeeded = input.gelungen ?? !istMisserfolg(input.ergebnis);
+    await db.insert(experiencesTable).values({
       werkzeug: input.werkzeug.slice(0, 80),
-      kontext: kontextAus(input.werkzeug, input.eingabe),
-      gelungen,
-      grund: gelungen ? "" : grundAus(input.ergebnis),
+      kontext: contextOff(input.werkzeug, input.eingabe),
+      gelungen: succeeded,
+      grund: succeeded ? "" : reasonOff(input.ergebnis),
       conversationId: input.conversationId ?? null,
       episodeId: input.episodeId ?? null,
     });
@@ -100,7 +100,7 @@ export async function merkeErfahrung(input: {
   }
 }
 
-export type Lehre = {
+type Lesson = {
   werkzeug: string;
   kontext: string;
   versuche: number;
@@ -115,9 +115,9 @@ export type Lehre = {
  * spending the space in the prompt. And only if the quota is really bad. What works mostly doesn't
  * need to be told to anyone — it would be noise that grubs the real warnings.
  */
-const MINDESTVERSUCHE = 3;
-const SCHLECHTE_QUOTE = 0.5;
-const FENSTER_TAGE = 30;
+const MINIMUM_ATTEMPTS = 3;
+const BAD_QUOTE = 0.5;
+const WINDOW_DAYS = 30;
 
 /**
  * What Lukas knows about his own experiments — aggregated, not told. Only failure comes back. A list
@@ -130,33 +130,33 @@ const FENSTER_TAGE = 30;
  * Postgres unit, and exactly what Lukas experiences about himself is based on this calculation. With
  * a few thousand lines a month, the difference is not measurable anyway; the upper limit caps it.
  */
-const HOECHSTENS_ZEILEN = 4000;
+const AT_MOST_LINES = 4000;
 
-function fasseZusammen(zeilen: Array<Pick<Erfahrung, "werkzeug" | "kontext" | "gelungen" | "grund">>): Lehre[] {
-  const nach = new Map<string, { werkzeug: string; kontext: string; versuche: number; gelungen: number; gruende: Map<string, number> }>();
+function summarizeTogether(lines: Array<Pick<Experience, "werkzeug" | "kontext" | "gelungen" | "grund">>): Lesson[] {
+  const after = new Map<string, { werkzeug: string; kontext: string; versuche: number; gelungen: number; gruende: Map<string, number> }>();
 
-  for (const z of zeilen) {
-    const schluessel = `${z.werkzeug}\u0000${z.kontext}`;
-    const eintrag = nach.get(schluessel) ?? {
+  for (const z of lines) {
+    const key = `${z.werkzeug}\u0000${z.kontext}`;
+    const entry = after.get(key) ?? {
       werkzeug: z.werkzeug,
       kontext: z.kontext,
       versuche: 0,
       gelungen: 0,
       gruende: new Map<string, number>(),
     };
-    eintrag.versuche++;
-    if (z.gelungen) eintrag.gelungen++;
-    else if (z.grund) eintrag.gruende.set(z.grund, (eintrag.gruende.get(z.grund) ?? 0) + 1);
-    nach.set(schluessel, eintrag);
+    entry.versuche++;
+    if (z.gelungen) entry.gelungen++;
+    else if (z.grund) entry.gruende.set(z.grund, (entry.gruende.get(z.grund) ?? 0) + 1);
+    after.set(key, entry);
   }
 
-  return [...nach.values()].map((e) => {
-    let haeufigsterGrund = "";
-    let hoechste = 0;
-    for (const [grund, anzahl] of e.gruende) {
-      if (anzahl > hoechste) {
-        hoechste = anzahl;
-        haeufigsterGrund = grund;
+  return [...after.values()].map((e) => {
+    let mostCommonReason = "";
+    let highest = 0;
+    for (const [reason, count] of e.gruende) {
+      if (count > highest) {
+        highest = count;
+        mostCommonReason = reason;
       }
     }
     return {
@@ -165,7 +165,7 @@ function fasseZusammen(zeilen: Array<Pick<Erfahrung, "werkzeug" | "kontext" | "g
       versuche: e.versuche,
       gelungen: e.gelungen,
       quote: e.versuche > 0 ? e.gelungen / e.versuche : 1,
-      haeufigsterGrund,
+      haeufigsterGrund: mostCommonReason,
     };
   });
 }
@@ -175,36 +175,36 @@ function fasseZusammen(zeilen: Array<Pick<Erfahrung, "werkzeug" | "kontext" | "g
  * of what works would be long in the prompt: he realizes for himself that something works when it
  * works.
  */
-export async function schlechteLehren(grenze = 8): Promise<Lehre[]> {
-  const seit = new Date(Date.now() - FENSTER_TAGE * 24 * 3600 * 1000);
-  const zeilen = await db
+async function badLessons(limitValue = 8): Promise<Lesson[]> {
+  const since = new Date(Date.now() - WINDOW_DAYS * 24 * 3600 * 1000);
+  const lines = await db
     .select({
-      werkzeug: erfahrungenTable.werkzeug,
-      kontext: erfahrungenTable.kontext,
-      gelungen: erfahrungenTable.gelungen,
-      grund: erfahrungenTable.grund,
+      werkzeug: experiencesTable.werkzeug,
+      kontext: experiencesTable.kontext,
+      gelungen: experiencesTable.gelungen,
+      grund: experiencesTable.grund,
     })
-    .from(erfahrungenTable)
-    .where(and(gte(erfahrungenTable.createdAt, seit), ne(erfahrungenTable.werkzeug, BEWERTUNG)))
-    .limit(HOECHSTENS_ZEILEN);
+    .from(experiencesTable)
+    .where(and(gte(experiencesTable.createdAt, since), ne(experiencesTable.werkzeug, RATING)))
+    .limit(AT_MOST_LINES);
 
-  return fasseZusammen(zeilen)
-    .filter((l) => l.versuche >= MINDESTVERSUCHE && l.quote < SCHLECHTE_QUOTE)
+  return summarizeTogether(lines)
+    .filter((l) => l.versuche >= MINIMUM_ATTEMPTS && l.quote < BAD_QUOTE)
     .sort((a, b) => a.quote - b.quote || b.versuche - a.versuche)
-    .slice(0, grenze);
+    .slice(0, limitValue);
 }
 
 /**
- * The block for the system prompt. Formulated for what it is: a count, not a prohibition. Luke is to
+ * The block for the system prompt. Formulated for what it is: a count, not a prohibition. Lukas is to
  * conclude from this, disobey — a "you must not" would be a limit, and limits belong in policy.ts,
  * not in a learning note.
  */
-export async function lehrenText(): Promise<string> {
-  const [werkzeuge, korrekturen] = await Promise.all([
-    werkzeugLehrenText(),
-    betreiberKorrekturenText().catch(() => ""),
+async function lessonsText(): Promise<string> {
+  const [tools, corrections] = await Promise.all([
+    toolLessonsText(),
+    operatorCorrectionsText().catch(() => ""),
   ]);
-  return [korrekturen, werkzeuge].filter(Boolean).join("\n\n");
+  return [corrections, tools].filter(Boolean).join("\n\n");
 }
 
 /*
@@ -214,16 +214,16 @@ export async function lehrenText(): Promise<string> {
  * is - and it was lost so far as the conversation ended. Filed in the same table as tool experiences
  * (tool "response") so that no migration is necessary.
  */
-export const BEWERTUNG = "antwort";
+const RATING = "antwort";
 
-export async function merkeBewertung(input: {
+async function recordRating(input: {
   conversationId: number;
   messageId: number;
   gut: boolean;
   notiz?: string;
 }): Promise<void> {
-  await db.insert(erfahrungenTable).values({
-    werkzeug: BEWERTUNG,
+  await db.insert(experiencesTable).values({
+    werkzeug: RATING,
     kontext: `nachricht:${input.messageId}`,
     gelungen: input.gut,
     grund: (input.notiz ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
@@ -231,35 +231,35 @@ export async function merkeBewertung(input: {
   });
 }
 
-export async function betreiberKorrekturenText(grenze = 6): Promise<string> {
-  const seit = new Date(Date.now() - 60 * 24 * 3600 * 1000);
-  const zeilen = await db
-    .select({ grund: erfahrungenTable.grund, createdAt: erfahrungenTable.createdAt })
-    .from(erfahrungenTable)
-    .where(and(eq(erfahrungenTable.werkzeug, BEWERTUNG), eq(erfahrungenTable.gelungen, false), ne(erfahrungenTable.grund, ""), gte(erfahrungenTable.createdAt, seit)))
-    .orderBy(desc(erfahrungenTable.createdAt))
-    .limit(grenze);
-  if (zeilen.length === 0) return "";
+async function operatorCorrectionsText(limitValue = 6): Promise<string> {
+  const since = new Date(Date.now() - 60 * 24 * 3600 * 1000);
+  const lines = await db
+    .select({ grund: experiencesTable.grund, createdAt: experiencesTable.createdAt })
+    .from(experiencesTable)
+    .where(and(eq(experiencesTable.werkzeug, RATING), eq(experiencesTable.gelungen, false), ne(experiencesTable.grund, ""), gte(experiencesTable.createdAt, since)))
+    .orderBy(desc(experiencesTable.createdAt))
+    .limit(limitValue);
+  if (lines.length === 0) return "";
   return (
     "{{BETREIBER_GROSS}}S KORREKTUREN AN DEINEN LETZTEN ANTWORTEN (er hat sie mit Daumen runter markiert):\n" +
-    zeilen.map((z) => `- ${z.createdAt.toISOString().slice(0, 10)}: ${z.grund}`).join("\n") +
+    lines.map((z) => `- ${z.createdAt.toISOString().slice(0, 10)}: ${z.grund}`).join("\n") +
     "\nNimm das ernst: es ist sein direktes Urteil über deine Antworten, nicht eine Vermutung."
   );
 }
 
-async function werkzeugLehrenText(): Promise<string> {
-  const lehren = await schlechteLehren();
-  if (lehren.length === 0) return "";
+async function toolLessonsText(): Promise<string> {
+  const lessons = await badLessons();
+  if (lessons.length === 0) return "";
 
-  const zeilen = lehren.map((l) => {
+  const lines = lessons.map((l) => {
     const wo = l.kontext ? ` bei ${l.kontext}` : "";
-    const woran = l.haeufigsterGrund ? ` — meist: ${l.haeufigsterGrund}` : "";
-    return `- ${l.werkzeug}${wo}: ${l.gelungen} von ${l.versuche} Versuchen gelungen${woran}`;
+    const onWhich = l.haeufigsterGrund ? ` — meist: ${l.haeufigsterGrund}` : "";
+    return `- ${l.werkzeug}${wo}: ${l.gelungen} von ${l.versuche} Versuchen gelungen${onWhich}`;
   });
 
   return (
-    `WAS BEI DIR ZULETZT NICHT FUNKTIONIERT HAT (aus deinen eigenen Versuchen der letzten ${FENSTER_TAGE} Tage):\n` +
-    zeilen.join("\n") +
+    `WAS BEI DIR ZULETZT NICHT FUNKTIONIERT HAT (aus deinen eigenen Versuchen der letzten ${WINDOW_DAYS} Tage):\n` +
+    lines.join("\n") +
     `\n\nDas ist eine Zählung, kein Verbot. Wenn du eines davon wieder vorhast: nimm einen anderen Weg, ` +
     `oder ändere vorher genau das, woran es lag. Dasselbe ein viertes Mal identisch zu versuchen, ` +
     `hat bisher nichts gebracht.`
@@ -267,40 +267,52 @@ async function werkzeugLehrenText(): Promise<string> {
 }
 
 /** How many times has this gone wrong? For the hint on the train. */
-export async function bisherGescheitert(
-  werkzeug: string,
-  eingabe: Record<string, unknown>,
+async function previousFailed(
+  tool: string,
+  inputValue: Record<string, unknown>,
 ): Promise<{ versuche: number; gelungen: number; grund: string }> {
-  const kontext = kontextAus(werkzeug, eingabe);
-  const seit = new Date(Date.now() - FENSTER_TAGE * 24 * 3600 * 1000);
-  const zeilen = await db
+  const context = contextOff(tool, inputValue);
+  const since = new Date(Date.now() - WINDOW_DAYS * 24 * 3600 * 1000);
+  const lines = await db
     .select({
-      werkzeug: erfahrungenTable.werkzeug,
-      kontext: erfahrungenTable.kontext,
-      gelungen: erfahrungenTable.gelungen,
-      grund: erfahrungenTable.grund,
+      werkzeug: experiencesTable.werkzeug,
+      kontext: experiencesTable.kontext,
+      gelungen: experiencesTable.gelungen,
+      grund: experiencesTable.grund,
     })
-    .from(erfahrungenTable)
+    .from(experiencesTable)
     .where(
       and(
-        eq(erfahrungenTable.werkzeug, werkzeug),
-        eq(erfahrungenTable.kontext, kontext),
-        gte(erfahrungenTable.createdAt, seit),
+        eq(experiencesTable.werkzeug, tool),
+        eq(experiencesTable.kontext, context),
+        gte(experiencesTable.createdAt, since),
       ),
     )
-    .limit(HOECHSTENS_ZEILEN);
+    .limit(AT_MOST_LINES);
 
-  const [lehre] = fasseZusammen(zeilen);
-  return lehre
-    ? { versuche: lehre.versuche, gelungen: lehre.gelungen, grund: lehre.haeufigsterGrund }
+  const [lesson] = summarizeTogether(lines);
+  return lesson
+    ? { versuche: lesson.versuche, gelungen: lesson.gelungen, grund: lesson.haeufigsterGrund }
     : { versuche: 0, gelungen: 0, grund: "" };
 }
 
 /** For the dashboard and read_diagnostics: the last experiences in the raw state. */
-export async function letzteErfahrungen(grenze = 50): Promise<Erfahrung[]> {
+async function lastExperiences(limitValue = 50): Promise<Experience[]> {
   return db
     .select()
-    .from(erfahrungenTable)
-    .orderBy(desc(erfahrungenTable.createdAt))
-    .limit(grenze);
+    .from(experiencesTable)
+    .orderBy(desc(experiencesTable.createdAt))
+    .limit(limitValue);
 }
+
+// Preserve the existing module API for consumers.
+export { contextOff as kontextAus };
+export { recordExperience as merkeErfahrung };
+export type { Lesson as Lehre };
+export { badLessons as schlechteLehren };
+export { lessonsText as lehrenText };
+export { RATING as BEWERTUNG };
+export { recordRating as merkeBewertung };
+export { operatorCorrectionsText as betreiberKorrekturenText };
+export { previousFailed as bisherGescheitert };
+export { lastExperiences as letzteErfahrungen };

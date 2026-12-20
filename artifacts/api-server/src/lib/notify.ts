@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { db } from "@workspace/db";
-import { meldungen, type Meldung } from "@workspace/db";
+import { meldungen as notifications, type Meldung as Notice } from "@workspace/db";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { logger } from "./logger";
-import { normalisiereBetreff, meldungIstVeraltet } from "./notification-status";
+import { normalisiereBetreff as normalizeSubject, meldungIstVeraltet as noticeIsStale } from "./notification-status";
 
 /*
- * What Luke needs from Operator. In autonomous running, he works alone. If he needs something that
+ * What Lukas needs from Operator. In autonomous running, he works alone. If he needs something that
  * only Operator can give — a decision, an access, an answer — he has stood still until Operator
  * looked in the wrong way. The first attempt wrote it into the chat and sent it to the phone, both
  * of which were wrong, and the chat contains a message between messages, and you don't see what's
@@ -25,44 +25,44 @@ import { normalisiereBetreff, meldungIstVeraltet } from "./notification-status";
  * new start, and it is the more honest rule – it is about the fact that the question is still
  * unanswered.
  */
-async function bereitsOffen(betreff: string): Promise<Meldung | undefined> {
+async function alreadyPending(subject: string): Promise<Notice | undefined> {
   const rows = await db
     .select()
-    .from(meldungen)
-    .where(eq(meldungen.status, "offen"));
-  return rows.find(m => normalisiereBetreff(m.betreff) === normalisiereBetreff(betreff));
+    .from(notifications)
+    .where(eq(notifications.status, "offen"));
+  return rows.find(m => normalizeSubject(m.betreff) === normalizeSubject(subject));
 }
 
-export async function meldeDichBeimBetreiber(opts: {
+async function reportYouDuringOperator(opts: {
   betreff: string;
   text: string;
   dringend?: boolean;
 }): Promise<string> {
-  const betreff = opts.betreff.trim();
+  const subject = opts.betreff.trim();
   const text = opts.text.trim();
-  if (!betreff || !text) {
+  if (!subject || !text) {
     throw new Error("Ohne Betreff und Text weiss {{BETREIBER}} nicht, worum es geht.");
   }
 
-  const offen = await bereitsOffen(betreff);
-  if (offen) {
+  const pending = await alreadyPending(subject);
+  if (pending) {
     return (
-      `Das liegt bei {{BETREIBER}} schon offen ("${betreff}", seit ` +
-      `${offen.createdAt.toLocaleString("de-DE")}). Er hat es also — warte auf seine Antwort ` +
+      `Das liegt bei {{BETREIBER}} schon offen ("${subject}", seit ` +
+      `${pending.createdAt.toLocaleString("de-DE")}). Er hat es also — warte auf seine Antwort ` +
       `und arbeite in der Zwischenzeit an etwas anderem weiter. Noch einmal zu fragen bringt ` +
       `nichts und geht ihm auf die Nerven.`
     );
   }
 
   const [row] = await db
-    .insert(meldungen)
-    .values({ betreff, text, dringend: opts.dringend === true })
+    .insert(notifications)
+    .values({ betreff: subject, text, dringend: opts.dringend === true })
     .returning();
 
-  logger.info({ id: row.id, betreff }, "Lukas has contacted the operator");
+  logger.info({ id: row.id, betreff: subject }, "Lukas has contacted the operator");
 
   return (
-    `Deine Meldung "${betreff}" liegt jetzt im Dashboard unter "Meldungen" und wartet auf {{BETREIBER}}. ` +
+    `Deine Meldung "${subject}" liegt jetzt im Dashboard unter "Meldungen" und wartet auf {{BETREIBER}}. ` +
     `Bleib nicht stehen: arbeite an etwas anderem weiter. Seine Antwort bekommst du beim ` +
     `nächsten Lauf vorgelegt.`
   );
@@ -76,14 +76,14 @@ export async function meldeDichBeimBetreiber(opts: {
  * urgent: true is not a drama, but the truth about the object - someone is waiting for answer, and
  * the message list sorts urgent visible up.
  */
-export async function anfrageVonWebsite(opts: {
+async function enquiryFromWebsite(opts: {
   name: string;
   email: string;
   projektart: string;
   firma?: string;
   nachricht: string;
   quelle?: string;
-}): Promise<Meldung> {
+}): Promise<Notice> {
   const name = opts.name.trim();
   const email = opts.email.trim();
   if (!name || !email) {
@@ -94,9 +94,9 @@ export async function anfrageVonWebsite(opts: {
    * The subject is what Operator sees in the list before it opens anything, so get to what it's
    * about and who — not the word request alone.
    */
-  const betreff = `Anfrage: ${opts.projektart.trim()} – ${name}`;
+  const subject = `Anfrage: ${opts.projektart.trim()} – ${name}`;
 
-  const zeilen = [
+  const lines = [
     `Name:        ${name}`,
     `E-Mail:      ${email}`,
     opts.firma?.trim() ? `Firma:       ${opts.firma.trim()}` : null,
@@ -114,8 +114,8 @@ export async function anfrageVonWebsite(opts: {
   ].filter(Boolean);
 
   const [row] = await db
-    .insert(meldungen)
-    .values({ betreff, text: zeilen.join("\n"), dringend: true })
+    .insert(notifications)
+    .values({ betreff: subject, text: lines.join("\n"), dringend: true })
     .returning();
 
   logger.info({ id: row.id, email }, "Request received from the website");
@@ -129,44 +129,44 @@ export async function anfrageVonWebsite(opts: {
  * it's now. recent confirmed messages, long ago unchecked ones. Within these groups: urgent first,
  * then the oldest.
  */
-export async function offeneMeldungen(limit = 5): Promise<Meldung[]> {
+async function pendingNotifications(limit = 5): Promise<Notice[]> {
   const rows = await db
     .select()
-    .from(meldungen)
-    .where(eq(meldungen.status, "offen"))
-    .orderBy(desc(meldungen.dringend), asc(meldungen.createdAt));
-  return rows.sort((a, b) => Number(meldungIstVeraltet(a)) - Number(meldungIstVeraltet(b)) ||
+    .from(notifications)
+    .where(eq(notifications.status, "offen"))
+    .orderBy(desc(notifications.dringend), asc(notifications.createdAt));
+  return rows.sort((a, b) => Number(noticeIsStale(a)) - Number(noticeIsStale(b)) ||
     Number(b.dringend) - Number(a.dringend) || a.createdAt.getTime() - b.createdAt.getTime()).slice(0, limit);
 }
 
-export async function bestaetigeMeldung(id: number): Promise<Meldung> {
-  const [row] = await db.update(meldungen).set({ geprueftAt: new Date() })
-    .where(and(eq(meldungen.id, id), eq(meldungen.status, "offen"))).returning();
+async function confirmNotice(id: number): Promise<Notice> {
+  const [row] = await db.update(notifications).set({ geprueftAt: new Date() })
+    .where(and(eq(notifications.id, id), eq(notifications.status, "offen"))).returning();
   if (!row) throw new Error("Offene Meldung nicht gefunden.");
   return row;
 }
 
-export async function listeMeldungen(): Promise<Meldung[]> {
-  return db.select().from(meldungen).orderBy(desc(meldungen.createdAt)).limit(200);
+async function listNotifications(): Promise<Notice[]> {
+  return db.select().from(notifications).orderBy(desc(notifications.createdAt)).limit(200);
 }
 
-export async function offeneAnzahl(): Promise<number> {
-  const rows = await db.select().from(meldungen).where(eq(meldungen.status, "offen"));
+async function pendingCount(): Promise<number> {
+  const rows = await db.select().from(notifications).where(eq(notifications.status, "offen"));
   return rows.length;
 }
 
 /** Operator responds. So the message is done — the response goes to Lukas. */
-export async function beantworteMeldung(id: number, antwort: string): Promise<Meldung> {
+async function answerNotice(id: number, answer: string): Promise<Notice> {
   const [row] = await db
-    .update(meldungen)
+    .update(notifications)
     .set({
       status: "erledigt",
-      antwort: antwort.trim() || null,
-      // The answer is false: Luke has not yet seen the answer.
+      antwort: answer.trim() || null,
+      // The answer is false: Lukas has not yet seen the answer.
       gelesen: false,
       erledigtAt: new Date(),
     })
-    .where(eq(meldungen.id, id))
+    .where(eq(notifications.id, id))
     .returning();
   if (!row) throw new Error(`Meldung ${id} existiert nicht.`);
   logger.info({ id }, "Message answered");
@@ -178,18 +178,18 @@ export async function beantworteMeldung(id: number, antwort: string): Promise<Me
  * dead end: Lukas asks, operator answers, and the answer never arrives. That's the difference
  * between a mailbox and a complaint box.
  */
-export async function neueAntworten(): Promise<string> {
+async function newAnswers(): Promise<string> {
   const rows = await db
     .select()
-    .from(meldungen)
-    .where(and(eq(meldungen.status, "erledigt"), eq(meldungen.gelesen, false)))
-    .orderBy(desc(meldungen.erledigtAt))
+    .from(notifications)
+    .where(and(eq(notifications.status, "erledigt"), eq(notifications.gelesen, false)))
+    .orderBy(desc(notifications.erledigtAt))
     .limit(10);
 
   if (rows.length === 0) return "";
 
   for (const r of rows) {
-    await db.update(meldungen).set({ gelesen: true }).where(eq(meldungen.id, r.id));
+    await db.update(notifications).set({ gelesen: true }).where(eq(notifications.id, r.id));
   }
 
   return (
@@ -204,3 +204,13 @@ export async function neueAntworten(): Promise<string> {
     `\nDas ist der Grund, warum du gewartet hast — nimm die Sache jetzt wieder auf.`
   );
 }
+
+// Preserve the existing module API for consumers.
+export { reportYouDuringOperator as meldeDichBeimBetreiber };
+export { enquiryFromWebsite as anfrageVonWebsite };
+export { pendingNotifications as offeneMeldungen };
+export { confirmNotice as bestaetigeMeldung };
+export { listNotifications as listeMeldungen };
+export { pendingCount as offeneAnzahl };
+export { answerNotice as beantworteMeldung };
+export { newAnswers as neueAntworten };

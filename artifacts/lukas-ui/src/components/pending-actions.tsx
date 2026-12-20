@@ -16,14 +16,14 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { AnimatePresence, motion } from "framer-motion";
 import { de, enUS } from "date-fns/locale";
-import { useSprache } from "@/lib/i18n";
+import { useSprache as useLanguage } from "@/lib/i18n";
 import { approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
 
-import { aktualisiereWartet } from "@/hooks/use-pending";
+import { aktualisiereWartet as updatePending } from "@/hooks/use-pending";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-type WartendeMeldung = {
+type PendingNotice = {
   id: number;
   betreff: string;
   text: string;
@@ -33,7 +33,7 @@ type WartendeMeldung = {
   geprueftAt?: string | null;
 };
 
-type WartendeFreigabe = {
+type PendingApproval = {
   id: number;
   tool: string;
   riskTier: string;
@@ -41,9 +41,9 @@ type WartendeFreigabe = {
   expiresAt: string;
 };
 
-type Wartet = {
-  meldungen: WartendeMeldung[];
-  freigaben: WartendeFreigabe[];
+type Pending = {
+  meldungen: PendingNotice[];
+  freigaben: PendingApproval[];
   gesamt: { meldungen: number; freigaben: number };
 };
 
@@ -60,16 +60,16 @@ const TIER_STYLE: Record<string, string> = {
 };
 
 // Both entry points show the same risk words and preserve original arguments.
-export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
-  const { t, locale, sprache } = useSprache();
+function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) {
+  const { t, locale, sprache: language } = useLanguage();
   const [failed, setFailed] = useState<"reply" | "decision" | null>(null);
   const [stale, setStale] = useState(false);
-  const [daten, setDaten] = useState<Wartet | null>(null);
-  const [entwuerfe, setEntwuerfe] = useState<Record<number, string>>({});
-  const [beschaeftigt, setBeschaeftigt] = useState<string | null>(null);
+  const [dataValue, setData] = useState<Pending | null>(null);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
 
   const latest = useRef(0);
-  const laden = useCallback(async () => {
+  const load = useCallback(async () => {
     const request = ++latest.current;
     try {
       const res = await fetch(`${BASE}/api/lukas/wartet`, { headers: authHeaders() });
@@ -77,7 +77,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
       const data = await res.json();
       if (!Array.isArray(data?.freigaben) || !Array.isArray(data?.meldungen)) throw new Error();
       if (request !== latest.current) return;
-      setDaten(data);
+      setData(data);
       setStale(false);
     } catch {
       // Keep locally edited replies visible if the next refresh fails.
@@ -86,53 +86,53 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
   }, []);
 
   useEffect(() => {
-    void laden();
-    const timer = setInterval(laden, 10_000);
+    void load();
+    const timer = setInterval(load, 10_000);
     return () => clearInterval(timer);
-  }, [laden]);
+  }, [load]);
 
-  const antworten = async (id: number, report = false) => {
-    const antwort = (entwuerfe[id] ?? "").trim();
-    if ((!report && !antwort) || beschaeftigt !== null || stale) return;
+  const answers = async (id: number, report = false) => {
+    const answer = (drafts[id] ?? "").trim();
+    if ((!report && !answer) || busy !== null || stale) return;
     setFailed(null);
-    setBeschaeftigt(`m${id}`);
+    setBusy(`m${id}`);
     try {
       const response = await fetch(`${BASE}/api/lukas/meldungen/${id}/${report ? "read" : "antwort"}`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: report ? undefined : JSON.stringify({ antwort }),
+        body: report ? undefined : JSON.stringify({ antwort: answer }),
       });
       if (!response.ok) throw new Error();
       // Typing can continue while we wait. Only clear what was submitted.
-      setEntwuerfe((v) => v[id] === entwuerfe[id] ? { ...v, [id]: "" } : v);
-      await laden();
-      void aktualisiereWartet();
+      setDrafts((v) => v[id] === drafts[id] ? { ...v, [id]: "" } : v);
+      await load();
+      void updatePending();
     } catch {
       setFailed("reply");
     } finally {
-      setBeschaeftigt(null);
+      setBusy(null);
     }
   };
 
-  const entscheide = async (
+  const decide = async (
     id: number,
     was: "allow" | "deny" | "allow-auftrag",
   ) => {
-    if (beschaeftigt !== null || stale) return;
+    if (busy !== null || stale) return;
     setFailed(null);
-    setBeschaeftigt(`f${id}`);
+    setBusy(`f${id}`);
     try {
       const response = await fetch(`${BASE}/api/lukas/approvals/${id}/${was}`, {
         method: "POST",
         headers: authHeaders(),
       });
       if (!response.ok) throw new Error();
-      await laden();
-      void aktualisiereWartet();
+      await load();
+      void updatePending();
     } catch {
       setFailed("decision");
     } finally {
-      setBeschaeftigt(null);
+      setBusy(null);
     }
   };
 
@@ -143,16 +143,16 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
       {stale && <>{" "}{t("Could not load the current status.")}</>}
     </p>
   );
-  if (!daten) return alert || null;
-  const { meldungen, freigaben } = daten;
-  const nichtsOffen = meldungen.length === 0 && freigaben.length === 0;
-  if (nichtsOffen && (stale || failed)) return alert;
-  const messageCount = daten.gesamt?.meldungen ?? meldungen.length;
-  const approvalCount = daten.gesamt?.freigaben ?? freigaben.length;
+  if (!dataValue) return alert || null;
+  const { meldungen: notifications, freigaben: approvals } = dataValue;
+  const nothingPending = notifications.length === 0 && approvals.length === 0;
+  if (nothingPending && (stale || failed)) return alert;
+  const messageCount = dataValue.gesamt?.meldungen ?? notifications.length;
+  const approvalCount = dataValue.gesamt?.freigaben ?? approvals.length;
 
-  if (nichtsOffen && kompakt) return null;
+  if (nothingPending && compact) return null;
 
-  if (nichtsOffen) {
+  if (nothingPending) {
     return (
       <section className="card-soft rounded-3xl px-5 py-4 text-sm text-muted-foreground">
         {t("Nothing pending. Lukas needs no replies or approvals right now.")}
@@ -160,8 +160,8 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
     );
   }
 
-  const mehr = (gezeigt: number, gesamt: number) =>
-    gesamt > gezeigt ? ` · ${t("and {n} more", { n: gesamt - gezeigt })}` : "";
+  const more = (shown: number, total: number) =>
+    total > shown ? ` · ${t("and {n} more", { n: total - shown })}` : "";
 
   return (
     <section className="wartet-liste space-y-4">
@@ -171,7 +171,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
 
       {alert}
       <AnimatePresence initial={false}>
-      {freigaben.map((f) => (
+      {approvals.map((f) => (
         <motion.div
           layout
           key={`f${f.id}`}
@@ -204,8 +204,8 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               <Button
                 size="sm"
                 className="gap-1.5"
-                disabled={beschaeftigt !== null || stale}
-                onClick={() => entscheide(f.id, "allow")}
+                disabled={busy !== null || stale}
+                onClick={() => decide(f.id, "allow")}
               >
                 <Check className="h-4 w-4" /> {t("Allow once")}
               </Button>
@@ -214,8 +214,8 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
                   size="sm"
                   variant="secondary"
                   className="gap-1.5"
-                  disabled={beschaeftigt !== null || stale}
-                  onClick={() => entscheide(f.id, "allow-auftrag")}
+                  disabled={busy !== null || stale}
+                  onClick={() => decide(f.id, "allow-auftrag")}
                   title={approvalScope(t)}
                 >
                   <CheckCheck className="h-4 w-4" /> {t("Allow for this task")}
@@ -225,8 +225,8 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
                 size="sm"
                 variant="outline"
                 className="gap-1.5"
-                disabled={beschaeftigt !== null || stale}
-                onClick={() => entscheide(f.id, "deny")}
+                disabled={busy !== null || stale}
+                onClick={() => decide(f.id, "deny")}
               >
                 <X className="h-4 w-4" /> {t("Deny")}
               </Button>
@@ -240,7 +240,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
       ))}
 
       {/* Messages with editable replies */}
-      {meldungen.map((m) => (
+      {notifications.map((m) => (
         <motion.div
           layout
           key={`m${m.id}`}
@@ -263,7 +263,7 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
             <span className="shrink-0 text-xs text-muted-foreground">
               {formatDistanceToNow(new Date(m.createdAt), {
                 addSuffix: true,
-                locale: sprache === "de" ? de : enUS,
+                locale: language === "de" ? de : enUS,
               })}
             </span>
           </div>
@@ -276,14 +276,14 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
 
           {isDailyReport(m) ? <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</span>
-            <Button size="sm" variant="outline" disabled={beschaeftigt !== null || stale} onClick={() => antworten(m.id, true)}>
+            <Button size="sm" variant="outline" disabled={busy !== null || stale} onClick={() => answers(m.id, true)}>
               <CheckCheck />{t("Mark as read")}
             </Button>
           </div> : <>
           <Textarea
-            value={entwuerfe[m.id] ?? ""}
+            value={drafts[m.id] ?? ""}
             onChange={(e) =>
-              setEntwuerfe((v) => ({ ...v, [m.id]: e.target.value }))
+              setDrafts((v) => ({ ...v, [m.id]: e.target.value }))
             }
             placeholder={t("Your reply. One sentence is usually enough.")}
             className="min-h-[70px] resize-none text-sm"
@@ -294,9 +294,9 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
               size="sm"
               className="gap-2"
               disabled={
-                !(entwuerfe[m.id] ?? "").trim() || beschaeftigt !== null || stale
+                !(drafts[m.id] ?? "").trim() || busy !== null || stale
               }
-              onClick={() => antworten(m.id)}
+              onClick={() => answers(m.id)}
             >
               <Send className="h-4 w-4" /> {t("Reply")}
             </Button>
@@ -308,10 +308,13 @@ export function WartetAufDich({ kompakt = false }: { kompakt?: boolean } = {}) {
 
       <div className="text-xs text-muted-foreground">
         {approvalCount === 1 ? t("1 approval") : t("{n} approvals", { n: approvalCount })}
-        {mehr(freigaben.length, approvalCount)} ·{" "}
+        {more(approvals.length, approvalCount)} ·{" "}
         {messageCount === 1 ? t("1 message") : t("{n} messages", { n: messageCount })}
-        {mehr(meldungen.length, messageCount)}
+        {more(notifications.length, messageCount)}
       </div>
     </section>
   );
 }
+
+// Preserve the existing module API for consumers.
+export { PendingOnYou as WartetAufDich };

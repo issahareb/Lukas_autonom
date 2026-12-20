@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".auftrag-check-"));
 const out = join(dir, "p.mjs");
-const attrappe = join(dir, "a.mjs");
+const mock = join(dir, "a.mjs");
 
 /*
  * The dummy is the rows of the approval table — and the conditions on which the whole thing is
@@ -25,7 +25,7 @@ const attrappe = join(dir, "a.mjs");
  * filters.
  */
 writeFileSync(
-  attrappe,
+  mock,
   `const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
 export const approvals = t("approvals");
 export const eq = (f, w) => (z) => z[f] === w;
@@ -77,12 +77,12 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "a",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)(logger|email|code-sandbox)$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)(logger|email|code-sandbox)$/ }, () => ({ path: mock }));
       },
     },
   ],
@@ -95,17 +95,17 @@ await build({
 const { checkPolicy, setMcpRiskTiers } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
 // Higgsfield as MCP server, on R2 — the normal case.
 setMcpRiskTiers([{ slug: "higgsfield", riskTier: "R2" }]);
 const WZ = "mcp__higgsfield__generate_video";
-const spaeter = () => new Date(Date.now() + 30 * 60 * 1000);
+const later = () => new Date(Date.now() + 30 * 60 * 1000);
 
-const auftrag = (opts = {}) => ({
+const job = (opts = {}) => ({
   id: 1,
   conversationId: 7,
   tool: WZ,
@@ -117,21 +117,21 @@ const auftrag = (opts = {}) => ({
   verbleibend: 25,
   createdAt: new Date(),
   decidedAt: new Date(),
-  expiresAt: spaeter(),
+  expiresAt: later(),
   ...opts,
 });
 
 // 1 A contract release covers further calls • ÷ konzept struktur -
-globalThis.__zeilen = [auftrag()];
+globalThis.__zeilen = [job()];
 {
   const a = await checkPolicy(WZ, { prompt: "Clip 1" }, 7);
   const b = await checkPolicy(WZ, { prompt: "Clip 2 — ganz andere Argumente" }, 7);
   const c = await checkPolicy(WZ, { prompt: "Clip 3" }, 7);
-  pruefe("The first clip is running", a.allow === true);
-  pruefe("The second also — WITHOUT a new question", b.allow === true);
-  pruefe("And the third as well", c.allow === true);
-  pruefe("No new request has been made", globalThis.__zeilen.length === 1);
-  pruefe("And every call is counted.", globalThis.__zeilen[0].verbleibend === 22);
+  check("The first clip is running", a.allow === true);
+  check("The second also — WITHOUT a new question", b.allow === true);
+  check("And the third as well", c.allow === true);
+  check("No new request has been made", globalThis.__zeilen.length === 1);
+  check("And every call is counted.", globalThis.__zeilen[0].verbleibend === 22);
 }
 
 // 2. R3 is excluded Strategie Edelstein • — – ÷
@@ -139,11 +139,11 @@ globalThis.__zeilen = [auftrag()];
  * Money, access data and the irreversible remain individual decisions – even if an order release is
  * not complete.
  */
-globalThis.__zeilen = [auftrag({ tool: "execute_on_host", riskTier: "R3" })];
+globalThis.__zeilen = [job({ tool: "execute_on_host", riskTier: "R3" })];
 process.env.LUKAS_HOST_APPROVAL = "true";
 {
   const e = await checkPolicy("execute_on_host", { command: "rm -rf /" }, 7);
-  pruefe("R3 is NOT covered by an order release", e.allow === false);
+  check("R3 is NOT covered by an order release", e.allow === false);
 }
 delete process.env.LUKAS_HOST_APPROVAL;
 
@@ -153,42 +153,42 @@ delete process.env.LUKAS_HOST_APPROVAL;
  * anything there - otherwise works at three o'clock something with a permit that was intended for a
  * conversation in the afternoon.
  */
-globalThis.__zeilen = [auftrag({ conversationId: null })];
+globalThis.__zeilen = [job({ conversationId: null })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, undefined);
-  pruefe("without maintenance, the order release does not apply", e.allow === false);
+  check("without maintenance, the order release does not apply", e.allow === false);
 }
 
 // Just the same tool, just the same entertainment
-globalThis.__zeilen = [auftrag()];
+globalThis.__zeilen = [job()];
 {
-  const anderesWerkzeug = await checkPolicy("email_send", { an: "x@y.de" }, 7);
-  pruefe(
+  const otherTool = await checkPolicy("email_send", { an: "x@y.de" }, 7);
+  check(
     "eine Freigabe für Clips erlaubt KEINE Mails",
-    anderesWerkzeug.allow === false,
+    otherTool.allow === false,
   );
 }
-globalThis.__zeilen = [auftrag()];
+globalThis.__zeilen = [job()];
 {
-  const andereUnterhaltung = await checkPolicy(WZ, { prompt: "Clip" }, 999);
-  pruefe(
+  const otherConversation = await checkPolicy(WZ, { prompt: "Clip" }, 999);
+  check(
     "und sie gilt nicht in einer anderen Unterhaltung",
-    andereUnterhaltung.allow === false,
+    otherConversation.allow === false,
   );
 }
 
 // Depleted is depleted Strategie Strategie • •
-globalThis.__zeilen = [auftrag({ verbleibend: 0 })];
+globalThis.__zeilen = [job({ verbleibend: 0 })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, 7);
-  pruefe("If there are 0 remaining calls, then ask again", e.allow === false);
+  check("If there are 0 remaining calls, then ask again", e.allow === false);
 }
 
 // Strategie Fähigkeiten Edelstein Modell — konzept –
-globalThis.__zeilen = [auftrag({ expiresAt: new Date(Date.now() - 1000) })];
+globalThis.__zeilen = [job({ expiresAt: new Date(Date.now() - 1000) })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, 7);
-  pruefe("an expired order release no longer applies", e.allow === false);
+  check("an expired order release no longer applies", e.allow === false);
 }
 
 // A one-time release will NOT become a release order —
@@ -196,10 +196,10 @@ globalThis.__zeilen = [auftrag({ expiresAt: new Date(Date.now() - 1000) })];
  * If you pressed "Allow," you allowed that one call, and if you quietly released the order, the
  * difference between the two buttons would be meaningless.
  */
-globalThis.__zeilen = [auftrag({ geltung: "einmal", argumentsHash: "passt-nicht" })];
+globalThis.__zeilen = [job({ geltung: "einmal", argumentsHash: "passt-nicht" })];
 {
   const e = await checkPolicy(WZ, { prompt: "Clip" }, 7);
-  pruefe(
+  check(
     "eine Einmalfreigabe deckt keine anderen Argumente",
     e.allow === false,
   );
@@ -211,32 +211,32 @@ globalThis.__zeilen = [auftrag({ geltung: "einmal", argumentsHash: "passt-nicht"
  * job like "generier six clips" is exactly the right form: Anna's own unchanged text.
  */
 globalThis.__zeilen = [
-  auftrag({ status: "pending", geltung: "einmal", verbleibend: 0, argumentsHash: null }),
+  job({ status: "pending", geltung: "einmal", verbleibend: 0, argumentsHash: null }),
 ];
 {
   // The hash must fit the arguments – therefore, first request.
   globalThis.__zeilen = [];
   const erst = await checkPolicy(WZ, { prompt: "Clip 1" }, 7);
-  pruefe("The first time, they are asked", erst.allow === false && erst.approvalId);
+  check("The first time, they are asked", erst.allow === false && erst.approvalId);
 
-  const dann = await checkPolicy(WZ, { prompt: "Clip 1" }, 7, "Ja, mach");
-  pruefe("Anna's 'Yes, do' in chat is free", dann.allow === true);
+  const then = await checkPolicy(WZ, { prompt: "Clip 1" }, 7, "Ja, mach");
+  check("Anna's 'Yes, do' in chat is free", then.allow === true);
 
-  const zeile = globalThis.__zeilen[0];
-  pruefe("and from this becomes a CONTRACT release", zeile.geltung === "auftrag");
-  pruefe("which is immediately consumed", zeile.verbleibend === 24);
+  const line = globalThis.__zeilen[0];
+  check("and from this becomes a CONTRACT release", line.geltung === "auftrag");
+  check("which is immediately consumed", line.verbleibend === 24);
 
-  const weiter = await checkPolicy(WZ, { prompt: "Clip 2 — anderer Text" }, 7);
-  pruefe("Next Clip is Without a New Question", weiter.allow === true);
+  const next = await checkPolicy(WZ, { prompt: "Clip 2 — anderer Text" }, 7);
+  check("Next Clip is Without a New Question", next.allow === true);
 }
 
 // A "no" in the chat does not release anything ÷ Strategie Strategie
 globalThis.__zeilen = [];
 {
   await checkPolicy(WZ, { prompt: "Clip X" }, 7);
-  const nein = await checkPolicy(WZ, { prompt: "Clip X" }, 7, "Nein, lieber noch nicht");
-  pruefe("A 'no' does not release", nein.allow === false);
-  pruefe("and does not make it a release of orders", globalThis.__zeilen[0].geltung === "einmal");
+  const no = await checkPolicy(WZ, { prompt: "Clip X" }, 7, "Nein, lieber noch nicht");
+  check("A 'no' does not release", no.allow === false);
+  check("and does not make it a release of orders", globalThis.__zeilen[0].geltung === "einmal");
 }
 
 // ── 10. Bei E-Mail bleibt "ja, schick ab" eine EINZELfreigabe ───────────
@@ -248,23 +248,23 @@ globalThis.__zeilen = [];
 globalThis.__zeilen = [];
 {
   const erst = await checkPolicy("email_send", { an: "kunde@x.de", text: "Angebot" }, 7);
-  pruefe("The mail is first requested", erst.allow === false);
+  check("The mail is first requested", erst.allow === false);
 
-  const dann = await checkPolicy(
+  const then = await checkPolicy(
     "email_send",
     { an: "kunde@x.de", text: "Angebot" },
     7,
     "Ja, schick ab",
   );
-  pruefe("Anna's 'Yes, send it off' releases her", dann.allow === true);
-  pruefe(
+  check("Anna's 'Yes, send it off' releases her", then.allow === true);
+  check(
     "aber daraus wird KEINE Auftragsfreigabe",
     globalThis.__zeilen[0].geltung === "einmal",
   );
-  pruefe("it is consumed", globalThis.__zeilen[0].status === "used");
+  check("it is consumed", globalThis.__zeilen[0].status === "used");
 
-  const zweite = await checkPolicy("email_send", { an: "anderer@x.de", text: "Noch was" }, 7);
-  pruefe("The next mail is requested again", zweite.allow === false);
+  const second = await checkPolicy("email_send", { an: "anderer@x.de", text: "Noch was" }, 7);
+  check("The next mail is requested again", second.allow === false);
 }
 
 // A dispatcher is not a named tool. Its next call could involve an entirely
@@ -273,18 +273,18 @@ globalThis.__zeilen = [];
 {
   const input = { server: "higgsfield", tool: "generate_video", args: { prompt: "Clip A" } };
   const one = await checkPolicy("mcp_call", input, 7);
-  pruefe("dispatcher asks before use", !one.allow);
+  check("dispatcher asks before use", !one.allow);
   const yes = await checkPolicy("mcp_call", input, 7, "Ja");
-  pruefe("dispatcher confirmation can be redeemed once", yes.allow && globalThis.__zeilen[0].status === "used");
-  pruefe("another tool requires another approval", !(await checkPolicy("mcp_call", { ...input, tool:"publish_video" }, 7)).allow);
+  check("dispatcher confirmation can be redeemed once", yes.allow && globalThis.__zeilen[0].status === "used");
+  check("another tool requires another approval", !(await checkPolicy("mcp_call", { ...input, tool:"publish_video" }, 7)).allow);
   const hash = globalThis.__zeilen[0].argumentsHash;
-  globalThis.__zeilen = [auftrag({tool:"mcp_call",argumentsHash:hash})];
-  pruefe("legacy dispatcher batches cannot be consumed even for the first arguments",
+  globalThis.__zeilen = [job({tool:"mcp_call",argumentsHash:hash})];
+  check("legacy dispatcher batches cannot be consumed even for the first arguments",
     !(await checkPolicy("mcp_call", input, 7)).allow);
-  pruefe("legacy batch never debited", globalThis.__zeilen[0].verbleibend === 25);
+  check("legacy batch never debited", globalThis.__zeilen[0].verbleibend === 25);
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Order Release: covers the order, never R3, never without entertainment, never any other tool, counted and limited.",
 );

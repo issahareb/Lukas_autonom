@@ -15,16 +15,16 @@
  * themselves; to use them in a third-party program violates their terms and conditions and may cost
  * the account.
  */
-import { db, kiZugaengeTable } from "@workspace/db";
+import { db, kiZugaengeTable as aiCredentialsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { entschluessele, tresorBereit, verschluessele } from "./vault";
+import { entschluessele as decrypt, tresorBereit as vaultReady, verschluessele as encrypt } from "./vault";
 import { logger } from "./logger";
 
-export type KiZugangId = "openai" | "anthropic" | "google" | "openrouter" | "endpunkt";
-export type KiArt = "schluessel" | "anmeldung" | "lokal";
+type AiAccessId = "openai" | "anthropic" | "google" | "openrouter" | "endpunkt";
+type AiArt = "schluessel" | "anmeldung" | "lokal";
 
 type Definition = {
-  id: KiZugangId;
+  id: AiAccessId;
   name: string;
   /** Variable in which the key belongs (as in the hoster). */
   env: string;
@@ -36,7 +36,7 @@ type Definition = {
   schluesselUrl: string;
 };
 
-export const KI_DEFINITIONEN: Definition[] = [
+const AI_DEFINITIONS: Definition[] = [
   { id: "openai", name: "OpenAI", env: "AI_INTEGRATIONS_OPENAI_API_KEY", muster: /^sk-(?!ant-|or-)/, schluesselUrl: "https://platform.openai.com/api-keys" },
   { id: "anthropic", name: "Anthropic (Claude)", env: "ANTHROPIC_API_KEY", muster: /^sk-ant-/, schluesselUrl: "https://console.anthropic.com/settings/keys" },
   { id: "google", name: "Google (Gemini)", env: "GEMINI_API_KEY", envAuch: ["GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY"], muster: /^AIza/, schluesselUrl: "https://aistudio.google.com/apikey" },
@@ -45,7 +45,7 @@ export const KI_DEFINITIONEN: Definition[] = [
 ];
 
 /** OpenAI-compatible providers and local servers as templates for "own endpoint". */
-export const ENDPUNKT_VORLAGEN: Array<{ id: string; name: string; basisUrl: string; schluessel: boolean; lokal?: boolean; schluesselUrl?: string }> = [
+const END_POINT_TEMPLATES: Array<{ id: string; name: string; basisUrl: string; schluessel: boolean; lokal?: boolean; schluesselUrl?: string }> = [
   { id: "ollama", name: "Ollama", basisUrl: "http://127.0.0.1:11434/v1", schluessel: false, lokal: true },
   { id: "lmstudio", name: "LM Studio", basisUrl: "http://127.0.0.1:1234/v1", schluessel: false, lokal: true },
   { id: "llamacpp", name: "llama.cpp", basisUrl: "http://127.0.0.1:8080/v1", schluessel: false, lokal: true },
@@ -61,12 +61,12 @@ export const ENDPUNKT_VORLAGEN: Array<{ id: string; name: string; basisUrl: stri
   { id: "fireworks", name: "Fireworks", basisUrl: "https://api.fireworks.ai/inference/v1", schluessel: true, schluesselUrl: "https://fireworks.ai/account/api-keys" },
 ];
 
-const PLATZHALTER = new Set(["*", "**", "***", "changeme", "your_api_key", "your_api_key_here", "your-api-key", "placeholder", "example", "dummy", "null", "none", "test"]);
+const PLACEHOLDER = new Set(["*", "**", "***", "changeme", "your_api_key", "your_api_key_here", "your-api-key", "placeholder", "example", "dummy", "null", "none", "test"]);
 
 /** Empty, placeholder or obviously cut off? Not checking at all. */
-export function istPlatzhalter(wert: string): boolean {
-  const w = wert.trim().toLowerCase();
-  if (w.length < 8 || PLATZHALTER.has(w)) return true;
+function isPlaceholder(value: string): boolean {
+  const w = value.trim().toLowerCase();
+  if (w.length < 8 || PLACEHOLDER.has(w)) return true;
   if (w.startsWith("your_") && w.endsWith("_here")) return true;
   for (const p of ["sk-", "sk-ant-", "sk-or-", "aiza"]) {
     if (w.startsWith(p) && /^x+$/.test(w.slice(p.length).replace(/[-_]/g, ""))) return true;
@@ -75,28 +75,28 @@ export function istPlatzhalter(wert: string): boolean {
 }
 
 /** Recognizes a key that obviously belongs to another provider. */
-export function falscherAnbieter(id: KiZugangId, wert: string): KiZugangId | null {
-  const w = wert.trim();
+function wrongProvider(id: AiAccessId, value: string): AiAccessId | null {
+  const w = value.trim();
   if (id === "endpunkt") return null;
-  for (const d of KI_DEFINITIONEN) {
+  for (const d of AI_DEFINITIONS) {
     if (d.id === id || !d.muster || d.id === "endpunkt") continue;
-    if (d.muster.test(w) && !(KI_DEFINITIONEN.find((x) => x.id === id)?.muster?.test(w))) return d.id;
+    if (d.muster.test(w) && !(AI_DEFINITIONS.find((x) => x.id === id)?.muster?.test(w))) return d.id;
   }
   return null;
 }
 
 /** Only the last four signs — enough to recognize, too little to abuse. */
-export function maskiere(wert: string): string {
-  const w = wert.trim();
+function mask(value: string): string {
+  const w = value.trim();
   return w.length <= 8 ? "••••" : `••••${w.slice(-4)}`;
 }
 
 /* - - -- - Checking against the provider - */
 
-const PRUEF_TIMEOUT = 10_000;
+const CHECK_TIMEOUT = 10_000;
 
-async function modelleAbrufen(url: string, headers: Record<string, string>): Promise<number> {
-  const res = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(PRUEF_TIMEOUT) });
+async function modelsRetrieve(url: string, headers: Record<string, string>): Promise<number> {
+  const res = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
   if (res.status === 401 || res.status === 403) throw new Error("Der Anbieter lehnt den Schlüssel ab (ungültig oder ohne Berechtigung).");
   if (res.status === 429) throw new Error("Der Anbieter meldet zu viele Anfragen oder kein Guthaben. Später erneut versuchen.");
   if (!res.ok) throw new Error(`Der Anbieter antwortet mit HTTP ${res.status}.`);
@@ -109,21 +109,21 @@ function basis(url: string): string {
 }
 
 /** Check an access without storing it. Provides the number of models. */
-export async function pruefeZugang(id: KiZugangId, schluessel: string | undefined, basisUrl?: string): Promise<number> {
-  const key = schluessel?.trim() ?? "";
+async function checkAccess(id: AiAccessId, keyValue: string | undefined, basisUrl?: string): Promise<number> {
+  const key = keyValue?.trim() ?? "";
   try {
-    if (id === "openai") return await modelleAbrufen(`${basis(process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ?? "https://api.openai.com/v1")}/models`, { Authorization: `Bearer ${key}` });
-    if (id === "anthropic") return await modelleAbrufen("https://api.anthropic.com/v1/models?limit=1000", { "x-api-key": key, "anthropic-version": "2023-06-01" });
-    if (id === "google") return await modelleAbrufen("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { "x-goog-api-key": key });
+    if (id === "openai") return await modelsRetrieve(`${basis(process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ?? "https://api.openai.com/v1")}/models`, { Authorization: `Bearer ${key}` });
+    if (id === "anthropic") return await modelsRetrieve("https://api.anthropic.com/v1/models?limit=1000", { "x-api-key": key, "anthropic-version": "2023-06-01" });
+    if (id === "google") return await modelsRetrieve("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { "x-goog-api-key": key });
     if (id === "openrouter") {
       // /models is public on OpenRouter — the key is checked on /key.
-      const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(PRUEF_TIMEOUT) });
+      const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
       if (res.status === 401 || res.status === 403) throw new Error("OpenRouter lehnt den Schlüssel ab.");
       if (!res.ok) throw new Error(`OpenRouter antwortet mit HTTP ${res.status}.`);
-      return await modelleAbrufen("https://openrouter.ai/api/v1/models", {});
+      return await modelsRetrieve("https://openrouter.ai/api/v1/models", {});
     }
     if (!basisUrl) throw new Error("Adresse des Endpunkts fehlt.");
-    return await modelleAbrufen(`${basis(basisUrl)}/models`, key ? { Authorization: `Bearer ${key}` } : {});
+    return await modelsRetrieve(`${basis(basisUrl)}/models`, key ? { Authorization: `Bearer ${key}` } : {});
   } catch (err) {
     if (err instanceof Error && /timeout|aborted/i.test(err.name + err.message)) throw new Error("Keine Antwort vom Anbieter (Zeitüberschreitung).");
     if (err instanceof TypeError) throw new Error("Anbieter nicht erreichbar. Adresse und Netzwerk prüfen.");
@@ -138,73 +138,73 @@ export async function pruefeZugang(id: KiZugangId, schluessel: string | undefine
  * that this file sets itself, it remembers, so that "Disappear" removes exactly that and nothing
  * else.
  */
-const VARIABLEN = ["AI_INTEGRATIONS_OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY", "LUKAS_LOCAL_BASE_URL", "LUKAS_LOCAL_API_KEY"];
-const vomHoster = new Set(VARIABLEN.filter((n) => process.env[n]?.trim()));
-const vonUns = new Set<string>();
+const VARIABLES = ["AI_INTEGRATIONS_OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "OPENROUTER_API_KEY", "LUKAS_LOCAL_BASE_URL", "LUKAS_LOCAL_API_KEY"];
+const fromHoster = new Set(VARIABLES.filter((n) => process.env[n]?.trim()));
+const fromUns = new Set<string>();
 
-function setze(name: string, wert: string | null | undefined): void {
-  if (vomHoster.has(name)) return;
-  if (wert) { process.env[name] = wert; vonUns.add(name); }
-  else if (vonUns.has(name)) { delete process.env[name]; vonUns.delete(name); }
+function setForAgent(name: string, value: string | null | undefined): void {
+  if (fromHoster.has(name)) return;
+  if (value) { process.env[name] = value; fromUns.add(name); }
+  else if (fromUns.has(name)) { delete process.env[name]; fromUns.delete(name); }
 }
 
-type Zeile = typeof kiZugaengeTable.$inferSelect;
-let zeilen: Zeile[] = [];
+type Line = typeof aiCredentialsTable.$inferSelect;
+let lines: Line[] = [];
 
-function wende(z: Zeile[]): void {
-  const nach = new Map(z.map((r) => [r.id, r]));
-  const klar = (r?: Zeile) => {
+function apply(z: Line[]): void {
+  const after = new Map(z.map((r) => [r.id, r]));
+  const clear = (r?: Line) => {
     if (!r?.geheim) return null;
-    try { return entschluessele(r.geheim); }
+    try { return decrypt(r.geheim); }
     catch (err) { logger.warn({ anbieter: r.id, err: err instanceof Error ? err.message : "?" }, "AI access not decryptable"); return null; }
   };
-  setze("AI_INTEGRATIONS_OPENAI_API_KEY", klar(nach.get("openai")));
-  setze("ANTHROPIC_API_KEY", klar(nach.get("anthropic")));
-  setze("GEMINI_API_KEY", klar(nach.get("google")));
-  setze("OPENROUTER_API_KEY", klar(nach.get("openrouter")));
-  const e = nach.get("endpunkt");
-  setze("LUKAS_LOCAL_BASE_URL", e?.basisUrl ?? null);
-  setze("LUKAS_LOCAL_API_KEY", klar(e));
+  setForAgent("AI_INTEGRATIONS_OPENAI_API_KEY", clear(after.get("openai")));
+  setForAgent("ANTHROPIC_API_KEY", clear(after.get("anthropic")));
+  setForAgent("GEMINI_API_KEY", clear(after.get("google")));
+  setForAgent("OPENROUTER_API_KEY", clear(after.get("openrouter")));
+  const e = after.get("endpunkt");
+  setForAgent("LUKAS_LOCAL_BASE_URL", e?.basisUrl ?? null);
+  setForAgent("LUKAS_LOCAL_API_KEY", clear(e));
 }
 
-export async function ladeKiZugaenge(): Promise<void> {
+async function loadAiCredentials(): Promise<void> {
   try {
-    zeilen = await db.select().from(kiZugaengeTable);
-    wende(zeilen);
+    lines = await db.select().from(aiCredentialsTable);
+    apply(lines);
   } catch (err) {
     logger.warn({ err: err instanceof Error ? err.message : "?" }, "AI access not readable");
   }
 }
 
-export type ZugangStand = {
-  id: KiZugangId;
+type AccessStand = {
+  id: AiAccessId;
   name: string;
   verbunden: boolean;
   /** hoster = variable at the hoster, dashboard = connected here */
   quelle: "hoster" | "dashboard" | null;
-  art?: KiArt;
+  art?: AiArt;
   hinweis?: string;
   basisUrl?: string | null;
   bezeichnung?: string | null;
   schluesselUrl: string;
 };
 
-export function kiZugaengeUebersicht(): { zugaenge: ZugangStand[]; vorlagen: typeof ENDPUNKT_VORLAGEN; tresor: boolean } {
-  const zugaenge = KI_DEFINITIONEN.map((d): ZugangStand => {
-    const hoster = [d.env, ...(d.envAuch ?? []), ...(d.id === "endpunkt" ? ["LUKAS_LOCAL_BASE_URL"] : [])].some((n) => vomHoster.has(n));
-    const z = zeilen.find((r) => r.id === d.id);
-    let hinweis: string | undefined;
-    if (z?.geheim) { try { hinweis = maskiere(entschluessele(z.geheim)); } catch { hinweis = "nicht lesbar"; } }
+function aiCredentialsOverview(): { zugaenge: AccessStand[]; vorlagen: typeof END_POINT_TEMPLATES; tresor: boolean } {
+  const credentials = AI_DEFINITIONS.map((d): AccessStand => {
+    const hoster = [d.env, ...(d.envAuch ?? []), ...(d.id === "endpunkt" ? ["LUKAS_LOCAL_BASE_URL"] : [])].some((n) => fromHoster.has(n));
+    const z = lines.find((r) => r.id === d.id);
+    let hint: string | undefined;
+    if (z?.geheim) { try { hint = mask(decrypt(z.geheim)); } catch { hint = "nicht lesbar"; } }
     return {
       id: d.id, name: d.id === "endpunkt" && z?.bezeichnung ? z.bezeichnung : d.name,
       verbunden: hoster || !!z,
       quelle: hoster ? "hoster" : z ? "dashboard" : null,
-      art: z?.art as KiArt | undefined,
-      hinweis, basisUrl: z?.basisUrl ?? null, bezeichnung: z?.bezeichnung ?? null,
+      art: z?.art as AiArt | undefined,
+      hinweis: hint, basisUrl: z?.basisUrl ?? null, bezeichnung: z?.bezeichnung ?? null,
       schluesselUrl: d.schluesselUrl,
     };
   });
-  return { zugaenge, vorlagen: ENDPUNKT_VORLAGEN, tresor: tresorBereit() };
+  return { zugaenge: credentials, vorlagen: END_POINT_TEMPLATES, tresor: vaultReady() };
 }
 
 export class ZugangsFehler extends Error {}
@@ -213,13 +213,13 @@ export class ZugangsFehler extends Error {}
  * Check, lock, store, apply. throws access errors with a message that you can show to the operator
  * (never with the key in it).
  */
-export async function verbindeKi(input: { id: string; schluessel?: unknown; basisUrl?: unknown; bezeichnung?: unknown; art?: KiArt }): Promise<{ modelle: number }> {
-  const def = KI_DEFINITIONEN.find((d) => d.id === input.id);
+async function connectAi(input: { id: string; schluessel?: unknown; basisUrl?: unknown; bezeichnung?: unknown; art?: AiArt }): Promise<{ modelle: number }> {
+  const def = AI_DEFINITIONS.find((d) => d.id === input.id);
   if (!def) throw new ZugangsFehler("Unbekannter Anbieter.");
-  const schluessel = typeof input.schluessel === "string" ? input.schluessel.trim() : "";
+  const keyValue = typeof input.schluessel === "string" ? input.schluessel.trim() : "";
   const basisUrl = typeof input.basisUrl === "string" ? input.basisUrl.trim() : "";
-  const bezeichnung = typeof input.bezeichnung === "string" ? input.bezeichnung.trim().slice(0, 60) : "";
-  if ([def.env, ...(def.envAuch ?? [])].some((n) => vomHoster.has(n))) {
+  const nameValue = typeof input.bezeichnung === "string" ? input.bezeichnung.trim().slice(0, 60) : "";
+  if ([def.env, ...(def.envAuch ?? [])].some((n) => fromHoster.has(n))) {
     throw new ZugangsFehler(`${def.name} ist schon beim Hoster hinterlegt (${def.env}). Diese Variable gilt.`);
   }
 
@@ -227,48 +227,48 @@ export async function verbindeKi(input: { id: string; schluessel?: unknown; basi
     let url: URL;
     try { url = new URL(basisUrl); } catch { throw new ZugangsFehler("Bitte eine vollständige Adresse angeben, z. B. http://127.0.0.1:11434/v1"); }
     if (!/^https?:$/.test(url.protocol)) throw new ZugangsFehler("Nur http- und https-Adressen.");
-    if (schluessel && istPlatzhalter(schluessel)) throw new ZugangsFehler("Das sieht nach einem Platzhalter aus, nicht nach einem echten Schlüssel.");
+    if (keyValue && isPlaceholder(keyValue)) throw new ZugangsFehler("Das sieht nach einem Platzhalter aus, nicht nach einem echten Schlüssel.");
   } else {
-    if (!schluessel) throw new ZugangsFehler("Bitte den Schlüssel einfügen.");
-    if (istPlatzhalter(schluessel)) throw new ZugangsFehler("Das sieht nach einem Platzhalter aus, nicht nach einem echten Schlüssel.");
-    const anders = falscherAnbieter(def.id, schluessel);
-    if (anders) throw new ZugangsFehler(`Das ist ein Schlüssel von ${KI_DEFINITIONEN.find((d) => d.id === anders)!.name}, nicht von ${def.name}.`);
+    if (!keyValue) throw new ZugangsFehler("Bitte den Schlüssel einfügen.");
+    if (isPlaceholder(keyValue)) throw new ZugangsFehler("Das sieht nach einem Platzhalter aus, nicht nach einem echten Schlüssel.");
+    const other = wrongProvider(def.id, keyValue);
+    if (other) throw new ZugangsFehler(`Das ist ein Schlüssel von ${AI_DEFINITIONS.find((d) => d.id === other)!.name}, nicht von ${def.name}.`);
   }
-  if ((schluessel || def.id !== "endpunkt") && !tresorBereit()) {
+  if ((keyValue || def.id !== "endpunkt") && !vaultReady()) {
     throw new ZugangsFehler("Schlüssel können erst gespeichert werden, wenn LUKAS_TRESOR_SCHLUESSEL gesetzt ist (eine lange, zufällige Passphrase) — oder LUKAS_DATEN_DIR auf einen dauerhaften Ordner zeigt, dann erzeugt Lukas ihn selbst. Docker-Image, Installer und Desktop-Programm erledigen das automatisch.");
   }
 
-  let modelle: number;
-  try { modelle = await pruefeZugang(def.id, schluessel || undefined, basisUrl || undefined); }
+  let modelsValue: number;
+  try { modelsValue = await checkAccess(def.id, keyValue || undefined, basisUrl || undefined); }
   catch (err) { throw new ZugangsFehler(err instanceof Error ? err.message : "Prüfung fehlgeschlagen."); }
 
-  const werte = {
-    art: input.art ?? (def.id === "endpunkt" && !schluessel ? "lokal" : "schluessel"),
-    geheim: schluessel ? verschluessele(schluessel) : null,
+  const valuesValue = {
+    art: input.art ?? (def.id === "endpunkt" && !keyValue ? "lokal" : "schluessel"),
+    geheim: keyValue ? encrypt(keyValue) : null,
     basisUrl: def.id === "endpunkt" ? basis(basisUrl) : null,
-    bezeichnung: bezeichnung || null,
+    bezeichnung: nameValue || null,
     updatedAt: new Date(),
   };
-  await db.insert(kiZugaengeTable).values({ id: def.id, ...werte })
-    .onConflictDoUpdate({ target: kiZugaengeTable.id, set: werte });
-  logger.info({ anbieter: def.id, art: werte.art, modelle }, "AI access linked");
-  await ladeKiZugaenge();
-  return { modelle };
+  await db.insert(aiCredentialsTable).values({ id: def.id, ...valuesValue })
+    .onConflictDoUpdate({ target: aiCredentialsTable.id, set: valuesValue });
+  logger.info({ anbieter: def.id, art: valuesValue.art, modelle: modelsValue }, "AI access linked");
+  await loadAiCredentials();
+  return { modelle: modelsValue };
 }
 
-export async function trenneKi(id: string): Promise<boolean> {
-  if (!KI_DEFINITIONEN.some((d) => d.id === id)) return false;
-  const geloescht = await db.delete(kiZugaengeTable).where(eq(kiZugaengeTable.id, id)).returning();
-  await ladeKiZugaenge();
-  return geloescht.length > 0;
+async function disconnectAi(id: string): Promise<boolean> {
+  if (!AI_DEFINITIONS.some((d) => d.id === id)) return false;
+  const deleted = await db.delete(aiCredentialsTable).where(eq(aiCredentialsTable.id, id)).returning();
+  await loadAiCredentials();
+  return deleted.length > 0;
 }
 
 /* - - -- - --- Search for local servers - */
 
 /** Asks for the usual local addresses (fixed, no external input). */
-export async function sucheLokal(): Promise<Array<{ id: string; name: string; basisUrl: string; modelle: string[] }>> {
-  const kandidaten = ENDPUNKT_VORLAGEN.filter((v) => v.lokal);
-  const ergebnisse = await Promise.all(kandidaten.map(async (v) => {
+async function searchLocal(): Promise<Array<{ id: string; name: string; basisUrl: string; modelle: string[] }>> {
+  const candidates = END_POINT_TEMPLATES.filter((v) => v.lokal);
+  const results = await Promise.all(candidates.map(async (v) => {
     try {
       const res = await fetch(`${v.basisUrl}/models`, { redirect: "error", signal: AbortSignal.timeout(1500) });
       if (!res.ok) return null;
@@ -276,7 +276,7 @@ export async function sucheLokal(): Promise<Array<{ id: string; name: string; ba
       return { id: v.id, name: v.name, basisUrl: v.basisUrl, modelle: (data.data ?? []).map((m) => String(m.id ?? "")).filter(Boolean).slice(0, 50) };
     } catch { return null; }
   }));
-  return ergebnisse.filter((e): e is NonNullable<typeof e> => !!e);
+  return results.filter((e): e is NonNullable<typeof e> => !!e);
 }
 
 /* - - - Sign up with OpenRouter (OAuth PKCE) - -- - */
@@ -286,10 +286,10 @@ export async function sucheLokal(): Promise<Array<{ id: string; name: string; ba
  * Verifier and Challenge, opens openrouter.ais/auth and gets a code back. Here, it is exchanged for
  * a key belonging to the operator and revocable in his OpenRouter account.
  */
-export async function openrouterAnmeldung(code: unknown, verifier: unknown): Promise<{ modelle: number }> {
+async function openrouterLogin(code: unknown, verifier: unknown): Promise<{ modelle: number }> {
   if (typeof code !== "string" || !/^[\w-]{8,512}$/.test(code)) throw new ZugangsFehler("Ungültiger Anmeldecode.");
   if (typeof verifier !== "string" || !/^[\w.~-]{43,128}$/.test(verifier)) throw new ZugangsFehler("Ungültige Anmeldung (Verifier).");
-  if (!tresorBereit()) throw new ZugangsFehler("Anmeldung möglich, sobald beim Hoster LUKAS_TRESOR_SCHLUESSEL gesetzt ist.");
+  if (!vaultReady()) throw new ZugangsFehler("Anmeldung möglich, sobald beim Hoster LUKAS_TRESOR_SCHLUESSEL gesetzt ist.");
   const res = await fetch("https://openrouter.ai/api/v1/auth/keys", {
     method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
     body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }),
@@ -299,5 +299,22 @@ export async function openrouterAnmeldung(code: unknown, verifier: unknown): Pro
   if (!res.ok) throw new ZugangsFehler(`OpenRouter-Anmeldung fehlgeschlagen (HTTP ${res.status}).`);
   const key = String(((await res.json().catch(() => ({}))) as { key?: unknown }).key ?? "").trim();
   if (!key) throw new ZugangsFehler("OpenRouter hat keinen Schlüssel geliefert.");
-  return verbindeKi({ id: "openrouter", schluessel: key, art: "anmeldung" });
+  return connectAi({ id: "openrouter", schluessel: key, art: "anmeldung" });
 }
+
+// Preserve the existing module API for consumers.
+export type { AiAccessId as KiZugangId };
+export type { AiArt as KiArt };
+export { AI_DEFINITIONS as KI_DEFINITIONEN };
+export { END_POINT_TEMPLATES as ENDPUNKT_VORLAGEN };
+export { isPlaceholder as istPlatzhalter };
+export { wrongProvider as falscherAnbieter };
+export { mask as maskiere };
+export { checkAccess as pruefeZugang };
+export { loadAiCredentials as ladeKiZugaenge };
+export type { AccessStand as ZugangStand };
+export { aiCredentialsOverview as kiZugaengeUebersicht };
+export { connectAi as verbindeKi };
+export { disconnectAi as trenneKi };
+export { searchLocal as sucheLokal };
+export { openrouterLogin as openrouterAnmeldung };

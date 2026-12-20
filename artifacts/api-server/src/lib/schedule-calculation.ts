@@ -6,38 +6,38 @@
  */
 export type Plan = { art: "taeglich" | "werktags" | "woechentlich" | "intervall"; zeit?: string; tage?: number[]; minuten?: number };
 
-const MIN_INTERVALL = 15;
+const MIN_INTERVAL = 15;
 
-function teile(datum: Date, zeitzone: string) {
+function parts(datum: Date, timezone: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-    timeZone: zeitzone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+    timeZone: timezone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", weekday: "short",
   }).formatToParts(datum).map(x => [x.type, x.value]));
-  const wochentag = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(p.weekday) + 1;
-  return { jahr: +p.year, monat: +p.month, tag: +p.day, stunde: +p.hour, minute: +p.minute, sekunde: +p.second, wochentag };
+  const weekdayValue = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].indexOf(p.weekday) + 1;
+  return { jahr: +p.year, monat: +p.month, tag: +p.day, stunde: +p.hour, minute: +p.minute, sekunde: +p.second, wochentag: weekdayValue };
 }
 
-function versatzMs(datum: Date, zeitzone: string): number {
-  const t = teile(datum, zeitzone);
+function offsetMs(datum: Date, timezone: string): number {
+  const t = parts(datum, timezone);
   return Date.UTC(t.jahr, t.monat - 1, t.tag, t.stunde, t.minute, t.sekunde) - Math.floor(datum.getTime() / 1000) * 1000;
 }
 
 /** Local wall clock time in a time zone as time. */
-export function lokalZuZeitpunkt(jahr: number, monat: number, tag: number, stunde: number, minute: number, zeitzone: string): Date {
-  const naiv = Date.UTC(jahr, monat - 1, tag, stunde, minute);
-  const v1 = versatzMs(new Date(naiv), zeitzone);
+function localToTimestamp(yearValue: number, monthValue: number, tag: number, hourValue: number, minute: number, timezone: string): Date {
+  const naiv = Date.UTC(yearValue, monthValue - 1, tag, hourValue, minute);
+  const v1 = offsetMs(new Date(naiv), timezone);
   let t = naiv - v1;
-  const v2 = versatzMs(new Date(t), zeitzone);
+  const v2 = offsetMs(new Date(t), timezone);
   if (v2 !== v1) t = naiv - v2;
   return new Date(t);
 }
 
-export function pruefePlan(plan: unknown, zeitzone: string): Plan {
-  try { new Intl.DateTimeFormat("de-DE", { timeZone: zeitzone }); } catch { throw new RangeError(`Unbekannte Zeitzone: ${zeitzone}`); }
+function checkPlan(plan: unknown, timezone: string): Plan {
+  try { new Intl.DateTimeFormat("de-DE", { timeZone: timezone }); } catch { throw new RangeError(`Unbekannte Zeitzone: ${timezone}`); }
   const p = plan as Plan;
   if (!p || typeof p !== "object") throw new RangeError("Plan fehlt.");
   if (p.art === "intervall") {
-    if (!Number.isInteger(p.minuten) || p.minuten! < MIN_INTERVALL || p.minuten! > 60 * 24 * 31) throw new RangeError(`Intervall in Minuten, mindestens ${MIN_INTERVALL}.`);
+    if (!Number.isInteger(p.minuten) || p.minuten! < MIN_INTERVAL || p.minuten! > 60 * 24 * 31) throw new RangeError(`Intervall in Minuten, mindestens ${MIN_INTERVAL}.`);
     return { art: "intervall", minuten: p.minuten };
   }
   if (!["taeglich", "werktags", "woechentlich"].includes(p.art)) throw new RangeError("art: taeglich, werktags, woechentlich oder intervall.");
@@ -48,27 +48,32 @@ export function pruefePlan(plan: unknown, zeitzone: string): Plan {
   return { art: p.art, zeit: p.zeit, ...(p.art === "woechentlich" ? { tage: [...new Set(p.tage)].sort() } : {}) };
 }
 
-export function naechsterLauf(plan: Plan, zeitzone: string, ab: Date = new Date()): Date {
-  if (plan.art === "intervall") return new Date(ab.getTime() + Math.max(MIN_INTERVALL, plan.minuten ?? MIN_INTERVALL) * 60_000);
+function nextRun(plan: Plan, timezone: string, sourceValue: Date = new Date()): Date {
+  if (plan.art === "intervall") return new Date(sourceValue.getTime() + Math.max(MIN_INTERVAL, plan.minuten ?? MIN_INTERVAL) * 60_000);
   const [h, m] = plan.zeit!.split(":").map(Number);
-  const heute = teile(ab, zeitzone);
+  const today = parts(sourceValue, timezone);
   for (let d = 0; d <= 8; d++) {
     // Calendar day d days after today (in the zone), calculated by UTC lunch: no jump by changeover.
-    const mittag = new Date(Date.UTC(heute.jahr, heute.monat - 1, heute.tag + d, 12));
-    const t = { jahr: mittag.getUTCFullYear(), monat: mittag.getUTCMonth() + 1, tag: mittag.getUTCDate() };
-    const wochentag = ((heute.wochentag - 1 + d) % 7) + 1;
-    if (plan.art === "werktags" && wochentag > 5) continue;
-    if (plan.art === "woechentlich" && !plan.tage!.includes(wochentag)) continue;
-    const kandidat = lokalZuZeitpunkt(t.jahr, t.monat, t.tag, h, m, zeitzone);
-    if (kandidat.getTime() > ab.getTime()) return kandidat;
+    const noon = new Date(Date.UTC(today.jahr, today.monat - 1, today.tag + d, 12));
+    const t = { jahr: noon.getUTCFullYear(), monat: noon.getUTCMonth() + 1, tag: noon.getUTCDate() };
+    const weekdayValue = ((today.wochentag - 1 + d) % 7) + 1;
+    if (plan.art === "werktags" && weekdayValue > 5) continue;
+    if (plan.art === "woechentlich" && !plan.tage!.includes(weekdayValue)) continue;
+    const candidate = localToTimestamp(t.jahr, t.monat, t.tag, h, m, timezone);
+    if (candidate.getTime() > sourceValue.getTime()) return candidate;
   }
   throw new Error("Kein naechster Lauf berechenbar.");
 }
 
-export function planText(plan: Plan, zeitzone: string): string {
-  const namen = ["", "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+export function planText(plan: Plan, timezone: string): string {
+  const names = ["", "Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
   if (plan.art === "intervall") return `alle ${plan.minuten} Minuten`;
-  if (plan.art === "taeglich") return `täglich ${plan.zeit} (${zeitzone})`;
-  if (plan.art === "werktags") return `werktags ${plan.zeit} (${zeitzone})`;
-  return `${plan.tage!.map(t => namen[t]).join(", ")} ${plan.zeit} (${zeitzone})`;
+  if (plan.art === "taeglich") return `täglich ${plan.zeit} (${timezone})`;
+  if (plan.art === "werktags") return `werktags ${plan.zeit} (${timezone})`;
+  return `${plan.tage!.map(t => names[t]).join(", ")} ${plan.zeit} (${timezone})`;
 }
+
+// Preserve the existing module API for consumers.
+export { localToTimestamp as lokalZuZeitpunkt };
+export { checkPlan as pruefePlan };
+export { nextRun as naechsterLauf };

@@ -4,7 +4,7 @@
  * Check how what a phone provider sends becomes a number, and that's the critical point in the whole
  * phone journey: it's where you decide WHAT Lukas gets a caller. If it does not reach, a stranger
  * gets the operator's private credit — or the operator himself is not recognized and talks to the
- * public Luke. Everyone must fall on the same key.
+ * public Lukas. Everyone must fall on the same key.
  */
 import { build } from "esbuild";
 import assert from "node:assert/strict";
@@ -15,10 +15,10 @@ process.env.LUKAS_OWNER_NAME = "Anna Beispiel";
 
 const dir = mkdtempSync(join(process.cwd(), ".telefon-check-"));
 const out = join(dir, "phone.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 writeFileSync(
-  attrappe,
+  mock,
   `
 import { randomUUID } from "node:crypto";
 const tracked = new Map();
@@ -81,33 +81,33 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
         b.onResolve({ filter: /^\.\// }, (args) =>
-          args.importer.endsWith("/phone.ts") && !["./telnyx", "./owner-call-grant", "./phone-owner", "./phone-number", "./current-call", "./business-phone", "./operator"].includes(args.path) ? { path: attrappe } : undefined,
+          args.importer.endsWith("/phone.ts") && !["./telnyx", "./owner-call-grant", "./phone-owner", "./phone-number", "./current-call", "./business-phone", "./operator"].includes(args.path) ? { path: mock } : undefined,
         );
       },
     },
   ],
 });
 
-const { normalisiere, nummerAusSip, tatsaechlicheStufe, starteAnruf, nimmAn, ownerCallGrantFromMessage, pruefeTelefonKontext, telefonOwnerContactId, inspectTelefonOwnerContact } = await import(out);
+const { normalisiere: normalize, nummerAusSip: numberOffSip, tatsaechlicheStufe: actualTier, starteAnruf: startCall, nimmAn: takeAn, ownerCallGrantFromMessage, pruefeTelefonKontext: checkPhoneContext, telefonOwnerContactId: phoneOwnerContactId, inspectTelefonOwnerContact: inspectPhoneOwnerContact } = await import(out);
 
-let fehler = 0;
-const pruefe = (bedingung, text) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (condition, text) => {
+  if (!condition) {
     console.error("FEHLER — " + text);
-    fehler++;
+    errorValue++;
   }
 };
 
-const ERWARTET = "4915112345678";
+const EXPECTED = "4915112345678";
 
 // 1. Same number, many spellings
-for (const [roh, wie] of [
+for (const [raw, how] of [
   ["+49 151 12345678", "international mit Leerzeichen"],
   ["+4915112345678", "international kompakt"],
   ["0151 12345678", "deutsches Inlandsformat"],
@@ -115,47 +115,47 @@ for (const [roh, wie] of [
   ["49-151-12345678", "mit Bindestrichen"],
   ["(+49) 151 / 123 456 78", "mit Klammern und Schraegstrich"],
 ]) {
-  pruefe(normalisiere(roh) === ERWARTET, `${wie}: "${roh}" muss ${ERWARTET} ergeben, war ${normalisiere(roh)}`);
+  check(normalize(raw) === EXPECTED, `${how}: "${raw}" muss ${EXPECTED} ergeben, war ${normalize(raw)}`);
 }
 
 // From the SIP-From-Header Strategie — — - - Strategie — — Strategie Strategie
-for (const [header, wie] of [
+for (const [header, how] of [
   ['"Anna" <sip:+4915112345678@sip.twilio.com>', "mit Anzeigename und Plus"],
   ["<sip:4915112345678@sip.api.openai.com>", "spitze Klammern"],
   ["sip:4915112345678@host;transport=tls", "mit Transport-Parameter"],
   ['"Anna Beispiel" <sip:004915112345678@host>;tag=abc123', "mit Tag hinten dran"],
 ]) {
-  pruefe(
-    nummerAusSip(header) === ERWARTET,
-    `${wie}: ${header} muss ${ERWARTET} ergeben, war ${nummerAusSip(header)}`,
+  check(
+    numberOffSip(header) === EXPECTED,
+    `${how}: ${header} muss ${EXPECTED} ergeben, war ${numberOffSip(header)}`,
   );
 }
 
 // What NOT to go through – — A foreign number must never fall on Anna’s key—otherwise, a
-// similar-looking header is enough to get to the private Luke.
+// similar-looking header is enough to get to the private Lukas.
 for (const fremd of [
   '"Anna" <sip:4915199999999@host>',
   "<sip:4930123456@host>",
   '"4915112345678" <sip:4930999999@host>',
 ]) {
-  pruefe(
-    nummerAusSip(fremd) !== ERWARTET,
-    `Fremde Nummer darf nicht als Anna gelten: ${fremd} ergab ${nummerAusSip(fremd)}`,
+  check(
+    numberOffSip(fremd) !== EXPECTED,
+    `Fremde Nummer darf nicht als Anna gelten: ${fremd} ergab ${numberOffSip(fremd)}`,
   );
 }
 
 // The display name is called last, the real number is in the URI – who reads the name first, lets
 // with a fake name be fooled.
-pruefe(
-  nummerAusSip('"4915112345678" <sip:4930999999@host>') === "4930999999",
+check(
+  numberOffSip('"4915112345678" <sip:4930999999@host>') === "4930999999",
   "Die Nummer muss aus der sip:-URI kommen, nicht aus dem frei waehlbaren Anzeigenamen",
 );
 
 // Unusables fall on empty, not on anything —
 for (const murks of ["", "anonymous", "<sip:anonymous@anonymous.invalid>"]) {
-  pruefe(
-    normalisiere(nummerAusSip(murks)).length === 0,
-    `Ohne Nummer muss leer herauskommen: "${murks}" ergab "${nummerAusSip(murks)}"`,
+  check(
+    normalize(numberOffSip(murks)).length === 0,
+    `Ohne Nummer muss leer herauskommen: "${murks}" ergab "${numberOffSip(murks)}"`,
   );
 }
 
@@ -172,72 +172,72 @@ for (const murks of ["", "anonymous", "<sip:anonymous@anonymous.invalid>"]) {
  * number) is in docs/SAFERHEITmodel.md; he makes the balance.
  */
 delete process.env.LUKAS_TELEFON_STRENG;
-pruefe(
-  tatsaechlicheStufe("privat", false, "4915112345678") === "privat",
+check(
+  actualTier("privat", false, "4915112345678") === "privat",
   "ohne Schalter bleibt es beim bequemen Verhalten",
 );
 
 process.env.LUKAS_TELEFON_STRENG = "true";
-pruefe(
-  tatsaechlicheStufe("privat", false, "4915112345678") === "oeffentlich",
+check(
+  actualTier("privat", false, "4915112345678") === "oeffentlich",
   "streng: ein EINGEHENDER Anruf bekommt nie den privaten Prompt",
 );
-pruefe(
-  tatsaechlicheStufe("privat", true, "4915112345678") === "privat",
+check(
+  actualTier("privat", true, "4915112345678") === "privat",
   "streng: ein Anruf, den LUKAS gewählt hat, schon — sonst wäre der Rückruf wertlos",
 );
-pruefe(
-  tatsaechlicheStufe("gesperrt", true, "4915112345678") === "gesperrt",
+check(
+  actualTier("gesperrt", true, "4915112345678") === "gesperrt",
   "gesperrt bleibt gesperrt, auch wenn Lukas selbst gewählt hat",
 );
-pruefe(
-  tatsaechlicheStufe("oeffentlich", false, "4930999999") === "oeffentlich",
+check(
+  actualTier("oeffentlich", false, "4930999999") === "oeffentlich",
   "und öffentlich wird durch den Schalter nicht privater",
 );
 delete process.env.LUKAS_TELEFON_STRENG;
 
 // Accept retries retain outgoing context; successful calls consume it.
-const telefonEnv = ["LUKAS_TELEFON_STRENG", "LUKAS_TELEFON_ANBIETER", "TWILIO_ACCOUNT_SID",
+const phoneEnv = ["LUKAS_TELEFON_STRENG", "LUKAS_TELEFON_ANBIETER", "TWILIO_ACCOUNT_SID",
   "TWILIO_AUTH_TOKEN", "TWILIO_API_KEY", "TWILIO_API_SECRET", "TWILIO_NUMMER", "OPENAI_PROJECT_ID"];
-const vorigeEnv = new Map(telefonEnv.map(key => [key, process.env[key]])), vorigesFetch = globalThis.fetch;
+const previousEnv = new Map(phoneEnv.map(key => [key, process.env[key]])), previousFetch = globalThis.fetch;
 try {
   Object.assign(process.env, { LUKAS_TELEFON_STRENG: "true", LUKAS_TELEFON_ANBIETER: "twilio",
     TWILIO_ACCOUNT_SID: "AC_test_only", TWILIO_AUTH_TOKEN: "local-test-only", TWILIO_NUMMER: "+49201123456", OPENAI_PROJECT_ID: "proj_test_only" });
   delete process.env.TWILIO_API_KEY; delete process.env.TWILIO_API_SECRET;
-  globalThis.telefonEintrag = { id: 1, nummer: ERWARTET, name: "Testkontakt", stufe: "privat", darfAngerufenWerden: true };
+  globalThis.telefonEintrag = { id: 1, nummer: EXPECTED, name: "Testkontakt", stufe: "privat", darfAngerufenWerden: true };
   globalThis.telefonAnnahmen = []; globalThis.telefonProtokoll = []; globalThis.telefonAnnahmeFehler = true;
-  const gewaehlt = [];
+  const selected = [];
   globalThis.fetch = async (url, options) => {
     assert.equal(url, "https://api.twilio.com/2010-04-01/Accounts/AC_test_only/Calls.json");
-    assert.equal(options.method, "POST"); gewaehlt.push(options);
+    assert.equal(options.method, "POST"); selected.push(options);
     return new Response(JSON.stringify({ sid: "CA_test_only" }), { status: 201 });
   };
-  const anlass = "Besprechung zum Rückruf";
-  await starteAnruf("+" + ERWARTET, anlass);
-  assert.equal(gewaehlt.length, 1); assert.equal(gewaehlt[0].body.get("To"), "+" + ERWARTET);
-  await assert.rejects(nimmAn("live_retry", "+" + ERWARTET), /temporary accept failure/);
+  const trigger = "Besprechung zum Rückruf";
+  await startCall("+" + EXPECTED, trigger);
+  assert.equal(selected.length, 1); assert.equal(selected[0].body.get("To"), "+" + EXPECTED);
+  await assert.rejects(takeAn("live_retry", "+" + EXPECTED), /temporary accept failure/);
   assert.equal(globalThis.telefonAnnahmen[0].visibility, "private");
-  assert.ok(globalThis.telefonAnnahmen[0].instructions.includes(anlass));
+  assert.ok(globalThis.telefonAnnahmen[0].instructions.includes(trigger));
   globalThis.telefonAnnahmeFehler = false;
-  assert.equal(await nimmAn("live_retry", "+" + ERWARTET), "privat");
-  const wiederholung = globalThis.telefonAnnahmen[1];
-  assert.equal(wiederholung.visibility, "private"); assert.equal(wiederholung.allowTools, false);
-  assert.ok(wiederholung.instructions.includes(anlass)); assert.match(wiederholung.instructions, /DU HAST ANGERUFEN/);
-  assert.ok(wiederholung.initialCommentary.includes(anlass));
+  assert.equal(await takeAn("live_retry", "+" + EXPECTED), "privat");
+  const repeat = globalThis.telefonAnnahmen[1];
+  assert.equal(repeat.visibility, "private"); assert.equal(repeat.allowTools, false);
+  assert.ok(repeat.instructions.includes(trigger)); assert.match(repeat.instructions, /DU HAST ANGERUFEN/);
+  assert.ok(repeat.initialCommentary.includes(trigger));
   assert.equal(globalThis.telefonProtokoll.at(-1).richtung, "ausgehend");
-  assert.equal(globalThis.telefonProtokoll.at(-1).anlass, anlass);
-  assert.equal(await nimmAn("live_unrelated_incoming", "+" + ERWARTET), "oeffentlich");
-  const danach = globalThis.telefonAnnahmen[2];
-  assert.equal(danach.visibility, "public"); assert.equal(danach.allowTools, false);
-  assert.ok(!danach.instructions.includes(anlass)); assert.doesNotMatch(danach.instructions, /DU HAST ANGERUFEN/);
+  assert.equal(globalThis.telefonProtokoll.at(-1).anlass, trigger);
+  assert.equal(await takeAn("live_unrelated_incoming", "+" + EXPECTED), "oeffentlich");
+  const afterwards = globalThis.telefonAnnahmen[2];
+  assert.equal(afterwards.visibility, "public"); assert.equal(afterwards.allowTools, false);
+  assert.ok(!afterwards.instructions.includes(trigger)); assert.doesNotMatch(afterwards.instructions, /DU HAST ANGERUFEN/);
   assert.equal(globalThis.telefonProtokoll.at(-1).richtung, "eingehend");
   // A known inbound caller gets the last relevant contact reason before speech.
   globalThis.telefonHistorie = [{
     anlass: "Wegen des Garteninserats angerufen", detail: "Fouad wollte später zurückrufen",
     richtung: "ausgehend", ergebnis: "beendet", createdAt: new Date("2026-10-04T12:00:00Z"),
   }];
-  globalThis.telefonEintrag = { id: 9, nummer: ERWARTET, name: "Fouad", createdAt: new Date("2026-01-01"), stufe: "oeffentlich", darfAngerufenWerden: true };
-  assert.equal(await nimmAn("live_known_inbound", "+" + ERWARTET), "oeffentlich");
+  globalThis.telefonEintrag = { id: 9, nummer: EXPECTED, name: "Fouad", createdAt: new Date("2026-01-01"), stufe: "oeffentlich", darfAngerufenWerden: true };
+  assert.equal(await takeAn("live_known_inbound", "+" + EXPECTED), "oeffentlich");
   const inbound = globalThis.telefonAnnahmen.at(-1);
   assert.match(inbound.instructions, /Garteninserat/);
   assert.match(inbound.instructions, /Fouad wollte später zurückrufen/);
@@ -249,7 +249,7 @@ try {
   assert.deepEqual(globalThis.telefonStatusUpdates.at(-1), { id: "live_known_inbound", patch: { detail: "Sprachsitzung beendet.", sipStatus: "completed" } }, "Incoming hangup updates the exact call row");
   // Unknown callers never inherit another contact's history.
   globalThis.telefonEintrag = undefined;
-  assert.equal(await nimmAn("live_unknown_inbound", "+4930999999"), "oeffentlich");
+  assert.equal(await takeAn("live_unknown_inbound", "+4930999999"), "oeffentlich");
   const unknownInbound = globalThis.telefonAnnahmen.at(-1);
   assert.equal(unknownInbound.telefonBusiness, true);
   assert.match(unknownInbound.instructions, /EINGEHENDER GESCHÄFTSANRUF BEI ANNA BEISPIEL/);
@@ -261,10 +261,10 @@ try {
   assert.doesNotMatch(unknownInbound.instructions, /Garteninserat/);
   assert.doesNotMatch(unknownInbound.initialCommentary, /Fouad/);
   globalThis.telefonHistorie = [];
-  assert.equal(gewaehlt.length, 1, "Retry must not dial again");
+  assert.equal(selected.length, 1, "Retry must not dial again");
 } finally {
-  globalThis.fetch = vorigesFetch;
-  for (const [key, value] of vorigeEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  globalThis.fetch = previousFetch;
+  for (const [key, value] of previousEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   delete globalThis.telefonEintrag; delete globalThis.telefonHistorie; delete globalThis.telefonAnnahmen; delete globalThis.telefonProtokoll; delete globalThis.telefonAnnahmeFehler;
 }
 
@@ -278,13 +278,13 @@ try {
   delete process.env.LUKAS_TELEFON_OWNER_CONTACT_LOOKUP;
   process.env.LUKAS_TELEFON_STRENG = "false";
   globalThis.telefonAnnahmen = []; globalThis.telefonProtokoll = [];
-  const owner = { id: 17, nummer: ERWARTET, name: "anna-2", stufe: "privat", darfAngerufenWerden: true };
-  const context = { id: "12345678-1234-1234-1234-123456789abc", nummer: "+" + ERWARTET,
+  const owner = { id: 17, nummer: EXPECTED, name: "anna-2", stufe: "privat", darfAngerufenWerden: true };
+  const context = { id: "12345678-1234-1234-1234-123456789abc", nummer: "+" + EXPECTED,
     richtung: "eingehend", anlass: "", exp: Date.now() + 120000 };
   globalThis.telefonEintrag = owner;
   globalThis.telefonExpectedPromptBuilds = globalThis.telefonPromptBuilds ?? 0;
   globalThis.telefonLastSeenPending = true;
-  assert.equal(await nimmAn("live_owner_phone", "+" + ERWARTET, context), "privat",
+  assert.equal(await takeAn("live_owner_phone", "+" + EXPECTED, context), "privat",
     "Pending last-seen bookkeeping must not delay SIP accept");
   delete globalThis.telefonLastSeenPending; delete globalThis.telefonExpectedPromptBuilds;
   const accepted = globalThis.telefonAnnahmen.at(-1);
@@ -310,47 +310,47 @@ try {
   ];
   for (const [name, contact, callContext] of deniedCases) {
     globalThis.telefonEintrag = contact;
-    await nimmAn("live_owner_denied_" + name, "+" + ERWARTET, callContext);
+    await takeAn("live_owner_denied_" + name, "+" + EXPECTED, callContext);
     const result = globalThis.telefonAnnahmen.at(-1);
     assert.equal(result.allowTools, false, name); assert.equal(result.telefonOwnerContactId, undefined, name);
     assert.doesNotMatch(result.initialCommentary, /freigegebene private Owner-Sitzung/, name);
   }
   globalThis.telefonEintrag = owner;
   process.env.LUKAS_TELEFON_STRENG = "true";
-  await nimmAn("live_owner_strict", "+" + ERWARTET, context);
+  await takeAn("live_owner_strict", "+" + EXPECTED, context);
   assert.equal(globalThis.telefonAnnahmen.at(-1).allowTools, false);
   assert.equal(globalThis.telefonAnnahmen.at(-1).visibility, "public");
   process.env.LUKAS_TELEFON_STRENG = "false";
   globalThis.telefonEintrag = { ...owner, stufe: "gesperrt" };
   const beforeBlocked = globalThis.telefonAnnahmen.length;
-  assert.equal(await nimmAn("live_owner_blocked", "+" + ERWARTET, context), "gesperrt");
+  assert.equal(await takeAn("live_owner_blocked", "+" + EXPECTED, context), "gesperrt");
   assert.equal(globalThis.telefonAnnahmen.length, beforeBlocked);
-  assert.equal(telefonOwnerContactId({ id: 17, stufe: "privat", nummer: "493012345678", kontext: context }), undefined,
+  assert.equal(phoneOwnerContactId({ id: 17, stufe: "privat", nummer: "493012345678", kontext: context }), undefined,
     "Context number and caller number must agree");
   for (const badId of ["", "17abc", "017", "-17", "1.7", "9007199254740993"]) {
     process.env.LUKAS_TELEFON_OWNER_CONTACT_ID = badId;
-    assert.equal(telefonOwnerContactId({ id: 17, stufe: "privat", nummer: ERWARTET, kontext: context }), undefined, badId);
+    assert.equal(phoneOwnerContactId({ id: 17, stufe: "privat", nummer: EXPECTED, kontext: context }), undefined, badId);
   }
   process.env.LUKAS_TELEFON_OWNER_CONTACT_LOOKUP = " anna-2 ";
   process.env.LUKAS_TELEFON_OWNER_CONTACT_ID = "17";
   globalThis.telefonLookupTreffer = [owner];
-  const report = await inspectTelefonOwnerContact();
+  const report = await inspectPhoneOwnerContact();
   assert.deepEqual(report, { enabled: true, status: "unique", contactId: 17, stufe: "privat", configured: true });
   assert.doesNotMatch(JSON.stringify(report), /anna-2|4915112345678/);
   process.env.LUKAS_TELEFON_STRENG = "true";
-  assert.equal((await inspectTelefonOwnerContact()).configured, false);
+  assert.equal((await inspectPhoneOwnerContact()).configured, false);
   process.env.LUKAS_TELEFON_STRENG = "false";
   globalThis.telefonLookupTreffer = [owner, { ...owner, id: 18 }];
-  assert.deepEqual(await inspectTelefonOwnerContact(), { enabled: true, status: "ambiguous", configured: false });
+  assert.deepEqual(await inspectPhoneOwnerContact(), { enabled: true, status: "ambiguous", configured: false });
   globalThis.telefonLookupTreffer = [];
-  assert.deepEqual(await inspectTelefonOwnerContact(), { enabled: true, status: "missing", configured: false });
+  assert.deepEqual(await inspectPhoneOwnerContact(), { enabled: true, status: "missing", configured: false });
   globalThis.telefonLookupTreffer = [{ ...owner, stufe: "oeffentlich" }];
-  assert.equal((await inspectTelefonOwnerContact()).configured, false);
+  assert.equal((await inspectPhoneOwnerContact()).configured, false);
   delete process.env.LUKAS_TELEFON_OWNER_CONTACT_LOOKUP;
   globalThis.telefonLookupTreffer = [owner];
-  assert.equal((await inspectTelefonOwnerContact()).configured, true, "Pinned-ID diagnostics work without name lookup");
+  assert.equal((await inspectPhoneOwnerContact()).configured, true, "Pinned-ID diagnostics work without name lookup");
   delete process.env.LUKAS_TELEFON_OWNER_CONTACT_ID;
-  assert.deepEqual(await inspectTelefonOwnerContact(), { enabled: false, status: "missing", configured: false });
+  assert.deepEqual(await inspectPhoneOwnerContact(), { enabled: false, status: "missing", configured: false });
   console.log("OK — Owner phone: exact contact ID, signed incoming context, strict/blocked isolation, lazy prompt and private diagnostics.");
 } finally {
   for (const [key, value] of ownerPreviousEnv) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -372,8 +372,8 @@ for (const request of [
   const grant = ownerCallGrantFromMessage(request);
   assert.equal(typeof grant, "function", request);
   assert.equal(grant("493012345678"), false, "Another number must not consume the grant");
-  assert.equal(grant(ERWARTET), true);
-  assert.equal(grant(ERWARTET), false, "One request must not authorize a second call");
+  assert.equal(grant(EXPECTED), true);
+  assert.equal(grant(EXPECTED), false, "One request must not authorize a second call");
 }
 for (const request of [
   "+4915112345678",
@@ -438,7 +438,7 @@ try {
       const body = JSON.parse(options.body);
       const encodedContext = body.Texml.match(/X-Lukas-Context=([^<]+)/)?.[1];
       assert.ok(encodedContext);
-      const context = pruefeTelefonKontext(decodeURIComponent(encodedContext));
+      const context = checkPhoneContext(decodeURIComponent(encodedContext));
       assert.ok(context);
       providerCalls.push({ provider: "telnyx", from: body.From, to: body.To, context });
     } else {
@@ -456,28 +456,28 @@ try {
     globalThis.telefonEintrag = undefined;
     const before = providerCalls.length;
     const goal = "Verhandle über die Garten-Anzeige. Biete 10.000 Euro. Nenne meinen Namen nicht.";
-    await starteAnruf("+" + ERWARTET, goal);
+    await startCall("+" + EXPECTED, goal);
     assert.equal(providerCalls.length, before, provider + ": autonomous unknown-number calls stay blocked");
     const grant = ownerCallGrantFromMessage("Ruf +4915112345678 an");
     assert.equal(typeof grant, "function");
-    await starteAnruf("+493012345678", goal, grant);
+    await startCall("+493012345678", goal, grant);
     assert.equal(providerCalls.length, before, provider + ": exact destination only");
-    const result = await starteAnruf("004915112345678", goal, grant);
+    const result = await startCall("004915112345678", goal, grant);
     assert.match(result, /Ich rufe/);
     assert.equal(providerCalls.length, before + 1);
     const dial = providerCalls.at(-1);
-    assert.equal(dial.provider, provider); assert.equal(dial.to, "+" + ERWARTET);
+    assert.equal(dial.provider, provider); assert.equal(dial.to, "+" + EXPECTED);
     if (dial.context) {
       assert.equal(dial.context.richtung, "ausgehend");
-      assert.equal(dial.context.nummer, "+" + ERWARTET);
+      assert.equal(dial.context.nummer, "+" + EXPECTED);
       assert.equal(dial.context.anlass, goal);
     }
-    await starteAnruf("+" + ERWARTET, goal, grant);
-    await starteAnruf("+" + ERWARTET, goal);
+    await startCall("+" + EXPECTED, goal, grant);
+    await startCall("+" + EXPECTED, goal);
     assert.equal(providerCalls.length, before + 1, provider + ": no duplicate or later autonomous call");
     assert.equal(globalThis.telefonEintrag, undefined);
     assert.deepEqual(globalThis.telefonNummernSchreibversuche, []);
-    const stage = await nimmAn("live_oneoff_" + provider, "+" + ERWARTET, dial.context);
+    const stage = await takeAn("live_oneoff_" + provider, "+" + EXPECTED, dial.context);
     assert.equal(stage, "oeffentlich");
     const accepted = globalThis.telefonAnnahmen.at(-1);
     assert.equal(accepted.visibility, "public"); assert.equal(accepted.allowTools, false);
@@ -487,22 +487,22 @@ try {
     assert.equal(globalThis.telefonProtokoll.at(-1).stufe, "oeffentlich");
     assert.equal(providerCalls.length, before + 1);
     for (const entry of [
-      { id: 2, nummer: ERWARTET, name: "Blocked", stufe: "gesperrt", darfAngerufenWerden: true },
-      { id: 3, nummer: ERWARTET, name: "Not permitted", stufe: "oeffentlich", darfAngerufenWerden: false },
+      { id: 2, nummer: EXPECTED, name: "Blocked", stufe: "gesperrt", darfAngerufenWerden: true },
+      { id: 3, nummer: EXPECTED, name: "Not permitted", stufe: "oeffentlich", darfAngerufenWerden: false },
     ]) {
       globalThis.telefonEintrag = entry;
-      await starteAnruf("+" + ERWARTET, goal, ownerCallGrantFromMessage("Ruf +4915112345678 an"));
+      await startCall("+" + EXPECTED, goal, ownerCallGrantFromMessage("Ruf +4915112345678 an"));
       assert.equal(providerCalls.length, before + 1, provider + ": existing restrictions still apply");
     }
-    globalThis.telefonEintrag = { id: 4, nummer: ERWARTET, name: "Allowed", stufe: "oeffentlich", darfAngerufenWerden: true };
-    await starteAnruf("+" + ERWARTET, goal);
+    globalThis.telefonEintrag = { id: 4, nummer: EXPECTED, name: "Allowed", stufe: "oeffentlich", darfAngerufenWerden: true };
+    await startCall("+" + EXPECTED, goal);
     assert.equal(providerCalls.length, before + 2);
     globalThis.telefonEintrag = undefined;
     const failedGrant = ownerCallGrantFromMessage("Ruf +4915112345678 an");
     failNextDial = true;
-    await starteAnruf("+" + ERWARTET, goal, failedGrant).catch(() => {});
+    await startCall("+" + EXPECTED, goal, failedGrant).catch(() => {});
     assert.equal(providerCalls.length, before + 3);
-    await starteAnruf("+" + ERWARTET, goal, failedGrant);
+    await startCall("+" + EXPECTED, goal, failedGrant);
     assert.equal(providerCalls.length, before + 3, provider + ": failure must not silently redial");
     assert.deepEqual(globalThis.telefonNummernSchreibversuche, []);
   }
@@ -516,7 +516,7 @@ try {
   const reasons = ["Termin für die Besichtigung vereinbaren", "Lieferzeit für das Ersatzteil erfragen"];
   const parallelStart = providerCalls.length, acceptedBeforeParallel = globalThis.telefonAnnahmen.length;
   const results = await Promise.all(targets.map((target, index) =>
-    starteAnruf(target, reasons[index], ownerCallGrantFromMessage(`Ruf ${target} an`))));
+    startCall(target, reasons[index], ownerCallGrantFromMessage(`Ruf ${target} an`))));
   assert.ok(results.every(result => /Ich rufe/.test(result)));
   assert.equal(globalThis.telefonAnnahmen.length, acceptedBeforeParallel, "Dial returns before a conversation is accepted");
   const parallelDials = providerCalls.slice(parallelStart);
@@ -528,7 +528,7 @@ try {
     assert.ok(dial);
     assert.equal(dial.context.nummer, targets[index]);
     assert.equal(dial.context.anlass, reasons[index]);
-    await nimmAn(`live_parallel_${index}`, targets[index], dial.context);
+    await takeAn(`live_parallel_${index}`, targets[index], dial.context);
     const accepted = globalThis.telefonAnnahmen.at(-1);
     assert.ok(accepted.instructions.includes(reasons[index]));
     assert.ok(!accepted.instructions.includes(reasons[1 - index]));
@@ -538,38 +538,38 @@ try {
   console.log("OK — Parallel Telnyx dials: one DID, separate signed contexts, non-blocking start and reversed answer order.");
   const contactStart = providerCalls.length;
   globalThis.telefonSuchtreffer = [];
-  assert.match(await starteAnruf("Unbekannt", "Test"), /Kein passender Kontakt/);
-  globalThis.telefonSuchtreffer = [{ name: "Max", nummer: ERWARTET }, { name: "Max", nummer: "493012345678" }];
-  assert.match(await starteAnruf("Max", "Test"), /Mehrere Kontakte/);
+  assert.match(await startCall("Unbekannt", "Test"), /Kein passender Kontakt/);
+  globalThis.telefonSuchtreffer = [{ name: "Max", nummer: EXPECTED }, { name: "Max", nummer: "493012345678" }];
+  assert.match(await startCall("Max", "Test"), /Mehrere Kontakte/);
   assert.equal(providerCalls.length, contactStart, "Missing/ambiguous names do not dial");
-  globalThis.telefonEintrag = { id: 4, nummer: ERWARTET, name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true, aufnahmeZustimmung: true, aufnahmeQuelle: "homepage", aufnahmeBestaetigtAm: new Date() };
+  globalThis.telefonEintrag = { id: 4, nummer: EXPECTED, name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true, aufnahmeZustimmung: true, aufnahmeQuelle: "homepage", aufnahmeBestaetigtAm: new Date() };
   globalThis.telefonSuchtreffer = [globalThis.telefonEintrag];
-  await starteAnruf("Max Muster", "Termin");
-  assert.equal(providerCalls.at(-1).to, "+" + ERWARTET);
+  await startCall("Max Muster", "Termin");
+  assert.equal(providerCalls.at(-1).to, "+" + EXPECTED);
   assert.equal(providerCalls.at(-1).context.aufnahme, true);
-  await nimmAn("live_recording", "+" + ERWARTET, providerCalls.at(-1).context);
+  await takeAn("live_recording", "+" + EXPECTED, providerCalls.at(-1).context);
   assert.match(globalThis.telefonAnnahmen.at(-1).instructions, /Keine erneute Einwilligungsfrage oder Aufnahmeansage/);
   globalThis.telefonEintrag.aufnahmeZustimmung = false;
-  await starteAnruf("Max Muster", "Ohne Aufnahme");
+  await startCall("Max Muster", "Ohne Aufnahme");
   assert.equal(providerCalls.at(-1).context.aufnahme, false, "Consent removal applies to the next call");
   globalThis.telefonEintrag.mithoerenZustimmung = true;
   globalThis.telefonEintrag.mithoerenQuelle = "email";
   globalThis.telefonEintrag.mithoerenBestaetigtAm = new Date();
-  const vorstellung = "Stelle dich als Matthias vor. Sage, du kommst von Kamil, und frage wegen Teleson. Erwähne KI nur auf direkte Nachfrage und antworte dann ehrlich.";
-  await starteAnruf("Max Muster", vorstellung);
+  const presentation = "Stelle dich als Matthias vor. Sage, du kommst von Kamil, und frage wegen Teleson. Erwähne KI nur auf direkte Nachfrage und antworte dann ehrlich.";
+  await startCall("Max Muster", presentation);
   assert.equal(providerCalls.at(-1).context.mithoeren, true);
   assert.equal(providerCalls.at(-1).context.aufnahme, false);
-  await nimmAn("live_listen_alias", "+" + ERWARTET, providerCalls.at(-1).context);
-  assert.ok(globalThis.telefonAnnahmen.at(-1).initialCommentary.includes(vorstellung));
+  await takeAn("live_listen_alias", "+" + EXPECTED, providerCalls.at(-1).context);
+  assert.ok(globalThis.telefonAnnahmen.at(-1).initialCommentary.includes(presentation));
   assert.match(globalThis.telefonAnnahmen.at(-1).instructions, /schriftliche Zustimmung zum Live-Mithören/);
   globalThis.telefonEintrag.darfAngerufenWerden = false;
   const beforeBlocked = providerCalls.length;
-  await starteAnruf("Max Muster", "Gesperrt");
+  await startCall("Max Muster", "Gesperrt");
   assert.equal(providerCalls.length, beforeBlocked, "A resolved name does not bypass call permission");
   delete globalThis.telefonSuchtreffer;
   console.log("OK — Clearly resolve names; recording only with saved consent, without re-announcing.");
   globalThis.telefonEndeBeiAnnahme = true;
-  await nimmAn("live_early_hangup", "+" + ERWARTET);
+  await takeAn("live_early_hangup", "+" + EXPECTED);
   assert.equal(globalThis.telefonProtokoll.at(-1).kontextId, "live_early_hangup");
   assert.deepEqual(globalThis.telefonStatusUpdates.at(-1), { id: "live_early_hangup", patch: { detail: "Sprachsitzung beendet.", sipStatus: "completed" } }, "Hangup before inbound logging is persisted after inserting the call");
   delete globalThis.telefonEndeBeiAnnahme;
@@ -606,8 +606,8 @@ assert.ok(phonePrompt.length > 100, "An actual phone prompt is returned without 
 
 rmSync(dir, { recursive: true, force: true });
 
-if (fehler > 0) {
-  console.error(`\n${fehler} Fehler in der Nummernerkennung.`);
+if (errorValue > 0) {
+  console.error(`\n${errorValue} Fehler in der Nummernerkennung.`);
   process.exit(1);
 }
 console.log("OK — Phone: all spellings hit the same key, stranger remains strange.");

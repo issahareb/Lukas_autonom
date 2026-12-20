@@ -19,8 +19,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 const ID = "SPDX-License-Identifier: AGPL-3.0-only";
 const COPYRIGHT = "SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>";
 
-const ENDUNGEN = /\.(ts|tsx|mjs|cjs|js|py|sh|css)$/;
-const AUSGENOMMEN = [
+const ENDINGS = /\.(ts|tsx|mjs|cjs|js|py|sh|css)$/;
+const EXCLUDED = [
   /\/generated\//,
   /\/components\/ui\//,
   /^artifacts\/[^/]+\/src\/hooks\/use-(toast|mobile)\.tsx?$/,
@@ -30,42 +30,42 @@ const AUSGENOMMEN = [
   /\.d\.ts$/,
 ];
 
-const kommentar = (datei) =>
-  /\.(py|sh)$/.test(datei)
+const comment = (file) =>
+  /\.(py|sh)$/.test(file)
     ? [`# ${COPYRIGHT}`, `# ${ID}`]
-    : /\.css$/.test(datei)
+    : /\.css$/.test(file)
       ? [`/* ${COPYRIGHT} */`, `/* ${ID} */`]
       : [`// ${COPYRIGHT}`, `// ${ID}`];
 
 export function dateien() {
   return execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
     .split("\0")
-    .filter((d) => d && ENDUNGEN.test(d) && !AUSGENOMMEN.some((m) => m.test(d)));
+    .filter((d) => d && ENDINGS.test(d) && !EXCLUDED.some((m) => m.test(d)));
 }
 
-export function mitKopf(text, datei) {
+export function mitKopf(text, file) {
   if (text.slice(0, 600).includes("SPDX-License-Identifier:")) return text;
-  const zeilen = text.split("\n");
+  const lines = text.split("\n");
   // Shebang and Python encoding lines must stay first.
-  let vorne = 0;
-  if (zeilen[0]?.startsWith("#!")) vorne = 1;
-  if (/\.py$/.test(datei) && /coding[:=]/.test(zeilen[vorne] ?? "")) vorne++;
-  zeilen.splice(vorne, 0, ...kommentar(datei));
-  return zeilen.join("\n");
+  let front = 0;
+  if (lines[0]?.startsWith("#!")) front = 1;
+  if (/\.py$/.test(file) && /coding[:=]/.test(lines[front] ?? "")) front++;
+  lines.splice(front, 0, ...comment(file));
+  return lines.join("\n");
 }
 
 const fix = process.argv.includes("--fix");
-const fehlend = [];
-for (const datei of dateien()) {
-  const text = readFileSync(datei, "utf8");
+const missing = [];
+for (const file of dateien()) {
+  const text = readFileSync(file, "utf8");
   if (text.slice(0, 600).includes("SPDX-License-Identifier:")) continue;
-  if (fix) writeFileSync(datei, mitKopf(text, datei));
-  else fehlend.push(datei);
+  if (fix) writeFileSync(file, mitKopf(text, file));
+  else missing.push(file);
 }
 
-if (fehlend.length) {
-  console.error(`FEHLER — ${fehlend.length} Quelldatei(en) ohne SPDX-Kopf:`);
-  for (const d of fehlend.slice(0, 30)) console.error("  " + d);
+if (missing.length) {
+  console.error(`FEHLER — ${missing.length} Quelldatei(en) ohne SPDX-Kopf:`);
+  for (const d of missing.slice(0, 30)) console.error("  " + d);
   console.error("Beheben mit: node scripts/check-spdx.mjs --fix");
   process.exit(1);
 }

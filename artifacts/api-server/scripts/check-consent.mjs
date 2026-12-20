@@ -111,31 +111,31 @@ try {
    * the page. If the check had only known fetch_url, the lock would have been able to be
    * circumvented with the stronger tool from now on.
    */
-  const pruefe = (was, ist, soll) => {
-    if (ist !== soll) failures.push({ message: was, expected: soll, actual: ist });
+  const check = (was, is, expectedValue) => {
+    if (is !== expectedValue) failures.push({ message: was, expected: expectedValue, actual: is });
   };
 
-  const frei = "https://example.com/normal";
-  const ausMail = "https://boese.example/klick-mich";
+  const free = "https://example.com/normal";
+  const offMail = "https://boese.example/klick-mich";
 
-  pruefe("browse_page is normally free", escalate(riskFor("browse_page"), "browse_page", { url: frei }), "R0");
-  pruefe("fetch_url is normally free", escalate(riskFor("fetch_url"), "fetch_url", { url: frei }), "R0");
+  check("browse_page is normally free", escalate(riskFor("browse_page"), "browse_page", { url: free }), "R0");
+  check("fetch_url is normally free", escalate(riskFor("fetch_url"), "fetch_url", { url: free }), "R0");
 
-  rememberEmailLinks(`Hier klicken: ${ausMail}`);
+  rememberEmailLinks(`Hier klicken: ${offMail}`);
 
-  pruefe(
+  check(
     "fetch_url auf Mail-Link braucht Freigabe",
-    escalate(riskFor("fetch_url"), "fetch_url", { url: ausMail }),
+    escalate(riskFor("fetch_url"), "fetch_url", { url: offMail }),
     "R2",
   );
-  pruefe(
+  check(
     "browse_page auf Mail-Link braucht Freigabe",
-    escalate(riskFor("browse_page"), "browse_page", { url: ausMail }),
+    escalate(riskFor("browse_page"), "browse_page", { url: offMail }),
     "R2",
   );
-  pruefe(
+  check(
     "eine andere Seite bleibt frei",
-    escalate(riskFor("browse_page"), "browse_page", { url: frei }),
+    escalate(riskFor("browse_page"), "browse_page", { url: free }),
     "R0",
   );
 
@@ -147,28 +147,28 @@ try {
   const { setMcpRiskTiers } = mod;
 
   setMcpRiskTiers([{ slug: "higgsfield", riskTier: "R1" }]);
-  pruefe("mcp_call free for harmless servers", riskFor("mcp_call"), "R1");
-  pruefe("known MCP target", riskFor("mcp_call", {tool:"mcp__higgsfield__look"}), "R1");
-  pruefe("unknown MCP target", riskFor("mcp_call", {tool:"mcp__missing__look"}), "R2");
-  pruefe("unknown server argument", riskFor("mcp_call", {server:"missing",tool:"look"}), "R2");
+  check("mcp_call free for harmless servers", riskFor("mcp_call"), "R1");
+  check("known MCP target", riskFor("mcp_call", {tool:"mcp__higgsfield__look"}), "R1");
+  check("unknown MCP target", riskFor("mcp_call", {tool:"mcp__missing__look"}), "R2");
+  check("unknown server argument", riskFor("mcp_call", {server:"missing",tool:"look"}), "R2");
   setMcpRiskTiers([{ slug: "test",riskTier: "invalid" },{ slug:"green",riskTier:"R1" }]);
-  pruefe("invalid tier is never a grant", riskFor("mcp_call"), "R2");
+  check("invalid tier is never a grant", riskFor("mcp_call"), "R2");
 
   setMcpRiskTiers([
     { slug: "higgsfield", riskTier: "R1" },
     { slug: "bank", riskTier: "R2" },
   ]);
-  pruefe("mcp_call follows the strictest server (R2)", riskFor("mcp_call"), "R2");
+  check("mcp_call follows the strictest server (R2)", riskFor("mcp_call"), "R2");
 
   setMcpRiskTiers([
     { slug: "higgsfield", riskTier: "R1" },
     { slug: "wallet", riskTier: "R3" },
   ]);
-  pruefe("mcp_call follows the strictest server (R3)", riskFor("mcp_call"), "R3");
-  pruefe("unknown target cannot lower a stricter tier", riskFor("mcp_call",{server:"missing"}), "R3");
+  check("mcp_call follows the strictest server (R3)", riskFor("mcp_call"), "R3");
+  check("unknown target cannot lower a stricter tier", riskFor("mcp_call",{server:"missing"}), "R3");
 
   setMcpRiskTiers([]);
-  pruefe("empty MCP catalog", riskFor("mcp_call"), "R2");
+  check("empty MCP catalog", riskFor("mcp_call"), "R2");
 
   /*
    * The approval path itself — Edelstein Strategie • ÷ -12 - – ≤ Fonds Fonds Edelmetall. The gap was
@@ -179,9 +179,9 @@ try {
    * Important: UPDATE returns only the lines it actually rotated — based on the fact that an
    * approval is only redeemed ONCE.
    */
-  const dbAttrappe = path.join(dir, "db.mjs");
+  const dbMock = path.join(dir, "db.mjs");
   await writeFile(
-    dbAttrappe,
+    dbMock,
     `globalThis.__zeilen = [];
 let naechsteId = 1;
 export const approvals = new Proxy({}, { get: (_t, k) => String(k) });
@@ -232,14 +232,14 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
     platform: "node",
     format: "esm",
     logLevel: "error",
-    alias: { "@workspace/db": dbAttrappe, "drizzle-orm": dbAttrappe },
+    alias: { "@workspace/db": dbMock, "drizzle-orm": dbMock },
     // Also the protocol: otherwise, each test run writes a dozen info lines in the CI output, and
     // real errors go down in it.
     plugins: [
       {
         name: "leises-protokoll",
         setup(b) {
-          b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: dbAttrappe }));
+          b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: dbMock }));
         },
       },
     ],
@@ -250,49 +250,49 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
   });
   const { checkPolicy } = await import(pathToFileURL(policyOut).href);
 
-  const gueltigBis = () => new Date(Date.now() + 30 * 60 * 1000);
+  const validUntil = () => new Date(Date.now() + 30 * 60 * 1000);
   const mail = { to: "kunde@example.com", subject: "Angebot", body: "Anbei." };
 
   // R0/R1 runs without any request – otherwise Lukas would be useless.
   globalThis.__zeilen = [];
-  pruefe("A search does not require approval", (await checkPolicy("query_memory", { q: "x" })).allow, true);
-  pruefe("and does not make a request", globalThis.__zeilen.length, 0);
+  check("A search does not require approval", (await checkPolicy("query_memory", { q: "x" })).allow, true);
+  check("and does not make a request", globalThis.__zeilen.length, 0);
 
   // Check the actual dashboard record, including data beyond the old cutoffs.
   globalThis.__zeilen = [];
   const longBody = "x".repeat(4200) + "\nEND OF MESSAGE";
   await checkPolicy("email_send", { ...mail, body: longBody }, 1);
-  pruefe("mail body is complete", globalThis.__zeilen[0].argumentsPreview.endsWith(longBody), true);
+  check("mail body is complete", globalThis.__zeilen[0].argumentsPreview.endsWith(longBody), true);
   const changed = await checkPolicy("email_send", { ...mail, body: longBody + "!" }, 1, "Ja, schick ab");
-  pruefe("changed suffix is not approved", changed.allow, false);
+  check("changed suffix is not approved", changed.allow, false);
   globalThis.__zeilen = [];
   const longPlan = { text: "x".repeat(2200) + "END OF COMMAND" };
   await checkPolicy("send_sms", longPlan, 1);
-  pruefe("full SMS is visible", JSON.parse(globalThis.__zeilen[0].argumentsPreview).text, longPlan.text);
+  check("full SMS is visible", JSON.parse(globalThis.__zeilen[0].argumentsPreview).text, longPlan.text);
   globalThis.__zeilen = [];
   const huge = await checkPolicy("email_send", { ...mail, body: "€".repeat(24000) }, 1);
-  pruefe("oversize request is denied", huge.allow, false);
-  pruefe("no truncated request is stored", globalThis.__zeilen.length, 0);
+  check("oversize request is denied", huge.allow, false);
+  check("no truncated request is stored", globalThis.__zeilen.length, 0);
 
   // R2 without everything: an open request arises, nothing is executed.
   globalThis.__zeilen = [];
-  pruefe(
+  check(
     "ein Mailversand läuft nicht einfach los",
     (await checkPolicy("email_send", mail, 1, "Schreib dem Kunden")).allow,
     false,
   );
-  pruefe("but lands as a request in the dashboard", globalThis.__zeilen.length, 1);
-  pruefe("openly", globalThis.__zeilen[0].status, "pending");
+  check("but lands as a request in the dashboard", globalThis.__zeilen.length, 1);
+  check("openly", globalThis.__zeilen[0].status, "pending");
 
   // The same arguments + a clear yes: now it goes out.
-  globalThis.__zeilen[0].expiresAt = gueltigBis();
-  pruefe(
+  globalThis.__zeilen[0].expiresAt = validUntil();
+  check(
     "nach Annas 'ja' geht dieselbe Mail raus",
     (await checkPolicy("email_send", mail, 1, "Ja, schick ab")).allow,
     true,
   );
-  pruefe("the permit is thus consumed", globalThis.__zeilen[0].status, "used");
-  pruefe(
+  check("the permit is thus consumed", globalThis.__zeilen[0].status, "used");
+  check(
     "und zählt kein zweites Mal",
     (await checkPolicy("email_send", mail, 1, "Ja, schick ab")).allow,
     false,
@@ -306,36 +306,36 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
    */
   globalThis.__zeilen = [];
   await checkPolicy("email_send", mail, 1, "Zeig mir den Entwurf");
-  globalThis.__zeilen[0].expiresAt = gueltigBis();
-  pruefe(
+  globalThis.__zeilen[0].expiresAt = validUntil();
+  check(
     "ein langer Absatz mit einem 'ja' darin ist KEINE Freigabe",
     (await checkPolicy("email_send", mail, 1,
       "Ja genau, und schreib bitte noch Herrn Meier wegen des Termins am Donnerstag, " +
       "außerdem brauche ich später die Zahlen vom letzten Quartal und den Entwurf für die Startseite")).allow,
     false,
   );
-  pruefe("The short confirmation, however, already", (await checkPolicy("email_send", mail, 1, "Ja, schick ab")).allow, true);
+  check("The short confirmation, however, already", (await checkPolicy("email_send", mail, 1, "Ja, schick ab")).allow, true);
 
   /*
    * And the reliable way: the number of the permit, which is a statement about this request, so the
    * length limit does not apply there.
    */
   globalThis.__zeilen = [];
-  const offen = await checkPolicy("email_send", mail, 1, "Zeig mir den Entwurf");
-  globalThis.__zeilen[0].expiresAt = gueltigBis();
-  const nummer = globalThis.__zeilen[0].id;
-  pruefe(
+  const pending = await checkPolicy("email_send", mail, 1, "Zeig mir den Entwurf");
+  globalThis.__zeilen[0].expiresAt = validUntil();
+  const number = globalThis.__zeilen[0].id;
+  check(
     "die Freigabe-Nummer gibt frei, auch in einem längeren Satz",
     (await checkPolicy("email_send", mail, 1,
-      `Habe den Entwurf gelesen, sieht gut aus, bitte Freigabe #${nummer} einlösen und danach machen wir mit dem Rest weiter`)).allow,
+      `Habe den Entwurf gelesen, sieht gut aus, bitte Freigabe #${number} einlösen und danach machen wir mit dem Rest weiter`)).allow,
     true,
   );
 
   // A wrong number does not release anything.
   globalThis.__zeilen = [];
   await checkPolicy("email_send", mail, 1, "Entwurf?");
-  globalThis.__zeilen[0].expiresAt = gueltigBis();
-  pruefe(
+  globalThis.__zeilen[0].expiresAt = validUntil();
+  check(
     "eine fremde Nummer gibt nichts frei",
     (await checkPolicy("email_send", mail, 1, `Freigabe #${globalThis.__zeilen[0].id + 99} bitte einlösen und weiter geht es mit dem nächsten Punkt`)).allow,
     false,
@@ -344,13 +344,13 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
   // A no is a no.
   globalThis.__zeilen = [];
   await checkPolicy("email_send", mail, 1, "Zeig mir den Entwurf");
-  globalThis.__zeilen[0].expiresAt = gueltigBis();
-  pruefe(
+  globalThis.__zeilen[0].expiresAt = validUntil();
+  check(
     "'Nein, schick das noch nicht' gibt nichts frei",
     (await checkPolicy("email_send", mail, 1, "Nein, schick das noch nicht")).allow,
     false,
   );
-  pruefe(
+  check(
     "und eine Zustimmung gilt nicht für einen ANDEREN Text",
     (await checkPolicy("email_send", { ...mail, body: "Etwas ganz anderes." }, 1, "Ja, schick ab")).allow,
     false,
@@ -359,8 +359,8 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
   // Autonomous run: no user text, so no abbreviation.
   globalThis.__zeilen = [];
   await checkPolicy("email_send", mail, undefined, undefined);
-  globalThis.__zeilen[0].expiresAt = gueltigBis();
-  pruefe(
+  globalThis.__zeilen[0].expiresAt = validUntil();
+  check(
     "im autonomen Lauf gibt es keine Zustimmung im Chat",
     (await checkPolicy("email_send", mail, undefined, undefined)).allow,
     false,
@@ -372,33 +372,33 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
    */
   const plan = { sitzung: "portal", schritte: [{art:"klicke",wahl:"Absenden"}] };
   globalThis.__zeilen = [];
-  pruefe("browser: one approval per plan", (await checkPolicy("browser_do",plan,1)).allow,false);
+  check("browser: one approval per plan", (await checkPolicy("browser_do",plan,1)).allow,false);
   const grant = globalThis.__zeilen[0];
-  pruefe("browser: individual approval",grant.riskTier,"R3");
-  grant.expiresAt = gueltigBis();
-  pruefe("browser: no chat shortcut", (await checkPolicy("browser_do",plan,1,"Ja, mach")).allow,false);
+  check("browser: individual approval",grant.riskTier,"R3");
+  grant.expiresAt = validUntil();
+  check("browser: no chat shortcut", (await checkPolicy("browser_do",plan,1,"Ja, mach")).allow,false);
   grant.status="allowed";
-  pruefe("browser: different conversation", (await checkPolicy("browser_do",plan,2)).allow,false);
-  pruefe("browser: different session", (await checkPolicy("browser_do",{...plan,sitzung:"other"},1)).allow,false);
-  pruefe("browser: changed plan", (await checkPolicy("browser_do",{...plan,schritte:[{art:"taste",taste:"Enter"}]},1)).allow,false);
-  pruefe("browser: approved plan", (await checkPolicy("browser_do",plan,1)).allow,true);
-  pruefe("browser: cannot replay", (await checkPolicy("browser_do",plan,1)).allow,false);
+  check("browser: different conversation", (await checkPolicy("browser_do",plan,2)).allow,false);
+  check("browser: different session", (await checkPolicy("browser_do",{...plan,sitzung:"other"},1)).allow,false);
+  check("browser: changed plan", (await checkPolicy("browser_do",{...plan,schritte:[{art:"taste",taste:"Enter"}]},1)).allow,false);
+  check("browser: approved plan", (await checkPolicy("browser_do",plan,1)).allow,true);
+  check("browser: cannot replay", (await checkPolicy("browser_do",plan,1)).allow,false);
 
   process.env.LUKAS_HOST_APPROVAL = "true";
-  const befehl = { command: "rm -rf /var/www" };
+  const commandValue = { command: "rm -rf /var/www" };
   globalThis.__zeilen = [];
-  await checkPolicy("execute_on_host", befehl, 1, "Räum das mal auf");
-  globalThis.__zeilen[0].expiresAt = gueltigBis();
-  pruefe("a host command lands as an R3 request", globalThis.__zeilen[0].riskTier, "R3");
-  pruefe(
+  await checkPolicy("execute_on_host", commandValue, 1, "Räum das mal auf");
+  globalThis.__zeilen[0].expiresAt = validUntil();
+  check("a host command lands as an R3 request", globalThis.__zeilen[0].riskTier, "R3");
+  check(
     "und ein beiläufiges 'ja' im Chat gibt ihn NICHT frei",
-    (await checkPolicy("execute_on_host", befehl, 1, "Ja, mach")).allow,
+    (await checkPolicy("execute_on_host", commandValue, 1, "Ja, mach")).allow,
     false,
   );
   globalThis.__zeilen[0].status = "allowed";
-  pruefe(
+  check(
     "über das Dashboard freigegeben läuft er",
-    (await checkPolicy("execute_on_host", befehl, 1, "Ja, mach")).allow,
+    (await checkPolicy("execute_on_host", commandValue, 1, "Ja, mach")).allow,
     true,
   );
   delete process.env.LUKAS_HOST_APPROVAL;

@@ -108,13 +108,13 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       medien: [...new Set([...document.querySelectorAll('img,video,video source')].map(e => e.currentSrc || e.src).filter(Boolean))].slice(0,80),
       felder: [...document.querySelectorAll('input,textarea,select,button,a,[role=button]')].filter(e => e.getClientRects().length).slice(0,80).map(e => `${e.tagName.toLowerCase()}${e.type ? ':' + e.type : ''} ${e.id ? '#' + e.id : e.name || e.getAttribute('aria-label') || (e.innerText || '').trim().slice(0,80)}`),
     }));
-    let bild = null;
+    let image = null;
     // A page can echo a filled secret anywhere, not only in password fields.
     // Suppress pictures for credential-bearing sessions; text is redacted below.
-    if (picture && !state.secrets.size) bild = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
+    if (picture && !state.secrets.size) image = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
     const url = page.url();
     if (/^https?:/.test(url)) await writeFile(state.lastFile, JSON.stringify(url), { mode: 0o600 });
-    return JSON.parse(clean(JSON.stringify({ ...data, url, bild }), state));
+    return JSON.parse(clean(JSON.stringify({ ...data, url, bild: image }), state));
   }
   async function run(operation, input) {
     if (active >= 2) throw new Error('Browser ausgelastet. Später erneut versuchen.');

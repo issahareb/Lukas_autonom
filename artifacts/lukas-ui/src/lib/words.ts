@@ -10,7 +10,7 @@
  * visible and therefore renewable. An empty field would be worse, an "unknown" a lie.
  */
 
-const STIMMUNG: Record<string, string> = {
+const MOOD: Record<string, string> = {
   curious: "neugierig",
   focused: "konzentriert",
   energized: "aufgedreht",
@@ -24,14 +24,14 @@ const STIMMUNG: Record<string, string> = {
   tired: "müde",
 };
 
-const ENERGIE: Record<string, string> = {
+const ENERGY: Record<string, string> = {
   high: "hoch",
   normal: "normal",
   medium: "mittel",
   low: "niedrig",
 };
 
-const ZIELSTAND: Record<string, string> = {
+const GOAL_STATE: Record<string, string> = {
   all: "Alle",
   active: "Aktiv",
   completed: "Erledigt",
@@ -39,13 +39,13 @@ const ZIELSTAND: Record<string, string> = {
   paused: "Pausiert",
 };
 
-const PRIORITAET: Record<string, string> = {
+const PRIORITY: Record<string, string> = {
   high: "wichtig",
   medium: "mittel",
   low: "nebenbei",
 };
 
-const KATEGORIE: Record<string, string> = {
+const CATEGORY: Record<string, string> = {
   personal: "persönlich",
   preference: "Vorliebe",
   goal: "Ziel",
@@ -60,14 +60,14 @@ const KATEGORIE: Record<string, string> = {
   other: "Sonstiges",
 };
 
-const FREIGABE: Record<string, string> = {
+const APPROVAL: Record<string, string> = {
   pending: "offen",
   allowed: "erlaubt",
   denied: "abgelehnt",
   expired: "abgelaufen",
 };
 
-const STUFE: Record<string, string> = {
+const TIER: Record<string, string> = {
   low: "harmlos",
   medium: "heikel",
   high: "riskant",
@@ -76,14 +76,23 @@ const STUFE: Record<string, string> = {
   hoch: "riskant",
 };
 
-const uebersetzer = (tabelle: Record<string, string>) =>
-  (wert: string | null | undefined, t: (key: string) => string = key => key) =>
-    wert ? (Object.hasOwn(tabelle, wert) ? t(tabelle[wert]) : wert) : "—";
+const translator = (table: Record<string, string>) =>
+  (value: string | null | undefined, t: (key: string) => string = key => key) =>
+    value ? (Object.hasOwn(table, value) ? t(table[value]) : value) : "—";
 
-export const stimmung = uebersetzer(STIMMUNG);
-export const energie = uebersetzer(ENERGIE);
-export const zielstand = uebersetzer(ZIELSTAND);
-export const prioritaet = uebersetzer(PRIORITAET);
-export const kategorie = uebersetzer(KATEGORIE);
-export const freigabe = uebersetzer(FREIGABE);
-export const stufe = uebersetzer(STUFE);
+const mood = translator(MOOD);
+const energy = translator(ENERGY);
+const goalState = translator(GOAL_STATE);
+const priority = translator(PRIORITY);
+const category = translator(CATEGORY);
+const approval = translator(APPROVAL);
+const tier = translator(TIER);
+
+// Preserve the existing module API for consumers.
+export { mood as stimmung };
+export { energy as energie };
+export { goalState as zielstand };
+export { priority as prioritaet };
+export { category as kategorie };
+export { approval as freigabe };
+export { tier as stufe };

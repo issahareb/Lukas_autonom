@@ -14,33 +14,33 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 
-const hier = dirname(fileURLToPath(import.meta.url));
-const server = join(hier, "..");
-const wurzel = join(server, "../..");
+const here = dirname(fileURLToPath(import.meta.url));
+const server = join(here, "..");
+const root = join(server, "../..");
 
 // Lower limits in percent. Just raise, never lower without a welcome in the commit.
-const MINDESTENS = { lines: Number(process.env.ABDECKUNG_MIN_ZEILEN ?? 70) };
+const AT_LEAST = { lines: Number(process.env.ABDECKUNG_MIN_ZEILEN ?? 70) };
 
-const arbeit = mkdtempSync(join(tmpdir(), "lukas-abdeckung-"));
-const roh = join(arbeit, "v8");
-const ablage = join(arbeit, "buendel");
-mkdirSync(roh); mkdirSync(ablage);
+const work = mkdtempSync(join(tmpdir(), "lukas-abdeckung-"));
+const raw = join(work, "v8");
+const storage = join(work, "buendel");
+mkdirSync(raw); mkdirSync(storage);
 
 // Include the same offline group run by typecheck. The coverage runner
 // spawns node entries directly and otherwise skips nested npm scripts.
 const scripts = JSON.parse(readFileSync(join(server, "package.json"), "utf8")).scripts;
-const kette = scripts.typecheck.split("&&")
+const chain = scripts.typecheck.split("&&")
   .flatMap((s) => s.trim() === "npm run test:offline-core" ? scripts["test:offline-core"].split("&&") : [s])
   .map((s) => s.trim())
   .filter((s) => s.startsWith("node ") && !s.startsWith("node --check"));
 
 const env = {
   ...process.env,
-  NODE_V8_COVERAGE: roh,
-  LUKAS_ABDECKUNG_ABLAGE: ablage,
-  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${pathToFileURL(join(hier, "coverage-preload.mjs")).href}`.trim(),
+  NODE_V8_COVERAGE: raw,
+  LUKAS_ABDECKUNG_ABLAGE: storage,
+  NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import ${pathToFileURL(join(here, "coverage-preload.mjs")).href}`.trim(),
 };
-const zusatz = process.env.ADMIN_DATABASE_URL ? [
+const additional = process.env.ADMIN_DATABASE_URL ? [
   "node scripts/check-skill-learning-sql.mjs",
   "node scripts/check-instance-bus-sql.mjs",
   "node scripts/check-setup-sql.mjs",
@@ -48,74 +48,74 @@ const zusatz = process.env.ADMIN_DATABASE_URL ? [
   "node bench/memory-eval-sql.mjs",
 ] : [];
 
-let fehlgeschlagen = [];
-for (const befehl of [...kette, ...zusatz]) {
-  const cwd = befehl.includes("gedaechtnis-eval") || befehl.includes("-sql.mjs") ? wurzel : server;
-  const pfad = befehl.replace(/^node /, "");
-  const r = spawnSync("node", [cwd === wurzel ? join("artifacts/api-server", pfad) : pfad], { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+let failed = [];
+for (const command of [...chain, ...additional]) {
+  const cwd = command.includes("gedaechtnis-eval") || command.includes("-sql.mjs") ? root : server;
+  const path = command.replace(/^node /, "");
+  const r = spawnSync("node", [cwd === root ? join("artifacts/api-server", path) : path], { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (r.status !== 0) {
-    fehlgeschlagen.push(befehl);
+    failed.push(command);
     // Without output, a failure cannot be diagnosed here.
-    const aus = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.trim().split("\n").slice(-25).join("\n");
-    console.error(`--- ${befehl} (Status ${r.status}) ---\n${aus}`);
+    const off = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.trim().split("\n").slice(-25).join("\n");
+    console.error(`--- ${command} (Status ${r.status}) ---\n${off}`);
   }
 }
 
 // V8 knows the disposable paths; the copies are in the storage.
-const zuordnung = new Map();
-const zf = join(ablage, "zuordnung.jsonl");
+const assignment = new Map();
+const zf = join(storage, "zuordnung.jsonl");
 if (existsSync(zf)) for (const z of readFileSync(zf, "utf8").trim().split("\n")) {
-  const { von, nach } = JSON.parse(z);
-  zuordnung.set(pathToFileURL(von).href, pathToFileURL(nach).href);
+  const { von: sourceValue, nach: after } = JSON.parse(z);
+  assignment.set(pathToFileURL(sourceValue).href, pathToFileURL(after).href);
 }
-for (const datei of readdirSync(roh)) {
-  const p = join(roh, datei);
-  const daten = JSON.parse(readFileSync(p, "utf8"));
-  daten.result = daten.result
-    .map((s) => ({ ...s, url: zuordnung.get(s.url.split("?")[0]) ?? s.url }))
-    .filter((s) => s.url.startsWith("file://") && (s.url.includes(ablage) || s.url.includes("/artifacts/api-server/src/") || s.url.includes("/lib/lukas-core/src/")));
-  writeFileSync(p, JSON.stringify(daten));
+for (const file of readdirSync(raw)) {
+  const p = join(raw, file);
+  const data = JSON.parse(readFileSync(p, "utf8"));
+  data.result = data.result
+    .map((s) => ({ ...s, url: assignment.get(s.url.split("?")[0]) ?? s.url }))
+    .filter((s) => s.url.startsWith("file://") && (s.url.includes(storage) || s.url.includes("/artifacts/api-server/src/") || s.url.includes("/lib/lukas-core/src/")));
+  writeFileSync(p, JSON.stringify(data));
 }
 
-const bericht = join(arbeit, "bericht");
+const report = join(work, "bericht");
 // Without --include: c8 otherwise filters before the calculation and discards the bumps, because
 // they are not below src/.
 const c8 = spawnSync("npx", ["c8", "report",
-  "--temp-directory", roh, "--reports-dir", bericht, "--reporter", "json-summary",
+  "--temp-directory", raw, "--reports-dir", report, "--reporter", "json-summary",
   "--all", "--src", "src", "--src", "../../lib/lukas-core/src", "--exclude", "**/*.d.ts",
   "--exclude-after-remap", "--allowExternal"], { cwd: server, encoding: "utf8" });
 if (c8.status !== 0) { console.error(c8.stderr); process.exit(1); }
 
-// It counts what the personal Luke explains: his src and the common core he brings since
+// It counts what the personal Lukas explains: his src and the common core he brings since
 // lib/lukas-core.
-const quellen = join(server, "src") + "/";
-const kern = join(server, "../../lib/lukas-core/src") + "/";
-const roheSumme = JSON.parse(readFileSync(join(bericht, "coverage-summary.json"), "utf8"));
-const eintraege = Object.entries(roheSumme).filter(([k]) => (k.startsWith(quellen) || k.startsWith(kern)) && !k.endsWith(".d.ts"));
-const summe = { total: {} };
+const sources = join(server, "src") + "/";
+const core = join(server, "../../lib/lukas-core/src") + "/";
+const rawSum = JSON.parse(readFileSync(join(report, "coverage-summary.json"), "utf8"));
+const entriesValue = Object.entries(rawSum).filter(([k]) => (k.startsWith(sources) || k.startsWith(core)) && !k.endsWith(".d.ts"));
+const sum = { total: {} };
 for (const art of ["lines", "statements", "functions", "branches"]) {
-  const total = eintraege.reduce((n, [, w]) => n + w[art].total, 0);
-  const covered = eintraege.reduce((n, [, w]) => n + w[art].covered, 0);
-  summe.total[art] = { total, covered, pct: total ? +(100 * covered / total).toFixed(2) : 0 };
+  const total = entriesValue.reduce((n, [, w]) => n + w[art].total, 0);
+  const covered = entriesValue.reduce((n, [, w]) => n + w[art].covered, 0);
+  sum.total[art] = { total, covered, pct: total ? +(100 * covered / total).toFixed(2) : 0 };
 }
-const pro = eintraege.map(([datei, w]) => ({ datei: datei.startsWith(kern) ? "kern/" + datei.slice(kern.length) : datei.slice(quellen.length), zeilen: w.lines.pct, gesamt: w.lines.total }));
-const ergebnis = {
+const pro = entriesValue.map(([file, w]) => ({ datei: file.startsWith(core) ? "kern/" + file.slice(core.length) : file.slice(sources.length), zeilen: w.lines.pct, gesamt: w.lines.total }));
+const resultValue = {
   datum: new Date().toISOString().slice(0, 10),
-  pruefungen: kette.length + zusatz.length,
-  fehlgeschlagen,
-  gesamt: Object.fromEntries(["lines", "statements", "functions", "branches"].map((k) => [k, summe.total[k].pct])),
+  pruefungen: chain.length + additional.length,
+  fehlgeschlagen: failed,
+  gesamt: Object.fromEntries(["lines", "statements", "functions", "branches"].map((k) => [k, sum.total[k].pct])),
   dateien: pro.length,
   ohneAbdeckung: pro.filter((d) => d.zeilen === 0).length,
   groessteLuecken: pro.filter((d) => d.gesamt > 150).sort((a, b) => a.zeilen - b.zeilen).slice(0, 15),
 };
 mkdirSync(join(server, "bench/results"), { recursive: true });
-writeFileSync(join(server, "bench/results/coverage-server.json"), JSON.stringify(ergebnis, null, 2) + "\n");
-rmSync(arbeit, { recursive: true, force: true });
+writeFileSync(join(server, "bench/results/coverage-server.json"), JSON.stringify(resultValue, null, 2) + "\n");
+rmSync(work, { recursive: true, force: true });
 
-console.log(`Server-Abdeckung: ${ergebnis.gesamt.lines} % Zeilen, ${ergebnis.gesamt.functions} % Funktionen, ` +
-  `${ergebnis.dateien} Dateien, davon ${ergebnis.ohneAbdeckung} ohne jede Pruefung.`);
-if (fehlgeschlagen.length) { console.error("FAILURE — Tests failed:", fehlgeschlagen.join(", ")); process.exit(1); }
-if (ergebnis.gesamt.lines < MINDESTENS.lines) {
-  console.error(`FEHLER — Zeilenabdeckung ${ergebnis.gesamt.lines} % unter der Untergrenze ${MINDESTENS.lines} %.`);
+console.log(`Server-Abdeckung: ${resultValue.gesamt.lines} % Zeilen, ${resultValue.gesamt.functions} % Funktionen, ` +
+  `${resultValue.dateien} Dateien, davon ${resultValue.ohneAbdeckung} ohne jede Pruefung.`);
+if (failed.length) { console.error("FAILURE — Tests failed:", failed.join(", ")); process.exit(1); }
+if (resultValue.gesamt.lines < AT_LEAST.lines) {
+  console.error(`FEHLER — Zeilenabdeckung ${resultValue.gesamt.lines} % unter der Untergrenze ${AT_LEAST.lines} %.`);
   process.exit(1);
 }

@@ -74,8 +74,8 @@ export function solveMathInstruction(instructions: string): number | null {
  * is rejected instead of using it; the authorization header must never see a foreign origin. Zero is
  * given instead of a replacement goal: rather no verification than one in the wrong place.
  */
-export function verifikationsZiel(url: string | undefined, basis = BASE): string | null {
-  const roh = (url ?? "").trim() || "/verify";
+function verificationGoal(url: string | undefined, basis = BASE): string | null {
+  const rawValue = (url ?? "").trim() || "/verify";
 
   /*
    * "//attacker.test/verify" is NOT a path. It starts with a stroke and therefore looks like a — in
@@ -83,26 +83,26 @@ export function verifikationsZiel(url: string | undefined, basis = BASE): string
    * you end up wrongly on Moltbook (from two strokes a path segment), but nothing should rely on a
    * coincidence here.
    */
-  const absolut = /^[a-z][a-z0-9+.-]*:/i.test(roh) || roh.startsWith("//");
-  const kandidat = absolut
-    ? roh.startsWith("//")
-      ? `https:${roh}`
-      : roh
-    : `${basis}${roh.startsWith("/") ? roh : `/${roh}`}`;
+  const absolute = /^[a-z][a-z0-9+.-]*:/i.test(rawValue) || rawValue.startsWith("//");
+  const candidate = absolute
+    ? rawValue.startsWith("//")
+      ? `https:${rawValue}`
+      : rawValue
+    : `${basis}${rawValue.startsWith("/") ? rawValue : `/${rawValue}`}`;
 
-  let ziel: URL;
-  let heimat: URL;
+  let goal: URL;
+  let home: URL;
   try {
-    ziel = new URL(kandidat);
-    heimat = new URL(basis);
+    goal = new URL(candidate);
+    home = new URL(basis);
   } catch {
     return null;
   }
   // Protocol AND Host AND port. "moltbook.com.anattacker.test" is another host, and http:// instead
   // of https:// is another protocol.
-  if (ziel.protocol !== heimat.protocol) return null;
-  if (ziel.host !== heimat.host) return null;
-  return ziel.toString();
+  if (goal.protocol !== home.protocol) return null;
+  if (goal.host !== home.host) return null;
+  return goal.toString();
 }
 
 async function solveVerification(verification: Record<string, unknown>): Promise<void> {
@@ -115,7 +115,7 @@ async function solveVerification(verification: Record<string, unknown>): Promise
     logger.warn({ instructions }, "Moltbook verification not releasable");
     return;
   }
-  const target = verifikationsZiel(url);
+  const target = verificationGoal(url);
   if (!target) {
     /*
      * It said, url?.startsWith("http")?url: ... — so if the answer sends a full address, take it.
@@ -290,7 +290,7 @@ export async function getNotifications(): Promise<MoltbookNotification[]> {
       const r = raw as Record<string, unknown>;
       const id = str(r.id ?? r.notification_id);
       if (!id) return null;
-      const from = r.from && typeof r.from === "object"
+      const sourceValue = r.from && typeof r.from === "object"
         ? str((r.from as Record<string, unknown>).name ?? (r.from as Record<string, unknown>).username)
         : str(r.from ?? r.author ?? r.author_name);
       return {
@@ -298,7 +298,7 @@ export async function getNotifications(): Promise<MoltbookNotification[]> {
         type: str(r.type),
         postId: str(r.post_id ?? r.postId),
         commentId: str(r.comment_id ?? r.commentId),
-        from,
+        from: sourceValue,
         content: str(r.content ?? r.body ?? r.message),
         createdAt: str(r.created_at ?? r.createdAt),
       };
@@ -335,3 +335,6 @@ export async function registerAgent(name: string, description: string): Promise<
   }
   return data as Record<string, unknown>;
 }
+
+// Preserve the existing module API for consumers.
+export { verificationGoal as verifikationsZiel };

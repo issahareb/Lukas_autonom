@@ -12,8 +12,8 @@ import assert from "node:assert/strict";
 
 const dir = mkdtempSync(join(process.cwd(), ".nachschlag-check-"));
 const out = join(dir, "client.mjs");
-const attrappe = join(dir, "attrappe.mjs");
-writeFileSync(attrappe, `
+const mock = join(dir, "attrappe.mjs");
+writeFileSync(mock, `
 globalThis.__oa = [];
 export const openai = { responses: { create: async (req) => {
   globalThis.__oa.push(req);
@@ -25,66 +25,66 @@ export const logger = { info() {}, warn() {}, error() {} };
 `);
 await build({
   entryPoints: ["src/lib/ai/model-client.ts"], bundle: true, format: "esm", platform: "node", outfile: out,
-  alias: { "@workspace/integrations-openai-ai": attrappe },
-  plugins: [{ name: "attrappen", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe })); } }],
+  alias: { "@workspace/integrations-openai-ai": mock },
+  plugins: [{ name: "attrappen", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } }],
   logLevel: "silent",
 });
 
-const anfragen = [];
-let antworten = [];
+const enquiries = [];
+let answers = [];
 const server = createServer((req, res) => {
   let body = ""; req.on("data", (c) => (body += c));
   req.on("end", () => {
-    anfragen.push(JSON.parse(body || "{}"));
-    const [content, finish] = antworten.shift() ?? ["?", "stop"];
+    enquiries.push(JSON.parse(body || "{}"));
+    const [content, finish] = answers.shift() ?? ["?", "stop"];
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ choices: [{ message: { content }, finish_reason: finish }] }));
   });
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 process.env.LUKAS_LOCAL_BASE_URL = `http://127.0.0.1:${server.address().port}/v1`;
-const { callLukasModel, istAbgeschnitten, nachschlagGrenze } = await import(`file://${out}`);
+const { callLukasModel, istAbgeschnitten: isTruncated, nachschlagGrenze: extensionLimit } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
-const lokal = { provider: "local", model: "m", profile: "general", reason: "Test" };
+const local = { provider: "local", model: "m", profile: "general", reason: "Test" };
 const msg = [{ role: "user", content: "Schreib eine lange Datei" }];
 
 try {
   // Hilfsfunktionen
-  assert.equal(istAbgeschnitten({ finishReason: "length" }), true);
-  assert.equal(istAbgeschnitten({ finishReason: "max_tokens" }), true);
-  assert.equal(istAbgeschnitten({ finishReason: "incomplete" }), false);
-  assert.equal(istAbgeschnitten({ finishReason: "stop" }), false);
-  assert.equal(istAbgeschnitten({ finishReason: "tool_calls" }), false);
-  assert.equal(nachschlagGrenze(4096), 32000);
-  assert.equal(nachschlagGrenze(16384), 64000);
+  assert.equal(isTruncated({ finishReason: "length" }), true);
+  assert.equal(isTruncated({ finishReason: "max_tokens" }), true);
+  assert.equal(isTruncated({ finishReason: "incomplete" }), false);
+  assert.equal(isTruncated({ finishReason: "stop" }), false);
+  assert.equal(isTruncated({ finishReason: "tool_calls" }), false);
+  assert.equal(extensionLimit(4096), 32000);
+  assert.equal(extensionLimit(16384), 64000);
   process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG = "40000";
-  assert.equal(nachschlagGrenze(16384), 40000);
+  assert.equal(extensionLimit(16384), 40000);
   delete process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG;
 
   // Local: cut off -> exactly one lookup with a larger border
-  antworten = [["halb", "length"], ["ganz", "stop"]];
-  let r = await callLukasModel({ route: lokal, messages: msg });
+  answers = [["halb", "length"], ["ganz", "stop"]];
+  let r = await callLukasModel({ route: local, messages: msg });
   assert.equal(r.content, "ganz");
-  assert.equal(anfragen.length, 2);
-  assert.equal(anfragen[0].max_tokens, 16384);
-  assert.equal(anfragen[1].max_tokens, 64000);
+  assert.equal(enquiries.length, 2);
+  assert.equal(enquiries[0].max_tokens, 16384);
+  assert.equal(enquiries[1].max_tokens, 64000);
 
   // Also cut off the lookup: no third attempt
-  anfragen.length = 0; antworten = [["a", "length"], ["b", "length"]];
-  r = await callLukasModel({ route: lokal, messages: msg });
-  assert.equal(anfragen.length, 2);
+  enquiries.length = 0; answers = [["a", "length"], ["b", "length"]];
+  r = await callLukasModel({ route: local, messages: msg });
+  assert.equal(enquiries.length, 2);
   assert.equal(r.content, "b");
 
   // Own limit of the caller: no look-up
-  anfragen.length = 0; antworten = [["kurz", "length"]];
-  r = await callLukasModel({ route: lokal, messages: msg, maxTokens: 50 });
-  assert.equal(anfragen.length, 1);
-  assert.equal(anfragen[0].max_tokens, 50);
+  enquiries.length = 0; answers = [["kurz", "length"]];
+  r = await callLukasModel({ route: local, messages: msg, maxTokens: 50 });
+  assert.equal(enquiries.length, 1);
+  assert.equal(enquiries[0].max_tokens, 50);
 
   // Normally finished: an appeal
-  anfragen.length = 0; antworten = [["ok", "stop"]];
-  await callLukasModel({ route: lokal, messages: msg });
-  assert.equal(anfragen.length, 1);
+  enquiries.length = 0; answers = [["ok", "stop"]];
+  await callLukasModel({ route: local, messages: msg });
+  assert.equal(enquiries.length, 1);
 
   // OpenAI responses: blank + incomplete(max_output_tokens) -> lookup instead of error
   r = await callLukasModel({ route: { provider: "openai", model: "gpt-6-luna", profile: "general", reason: "Test" }, messages: msg });

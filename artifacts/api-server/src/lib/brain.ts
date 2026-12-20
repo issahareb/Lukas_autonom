@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { projektFuerAlias, projekteImText } from "./project-aliases";
+import { projektFuerAlias as projectForAlias, projekteImText as projectsInText } from "./project-aliases";
 /*
  * Lukas' brain as knots and edges. His memory is in a dozen Postgres tables, and each table is a
  * list in itself. What you don’t see on a list is the only thing that really matters to him: that a
@@ -26,12 +26,12 @@ import {
   episodesTable,
   strategiesTable,
   subagentsTable,
-  meldungen,
+  meldungen as notifications,
 } from "@workspace/db";
 import { desc } from "drizzle-orm";
-import { mitBetreiber } from "./operator";
+import { mitBetreiber as withOperator } from "./operator";
 
-export type Knotenart =
+type NodeType =
   | "identitaet"
   | "gefuehl"
   | "ziel"
@@ -48,9 +48,9 @@ export type Knotenart =
   | "tagebuch"
   | "meldung";
 
-export type Knoten = {
+type Nodes = {
   id: string;
-  art: Knotenart;
+  art: NodeType;
   titel: string;
   /** 0..1 — how heavy the knot weighs. Determines size and choice for the map. */
   gewicht: number;
@@ -61,21 +61,21 @@ export type Knoten = {
   ordner: string;
 };
 
-export type Kante = {
+type Edge = {
   von: string;
   nach: string;
   art: string;
   gewicht: number;
 };
 
-export type Gehirn = {
+type Brain = {
   stand: string;
-  knoten: Knoten[];
-  kanten: Kante[];
+  knoten: Nodes[];
+  kanten: Edge[];
   zahlen: Record<string, number>;
 };
 
-const ORDNER: Record<Knotenart, string> = {
+const DIRECTORY: Record<NodeType, string> = {
   identitaet: "01 Identität",
   gefuehl: "02 Gefühle",
   ziel: "03 Ziele",
@@ -98,22 +98,22 @@ const ORDNER: Record<Knotenart, string> = {
  * omission points from the quirk — a "note..md" looks like an error, cut off at the last word line
  * instead of the middle of the word.
  */
-const sicher = (s: string) => {
-  const roh = s
+const safe = (s: string) => {
+  const raw = s
     .replace(/[<>:"/\\|?*#^[\]]/g, " ")
     .replace(/\s+/g, " ")
     .replace(/…/g, "")
     .trim();
-  const kurzGenug = roh.length <= 62 ? roh : roh.slice(0, roh.lastIndexOf(" ", 62) > 20 ? roh.lastIndexOf(" ", 62) : 62);
-  return kurzGenug.replace(/[\s.,;:!?–-]+$/, "") || "ohne Titel";
+  const shortEnough = raw.length <= 62 ? raw : raw.slice(0, raw.lastIndexOf(" ", 62) > 20 ? raw.lastIndexOf(" ", 62) : 62);
+  return shortEnough.replace(/[\s.,;:!?–-]+$/, "") || "ohne Titel";
 };
 
-const kurz = (s: string, n = 60) => {
+const short = (s: string, n = 60) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return t.length <= n ? t : `${t.slice(0, n - 1)}…`;
 };
 
-const zwischen = (n: number, min = 0.05, max = 1) => Math.max(min, Math.min(max, n));
+const between = (n: number, min = 0.05, max = 1) => Math.max(min, Math.min(max, n));
 
 const tag = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : "");
 
@@ -121,15 +121,15 @@ const tag = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : 
  * A topic from a day: lowercase, spaces for hyphens. Without that, "Higgsfield," "higgsfield, and
  * "higg's field," three knots — and that would remove the connection that we're talking about.
  */
-const themaSchluessel = (s: string) => s.toLowerCase().replace(/[\s_]+/g, "-").trim();
+const topicKey = (s: string) => s.toLowerCase().replace(/[\s_]+/g, "-").trim();
 
 /** The topic is displayed readable: "claims_control" is not a word. */
-const themaTitel = (s: string) => s.replace(/[_-]+/g, " ").trim();
+const topicTitle = (s: string) => s.replace(/[_-]+/g, " ").trim();
 
-const agentSchluessel = (handle: string) => handle.toLowerCase().replace(/\s+/g, "_");
+const agentKey = (handle: string) => handle.toLowerCase().replace(/\s+/g, "_");
 
-export async function baueGehirn(): Promise<Gehirn> {
-  const [character, memories, goals, diary, emotions, agents, claims, episodes, strategies, team, meldungenRows] =
+async function buildBrain(): Promise<Brain> {
+  const [character, memories, goals, diary, emotions, agents, claims, episodes, strategies, team, notificationsRows] =
     await Promise.all([
       db.select().from(characterTable).limit(1),
       db.select().from(memoriesTable).orderBy(desc(memoriesTable.importance), desc(memoriesTable.createdAt)).limit(400),
@@ -141,51 +141,51 @@ export async function baueGehirn(): Promise<Gehirn> {
       db.select().from(episodesTable).orderBy(desc(episodesTable.startedAt)).limit(120),
       db.select().from(strategiesTable).orderBy(desc(strategiesTable.successScore)).limit(60),
       db.select().from(subagentsTable).orderBy(desc(subagentsTable.einsaetze)).limit(60),
-      db.select().from(meldungen).orderBy(desc(meldungen.createdAt)).limit(40),
+      db.select().from(notifications).orderBy(desc(notifications.createdAt)).limit(40),
     ]);
 
-  const knoten = new Map<string, Knoten>();
-  const rohkanten: Kante[] = [];
+  const nodesValue = new Map<string, Nodes>();
+  const rawEdges: Edge[] = [];
 
-  const setze = (
-    art: Knotenart,
+  const setValue = (
+    art: NodeType,
     id: string,
-    titel: string,
+    titleValue: string,
     opts: { gewicht?: number; text?: string; daten?: Record<string, string | number | boolean> } = {},
   ): string => {
     if (art === "thema" || art === "subjekt") {
-      const project = projektFuerAlias(titel);
-      if (project) { art = "subjekt"; id = `subjekt/${project.id}`; titel = project.titel;
+      const project = projectForAlias(titleValue);
+      if (project) { art = "subjekt"; id = `subjekt/${project.id}`; titleValue = project.titel;
         opts = { ...opts, text: `${project.titel}\nDomain: ${project.domain}\nRepository: ${project.repository}`, daten: { ...opts.daten, projekt: project.id } }; }
     }
-    const vorhanden = knoten.get(id);
-    if (vorhanden) {
+    const existing = nodesValue.get(id);
+    if (existing) {
       // Hub nodes (topics, categories) are created several times — the hardest hit wins so that a
       // theme with twenty memories does not remain as small as one with one.
-      vorhanden.gewicht = Math.max(vorhanden.gewicht, opts.gewicht ?? 0.2);
+      existing.gewicht = Math.max(existing.gewicht, opts.gewicht ?? 0.2);
       return id;
     }
-    knoten.set(id, {
+    nodesValue.set(id, {
       id,
       art,
-      titel: titel.trim() || id,
-      gewicht: zwischen(opts.gewicht ?? 0.2),
+      titel: titleValue.trim() || id,
+      gewicht: between(opts.gewicht ?? 0.2),
       text: opts.text ?? "",
       daten: opts.daten ?? {},
       datei: "",
-      ordner: ORDNER[art],
+      ordner: DIRECTORY[art],
     });
     return id;
   };
 
-  const verbinde = (von: string, nach: string, art: string, gewicht = 0.5) => {
-    if (von === nach) return;
-    rohkanten.push({ von, nach, art, gewicht: zwischen(gewicht, 0.05, 1) });
+  const connect = (sourceValue: string, after: string, art: string, weight = 0.5) => {
+    if (sourceValue === after) return;
+    rawEdges.push({ von: sourceValue, nach: after, art, gewicht: between(weight, 0.05, 1) });
   };
 
   // Mitte: he himself — —
   const c = character[0];
-  const ICH = setze("identitaet", "lukas", "Lukas", {
+  const SELF = setValue("identitaet", "lukas", "Lukas", {
     gewicht: 1,
     text: c?.selfImage || "Noch kein Selbstbild geschrieben.",
     daten: {
@@ -199,20 +199,20 @@ export async function baueGehirn(): Promise<Gehirn> {
 
   // Feelings: not 800 individual events, but the pattern • — A single feeling from the day before
   // yesterday says nothing. What is interesting is what feelings occur in it at all and how often.
-  type Sammlung = { anzahl: number; valenz: number; staerke: number; gruende: string[] };
-  const gefuehle = new Map<string, Sammlung>();
+  type Collection = { anzahl: number; valenz: number; staerke: number; gruende: string[] };
+  const emotionsValue = new Map<string, Collection>();
   for (const e of emotions) {
-    const s = gefuehle.get(e.emotion) ?? { anzahl: 0, valenz: 0, staerke: 0, gruende: [] };
+    const s = emotionsValue.get(e.emotion) ?? { anzahl: 0, valenz: 0, staerke: 0, gruende: [] };
     s.anzahl++;
     s.valenz += e.valence;
     s.staerke += e.intensity;
     if (s.gruende.length < 5 && e.cause) s.gruende.push(e.cause);
-    gefuehle.set(e.emotion, s);
+    emotionsValue.set(e.emotion, s);
   }
-  for (const [name, s] of gefuehle) {
-    const anteil = s.anzahl / Math.max(emotions.length, 1);
-    const id = setze("gefuehl", `gefuehl/${name}`, name, {
-      gewicht: zwischen(0.25 + anteil * 2),
+  for (const [name, s] of emotionsValue) {
+    const share = s.anzahl / Math.max(emotions.length, 1);
+    const id = setValue("gefuehl", `gefuehl/${name}`, name, {
+      gewicht: between(0.25 + share * 2),
       text: s.gruende.map((g) => `- ${g}`).join("\n"),
       daten: {
         vorkommen: s.anzahl,
@@ -220,14 +220,14 @@ export async function baueGehirn(): Promise<Gehirn> {
         stärke: Number((s.staerke / s.anzahl).toFixed(2)),
       },
     });
-    verbinde(ICH, id, "fühlt", anteil * 3);
+    connect(SELF, id, "fühlt", share * 3);
   }
 
   // ── Ziele ─────────────────────────────────────────────────────────────────
-  const zielGewicht: Record<string, number> = { high: 0.9, medium: 0.6, low: 0.35 };
+  const goalWeight: Record<string, number> = { high: 0.9, medium: 0.6, low: 0.35 };
   for (const g of goals) {
-    const id = setze("ziel", `ziel/${g.id}`, g.title, {
-      gewicht: (zielGewicht[g.priority] ?? 0.5) * (g.status === "active" ? 1 : 0.6),
+    const id = setValue("ziel", `ziel/${g.id}`, g.title, {
+      gewicht: (goalWeight[g.priority] ?? 0.5) * (g.status === "active" ? 1 : 0.6),
       text: g.description,
       daten: {
         status: g.status,
@@ -236,17 +236,17 @@ export async function baueGehirn(): Promise<Gehirn> {
         angelegt: tag(g.createdAt),
       },
     });
-    verbinde(ICH, id, g.status === "active" ? "verfolgt" : "hatte vor", g.status === "active" ? 0.9 : 0.4);
+    connect(SELF, id, g.status === "active" ? "verfolgt" : "hatte vor", g.status === "active" ? 0.9 : 0.4);
   }
 
   // Memories, their categories and their themes – — – –– – – – –— – – – They cling to their category
   // and their subjects — and that’s where the actual structure comes into being.
   for (const m of memories) {
-    const kat = setze("kategorie", `kategorie/${m.category}`, m.category, { gewicht: 0.55 });
-    verbinde(kat, ICH, "gehört zu", 0.5);
+    const kat = setValue("kategorie", `kategorie/${m.category}`, m.category, { gewicht: 0.55 });
+    connect(kat, SELF, "gehört zu", 0.5);
 
-    const id = setze("erinnerung", `erinnerung/${m.id}`, kurz(m.content), {
-      gewicht: zwischen(m.importance / 10),
+    const id = setValue("erinnerung", `erinnerung/${m.id}`, short(m.content), {
+      gewicht: between(m.importance / 10),
       text: m.content,
       daten: {
         kategorie: m.category,
@@ -254,25 +254,25 @@ export async function baueGehirn(): Promise<Gehirn> {
         angelegt: tag(m.createdAt),
       },
     });
-    verbinde(id, kat, "Kategorie", 0.4);
-    for (const project of projekteImText(m.content)) {
-      const hub = setze("subjekt", `subjekt/${project.id}`, project.titel, { gewicht: 0.6 });
-      verbinde(id, hub, "Projekt", 0.65);
+    connect(id, kat, "Kategorie", 0.4);
+    for (const project of projectsInText(m.content)) {
+      const hub = setValue("subjekt", `subjekt/${project.id}`, project.titel, { gewicht: 0.6 });
+      connect(id, hub, "Projekt", 0.65);
     }
 
 
     for (const t of m.tags ?? []) {
       if (!t?.trim()) continue;
-      const th = setze("thema", `thema/${themaSchluessel(t)}`, themaTitel(t), { gewicht: 0.45 });
-      verbinde(id, th, "Thema", 0.6);
+      const th = setValue("thema", `thema/${topicKey(t)}`, topicTitle(t), { gewicht: 0.45 });
+      connect(id, th, "Thema", 0.6);
     }
   }
 
   // agents he knows Strategie Edelstein — – - -12
-  const agentKnoten = new Map<string, string>();
+  const agentNodes = new Map<string, string>();
   for (const a of agents) {
-    const id = setze("agent", `agent/${a.id}`, a.handle, {
-      gewicht: zwischen(0.3 + a.relationshipStrength * 0.7),
+    const id = setValue("agent", `agent/${a.id}`, a.handle, {
+      gewicht: between(0.3 + a.relationshipStrength * 0.7),
       text: a.notes || "",
       daten: {
         plattform: a.platform,
@@ -281,12 +281,12 @@ export async function baueGehirn(): Promise<Gehirn> {
         "zuletzt gesehen": tag(a.lastSeen),
       },
     });
-    agentKnoten.set(agentSchluessel(a.handle), id);
-    verbinde(ICH, id, "kennt", zwischen(a.relationshipStrength));
+    agentNodes.set(agentKey(a.handle), id);
+    connect(SELF, id, "kennt", between(a.relationshipStrength));
     for (const t of a.topics ?? []) {
       if (!t?.trim()) continue;
-      const th = setze("thema", `thema/${themaSchluessel(t)}`, themaTitel(t), { gewicht: 0.45 });
-      verbinde(id, th, "Thema", 0.5);
+      const th = setValue("thema", `thema/${topicKey(t)}`, topicTitle(t), { gewicht: 0.45 });
+      connect(id, th, "Thema", 0.5);
     }
   }
 
@@ -300,12 +300,12 @@ export async function baueGehirn(): Promise<Gehirn> {
     unverified: "unbelegt",
   };
   for (const cl of claims) {
-    const subjektId =
-      agentKnoten.get(cl.subject) ??
-      setze("subjekt", `subjekt/${cl.subject}`, cl.subject.replace(/_/g, " "), { gewicht: 0.5 });
+    const subjectId =
+      agentNodes.get(cl.subject) ??
+      setValue("subjekt", `subjekt/${cl.subject}`, cl.subject.replace(/_/g, " "), { gewicht: 0.5 });
 
-    const id = setze("aussage", `aussage/${cl.id}`, `${cl.predicate.replace(/_/g, " ")}: ${kurz(cl.value, 40)}`, {
-      gewicht: zwischen(cl.confidence),
+    const id = setValue("aussage", `aussage/${cl.id}`, `${cl.predicate.replace(/_/g, " ")}: ${short(cl.value, 40)}`, {
+      gewicht: between(cl.confidence),
       text: cl.value,
       daten: {
         subjekt: cl.subject,
@@ -317,16 +317,16 @@ export async function baueGehirn(): Promise<Gehirn> {
         beobachtet: tag(cl.observedAt),
       },
     });
-    verbinde(subjektId, id, cl.predicate, cl.confidence);
-    if (cl.episodeId) verbinde(id, `episode/${cl.episodeId}`, "stammt aus", 0.3);
+    connect(subjectId, id, cl.predicate, cl.confidence);
+    if (cl.episodeId) connect(id, `episode/${cl.episodeId}`, "stammt aus", 0.3);
   }
 
   // ── Episoden ──────────────────────────────────────────────────────────────
   for (const e of episodes) {
     if (!e.summary?.trim()) continue;
-    const art = setze("episodenart", `episodenart/${e.kind}`, e.kind, { gewicht: 0.5 });
-    verbinde(ICH, art, "erlebt", 0.5);
-    const id = setze("episode", `episode/${e.id}`, `${e.kind} · ${e.startedAt.toISOString().slice(0, 16).replace("T", " ")}`, {
+    const art = setValue("episodenart", `episodenart/${e.kind}`, e.kind, { gewicht: 0.5 });
+    connect(SELF, art, "erlebt", 0.5);
+    const id = setValue("episode", `episode/${e.id}`, `${e.kind} · ${e.startedAt.toISOString().slice(0, 16).replace("T", " ")}`, {
       gewicht: 0.35,
       text: e.summary,
       daten: {
@@ -335,13 +335,13 @@ export async function baueGehirn(): Promise<Gehirn> {
         beendet: e.endedAt?.toISOString() ?? "offen",
       },
     });
-    verbinde(id, art, "Art", 0.3);
+    connect(id, art, "Art", 0.3);
   }
 
   // ── Strategien ────────────────────────────────────────────────────────────
   for (const s of strategies) {
-    const id = setze("strategie", `strategie/${s.id}`, s.name, {
-      gewicht: zwischen(0.3 + s.successScore * 0.7),
+    const id = setValue("strategie", `strategie/${s.id}`, s.name, {
+      gewicht: between(0.3 + s.successScore * 0.7),
       text: s.rule,
       daten: {
         erfolg: Number(s.successScore.toFixed(2)),
@@ -349,13 +349,13 @@ export async function baueGehirn(): Promise<Gehirn> {
         aktiv: s.active,
       },
     });
-    verbinde(ICH, id, s.active ? "nutzt" : "verworfen", s.active ? zwischen(s.successScore) : 0.2);
+    connect(SELF, id, s.active ? "nutzt" : "verworfen", s.active ? between(s.successScore) : 0.2);
   }
 
   // His team ++ Strategie Edelstein Modell Fähigkeiten ÷ • — – - -12
   for (const t of team) {
-    const id = setze("mitarbeiter", `mitarbeiter/${t.slug}`, t.name, {
-      gewicht: zwischen(0.35 + Math.min(t.einsaetze, 20) / 40),
+    const id = setValue("mitarbeiter", `mitarbeiter/${t.slug}`, t.name, {
+      gewicht: between(0.35 + Math.min(t.einsaetze, 20) / 40),
       text: t.zweck ?? t.prompt.slice(0, 400),
       daten: {
         slug: t.slug,
@@ -364,97 +364,97 @@ export async function baueGehirn(): Promise<Gehirn> {
         "zuletzt genutzt": tag(t.zuletztGenutzt),
       },
     });
-    verbinde(ICH, id, "beauftragt", 0.6);
+    connect(SELF, id, "beauftragt", 0.6);
   }
 
   // ── Tagebuch ──────────────────────────────────────────────────────────────
   for (const d of diary) {
-    const id = setze("tagebuch", `tagebuch/${d.id}`, `${tag(d.createdAt)} · ${d.mood}`, {
+    const id = setValue("tagebuch", `tagebuch/${d.id}`, `${tag(d.createdAt)} · ${d.mood}`, {
       gewicht: 0.3,
       text: d.content,
       daten: { stimmung: d.mood, energie: d.energy, geschrieben: d.createdAt.toISOString() },
     });
-    verbinde(ICH, id, "schreibt", 0.35);
-    if (gefuehle.has(d.mood)) verbinde(id, `gefuehl/${d.mood}`, "Stimmung", 0.4);
+    connect(SELF, id, "schreibt", 0.35);
+    if (emotionsValue.has(d.mood)) connect(id, `gefuehl/${d.mood}`, "Stimmung", 0.4);
   }
 
   // Messages: what is open between it and the operator Strategie •
-  for (const m of meldungenRows) {
-    const id = setze("meldung", `meldung/${m.id}`, m.betreff, {
+  for (const m of notificationsRows) {
+    const id = setValue("meldung", `meldung/${m.id}`, m.betreff, {
       gewicht: m.status === "offen" ? 0.7 : 0.25,
-      text: m.antwort ? mitBetreiber(`${m.text}\n\n**{{BETREIBERS}} Antwort:** ${m.antwort}`) : m.text,
+      text: m.antwort ? withOperator(`${m.text}\n\n**{{BETREIBERS}} Antwort:** ${m.antwort}`) : m.text,
       daten: {
         status: m.status,
         dringend: m.dringend,
         gefragt: tag(m.createdAt),
       },
     });
-    verbinde(ICH, id, m.status === "offen" ? "wartet auf Antwort" : "geklärt", m.status === "offen" ? 0.8 : 0.2);
+    connect(SELF, id, m.status === "offen" ? "wartet auf Antwort" : "geklärt", m.status === "offen" ? 0.8 : 0.2);
   }
 
   // Clean up edges ≤ Edelstein Strategie Fähigkeiten ÷ • • ≤ — — – – naught is worse than none: the
   // graph cannot be drawn and Obsidian creates a ghost file for the link.
-  const gesehen = new Set<string>();
-  const kanten = rohkanten.filter((k) => {
-    if (!knoten.has(k.von) || !knoten.has(k.nach)) return false;
-    const schluessel = `${k.von}|${k.nach}|${k.art}`;
-    if (gesehen.has(schluessel)) return false;
-    gesehen.add(schluessel);
+  const seen = new Set<string>();
+  const edgesValue = rawEdges.filter((k) => {
+    if (!nodesValue.has(k.von) || !nodesValue.has(k.nach)) return false;
+    const key = `${k.von}|${k.nach}|${k.art}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
     return true;
   });
 
   // Assigned file names — — —–———-——— must be unique in the WHOLE Vault, otherwise a link will point
   // to the wrong note.
-  const vergeben = new Map<string, number>();
-  for (const k of knoten.values()) {
-    const basis = sicher(k.titel);
-    const n = (vergeben.get(basis.toLowerCase()) ?? 0) + 1;
-    vergeben.set(basis.toLowerCase(), n);
+  const assigned = new Map<string, number>();
+  for (const k of nodesValue.values()) {
+    const basis = safe(k.titel);
+    const n = (assigned.get(basis.toLowerCase()) ?? 0) + 1;
+    assigned.set(basis.toLowerCase(), n);
     k.datei = n === 1 ? basis : `${basis} (${n})`;
   }
 
-  const liste = [...knoten.values()];
-  const zahlen: Record<string, number> = { knoten: liste.length, kanten: kanten.length };
-  for (const k of liste) zahlen[k.art] = (zahlen[k.art] ?? 0) + 1;
+  const list = [...nodesValue.values()];
+  const numbers: Record<string, number> = { knoten: list.length, kanten: edgesValue.length };
+  for (const k of list) numbers[k.art] = (numbers[k.art] ?? 0) + 1;
 
-  return { stand: new Date().toISOString(), knoten: liste, kanten, zahlen };
+  return { stand: new Date().toISOString(), knoten: list, kanten: edgesValue, zahlen: numbers };
 }
 
 // ── Vault ───────────────────────────────────────────────────────────────────
 
-const yamlWert = (v: string | number | boolean): string =>
+const yamlValue = (v: string | number | boolean): string =>
   typeof v === "string" && /[:#\-{}[\]&*!|>%@`"'\n]|^\s|\s$|^$/.test(v) ? JSON.stringify(v) : String(v);
 
 const yamlName = (k: string) => k.replace(/[:\s]+/g, "_");
 
-function notiz(k: Knoten, ausgehend: Kante[], eingehend: Kante[], nach: Map<string, Knoten>): string {
-  const kopf = [
+function note(k: Nodes, outgoing: Edge[], incoming: Edge[], after: Map<string, Nodes>): string {
+  const header = [
     `typ: ${k.art}`,
-    `id: ${yamlWert(k.id)}`,
-    ...Object.entries(k.daten).map(([f, v]) => `${yamlName(f)}: ${yamlWert(v)}`),
+    `id: ${yamlValue(k.id)}`,
+    ...Object.entries(k.daten).map(([f, v]) => `${yamlName(f)}: ${yamlValue(v)}`),
   ].join("\n");
 
   // Then the alias is called the file, and then the simple link is enough.
   const link = (id: string) => {
-    const z = nach.get(id);
+    const z = after.get(id);
     if (!z) return id;
     return z.titel === z.datei ? `[[${z.datei}]]` : `[[${z.datei}|${z.titel}]]`;
   };
 
-  const teile = [`---\n${kopf}\n---`, `# ${k.titel}`];
-  if (k.text.trim()) teile.push(k.text.trim());
+  const parts = [`---\n${header}\n---`, `# ${k.titel}`];
+  if (k.text.trim()) parts.push(k.text.trim());
 
-  if (ausgehend.length) {
-    teile.push(
-      `## Verbindungen\n${ausgehend.map((e) => `- ${e.art} → ${link(e.nach)}`).join("\n")}`,
+  if (outgoing.length) {
+    parts.push(
+      `## Verbindungen\n${outgoing.map((e) => `- ${e.art} → ${link(e.nach)}`).join("\n")}`,
     );
   }
-  if (eingehend.length) {
-    teile.push(
-      `## Hängt daran\n${eingehend.map((e) => `- ${link(e.von)} — ${e.art}`).join("\n")}`,
+  if (incoming.length) {
+    parts.push(
+      `## Hängt daran\n${incoming.map((e) => `- ${link(e.von)} — ${e.art}`).join("\n")}`,
     );
   }
-  return `${teile.join("\n\n")}\n`;
+  return `${parts.join("\n\n")}\n`;
 }
 
 /**
@@ -462,24 +462,24 @@ function notiz(k: Knoten, ausgehend: Kante[], eingehend: Kante[], nach: Map<stri
  * re-calculates the arrangement each time. The map here is the opposite: the heaviest nodes, grouped
  * in kind, in fixed places. You open it and you see what it's made of — without any movement.
  */
-function canvas(g: Gehirn, grenze = 140): string {
-  const wichtig = [...g.knoten].sort((a, b) => b.gewicht - a.gewicht).slice(0, grenze);
-  const drin = new Set(wichtig.map((k) => k.id));
+function canvas(g: Brain, limitValue = 140): string {
+  const important = [...g.knoten].sort((a, b) => b.gewicht - a.gewicht).slice(0, limitValue);
+  const drin = new Set(important.map((k) => k.id));
   drin.add("lukas");
 
-  const gruppen = new Map<Knotenart, Knoten[]>();
-  for (const k of wichtig) {
+  const groups = new Map<NodeType, Nodes[]>();
+  for (const k of important) {
     if (k.id === "lukas") continue;
-    const l = gruppen.get(k.art) ?? [];
+    const l = groups.get(k.art) ?? [];
     l.push(k);
-    gruppen.set(k.art, l);
+    groups.set(k.art, l);
   }
 
   const nodes: unknown[] = [
     {
       id: "lukas",
       type: "file",
-      file: `${ORDNER.identitaet}/${g.knoten.find((k) => k.id === "lukas")?.datei ?? "Lukas"}.md`,
+      file: `${DIRECTORY.identitaet}/${g.knoten.find((k) => k.id === "lukas")?.datei ?? "Lukas"}.md`,
       x: -180,
       y: -80,
       width: 360,
@@ -488,7 +488,7 @@ function canvas(g: Gehirn, grenze = 140): string {
     },
   ];
 
-  const farben: Partial<Record<Knotenart, string>> = {
+  const colours: Partial<Record<NodeType, string>> = {
     gefuehl: "1",
     ziel: "4",
     erinnerung: "5",
@@ -500,24 +500,24 @@ function canvas(g: Gehirn, grenze = 140): string {
     meldung: "1",
   };
 
-  const arten = [...gruppen.keys()];
+  const kinds = [...groups.keys()];
   const radius = 1400;
-  arten.forEach((art, i) => {
-    const winkel = (i / Math.max(arten.length, 1)) * Math.PI * 2;
-    const mx = Math.cos(winkel) * radius;
-    const my = Math.sin(winkel) * radius;
-    gruppen.get(art)!.forEach((k, j) => {
-      const spalte = j % 3;
-      const zeile = Math.floor(j / 3);
+  kinds.forEach((art, i) => {
+    const angle = (i / Math.max(kinds.length, 1)) * Math.PI * 2;
+    const mx = Math.cos(angle) * radius;
+    const my = Math.sin(angle) * radius;
+    groups.get(art)!.forEach((k, j) => {
+      const column = j % 3;
+      const line = Math.floor(j / 3);
       nodes.push({
         id: k.id,
         type: "file",
         file: `${k.ordner}/${k.datei}.md`,
-        x: Math.round(mx + spalte * 300 - 300),
-        y: Math.round(my + zeile * 140 - 70),
+        x: Math.round(mx + column * 300 - 300),
+        y: Math.round(my + line * 140 - 70),
         width: 280,
         height: 120,
-        ...(farben[art] ? { color: farben[art] } : {}),
+        ...(colours[art] ? { color: colours[art] } : {}),
       });
     });
   });
@@ -536,35 +536,35 @@ function canvas(g: Gehirn, grenze = 140): string {
   return JSON.stringify({ nodes, edges }, null, 1);
 }
 
-export type VaultDatei = { pfad: string; inhalt: string };
+type VaultFile = { pfad: string; inhalt: string };
 
 /**
  * The complete Vault as a list of files — ready to pack or write to disk — intentionally without a
  * file system: the same function serves the download and consolidation.
  */
-export function gehirnVault(g: Gehirn): VaultDatei[] {
-  const nach = new Map(g.knoten.map((k) => [k.id, k]));
-  const raus = new Map<string, Kante[]>();
-  const rein = new Map<string, Kante[]>();
-  const anhaengen = (m: Map<string, Kante[]>, schluessel: string, k: Kante) => {
-    const l = m.get(schluessel);
+function brainVault(g: Brain): VaultFile[] {
+  const after = new Map(g.knoten.map((k) => [k.id, k]));
+  const out = new Map<string, Edge[]>();
+  const rein = new Map<string, Edge[]>();
+  const append = (m: Map<string, Edge[]>, key: string, k: Edge) => {
+    const l = m.get(key);
     if (l) l.push(k);
-    else m.set(schluessel, [k]);
+    else m.set(key, [k]);
   };
   for (const k of g.kanten) {
-    anhaengen(raus, k.von, k);
-    anhaengen(rein, k.nach, k);
+    append(out, k.von, k);
+    append(rein, k.nach, k);
   }
 
-  const dateien: VaultDatei[] = g.knoten.map((k) => ({
+  const files: VaultFile[] = g.knoten.map((k) => ({
     pfad: `${k.ordner}/${k.datei}.md`,
-    inhalt: notiz(k, raus.get(k.id) ?? [], (rein.get(k.id) ?? []).slice(0, 60), nach),
+    inhalt: note(k, out.get(k.id) ?? [], (rein.get(k.id) ?? []).slice(0, 60), after),
   }));
 
-  const zeile = (art: Knotenart, wort: string) =>
+  const line = (art: NodeType, wort: string) =>
     g.zahlen[art] ? `- ${wort}: ${g.zahlen[art]}` : null;
 
-  dateien.push({
+  files.push({
     pfad: "index.md",
     inhalt: `---
 typ: snapshot
@@ -579,25 +579,25 @@ Die Datenbank ist die Wahrheit; das hier ist eine Sicht darauf. Änderungen in
 diesem Vault gehen **nicht** zurück.
 
 ## Wo anfangen
-- [[${nach.get("lukas")?.datei ?? "Lukas"}|Er selbst]] — Selbstbild und Charakter
+- [[${after.get("lukas")?.datei ?? "Lukas"}|Er selbst]] — Selbstbild und Charakter
 - \`Gehirn.canvas\` öffnen: die Übersichtskarte, bereits gelegt
 - Graph-Ansicht (Strg/Cmd + G): der ganze Graph, aus den [[Wikilinks]] gebaut
 
 ## Was drin ist
 ${[
-  zeile("gefuehl", "Gefühle"),
-  zeile("ziel", "Ziele"),
-  zeile("erinnerung", "Erinnerungen"),
-  zeile("kategorie", "Kategorien"),
-  zeile("thema", "Themen"),
-  zeile("agent", "Agenten"),
-  zeile("subjekt", "Subjekte"),
-  zeile("aussage", "Aussagen"),
-  zeile("episode", "Episoden"),
-  zeile("strategie", "Strategien"),
-  zeile("mitarbeiter", "Team"),
-  zeile("tagebuch", "Tagebuch"),
-  zeile("meldung", "Meldungen"),
+  line("gefuehl", "Gefühle"),
+  line("ziel", "Ziele"),
+  line("erinnerung", "Erinnerungen"),
+  line("kategorie", "Kategorien"),
+  line("thema", "Themen"),
+  line("agent", "Agenten"),
+  line("subjekt", "Subjekte"),
+  line("aussage", "Aussagen"),
+  line("episode", "Episoden"),
+  line("strategie", "Strategien"),
+  line("mitarbeiter", "Team"),
+  line("tagebuch", "Tagebuch"),
+  line("meldung", "Meldungen"),
 ]
   .filter(Boolean)
   .join("\n")}
@@ -609,19 +609,28 @@ Zusammen ${g.zahlen.knoten} Knoten und ${g.zahlen.kanten} Kanten.
 `,
   });
 
-  dateien.push({ pfad: "Gehirn.canvas", inhalt: canvas(g) });
-  dateien.push({ pfad: "gehirn.json", inhalt: JSON.stringify(g, null, 2) });
+  files.push({ pfad: "Gehirn.canvas", inhalt: canvas(g) });
+  files.push({ pfad: "gehirn.json", inhalt: JSON.stringify(g, null, 2) });
 
   // Obsidian otherwise opens the folder with bright standard theme and folded graph view — here it
   // comes right up.
-  dateien.push({
+  files.push({
     pfad: ".obsidian/app.json",
     inhalt: JSON.stringify({ attachmentFolderPath: "/", alwaysUpdateLinks: true }, null, 2),
   });
-  dateien.push({
+  files.push({
     pfad: ".obsidian/appearance.json",
     inhalt: JSON.stringify({ theme: "obsidian" }, null, 2),
   });
 
-  return dateien;
+  return files;
 }
+
+// Preserve the existing module API for consumers.
+export type { NodeType as Knotenart };
+export type { Nodes as Knoten };
+export type { Edge as Kante };
+export type { Brain as Gehirn };
+export { buildBrain as baueGehirn };
+export type { VaultFile as VaultDatei };
+export { brainVault as gehirnVault };

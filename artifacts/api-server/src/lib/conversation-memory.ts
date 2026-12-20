@@ -3,7 +3,7 @@
 import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
 import { logger } from "./logger";
-import { betreiberName } from "./operator";
+import { betreiberName as operatorName } from "./operator";
 
 /*
  * The canonical chat history is in the messages table, and each page of the conversation is also
@@ -22,7 +22,7 @@ export type ConversationRole = "user" | "assistant";
  * because "no.", "merge" or a phone number are short, but still important, but only what does not
  * bear any statement without reference is sorted out.
  */
-const OHNE_INHALT = [
+const WITHOUT_CONTENT = [
   /^[?!.,;:\s]+$/, // reine Satzzeichen
   /*
    * Yes/No/No are consciously NOT in there. They're short, but they're a decision — and a lost
@@ -35,12 +35,12 @@ const OHNE_INHALT = [
   /^(\p{Extended_Pictographic}|\s)+$/u, // nur Emoji
 ];
 
-export function istErinnerungswert(text: string): boolean {
+function isMemorability(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
   // Everything from a full set does not even come into the exam.
   if (t.length > 40) return true;
-  return !OHNE_INHALT.some((re) => re.test(t));
+  return !WITHOUT_CONTENT.some((re) => re.test(t));
 }
 
 export async function rememberConversationMessage(
@@ -51,9 +51,9 @@ export async function rememberConversationMessage(
   const text = content.trim();
   if (!text) return;
   // Lukas’s own answers remain in it — they always carry content.
-  if (role === "user" && !istErinnerungswert(text)) return;
+  if (role === "user" && !isMemorability(text)) return;
   try {
-    const prefix = role === "user" ? betreiberName() : "Lukas";
+    const prefix = role === "user" ? operatorName() : "Lukas";
     await db.insert(memoriesTable).values({
       content: `${prefix}: ${text}`.slice(0, 4000),
       category: CONVERSATION_CATEGORY,
@@ -80,3 +80,6 @@ export async function rememberAssistantMessage(
 ): Promise<void> {
   return rememberConversationMessage(content, "assistant", source);
 }
+
+// Preserve the existing module API for consumers.
+export { isMemorability as istErinnerungswert };

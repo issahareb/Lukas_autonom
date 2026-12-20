@@ -18,11 +18,11 @@ process.env.LUKAS_PROJEKTE = JSON.stringify([{ id: "marktbb", titel: "MarktBB K�
 
 const dir = mkdtempSync(join(process.cwd(), ".graph-check-"));
 const out = join(dir, "graph.mjs");
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 
 // Only so much dummy that the module loads: the pure logic is checked.
 writeFileSync(
-  attrappe,
+  mock,
   "export const db = new Proxy({}, { get: () => () => ({}) });\n" +
     "export const claimsTable = { value: {} }; export const memoriesTable = {};\n" +
     "export const episodesTable = {};\n" +
@@ -39,41 +39,41 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "attrappen",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
       },
     },
   ],
 });
 
-const { entitaetskandidaten, laufeGraph, normEntitaet, graphKontext, verifiedNeighbour } = await import(out);
+const { entitaetskandidaten: entityCandidates, laufeGraph: runGraph, normEntitaet: normEntity, graphKontext: graphContext, verifiedNeighbour } = await import(out);
 
-let fehler = 0;
-const pruefe = (bedingung, text) => {
-  if (!bedingung) {
+let errorValue = 0;
+const check = (condition, text) => {
+  if (!condition) {
     console.error("FEHLER — " + text);
-    fehler++;
+    errorValue++;
   }
 };
 
 // First entry to the question Strategie Edelstein konzept ÷ —
-const frage = "Was weißt du über mein Unternehmen Beispiel Studio?";
-const kandidaten = entitaetskandidaten(frage);
+const question = "Was weißt du über mein Unternehmen Beispiel Studio?";
+const candidates = entityCandidates(question);
 
-pruefe(
-  kandidaten.includes("beispiel_studio"),
+check(
+  candidates.includes("beispiel_studio"),
   'Die Wortfolge "Beispiel Studio" muss als ein Knoten entstehen, nicht als zwei',
 );
-pruefe(
-  kandidaten.indexOf("beispiel_studio") < kandidaten.indexOf("beispiel"),
+check(
+  candidates.indexOf("beispiel_studio") < candidates.indexOf("beispiel"),
   "Die laengere Wortfolge muss vor der kuerzeren stehen — sonst landet der Einstieg auf dem allgemeineren Knoten",
 );
 for (const wort of ["was", "mein", "über", "du"]) {
-  pruefe(!kandidaten.includes(wort), `Allerweltswort "${wort}" darf kein Einstieg werden`);
+  check(!candidates.includes(wort), `Allerweltswort "${wort}" darf kein Einstieg werden`);
 }
 
 // Strategie Fähigkeiten Strategie Edelstein — — • • –
@@ -101,82 +101,82 @@ const claims = [
   claim(5, "moltbook", "ist", "Plattform"),
 ];
 
-const tiefe1 = laufeGraph(["beispiel_studio"], claims, 1, 24);
-const ids1 = tiefe1.kanten.map((k) => k.claim.id).sort();
-pruefe(
+const depth1 = runGraph(["beispiel_studio"], claims, 1, 24);
+const ids1 = depth1.kanten.map((k) => k.claim.id).sort();
+check(
   JSON.stringify(ids1) === JSON.stringify([1, 2]),
   `Schritt 1 muss genau die direkten Kanten liefern (beide Richtungen), war: ${JSON.stringify(ids1)}`,
 );
-pruefe(tiefe1.episodenIds.includes(7), "Die Episode der gefundenen Aussage muss mitkommen");
+check(depth1.episodenIds.includes(7), "Die Episode der gefundenen Aussage muss mitkommen");
 
-const tiefe2 = laufeGraph(["beispiel_studio"], claims, 2, 24);
-const ids2 = tiefe2.kanten.map((k) => k.claim.id).sort();
-pruefe(graphKontext(tiefe2.kanten.find(k => k.claim.id === 3), tiefe2) === undefined,
+const depth2 = runGraph(["beispiel_studio"], claims, 2, 24);
+const ids2 = depth2.kanten.map((k) => k.claim.id).sort();
+check(graphContext(depth2.kanten.find(k => k.claim.id === 3), depth2) === undefined,
   "Andere Projekte desselben Eigentümers bekommen keinen künstlichen Projektbezug");
-const beschreibung = laufeGraph(["marktbb"], [
+const description = runGraph(["marktbb"], [
   claim(301, "marktbb", "gehoert", "kunde_essen"),
   claim(302, "kunde_essen", "ist", "marktbetreiber"),
 ]);
-pruefe(graphKontext(beschreibung.kanten.find(k => k.claim.id === 302), beschreibung)?.includes('marktbb → gehoert: "kunde_essen"'),
+check(graphContext(description.kanten.find(k => k.claim.id === 302), description)?.includes('marktbb → gehoert: "kunde_essen"'),
   "Klassifikation des Nachbarn behält die echte Verbindung zum Projekt");
-pruefe(graphKontext(beschreibung.kanten[0], beschreibung) === undefined,
+check(graphContext(description.kanten[0], description) === undefined,
   "Direkte Treffer brauchen keinen indirekten Kontext");
 
 const chain = (status, value, extra = {}) => {
-  const graph = laufeGraph(["stern"], [
+  const graph = runGraph(["stern"], [
     claim(880,"stern","kunde","krone",{status}),
     claim(881,"krone","typ",value,{status:"verified",...extra}),
   ]);
   return verifiedNeighbour(graph.kanten[0], graph);
 };
-pruefe(chain("verified","Bäckerei")?.claim.id === 881,"Verifizierte Verbindung trägt die Quelle des Nachbarn");
-pruefe(!chain("retracted","Bäckerei"),"Zurückgezogene Kante erweitert keinen Treffer");
-pruefe(!chain("verified","MarktBB Köln"),"Andere Projektidentität wird nicht als Klassifikation übernommen");
-pruefe(!chain("verified","Bäckerei",{sourceType:"moltbook"}),"Fremde Quelle wird nicht zum verifizierten Merkmal");
-pruefe(!chain("verified","Bäckerei",{confidence:0.1}),"Niedriges Vertrauen bleibt getrennt");
-pruefe(
+check(chain("verified","Bäckerei")?.claim.id === 881,"Verifizierte Verbindung trägt die Quelle des Nachbarn");
+check(!chain("retracted","Bäckerei"),"Zurückgezogene Kante erweitert keinen Treffer");
+check(!chain("verified","MarktBB Köln"),"Andere Projektidentität wird nicht als Klassifikation übernommen");
+check(!chain("verified","Bäckerei",{sourceType:"moltbook"}),"Fremde Quelle wird nicht zum verifizierten Merkmal");
+check(!chain("verified","Bäckerei",{confidence:0.1}),"Niedriges Vertrauen bleibt getrennt");
+check(
   JSON.stringify(ids2) === JSON.stringify([1, 2, 3]),
   `Schritt 2 muss ueber anna auch dessen Aussage holen, aber nicht weiter, war: ${JSON.stringify(ids2)}`,
 );
-pruefe(
+check(
   !ids2.includes(5),
   "Ein unbeteiligter Knoten darf nie mitkommen — genau das ist der Unterschied zum Alles-Durchsuchen",
 );
-pruefe(
+check(
   !ids2.includes(4),
   "Tiefe 2 heisst zwei Schritte: der Nachbar des Nachbarn bleibt draussen",
 );
-pruefe(
-  tiefe2.kanten.filter((k) => k.claim.id === 2).length === 1,
+check(
+  depth2.kanten.filter((k) => k.claim.id === 2).length === 1,
   "Eine Aussage, deren beide Seiten passen, darf nur einmal gezaehlt werden",
 );
-pruefe(
-  tiefe2.kanten.find((k) => k.claim.id === 3)?.schritt === 2,
+check(
+  depth2.kanten.find((k) => k.claim.id === 3)?.schritt === 2,
   "Der Abstand zum Einstieg muss stimmen, sonst laesst sich Nahes nicht hoeher gewichten",
 );
 
 // Existing subject/value variants must form one neighbourhood, without rewriting history.
-const taxi = laufeGraph(["marktbb"], [
+const taxi = runGraph(["marktbb"], [
   claim(200, "markt_bb", "domain", "marktbbkoeln.de"),
   claim(201, "anna", "arbeitet_an", "Markt BB Köln"),
   claim(202, "beispiel/Marktbbkoeln", "branch", "main"),
   claim(203, "marktbot", "nutzt", "React"),
 ], 1, 24);
-pruefe(JSON.stringify(taxi.kanten.map(k => k.claim.id)) === "[200,201,202]", "Projektaliase treffen beide Kantenrichtungen, MarktBot bleibt getrennt");
-pruefe(entitaetskandidaten("Was ist bei https://marktbbkoeln.de los?")[0] === "marktbb", "Domain steigt am kanonischen Projekt ein");
+check(JSON.stringify(taxi.kanten.map(k => k.claim.id)) === "[200,201,202]", "Projektaliase treffen beide Kantenrichtungen, MarktBot bleibt getrennt");
+check(entityCandidates("Was ist bei https://marktbbkoeln.de los?")[0] === "marktbb", "Domain steigt am kanonischen Projekt ein");
 
 // 3. Covers ++ ++ — —
-const viele = Array.from({ length: 100 }, (_, i) => claim(100 + i, "beispiel_studio", "hat", "Ding" + i));
-const gedeckelt = laufeGraph(["beispiel_studio"], viele, 2, 10);
-pruefe(gedeckelt.kanten.length === 10, "Der Deckel muss halten — sonst kippt der Kontext wieder um");
+const many = Array.from({ length: 100 }, (_, i) => claim(100 + i, "beispiel_studio", "hat", "Ding" + i));
+const capped = runGraph(["beispiel_studio"], many, 2, 10);
+check(capped.kanten.length === 10, "Der Deckel muss halten — sonst kippt der Kontext wieder um");
 
 // 4. normalization fits memory-writer • —
-pruefe(normEntitaet("  Beispiel   Studio ") === "beispiel_studio", "Normalisierung muss zu upsertClaim passen");
+check(normEntity("  Beispiel   Studio ") === "beispiel_studio", "Normalisierung muss zu upsertClaim passen");
 
 rmSync(dir, { recursive: true, force: true });
 
-if (fehler > 0) {
-  console.error(`\n${fehler} Fehler im Graph-Gedächtnis.`);
+if (errorValue > 0) {
+  console.error(`\n${errorValue} Fehler im Graph-Gedächtnis.`);
   process.exit(1);
 }
 console.log(

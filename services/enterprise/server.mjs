@@ -14,7 +14,7 @@ import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { AGENTS, AGENT_IDS, allowed, graphConfigured, executeSource } from "./sources.mjs";
-import { enterpriseTurn, maxModelRounds, mitAktionsbuch, aktionsFingerabdruck } from "./dist/enterprise-runtime.mjs";
+import { enterpriseTurn, maxModelRounds, mitAktionsbuch as withActionLedger, aktionsFingerabdruck as actionFingerprint } from "./dist/enterprise-runtime.mjs";
 import { schema as actionsSchema, createActions, KINDS, kindForAgent } from "./actions.mjs";
 if (process.env.ENTERPRISE_ISOLATED_DB !== "true" || !process.env.DATABASE_URL)
   throw Error("Dedicated enterprise database required");
@@ -144,7 +144,7 @@ await q(actionsSchema);
 const actions = createActions({
   q,
   connect: () => pool.connect(),
-  core: { mitAktionsbuch, aktionsFingerabdruck },
+  core: { mitAktionsbuch: withActionLedger, aktionsFingerabdruck: actionFingerprint },
 });
 {
   const n = await actions.orphaned();

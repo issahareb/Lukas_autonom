@@ -324,14 +324,14 @@ export function extractJobId(text: string): string | null {
 export async function pollMcpJob(serverId: number, jobId: string): Promise<string | null> {
   const row = await getRow(serverId);
   const jobs = [{ index: 0, job_id: jobId }];
-  const kandidaten: Array<{ tool: string; args: Record<string, unknown> }> = [
+  const candidates: Array<{ tool: string; args: Record<string, unknown> }> = [
     // jobs_wait actively waits for a short time and delivers result URLs – the cheapest way.
     { tool: "jobs_wait", args: { jobs, timeout_seconds: 10 } },
     { tool: "show_generation_by_ids", args: { jobs } },
     { tool: "job_display", args: { id: jobId } },
   ];
 
-  for (const k of kandidaten) {
+  for (const k of candidates) {
     if (!row.tools.some((t) => t.name === k.tool)) continue;
     try {
       const text = await callMcpTool(serverId, k.tool, k.args);

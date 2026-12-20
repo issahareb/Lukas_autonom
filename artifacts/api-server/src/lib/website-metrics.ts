@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { pool } from "@workspace/db";
 import { z } from "zod";
-import { leseExterneAnalytics, externeWebsites, eigeneWebsites } from "./websites";
+import { leseExterneAnalytics as readExternalAnalytics, externeWebsites as externalWebsites, eigeneWebsites as ownWebsites } from "./websites";
 
 // These are the same aggregate queries as the authenticated dashboard.
 export const WEBSITE_ANALYTICS_PREFIX = "WITH e AS (SELECT * FROM lukas_website_events WHERE site=$1 AND received_at >= now()-($2::int * interval '1 day')) ";
@@ -16,20 +16,20 @@ const count = z.union([z.number(), z.string().regex(/^\d+(?:\.\d+)?$/)]).transfo
 const summarySchema = z.object({ sessions: count, views: count, active: count, seconds: count, depth: count });
 
 /** Read-only, fresh aggregates for private chat and verified owner calls. */
-export async function leseWebsiteKennzahlen(input: Record<string, unknown>) {
+async function readWebsiteMetrics(input: Record<string, unknown>) {
   const f = inputSchema.parse(input);
-  const hinweis = "Erfasste Seitenaufrufe sind keine eindeutigen Personen; Sitzungen sind separat gezählt. Tracking- und Einwilligungslücken können fehlen. Zeitraum ist ein rollendes Fenster bis zum Abruf, kein bestätigter Kalendertag. Keine Werte aus dem Gedächtnis ergänzen.";
+  const hint = "Erfasste Seitenaufrufe sind keine eindeutigen Personen; Sitzungen sind separat gezählt. Tracking- und Einwilligungslücken können fehlen. Zeitraum ist ein rollendes Fenster bis zum Abruf, kein bestätigter Kalendertag. Keine Werte aus dem Gedächtnis ergänzen.";
   const website = f.website.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-  if (externeWebsites().some((w) => w.domain === website)) {
-    const data = await leseExterneAnalytics(website, f.tage);
+  if (externalWebsites().some((w) => w.domain === website)) {
+    const data = await readExternalAnalytics(website, f.tage);
     return JSON.stringify({ website, tage: data.rangeDays, fetchedAt: data.fetchedAt,
       quelle: "Externe Auswertung der Website, derselbe Abruf wie im privaten Dashboard", summary: data.summary,
       clicks: data.clicks, forms: data.forms, funnel: data.funnel,
-      hinweis: hinweis + " Gespeicherte Buchungen (funnel.bookings) sind unabhängig vom Formulartracking. formSubmitSessions zählt Sitzungen mit Formularabschluss, keine E-Mail-Zustellungen." });
+      hinweis: hint + " Gespeicherte Buchungen (funnel.bookings) sind unabhängig vom Formulartracking. formSubmitSessions zählt Sitzungen mit Formularabschluss, keine E-Mail-Zustellungen." });
   }
-  if (!eigeneWebsites().some((w) => w.domain === website)) {
-    const bekannt = [...eigeneWebsites(), ...externeWebsites()].map((w) => w.domain);
-    throw new Error(bekannt.length ? `Unbekannte Website. Eingerichtet sind: ${bekannt.join(", ")}.` : "Es ist keine Website-Auswertung eingerichtet (LUKAS_WEBSITES / LUKAS_WEBSITES_EXTERN).");
+  if (!ownWebsites().some((w) => w.domain === website)) {
+    const known = [...ownWebsites(), ...externalWebsites()].map((w) => w.domain);
+    throw new Error(known.length ? `Unbekannte Website. Eingerichtet sind: ${known.join(", ")}.` : "Es ist keine Website-Auswertung eingerichtet (LUKAS_WEBSITES / LUKAS_WEBSITES_EXTERN).");
   }
   if (f.tage === 180) throw new Error("Diese Website unterstützt 1, 7, 30 oder 90 Tage.");
   try {
@@ -38,8 +38,11 @@ export async function leseWebsiteKennzahlen(input: Record<string, unknown>) {
     return JSON.stringify({ website, tage: f.tage, fetchedAt: new Date().toISOString(),
       quelle: "LUKAS Website-Tracking, dieselbe Zusammenfassung wie im privaten Dashboard",
       summary: { pageviews: row.views, sessions: row.sessions, activeSessions: row.active,
-        avgScrollDepth: row.depth, avgActiveSecondsPerSession: row.seconds }, hinweis });
+        avgScrollDepth: row.depth, avgActiveSecondsPerSession: row.seconds }, hinweis: hint });
   } catch {
     throw new Error("Website-Messwerte konnten nicht geladen werden. Kein Nullstand bestätigt.");
   }
 }
+
+// Preserve the existing module API for consumers.
+export { readWebsiteMetrics as leseWebsiteKennzahlen };

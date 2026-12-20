@@ -10,10 +10,10 @@ import { Check, Loader2 } from "lucide-react";
  * or the line bouncing underneath. With layoutId, the same button can wander over steps (Facilities
  * Assistant).
  */
-export type KnopfZustand = "bereit" | "laedt" | "ok";
+type KnopfState = "bereit" | "laedt" | "ok";
 
 type Props = Omit<HTMLMotionProps<"button">, "children"> & {
-  zustand?: KnopfZustand;
+  zustand?: KnopfState;
   /** Content in the "ready" state (text, optionally with symbol). */
   children: ReactNode;
   laedtText?: ReactNode;
@@ -29,20 +29,20 @@ type Props = Omit<HTMLMotionProps<"button">, "children"> & {
   label?: string;
 };
 
-const FEDER = { type: "spring", stiffness: 420, damping: 36, mass: 0.8 } as const;
+const SPRING = { type: "spring", stiffness: 420, damping: 36, mass: 0.8 } as const;
 
 export const MorphKnopf = forwardRef<HTMLButtonElement, Props>(function MorphKnopf(
-  { zustand = "bereit", children, laedtText, okText, variante = "haupt", gross, inhaltKey, label, className = "", disabled, ...rest }, ref,
+  { zustand: state = "bereit", children, laedtText: loadingText, okText, variante: variant = "haupt", gross, inhaltKey: contentKey, label, className = "", disabled, ...rest }, ref,
 ) {
-  const key = zustand === "bereit" ? `b-${inhaltKey ?? ""}` : zustand;
+  const key = state === "bereit" ? `b-${contentKey ?? ""}` : state;
   return (
     <motion.button
       ref={ref}
       layout
-      transition={FEDER}
-      className={`morph-knopf morph-knopf--${variante} ${gross ? "morph-knopf--gross" : ""} ${zustand === "ok" ? "is-ok" : ""} ${className}`}
-      disabled={disabled || zustand === "laedt"}
-      aria-busy={zustand === "laedt" || undefined}
+      transition={SPRING}
+      className={`morph-knopf morph-knopf--${variant} ${gross ? "morph-knopf--gross" : ""} ${state === "ok" ? "is-ok" : ""} ${className}`}
+      disabled={disabled || state === "laedt"}
+      aria-busy={state === "laedt" || undefined}
       aria-label={label}
       whileTap={disabled ? undefined : { scale: 0.97 }}
       {...rest}
@@ -56,11 +56,14 @@ export const MorphKnopf = forwardRef<HTMLButtonElement, Props>(function MorphKno
           exit={{ opacity: 0, y: -8, filter: "blur(4px)" }}
           transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
         >
-          {zustand === "laedt" ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" />{laedtText}</>
-            : zustand === "ok" ? <><Check size={16} strokeWidth={3} aria-hidden="true" />{okText}</>
+          {state === "laedt" ? <><Loader2 size={16} className="animate-spin" aria-hidden="true" />{loadingText}</>
+            : state === "ok" ? <><Check size={16} strokeWidth={3} aria-hidden="true" />{okText}</>
             : children}
         </motion.span>
       </AnimatePresence>
     </motion.button>
   );
 });
+
+// Preserve the existing module API for consumers.
+export type { KnopfState as KnopfZustand };

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { meldungIstVeraltet } from "./notification-status";
+import { meldungIstVeraltet as noticeIsStale } from "./notification-status";
 /*
  * What's waiting for Operator. THE ONLASS: Lukas reports when he gets stuck alone — and then stops.
  * The message was in a tab of his own, the open permits in a second. You only saw both when you
@@ -12,9 +12,9 @@ import { meldungIstVeraltet } from "./notification-status";
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
-import { offeneMeldungen, offeneAnzahl } from "./notify";
+import { offeneMeldungen as pendingNotifications, offeneAnzahl as pendingCount } from "./notify";
 
-export type WartendeMeldung = {
+type PendingNotice = {
   id: number;
   betreff: string;
   text: string;
@@ -24,7 +24,7 @@ export type WartendeMeldung = {
   geprueftAt?: string | null;
 };
 
-export type WartendeFreigabe = {
+type PendingApproval = {
   id: number;
   tool: string;
   riskTier: string;
@@ -32,25 +32,25 @@ export type WartendeFreigabe = {
   expiresAt: string;
 };
 
-export type Wartendes = {
-  meldungen: WartendeMeldung[];
-  freigaben: WartendeFreigabe[];
+type Pending = {
+  meldungen: PendingNotice[];
+  freigaben: PendingApproval[];
   /** How much there is TOTAL — the lists above are shortened. */
   gesamt: { meldungen: number; freigaben: number };
 };
 
 /** How many are on the front page, more becomes the wall. */
-const ZEIGE = 5;
+const SHOW = 5;
 
-export async function wartendes(jetzt = Date.now()): Promise<Wartendes> {
-  const [meldungen, roheFreigaben, anzahlMeldungen] = await Promise.all([
-    offeneMeldungen(ZEIGE),
+async function pending(nowValue = Date.now()): Promise<Pending> {
+  const [notifications, rawApprovals, countNotifications] = await Promise.all([
+    pendingNotifications(SHOW),
     db
       .select()
       .from(approvals)
       .where(eq(approvals.status, "pending"))
       .orderBy(desc(approvals.createdAt)),
-    offeneAnzahl(),
+    pendingCount(),
   ]);
 
   /*
@@ -60,19 +60,19 @@ export async function wartendes(jetzt = Date.now()): Promise<Wartendes> {
    * never comes. And it stands at ONE place: the same rule in server and view is the same rule at
    * two places, and at some point in one of them wrong.
    */
-  const offen = roheFreigaben.filter((a) => a.expiresAt.getTime() > jetzt);
+  const pendingValue = rawApprovals.filter((a) => a.expiresAt.getTime() > nowValue);
 
   return {
-    meldungen: meldungen.map((m) => ({
+    meldungen: notifications.map((m) => ({
       id: m.id,
       betreff: m.betreff,
       text: m.text,
       dringend: m.dringend,
       createdAt: m.createdAt.toISOString(),
-      veraltet: meldungIstVeraltet(m, jetzt),
+      veraltet: noticeIsStale(m, nowValue),
       geprueftAt: m.geprueftAt?.toISOString() ?? null,
     })),
-    freigaben: offen.slice(0, ZEIGE).map((a) => ({
+    freigaben: pendingValue.slice(0, SHOW).map((a) => ({
       id: a.id,
       tool: a.tool,
       riskTier: a.riskTier,
@@ -84,6 +84,12 @@ export async function wartendes(jetzt = Date.now()): Promise<Wartendes> {
      * list that ends tacitly - otherwise you keep five for everything and permanently overlook the
      * rest.
      */
-    gesamt: { meldungen: anzahlMeldungen, freigaben: offen.length },
+    gesamt: { meldungen: countNotifications, freigaben: pendingValue.length },
   };
 }
+
+// Preserve the existing module API for consumers.
+export type { PendingNotice as WartendeMeldung };
+export type { PendingApproval as WartendeFreigabe };
+export type { Pending as Wartendes };
+export { pending as wartendes };

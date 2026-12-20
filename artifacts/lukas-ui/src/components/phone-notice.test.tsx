@@ -3,13 +3,13 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { TelefonHinweis } from "./phone-notice";
+import { TelefonHinweis as PhoneHint } from "./phone-notice";
 
 it("sends a private text hint to the selected call and reports refusal without claiming delivery", async () => {
   localStorage.setItem("lukas_token", "owner");
   const fetch = vi.fn(async () => Response.json({ error: "Anruf beendet." }, { status: 409 }));
   vi.stubGlobal("fetch", fetch);
-  render(<TelefonHinweis id={42} onRecording={() => {}} />);
+  render(<PhoneHint id={42} onRecording={() => {}} />);
   await userEvent.type(screen.getByRole("textbox"), "Frag nach Lieferung.");
   await userEvent.click(screen.getByRole("button", { name: "Hinweis senden" }));
   expect(fetch.mock.calls[0]).toEqual(["/api/lukas/telefon/anrufe/42/hinweis", expect.objectContaining({ method: "POST", headers: { Authorization: "Bearer owner", "Content-Type": "application/json" }, body: JSON.stringify({ text: "Frag nach Lieferung." }) })]);
@@ -31,7 +31,7 @@ it("records only on tap, mutes monitoring, sends privately after stopping and re
   }
   vi.stubGlobal("MediaRecorder", Recorder);
   const fetch = vi.fn(async () => Response.json({ text: "Frag nach Lieferung.", message: "Übermittelt." })); vi.stubGlobal("fetch", fetch);
-  render(<TelefonHinweis id={42} onRecording={onRecording} />);
+  render(<PhoneHint id={42} onRecording={onRecording} />);
   expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "Hinweis einsprechen" }));
   expect(current!.state).toBe("recording"); expect(onRecording).toHaveBeenCalledWith(true); expect(fetch).not.toHaveBeenCalled();

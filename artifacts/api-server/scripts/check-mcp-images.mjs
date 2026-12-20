@@ -19,7 +19,7 @@ try {
     format: "esm",
     outfile: out,
   });
-  const { mcpOutput, nimmBilder } = await import(out);
+  const { mcpOutput, nimmBilder: takeImages } = await import(out);
   const png = {
     type: "image",
     mimeType: "image/png",
@@ -53,18 +53,18 @@ try {
   delete process.env.LUKAS_BROWSER_BILDER;
   process.env.LUKAS_BROWSER_BILDER_SPERRE = "example.org";
   assert.equal(send(), "[image]");
-  assert.deepEqual(nimmBilder(7), []);
+  assert.deepEqual(takeImages(7), []);
   delete process.env.LUKAS_BROWSER_BILDER_SPERRE;
   assert.match(send(), /Externes Bild/);
-  assert.deepEqual(nimmBilder(8), []);
-  assert.equal(nimmBilder(7)[0].datenUrl, "data:image/png;base64," + png.data);
-  assert.deepEqual(nimmBilder(7), []);
+  assert.deepEqual(takeImages(8), []);
+  assert.equal(takeImages(7)[0].datenUrl, "data:image/png;base64," + png.data);
+  assert.deepEqual(takeImages(7), []);
   assert.equal(
     mcpOutput({ content: [png, png, png] }, url, "read", 7).split("[image]")
       .length,
     2,
   );
-  assert.equal(nimmBilder(7).length, 2);
+  assert.equal(takeImages(7).length, 2);
   console.log(
     "PASS MCP image scopes, isolation, errors, formats and size limits",
   );

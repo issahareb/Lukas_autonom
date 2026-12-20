@@ -27,8 +27,8 @@ try{
   const response=await request(archive?'/api/lukas/verbrauch/archiv/'+encodeURIComponent(archive):'/api/lukas/verbrauch/fallstudie'+(q.size?'?'+q:''));
   const b=await response.json();
   if(archive&&(response.headers.get('x-lukas-bericht')!==archive||response.headers.get('x-lukas-sha256')!==b?.nachweis?.sha256))throw new Error('Archive identity or evidence hash mismatch.');
-  const {nachweis,...data}=b;const hash=createHash('sha256').update(JSON.stringify(data,(_key,v)=>v && typeof v==='object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v)).digest('hex');
-  if(nachweis?.sha256!==hash)throw new Error('Evidence hash mismatch.');await save(value('--out'),b);
+  const {nachweis: evidence,...data}=b;const hash=createHash('sha256').update(JSON.stringify(data,(_key,v)=>v && typeof v==='object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v)).digest('hex');
+  if(evidence?.sha256!==hash)throw new Error('Evidence hash mismatch.');await save(value('--out'),b);
   console.log(JSON.stringify({saved:value('--out'),berichtId:archive??null,stand:b.stand,sha256:hash,aktuell:b.aktuell.zeitraum,vergleich:b.vergleich.map(v=>({kanal:v.kanal,art:v.aufgabenart,serie:v.serie,fall:v.fall,urteil:v.bewertung,gruende:v.gruende}))},null,2));
  }else if(command==='test'){
   const c=plan.faelle.find(c=>c.id===value('--case'));if(!c)throw new Error('Known --case required');
@@ -52,10 +52,10 @@ try{
    }
   }
  }else if(command==='accept'){
-  const id=value('--auftrag'),file=value('--evidence'),ergebnis=value('--result');
-  if(!id||!file||!['erfolgreich','fehlgeschlagen'].includes(ergebnis))throw new Error('--auftrag, --evidence and --result erfolgreich/fehlgeschlagen required');
+  const id=value('--auftrag'),file=value('--evidence'),resultValue=value('--result');
+  if(!id||!file||!['erfolgreich','fehlgeschlagen'].includes(resultValue))throw new Error('--auftrag, --evidence and --result erfolgreich/fehlgeschlagen required');
   const bytes=await readFile(file);const hash=createHash('sha256').update(bytes).digest('hex');
-  const row=await(await request(`/api/lukas/verbrauch/auftraege/${encodeURIComponent(id)}/abnahme`,{method:'POST',body:JSON.stringify({ergebnis,pruefer:value('--reviewer')??'supervised-independent-review',beleg:`${file}; SHA-256 ${hash}`})})).json();
+  const row=await(await request(`/api/lukas/verbrauch/auftraege/${encodeURIComponent(id)}/abnahme`,{method:'POST',body:JSON.stringify({ergebnis: resultValue,pruefer:value('--reviewer')??'supervised-independent-review',beleg:`${file}; SHA-256 ${hash}`})})).json();
   console.log(JSON.stringify({acceptanceId:row.id,rootId:row.rootId,result:row.ergebnis,evidenceSha256:hash}));
  }else throw new Error('Commands: plan, report, test, accept');
 }catch(e){console.error(e instanceof Error?e.message:'Failed');process.exitCode=1;}

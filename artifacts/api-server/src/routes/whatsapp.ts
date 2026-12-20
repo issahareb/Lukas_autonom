@@ -25,11 +25,11 @@ const OWNER_TITLE = "WhatsApp";
  * Operators conversation continues to simply mean "WhatsApp" (so that the existing history is
  * preserved), each foreign number gets its own. This is not a cosmetic, but the most important limit
  * here: if foreign messages are in Operators thread, they would be played back as context in his
- * private Luke next time – with all tools. So a stranger could put instructions that are later
+ * private Lukas next time – with all tools. So a stranger could put instructions that are later
  * executed with operator rights, and separate threads cut that path.
  */
-async function getConversationFor(role: "owner" | "guest", from: string): Promise<number> {
-  const title = role === "owner" ? OWNER_TITLE : `WhatsApp Gast ${from}`;
+async function getConversationFor(role: "owner" | "guest", sourceValue: string): Promise<number> {
+  const title = role === "owner" ? OWNER_TITLE : `WhatsApp Gast ${sourceValue}`;
   const [existing] = await db
     .select()
     .from(conversations)
@@ -52,11 +52,11 @@ const GUEST_LIMIT = 20;
 const GUEST_WINDOW_MS = 60 * 60 * 1000;
 const guestBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function guestWithinLimit(from: string): boolean {
+function guestWithinLimit(sourceValue: string): boolean {
   const now = Date.now();
-  const bucket = guestBuckets.get(from);
+  const bucket = guestBuckets.get(sourceValue);
   if (!bucket || bucket.resetAt < now) {
-    guestBuckets.set(from, { count: 1, resetAt: now + GUEST_WINDOW_MS });
+    guestBuckets.set(sourceValue, { count: 1, resetAt: now + GUEST_WINDOW_MS });
     return true;
   }
   if (bucket.count >= GUEST_LIMIT) return false;
@@ -101,11 +101,11 @@ router.post("/whatsapp/webhook", async (req, res) => {
       for (const change of entry?.changes ?? []) {
         const value = change?.value;
         for (const msg of value?.messages ?? []) {
-          const from: string = msg.from;
-          const role = senderRole(from);
+          const sourceValue: string = msg.from;
+          const role = senderRole(sourceValue);
 
-          if (role === "guest" && !guestWithinLimit(from)) {
-            logger.warn({ from }, "WhatsApp guest over limit — message ignored");
+          if (role === "guest" && !guestWithinLimit(sourceValue)) {
+            logger.warn({ from: sourceValue }, "WhatsApp guest over limit — message ignored");
             continue;
           }
 
@@ -140,7 +140,7 @@ router.post("/whatsapp/webhook", async (req, res) => {
 
           if (!text.trim() && parts.length === 0) continue;
 
-          const convId = await getConversationFor(role, from);
+          const convId = await getConversationFor(role, sourceValue);
           await db.insert(messages).values({
             conversationId: convId,
             role: "user",
@@ -194,7 +194,7 @@ router.post("/whatsapp/webhook", async (req, res) => {
             content: reply,
           });
           if (role === "owner") rememberAssistantMessage(reply, "whatsapp");
-          await sendWhatsAppMessage(from, reply);
+          await sendWhatsAppMessage(sourceValue, reply);
         }
       }
     }

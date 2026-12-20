@@ -20,10 +20,10 @@ import type OpenAI from "openai";
  * everything older than five minutes flies out. If a loop never picks up the images (breakdown,
  * error, connection away), the filing will continue indefinitely in a process that runs for weeks.
  */
-type GemerktesBild = { quelle: string; datenUrl: string; wann: number };
-const bildAblage = new Map<number, GemerktesBild[]>();
-const BILD_HALTBARKEIT_MS = 5 * 60 * 1000;
-const BILDER_PRO_RUNDE = 2;
+type RememberedImage = { quelle: string; datenUrl: string; wann: number };
+const imageStorage = new Map<number, RememberedImage[]>();
+const IMAGE_LIFETIME_MS = 5 * 60 * 1000;
+const IMAGES_PRO_ROUND = 2;
 
 /**
  * Data protection: A screenshot is sent to the model provider, which can switch it off
@@ -31,28 +31,28 @@ const BILDER_PRO_RUNDE = 2;
  * (LUKAs_BROWTER_BILder_SPERRE="bank.example,intern.examples"; subdomains included). Without
  * indication, it remains with the picture, because Lukas can otherwise only use a page blindly.
  */
-export function bildschirmfotoErlaubt(url: string | undefined): boolean {
+function screenshotAllowed(url: string | undefined): boolean {
   if ((process.env.LUKAS_BROWSER_BILDER ?? "").trim().toLowerCase() === "aus") return false;
-  const sperre = (process.env.LUKAS_BROWSER_BILDER_SPERRE ?? "")
+  const lock = (process.env.LUKAS_BROWSER_BILDER_SPERRE ?? "")
     .split(",").map((d) => d.trim().toLowerCase().replace(/^\*?\./, "")).filter(Boolean);
-  if (!sperre.length) return true;
+  if (!lock.length) return true;
   let host = "";
   try { host = new URL(url ?? "").hostname.toLowerCase(); } catch { return false; }
-  return !sperre.some((d) => host === d || host.endsWith("." + d));
+  return !lock.some((d) => host === d || host.endsWith("." + d));
 }
 
-export function merkeBild(conversationId: number | undefined, quelle: string, base64: string, mimeType = "image/jpeg"): void {
+function recordImage(conversationId: number | undefined, source: string, base64: string, mimeType = "image/jpeg"): void {
   if (conversationId === undefined || !base64) return;
-  const jetzt = Date.now();
-  for (const [id, liste] of bildAblage) {
-    const frisch = liste.filter((b) => jetzt - b.wann < BILD_HALTBARKEIT_MS);
-    if (frisch.length) bildAblage.set(id, frisch);
-    else bildAblage.delete(id);
+  const nowValue = Date.now();
+  for (const [id, list] of imageStorage) {
+    const frisch = list.filter((b) => nowValue - b.wann < IMAGE_LIFETIME_MS);
+    if (frisch.length) imageStorage.set(id, frisch);
+    else imageStorage.delete(id);
   }
-  const liste = bildAblage.get(conversationId) ?? [];
-  const typ = /^image\/(png|jpeg|gif|webp)$/.test(mimeType) ? mimeType : "image/jpeg";
-  liste.push({ quelle, datenUrl: `data:${typ};base64,${base64}`, wann: jetzt });
-  bildAblage.set(conversationId, liste.slice(-BILDER_PRO_RUNDE));
+  const list = imageStorage.get(conversationId) ?? [];
+  const typeValue = /^image\/(png|jpeg|gif|webp)$/.test(mimeType) ? mimeType : "image/jpeg";
+  list.push({ quelle: source, datenUrl: `data:${typeValue};base64,${base64}`, wann: nowValue });
+  imageStorage.set(conversationId, list.slice(-IMAGES_PRO_ROUND));
 }
 
 /*
@@ -70,15 +70,15 @@ export { BILD_MARKE };
  * the older ones are history. Only the picture, not the message, is removed: the line remains as
  * text so that it remains visible in the course that he looked there.
  */
-export function entwerteAlteBilder(
+function invalidateOldImages(
   convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
 ): void {
-  for (const nachricht of convo as any[]) {
-    if (nachricht?.role !== "user" || !Array.isArray(nachricht.content)) continue;
-    const teile = nachricht.content as any[];
-    const unseres = teile.some((t) => t?.type === "text" && String(t.text).includes(BILD_MARKE));
-    if (!unseres || !teile.some((t) => t?.type === "image_url")) continue;
-    nachricht.content = teile
+  for (const message of convo as any[]) {
+    if (message?.role !== "user" || !Array.isArray(message.content)) continue;
+    const parts = message.content as any[];
+    const ours = parts.some((t) => t?.type === "text" && String(t.text).includes(BILD_MARKE));
+    if (!ours || !parts.some((t) => t?.type === "image_url")) continue;
+    message.content = parts
       .filter((t) => t?.type !== "image_url")
       .map((t) =>
         t?.type === "text"
@@ -88,10 +88,16 @@ export function entwerteAlteBilder(
   }
 }
 
-export function nimmBilder(conversationId: number | undefined): { quelle: string; datenUrl: string }[] {
+function takeImages(conversationId: number | undefined): { quelle: string; datenUrl: string }[] {
   if (conversationId === undefined) return [];
-  const liste = bildAblage.get(conversationId);
-  if (!liste?.length) return [];
-  bildAblage.delete(conversationId);
-  return liste.map(({ quelle, datenUrl }) => ({ quelle, datenUrl }));
+  const list = imageStorage.get(conversationId);
+  if (!list?.length) return [];
+  imageStorage.delete(conversationId);
+  return list.map(({ quelle: source, datenUrl: dataUrl }) => ({ quelle: source, datenUrl: dataUrl }));
 }
+
+// Preserve the existing module API for consumers.
+export { screenshotAllowed as bildschirmfotoErlaubt };
+export { recordImage as merkeBild };
+export { invalidateOldImages as entwerteAlteBilder };
+export { takeImages as nimmBilder };

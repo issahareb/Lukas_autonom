@@ -16,13 +16,13 @@ import { join } from "node:path";
 
 const dir = mkdtempSync(join(process.cwd(), ".entdopp-check-"));
 const out = join(dir, "m.mjs");
-const attrappe = join(dir, "a.mjs");
+const mock = join(dir, "a.mjs");
 
 /*
  * searchMemory is replaced, not replicated: it checks the undoubling, not the search.
  */
 writeFileSync(
-  attrappe,
+  mock,
   `export const db = new Proxy({}, { get: () => () => ({}) });
 export default new Proxy({}, { get: () => () => ({}) });
 export const logger = { info(){},warn(){},error(){},debug(){} };
@@ -47,12 +47,12 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe, "drizzle-orm": attrappe },
+  alias: { "@workspace/db": mock, "drizzle-orm": mock },
   plugins: [
     {
       name: "a",
       setup(b) {
-        b.onResolve({ filter: /(^|\/)(logger|memory-graph|brain)$/ }, () => ({ path: attrappe }));
+        b.onResolve({ filter: /(^|\/)(logger|memory-graph|brain)$/ }, () => ({ path: mock }));
       },
     },
   ],
@@ -65,40 +65,40 @@ await build({
 const mod = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
 /*
  * The search is replaced by the outside, and that's because memoryContext is called without it via
  * the module — and that wiring is what you want to check.
  */
-const alleTreffer = Array.from({ length: 20 }, (_, i) => ({
+const allHits = Array.from({ length: 20 }, (_, i) => ({
   kind: "memory",
   id: i + 1,
   text: `[Erinnerung|fakt] Erinnerung Nummer ${i + 1}`,
   score: 1 - i / 100,
 }));
 
-const { waehleOhneDoppel } = mod;
+const { waehleOhneDoppel: chooseWithoutDuplicate } = mod;
 
 // What is already in the prompt does not come again — ÷ Edelstein
 {
-  const schonDa = new Set([1, 2, 3]);
+  const alreadyPresent = new Set([1, 2, 3]);
   // As many as memoryContextWithout fetching: limit + size of the exclusion amount.
-  const geholt = alleTreffer.slice(0, 8 + schonDa.size);
-  const uebrig = waehleOhneDoppel(geholt, 8, schonDa);
+  const fetched = allHits.slice(0, 8 + alreadyPresent.size);
+  const remaining = chooseWithoutDuplicate(fetched, 8, alreadyPresent);
 
-  pruefe("The doubles fly out", uebrig.every((h) => !schonDa.has(h.id)));
-  pruefe("And yet, eight remain.", uebrig.length === 8);
-  pruefe("refilled from the rear", uebrig[uebrig.length - 1].id === 11);
+  check("The doubles fly out", remaining.every((h) => !alreadyPresent.has(h.id)));
+  check("And yet, eight remain.", remaining.length === 8);
+  check("refilled from the rear", remaining[remaining.length - 1].id === 11);
 }
 
 // ── 2. Ohne Überschneidung ändert sich nichts ───────────────────────────
 {
-  const uebrig = waehleOhneDoppel(alleTreffer.slice(0, 8), 8, new Set([99]));
-  pruefe("Without doubles, the same eight remain.", uebrig.length === 8 && uebrig[0].id === 1);
+  const remaining = chooseWithoutDuplicate(allHits.slice(0, 8), 8, new Set([99]));
+  check("Without doubles, the same eight remain.", remaining.length === 8 && remaining[0].id === 1);
 }
 
 // Only memories are compared — • ÷ Strategie
@@ -107,18 +107,18 @@ const { waehleOhneDoppel } = mod;
  * the right thing, and it goes unnoticed: it's just something missing, it's nothing wrong.
  */
 {
-  const gemischt = [
+  const mixed = [
     { kind: "memory", id: 3, text: "Erinnerung 3", score: 1 },
     { kind: "episode", id: 3, text: "Episode 3", score: 0.9 },
     { kind: "claim", id: 3, text: "Behauptung 3", score: 0.8 },
     { kind: "graph", id: 3, text: "Knoten 3", score: 0.7 },
   ];
-  const uebrig = waehleOhneDoppel(gemischt, 8, new Set([3]));
-  pruefe("The Memory 3 flies out", !uebrig.some((h) => h.kind === "memory"));
-  pruefe("Episode 3 remains", uebrig.some((h) => h.kind === "episode"));
-  pruefe("Claim 3 also", uebrig.some((h) => h.kind === "claim"));
-  pruefe("and the graph node 3 as well", uebrig.some((h) => h.kind === "graph"));
-  pruefe("So we're left with three out of four.", uebrig.length === 3);
+  const remaining = chooseWithoutDuplicate(mixed, 8, new Set([3]));
+  check("The Memory 3 flies out", !remaining.some((h) => h.kind === "memory"));
+  check("Episode 3 remains", remaining.some((h) => h.kind === "episode"));
+  check("Claim 3 also", remaining.some((h) => h.kind === "claim"));
+  check("and the graph node 3 as well", remaining.some((h) => h.kind === "graph"));
+  check("So we're left with three out of four.", remaining.length === 3);
 }
 
 // 3b. The refill really has to refill
@@ -127,8 +127,8 @@ const { waehleOhneDoppel } = mod;
  * after striking.
  */
 {
-  const knapp = waehleOhneDoppel(alleTreffer.slice(0, 8), 8, new Set([1, 2, 3]));
-  pruefe(
+  const knapp = chooseWithoutDuplicate(allHits.slice(0, 8), 8, new Set([1, 2, 3]));
+  check(
     "aus knapp geholten acht bleiben nach dem Streichen nur fünf — deshalb wird breiter geholt",
     knapp.length === 5,
   );
@@ -142,37 +142,37 @@ const { waehleOhneDoppel } = mod;
  * line, the counter-rehearsal "do not get wider" grunted through.
  */
 {
-  const mrQuelle = await import("node:fs").then((fs) =>
+  const mrSource = await import("node:fs").then((fs) =>
     fs.readFileSync("src/lib/memory-retrieval.ts", "utf8"),
   );
-  pruefe(
+  check(
     "memoryContextOhne holt limit + Ausschlussmenge, nicht nur limit",
-    /searchMemory\(query,\s*limit \+ ausser\.size\)/.test(mrQuelle),
+    /searchMemory\(query,\s*limit \+ except\.size\)/.test(mrSource),
   );
 }
 
 // The function exists at all and it is wired
-pruefe("memoryContextWithout being exported", typeof mod.memoryContextOhne === "function");
-pruefe("The selection is verifiable by itself.", typeof waehleOhneDoppel === "function");
-pruefe("memoryContextFor remains for other callers", typeof mod.memoryContextFor === "function");
+check("memoryContextWithout being exported", typeof mod.memoryContextOhne === "function");
+check("The selection is verifiable by itself.", typeof chooseWithoutDuplicate === "function");
+check("memoryContextFor remains for other callers", typeof mod.memoryContextFor === "function");
 
-const quelle = await import("node:fs").then((fs) =>
+const source = await import("node:fs").then((fs) =>
   fs.readFileSync("src/lib/system-prompt.ts", "utf8"),
 );
-pruefe(
+check(
   "The system prompt uses the duplicate version",
-  quelle.includes("memoryContextOhne"),
+  source.includes("memoryContextWithout"),
 );
-pruefe(
+check(
   "No second blanket source for important/new memories",
-  !/importantMemories|recentMemories|from\(memoriesTable\)/.test(quelle),
+  !/importantMemories|recentMemories|from\(memoriesTable\)/.test(source),
 );
-pruefe(
+check(
   "The old, duplicate version is no longer called up there",
-  !/memoryContextFor\(userQuery/.test(quelle),
+  !/memoryContextFor\(userQuery/.test(source),
 );
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — Dedouble: nothing is twice in the prompt, the places are refilled, IDs only compared per table.",
 );

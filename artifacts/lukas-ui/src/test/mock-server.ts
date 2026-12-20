@@ -7,21 +7,26 @@ import { vi } from "vitest";
  * comes from a function that sees method, path and body. So a test checks not only what is on the
  * screen, but also what was actually sent.
  */
-export type Ruf = { methode: string; pfad: string; body: unknown };
-export type Antwort = { status?: number; body?: unknown } | undefined;
+type Call = { methode: string; pfad: string; body: unknown };
+type Answer = { status?: number; body?: unknown } | undefined;
 
-export function serverAttrappe(antwort: (r: Ruf) => Antwort | Promise<Antwort>): Ruf[] {
-  const rufe: Ruf[] = [];
+function serverMock(answer: (r: Call) => Answer | Promise<Answer>): Call[] {
+  const calls: Call[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    const ruf = {
+    const call = {
       methode: init?.method ?? "GET",
       pfad: String(url).replace(/^.*\/api/, ""),
       body: init?.body ? JSON.parse(String(init.body)) : undefined,
     };
-    rufe.push(ruf);
-    const a = (await antwort(ruf)) ?? { body: {} };
+    calls.push(call);
+    const a = (await answer(call)) ?? { body: {} };
     const status = a.status ?? 200;
     return new Response(status === 204 ? null : JSON.stringify(a.body ?? {}), { status, headers: { "content-type": "application/json" } });
   });
-  return rufe;
+  return calls;
 }
+
+// Preserve the existing module API for consumers.
+export type { Call as Ruf };
+export type { Answer as Antwort };
+export { serverMock as serverAttrappe };

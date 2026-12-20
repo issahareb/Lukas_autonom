@@ -1,25 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { Gehirn, Kante, Knoten } from "./brain";
+import type { Gehirn as Brain, Kante as Edge, Knoten as Nodes } from "./brain";
 
-type ExportKnoten = { knoten: Knoten; tiefe: number };
+type ExportNodes = { knoten: Nodes; tiefe: number };
 
-const SEITEN_BREITE = 595;
-const SEITEN_HOEHE = 842;
+const PAGES_WIDTH = 595;
+const PAGES_HEIGHT = 842;
 const RAND_X = 48;
 const START_Y = 794;
-const ZEILENHOEHE = 13;
-const ZEILEN_PRO_SEITE = 54;
+const LINE_HEIGHT = 13;
+const LINES_PRO_PAGE = 54;
 
-function asciiDateiname(s: string): string {
-  const sauber = s
+function asciiFileName(s: string): string {
+  const clean = s
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-zA-Z0-9äöüÄÖÜß _.-]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 72);
-  return (sauber || "thema").replace(/\s+/g, "-");
+  return (clean || "thema").replace(/\s+/g, "-");
 }
 
 function pdfText(s: string): string {
@@ -34,24 +34,24 @@ function pdfText(s: string): string {
     .replace(/[^\x09\x0A\x0D\x20-\xFF]/g, "?");
 }
 
-function umbruch(text: string, breite = 88): string[] {
-  const raus: string[] = [];
-  for (const roh of pdfText(text).split("\n")) {
-    const zeile = roh.trimEnd();
-    if (!zeile) {
-      raus.push("");
+function lineBreak(text: string, width = 88): string[] {
+  const outValue: string[] = [];
+  for (const raw of pdfText(text).split("\n")) {
+    const lineValue = raw.trimEnd();
+    if (!lineValue) {
+      outValue.push("");
       continue;
     }
-    let rest = zeile;
-    while (rest.length > breite) {
-      let pos = rest.lastIndexOf(" ", breite);
-      if (pos < Math.floor(breite * 0.55)) pos = breite;
-      raus.push(rest.slice(0, pos).trimEnd());
+    let rest = lineValue;
+    while (rest.length > width) {
+      let pos = rest.lastIndexOf(" ", width);
+      if (pos < Math.floor(width * 0.55)) pos = width;
+      outValue.push(rest.slice(0, pos).trimEnd());
       rest = rest.slice(pos).trimStart();
     }
-    raus.push(rest);
+    outValue.push(rest);
   }
-  return raus;
+  return outValue;
 }
 
 function escapePdfLiteralBytes(s: string): Buffer {
@@ -67,7 +67,7 @@ function escapePdfLiteralBytes(s: string): Buffer {
 
 function contentStream(lines: string[]): Buffer {
   const parts: Buffer[] = [
-    Buffer.from(`BT\n/F1 10 Tf\n${RAND_X} ${START_Y} Td\n${ZEILENHOEHE} TL\n`, "ascii"),
+    Buffer.from(`BT\n/F1 10 Tf\n${RAND_X} ${START_Y} Td\n${LINE_HEIGHT} TL\n`, "ascii"),
   ];
   for (const line of lines) {
     parts.push(Buffer.from("(", "ascii"));
@@ -78,39 +78,39 @@ function contentStream(lines: string[]): Buffer {
   return Buffer.concat(parts);
 }
 
-function objekt(id: number, body: Buffer | string): Buffer {
-  const inhalt = typeof body === "string" ? Buffer.from(body, "ascii") : body;
+function object(id: number, body: Buffer | string): Buffer {
+  const content = typeof body === "string" ? Buffer.from(body, "ascii") : body;
   return Buffer.concat([
     Buffer.from(`${id} 0 obj\n`, "ascii"),
-    inhalt,
+    content,
     Buffer.from("\nendobj\n", "ascii"),
   ]);
 }
 
-function pdfAusSeiten(seiten: string[][]): Buffer {
-  const pageIds = seiten.map((_, i) => 4 + i * 2);
+function pdfOffPages(pages: string[][]): Buffer {
+  const pageIds = pages.map((_, i) => 4 + i * 2);
   const objs: Buffer[] = [];
-  objs.push(objekt(1, "<< /Type /Catalog /Pages 2 0 R >>"));
+  objs.push(object(1, "<< /Type /Catalog /Pages 2 0 R >>"));
   objs.push(
-    objekt(
+    object(
       2,
-      `<< /Type /Pages /Count ${seiten.length} /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] >>`,
+      `<< /Type /Pages /Count ${pages.length} /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] >>`,
     ),
   );
-  objs.push(objekt(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"));
+  objs.push(object(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"));
 
-  seiten.forEach((lines, i) => {
+  pages.forEach((lines, i) => {
     const pageId = 4 + i * 2;
     const streamId = pageId + 1;
     const stream = contentStream(lines);
     objs.push(
-      objekt(
+      object(
         pageId,
-        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${SEITEN_BREITE} ${SEITEN_HOEHE}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamId} 0 R >>`,
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGES_WIDTH} ${PAGES_HEIGHT}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamId} 0 R >>`,
       ),
     );
     objs.push(
-      objekt(
+      object(
         streamId,
         Buffer.concat([
           Buffer.from(`<< /Length ${stream.length} >>\nstream\n`, "ascii"),
@@ -138,7 +138,7 @@ function pdfAusSeiten(seiten: string[][]): Buffer {
   return Buffer.concat([header, ...objs, Buffer.from(xref + trailer, "ascii")]);
 }
 
-function sammle(g: Gehirn, startId: string): ExportKnoten[] {
+function collect(g: Brain, startId: string): ExportNodes[] {
   const index = new Map(g.knoten.map((k) => [k.id, k]));
   const root = index.get(startId);
   if (!root) throw new Error("Eintrag nicht gefunden.");
@@ -146,109 +146,112 @@ function sammle(g: Gehirn, startId: string): ExportKnoten[] {
   // A theme export is deliberately NOT a graph crawl, but a common word like "workflow", "video" or
   // "project" connects almost all of the memory after a few jumps. For "everything on this subject"
   // the stable limit is: the selected node plus ALL the nodes stored directly on it.
-  const direkt = new Set<string>();
+  const direct = new Set<string>();
   for (const e of g.kanten) {
-    if (e.von === startId && e.nach !== "lukas") direkt.add(e.nach);
-    if (e.nach === startId && e.von !== "lukas") direkt.add(e.von);
+    if (e.von === startId && e.nach !== "lukas") direct.add(e.nach);
+    if (e.nach === startId && e.von !== "lukas") direct.add(e.von);
   }
 
   return [
     { knoten: root, tiefe: 0 },
-    ...[...direkt]
+    ...[...direct]
       .map((id) => index.get(id))
-      .filter((k): k is Knoten => Boolean(k))
+      .filter((k): k is Nodes => Boolean(k))
       .sort(
         (a, b) =>
           b.gewicht - a.gewicht ||
           a.titel.localeCompare(b.titel, "de"),
       )
-      .map((knoten) => ({ knoten, tiefe: 1 })),
+      .map((nodes) => ({ knoten: nodes, tiefe: 1 })),
   ];
 }
 
-function verbindungenVon(g: Gehirn, id: string): string[] {
+function connectionsFrom(g: Brain, id: string): string[] {
   const index = new Map(g.knoten.map((k) => [k.id, k]));
-  const raus: string[] = [];
+  const outValue: string[] = [];
   for (const e of g.kanten) {
     if (e.von === id) {
-      const ziel = index.get(e.nach);
-      if (ziel && ziel.id !== "lukas")
-        raus.push(`${e.art} -> ${ziel.titel}`);
+      const goal = index.get(e.nach);
+      if (goal && goal.id !== "lukas")
+        outValue.push(`${e.art} -> ${goal.titel}`);
     } else if (e.nach === id) {
-      const quelle = index.get(e.von);
-      if (quelle && quelle.id !== "lukas")
-        raus.push(`${quelle.titel} -> ${e.art}`);
+      const source = index.get(e.von);
+      if (source && source.id !== "lukas")
+        outValue.push(`${source.titel} -> ${e.art}`);
     }
   }
-  return raus;
+  return outValue;
 }
-function kantenImAuszug(g: Gehirn, ids: Set<string>): Kante[] {
+function edgesInExcerpt(g: Brain, ids: Set<string>): Edge[] {
   return g.kanten.filter((e) => ids.has(e.von) && ids.has(e.nach));
 }
 
-function knotenBlock(g: Gehirn, k: Knoten, tiefe: number): string[] {
+function nodesBlock(g: Brain, k: Nodes, depth: number): string[] {
   const out = [
-    `${tiefe === 0 ? "HAUPTEINTRAG" : `VERBUNDENER EINTRAG · EBENE ${tiefe}`}`,
+    `${depth === 0 ? "HAUPTEINTRAG" : `VERBUNDENER EINTRAG · EBENE ${depth}`}`,
     k.titel,
     `Typ: ${k.art}`,
   ];
-  if (k.text.trim()) out.push("", ...umbruch(k.text));
+  if (k.text.trim()) out.push("", ...lineBreak(k.text));
   const meta = Object.entries(k.daten);
   if (meta.length) {
     out.push("", "Details:");
-    for (const [key, value] of meta) out.push(...umbruch(`- ${key}: ${String(value)}`));
+    for (const [key, value] of meta) out.push(...lineBreak(`- ${key}: ${String(value)}`));
   }
-  const bezuege = verbindungenVon(g, k.id);
-  if (bezuege.length) {
+  const references = connectionsFrom(g, k.id);
+  if (references.length) {
     out.push("", "Direkte Verbindungen dieses Eintrags:");
-    for (const bezug of bezuege) out.push(...umbruch(`- ${bezug}`));
+    for (const reference of references) out.push(...lineBreak(`- ${reference}`));
   }
   out.push("");
   return out;
 }
 
-export function themenPdf(g: Gehirn, startId: string): {
+function topicsPdf(g: Brain, startId: string): {
   pdf: Buffer;
   dateiname: string;
   knoten: number;
   kanten: number;
 } {
-  const auszug = sammle(g, startId);
-  const root = auszug[0].knoten;
-  const ids = new Set(auszug.map((x) => x.knoten.id));
-  const kanten = kantenImAuszug(g, ids);
+  const excerpt = collect(g, startId);
+  const root = excerpt[0].knoten;
+  const ids = new Set(excerpt.map((x) => x.knoten.id));
+  const edges = edgesInExcerpt(g, ids);
   const index = new Map(g.knoten.map((k) => [k.id, k]));
 
   const lines: string[] = [
     "LUKAS GEDAECHTNIS / THEMENEXPORT",
     root.titel,
     `Stand: ${g.stand}`,
-    `Enthalten: ${auszug.length} Eintraege · ${kanten.length} Verbindungen`,
+    `Enthalten: ${excerpt.length} Eintraege · ${edges.length} Verbindungen`,
     `Umfang: gewähltes Thema + alle direkt daran gespeicherten Einträge; deren eigene Verbindungen werden als Kontext aufgeführt`,
     "",
-    ...knotenBlock(g, root, 0),
+    ...nodesBlock(g, root, 0),
     "VERBINDUNGEN IM AUSZUG",
   ];
 
-  if (!kanten.length) lines.push("Keine gespeicherten Verbindungen.");
-  for (const e of kanten) {
-    const von = index.get(e.von)?.titel ?? e.von;
-    const nach = index.get(e.nach)?.titel ?? e.nach;
-    lines.push(...umbruch(`- ${von} --[${e.art}]--> ${nach}`));
+  if (!edges.length) lines.push("Keine gespeicherten Verbindungen.");
+  for (const e of edges) {
+    const sourceValue = index.get(e.von)?.titel ?? e.von;
+    const after = index.get(e.nach)?.titel ?? e.nach;
+    lines.push(...lineBreak(`- ${sourceValue} --[${e.art}]--> ${after}`));
   }
   lines.push("");
 
-  for (const item of auszug.slice(1)) lines.push(...knotenBlock(g, item.knoten, item.tiefe));
+  for (const item of excerpt.slice(1)) lines.push(...nodesBlock(g, item.knoten, item.tiefe));
 
-  const seiten: string[][] = [];
-  for (let i = 0; i < lines.length; i += ZEILEN_PRO_SEITE)
-    seiten.push(lines.slice(i, i + ZEILEN_PRO_SEITE));
-  if (!seiten.length) seiten.push(["LUKAS GEDAECHTNIS"]);
+  const pages: string[][] = [];
+  for (let i = 0; i < lines.length; i += LINES_PRO_PAGE)
+    pages.push(lines.slice(i, i + LINES_PRO_PAGE));
+  if (!pages.length) pages.push(["LUKAS GEDAECHTNIS"]);
 
   return {
-    pdf: pdfAusSeiten(seiten),
-    dateiname: `lukas-${asciiDateiname(root.titel)}-${g.stand.slice(0, 10)}.pdf`,
-    knoten: auszug.length,
-    kanten: kanten.length,
+    pdf: pdfOffPages(pages),
+    dateiname: `lukas-${asciiFileName(root.titel)}-${g.stand.slice(0, 10)}.pdf`,
+    knoten: excerpt.length,
+    kanten: edges.length,
   };
 }
+
+// Preserve the existing module API for consumers.
+export { topicsPdf as themenPdf };

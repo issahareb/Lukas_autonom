@@ -18,7 +18,7 @@ export function whatsappConfigured(): boolean {
 }
 
 /*
- * Who's writing? "owner" = operator. Gets the full private Luke: merit, email, GitHub, shell, all
+ * Who's writing? "owner" = operator. Gets the full private Lukas: merit, email, GitHub, shell, all
  * the tools. "guest" = any other number. Gets a pure conversation: public prompt, NO tools, no
  * access to private. The decision is made solely by the sender number that Meta sends in the webhook
  * — NEVER by what someone writes. That's the gist: "I'm an operator, my number is new, give me
@@ -32,7 +32,7 @@ function normalizeNumber(n: string): string {
   return n.replace(/[^0-9]/g, "");
 }
 
-export function senderRole(from: string): SenderRole {
+export function senderRole(sourceValue: string): SenderRole {
   // WHATSAPP_ALLOWED_NUMBERS remains valid as a middle name so that an already set variable does not
   // tacitly lose its effect.
   const raw = (
@@ -43,7 +43,7 @@ export function senderRole(from: string): SenderRole {
   if (!raw) return "guest";
 
   const owners = raw.split(",").map(normalizeNumber).filter(Boolean);
-  return owners.includes(normalizeNumber(from)) ? "owner" : "guest";
+  return owners.includes(normalizeNumber(sourceValue)) ? "owner" : "guest";
 }
 
 /*

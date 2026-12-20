@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { lexicalRelevance, sucheFreigegeben } from "./dist/wissen.mjs";
+import { lexicalRelevance, sucheFreigegeben as searchApproved } from "./dist/wissen.mjs";
 import { searchMcp, localMcp } from "./mcp.mjs";
 // Read-only enterprise connectors. Credentials are supplied by the operator,
 // never by the model, and no production Lukas tools or credentials are loaded.
@@ -310,7 +310,7 @@ async function searchDocuments(pool, user, query) {
       if (performance.now() > deadline) throw Error("Zeitlimit der Wissenssuche erreicht");
       const { rows } = await client.query("FETCH FORWARD 256 FROM authorised_chunks");
       // Stable ranking preserves newest-first ties across pages.
-      best = await sucheFreigegeben(
+      best = await searchApproved(
         async () => best.concat(rows),
         r => {
           const relevance = lexicalRelevance(query, [r.title, r.source, r.body].join(" "));

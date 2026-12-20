@@ -1,17 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
-import { sucheFreigegeben } from "../../../../lib/lukas-core/src/agent/memory-relevance";
-import { queryWords, lexicalRelevance, relevantEnough, grundform, seltenheit } from "./memory-relevance";
-import { projekteImText } from "./project-aliases";
-import { projektGedachtnis } from "./project-context";
+import { sucheFreigegeben as searchApproved } from "../../../../lib/lukas-core/src/agent/memory-relevance";
+import { queryWords, lexicalRelevance, relevantEnough, grundform as stem, seltenheit as rarity } from "./memory-relevance";
+import { projekteImText as projectsInText } from "./project-aliases";
+import { projektGedachtnis as projectMemory } from "./project-context";
 /*
  * Memory retrieval — rated searches across memories, claims, episodes AND the raw chat archive
  * stock, so not in the current model context is not synonymous with forgetting: old original
  * messages remain searchable.
  */
 import { db, pool } from "@workspace/db";
-import { rrfNormiert } from "./rrf";
+import { rrfNormiert as rrfNormalized } from "./rrf";
 import {
   memoriesTable,
   claimsTable,
@@ -21,10 +21,10 @@ import {
 } from "@workspace/db";
 import { desc, eq, isNull, ilike, or, inArray } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
-import { graphTreffer, erinnerungenZuKnoten, episodenZuIds } from "./memory-graph";
+import { graphTreffer as graphHits, erinnerungenZuKnoten as memoriesToNodes, episodenZuIds as episodesToIds } from "./memory-graph";
 import { logger } from "./logger";
 import { actionInCompound, identityConstraint, memoryWeight, isCurrentCopy, isCurrentInput } from "./memory-evidence";
-import { betreiberName } from "./operator";
+import { betreiberName as operatorName } from "./operator";
 
 /*
  * Categories that are NOT from Operator, and not from Lukas' own work, but from strangers, and when
@@ -33,7 +33,7 @@ import { betreiberName } from "./operator";
  * the detour via the memorial is the most convenient way to put something under Lukas in the long
  * term.
  */
-const FREMDE_HERKUNFT = new Set(["moltbook"]);
+const EXTERNAL_ORIGIN = new Set(["moltbook"]);
 
 const VOYAGE_MODEL = "voyage-3.5-lite";
 
@@ -141,7 +141,7 @@ async function archiveCandidates(query: string) {
   // This query goes straight to the canonical chat archive and is NOT limited to the last 300
   // memories, so Lukas can also find very old original sets. For semantic paraphrases, the
   // curated/embedded memories also help.
-  const terms = [...new Set([...projekteImText(query).flatMap(p => p.aliases), ...words])].slice(0, 18);
+  const terms = [...new Set([...projectsInText(query).flatMap(p => p.aliases), ...words])].slice(0, 18);
   const conditions = terms.map((word) => ilike(messages.content, `%${word}%`));
   return db
     .select()
@@ -162,7 +162,7 @@ async function memoryCandidates(query: string) {
   const words = queryWords(query);
   if (words.length === 0) return [];
   // Basic forms instead of full Woerter: %onlineshop% also finds "onlineshops".
-  const terms = [...new Set([...projekteImText(query).flatMap(p => p.aliases), ...words.map(grundform)])].slice(0, 12);
+  const terms = [...new Set([...projectsInText(query).flatMap(p => p.aliases), ...words.map(stem)])].slice(0, 12);
   /*
    * Each word gets its own place. With a common OR and a border, a common word ("Anna" is in
    * hundreds of notes after a year) filled the whole list, and the one note with the rare word
@@ -190,16 +190,16 @@ async function memoryCandidates(query: string) {
  * density (ts_rank_cd, BM25-like). The GIN index from Migration 0017 makes it fast; without an index
  * or an error, the function simply does not deliver anything – the rest of the search remains.
  */
-export async function volltextKandidaten(query: string, grenze = 40): Promise<{ memories: number[]; claims: number[] }> {
+async function fullTextCandidates(query: string, limitValue = 40): Promise<{ memories: number[]; claims: number[] }> {
   if (!queryWords(query).length) return { memories: [], claims: [] };
   try {
     const [m, c] = await Promise.all([
       pool.query<{ id: number }>(`SELECT id FROM lukas_memories
         WHERE gueltig_bis IS NULL AND to_tsvector('german', content) @@ websearch_to_tsquery('german', $1)
-        ORDER BY ts_rank_cd(to_tsvector('german', content), websearch_to_tsquery('german', $1)) DESC LIMIT $2`, [oderAnfrage(query), grenze]),
+        ORDER BY ts_rank_cd(to_tsvector('german', content), websearch_to_tsquery('german', $1)) DESC LIMIT $2`, [oderEnquiry(query), limitValue]),
       pool.query<{ id: number }>(`SELECT id FROM lukas_claims
         WHERE to_tsvector('german', subject || ' ' || predicate || ' ' || value) @@ websearch_to_tsquery('german', $1)
-        ORDER BY ts_rank_cd(to_tsvector('german', subject || ' ' || predicate || ' ' || value), websearch_to_tsquery('german', $1)) DESC LIMIT $2`, [oderAnfrage(query), grenze]),
+        ORDER BY ts_rank_cd(to_tsvector('german', subject || ' ' || predicate || ' ' || value), websearch_to_tsquery('german', $1)) DESC LIMIT $2`, [oderEnquiry(query), limitValue]),
     ]);
     return { memories: m.rows.map(r => r.id), claims: c.rows.map(r => r.id) };
   } catch (err) {
@@ -209,7 +209,7 @@ export async function volltextKandidaten(query: string, grenze = 40): Promise<{ 
 }
 
 /** websearch_to_tsquery connects with AND; a question should count with a hit. */
-export function oderAnfrage(query: string): string {
+function oderEnquiry(query: string): string {
   return queryWords(query).slice(0, 12).join(" OR ");
 }
 
@@ -220,7 +220,7 @@ export function oderAnfrage(query: string): string {
  * praezise part of the answer is already fetched over edges, and the run only has to be obtained
  * instead of searching.
  */
-const BREIT = { memories: 500, claims: 300, episodes: 150 };
+const WIDE = { memories: 500, claims: 300, episodes: 150 };
 const ENG = { memories: 150, claims: 80, episodes: 50 };
 
 export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[]> {
@@ -231,44 +231,44 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
    * First, the graph: two indexed queries that enter the named thing and go one or two edges, and
    * then the result decides how wide you still have to search.
    */
-  const graph = await graphTreffer(q, Math.max(3, Math.ceil(limit / 2)));
-  const gezielt = graph.einstieg.length > 0;
-  const budget = gezielt ? ENG : BREIT;
+  const graph = await graphHits(q, Math.max(3, Math.ceil(limit / 2)));
+  const targeted = graph.einstieg.length > 0;
+  const budget = targeted ? ENG : WIDE;
 
-  const [neuesteMemories, neuesteClaims, episodes, archive, graphMemories, graphEpisoden, stichwortMemories, volltext] = await Promise.all([
+  const [latestMemories, latestClaims, episodes, archive, graphMemories, graphEpisodes, keywordMemories, fullText] = await Promise.all([
     db.select().from(memoriesTable).where(isNull(memoriesTable.gueltigBis)).orderBy(desc(memoriesTable.createdAt)).limit(budget.memories),
     db.select().from(claimsTable).orderBy(desc(claimsTable.observedAt)).limit(budget.claims),
     db.select().from(episodesTable).orderBy(desc(episodesTable.startedAt)).limit(budget.episodes),
     archiveCandidates(q),
-    gezielt ? erinnerungenZuKnoten(graph.einstieg, 8) : Promise.resolve([]),
-    gezielt ? episodenZuIds(graph.episodenIds, 3) : Promise.resolve([]),
+    targeted ? memoriesToNodes(graph.einstieg, 8) : Promise.resolve([]),
+    targeted ? episodesToIds(graph.episodenIds, 3) : Promise.resolve([]),
     memoryCandidates(q),
-    volltextKandidaten(q),
+    fullTextCandidates(q),
   ]);
   // Latest plus all keyword hits, without doubles — see memoryCandidates.
-  const gesehen = new Set(neuesteMemories.map((m) => m.id));
-  let memories = [...neuesteMemories, ...stichwortMemories.filter((m) => !gesehen.has(m.id))];
-  for (const m of memories) gesehen.add(m.id);
+  const seenValue = new Set(latestMemories.map((m) => m.id));
+  let memories = [...latestMemories, ...keywordMemories.filter((m) => !seenValue.has(m.id))];
+  for (const m of memories) seenValue.add(m.id);
   // Full text hits that are neither new nor by keyword (e.g. other word form).
-  const fehlendeMemories = volltext.memories.filter((id) => !gesehen.has(id));
-  if (fehlendeMemories.length) memories.push(...await db.select().from(memoriesTable).where(inArray(memoriesTable.id, fehlendeMemories)));
+  const missingMemories = fullText.memories.filter((id) => !seenValue.has(id));
+  if (missingMemories.length) memories.push(...await db.select().from(memoriesTable).where(inArray(memoriesTable.id, missingMemories)));
   // Replaced memories (gueltig_bis set) are history, not current knowledge.
   memories = memories.filter((m) => !m.gueltigBis && !isCurrentCopy(m.category, m.content));
-  const claimIds = new Set(neuesteClaims.map((c) => c.id));
-  const fehlendeClaims = volltext.claims.filter((id) => !claimIds.has(id));
-  const claims = fehlendeClaims.length
-    ? [...neuesteClaims, ...await db.select().from(claimsTable).where(inArray(claimsTable.id, fehlendeClaims))]
-    : neuesteClaims;
+  const claimIds = new Set(latestClaims.map((c) => c.id));
+  const missingClaims = fullText.claims.filter((id) => !claimIds.has(id));
+  const claims = missingClaims.length
+    ? [...latestClaims, ...await db.select().from(claimsTable).where(inArray(claimsTable.id, missingClaims))]
+    : latestClaims;
 
   const queryVec = (await embed([q]))?.[0] ?? null;
 
   // Rare question words count more (see Rarity); measured by the loaded memories.
-  const gewichtung = seltenheit(q, memories.map((m) => m.content));
+  const weight = rarity(q, memories.map((m) => m.content));
   const relevance = (text: string, vec: number[] | null): number => {
-    const lex = lexicalRelevance(q, text, gewichtung);
+    const lex = lexicalRelevance(q, text, weight);
     if (queryVec && vec) {
       const sem = Math.max(0, cosine(queryVec, vec));
-      return Math.max(lex, sem >= 0.72 && (!projekteImText(q).length || lex > 0) ? sem : 0);
+      return Math.max(lex, sem >= 0.72 && (!projectsInText(q).length || lex > 0) ? sem : 0);
     }
     return lex;
   };
@@ -296,11 +296,11 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     hits.push({
       kind: "memory",
       id: m.id,
-      text: `[Erinnerung|${m.category}${FREMDE_HERKUNFT.has(m.category) ? " — FREMDE QUELLE, unbestätigt" : ""}] ${m.content}`,
+      text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? " — FREMDE QUELLE, unbestätigt" : ""}] ${m.content}`,
       score: 0.95 * (m.importance / 10),
     });
   }
-  for (const e of graphEpisoden) {
+  for (const e of graphEpisodes) {
     if (!e.summary || !relevantEnough(q, e.summary)) continue;
     hits.push({
       kind: "episode",
@@ -315,21 +315,21 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
    * increase the base value (up to +60%). A full text hit is a real word root hit and therefore
    * comes at least to 0.25.
    */
-  const imVolltext = new Set(volltext.memories);
-  const semantisch = queryVec ? memories.filter((m) => m.embedding).map((m) => [m.id, cosine(queryVec, m.embedding!)] as const)
+  const imFullText = new Set(fullText.memories);
+  const semantic = queryVec ? memories.filter((m) => m.embedding).map((m) => [m.id, cosine(queryVec, m.embedding!)] as const)
     .sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id]) => id) : [];
   // A nearly complete competing description may be a newer revision even
   // if the old note was never explicitly retired. Preserve recency in this
   // case. Reuse the lexical scores from fusion instead of rescoring the pool.
-  const lexical = new Map(memories.map(m => [m.id, lexicalRelevance(q, m.content, gewichtung)]));
-  const roots = new Set(terms.map(grundform));
+  const lexical = new Map(memories.map(m => [m.id, lexicalRelevance(q, m.content, weight)]));
+  const roots = new Set(terms.map(stem));
   const distinctStrong = new Set<string>();
   for (const m of memories) {
     if (lexical.get(m.id)! < 0.7 || roots.size < 2) continue;
     // One compound word can partially match multiple query terms. Require
     // separate words before treating it as corroboration or competition.
     const words = m.content.normalize("NFC").toLocaleLowerCase("de").match(/[\p{L}\p{N}]+/gu) ?? [];
-    const matched = new Set(words.map(grundform).filter(w => roots.has(w)));
+    const matched = new Set(words.map(stem).filter(w => roots.has(w)));
     if (matched.size >= 2) distinctStrong.add(m.content.normalize("NFC").toLowerCase());
     if (distinctStrong.size > 1) break;
   }
@@ -340,32 +340,32 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   let ranking = lexical;
   if (action) {
     const expanded = memories.map(m => {
-      const verb = !FREMDE_HERKUNFT.has(m.category) && m.category !== "conversation" && action(m.content);
+      const verb = !EXTERNAL_ORIGIN.has(m.category) && m.category !== "conversation" && action(m.content);
       return verb ? m.content + " " + verb : m.content;
     });
-    const weights = seltenheit(q, expanded);
+    const weights = rarity(q, expanded);
     ranking = new Map(memories.map((m, i) => [m.id,
       Math.max(lexical.get(m.id)!, lexicalRelevance(q, expanded[i]!, weights))]));
   }
-  const lexikalisch = (await sucheFreigegeben(async () => memories,
+  const lexicalValue = (await searchApproved(async () => memories,
     m => ranking.get(m.id)!, 40)).map(m => m.id);
-  const fusion = rrfNormiert([volltext.memories, semantisch, lexikalisch]);
-  const imClaimVolltext = new Set(volltext.claims);
+  const fusion = rrfNormalized([fullText.memories, semantic, lexicalValue]);
+  const imClaimFullText = new Set(fullText.claims);
 
   for (const m of memories) {
     let rel = ranking.get(m.id)!;
     if (queryVec && m.embedding) rel = Math.max(rel, relevance(m.content, m.embedding));
     const complete = distinctStrong.size === 1 && lexical.get(m.id)! >= 0.95 &&
-      m.category !== "conversation" && !FREMDE_HERKUNFT.has(m.category) &&
+      m.category !== "conversation" && !EXTERNAL_ORIGIN.has(m.category) &&
       distinctStrong.has(m.content.normalize("NFC").toLowerCase()) && lexicalRelevance(q, m.content) >= 0.95;
     // Full text only highlights what also carries a word of question (otherwise root coincidence).
-    if (imVolltext.has(m.id) && rel > 0) rel = Math.max(rel, 0.25);
+    if (imFullText.has(m.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
     rel *= 1 + 0.6 * (fusion.get(m.id) ?? 0);
     hits.push({
       kind: "memory",
       id: m.id,
-      text: `[Erinnerung|${m.category}${FREMDE_HERKUNFT.has(m.category) ? " — FREMDE QUELLE, unbestätigt" : ""}] ${m.content}`,
+      text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? " — FREMDE QUELLE, unbestätigt" : ""}] ${m.content}`,
       score: rel * 0.9 * (m.importance / 10) * memoryWeight(m.content,
         (Date.now() - m.createdAt.getTime()) / 86400000, complete),
     });
@@ -374,7 +374,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   for (const c of claims) {
     if (c.status === "retracted") continue;
     let rel = relevance(`${c.subject} ${c.predicate} ${c.value}`, c.embedding);
-    if (imClaimVolltext.has(c.id) && rel > 0) rel = Math.max(rel, 0.25);
+    if (imClaimFullText.has(c.id) && rel > 0) rel = Math.max(rel, 0.25);
     if (rel < 0.18) continue;
     hits.push({
       kind: "claim",
@@ -409,7 +409,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
     if (isCurrentInput(m.id)) continue;
     const rel = lexicalRelevance(q, m.content);
     if (rel < 0.18) continue;
-    const speaker = m.role === "assistant" ? "Lukas" : betreiberName();
+    const speaker = m.role === "assistant" ? "Lukas" : operatorName();
     if (m.role === "assistant" || m.role === "user") {
       const copy = speaker + ": " + m.content.trim();
       if (copy.length <= 4000 && consistent(m.content)) dashboardCopies.add(m.role + "\n" + copy);
@@ -457,7 +457,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
 
 export async function memoryContextFor(query: string, limit = 6): Promise<string> {
   const hits = await searchMemory(query, limit);
-  return projektGedachtnis(query, hits);
+  return projectMemory(query, hits);
 }
 
 /*
@@ -476,27 +476,33 @@ export async function memoryContextFor(query: string, limit = 6): Promise<string
  * compare the number, throws away real hits and never notice it – it is just something missing,
  * there is nothing wrong.
  */
-export function waehleOhneDoppel(
+function chooseWithoutDuplicate(
   hits: MemoryHit[],
   limit: number,
-  ausser: Set<number>,
+  except: Set<number>,
 ): MemoryHit[] {
-  return hits.filter((h) => !(h.kind === "memory" && ausser.has(h.id))).slice(0, limit);
+  return hits.filter((h) => !(h.kind === "memory" && except.has(h.id))).slice(0, limit);
 }
 
-export async function memoryContextOhne(
+async function memoryContextWithout(
   query: string,
   limit: number,
-  ausser: Set<number>,
+  except: Set<number>,
 ): Promise<string> {
-  if (ausser.size === 0) return memoryContextFor(query, limit);
+  if (except.size === 0) return memoryContextFor(query, limit);
 
   /*
    * BREET HOLEN, then select. If you just cut, you might leave five of eight hits — then the search
    * will punish you for any memory that was already important enough to stand on top.
    */
-  const hits = await searchMemory(query, limit + ausser.size);
-  const available = waehleOhneDoppel(hits, hits.length, ausser);
-  const uebrig = prioritizeReferences(query, available).slice(0, limit);
-  return projektGedachtnis(query, uebrig);
+  const hits = await searchMemory(query, limit + except.size);
+  const available = chooseWithoutDuplicate(hits, hits.length, except);
+  const remaining = prioritizeReferences(query, available).slice(0, limit);
+  return projectMemory(query, remaining);
 }
+
+// Preserve the existing module API for consumers.
+export { fullTextCandidates as volltextKandidaten };
+export { oderEnquiry as oderAnfrage };
+export { chooseWithoutDuplicate as waehleOhneDoppel };
+export { memoryContextWithout as memoryContextOhne };

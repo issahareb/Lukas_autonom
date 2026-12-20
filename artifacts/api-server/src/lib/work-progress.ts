@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isTaskContinuation } from "./ai/model-router";
-import { istMisserfolg } from "./tool-result";
+import { istMisserfolg as isFailure } from "./tool-result";
 import { logger } from "./logger";
 import { isToolFreeTask } from "./tool-selection";
 import { isParallelRead } from "./tool-batch";
@@ -103,7 +103,7 @@ export async function finishWorkStep(call: Call, result: string, failed: boolean
   // its response was lost. Never turn that uncertainty into a retry mandate.
   step.status = failed === "cancelled" ? "cancelled" : failed
     ? isParallelRead(call.name) ? "failed" : "uncertain"
-    : explicitlyUncertain ? "uncertain" : istMisserfolg(result) ? "failed" : "returned";
+    : explicitlyUncertain ? "uncertain" : isFailure(result) ? "failed" : "returned";
   step.ergebnis = safeText(result, 8000);
   await work.save();
 }
@@ -112,17 +112,17 @@ export async function finishWorkStep(call: Call, result: string, failed: boolean
  * On real Postgres it is double-mapped; on PGlite (lib/db/pglite.mjs) all connections share one
  * session, where the Advisory Lock does not exclude two trains in the same process.
  */
-const laufendeScopes = new Set<string>();
+const runningScopes = new Set<string>();
 
 /** A connection-scoped lock also protects overlapping deploys and releases on crash. */
 export async function withWorkProgress<T>(scope: string | undefined, task: string, fn: () => Promise<T>): Promise<T> {
   if (!scope || !process.env.DATABASE_URL || process.env.LUKAS_WORK_PROGRESS === "false" || isToolFreeTask(task)) return current.exit(fn);
-  if (laufendeScopes.has(scope)) throw new Error("Dieser Auftrag wird bereits bearbeitet. Bitte den laufenden Zug abwarten.");
-  laufendeScopes.add(scope);
-  try { return await mitDbSperre(scope, task, fn); } finally { laufendeScopes.delete(scope); }
+  if (runningScopes.has(scope)) throw new Error("Dieser Auftrag wird bereits bearbeitet. Bitte den laufenden Zug abwarten.");
+  runningScopes.add(scope);
+  try { return await withDbLock(scope, task, fn); } finally { runningScopes.delete(scope); }
 }
 
-async function mitDbSperre<T>(scope: string, task: string, fn: () => Promise<T>): Promise<T> {
+async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>): Promise<T> {
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 10_000, keepAlive: true });
   let held = false;

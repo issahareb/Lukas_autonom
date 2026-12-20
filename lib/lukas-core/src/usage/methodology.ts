@@ -1,19 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /** No model call and no prompt text is persisted by this classifier. Labels are descriptive, never a proof of equal difficulty. */
-export const MESSVERSION = 2;
+const MEASUREMENT_VERSION = 2;
 export function messRevision(): string | null {
   return process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.LUKAS_BUILD_REVISION ?? null;
 }
-export function aufgabenart(text: string, profil?: string): string {
-  if (profil === 'code' || /\b(code|coding|repository|github|refactor|typescript|javascript|python|bug|build|deploy|skript|implementier\w*)\b/i.test(text)) return 'coding';
+function typeOfTask(text: string, profile?: string): string {
+  if (profile === 'code' || /\b(code|coding|repository|github|refactor|typescript|javascript|python|bug|build|deploy|skript|implementier\w*)\b/i.test(text)) return 'coding';
   if (/\b(seo|suchanfragen|impressionen|search console|sichtbarkeit|analytics|aufrufzahlen|kennzahlen)\b/i.test(text)) return 'analyse';
   if (/\b(text|entwurf|angebot|anschreiben|email|e-mail|schreib\w*)\b/i.test(text)) return 'entwurf';
   if (/\b(recherch\w*|vergleich\w*|quelle\w*|such\w*)\b/i.test(text)) return 'recherche';
   return 'allgemein';
 }
-export type Fallstudie = { serie: string; fall: string; abnahme: string };
-export function pruefeFallstudie(value: unknown): Fallstudie | undefined {
+type CaseStudy = { serie: string; fall: string; abnahme: string };
+function checkCaseStudy(value: unknown): CaseStudy | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RangeError('Ungültige Fallstudie.');
   const v = value as Record<string, unknown>;
@@ -43,7 +43,7 @@ const detailGroups = new Set([
 ]);
 
 /** Only retain the supported top-level fields and one layer of provider details. */
-export function usageBeleg(value: unknown): Record<string, unknown> | undefined {
+function usageReceipt(value: unknown): Record<string, unknown> | undefined {
   function pick(input: unknown, nested: boolean): Record<string, unknown> | undefined {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
     const out: Record<string, unknown> = {};
@@ -60,11 +60,19 @@ export function usageBeleg(value: unknown): Record<string, unknown> | undefined 
   }
   return pick(value, false);
 }
-export const METHODIK = {
-  version: MESSVERSION,
+const METHODOLOGY = {
+  version: MEASUREMENT_VERSION,
   einheit: 'Provider-gemeldete Tokens. Cache-Kategorien disjunkt. Reasoning ist Teil der Ausgabe, kein zusätzlicher Verbrauch.',
   aufteilung: 'Kanal, Aufgabenart, Auftrag, Modell, Phase, Unterauftrag. Kontextanteile in Zeichen, keine erfundenen Tokenanteile.',
   abnahme: 'Antwort erstellt ist kein Erfolg. Erfolg nur nach gesonderter Abnahme mit Beleg; Kosten fehlgeschlagener Versuche bleiben enthalten.',
   vergleich: 'Gleiche Serie/Fall-ID, Abnahmekriterium, Aufgabenart und Kanal. Vollständige geschlossene UTC-Tage; aktuelle Zeiträume gesondert. Keine kausale Aussage aus bloßen Wochensummen.',
   grenzen: ['Kein Rechnungsabgleich und keine Eurokosten ohne belegte Tarife.', 'Live-Sprache: gemeldete Sekunden separat. Audio-Transkription, Telnyx und ElevenLabs sind nicht vollständig in Texttokens enthalten.', 'Direkte VPS-Python-Aufrufe haben keinen zentralen Tokenbeleg. Deshalb keine Behauptung einer vollständigen Gesamt-Abdeckung.', 'SDK-interne Wiederholungen ohne Providerbeleg sind nicht einzeln auflösbar. Abgebrochene Streams können bezahlte Tokens ohne Nutzungsbeleg haben.'],
 };
+
+// Preserve the existing module API for consumers.
+export { MEASUREMENT_VERSION as MESSVERSION };
+export { typeOfTask as aufgabenart };
+export type { CaseStudy as Fallstudie };
+export { checkCaseStudy as pruefeFallstudie };
+export { usageReceipt as usageBeleg };
+export { METHODOLOGY as METHODIK };

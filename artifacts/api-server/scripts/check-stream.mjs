@@ -13,8 +13,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const dir = mkdtempSync(join(process.cwd(), ".strom-check-"));
-const attrappe = join(dir, "attrappe.mjs");
-writeFileSync(attrappe, `
+const mock = join(dir, "attrappe.mjs");
+writeFileSync(mock, `
 globalThis.__oa = { anfragen: [], modus: "strom" };
 export const openai = { responses: { create: async (req) => {
   globalThis.__oa.anfragen.push(req);
@@ -40,8 +40,8 @@ writeFileSync(entry, [
 ].join("\n"));
 await build({
   entryPoints: [entry], bundle: true, format: "esm", platform: "node", outfile: join(dir, "t.mjs"),
-  alias: { "@workspace/integrations-openai-ai": attrappe },
-  plugins: [{ name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe })); } }],
+  alias: { "@workspace/integrations-openai-ai": mock },
+  plugins: [{ name: "a", setup(b) { b.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock })); } }],
   logLevel: "silent",
 });
 const m = await import(pathToFileURL(join(dir, "t.mjs")));
@@ -50,8 +50,8 @@ rmSync(dir, { recursive: true, force: true });
 let checks = 0;
 const equal = (n, a, e) => { assert.deepEqual(a, e, n); checks++; };
 const ok = (n, v) => { assert.ok(v, n); checks++; };
-const sammle = () => { const d = []; return { d, on: (x) => d.push(x), text: () => d.filter((x) => x.art === "text").map((x) => x.text).join(""), denken: () => d.filter((x) => x.art === "denken").map((x) => x.text).join("") }; };
-const sse = (teile) => new Response(new ReadableStream({ start(c) { const e = new TextEncoder(); for (const t of teile) c.enqueue(e.encode(t)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
+const collect = () => { const d = []; return { d, on: (x) => d.push(x), text: () => d.filter((x) => x.art === "text").map((x) => x.text).join(""), denken: () => d.filter((x) => x.art === "denken").map((x) => x.text).join("") }; };
+const sse = (parts) => new Response(new ReadableStream({ start(c) { const e = new TextEncoder(); for (const t of parts) c.enqueue(e.encode(t)); c.close(); } }), { headers: { "content-type": "text/event-stream" } });
 const route = (provider, model = "m") => ({ provider, model, profile: "general", reason: "Test" });
 const tools = [{ type: "function", function: { name: "web_search", description: "s", parameters: { type: "object", properties: {} } } }];
 
@@ -61,7 +61,7 @@ for await (const e of m.sseEreignisse(sse(["event: a\nda", "ta: {\"x\":1}\n\n: p
 equal("SSE ueber Paketgrenzen", ev, [{ event: "a", data: '{"x":1}' }, { event: undefined, data: "[DONE]" }]);
 
 // --- OpenAI Responses-Stream ---
-const s1 = sammle();
+const s1 = collect();
 const r1 = await m.callLukasModel({ route: { ...route("openai", "gpt-6.3-sol"), profile: "reasoning" }, messages: [{ role: "user", content: "Hi" }], onDelta: s1.on });
 equal("OpenAI: Text gestreamt", s1.text(), "Hallo Welt");
 equal("OpenAI: Denkweg gestreamt", s1.denken(), "Ich ueberlege\n\n");
@@ -70,25 +70,25 @@ ok("OpenAI: Summary requested", globalThis.__oa.anfragen.at(-1).reasoning?.summa
 await m.callLukasModel({ route: route("openai", "gpt-6.3-terra"), messages: [{ role: "user", content: "Hi" }] });
 equal("OpenAI ohne onDelta: kein Stream", globalThis.__oa.anfragen.at(-1).stream, undefined);
 globalThis.__oa.modus = "kaputt";
-const s2 = sammle();
+const s2 = collect();
 const r2 = await m.callLukasModel({ route: route("openai", "gpt-6.3-terra"), messages: [{ role: "user", content: "Hi" }], onDelta: s2.on });
 equal("Proxy ohne Stream: Einzelaufruf liefert trotzdem", r2.content, "Hallo Welt");
 globalThis.__oa.modus = "verifiziert";
-const vorher = globalThis.__oa.anfragen.length;
+const before = globalThis.__oa.anfragen.length;
 const r3 = await m.callLukasModel({ route: { ...route("openai", "gpt-6.3-sol"), profile: "reasoning" }, messages: [{ role: "user", content: "Hi" }], onDelta: () => {} });
 equal("Ohne Verifizierung: weiter ohne Denk-Zusammenfassung", r3.content, "Hallo Welt");
-ok("...and streamed", globalThis.__oa.anfragen.slice(vorher).some((a) => a.stream && !a.reasoning?.summary));
+ok("...and streamed", globalThis.__oa.anfragen.slice(before).some((a) => a.stream && !a.reasoning?.summary));
 globalThis.__oa.modus = "strom";
 const r4 = await m.callLukasModel({ route: route("openai", "gpt-6.3-terra"), messages: [{ role: "user", content: "Hi" }], onDelta: () => { throw new Error("Anzeige kaputt"); } });
 equal("Fehler in der Anzeige kostet den Aufruf nicht", r4.content, "Hallo Welt");
 
 // --- OpenRouter / lokal: chat/completions-Stream ---
 process.env.OPENROUTER_API_KEY = "or-test";
-const echterFetch = globalThis.fetch;
-let letzteAnfrage;
+const realFetch = globalThis.fetch;
+let lastEnquiry;
 globalThis.fetch = async (url, init) => {
-  letzteAnfrage = { url: String(url), body: JSON.parse(init.body) };
-  if (!letzteAnfrage.body.stream) return new Response(JSON.stringify({ choices: [{ message: { content: "einzeln" }, finish_reason: "stop" }] }), { status: 200 });
+  lastEnquiry = { url: String(url), body: JSON.parse(init.body) };
+  if (!lastEnquiry.body.stream) return new Response(JSON.stringify({ choices: [{ message: { content: "einzeln" }, finish_reason: "stop" }] }), { status: 200 });
   const c = (o) => `data: ${JSON.stringify(o)}\n\n`;
   return sse([
     c({ id: "gen-1", model: "x", choices: [{ delta: { reasoning: "Denke…", reasoning_details: [{ type: "reasoning.text", text: "Den", index: 0 }] } }] }),
@@ -100,22 +100,22 @@ globalThis.fetch = async (url, init) => {
     "data: [DONE]\n\n",
   ]);
 };
-const s5 = sammle();
+const s5 = collect();
 const r5 = await m.callLukasModel({ route: route("local", "moonshotai/kimi-k3"), messages: [{ role: "user", content: "Hi" }], tools, onDelta: s5.on });
-ok("Local: stream + include_usage requested", letzteAnfrage.body.stream === true && letzteAnfrage.body.stream_options?.include_usage === true);
+ok("Local: stream + include_usage requested", lastEnquiry.body.stream === true && lastEnquiry.body.stream_options?.include_usage === true);
 equal("Lokal: Text gestreamt", s5.text(), "Ich suche.");
 equal("Lokal: Denkweg gestreamt", s5.denken(), "Denke…");
 equal("Lokal: Werkzeug aus Stuecken", r5.toolCalls, [{ id: "call_1", name: "web_search", arguments: '{"q":"lukas"}' }]);
 equal("Lokal: reasoning_details zusammengefuegt", r5.reasoningDetails, [{ type: "reasoning.text", text: "Denke…", index: 0, signature: "sig" }]);
 equal("Lokal: Kosten aus Stream-Verbrauch", r5.kostenUsd, 0.001);
 await m.callLukasModel({ route: route("local", "moonshotai/kimi-k3"), messages: [{ role: "user", content: "Hi" }] });
-equal("Lokal ohne onDelta: kein Stream", letzteAnfrage.body.stream, false);
+equal("Lokal ohne onDelta: kein Stream", lastEnquiry.body.stream, false);
 
 // --- Anthropic ---
 process.env.ANTHROPIC_API_KEY = "ant-test";
 globalThis.fetch = async (url, init) => {
-  letzteAnfrage = { url: String(url), body: JSON.parse(init.body) };
-  const e = (typ, o) => `event: ${typ}\ndata: ${JSON.stringify({ type: typ, ...o })}\n\n`;
+  lastEnquiry = { url: String(url), body: JSON.parse(init.body) };
+  const e = (typeValue, o) => `event: ${typeValue}\ndata: ${JSON.stringify({ type: typeValue, ...o })}\n\n`;
   return sse([
     e("message_start", { message: { id: "msg_1", model: "claude-sonnet-5-5", usage: { input_tokens: 30, cache_read_input_tokens: 4 } } }),
     e("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
@@ -129,9 +129,9 @@ globalThis.fetch = async (url, init) => {
     e("message_stop", {}),
   ]);
 };
-const s6 = sammle();
+const s6 = collect();
 const r6 = await m.callLukasModel({ route: route("anthropic", "claude-sonnet-5-5"), messages: [{ role: "user", content: "Hi" }], tools, onDelta: s6.on });
-ok("Anthropic: Stream Requested", letzteAnfrage.body.stream === true);
+ok("Anthropic: Stream Requested", lastEnquiry.body.stream === true);
 equal("Anthropic: Text gestreamt", s6.text(), "Moment");
 equal("Anthropic: Werkzeug mit Argumenten", r6.toolCalls, [{ id: "tu_1", name: "web_search", arguments: '{"q":"wetter"}' }]);
 equal("Anthropic: Abschlussgrund", r6.finishReason, "tool_calls");
@@ -139,16 +139,16 @@ ok("Anthropic: Consumption from Start and End", r6.usage?.rein > 0 && r6.usage?.
 
 // --- Google: 400 on stream -> Single call ---
 process.env.GEMINI_API_KEY = "g-test";
-const googleAnfragen = [];
+const googleEnquiries = [];
 globalThis.fetch = async (url, init) => {
   const body = JSON.parse(init.body);
-  googleAnfragen.push(body);
+  googleEnquiries.push(body);
   if (body.stream) return new Response("stream_options unbekannt", { status: 400 });
   return new Response(JSON.stringify({ choices: [{ message: { content: "von Gemini" }, finish_reason: "stop" }] }), { status: 200 });
 };
 const r7 = await m.callLukasModel({ route: route("google", "gemini-3.1-pro"), messages: [{ role: "user", content: "Hi" }], onDelta: () => {} });
 equal("Google: ohne Stream-Unterstuetzung trotzdem Antwort", r7.content, "von Gemini");
-equal("Google: genau ein Einzel-Nachversuch", googleAnfragen.map((b) => b.stream), [true, false]);
+equal("Google: genau ein Einzel-Nachversuch", googleEnquiries.map((b) => b.stream), [true, false]);
 
-globalThis.fetch = echterFetch;
+globalThis.fetch = realFetch;
 console.log(`OK — ${checks} Stream-Pruefungen: OpenAI, OpenRouter/lokal, Anthropic, Google, Rueckfall ohne Stream, Denkweg.`);

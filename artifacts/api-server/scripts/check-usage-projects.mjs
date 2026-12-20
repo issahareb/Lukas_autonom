@@ -35,7 +35,7 @@ export * from './src/lib/live-usage';
 export * from '@workspace/db';
 `, resolveDir: process.cwd() }, outfile, bundle: true, platform: "node", format: "esm", alias: { "@workspace/db": stub, "drizzle-orm": stub }, logLevel: "silent" });
   const m = await import(outfile);
-  const jetzt = new Date("2026-10-05T00:01:00Z");
+  const now = new Date("2026-10-05T00:01:00Z");
   const costs = [
     { tag: "2026-10-04", provider: "openai", model: "same", aufrufe: 4, rein: 1_000_000, raus: 200_000, ausCache: 400_000, inCache: 0 },
     { tag: "2026-10-04", provider: "openai", model: "same", quelle: "chat", aufrufe: 2, rein: 10, raus: 20, ausCache: 30, inCache: 40 },
@@ -43,9 +43,9 @@ export * from '@workspace/db';
   ];
   const live = [
     { model: "gpt-live-1", quelle: "telefon", sekunden: 90, beendet: true, gestartetAt: new Date("2026-10-04T23:59:00Z") },
-    { model: "gpt-live-1", quelle: "telefon", sekunden: null, beendet: false, gestartetAt: jetzt },
+    { model: "gpt-live-1", quelle: "telefon", sekunden: null, beendet: false, gestartetAt: now },
   ];
-  const r = m.fasseVerbrauchZusammen(costs, live, 14, jetzt);
+  const r = m.fasseVerbrauchZusammen(costs, live, 14, now);
   assert.match(m.formatiereVerbrauch(r), /Cache-Lesen 30 \(38 % der Eingabe\)/, "reads divided by fresh + reads + writes");
   assert.equal(r.tageswerte.length, 14);
   const yesterday = r.tageswerte.at(-2), today = r.tageswerte.at(-1);
@@ -96,13 +96,13 @@ export * from '@workspace/db';
   assert.ok(!m.projektGedachtnis("Allgemeine Frage",sources).includes("[Projektkontext:"));
 
   const old = { createdAt: new Date("2026-09-01"), geprueftAt: null };
-  assert.equal(m.meldungIstVeraltet(old, jetzt.getTime()), true);
-  assert.equal(m.meldungIstVeraltet({ ...old, geprueftAt: jetzt }, jetzt.getTime()), false);
+  assert.equal(m.meldungIstVeraltet(old, now.getTime()), true);
+  assert.equal(m.meldungIstVeraltet({ ...old, geprueftAt: now }, now.getTime()), false);
   assert.equal(m.normalisiereBetreff("  MARKTBB — Zugang fehlt! "), m.normalisiereBetreff("MarktBB: Zugang fehlt"));
 
   let rows = [
-    { id: 1, betreff: "Doppel", text: "Quelle vollständig", dringend: true, status: "offen", createdAt: jetzt },
-    { id: 2, betreff: "Ziel", text: "Ziel vollständig", dringend: false, status: "offen", createdAt: jetzt },
+    { id: 1, betreff: "Doppel", text: "Quelle vollständig", dringend: true, status: "offen", createdAt: now },
+    { id: 2, betreff: "Ziel", text: "Ziel vollständig", dringend: false, status: "offen", createdAt: now },
   ];
   const tx = {
     select: () => ({ from: () => ({ where: pred => ({ orderBy: () => ({ for: async lock => { assert.equal(lock, "update"); return rows.filter(pred); } }) }) }) }),

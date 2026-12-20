@@ -24,28 +24,28 @@ await build({
   logLevel: "silent",
 });
 
-const { fehlerText, netzDiagnose } = await import(`file://${out}`);
+const { fehlerText: errorText, netzDiagnose: networkDiagnose } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
-let fehler = 0;
-const pruefe = (was, bedingung) => {
-  if (!bedingung) { console.error(`FEHLER: ${was}`); fehler++; }
+let errorValue = 0;
+const check = (was, condition) => {
+  if (!condition) { console.error(`FEHLER: ${was}`); errorValue++; }
 };
 
 /** This is what a failed fetch in Node really looks like. */
-const wieNode = (ursacheText, code) => {
-  const ursache = Object.assign(new Error(ursacheText), code ? { code } : {});
-  return Object.assign(new TypeError("fetch failed"), { cause: ursache });
+const howNode = (causeText, code) => {
+  const causeValue = Object.assign(new Error(causeText), code ? { code } : {});
+  return Object.assign(new TypeError("fetch failed"), { cause: causeValue });
 };
 
 // The cause comes with Strategie — — • • Edelstein –
 {
-  const err = wieNode("getaddrinfo ENOTFOUND api.github.com", "ENOTFOUND");
-  const text = fehlerText(err);
-  pruefe("The external message remains", text.includes("fetch failed"));
-  pruefe("And the real cause is there.", text.includes("ENOTFOUND"));
-  pruefe("samt Host", text.includes("api.github.com"));
-  pruefe(
+  const err = howNode("getaddrinfo ENOTFOUND api.github.com", "ENOTFOUND");
+  const text = errorText(err);
+  check("The external message remains", text.includes("fetch failed"));
+  check("And the real cause is there.", text.includes("ENOTFOUND"));
+  check("samt Host", text.includes("api.github.com"));
+  check(
     "sie ist NICHT mehr nur 'fetch failed'",
     text !== "fetch failed" && text.length > "fetch failed".length,
   );
@@ -57,26 +57,26 @@ const wieNode = (ursacheText, code) => {
  * last level is the usable one.
  */
 {
-  const innen = Object.assign(new Error("connect ETIMEDOUT 1.2.3.4:443"), { code: "ETIMEDOUT" });
-  const mitte = Object.assign(new Error("Connect Timeout Error"), {
-    cause: innen,
+  const inside = Object.assign(new Error("connect ETIMEDOUT 1.2.3.4:443"), { code: "ETIMEDOUT" });
+  const center = Object.assign(new Error("Connect Timeout Error"), {
+    cause: inside,
     code: "UND_ERR_CONNECT_TIMEOUT",
   });
-  const aussen = Object.assign(new TypeError("fetch failed"), { cause: mitte });
-  const text = fehlerText(aussen);
-  pruefe("All three levels arrive", /fetch failed/.test(text) && /ETIMEDOUT/.test(text));
-  pruefe("in the correct order, outside inwards", text.indexOf("fetch failed") === 0);
+  const outside = Object.assign(new TypeError("fetch failed"), { cause: center });
+  const text = errorText(outside);
+  check("All three levels arrive", /fetch failed/.test(text) && /ETIMEDOUT/.test(text));
+  check("in the correct order, outside inwards", text.indexOf("fetch failed") === 0);
 }
 
 // ── 3. Doppeltes wird nicht doppelt genannt ───────────────────────────────
 {
-  const innen = new Error("fetch failed");
-  const aussen = Object.assign(new TypeError("fetch failed"), { cause: innen });
-  pruefe("Fetch Failed: Fetch Fainted", fehlerText(aussen) === "fetch failed");
+  const inside = new Error("fetch failed");
+  const outside = Object.assign(new TypeError("fetch failed"), { cause: inside });
+  check("Fetch Failed: Fetch Fainted", errorText(outside) === "fetch failed");
 }
 
 // Each cause says whether a second attempt is worth it konzept — - Strategie
-const faelle = [
+const cases = [
   ["getaddrinfo ENOTFOUND api.github.com", "ENOTFOUND", /DNS/, false],
   ["connect ECONNREFUSED 10.0.0.1:443", "ECONNREFUSED", /lehnt die Verbindung ab/, false],
   ["unable to verify the first certificate", "UNABLE_TO_VERIFY_LEAF_SIGNATURE", /TLS/, false],
@@ -85,13 +85,13 @@ const faelle = [
   ["connect EHOSTUNREACH", "EHOSTUNREACH", /Kein Netzweg/, false],
 ];
 
-for (const [msg, code, muster, lohntNochmal] of faelle) {
-  const text = netzDiagnose(wieNode(msg, code), "api.github.com");
-  pruefe(`"${msg.slice(0, 28)}…" wird eingeordnet`, muster.test(text));
-  pruefe("... and calls the goal", text.includes("api.github.com"));
-  pruefe(
-    `… und sagt, ob ein zweiter Versuch lohnt (${lohntNochmal ? "ja" : "nein"})`,
-    lohntNochmal
+for (const [msg, code, muster, worthAgain] of cases) {
+  const text = networkDiagnose(howNode(msg, code), "api.github.com");
+  check(`"${msg.slice(0, 28)}…" wird eingeordnet`, muster.test(text));
+  check("... and calls the goal", text.includes("api.github.com"));
+  check(
+    `… und sagt, ob ein zweiter Versuch lohnt (${worthAgain ? "ja" : "nein"})`,
+    worthAgain
       ? /zweiter Versuch kann klappen/.test(text)
       : /zweiter Versuch bringt nichts/.test(text),
   );
@@ -103,8 +103,8 @@ for (const [msg, code, muster, lohntNochmal] of faelle) {
  * have nothing to do with each other, in one pot.
  */
 {
-  const texte = new Set(faelle.map(([m, c]) => netzDiagnose(wieNode(m, c))));
-  pruefe("Six causes result in six different diagnoses", texte.size === faelle.length);
+  const texts = new Set(cases.map(([m, c]) => networkDiagnose(howNode(m, c))));
+  check("Six causes result in six different diagnoses", texts.size === cases.length);
 }
 
 // 'fetch failed' without cause is named .
@@ -113,16 +113,16 @@ for (const [msg, code, muster, lohntNochmal] of faelle) {
  * otherwise Lukas will look for a meaning that the text does not have and guess it up.
  */
 {
-  const text = netzDiagnose(new TypeError("fetch failed"));
-  pruefe("It is said that no cause came along", /ohne Ursache|keinen Grund/.test(text));
-  pruefe("And that he should not guess", /rate nicht/.test(text));
+  const text = networkDiagnose(new TypeError("fetch failed"));
+  check("It is said that no cause came along", /ohne Ursache|keinen Grund/.test(text));
+  check("And that he should not guess", /rate nicht/.test(text));
 }
 
 // Non-network errors remain unadulterated
 {
-  const text = netzDiagnose(new Error("GitHub API 401: Bad credentials"));
-  pruefe("an application error is not reinterpreted", text.includes("401"));
-  pruefe("And it doesn't have an invented network cause.", !/DNS|TLS|Proxy/.test(text));
+  const text = networkDiagnose(new Error("GitHub API 401: Bad credentials"));
+  check("an application error is not reinterpreted", text.includes("401"));
+  check("And it doesn't have an invented network cause.", !/DNS|TLS|Proxy/.test(text));
 }
 
 // And it's wired. Strategie Fähigkeiten Edelstein Modell ++ — – -
@@ -133,22 +133,22 @@ for (const [msg, code, muster, lohntNochmal] of faelle) {
 {
   const fs = await import("node:fs");
   const brain = fs.readFileSync("src/lib/lukas-brain.ts", "utf8");
-  pruefe(
-    "der Werkzeugfehler geht durch netzDiagnose",
-    /content: `Fehler: \$\{netzDiagnose\(err\)\}`/.test(brain),
+  check(
+    "der Werkzeugfehler geht durch networkDiagnose",
+    /content: `Fehler: \$\{networkDiagnose\(err\)\}`/.test(brain),
   );
-  pruefe(
+  check(
     "und die rohe Meldung wird dort nicht mehr benutzt",
     !/content: `Fehler: \$\{err instanceof Error \? err\.message/.test(brain),
   );
   const dbg = fs.readFileSync("src/lib/debug-log.ts", "utf8");
-  pruefe(
+  check(
     "das Fehlerprotokoll speichert die Ursachenkette",
-    /const message = fehlerText\(err\)/.test(dbg),
+    /const message = errorText\(err\)/.test(dbg),
   );
 }
 
-if (fehler > 0) process.exit(1);
+if (errorValue > 0) process.exit(1);
 console.log(
   "OK — error texts: the cause from err.cause comes along, each species is distinguished, and it is worthwhile a second attempt.",
 );

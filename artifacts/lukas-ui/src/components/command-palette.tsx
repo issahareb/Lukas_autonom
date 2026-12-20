@@ -14,34 +14,34 @@ import { queueChat } from "@/lib/chat-draft";
  * Jump, search, act — without taking your hand off your keyboard. What doesn't fit a page becomes a
  * question for Lukas.
  */
-export function Befehlspalette({ offen, setOffen, abmelden }: { offen: boolean; setOffen: (v: boolean) => void; abmelden: () => void }) {
+function CommandPalette({ offen: pending, setOffen: setPending, abmelden: logout }: { offen: boolean; setOffen: (v: boolean) => void; abmelden: () => void }) {
   const t = useT();
   const [, navigate] = useLocation();
   const { theme, setTheme } = useTheme();
-  const [suche, setSuche] = useState("");
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     const taste = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setOffen(!offen);
+        setPending(!pending);
       }
     };
     window.addEventListener("keydown", taste);
     return () => window.removeEventListener("keydown", taste);
-  }, [offen, setOffen]);
+  }, [pending, setPending]);
 
-  useEffect(() => { if (!offen) setSuche(""); }, [offen]);
+  useEffect(() => { if (!pending) setSearch(""); }, [pending]);
 
-  const geh = (pfad: string) => { setOffen(false); navigate(pfad); };
-  const fragen = () => {
-    const frage = suche.trim();
-    if (!frage) return;
-    queueChat(frage, "send");
-    geh("/chat");
+  const go = (path: string) => { setPending(false); navigate(path); };
+  const questions = () => {
+    const questionValue = search.trim();
+    if (!questionValue) return;
+    queueChat(questionValue, "send");
+    go("/chat");
   };
 
-  return <Dialog.Root open={offen} onOpenChange={setOffen}>
+  return <Dialog.Root open={pending} onOpenChange={setPending}>
     <Dialog.Portal>
       <Dialog.Overlay className="palette-schleier" />
       <Dialog.Content className="palette" aria-describedby={undefined}>
@@ -49,23 +49,23 @@ export function Befehlspalette({ offen, setOffen, abmelden }: { offen: boolean; 
         <Command label={t("Commands and sections")} loop>
           <div className="palette-eingabe">
             <Search size={18} aria-hidden="true" />
-            <Command.Input value={suche} onValueChange={setSuche} placeholder={t("Go to a page or ask Lukas …")} aria-label={t("Search commands")} />
+            <Command.Input value={search} onValueChange={setSearch} placeholder={t("Go to a page or ask Lukas …")} aria-label={t("Search commands")} />
             <kbd>esc</kbd>
           </div>
           <Command.List className="palette-liste">
             <Command.Empty className="palette-leer">{t("No results. Press ↵ to ask Lukas.")}</Command.Empty>
-            {suche.trim().length > 1 && <Command.Group heading="Lukas">
-              <Command.Item value={`frage ${suche}`} onSelect={fragen} forceMount>
-                <Sparkles size={17} aria-hidden="true" /><span>{t("Ask Lukas “{question}”", { question: suche.trim() })}</span><CornerDownLeft size={14} className="palette-hinweis" aria-hidden="true" />
+            {search.trim().length > 1 && <Command.Group heading="Lukas">
+              <Command.Item value={`frage ${search}`} onSelect={questions} forceMount>
+                <Sparkles size={17} aria-hidden="true" /><span>{t("Ask Lukas “{question}”", { question: search.trim() })}</span><CornerDownLeft size={14} className="palette-hinweis" aria-hidden="true" />
               </Command.Item>
             </Command.Group>}
-            {navigationGroups.map(gruppe => <Command.Group key={gruppe} heading={t(gruppe)}>
-              {navigation.filter(n => n.group === gruppe).map(n => <Command.Item key={n.href} value={`${t(n.label)} ${t(gruppe)}`} onSelect={() => geh(n.href)}>
+            {navigationGroups.map(groupValue => <Command.Group key={groupValue} heading={t(groupValue)}>
+              {navigation.filter(n => n.group === groupValue).map(n => <Command.Item key={n.href} value={`${t(n.label)} ${t(groupValue)}`} onSelect={() => go(n.href)}>
                 <n.icon size={17} aria-hidden="true" /><span>{t(n.label)}</span>
               </Command.Item>)}
             </Command.Group>)}
             <Command.Group heading={t("Actions")}>
-              <Command.Item value="neues gespräch new conversation chat" onSelect={() => { queueChat("", "draft"); geh("/chat"); }}>
+              <Command.Item value="neues gespräch new conversation chat" onSelect={() => { queueChat("", "draft"); go("/chat"); }}>
                 <MessageSquarePlus size={17} aria-hidden="true" /><span>{t("New conversation")}</span>
               </Command.Item>
               <Command.Item value="design hell dunkel system theme light dark" onSelect={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "system" : "dark")}>
@@ -73,7 +73,7 @@ export function Befehlspalette({ offen, setOffen, abmelden }: { offen: boolean; 
                 <span>{t("Theme")} {theme === "dark" ? t("Dark") : theme === "light" ? t("Light") : t("system")}</span>
                 <span className="palette-hinweis">{t("switch")}</span>
               </Command.Item>
-              <Command.Item value="abmelden logout sign out" onSelect={abmelden}>
+              <Command.Item value="abmelden logout sign out" onSelect={logout}>
                 <LogOut size={17} aria-hidden="true" /><span>{t("Sign out")}</span>
               </Command.Item>
             </Command.Group>
@@ -83,3 +83,6 @@ export function Befehlspalette({ offen, setOffen, abmelden }: { offen: boolean; 
     </Dialog.Portal>
   </Dialog.Root>;
 }
+
+// Preserve the existing module API for consumers.
+export { CommandPalette as Befehlspalette };

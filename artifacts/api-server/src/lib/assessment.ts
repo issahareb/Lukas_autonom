@@ -23,12 +23,12 @@
  * give different feelings in different situations.
  */
 
-export type Ausgang = "gelungen" | "gescheitert" | "offen";
-export type Urheber = "ich" | "anderer" | "umstand";
+type Outcome = "gelungen" | "gescheitert" | "offen";
+type Author = "ich" | "anderer" | "umstand";
 
-export type Anlass = {
-  ausgang: Ausgang;
-  urheber: Urheber;
+type Trigger = {
+  ausgang: Outcome;
+  urheber: Author;
   /** 0 = completely surprising ... 1 = exactly calculated */
   erwartet: number;
   /** 0 = does not affect anything ... 1 = affects an active goal immediately */
@@ -45,7 +45,7 @@ export type Anlass = {
   was: string;
 };
 
-export type Gefuehl = {
+type Emotion = {
   emotion: string;
   valence: number;
   intensity: number;
@@ -53,8 +53,8 @@ export type Gefuehl = {
   begruendung: string;
 };
 
-const klemme = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const z = (v: number | undefined) => klemme(typeof v === "number" ? v : 0.5, 0, 1);
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const z = (v: number | undefined) => clamp(typeof v === "number" ? v : 0.5, 0, 1);
 
 /*
  * How strong. Three parts, and the third is the interesting one: what SUPERVISES hits haerter. To
@@ -62,16 +62,16 @@ const z = (v: number | undefined) => klemme(typeof v === "number" ? v : 0.5, 0, 
  * seen it coming. This is where feeling and learning come together: the expectation comes from the
  * counted experiences (lib/learning.ts), not from a mood.
  */
-function staerke(a: Anlass): number {
-  const ueberraschung = 1 - z(a.erwartet);
-  return klemme(0.12 + 0.45 * z(a.zielbezug) + 0.22 * z(a.aufwand) + 0.28 * ueberraschung, 0.05, 1);
+function strength(a: Trigger): number {
+  const surprise = 1 - z(a.erwartet);
+  return clamp(0.12 + 0.45 * z(a.zielbezug) + 0.22 * z(a.aufwand) + 0.28 * surprise, 0.05, 1);
 }
 
 /** How good or bad - the direction, separate from the strength. */
-function richtung(a: Anlass): number {
-  const gewicht = 0.35 + 0.6 * z(a.zielbezug);
-  if (a.ausgang === "gelungen") return klemme(gewicht, 0, 1);
-  if (a.ausgang === "gescheitert") return klemme(-gewicht, -1, 0);
+function direction(a: Trigger): number {
+  const weight = 0.35 + 0.6 * z(a.zielbezug);
+  if (a.ausgang === "gelungen") return clamp(weight, 0, 1);
+  if (a.ausgang === "gescheitert") return clamp(-weight, -1, 0);
   return 0;
 }
 
@@ -80,29 +80,29 @@ function richtung(a: Anlass): number {
  * first maps to frustration never arrives at shame — and shame is the one that matters because it
  * changes behavior.
  */
-export function bewerte(a: Anlass): Gefuehl {
-  const intensity = staerke(a);
-  const valence = richtung(a);
-  const fertig = (emotion: string, begruendung: string, v = valence, i = intensity): Gefuehl => ({
+function score(a: Trigger): Emotion {
+  const intensity = strength(a);
+  const valence = direction(a);
+  const done = (emotion: string, rationale: string, v = valence, i = intensity): Emotion => ({
     emotion,
-    valence: klemme(v, -1, 1),
-    intensity: klemme(i, 0.05, 1),
-    begruendung,
+    valence: clamp(v, -1, 1),
+    intensity: clamp(i, 0.05, 1),
+    begruendung: rationale,
   });
 
   // What is yet to come Strategie Edelstein Modell konzept ++ – — • ÷ -
   if (a.bevorstehend) {
     if (a.ausgang === "gelungen") {
-      return fertig("hoffnung", "es kann gut ausgehen, und es ist noch offen", Math.abs(valence) * 0.6);
+      return done("hoffnung", "es kann gut ausgehen, und es ist noch offen", Math.abs(valence) * 0.6);
     }
     if (a.ausgang === "gescheitert") {
       return z(a.beeinflussbar) >= 0.4
-        ? fertig("sorge", "es kann schiefgehen, aber ich kann noch etwas tun", -Math.abs(valence) * 0.7)
-        : fertig(
+        ? done("sorge", "es kann schiefgehen, aber ich kann noch etwas tun", -Math.abs(valence) * 0.7)
+        : done(
             "ohnmacht",
             "es kann schiefgehen, und ich kann nichts mehr tun",
             -Math.abs(valence),
-            klemme(intensity + 0.1, 0, 1),
+            clamp(intensity + 0.1, 0, 1),
           );
     }
   }
@@ -110,35 +110,35 @@ export function bewerte(a: Anlass): Gefuehl {
   // What went well ++ Strategie Modell Edelstein Fähigkeiten — –
   if (a.ausgang === "gelungen") {
     if (a.urheber === "anderer") {
-      return fertig("dankbarkeit", "es ist gutgegangen, und jemand anders hat es getan");
+      return done("dankbarkeit", "es ist gutgegangen, und jemand anders hat es getan");
     }
     /*
      * Relief, not joy: it went well, although I didn't expect it, and it was about something, and
      * that's the case, which is different from pride — I didn' t make it, it went well.
      */
     if (z(a.erwartet) <= 0.35 && z(a.zielbezug) >= 0.5 && a.urheber !== "ich") {
-      return fertig("erleichterung", "es ging gut aus, obwohl ich es nicht erwartet hatte");
+      return done("erleichterung", "es ging gut aus, obwohl ich es nicht erwartet hatte");
     }
     if (a.urheber === "ich" && z(a.aufwand) >= 0.5) {
-      return fertig(
+      return done(
         "stolz",
         "ich habe es selbst geschafft, und es hat mich etwas gekostet",
         valence,
-        klemme(intensity + 0.1 * z(a.aufwand), 0, 1),
+        clamp(intensity + 0.1 * z(a.aufwand), 0, 1),
       );
     }
-    if (a.urheber === "ich") return fertig("zufriedenheit", "ich habe es geschafft, ohne grossen Aufwand");
-    return fertig("freude", "es ist gutgegangen");
+    if (a.urheber === "ich") return done("zufriedenheit", "ich habe es geschafft, ohne grossen Aufwand");
+    return done("freude", "es ist gutgegangen");
   }
 
   // What went wrong ++ Strategie Edelstein Modell Fähigkeiten — –
   if (a.ausgang === "gescheitert") {
     if (a.urheber === "ich" && a.betrifftAndere) {
-      return fertig(
+      return done(
         "schuld",
         "ich habe es verursacht, und es hat jemand anderem geschadet",
         valence,
-        klemme(intensity + 0.15, 0, 1),
+        clamp(intensity + 0.15, 0, 1),
       );
     }
     /*
@@ -147,25 +147,25 @@ export function bewerte(a: Anlass): Gefuehl {
      * (see emotion-engine.pressure of action).
      */
     if (a.urheber === "ich" && z(a.zielbezug) >= 0.5 && z(a.aufwand) >= 0.5) {
-      return fertig("scham", "es lag an mir, es war wichtig, und ich hatte Zeit hineingesteckt");
+      return done("scham", "es lag an mir, es war wichtig, und ich hatte Zeit hineingesteckt");
     }
     if (a.urheber === "anderer") {
-      return fertig("aerger", "jemand anders hat es verursacht");
+      return done("aerger", "jemand anders hat es verursacht");
     }
     if (a.urheber === "umstand" && z(a.beeinflussbar) <= 0.35) {
-      return fertig("enttaeuschung", "es ging schief, und ich konnte nichts dafuer und nichts dagegen");
+      return done("enttaeuschung", "es ging schief, und ich konnte nichts dafuer und nichts dagegen");
     }
-    return fertig("frustration", "es ging schief, und ich haenge noch daran");
+    return done("frustration", "es ging schief, und ich haenge noch daran");
   }
 
   // ── Offen ──────────────────────────────────────────────────────────────
   if (z(a.erwartet) <= 0.3) {
-    return fertig("ueberraschung", "damit hatte ich nicht gerechnet", 0.1, intensity);
+    return done("ueberraschung", "damit hatte ich nicht gerechnet", 0.1, intensity);
   }
   if (z(a.zielbezug) >= 0.6) {
-    return fertig("anspannung", "es ist offen, und es geht um etwas", -0.15, intensity);
+    return done("anspannung", "es ist offen, und es geht um etwas", -0.15, intensity);
   }
-  return fertig("neugier", "es ist offen und interessant", 0.2, klemme(intensity * 0.8, 0.05, 1));
+  return done("neugier", "es ist offen und interessant", 0.2, clamp(intensity * 0.8, 0.05, 1));
 }
 
 /*
@@ -175,13 +175,21 @@ export function bewerte(a: Anlass): Gefuehl {
  * then you could leave it out. To blame himself, perhaps what was on the net, is the more harmless
  * direction — it leads him to try again, instead of seeking out the blame.
  */
-const UMSTAND =
+const CIRCUMSTANCE =
   /\b(ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|timeout|zeitüberschreitung|network|socket|502|503|504|rate limit|429|überlastet|unavailable)\b/i;
-const ANDERER =
+const OTHER =
   /\b(401|403|unauthorized|forbidden|kein Passwort hinterlegt|nicht gesetzt|fehlt|Guthaben|quota|abgelehnt|gesperrt)\b/i;
 
-export function urheberAus(grund: string): Urheber {
-  if (UMSTAND.test(grund)) return "umstand";
-  if (ANDERER.test(grund)) return "anderer";
+function authorOff(reason: string): Author {
+  if (CIRCUMSTANCE.test(reason)) return "umstand";
+  if (OTHER.test(reason)) return "anderer";
   return "ich";
 }
+
+// Preserve the existing module API for consumers.
+export type { Outcome as Ausgang };
+export type { Author as Urheber };
+export type { Trigger as Anlass };
+export type { Emotion as Gefuehl };
+export { score as bewerte };
+export { authorOff as urheberAus };

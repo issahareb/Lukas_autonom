@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Contact-scoped telephone history. Never grants tools or changes contact permissions. */
-import { telefonNummer } from "../phone-number";
+import { telefonNummer as phoneNumberValue } from "../phone-number";
 import { pool } from "@workspace/db";
 import { logger } from "../logger";
 
@@ -24,7 +24,7 @@ export type PhoneMemory = {
   close: (complete?: boolean) => Promise<void>;
 };
 export function phoneNumber(value: string): string {
-  return telefonNummer(value);
+  return phoneNumberValue(value);
 }
 /** Byte budgets are conservative upper bounds on the startup token budget. */
 export function boundedText(value: string, limit: number): string {
@@ -74,13 +74,13 @@ const sqlStore: PhoneMemoryStore = {
     if (result.rows.length !== 1 || result.rows[0].stufe === "gesperrt") return empty();
     const contact = result.rows[0];
     // Never broaden public/private scope when a caller ID happens to match a saved number.
-    const stufe = visibility === "private" ? "privat" : "oeffentlich";
+    const tier = visibility === "private" ? "privat" : "oeffentlich";
     if (visibility === "private" && contact.stufe !== "privat") return empty();
     const terms = keywords(query);
     const calls = await pool.query<Call>(`SELECT created_at, anlass, ergebnis, ziel_status, live_bereit FROM lukas_telefon_anrufe
         WHERE nummer=$1 AND stufe=$2 AND created_at >= $3 AND anlass <> ''
         ORDER BY CASE WHEN $4='' THEN false ELSE to_tsvector('german', anlass) @@ to_tsquery('german', $4) END DESC, created_at DESC LIMIT 6`,
-      [number, stufe, contact.created_at, terms]);
+      [number, tier, contact.created_at, terms]);
     let history: History[] = [];
     if (contact.aufnahme_zustimmung && contact.aufnahme_bestaetigt_am) {
       const rows = await pool.query<History>(`SELECT updated_at, transkript, vollstaendig FROM lukas_telefon_gedaechtnis

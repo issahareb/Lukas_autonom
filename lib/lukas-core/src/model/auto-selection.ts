@@ -14,45 +14,45 @@
  */
 import type { ModelProfile } from "./model-router";
 
-export type AutoAnbieter = "openai" | "anthropic" | "google" | "local";
-export type AutoKatalog = Array<{ id: AutoAnbieter; verbunden: boolean; modelle: Array<{ id: string }> }>;
-export type AutoWahl = Partial<Record<ModelProfile, string>>;
+type AutoProvider = "openai" | "anthropic" | "google" | "local";
+type AutoCatalog = Array<{ id: AutoProvider; verbunden: boolean; modelle: Array<{ id: string }> }>;
+type AutoChoice = Partial<Record<ModelProfile, string>>;
 
-type Stufe = "klein" | "mittel" | "gross" | "premium";
+type Tier = "klein" | "mittel" | "gross" | "premium";
 
 // Order in which a connected provider comes to train.
-const REIHENFOLGE: AutoAnbieter[] = ["openai", "anthropic", "google", "local"];
+const ORDER: AutoProvider[] = ["openai", "anthropic", "google", "local"];
 
-const NICHT_CHAT =
+const NOT_CHAT =
   /(embed|tts|whisper|transcribe|audio|realtime|dall-e|image|imagen|moderation|search|davinci|babbage|live|computer-use|robotics|guard|rerank|ocr|codex|instruct|aqa|veo|lyria)/i;
 const PREMIUM = /(astra|fable|ultra|deep-?think|deep-research|-max\b|o\d+-pro|gpt-[\d.]+-pro)/i;
-const KLEIN = /(nano|(?<!ge)mini|haiku|flash|lite|luna|small|tiny)/i;
+const SMALL = /(nano|(?<!ge)mini|haiku|flash|lite|luna|small|tiny)/i;
 const GROSS = /(opus|\bpro\b|-pro\b|\bsol\b|-sol\b|large|o\d\b|o\d-)/i;
-const UNSTABIL = /(preview|exp|experimental|beta|alpha|latest)/i;
-const DATIERT = /(\d{4}-\d{2}-\d{2}|\d{8}|-\d{4}$|-\d{3,4}-)/;
+const UNSTABLE = /(preview|exp|experimental|beta|alpha|latest)/i;
+const DATED = /(\d{4}-\d{2}-\d{2}|\d{8}|-\d{4}$|-\d{3,4}-)/;
 
-function kurzname(id: string): string {
+function shortName(id: string): string {
   // OpenRouter & Co.: "anthropic/claude-sonnet-4.6" -> "claude-sonnet-4.6"
   return id.split("/").pop()!.toLowerCase();
 }
 
-export function stufe(id: string): Stufe {
-  const n = kurzname(id);
+function tier(id: string): Tier {
+  const n = shortName(id);
   if (PREMIUM.test(n)) return "premium";
-  if (KLEIN.test(n)) return "klein";
+  if (SMALL.test(n)) return "klein";
   if (GROSS.test(n)) return "gross";
   return "mittel";
 }
 
 /** Version number from the name: "gpt-6.3-luna" -> [6,3], "claude-opus-4-6" ->[4,6]. */
 export function version(id: string): number[] {
-  const ohneDatum = kurzname(id).replace(/\d{4}-?\d{2}-?\d{2}/g, "");
-  const m = /\d+(?:[.-]\d{1,2}(?!\d))*/.exec(ohneDatum);
+  const withoutDatum = shortName(id).replace(/\d{4}-?\d{2}-?\d{2}/g, "");
+  const m = /\d+(?:[.-]\d{1,2}(?!\d))*/.exec(withoutDatum);
   if (!m) return [0];
   return m[0].split(/[.-]/).map((x) => Number(x)).filter((x) => Number.isFinite(x)).slice(0, 3);
 }
 
-function vergleicheVersion(a: number[], b: number[]): number {
+function compareVersion(a: number[], b: number[]): number {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const d = (a[i] ?? 0) - (b[i] ?? 0);
     if (d) return d;
@@ -61,22 +61,22 @@ function vergleicheVersion(a: number[], b: number[]): number {
 }
 
 /** Positive if a is better (newer, more stable) than b. */
-function besser(a: string, b: string): number {
-  const v = vergleicheVersion(version(a), version(b));
+function better(a: string, b: string): number {
+  const v = compareVersion(version(a), version(b));
   if (v) return v;
-  const stabil = (id: string) => (UNSTABIL.test(kurzname(id)) ? 0 : 2) + (DATIERT.test(kurzname(id)) ? 0 : 1);
-  const s = stabil(a) - stabil(b);
+  const stable = (id: string) => (UNSTABLE.test(shortName(id)) ? 0 : 2) + (DATED.test(shortName(id)) ? 0 : 1);
+  const s = stable(a) - stable(b);
   if (s) return s;
   return b.length - a.length; // Kuerzer alias before long variant
 }
 
-function neuestes(ids: string[]): string | undefined {
+function latest(ids: string[]): string | undefined {
   // Preview/experimental models only if there is nothing stable in the stage.
-  const stabil = ids.filter((id) => !UNSTABIL.test(kurzname(id)));
-  return [...(stabil.length ? stabil : ids)].sort((a, b) => besser(b, a))[0];
+  const stable = ids.filter((id) => !UNSTABLE.test(shortName(id)));
+  return [...(stable.length ? stable : ids)].sort((a, b) => better(b, a))[0];
 }
 
-const ZIEL: Record<ModelProfile, Stufe[]> = {
+const GOAL: Record<ModelProfile, Tier[]> = {
   fast: ["klein", "mittel", "gross"],
   general: ["mittel", "gross", "klein"],
   vision: ["mittel", "gross", "klein"],
@@ -86,34 +86,43 @@ const ZIEL: Record<ModelProfile, Stufe[]> = {
 };
 
 /** If one model of the first connected provider with model list is selected for each task. */
-export function automatischeWahl(katalog: AutoKatalog, bevorzugt?: AutoAnbieter): AutoWahl {
-  const reihenfolge = bevorzugt ? [bevorzugt, ...REIHENFOLGE.filter((a) => a !== bevorzugt)] : REIHENFOLGE;
-  for (const id of reihenfolge) {
-    const a = katalog.find((k) => k.id === id);
+function automaticChoice(catalog: AutoCatalog, preferred?: AutoProvider): AutoChoice {
+  const order = preferred ? [preferred, ...ORDER.filter((a) => a !== preferred)] : ORDER;
+  for (const id of order) {
+    const a = catalog.find((k) => k.id === id);
     if (!a?.verbunden) continue;
-    const kandidaten = a.modelle.map((m) => m.id).filter((m) => m && !NICHT_CHAT.test(kurzname(m)));
-    if (!kandidaten.length) continue;
-    const jeStufe = new Map<Stufe, string[]>();
-    for (const m of kandidaten) {
-      const s = stufe(m);
-      jeStufe.set(s, [...(jeStufe.get(s) ?? []), m]);
+    const candidates = a.modelle.map((m) => m.id).filter((m) => m && !NOT_CHAT.test(shortName(m)));
+    if (!candidates.length) continue;
+    const perTier = new Map<Tier, string[]>();
+    for (const m of candidates) {
+      const s = tier(m);
+      perTier.set(s, [...(perTier.get(s) ?? []), m]);
     }
-    const wahl: AutoWahl = {};
-    for (const [profil, stufen] of Object.entries(ZIEL) as Array<[ModelProfile, Stufe[]]>) {
-      for (const s of stufen) {
-        const m = neuestes(jeStufe.get(s) ?? []);
-        if (m) { wahl[profil] = `${id}:${m}`; break; }
+    const choice: AutoChoice = {};
+    for (const [profile, stages] of Object.entries(GOAL) as Array<[ModelProfile, Tier[]]>) {
+      for (const s of stages) {
+        const m = latest(perTier.get(s) ?? []);
+        if (m) { choice[profile] = `${id}:${m}`; break; }
       }
     }
-    if (Object.keys(wahl).length) return wahl;
+    if (Object.keys(choice).length) return choice;
   }
   return {};
 }
 
-let aktuell: AutoWahl = {};
-export function setzeAutoWahl(wahl: AutoWahl): void {
-  aktuell = Object.freeze({ ...wahl }) as AutoWahl;
+let current: AutoChoice = {};
+function setAutoChoice(choice: AutoChoice): void {
+  current = Object.freeze({ ...choice }) as AutoChoice;
 }
-export function autoWahlJetzt(): AutoWahl {
-  return aktuell;
+function autoChoiceNow(): AutoChoice {
+  return current;
 }
+
+// Preserve the existing module API for consumers.
+export type { AutoProvider as AutoAnbieter };
+export type { AutoCatalog as AutoKatalog };
+export type { AutoChoice as AutoWahl };
+export { tier as stufe };
+export { automaticChoice as automatischeWahl };
+export { setAutoChoice as setzeAutoWahl };
+export { autoChoiceNow as autoWahlJetzt };

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useSprache, useT } from "@/lib/i18n";
+import { useSprache as useLanguage, useT } from "@/lib/i18n";
 import { useEffect, useState, useCallback } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -14,7 +14,7 @@ import {
   ChevronRight,
   GitPullRequest,
 } from "lucide-react";
-import { Seite, Karte, Chip, Leer, Laedt, Fehler, staffel } from "@/components/page";
+import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as ErrorValue, staffel as stagger } from "@/components/page";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -68,7 +68,7 @@ function OpenProposal({
   proposal: Proposal;
   onDone: () => void;
 }) {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const [showFiles, setShowFiles] = useState(false);
   const [openFile, setOpenFile] = useState<string | null>(null);
   const [comment, setComment] = useState("");
@@ -237,11 +237,11 @@ export default function Proposals() {
     try {
       const res = await fetch(`${BASE}/api/lukas/proposals`, { headers: authHeaders() });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const daten = await res.json();
+      const data = await res.json();
       // Applied tested instead of blind: an unexpected answer would be thrown in the .filter() and
       // make the whole page black.
-      if (!Array.isArray(daten)) throw new Error(t("Unexpected response from the server"));
-      setRows(daten);
+      if (!Array.isArray(data)) throw new Error(t("Unexpected response from the server"));
+      setRows(data);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? apiMessage(err.message, t) : t("Error"));
@@ -261,7 +261,7 @@ export default function Proposals() {
   const rest = rows.filter((r) => r.status !== "pending");
 
   return (
-    <Seite
+    <Page
       icon={Lightbulb}
       titel={t("Suggestions")}
       unterzeile={t("Changes Lukas proposes to its own code.")}
@@ -275,8 +275,8 @@ export default function Proposals() {
         </button>
       }
     >
-      {loading && rows.length === 0 && <Laedt was={t("Loading proposals…")} />}
-      {error && <Fehler text={t("Could not load proposals ({v1})", { v1: error })} />}
+      {loading && rows.length === 0 && <Loading was={t("Loading proposals…")} />}
+      {error && <ErrorValue text={t("Could not load proposals ({v1})", { v1: error })} />}
 
       {!loading && !error && open.length === 0 && (
         <Leer
@@ -308,7 +308,7 @@ export default function Proposals() {
           <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("History")}</h2>
           <div className="mt-2.5 space-y-2.5">
             {rest.map((r, idx) => (
-              <Karte key={r.id} verzoegerung={staffel(idx)} className="!p-4">
+              <Card key={r.id} verzoegerung={stagger(idx)} className="!p-4">
                 <div className="flex items-center justify-between gap-3">
                   <span className="truncate text-sm">{r.title}</span>
                   <Chip ton={STATUS_TON[r.status] ?? "neutral"}>{t(STATUS_WORT[r.status])}</Chip>
@@ -339,11 +339,11 @@ export default function Proposals() {
                     {t("View pull request")}
                   </a>
                 )}
-              </Karte>
+              </Card>
             ))}
           </div>
         </div>
       )}
-    </Seite>
+    </Page>
   );
 }

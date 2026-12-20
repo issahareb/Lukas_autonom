@@ -15,9 +15,9 @@ const out = join(dir, "mem.mjs");
 
 // Database and logger are not needed here — it checks the pure decision of what is worth
 // remembering.
-const attrappe = join(dir, "attrappe.mjs");
+const mock = join(dir, "attrappe.mjs");
 writeFileSync(
-  attrappe,
+  mock,
   "export const db = { insert: () => ({ values: async () => {} }) };\n" +
     "export const memoriesTable = {};\n" +
     "export const logger = { warn() {}, info() {}, error() {} };\n",
@@ -25,10 +25,10 @@ writeFileSync(
 
 // Intercept the logger too: otherwise, check pino and worker threads in just to test a regex.
 // `alias` can't do relative paths, hence a small plugin.
-const attrappenPlugin = {
+const mocksPlugin = {
   name: "attrappen",
   setup(build) {
-    build.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: attrappe }));
+    build.onResolve({ filter: /(^|\/)logger$/ }, () => ({ path: mock }));
   },
 };
 
@@ -38,16 +38,16 @@ await build({
   format: "esm",
   platform: "node",
   outfile: out,
-  alias: { "@workspace/db": attrappe },
-  plugins: [attrappenPlugin],
+  alias: { "@workspace/db": mock },
+  plugins: [mocksPlugin],
   logLevel: "silent",
 });
 
-const { istErinnerungswert } = await import(`file://${out}`);
+const { istErinnerungswert: isMemorability } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 // Throw away: wears no statement without reference.
-const raus = [
+const outValue = [
   "?",
   "??",
   "!",
@@ -83,19 +83,19 @@ const drin = [
   "Er antwortet nicht. Das passiert sporadisch",
 ];
 
-let fehler = 0;
-for (const t of raus) {
-  if (istErinnerungswert(t)) {
+let errorValue = 0;
+for (const t of outValue) {
+  if (isMemorability(t)) {
     console.error(`FEHLER: "${t}" sollte NICHT gemerkt werden`);
-    fehler++;
+    errorValue++;
   }
 }
 for (const t of drin) {
-  if (!istErinnerungswert(t)) {
+  if (!isMemorability(t)) {
     console.error(`FEHLER: "${t}" MUSS gemerkt werden`);
-    fehler++;
+    errorValue++;
   }
 }
 
-if (fehler > 0) process.exit(1);
-console.log(`OK — Gedächtnis-Filter: ${raus.length + drin.length} Fälle korrekt.`);
+if (errorValue > 0) process.exit(1);
+console.log(`OK — Gedächtnis-Filter: ${outValue.length + drin.length} Fälle korrekt.`);

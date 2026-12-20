@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { currentLocale, useSprache, useT } from "@/lib/i18n";
+import { currentLocale, useSprache as useLanguage, useT } from "@/lib/i18n";
 import { useEffect, useState } from 'react';
 type Row = Record<string, string | number | string[] | null>;
 type Metrics = {site:string;days:number;fetchedAt:string;summary:{active:number;sessions:number;views:number;seconds:number;depth:number};pages:Row[];clicks:Row[];sections:Row[];scroll:Row[];forms:Row[];devices:Row[];referrers:Row[];exits:Row[];recent:{event:string;path:string;at:string;visit:string;data:Record<string,string|number>}[]};
@@ -11,7 +11,7 @@ function Table({title,rows,columns}:{title:string;rows:Row[];columns:[string,str
   return <div className="mt-6 min-w-0"><h3 className="font-medium text-sm mb-3">{title}</h3>{!rows.length?<p className="text-sm text-muted-foreground py-5">{t("No metrics for this selection yet.")}</p>:<div className="overflow-x-auto rounded-xl border border-border/50"><table className="w-full text-sm"><thead className="bg-muted/30"><tr>{columns.map(([key,label])=><th className="text-left p-3 text-xs text-muted-foreground whitespace-nowrap" key={key}>{label}</th>)}</tr></thead><tbody>{rows.map((row,i)=><tr key={i} className="border-t border-border/40">{columns.map(([key])=><td className="p-3 align-top max-w-[280px] break-words tabular-nums" key={key}>{format(row[key])}</td>)}</tr>)}</tbody></table></div>}</div>;
 }
 export default function WebsiteActivity({sites}:{sites:string[]}){
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const [site,setSite]=useState(sites[0]??''),[days,setDays]=useState(7),[tab,setTab]=useState(0),[path,setPath]=useState('');
   const [data,setData]=useState<Metrics|null>(null),[error,setError]=useState(''),[live,setLive]=useState(false);
   useEffect(()=>{
