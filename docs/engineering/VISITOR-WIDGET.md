@@ -1,0 +1,110 @@
+# Website chat for visitors
+
+[Personal installation](../../README.md#running-it) · [Settings](../../.env.example) · [Spending limits](BUDGET.md) · [Widget source](../../artifacts/api-server/public/widget.js)
+
+Use this chat for public questions about an operator and their projects.
+For employees working on a specific order or ticket, see the
+[Enterprise case panel](EMPLOYEE-PANEL.md). The visitor widget has no
+employee login or access to that panel.
+
+## Try it without a model
+
+Open `/embed-demo.html?lang=en` on your Lukas server. Switch to German with
+**Deutsch** or `?lang=de`. Select a theme and accent, try the fictional
+studio and copy the installation code. **Start over** resets the example.
+The preview loads static files, answers in the browser and blocks network
+connections inside the sample chat. Voice and follow-up settings only
+change the generated code. No API key, audio or model request is needed.
+
+## Install on your website
+
+1. Set up [Lukas Personal](../../docs/operations/README.md#docker-compose)
+   with HTTPS. Decide which facts and company documents are public. The
+   [public prompt](../../artifacts/api-server/src/lib/public-prompt.ts)
+   can include the operator profile, public facts, personality, current
+   mood and customer-facing knowledge. Review them before sharing.
+2. On the Lukas server, configure the OpenAI connection and
+   `LUKAS_PUBLIC_MODEL`. Review `LUKAS_PUBLIC_FALLBACK_MODEL` and the
+   provider's budget. Use a provider spending cap. Set
+   `LUKAS_WIDGET_HOSTS=example.org,www.example.org` with your exact
+   hostnames, separated by commas. Set `LUKAS_WIDGET_SUGGESTIONS=off` to
+   suppress the optional extra model request server-wide. Restart Lukas
+   or recreate its container after changing environment variables.
+3. Put the script once before `</body>` on the visitor website. Replace
+   `lukas.example.org` with your own Lukas server. Keep all credentials
+   in server configuration. The example starts with text only.
+
+```html
+<script src="https://lukas.example.org/widget.js" defer
+  data-lang="en" data-theme="light" data-accent="#225337"
+  data-voice="off" data-suggestions="off"></script>
+```
+
+4. Open the public page in a private browser window. Opening the panel
+   should show one greeting without starting a microphone or chat request.
+   Sending a real message can incur a charge. To check interactions for
+   free, use the local preview or the tests below.
+
+## Configure the embed
+
+| Script attribute | Behavior |
+| --- | --- |
+| `data-lang` | `en` or `de`. The widget tries the explicit setting, the page language and the browser language in order, then defaults to German. Regional variants such as `en-GB` work. |
+| `data-owner` | Operator name for the default greeting and subtitle. |
+| `data-title`, `data-subtitle`, `data-greeting`, `data-placeholder`, `data-button-icon` | Override the visible text or launcher icon. Supply these in the site's language. |
+| `data-theme`, `data-accent`, `data-accent2`, `data-bg`, `data-text` | Light or dark (default) theme and optional CSS colors. Check contrast on both themes. |
+| `data-width`, `data-height`, `data-radius`, `data-font` | CSS lengths including units and an optional font family. Narrow screens use the available viewport. |
+| `data-position` | `bottom-left` or the default bottom right. |
+| `data-api` | Optional trusted Lukas server origin if it differs from the script origin. |
+| `data-suggestions` | `off` skips the optional model-generated follow-up. The initial local question buttons still work. Omitting it preserves the server default. |
+| `data-voice` | `off`, `classic` or `agent`. Older embeds that omit it default to classic where speech recognition is available. |
+
+## Privacy, billing and diagnostics
+
+- A real chat sends recent messages to the server for each response. The
+  endpoint takes the last 20 entries and limits each to 2,000 characters.
+  Provide a privacy notice and check your processing terms with each
+  provider. A public widget is unsuitable for sensitive information.
+- **Classic** uses browser speech recognition, which may process speech
+  outside the device. A recognized final utterance is submitted to chat.
+  Tap again to cancel dictation. Spoken replies use ElevenLabs with
+  `ELEVENLABS_API_KEY` and optional `ELEVENLABS_VOICE_ID` and
+  `ELEVENLABS_MODEL_ID`. Current embeds send text in a POST body. Update
+  cached copies of older scripts that used query parameters and review
+  access-log retention.
+- **Agent** connects microphone audio through WebRTC to OpenAI Live.
+  Check access to `LUKAS_LIVE_MODEL` and `LUKAS_LIVE_VOICE` and require
+  HTTPS. Public sessions have a three-minute limit and no tools. Closing
+  stops local capture and requests session closure. Work already started
+  upstream may still be billed.
+- **403** usually indicates a missing or mismatched site hostname.
+  `localhost` and `127.0.0.1` are also accepted for development. Browser
+  origin checks and rate limits cannot authenticate a person or guarantee a
+  spending cap. Restrict public access and costly routes at your gateway.
+  Hiding the microphone does not disable server endpoints.
+- **429** means the visitor should wait. The text route limits chat
+  requests to 20 per five minutes per client address. If replies stop
+  early, check the provider, proxy streaming and server logs. An interrupted
+  framed reply stays out of the next conversation turn.
+- If the launcher is missing, check the script URL and your site's
+  content security policy. The widget needs permission to load the
+  script, connect to the API and apply its embedded styles. Classic audio
+  uses `blob:` media. Evaluate the policy before embedding third-party
+  scripts. The widget runs in the host page.
+- `LUKAS_VERTRIEBS_CHAT_ORIGINS` selects the separate sales text flow
+  for exact HTTPS origins. List only sites that implement the contact-card
+  event and visitor confirmation. The standard widget does not submit
+  enquiries. A sales origin alone gives no voice access.
+
+## Check the integration offline
+
+With the [development dependencies](OFFLINE-REVIEW.md) and Chromium
+installed, run from the repository root. Tests use synthetic responses,
+fake speech devices and a loopback preview server.
+
+```sh
+node --test artifacts/api-server/scripts/check-widget-browser.mjs
+cd artifacts/api-server
+node scripts/check-live-public.mjs
+node scripts/check-sales.mjs
+```

@@ -299,6 +299,9 @@ jobs:
           node services/enterprise/models-restart.test.mjs
           node services/enterprise/panel.test.mjs
 
+      - name: Visitor widget and local installation preview in Chromium
+        run: node --test artifacts/api-server/scripts/check-widget-browser.mjs
+
       - name: Mobile dashboard workflows with local API fixtures
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs
 

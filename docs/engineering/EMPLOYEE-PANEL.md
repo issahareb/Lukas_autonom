@@ -9,7 +9,7 @@ the employee chooses **Show in the case panel**. The parent application does
 not receive the answer. Nothing is written back to the case.
 
 This is an optional **standard Enterprise** feature. It is off by default
-and disabled in demo mode. Use the existing [visitor widget](../../artifacts/api-server/public/widget.js)
+and disabled in demo mode. Use the existing [visitor widget](VISITOR-WIDGET.md)
 on public websites. Never put an Enterprise access key in page code.
 
 ## Connect a test application

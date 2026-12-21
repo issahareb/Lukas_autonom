@@ -127,7 +127,7 @@ A copied fact may outlive that window or move into another context.
   GitHub reads and a [conversation sandbox](../../artifacts/api-server/src/lib/code-sandbox.ts)
   can assist a task. The default container backend needs an SSH host. The owner
   reviews proposed code changes.
-- **Communication.** Dashboard chat, WhatsApp, email, ClickSend SMS, website chat
+- **Communication.** Dashboard chat, WhatsApp, email, ClickSend SMS, [website chat](../engineering/VISITOR-WIDGET.md)
   and voice calls need different integrations. Inbound SMS are recorded for
   review. The [voice setup](../TELNYX.md) uses a separate provider. Check the
   configured account and destination before granting permission.
@@ -158,7 +158,7 @@ The shared model client does not grant access to all Personal tools.
 - `LUKAS_TAGESBERICHT_STUNDE` — Set the hour in German local time (default 7 am). `LUKAS_TAGESBERICHT=aus` turns the report off.
 - `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Provide initial profile and company settings.
 - `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · [`LUKAS_PROJECTS`](../project-context.md) · `LUKAS_PROJEKTE` — Configure website analytics and project recognition.
-- `LUKAS_WIDGET_HOSTS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Limit the public widget, chat origins and enquiry destination.
+- `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Control the widget, optional follow-up calls, sales origins and enquiry destination.
 
 ## Updates and recovery
 
