@@ -23,11 +23,10 @@ import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { createTestDatabase } from "../../../lib/db/disposable.mjs";
 import pg from "pg";
 
 const hier = dirname(fileURLToPath(import.meta.url));
-const adminUrl = process.env.ADMIN_DATABASE_URL;
-if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL required");
 const RAUSCHEN = Number(process.env.LANGZEIT_RAUSCHEN ?? 2900);
 assert.ok(Number.isSafeInteger(RAUSCHEN) && RAUSCHEN >= 0, "Invalid noise count");
 
@@ -154,15 +153,13 @@ const VORLAGEN = [
 ];
 
 /* ── Lauf ─────────────────────────────────────────────────────────────── */
-const name = "gedaechtnis_langzeit_" + process.pid;
-const admin = new pg.Client({ connectionString: adminUrl });
-admin.on("error", () => {});
-await admin.connect();
-const dir = await mkdtemp(join(process.cwd(), ".gedaechtnis-langzeit-"));
+let fixture;
+const dir = await mkdtemp(join(process.cwd(), ".check-long-memory-"));
 let client, m;
 try {
-  await admin.query(`CREATE DATABASE "${name}"`);
-  const url = new URL(adminUrl); url.pathname = "/" + name; process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = "production";
+  fixture = await createTestDatabase();
+  const url = new URL(fixture.url);
+  process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = "production";
   delete process.env.VOYAGE_API_KEY;
   const deploy = spawnSync("npm", ["run", "db:deploy"], { cwd: process.cwd(), env: process.env, encoding: "utf8" });
   assert.equal(deploy.status, 0, deploy.stdout + deploy.stderr);
@@ -331,5 +328,5 @@ try {
 } finally {
   if (m) await m.pool.end().catch(() => {});
   if (client) await client.end().catch(() => {});
-  await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end(); await rm(dir, { recursive: true, force: true });
+  try { await fixture?.close(); } finally { await rm(dir, { recursive: true, force: true }); }
 }

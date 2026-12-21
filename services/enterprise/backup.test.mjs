@@ -12,19 +12,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 
-const adminUrl = process.env.ADMIN_DATABASE_URL;
-if (!adminUrl) throw Error("ADMIN_DATABASE_URL required");
-const name = "backup_" + process.pid;
-const db = new URL(adminUrl);
-db.pathname = "/" + name;
+import { createTestDatabase } from "../../lib/db/disposable.mjs";
+
+let fixture, db;
 const dir = mkdtempSync(join(tmpdir(), "lukas-backup-"));
 chmodSync(dir, 0o700);
 const key = crypto.randomBytes(32).toString("hex");
-const admin = new pg.Client({ connectionString: adminUrl });
-// A breakdown during cleaning up (DROP ... WITH (FORCE)) must not obscure the actual error message
-// by a crash.
-admin.on("error", () => {});
-await admin.connect();
 let ok = 0;
 const check = async (label, fn) => { await fn(); ok++; console.log("  ok  ", label); };
 const run = (args, extra = {}) =>
@@ -47,7 +40,8 @@ const okRun = (args, extra) => {
   return r.stdout.trim();
 };
 try {
-  await admin.query(`CREATE DATABASE "${name}"`);
+  fixture = await createTestDatabase();
+  db = new URL(fixture.url);
   const c = new pg.Client({ connectionString: db.href });
   c.on("error", () => {});
   await c.connect();
@@ -93,8 +87,8 @@ try {
     assert.match(out, /drill OK/);
     const row = (await c.query("SELECT verified_at,restored_at FROM enterprise_snapshots WHERE id=$1", [first])).rows[0];
     assert.ok(row.verified_at && row.restored_at);
-    const left = (await admin.query("SELECT count(*)::int n FROM pg_database WHERE datname LIKE 'lukas_drill_%'")).rows[0].n;
-    assert.equal(left, 0, "Wegwerf-Datenbank entfernt");
+    const left = (await c.query("SELECT count(*)::int n FROM pg_database WHERE datname LIKE 'lukas_drill_%'")).rows[0].n;
+    assert.equal(left, 0, "The temporary drill database must be removed");
   });
   await check("Symlinked archive entries cannot stand in for the original file", async () => {
     const path = join(dir, first + ".lukas");
@@ -154,9 +148,7 @@ try {
     chmodSync(dir, 0o700);
   });
   await c.end();
-  console.log(`OK — Enterprise-Sicherung: ${ok} Prüfungen mit echtem pg_dump/pg_restore.`);
+  console.log(`PASS Enterprise backups, ${ok} checks with real pg_dump and pg_restore`);
 } finally {
-  await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
-  await admin.end();
-  rmSync(dir, { recursive: true, force: true });
+  try { await fixture?.close(); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
