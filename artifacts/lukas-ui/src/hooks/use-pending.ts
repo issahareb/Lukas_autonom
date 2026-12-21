@@ -12,9 +12,9 @@ export type PendingApproval = { id: number; tool: string; riskTier: string; argu
 export type Pending = { meldungen: PendingNotice[]; freigaben: PendingApproval[]; gesamt: { meldungen: number; freigaben: number } };
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
-let stand: Pending | null = null;
+let currentPending: Pending | null = null;
 const listener = new Set<() => void>();
-const set = (w: Pending | null) => { stand = w; listener.forEach((h) => h()); };
+const set = (w: Pending | null) => { currentPending = w; listener.forEach((h) => h()); };
 
 const valid = (d: unknown): d is Pending =>
   !!d && typeof d === "object" && Array.isArray((d as Pending).meldungen) && Array.isArray((d as Pending).freigaben) &&
@@ -30,7 +30,7 @@ export async function updatePending() {
 }
 
 export function usePending() {
-  return useSyncExternalStore((h) => { listener.add(h); return () => listener.delete(h); }, () => stand, () => stand);
+  return useSyncExternalStore((h) => { listener.add(h); return () => listener.delete(h); }, () => currentPending, () => currentPending);
 }
 
 export function usePendingQuery(interval = 15_000) {

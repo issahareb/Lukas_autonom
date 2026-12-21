@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Dynamic context window (lib/lukas-core/src/model/context-level.ts). It becomes more expensive when
+ * Dynamic context window (lib/lukas-core/src/model/context-tier.ts). It becomes more expensive when
  * the window jumps to the maximum with every little thing, when it shrinks back within a task (cache
  * away), when "fixed" but wavers, when a higher level shows less than level 0 or the upper limit of
  * the model tears, and when coders or chat calculate the level but do not give to the model call.
@@ -97,9 +97,9 @@ export { passeKontextAn } from "${core("context-window.ts")}";
   // ── Verdrahtung ──────────────────────────────────────────────────────
   const coder = lies("src/bench/swe-coder.ts");
   assert.match(coder, /new ContextController\(process\.env\.LUKAS_SWE_KONTEXT === "fest"\)/, "the coder applies a controller per task");
-  assert.match(coder, /compactToolResults\(convo, true, kontext\.einstellung\)/, "The coder is tailored to the current level");
-  assert.match(coder, /kontext: kontext\.einstellung,/, "the coder gives the stage to the model call");
-  assert.match(coder, /kontext: kontext\.bericht\(\)/, "result.json contains level and increases");
+  assert.match(coder, /compactToolResults\(convo, true, context\.einstellung\)/, "The coder is tailored to the current level");
+  assert.match(coder, /kontext: context\.einstellung,/, "the coder gives the stage to the model call");
+  assert.match(coder, /kontext: context\.bericht\(\)/, "result.json contains level and increases");
   assert.match(coder, /LUKAS_CONTEXT_OBERGRENZE \?\?= "1600000"/, "Cut-off of the coder fits a 1-million token model");
   const brain = lies("src/lib/lukas-brain.ts");
   assert.match(brain, /const context = new ContextController\(\)/, "The chat sets up a controller per move");

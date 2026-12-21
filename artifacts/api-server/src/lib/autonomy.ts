@@ -43,7 +43,7 @@ function enabled(): boolean {
   return (process.env.LUKAS_AUTONOMY_ENABLED ?? "true").trim().toLowerCase() !== "false";
 }
 
-/** What Luke sees in this run. */
+/** Assemble the goal context L.U.K.A.S. needs for this run. */
 async function briefing(): Promise<GoalBrief | null> {
   if (plannedMode()) return plannedBrief();
   const goals = await db

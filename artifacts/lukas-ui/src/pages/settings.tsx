@@ -32,18 +32,18 @@ const TABLES_NAMES: Record<string, string> = {
 
 export default function Settings() {
   const t = useT();
-  const { stand, neuLaden: newLoad, oeffnen: open } = useSetup();
-  const [profile, setProfile] = useState<Partial<Profile>>(stand?.profil ?? {});
+  const { stand: setupStatus, neuLaden: newLoad, oeffnen: open } = useSetup();
+  const [profile, setProfile] = useState<Partial<Profile>>(setupStatus?.profil ?? {});
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [exported, setExported] = useState(false);
   const [counter, setCounter] = useState<Record<string, number> | null>(null);
   const [resetPending, setResetPending] = useState(false);
-  const [wort, setWort] = useState("");
+  const [resetWord, setResetWord] = useState("");
   const [resetResult, setResetResult] = useState<string | null>(null);
 
-  useEffect(() => { if (stand?.profil) setProfile(stand.profil); }, [stand?.profil]);
+  useEffect(() => { if (setupStatus?.profil) setProfile(setupStatus.profil); }, [setupStatus?.profil]);
   useEffect(() => {
     if (!resetPending) return;
     api<{ persoenlich: Record<string, number> }>("/lukas/sicherung/uebersicht").then((d) => setCounter(d.persoenlich)).catch(() => setCounter(null));
@@ -74,7 +74,7 @@ export default function Settings() {
       const r = await api<{ geloescht: Record<string, number> }>("/lukas/sicherung/zuruecksetzen", { body: { bestaetigung: "ZURUECKSETZEN" } });
       const sum = Object.values(r.geloescht).reduce((a, b) => a + b, 0);
       setResetResult(t("Deleted {v1} entries. Lukas is starting fresh.", { v1: sum }));
-      setResetPending(false); setWort("");
+      setResetPending(false); setResetWord("");
       setTimeout(() => { void newLoad(); }, 1200);
     } catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Reset failed")); }
     finally { setLoading(null); }
@@ -168,11 +168,11 @@ export default function Settings() {
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-sm font-semibold">2.</span>
-                <Input className="max-w-[260px]" placeholder={t("Type ZURUECKSETZEN")} value={wort} onChange={(e) => setWort(e.target.value)} aria-label={t("Confirmation word")} />
-                <Button variant="destructive" onClick={reset} disabled={wort !== "ZURUECKSETZEN" || loading === "reset"}>
+                <Input className="max-w-[260px]" placeholder={t("Type ZURUECKSETZEN")} value={resetWord} onChange={(e) => setResetWord(e.target.value)} aria-label={t("Confirmation word")} />
+                <Button variant="destructive" onClick={reset} disabled={resetWord !== "ZURUECKSETZEN" || loading === "reset"}>
                   {loading === "reset" ? <Loader2 className="animate-spin" size={16} /> : <RotateCcw size={16} />} {t("Reset permanently")}
                 </Button>
-                <Button variant="ghost" onClick={() => { setResetPending(false); setWort(""); }}>{t("Cancel")}</Button>
+                <Button variant="ghost" onClick={() => { setResetPending(false); setResetWord(""); }}>{t("Cancel")}</Button>
               </div>
               {!exported && <p className="text-xs text-muted-foreground">{t("Without an export, the data will be lost. You can still continue.")}</p>}
             </motion.div>

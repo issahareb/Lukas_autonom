@@ -166,7 +166,7 @@ const server = app.listen(bind, (err) => {
     void Promise.resolve().then(() => {
       telnyxXml("", "eingehend"); // Validate the configured OpenAI SIP destination.
       return telnyxStatus();
-    }).then(stand => logger.info(stand, "Telnyx-Status"))
+    }).then(status => logger.info(status, "Telnyx-Status"))
       .catch(err => logger.warn({ grund: err instanceof Error ? err.message : localizedCopy.grundServerConfigurationIncomplete }, "Telnyx-Status"));
   }
 

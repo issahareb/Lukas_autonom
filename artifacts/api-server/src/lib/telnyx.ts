@@ -160,8 +160,8 @@ export async function telnyxStatus(): Promise<TelnyxStatus> {
 
 export async function dialTelnyx(number: string, trigger: string, id?: string, recordingValue = false, monitor = false): Promise<string | null> {
   if (!E164.test(number)) throw new Error(localizedCopy.telnyxChooseInvalidDestinationNumber);
-  const stand = await telnyxStatus();
-  if (!stand.bereit) throw new Error(stand.hinweis);
+  const status = await telnyxStatus();
+  if (!status.bereit) throw new Error(status.hinweis);
   if (id) {
     // The connection-scoped dial endpoint inherits the application's callback.
     // Do not rely on unsupported StatusCallback fields in its request body.
@@ -173,7 +173,7 @@ export async function dialTelnyx(number: string, trigger: string, id?: string, r
     }
   }
   const result = await telnyxEnquiry<{ call_sid?: string; sid?: string; to?: string; To?: string }>(`/texml/calls/${encodeURIComponent(process.env.TELNYX_APP_ID!)}`, {
-    From: stand.nummer, To: number, Texml: telnyxXml(number, "ausgehend", trigger, id, recordingValue, monitor),
+    From: status.nummer, To: number, Texml: telnyxXml(number, "ausgehend", trigger, id, recordingValue, monitor),
   });
   const reference=result?.call_sid ?? result?.sid;
   if(typeof reference!=="string" || !/^[\w:.-]{1,160}$/.test(reference) ||

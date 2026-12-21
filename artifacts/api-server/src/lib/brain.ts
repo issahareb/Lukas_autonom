@@ -561,8 +561,8 @@ export function brainVault(g: Brain): VaultFile[] {
     inhalt: note(k, out.get(k.id) ?? [], (rein.get(k.id) ?? []).slice(0, 60), after),
   }));
 
-  const line = (art: NodeType, wort: string) =>
-    g.zahlen[art] ? `- ${wort}: ${g.zahlen[art]}` : null;
+  const line = (art: NodeType, word: string) =>
+    g.zahlen[art] ? `- ${word}: ${g.zahlen[art]}` : null;
 
   files.push({
     pfad: "index.md",

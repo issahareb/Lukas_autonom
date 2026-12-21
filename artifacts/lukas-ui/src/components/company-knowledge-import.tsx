@@ -46,7 +46,7 @@ export function CompanyKnowledgeImport({ startUrl = "", onFertig: onDone }: { st
     if (!proposals) return;
     setLoading(true); setError(null);
     try {
-      const entries = proposals.filter((_, i) => selected.has(i)).map(({titel,inhalt,bereich})=>({titel,inhalt,bereich}));
+      const entries = proposals.filter((_, i) => selected.has(i)).map(({titel: title,inhalt: content,bereich: section})=>({titel: title,inhalt: content,bereich: section}));
       const r = await api<{ gespeichert: number; fehler: string[] }>("/lukas/firmenwissen/import", { body: { eintraege: entries, quelle: art, quelleDetail: sourceDetail } });
       setResult(t("Saved {v1} entries.{v2}", { v1: r.gespeichert, v2: r.fehler.length ? t(" Skipped {v1}", { v1: r.fehler.join("; ") }) : "" }));
       setProposals(null); setText(""); setFile(null);

@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-type Stand = { aktiv: boolean; grund: string; geaendertAt: string | null; startsperre: string | null };
+type StopStatus = { aktiv: boolean; grund: string; geaendertAt: string | null; startsperre: string | null };
 type Action = { id: number; werkzeug: string; ergebnis: string; createdAt: string; canCheckOrder?: boolean; smsId?: number | null };
 
 function header(json = false): Record<string, string> {
@@ -80,7 +80,7 @@ function SmsHold({action, disabled, release}: {
 
 export function EmergencyStop() {
   const t = useT();
-  const [stand, setStand] = useState<Stand | null>(null);
+  const [stopStatus, setStopStatus] = useState<StopStatus | null>(null);
   const [uncertain, setUncertain] = useState<Action[]>([]);
   const [reviewing, setReviewing] = useState(false);
   const [errorValue, setError] = useState("");
@@ -94,7 +94,7 @@ export function EmergencyStop() {
         fetch(`${BASE}/api/lukas/notstopp`, { headers: header() }),
         fetch(`${BASE}/api/lukas/aktionen?status=unklar&limit=20`, { headers: header() }),
       ]);
-      if (s.ok) setStand(await s.json());
+      if (s.ok) setStopStatus(await s.json());
       if (a.ok) setUncertain(await a.json());
     } catch { /* Startseite bleibt nutzbar; der naechste Abgleich versucht es erneut. */ }
   }, []);
@@ -112,7 +112,7 @@ export function EmergencyStop() {
       const r = await fetch(`${BASE}/api/lukas/notstopp`, { method: "POST", headers: header(true), body: JSON.stringify({ aktiv: active, grund: reason }) });
       const data = await r.json();
       if (!r.ok) throw new Error(data.error || t("Could not save the change."));
-      setStand(data);
+      setStopStatus(data);
     } catch (err) { setError(err instanceof Error ? apiMessage(err.message, t) : t("Could not save the change.")); }
     finally { setBusy(false); }
   };
@@ -137,7 +137,7 @@ export function EmergencyStop() {
   };
 
   const checkStatus = async (id:number) => {
-    if (stand?.aktiv || checking !== null) return;
+    if (stopStatus?.aktiv || checking !== null) return;
     setChecking(id);
     setNotice("");
     try {
@@ -155,18 +155,18 @@ export function EmergencyStop() {
     finally { setChecking(null); }
   };
 
-  if (!stand) return null;
+  if (!stopStatus) return null;
   return (
-    <div className={"notstopp" + (stand.aktiv ? " is-aktiv" : "")} role={stand.aktiv ? "alert" : undefined}>
-      {stand.aktiv ? (
+    <div className={"notstopp" + (stopStatus.aktiv ? " is-aktiv" : "")} role={stopStatus.aktiv ? "alert" : undefined}>
+      {stopStatus.aktiv ? (
         <div className="notstopp-zeile">
           <OctagonX size={18} aria-hidden="true" />
-          <p><strong>{t("Emergency stop is active.")}</strong> {t("Lukas blocks actions with external effects and does not start autonomous work.")}{stand.grund && <> {t("Reason")} · {stand.grund}</>}</p>
+          <p><strong>{t("Emergency stop is active.")}</strong> {t("Lukas blocks actions with external effects and does not start autonomous work.")}{stopStatus.grund && <> {t("Reason")} · {stopStatus.grund}</>}</p>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => set(false)}><Play size={14} aria-hidden="true" /> {t("Release stop")}</Button>
         </div>
       ) : (
         <div className="notstopp-zeile">
-          {stand.startsperre && <p className="notstopp-hinweis">{t("Autonomous work is blocked")} · {stand.startsperre}</p>}
+          {stopStatus.startsperre && <p className="notstopp-hinweis">{t("Autonomous work is blocked")} · {stopStatus.startsperre}</p>}
           <Button size="sm" variant="destructive" disabled={busy} onClick={() => set(true)} aria-label={t("Emergency stop for actions and autonomous work")}>
             <OctagonX size={14} aria-hidden="true" /> {t("Emergency stop")}
           </Button>
@@ -180,7 +180,7 @@ export function EmergencyStop() {
             <li key={a.id}>
               <CircleHelp size={15} aria-hidden="true" />
               <span><strong>{a.werkzeug}</strong> · {t("Outcome uncertain.")} {a.ergebnis.slice(0, 160)}</span>
-              {a.canCheckOrder && !stand.aktiv && <Button size="sm" variant="outline"
+              {a.canCheckOrder && !stopStatus.aktiv && <Button size="sm" variant="outline"
                 disabled={checking !== null} onClick={() => checkStatus(a.id)}>{t("Check order status")}</Button>}
               <Button size="sm" variant="ghost" disabled={reviewing || checking===a.id} onClick={() => clarify(a)}>{t("Reviewed")}</Button>
             </li>

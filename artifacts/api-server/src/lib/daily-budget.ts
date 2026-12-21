@@ -159,33 +159,33 @@ export async function dailyTotal(): Promise<DailyTotal> {
  * without supervision.
  */
 export async function checkDailyBudget(opts: { istBetreiber?: boolean } = {}): Promise<{ weiter: boolean; grund?: string; stand: DailyTotal }> {
-  const stand = await dailyTotal();
-  if (stand.problem && !opts.istBetreiber && (stand.stopp > 0 || stand.problem === "invalid-limit")) {
-    const reason = stand.problem === "invalid-limit"
+  const totals = await dailyTotal();
+  if (totals.problem && !opts.istBetreiber && (totals.stopp > 0 || totals.problem === "invalid-limit")) {
+    const reason = totals.problem === "invalid-limit"
       ? localizedCopy.reasonBudgetTorDailyLimitInvalidAutonomousRuns
       : localizedCopy.reasonBudgetTorTodaySTokenConsumptionIncomplete;
-    logger.warn({ problem: stand.problem }, "Daily budget not verifiable");
-    return { weiter: false, grund: reason, stand };
+    logger.warn({ problem: totals.problem }, "Daily budget not verifiable");
+    return { weiter: false, grund: reason, stand: totals };
   }
-  if (stand.ueberStopp && !opts.istBetreiber) {
+  if (totals.ueberStopp && !opts.istBetreiber) {
     const reason =
-      localizedCopy.reasonBudgetTorDailyBudgetDepleted(`${stand.tokens.toLocaleString("de-DE")}`) +
-      localizedCopy.reasonBudgetTorTokensAutonomousRunsPauseUntil(`${stand.stopp.toLocaleString("de-DE")}`) +
+      localizedCopy.reasonBudgetTorDailyBudgetDepleted(`${totals.tokens.toLocaleString("de-DE")}`) +
+      localizedCopy.reasonBudgetTorTokensAutonomousRunsPauseUntil(`${totals.stopp.toLocaleString("de-DE")}`) +
       localizedCopy.reasonBudgetTorBetreibersOwnRequestsContinue;
-    logger.warn({ tokens: stand.tokens, stopp: stand.stopp }, "Daily budget reached — pause autonomous runs");
-    return { weiter: false, grund: reason, stand };
+    logger.warn({ tokens: totals.tokens, stopp: totals.stopp }, "Daily budget reached — pause autonomous runs");
+    return { weiter: false, grund: reason, stand: totals };
   }
-  return { weiter: true, stand };
+  return { weiter: true, stand: totals };
 }
 
 /** The set for the system prompt when it gets tight. */
 export async function budgetHint(): Promise<string> {
-  const stand = await dailyTotal();
-  if (stand.problem) return localizedCopy.budgetHintDailyConsumptionDailyLimitCannot;
-  if (!stand.ueberWarnung) return "";
+  const totals = await dailyTotal();
+  if (totals.problem) return localizedCopy.budgetHintDailyConsumptionDailyLimitCannot;
+  if (!totals.ueberWarnung) return "";
   return (
-    `HEUTIGER VERBRAUCH: ${stand.tokens.toLocaleString("de-DE")} Tokens in ${stand.aufrufe} Modellaufrufen — ` +
-    localizedCopy.budgetHintAboveWarningThreshold(`${stand.warnung.toLocaleString("de-DE")}`) +
+    `HEUTIGER VERBRAUCH: ${totals.tokens.toLocaleString("de-DE")} Tokens in ${totals.aufrufe} Modellaufrufen — ` +
+    localizedCopy.budgetHintAboveWarningThreshold(`${totals.warnung.toLocaleString("de-DE")}`) +
     localizedCopy.budgetHintFewerRoundsShorterContextsNo +
     localizedCopy.budgetHintIfTaskGetsExpensiveSay
   );

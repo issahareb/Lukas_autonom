@@ -35,8 +35,8 @@ export function errorText(err: unknown): string {
       ? `${text} (${code})`
       : text;
 
-    const knapp = withCode.split("\n")[0].trim();
-    if (knapp && !parts.includes(knapp)) parts.push(knapp);
+    const firstLine = withCode.split("\n")[0].trim();
+    if (firstLine && !parts.includes(firstLine)) parts.push(firstLine);
 
     current = (current as { cause?: unknown })?.cause;
   }

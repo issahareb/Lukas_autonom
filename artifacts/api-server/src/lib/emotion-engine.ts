@@ -370,11 +370,11 @@ export async function feelTool(input: {
 }): Promise<void> {
   if (!privateKnowledgeAllowed()) return;
   try {
-    const stand = await previousFailures(input.werkzeug, input.eingabe);
-    const quote = stand.versuche > 0 ? stand.gelungen / stand.versuche : null;
+    const history = await previousFailures(input.werkzeug, input.eingabe);
+    const quote = history.versuche > 0 ? history.gelungen / history.versuche : null;
 
     // Success is only news if it has been left before.
-    if (input.gelungen && !(stand.versuche >= 2 && (quote ?? 1) < 0.5)) return;
+    if (input.gelungen && !(history.versuche >= 2 && (quote ?? 1) < 0.5)) return;
 
     /*
      * How much did I expect this outcome to work? Without history, the assumption that a tool works

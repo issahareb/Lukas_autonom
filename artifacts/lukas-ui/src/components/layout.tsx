@@ -25,7 +25,7 @@ const STATE_TEXT: Record<LukasMood, string> = {
   speaking: "Spricht",
 };
 
-/** Luke on the top of the sidebar: his face shows what he is doing. */
+/** The L.U.K.A.S. avatar reflects the current activity. */
 function LukasHeader({ online, offen: pending }: { online: boolean; offen: number }) {
   const t = useT();
   const mood = useLukasState();
