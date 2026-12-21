@@ -111,6 +111,9 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal in practice
 
+- **[Check sources](docs/engineering/RESEARCH.md).** Start a private chat with `/research` or `/recherche` and a public question.
+  See which pages were read, which links came only from search, and whether a quote appears in the
+  returned text. Normal model charges can apply. A text match alone cannot verify a claim.
 - **[Show my day](docs/engineering/PERSONAL-DAY.md).** See due callbacks, pending approvals and scheduled tasks
   in your device’s time zone. Tap the home shortcut or type `/today` (English) or `/heute` (German)
   in chat. The commands default to Berlin. This read uses no model.

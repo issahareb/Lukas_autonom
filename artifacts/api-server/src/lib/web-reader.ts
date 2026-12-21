@@ -6,6 +6,7 @@ import { libWebReaderMessages as localizedCopy } from "../locales/de";
  * via secureFetch (net protection), text from HTML, embedded JSON data for pages that only arise in
  * the browser, backlog to the real browser and page-by-page reading.
  */
+import type { ObserveWeb } from "./research-sources";
 import { renderPage } from "./browser";
 import { logger } from "./logger";
 import { safeFetch, validateDestination } from "./network-guard";
@@ -74,7 +75,7 @@ function worksLeer(visibleValue: string, embeddedValue: string): boolean {
   return visibleValue.trim().length < 500 && embeddedValue.trim().length < 500;
 }
 
-export async function fetchUrl(url: string, offset = 0, query = ""): Promise<string> {
+export async function fetchUrl(url: string, offset = 0, query = "", observe?: ObserveWeb): Promise<string> {
   /*
    * SecureFetch instead of fetch: checks the dissolved address and any forwarding against internal
    * targets. Previously, there was only one log check — http://169.254.169.254/metadata/v1/ came
@@ -101,9 +102,12 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
 
   let full: string;
   let hint = "";
+  // Only text in the returned window can support a quotation.
+  let proseEnd = 0;
 
   if (contentType.includes("html")) {
     const visible = stripHtml(body);
+    proseEnd = visible.length;
     const embedded = extractEmbeddedJson(body);
 
     /*
@@ -117,7 +121,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
         return (
           localizedCopy.fetchUrlSimplyRetrievingDidnTProvide +
           localizedCopy.fetchUrlVeJustOpenedUpBrowser +
-          (await browsePage(url, offset))
+          (await browsePage(url, offset, 12, observe))
         );
       } catch (err) {
         logger.warn({ err, url }, "Browser Relapse Failed");
@@ -138,6 +142,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     }
   } else {
     full = body;
+    if (/^text\/(?:plain|markdown)(?:\s*;|$)/i.test(contentType)) proseEnd = body.length;
   }
 
   const found = offset <= 0 && query.trim() ? full.toLowerCase().indexOf(query.trim().toLowerCase()) : -1;
@@ -147,6 +152,10 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
     return localizedCopy.fetchUrlPositionNothingComesAnymoreDocument(`${start}`, `${full.length}`);
   }
 
+  if (observe && res.url) {
+    const clip = slice.slice(0, Math.max(0, proseEnd - start));
+    observe({ kind: clip.trim() ? "page" : "data", url: res.url, clip });
+  }
   const end = start + slice.length;
   const header = localizedCopy.headerFetchUrlCharacterTotal(`${start}`, `${end}`, `${full.length}`);
   const footer =
@@ -170,10 +179,11 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
  * The same mechanic as fetch_url: Lukas gets a clipping and experiences at the end where he
  * continues to read. This is the bluttering, without which a long gallery stops after three tiles.
  */
-function inSections(fullValue: string, offset: number, nextWith: string): string {
+function inSections(fullValue: string, offset: number, nextWith: string, shown?: (start: number, end: number) => void): string {
   const {start, value: part} = pageAt(fullValue, offset);
   if (!part) return localizedCopy.inSectionsPositionNothingComesAnymoreTotal(`${start}`, `${fullValue.length}`);
   const endValue = start + part.length;
+  shown?.(start, endValue);
   const footer =
     endValue < fullValue.length
       ? localizedCopy.fussInSectionsContinuesThereAreStillCharacters(`${nextWith.replace("{offset}", String(endValue))}`, `${fullValue.length - endValue}`)
@@ -181,7 +191,7 @@ function inSections(fullValue: string, offset: number, nextWith: string): string
   return localizedCopy.inSectionsCharacter(`${start}`, `${endValue}`, `${fullValue.length}`, `${part}`, `${footer}`);
 }
 
-export async function browsePage(url: string, offset = 0, scrolls = 12): Promise<string> {
+export async function browsePage(url: string, offset = 0, scrolls = 12, observe?: ObserveWeb): Promise<string> {
   // The same protection as with fetch_url: the browser runs in a container on the droplet and
   // reaches the internal network from there.
   await validateDestination(url);
@@ -198,7 +208,10 @@ export async function browsePage(url: string, offset = 0, scrolls = 12): Promise
     `ADRESSE: ${r.url ?? url}${r.status ? ` (HTTP ${r.status})` : ""}`,
   ];
   if (r.mehrGeklickt) parts.push(localizedCopy.browsePageResponsibleMoreButtonPressed(`${r.mehrGeklickt}`));
-  parts.push("", "TEXT:", r.text?.trim() || localizedCopy.browsePageNoVisibleText);
+  parts.push("", "TEXT:");
+  const textStart = parts.join("\n").length + 1;
+  const rendered = r.text?.trim() ?? "";
+  parts.push(rendered || localizedCopy.browsePageNoVisibleText);
 
   /*
    * Media and links are part of this, not as an accessory. In a gallery, that's the content: the
@@ -216,5 +229,10 @@ export async function browsePage(url: string, offset = 0, scrolls = 12): Promise
     parts.join("\n"),
     offset,
     `browse_page(url, offset={offset})`,
+    (start, end) => {
+      if (!observe || !r.url || !r.status || r.status < 200 || r.status >= 300) return;
+      const clip = rendered.slice(Math.max(0, start - textStart), Math.max(0, end - textStart));
+      if (clip.trim()) observe({ kind: "page", url: r.url, clip });
+    },
   );
 }

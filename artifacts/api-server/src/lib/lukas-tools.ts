@@ -324,7 +324,7 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -627,15 +627,17 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         String(input.url),
         typeof input.offset === "number" ? input.offset : 0,
         typeof input.query === "string" ? input.query : "",
+        ctx.observeWeb,
       );
     case "browse_page":
       return await browsePage(
         String(input.url),
         typeof input.offset === "number" ? input.offset : 0,
         typeof input.scrolls === "number" ? input.scrolls : 12,
+        ctx.observeWeb,
       );
     case "web_search":
-      return await webSearch(String(input.query));
+      return await webSearch(String(input.query), ctx.observeWeb);
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
       const result = await memoryContextFor(String(input.query), 10);
@@ -1020,11 +1022,15 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
 /** Initial schemas are task-scoped; discovery can add at most eight exact names.
  * MCP policy tiers are refreshed independently of schema selection.
  */
-export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
+export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string; publicResearch?: boolean } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
   // Do not reintroduce tools from a previous turn or discovery for an
   // explicit, self-contained chat draft. Keep the workspace contract separate.
   if (!isolated && (inputOnlyDraft(task) || parseSmsStatusQuestion(task))) return [];
+  if (!isolated && opts.publicResearch) {
+    const readers = new Set(["web_search", "fetch_url", "browse_page"]);
+    return withPolicyHint(LUKAS_TOOLS.filter(t => t.type === "function" && readers.has(t.function.name)));
+  }
   const noSms = !isolated && omitSmsSend(task);
   const selectedValue = isolated
     ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))

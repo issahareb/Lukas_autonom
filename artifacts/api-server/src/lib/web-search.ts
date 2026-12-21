@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libWebSearchMessages as localizedCopy } from "../locales/de";
+import type { ObserveWeb } from "./research-sources";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
 
 type SearchResult = { title: string; url: string; snippet?: string };
 type BrowserSearch = { ok: boolean; results?: SearchResult[]; fehler?: string };
 const text = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
-const format = (results: SearchResult[]) => results.map((r,i) => `${i+1}. ${r.title}\n   ${r.url}\n   ${r.snippet || ""}`).join("\n\n");
+function format(results: SearchResult[], observe?: ObserveWeb) {
+  const output = results.map((r,i) => `${i+1}. ${r.title}\n   ${r.url}\n   ${r.snippet || ""}`).join("\n\n");
+  for (const result of results) observe?.({ kind: "listing", url: result.url });
+  return output;
+}
 
 const UA = "Mozilla/5.0 (compatible; LukasAgent/1.0)";
 const goalUrl = (href: string) => {
@@ -43,7 +48,7 @@ const PATHS: Array<{ hole: (q: string, signal: AbortSignal) => Promise<Response>
       headers: { "User-Agent": UA }, signal }), parse: parseLiteHits },
 ];
 
-export async function webSearch(query: string): Promise<string> {
+export async function webSearch(query: string, observe?: ObserveWeb): Promise<string> {
   if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
   const q = query.slice(0,1000);
   /*
@@ -75,7 +80,7 @@ export async function webSearch(query: string): Promise<string> {
     }
     try {
       const results = away.parse(await response.text());
-      if (results.length) return format(results);
+      if (results.length) return format(results, observe);
     } catch { /* unreadable or malformed page */ }
   }
   if (browserServiceConfigured()) {
@@ -85,7 +90,7 @@ export async function webSearch(query: string): Promise<string> {
       const result = await browserServiceCall<BrowserSearch>(
         independentOnly ? "search-independent" : "search", {query:q},
       );
-      if (result.ok && result.results?.length) return "[Browser-Websuche]\n" + format(result.results);
+      if (result.ok && result.results?.length) return "[Browser-Websuche]\n" + format(result.results, observe);
       return localizedCopy.webSearchWebSearchCurrentlyNotSuccessful + (result.fehler || localizedCopy.webSearchNoVerifiableHitsSearchProvider) + localizedCopy.webSearchKnownSourcePagesCanChecked;
     } catch { return localizedCopy.webSearchWebSearchRailwayBrowserCurrently; }
   }

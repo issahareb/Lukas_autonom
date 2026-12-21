@@ -24,6 +24,7 @@ import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { conversations, messages, attachments as attachmentsTable } from "@workspace/db";
 import { eq, desc, asc, and, isNull, inArray } from "drizzle-orm";
+import { ResearchSources, researchMode, researchGuidance } from "../lib/research-sources";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { takeImages, invalidateOldImages } from "../lib/image-storage";
@@ -429,7 +430,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const routingInput = clarificationRoutingText(history, String(content), convId);
     const previousUserText = previousRoutingTask(history, String(content));
     const routingTask = workProgressTask(activeRoutingTask(routingInput, previousUserText));
-    const systemPrompt = await buildSystemPrompt(routingTask.slice(0, 1000), { routingTask }) + workProgressContext();
+    const privateTurn = process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && !req.body.fallstudie;
+    const guided = privateTurn && researchMode(content);
+    const sources = privateTurn ? new ResearchSources() : null;
+    const systemPrompt = await buildSystemPrompt(routingTask.slice(0, 1000), { routingTask }) + workProgressContext()
+      + (guided ? researchGuidance(content) : "");
 
     let expression = "neutral";
     for (const message of history) for (const step of (message.steps ?? []) as ToolStep[]) {
@@ -529,7 +534,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let imageMissing = false;
     let sentImage = false;
     const failedAttempts = new FailedAttempts();
-    let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}` });
+    let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}`, publicResearch: guided });
     while (loop.darfWeiter() && !stoppedValue()) {
       const iteration = loop.naechsteRunde();
       const route = routeLukasModel({
@@ -685,12 +690,15 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         try {
           const child=childResultSlot(receiptBook, async()=>!stopTools() &&
             await latestInput(convId,userMessage.id,String(content)) && !stopTools());
+          const observedName = toolCall.name === "mcp_call" && !input.server ? String(input.tool) : toolCall.name;
+          const read = ["web_search", "fetch_url", "browse_page"].includes(observedName) ? sources?.stage() : undefined;
           const run = (signal?:AbortSignal) => executeLukasTool(toolCall.name, input, {
             signal,
             child,
             workStep,
             receiptBook,
             ownerDashboard: true,
+            observeWeb: read?.observe,
             rawUserMessage: String(content),
             turnStartedAt,
             conversationId: convId,
@@ -702,6 +710,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           if (staged === undefined)
             throw Error("Workspace command interrupted. Outcome unknown. Verify before repeating.");
           const toolResult=await child.publish(staged,output=>finishWorkStep(toolCall,output));
+          if (toolResult === staged) read?.commit();
           outcomes.push({ name: toolCall.name, ergebnis: String(toolResult) });
           message = { role: "tool", tool_call_id: toolCall.id, content: checked.hinweis ? `${toolResult}\n\n${checked.hinweis}` : toolResult };
           // Remember output — see lib/learning.ts. No model call, no interpretation, just what
@@ -780,7 +789,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       // Measure time after tool execution so a slow tool cannot leave a stale deadline hint.
       hints.push(...loop.hinweise(result.toolCalls), ...failedAttempts.record(result.toolCalls, failures, answers));
       failedRounds = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown) ? failedRounds + 1 : 0;
-      if (result.toolCalls.some(call => call.name === "mcp_find_tool")) {
+      if (!guided && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
         for (const message of toolMessages) if (message.role === "tool" && ids.has(message.tool_call_id)) {
           for (const name of discoveredToolNames(String(message.content))) if (discoveredNames.size < 8) discoveredNames.add(name);
@@ -931,6 +940,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
 
     send({ content: answer });
     thoughtsStore();
+    const sourceReport = sources?.review(answer, guided);
+    if (sourceReport) stepsValue.push(sourceReport);
     await db.insert(messages).values({
       conversationId: convId,
       role: "assistant",
