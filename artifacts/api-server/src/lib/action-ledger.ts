@@ -1,31 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Action book: every action with external impact is reserved beforehand and completed afterwards.
- * THE CASE that this is against: Lukas starts a call, the provider accepts it, then the connection
- * breaks off or a deploy ends the process. For the model, this looks like a failure; it tries again,
- * and the person is called twice. for email (blocked.ts), SMS and scheduled recalls, there was
- * already protection for this, but not for all other tools with effect. THE RULES: A reservation
- * without a conclusion is called "unclear". Unclear is neither success nor failure; the same action
- * (same tool, same arguments) is then NOT blindly repeated until operator marks it as cleared in the
- * dashboard. Repeating an unclear action is the one decision that an agent cannot make alone, which
- * is NOT BREAKDOWN: a successful or neatly failed action may run again. The same browser input or
- * the same host command twice is often desired; double delivery prevents the blocks of the
- * respective canal, not this book. FAIL-CLOSED: If the book is not reachable, the action does not
- * run. Without a reservation, a crash could leave an action that no one knows about.
- */
+// Personal actions share the dispatch rule with Enterprise. Store a reservation
+// before contacting a provider. If a call is accepted but the reply is lost,
+// the operator must check the outcome before another attempt. The approval
+// still covers the full input, including a recipient's display name.
 import { randomUUID } from "node:crypto";
 import { db, pool, actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { withActionLedger as withCoreLedger, actionFingerprint, purchaseEffect, type Book } from "@workspace/lukas-core/agent/action-ledger";
+import { withActionLedger as withCoreLedger, actionFingerprint, purchaseEffect, bindActionStore, type ActionStore, type Book } from "@workspace/lukas-core/agent/action-ledger";
 import type { StepBinding } from "./work-progress";
 import type { PurchaseAuthorization } from "./purchase-policy";
 import type { PoolClient } from "pg";
 import { logger } from "./logger";
 import { emailReservation } from "./email-envelope";
 import { createActionLease, type ActionLease } from "@workspace/lukas-core/agent/action-lease";
-// The rules are at the common core; here only the book in lukas_Aktions.
-export { stable, stable as stabil, isOutcomeUncertain, isOutcomeUncertain as wirkungUnklar, type Book, type Book as Buch } from "@workspace/lukas-core/agent/action-ledger";
+// Keep the original module exports for installed consumers.
+export { stable, stable as stabil, isOutcomeUncertain, isOutcomeUncertain as wirkungUnklar, type ActionStore, type Book, type Book as Buch } from "@workspace/lukas-core/agent/action-ledger";
 
 /** Tools whose effect lands outside of Lukas' own database. */
 const WITH_EXTERNAL_EFFECT = new Set([
@@ -115,9 +105,9 @@ async function lockAuthorizedIntent(client: PoolClient, order: Purchase, convers
   return result.rows[0] ?? null;
 }
 
-function sqlBook(lease: ActionLease, order?: Purchase): Book {
+function sqlStore(lease: ActionLease, order?: Purchase, priorMailKey?: string): ActionStore {
   return {
-    async offeneUnklare(tool, fp) {
+    async findUnresolved(tool, fp) {
       return db
         .select({ id: actionsTable.id })
         .from(actionsTable)
@@ -131,7 +121,7 @@ function sqlBook(lease: ActionLease, order?: Purchase): Book {
         .orderBy(desc(actionsTable.id))
         .limit(1);
     },
-    async reserviere(tool, fp, conversation) {
+    async reserve(tool, fp, conversation) {
       // The precheck is only advisory. Serialize the authoritative check and
       // reservation across instances, then release the connection before dispatch.
       const client = await pool.connect();
@@ -143,14 +133,22 @@ function sqlBook(lease: ActionLease, order?: Purchase): Book {
           await client.query("ROLLBACK");
           return null;
         }
-        if (!order) await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + fp]);
+        // A rolling upgrade may have left a handoff under the original
+        // recipient string. Check both keys in the reservation transaction.
+        // Lock in stable order when two requests name the same aliases.
+        const keys = tool === "email_send" && priorMailKey ? [fp, priorMailKey].sort() : [fp];
+        if (!order) {
+          for (const key of keys) {
+            await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["aktion:" + key]);
+          }
+        }
         const result = await client.query<{ id: number }>(
           `INSERT INTO lukas_aktionen (werkzeug, fingerabdruck, status, unterhaltung, prozess, dispatch_phase)
          SELECT $1,$2,'reserviert',$3,$4,'reserved'
-         WHERE NOT EXISTS (SELECT 1 FROM lukas_aktionen WHERE werkzeug=$1 AND fingerabdruck=$2
+         WHERE NOT EXISTS (SELECT 1 FROM lukas_aktionen WHERE werkzeug=$1 AND fingerabdruck=ANY($5::text[])
                            AND status IN ('reserviert','unklar'))
          RETURNING id`,
-          [tool, fp, conversation ?? null, lease.owner],
+          [tool, fp, conversation ?? null, lease.owner, keys],
         );
         if (intent && result.rows[0]) {
           await client.query("INSERT INTO lukas_action_attempts(intent_id,action_id,ordinal) VALUES($1,$2,$3)", [
@@ -172,7 +170,7 @@ function sqlBook(lease: ActionLease, order?: Purchase): Book {
         client.release(discard);
       }
     },
-    async schliesse(id, status, resultValue) {
+    async complete(id, status, resultValue) {
       const updated = await db
         .update(actionsTable)
         .set({ status, ergebnis: resultValue.slice(0, 2000), updatedAt: new Date() })
@@ -196,7 +194,7 @@ export async function withActionLedger(
   input: Record<string, unknown>,
   conversation: number | undefined,
   work: (reference: DispatchRef) => Promise<string>,
-  book?: Book,
+  storage?: ActionStore | Book,
   approval?: PurchaseAuthorization,
   step?: StepBinding,
 ): Promise<string> {
@@ -211,7 +209,7 @@ export async function withActionLedger(
     reason: prior === "completed" ? "Recorded in the interrupted task. No new action was sent."
       : "Unconfirmed action in the interrupted task. Verify before continuing.",
   });
-  const invoke = async (target: Book, lease?: ActionLease) => {
+  const invoke = async (target: ActionStore, lease?: ActionLease) => {
     const guarded = async (actionId: number) => {
       if (lease) {
         await step?.link({ id: actionId, tool: ledgerTool, fingerprint, conversation: conversation ?? null });
@@ -229,24 +227,24 @@ export async function withActionLedger(
     };
     if (tool !== "email_send") return withCoreLedger(tool, input, conversation, guarded, target, { log: logger });
     const key = fingerprint;
-    const linked: Book = {
-      offeneUnklare: async () => {
+    const linked: ActionStore = {
+      findUnresolved: async () => {
         if (mail?.legacy) {
-          const priorMail = await target.offeneUnklare(tool, mail.legacy);
-          if (priorMail) return priorMail;
+          const priorMail = await target.findUnresolved(tool, mail.legacy);
+          if (priorMail.length) return priorMail;
         }
-        return target.offeneUnklare(tool, key);
+        return target.findUnresolved(tool, key);
       },
-      reserviere: () => target.reserviere(tool, key, conversation),
-      schliesse: (id, status, result) => target.schliesse(id, status, result),
+      reserve: () => target.reserve(tool, key, conversation),
+      complete: (id, status, result) => target.complete(id, status, result),
     };
     return withCoreLedger(tool, input, conversation, guarded, linked, { log: logger });
   };
-  if (!book) {
+  if (storage === undefined) {
     const order = effect ? { effect, tool, payload: JSON.stringify(input), approval } : undefined;
-    return leases.run((lease) => invoke(sqlBook(lease, order), lease));
+    return leases.run((lease) => invoke(sqlStore(lease, order, mail?.legacy), lease));
   }
-  return invoke(book);
+  return invoke(bindActionStore(storage));
 }
 
 /** A rolling deploy may outlive the startup sweep. Mark and notify exactly once. */

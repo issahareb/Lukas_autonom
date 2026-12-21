@@ -1,29 +1,53 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { agentActionLedgerMessages as localizedCopy } from "../locales/de.ts";
-/*
- * Action book, common core for Lukas and Enterprise. Every action with external impact is reserved
- * beforehand and completed afterwards. A reservation without a conclusion means "unclear": the same
- * action (same tool, same arguments) does not run blindly until a person marks it as cleared. Here
- * it says only what is not dependent on memory. Lukas scripts in lukas_actions
- * (artifacts/api-server/src/lib/Aktionsbuch.ts), Enterprise in his own database
- * (services/enterprise), both of which enter their book as a `book'; the rules are the same.
- */
+// Personal and Enterprise share the dispatch rule. A durable reservation
+// precedes the provider call. An unresolved handoff blocks a repeat until
+// the operator checks the outcome. Each product owns its storage and locks.
 import { createHash } from "node:crypto";
 
+// Stored values must remain readable across mixed-version deployments.
 export type ActionStatus = "erfolgreich" | "fehlgeschlagen" | "unklar";
 
-export type Book = {
-  offeneUnklare(tool: string, fp: string): Promise<{ id: number }[]>;
-  /** zero: an identical action is reserved or unclear. */
-  reserviere(tool: string, fp: string, context: number | string | undefined): Promise<number | null>;
-  schliesse(id: number, status: ActionStatus, result: string): Promise<void>;
+export type ActionStore = {
+  findUnresolved(tool: string, fingerprint: string): Promise<{ id: number }[]>;
+  /** Atomically reserve the action. Return null if an existing attempt blocks it. */
+  reserve(tool: string, fingerprint: string, context: number | string | undefined): Promise<number | null>;
+  complete(id: number, status: ActionStatus, result: string): Promise<void>;
 };
 
+/** @deprecated Use ActionStore for new integrations. */
+export type Book = {
+  offeneUnklare: ActionStore["findUnresolved"];
+  reserviere: ActionStore["reserve"];
+  schliesse: ActionStore["complete"];
+};
+
+/** Bind all three operations before the first read, including the final receipt write. */
+export function bindActionStore(store: ActionStore | Book): ActionStore {
+  const [lookup, reserve, complete] = "findUnresolved" in store
+    ? [store.findUnresolved, store.reserve, store.complete] as const
+    : [store.offeneUnklare, store.reserviere, store.schliesse] as const;
+  if (typeof lookup !== "function" || typeof reserve !== "function" || typeof complete !== "function") {
+    throw new TypeError("Incomplete action store");
+  }
+  return {
+    async findUnresolved(tool, fingerprint) {
+      const rows = await lookup.call(store, tool, fingerprint);
+      if (!Array.isArray(rows)) throw new TypeError("Invalid action lookup");
+      return rows;
+    },
+    reserve: reserve.bind(store),
+    complete: complete.bind(store),
+  };
+}
+
 export type ActionLedgerOptions = {
-  /** Who clears unclear actions; appears in the answer to the model. */
+  resolver?: string;
+  reviewLocation?: string;
+  /** @deprecated Use resolver. */
   klaerer?: string;
-  /** Where the clarification happens. */
+  /** @deprecated Use reviewLocation. */
   ort?: string;
   log?: { error(obj: unknown, msg: string): void; warn(obj: unknown, msg: string): void };
 };
@@ -116,7 +140,7 @@ export function purchaseEffect(tool: string, input: Record<string, unknown> = {}
   };
 }
 
-/** Errors in which the action may have arrived at the opposite party. */
+/** Failures that can occur after a provider has already accepted the action. */
 export function isOutcomeUncertain(err: unknown): boolean {
   const e = err as { name?: string; code?: string; message?: string } | null;
   const text = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? String(err)}`;
@@ -130,26 +154,29 @@ export async function withActionLedger(
   input: Record<string, unknown>,
   context: number | string | undefined,
   work: (reservedId: number) => Promise<string>,
-  book: Book,
+  storage: ActionStore | Book,
   opt: ActionLedgerOptions = {},
 ): Promise<string> {
-  const resolver = opt.klaerer ?? "{{BETREIBER}}";
-  const ort = opt.ort ?? localizedCopy.ortWithActionDashboardUnderActions;
+  const resolver = opt.resolver ?? opt.klaerer ?? "{{BETREIBER}}";
+  const reviewLocation = opt.reviewLocation ?? opt.ort ?? localizedCopy.ortWithActionDashboardUnderActions;
   const effect = purchaseEffect(tool, input);
   const fp = effect?.key ?? actionFingerprint(tool, input);
   const ledgerTool = effect ? "mcp_call" : tool;
   let id: number;
+  let store: ActionStore;
   try {
+    store = bindActionStore(storage);
     for (const key of [{ tool: ledgerTool, fingerprint: fp }, ...(effect?.aliases ?? [])]) {
-      if ((await book.offeneUnklare(key.tool, key.fingerprint)).length) {
+      if ((await store.findUnresolved(key.tool, key.fingerprint)).length) {
         return (
           localizedCopy.withActionLedgerNotExpectedEarlierAttemptAction(`${tool}`) +
-          localizedCopy.withActionLedgerDonTRepeatDonT(`${resolver}`, `${ort}`)
+          localizedCopy.withActionLedgerDonTRepeatDonT(`${resolver}`, `${reviewLocation}`)
         );
       }
     }
-    const reserved = await book.reserviere(ledgerTool, fp, context);
+    const reserved = await store.reserve(ledgerTool, fp, context);
     if (reserved === null) return localizedCopy.withActionLedgerNotExpectedIdenticalActionAlready;
+    if (!Number.isSafeInteger(reserved) || reserved <= 0) throw new TypeError("Invalid action reservation");
     id = reserved;
   } catch (err) {
     opt.log?.error({ err, werkzeug: tool }, localizedCopy.withActionLedgerActionBookNotReachableAction);
@@ -166,7 +193,7 @@ export async function withActionLedger(
     }
     const status: ActionStatus = uncertain ? "unklar" : isFailure(result) ? "fehlgeschlagen" : "erfolgreich";
     try {
-      await book.schliesse(id, status, result);
+      await store.complete(id, status, result);
     } catch {
       opt.log?.warn({ id }, localizedCopy.withActionLedgerActionBookClosureNotSaved);
       return JSON.stringify({
@@ -179,7 +206,12 @@ export async function withActionLedger(
     // A parse error or unexpected SDK failure after an order handoff cannot
     // establish absence. Only the bound status adapter can do that.
     const status: ActionStatus = effect || isOutcomeUncertain(err) ? "unklar" : "fehlgeschlagen";
-    await book.schliesse(id, status, err instanceof Error ? err.message : String(err)).catch(() => {});
+    try {
+      await store.complete(id, status, err instanceof Error ? err.message : String(err));
+    } catch {
+      // Preserve the original provider error even if the storage driver throws synchronously.
+      opt.log?.warn({ id }, localizedCopy.withActionLedgerActionBookClosureNotSaved);
+    }
     throw err;
   }
 }
