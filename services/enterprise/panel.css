@@ -1,2 +1,84 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-:root { color-scheme: light; }
+:root {
+  color-scheme: light;
+  --canvas: #f7f6f0;
+  --paper: #fffefa;
+  --ink: #1d271f;
+  --subtle: #526054;
+  --rule: #dcdfd6;
+  --tint: #e4f4b7;
+  --action: #253923;
+  --focus: #61782d;
+  font: 16px/1.45 system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+}
+* { box-sizing: border-box; }
+body { margin: 0; overflow-wrap: anywhere; }
+[hidden], p:empty, #actions:empty, #return:empty { display: none; }
+main { width: min(100%, 34rem); margin: 0 auto; padding: 1.25rem clamp(1rem, 5vw, 2rem) 2rem; }
+header { display: flex; align-items: center; gap: .48rem; padding-bottom: .95rem; border-bottom: 1px solid var(--rule); }
+header strong { font-size: 1.1rem; letter-spacing: -.025em; }
+.logo {
+  display: inline-flex; gap: .25rem; padding: .36rem .42rem .44rem;
+  background: var(--ink); border-radius: .54rem;
+}
+.logo i { width: .3rem; height: .39rem; background: #d7ed85; border-radius: .25rem; }
+.brand { color: var(--subtle); font-size: .86rem; }
+#language {
+  color: var(--ink); background: transparent; padding: .42rem; margin-left: auto;
+  border: 1px solid var(--rule); min-width: 2.8rem; font-size: .8rem;
+}
+h1, h2 { font-size: clamp(1.33rem, 5vw, 1.66rem); line-height: 1.15; letter-spacing: -.03em; margin: 1.25rem 0 .75rem; }
+h2 { font-size: 1.1rem; margin: 0; }
+p { margin: 0 0 .9rem; }
+#source, #modelName, #privacy, #status, #account, #cost { font-size: .89rem; color: var(--subtle); }
+#status, #response { white-space: pre-wrap; }
+#privacy { margin-top: 1rem; font-size: .83rem; }
+#case, #answer {
+  margin: 1rem 0; padding: 1rem;
+  border-radius: 1rem; border: 1px solid var(--rule); background: var(--paper);
+}
+#source { margin-bottom: .6rem; font-size: .82rem; }
+.summary { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; justify-content: space-between; }
+#ref { font-size: 1.25rem; letter-spacing: -.02em; }
+#stage { padding: .25rem .7rem; font-size: .8rem; font-weight: 600; background: var(--tint); border-radius: 1rem; }
+dl {
+  margin: .9rem 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: .5rem;
+  padding-top: .9rem; border-top: 1px solid var(--rule); font-size: .9rem;
+}
+dt { color: var(--subtle); }
+dd { margin: 0; font-weight: 550; text-align: right; }
+#actions, #return { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+#return { margin-top: .9rem; }
+#account, #cost { margin-bottom: 0; }
+#cost { border-inline-start: .2rem solid #a6bd62; padding-inline-start: .72rem; }
+#answer { background: #f2f8e5; }
+#response { margin: .7rem 0; }
+button, select, input, textarea { font: inherit; color: inherit; }
+a { color: var(--action); }
+button, input, select, textarea { min-height: 2.8rem; padding: .7rem .85rem; border-radius: .78rem; }
+button {
+  background: var(--action); border: 1px solid transparent; font-weight: 600; font-size: .96rem;
+  overflow-wrap: anywhere; color: white; cursor: pointer;
+}
+button.secondary { background: transparent; color: var(--ink); border: 1px solid var(--rule); }
+button:disabled { cursor: default; opacity: .53; }
+button:enabled:hover { filter: brightness(1.15); }
+button:enabled:active { transform: translateY(1px); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+label { font-weight: 600; font-size: .91rem; }
+textarea, select, input {
+  width: 100%; background: var(--paper); border: 1px solid #aeb8a9;
+  margin-top: .3rem; font-size: 1rem; font-weight: 400;
+}
+textarea { display: block; resize: vertical; }
+textarea::placeholder { color: var(--subtle); }
+#notice { display: flex; font-size: .9rem; font-weight: 450; gap: .7rem; cursor: pointer; }
+#confirm { width: 1.3rem; height: 1.3rem; flex-shrink: 0; min-height: 0; margin: .1rem 0; accent-color: var(--action); }
+@media (max-width: 300px) {
+  .brand { display: none; }
+  main { padding-inline: .75rem; }
+  #case, #answer { padding: .8rem; }
+}
+@media (prefers-reduced-motion: reduce) { button:enabled:active { transform: none; } }

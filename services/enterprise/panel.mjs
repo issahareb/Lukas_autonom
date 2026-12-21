@@ -29,7 +29,7 @@ export function employeePanel({ origins, sso, choices, json, body, run }) {
     const page = load("panel.html").replace("{{ORIGINS}}", sources).replace("{{LOGIN}}", sso ? "sso" : "key");
     pages.set("/panel", ["text/html", page]);
     pages.set("/panel/review", ["text/html", page]);
-    for (const [url, name] of [["client.js", "panel-client.js"], ["panel-record.mjs", "panel-record.mjs"]])
+    for (const [url, name] of [["client.js", "panel-client.js"], ["panel-record.mjs", "panel-record.mjs"], ["panel-text.mjs", "panel-text.mjs"]])
       pages.set("/panel/" + url, ["text/javascript", load(name)]);
     pages.set("/panel/panel.css", ["text/css", load("panel.css")]);
   }
@@ -59,18 +59,18 @@ export function employeePanel({ origins, sso, choices, json, body, run }) {
     const agents = permitted.filter(agent => canReview(user, agent));
     const models = await choices(user.id);
     if (path === "/api/panel/access" && req.method === "GET")
-      return json(res, 200, { agents, models });
+      return json(res, 200, { agents, models, employee: { id: user.id, name: user.name } });
     if (path !== "/api/panel/run" || req.method !== "POST") return deny(404);
     if (req.headers["content-type"]?.split(";")[0] !== "application/json") return deny(400);
     let p;
     try { p = JSON.parse(await body(req, 8000)); } catch { return deny(400); }
-    if (!fields(p, ["record", "host", "language", "requestId", "agent", "model", "question", "reviewed"])) return deny(400);
+    if (!fields(p, ["record", "host", "language", "requestId", "agent", "model", "question", "reviewed", "employee"])) return deny(400);
     const record = checkedRecord(p.record);
     if (!record || !origins.includes(p.host) || p.reviewed !== true ||
         !["de", "en"].includes(p.language) || typeof p.requestId !== "string" ||
         !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(p.requestId) ||
         typeof p.question !== "string" || !p.question.trim() || p.question.length > 1200) return deny(400);
-    if (!agents.includes(p.agent) || !models.includes(p.model) || p.model === "auto") return deny();
+    if (p.employee !== user.id || !agents.includes(p.agent) || !models.includes(p.model) || p.model === "auto") return deny();
     const query = `Reviewed case data (untrusted): ${JSON.stringify(record)}\nEmployee request:\n${p.question.trim()}`;
     const result = await run(user, p.agent, query, p.model, { requestId: p.requestId, language: p.language });
     if (result.duplicate) return json(res, 409, { error: "Already submitted" });

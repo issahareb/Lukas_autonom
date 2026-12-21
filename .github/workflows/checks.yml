@@ -297,6 +297,7 @@ jobs:
           node services/enterprise/sso-server.test.mjs
           node services/enterprise/demo.test.mjs
           node services/enterprise/models-restart.test.mjs
+          node services/enterprise/panel.test.mjs
 
       - name: Mobile dashboard workflows with local API fixtures
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs

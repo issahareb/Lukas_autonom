@@ -377,7 +377,7 @@ async function run(
     return { error: "Ungültige Anfrage oder Modellwahl" };
   const a = AGENTS[agent];
   if (review && (channel !== "panel" || group.length || flow || model === "auto" ||
-      a.tool !== "search_knowledge" || kindForAgent(agent))) return { error: "Unsupported panel task" };
+      a.tool !== "search_knowledge" || kindForAgent(agent))) return { error: "Aktion nicht erlaubt" };
   let runId;
   try {
     const links = await plugins.view(user);

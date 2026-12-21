@@ -128,6 +128,10 @@ LUKAS_DOMAIN=app.example.org \
   Defaults allow 40 jobs
   per day, 10 per person and 3 concurrent jobs. The account cap is optional.
 
+- **[Embed a case panel](docs/engineering/EMPLOYEE-PANEL.md).** Review an order,
+  ticket or quote inside a staff application. Employees sign in, select an authorized
+  model and decide whether to display the reply beside the case.
+
 - **Try Enterprise.** [Explore the sample company](https://lukas-enterprise-demo-production.up.railway.app/demo) or
   [bring your own test data](https://lukas-enterprise-demo-production.up.railway.app/demo/own). Both browser demos reset on
   reload. Only confirmed model requests incur provider charges. For real accounts,
