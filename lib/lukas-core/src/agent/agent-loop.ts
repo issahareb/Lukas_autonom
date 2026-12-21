@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { agentAgentLoopMessages as localizedCopy } from "../locales/de.ts";
-import { attemptKey } from "./attempt-key";
+import { attemptKey } from "./attempt-key.ts";
 
 /*
  * Repetition, progress and resource hints are advisory. A repeated status

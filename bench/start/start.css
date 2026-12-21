@@ -291,6 +291,42 @@ code {
   font-size: 14px;
   color: #c2f0e2;
 }
+.kit {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 22px 24px;
+  border-radius: 17px;
+  background: var(--panel);
+  margin: 20px 0 8px;
+}
+.kit p {
+  max-width: 76ch;
+  margin: 6px 0 0;
+  color: var(--soft);
+  font-size: 15px;
+}
+.kit-links {
+  display: grid;
+  gap: 12px;
+  flex: none;
+  text-align: center;
+  margin-left: auto;
+  font-size: 15px;
+}
+.kit-links .primary {
+  justify-content: center;
+}
+@media (max-width: 740px) {
+  .kit {
+    display: grid;
+    padding: 18px 16px;
+  }
+  .kit-links {
+    margin: 0;
+    justify-items: start;
+  }
+}
 details {
   border-bottom: 1px solid var(--rule);
   padding: 16px 0;

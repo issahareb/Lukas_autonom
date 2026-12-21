@@ -277,9 +277,10 @@ python3 scripts/check_docs.py
 
 ## Unabhängige Prüfung
 
-[Benchmark per Link vorbereiten](bench/README.md) unter Windows, macOS und Linux.
+[Benchmark per Link vorbereiten](https://issahareb.github.io/Lukas_autonom/prepare/) unter Windows, macOS und Linux.
 Der Starter lädt und prüft die Quelldateien für Claw-SWE, τ² oder WildClaw ohne
-Konto, API-Schlüssel oder Modellaufruf. Ausführung und Bewertung folgen separat.
+Konto, API-Schlüssel oder Modellaufruf. Hier findest du die [Anleitung](bench/README.md)
+und kannst [dein eigenes Modell anbinden](bench/REVIEW.md). Ausführung und Bewertung folgen separat.
 
 Ich bin [Issa Hareb](https://issahareb.me). Ich entwickle und betreue L.U.K.A.S.
 eigenständig und ausschließlich über mein iPhone 13 Pro Max. Ich habe keinen

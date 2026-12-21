@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { LukasModelResult } from "../model/model-client";
-import { withContinuation } from "../model/continuation";
+import { withContinuation } from "../model/continuation.ts";
 import type { AgentLoop } from "./agent-loop";
 
 // The product provides the model route and only runs its own released tools, and between two rounds
