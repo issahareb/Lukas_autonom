@@ -384,6 +384,208 @@ class QuestionLinks(unittest.TestCase):
         self.assertEqual(manifest["rows"], 2)
         return digest
 
+    project = "https://github.com/test-org/demo"
+
+    def browse(self, files=None, *, extra=None):
+        rows = [
+            {"type": "blob", "mode": "100644", "path": "training.jsonl", "size": 180},
+            {
+                "type": "blob",
+                "mode": "100644",
+                "path": "data/test.jsonl",
+                "size": len(self.lines),
+            },
+            {
+                "type": "blob",
+                "mode": "100644",
+                "path": "examples/questions.json",
+                "size": 222,
+            },
+            {"type": "blob", "mode": "100644", "path": "data/answers.json", "size": 33},
+            {"type": "blob", "mode": "100644", "path": "data/dev.json", "size": 0},
+            {
+                "type": "blob",
+                "mode": "100644",
+                "path": "data/tasks.json",
+                "size": app.MAX_DATA + 1,
+            },
+            {
+                "type": "blob",
+                "mode": "100644",
+                "path": "data/NOT_FOR_THE_MODEL/../test.json",
+                "size": 123,
+            },
+            {"type": "blob", "mode": "120000", "path": "data/prompts.json", "size": 33},
+            {
+                "type": "blob",
+                "mode": "100755",
+                "path": "data/executable-task.json",
+                "size": 37,
+            },
+            {"type": "tree", "mode": "040000", "path": "data"},
+        ]
+        index = {
+            "tree": rows if files is None else files,
+            "truncated": False,
+            "sha": "be" * 20,
+        }
+        index.update(extra or {})
+        self.http.reset_mock()
+        self.http.side_effect = [
+            self.meta,
+            self.commit.encode(),
+            json.dumps(index).encode(),
+            self.meta,
+            self.lines,
+        ]
+
+    def test_project_chooser_pins_metadata_before_showing_safe_candidates(self):
+        self.browse()
+        with patch("builtins.input", return_value="1") as select:
+            out, _ = self.cli(
+                "--pick-questions", self.project + "/", "--out", str(self.folder)
+            )
+        select.assert_called_once()
+        self.assertIn("1. data/test.jsonl", out)
+        self.assertIn("2. examples/questions.json", out)
+        for not_data in (
+            "answers",
+            "training",
+            "data/dev",
+            "data/tasks",
+            "data/prompts",
+            "executable",
+            "Wie ",
+        ):
+            self.assertNotIn(not_data, out)
+        self.assertEqual(self.http.call_count, 5)
+        for request in self.http.call_args_list:
+            self.assertEqual(request.args[0], "api.github.com")
+        paths = [call.args[1] for call in self.http.call_args_list]
+        self.assertEqual(paths[1], "/repos/test-org/demo/commits/HEAD")
+        self.assertEqual(
+            paths[2], f"/repos/test-org/demo/git/trees/{self.commit}?recursive=1"
+        )
+        self.assertEqual(
+            paths[-1],
+            f"/repos/test-org/demo/contents/data/test.jsonl?ref={self.commit}",
+        )
+        self.assertEqual(self.http.call_args_list[-1].args[2], app.MAX_DATA)
+        receipt = json.loads((self.folder / "receipt.json").read_bytes())
+        self.assertEqual(
+            receipt["source"],
+            self.project + "/blob/" + self.commit + "/data/test.jsonl",
+        )
+        self.assertEqual(receipt["rows"], 2)
+        self.assertFalse(receipt["ready_to_score"])
+        self.assertEqual(receipt["model_calls"], 0)
+        self.assertNotIn(
+            b"NOT_FOR_THE_MODEL", (self.folder / "questions.jsonl").read_bytes()
+        )
+
+    def test_single_candidate_still_needs_a_choice_and_never_uses_an_invalid_index(
+        self,
+    ):
+        for choice in (
+            "",
+            "0",
+            "2",
+            "-1",
+            "1.0",
+            "01",
+            " 1",
+            "1;NOT_FOR_THE_MODEL",
+            None,
+        ):
+            self.browse(
+                [{"type": "blob", "mode": "100644", "path": "test.jsonl", "size": 32}]
+            )
+            with patch(
+                "builtins.input",
+                return_value=choice,
+                side_effect=EOFError if choice is None else None,
+            ):
+                self.cli(
+                    "--pick-questions",
+                    self.project,
+                    "--out",
+                    str(self.folder),
+                    success=False,
+                )
+            self.assertEqual(self.http.call_count, 3)
+            self.assertFalse(self.folder.exists())
+
+    def test_chooser_rejects_bad_metadata_and_never_echoes_a_path_before_validation(
+        self,
+    ):
+        row = {
+            "type": "blob",
+            "mode": "100644",
+            "path": "NOT_FOR_THE_MODEL/test.jsonl",
+            "size": 12,
+        }
+        for extra in (
+            {"truncated": True},
+            {"tree": []},
+            {"tree": None},
+            {"tree": [None]},
+            {"tree": [row, row]},
+            {"tree": [{**row, "size": False}]},
+            {"tree": [{**row, "path": "NOT_FOR_THE_MODEL/\033[2Jtest.jsonl"}]},
+            {"tree": [{**row, "path": "test-%2Fsecret.jsonl"}]},
+            {"tree": [{**row, "path": "root/.env/test.jsonl"}]},
+            {"tree": [{**row, "path": "gold/test.jsonl"}]},
+            {"tree": [{**row, "path": "foo" * 111 + "/test.jsonl"}]},
+            {
+                "tree": [
+                    {**row, "path": f"NOT_FOR_THE_MODEL/{i}/test.jsonl"}
+                    for i in range(65)
+                ]
+            },
+        ):
+            self.browse(extra=extra)
+            with patch(
+                "builtins.input", side_effect=AssertionError("unexpected selection")
+            ):
+                self.cli(
+                    "--pick-questions",
+                    self.project,
+                    "--out",
+                    str(self.folder),
+                    success=False,
+                )
+            self.assertEqual(self.http.call_count, 3)
+            self.assertFalse(self.folder.exists())
+
+    def test_chooser_never_discloses_or_reads_untrusted_project_links_or_credentials(
+        self,
+    ):
+        self.browse()
+        for suffix in (
+            ".git",
+            "/tree/main",
+            "/blob/main/test.json",
+            "?token=NOT_FOR_THE_MODEL",
+            "#private",
+            "/..",
+            "/a",
+        ):
+            self.cli("--pick-questions", self.project + suffix, success=False)
+        self.cli("--pick-questions", "https://github.com.other.test/a/b", success=False)
+        self.cli("--pick-questions", self.project, "--inspect", success=False)
+        self.cli(
+            "--pick-questions", self.project, "--out", str(self.root), success=False
+        )
+        self.http.assert_not_called()
+        for metadata, count in (
+            ([b'{"private":true}'], 1),
+            ([self.meta, b"NOT_FOR_THE_MODEL"], 2),
+        ):
+            self.http.reset_mock()
+            self.http.side_effect = metadata
+            self.cli("--pick-questions", self.project, success=False)
+            self.assertEqual(self.http.call_count, count)
+
     def test_pins_before_fetching_public_data_and_excludes_reference_fields(self):
         digest = self.imported()
         calls = self.http.call_args_list

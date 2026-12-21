@@ -120,6 +120,7 @@ try {
         ["swe", "TokenRhythm/claw-swe-bench"],
         ["wild", "InternLM/WildClawBench"],
         ["questions", "openai/grade-school-math"],
+        ["project", "openai/grade-school-math"],
         ["tau2", "sierra-research/tau2-bench"],
       ]) {
         await page.goto(base + "index.html#" + hash);
@@ -130,7 +131,38 @@ try {
         );
         await fits();
       }
+      await page.locator("#project").click();
+      assert.equal(await page.evaluate(() => location.hash), "#project");
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py --pick-questions https://github.com/openai/grade-school-math",
+      );
+      assert.ok(await page.locator("#options").isVisible());
+      assert.equal(
+        await cmd
+          .locator(".option")
+          .evaluate((node) => node.getClientRects().length),
+        1,
+      );
+      await copy.click();
+      assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        await cmd.textContent(),
+      );
+      await fits();
+      if (process.env.LUKAS_PAGE_SCREENSHOTS)
+        await page.screenshot({
+          path: join(
+            process.env.LUKAS_PAGE_SCREENSHOTS,
+            "pick-" + width + ".png",
+          ),
+          fullPage: true,
+        });
+      await page.locator("#layout").click();
+      assert.equal(await page.evaluate(() => location.hash), "");
+      assert.match(await cmd.textContent(), /--inspect /);
       await page.locator("#example").click();
+      assert.ok(await page.locator("#options").isHidden());
       assert.equal(await page.evaluate(() => location.hash), "#questions");
       assert.equal(
         await cmd.textContent(),
@@ -209,6 +241,7 @@ try {
         "https://github.com/owner/example&cmd",
         "https://github.com/a/b;pwd",
         "https://github.com/u/a%0d",
+        "https://github.com/test/repo.git",
         "https://github.com/a/b/tree/other",
         "https://github.com.example.com/a/b",
         "http://localhost",
@@ -225,6 +258,14 @@ try {
         await cmd.textContent(),
         "py -3 -I -S -B prepare.py --inspect https://github.com/example/project",
       );
+      await page.locator("#pick").click();
+      assert.equal(
+        await cmd.textContent(),
+        "py -3 -I -S -B prepare.py --pick-questions https://github.com/example/project",
+      );
+      assert.equal(await page.evaluate(() => location.hash), "");
+      await link.fill("https://github.com/example/other");
+      assert.match(await cmd.textContent(), /--inspect /);
       await page.locator("#clear").click();
       assert.equal(await link.inputValue(), "");
       assert.equal(await copy.isDisabled(), true);
