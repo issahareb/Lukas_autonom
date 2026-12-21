@@ -8,10 +8,7 @@ import { isolatedFixture } from "../../../../services/enterprise/isolated-fixtur
 import { privateUrl, withPostgres } from "./postgres.mjs";
 import { observe } from "./soak-log.mjs";
 
-const test = observe("roles", [
-  "artifacts/api-server/bench/regression/role-soak.mjs", "artifacts/api-server/bench/regression/postgres.mjs",
-  "services/enterprise/server.mjs", "services/enterprise/isolated-fixture.mjs", "services/enterprise/access-policy.mjs",
-]);
+const test = observe("roles");
 const admin = new pg.Client({ connectionString: privateUrl(process.env.ADMIN_DATABASE_URL, true).href });
 let sqlDenials = 0, suspensions = 0;
 

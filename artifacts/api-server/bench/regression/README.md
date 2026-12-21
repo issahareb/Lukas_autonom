@@ -51,6 +51,53 @@ Use the [paired protocol](../paired/README.md) for a predeclared comparison
 across systems. This offline behavior reference checks changes within L.U.K.A.S.
 It cannot establish a ranking against another product.
 
+## Access and restart evidence
+
+Use an isolated checkout with dependencies installed and a disposable local
+PostgreSQL cluster. Set `ADMIN_DATABASE_URL` privately to its loopback
+`/postgres` database. The test administrator must be able to create and drop
+temporary roles and databases. Use one dedicated cluster per run with at
+least 48 free non-reserved connection slots after the control connection.
+The four service instances can each use eight connections. A cluster lock
+keeps a second copy of this launcher from starting on the same cluster.
+Other clients can still exhaust capacity, so use a separate cluster for
+independent work. A capacity failure never counts as an access denial.
+Keep real accounts and provider keys out of this environment. From the
+repository root, choose a new private destination.
+
+```sh
+umask 077
+node services/enterprise/build.mjs
+(cd artifacts/api-server && node build.mjs)
+checks=artifacts/api-server/bench/regression
+SOAK_SECONDS=0 node "$checks/soak.mjs" ./access-smoke
+node "$checks/soak-review.mjs" ./access-smoke 0
+```
+
+Zero seconds exercises the restart paths only. For a sustained run use a
+fresh directory and a positive duration such as `21600`. The duration is a
+target for **each** track. Start and stop times differ across processes.
+Report the actual common observation interval from `overlapMs` separately.
+A short smoke test may have zero overlap. Planned restarts and expected HTTP
+denials are counted separately from failures. These are access and recovery
+checks under light load. They do not measure throughput or production uptime.
+
+Keep all three original JSONL files, `summary.json` and an exact private copy
+of the tested build, including the compiled bundles. To review a capture
+on another machine, use a minimum duration in seconds and the trusted build.
+
+```sh
+node "$checks/soak-review.mjs" "$EVIDENCE" 21600 "$TESTED_BUILD"
+```
+
+The reviewer reads fixed paths only and requires no database or network.
+It recomputes file hashes, counters, timestamps and totals. The historical
+document writer from tree `082af846` covered two fewer files. The reviewer
+recognizes that exact writer by its digest. Changed source, a missing
+observation, a swapped track or inconsistent totals invalidate the check.
+Archive the summary checksum independently. Local checksums alone cannot
+establish who conducted a run or prove that a private build was authentic.
+
 ## Cost reconciliation
 
 The signed usage export includes per-period `reconciliation` totals. The normal

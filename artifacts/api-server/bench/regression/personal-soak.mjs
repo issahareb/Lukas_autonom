@@ -11,10 +11,7 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { observe, root } from "./soak-log.mjs";
 
-const test = observe("personal", [
-  "artifacts/api-server/bench/regression/personal-soak.mjs", "artifacts/api-server/dist/index.mjs",
-  "scripts/start-local.mjs", "lib/db/pglite.mjs", "lib/db/deploy.mjs",
-]);
+const test = observe("personal");
 const socket = createServer().listen(0, "127.0.0.1");
 await once(socket, "listening");
 const port = socket.address().port;
