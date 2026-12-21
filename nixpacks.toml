@@ -1,3 +1,0 @@
-# Extend the Node provider setup on Railway.
-[phases.setup]
-aptPkgs = ["...", "ffmpeg"]
