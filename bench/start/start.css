@@ -201,6 +201,12 @@ button[aria-pressed="true"] {
   background: var(--panel);
   border-color: #9bb2f4;
 }
+.file-example {
+  color: var(--blue);
+  margin-top: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}
 .projects,
 .actions,
 .platform {

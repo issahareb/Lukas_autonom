@@ -4,6 +4,7 @@
 
 import contextlib
 import dataclasses
+import hashlib
 import io
 import json
 import os
@@ -328,6 +329,231 @@ class Preparation(unittest.TestCase):
         with self.assertRaises(app.Hold):
             app.inspect("https://github.com/sample/public")
         self.assertFalse(self.out.exists())
+
+
+class QuestionLinks(unittest.TestCase):
+    def setUp(self):
+        stack = contextlib.ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.folder = self.root / "private export"
+        self.http = stack.enter_context(patch.object(app, "download"))
+        self.link = "https://github.com/test-org/demo/blob/main/data/example.jsonl"
+        self.commit = "d3" * 20
+        self.meta = (
+            b'{"full_name":"Test-Org/demo","private":false,"visibility":"public"}'
+        )
+        self.lines = (
+            '{"id":"T2","question":"Wie spät?","answer":"NOT_FOR_THE_MODEL"}\n'
+            '{"question":"Second\\nline","rubric":"NEVER_RETAIN"}\n'
+        ).encode()
+        self.configure()
+
+    def configure(self, raw=None):
+        self.http.reset_mock()
+        self.http.side_effect = [self.meta, self.commit.encode(), raw or self.lines]
+
+    def cli(self, *args, success=True):
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as out,
+            contextlib.redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(app.main(list(args)), 0 if success else 2, err.getvalue())
+        self.assertNotIn("NOT_FOR_THE_MODEL", err.getvalue() + out.getvalue())
+        self.assertNotIn("NEVER_RETAIN", err.getvalue() + out.getvalue())
+        return out.getvalue(), err.getvalue()
+
+    def imported(self):
+        out, _ = self.cli("--questions", self.link, "--out", str(self.folder))
+        self.assertNotIn("Wie", out)
+        self.assertNotIn("example.jsonl", out)
+        self.assertEqual(
+            {p.name for p in self.folder.iterdir()}, {"questions.jsonl", "receipt.json"}
+        )
+        receipt = (self.folder / "receipt.json").read_bytes()
+        digest = hashlib.sha256(receipt).hexdigest()
+        self.assertIn(digest, out)
+        self.assertIn(self.commit, out)
+        manifest = json.loads(receipt)
+        self.assertEqual(manifest["commit"], self.commit)
+        self.assertEqual(
+            manifest["source_sha256"], hashlib.sha256(self.lines).hexdigest()
+        )
+        self.assertFalse(manifest["ready_to_score"])
+        self.assertEqual(manifest["model_calls"], 0)
+        self.assertEqual(manifest["rows"], 2)
+        return digest
+
+    def test_pins_before_fetching_public_data_and_excludes_reference_fields(self):
+        digest = self.imported()
+        calls = self.http.call_args_list
+        self.assertEqual(len(calls), 3)
+        self.assertEqual([x.args[0] for x in calls], ["api.github.com"] * 3)
+        self.assertEqual(
+            [x.args[1] for x in calls],
+            [
+                "/repos/test-org/demo",
+                "/repos/test-org/demo/commits/main",
+                "/repos/test-org/demo/contents/data/example.jsonl?ref=" + self.commit,
+            ],
+        )
+        self.assertTrue(all(x.args[2] <= 8388608 for x in calls))
+        kept = (self.folder / "questions.jsonl").read_bytes()
+        self.assertNotIn(b"NOT_FOR_THE_MODEL", kept)
+        self.assertNotIn(b"NEVER_RETAIN", kept)
+        self.assertEqual(
+            [json.loads(line) for line in kept.splitlines()],
+            [
+                {"id": "T2", "prompt": "Wie spät?"},
+                {"id": "row-2", "prompt": "Second\nline"},
+            ],
+        )
+        self.cli("--verify", str(self.folder), success=False)
+        again = self.root / "again"
+        self.http.side_effect = [self.meta, self.lines]
+        self.cli(
+            "--questions", self.link.replace("main", self.commit), "--out", str(again)
+        )
+        self.assertEqual(
+            hashlib.sha256((again / "receipt.json").read_bytes()).hexdigest(), digest
+        )
+
+    def test_offline_export_is_two_frames_without_tools_or_instructions_from_metadata(
+        self,
+    ):
+        digest = self.imported()
+        args = ["--check-questions", str(self.folder), "--receipt", digest]
+        self.http.side_effect = AssertionError("offline only")
+        report, _ = self.cli(*args)
+        self.assertIn("2", report)
+        self.assertNotIn("Wie", report)
+        out, _ = self.cli(*args, "--row", "2")
+        policy, message = [json.loads(line) for line in out.splitlines()]
+        self.assertEqual(set(policy), {"policy", "tools"})
+        self.assertEqual(policy["tools"], [])
+        self.assertNotIn("Second", policy["policy"])
+        self.assertEqual(message, {"role": "user", "content": "Second\nline"})
+        for value in ("0", "3", "-1", "1.5", "bad"):
+            text, _ = self.cli(*args, "--row", value, success=False)
+            self.assertFalse(text)
+        for unsupported in (
+            ["--row", "1"],
+            ["--receipt", digest],
+            ["--check-questions", str(self.folder)],
+            ["--questions", self.link, "--row", "1"],
+            [*args, "--out", str(self.root)],
+        ):
+            self.cli(*unsupported, success=False)
+
+    def test_partial_or_ambiguous_sets_never_become_ready(self):
+        for raw in (
+            b"[]",
+            b"false",
+            b"{}",
+            b'{"prompt":false}',
+            b"<html>failure</html>",
+            b'{"prompt":"a","question":"b"}',
+            b'{"prompt":"a","prompt":"b"}',
+            b'{"prompt":"a","id":true}',
+            b'{"prompt":"a","id":"../unsafe"}',
+            b'{"prompt":"a"}\n{"prompt":"b","id":"row-1"}',
+            b'{"prompt":"a"}\n{"answer":"test"}',
+            b'{"prompt":"\\ud800"}',
+            b'{"prompt":"\\u0000"}',
+            b'{"prompt":"   "}',
+            b'{"prompt":"x","score":NaN}',
+            b'{"prompt":"' + b"x" * 70000 + b'"}',
+            b'{"prompt":"x"}\n' * 10001,
+            b'{"prompt":"\xff"}',
+            b'{"prompt":"x"}\n\n{"prompt":"y"}',
+        ):
+            with self.subTest(size=len(raw)):
+                self.configure(raw)
+                self.cli(
+                    "--questions", self.link, "--out", str(self.folder), success=False
+                )
+                self.assertFalse(self.folder.exists())
+
+    def test_json_task_lists_are_data_only_and_reject_extra_interpretations(self):
+        for value in (
+            b'[{"instruction":"Use 12", "id":12}]',
+            b'{"tasks":[{"prompt":"Use 12","task_id":12}]}',
+        ):
+            self.assertEqual(
+                app.question_rows(value, "json"), [{"id": "12", "prompt": "Use 12"}]
+            )
+        for raw in (
+            b'{"tasks":[],"questions":[]}',
+            b'{"questions":[{"prompt":"x","task_id":7,"id":1}]}',
+        ):
+            with self.assertRaises(app.Hold):
+                app.question_rows(raw, "json")
+
+    def test_strict_file_selectors_precede_all_network_access(self):
+        for link in [
+            self.link + "?token=NOT_FOR_THE_MODEL",
+            self.link + "#secret",
+            self.link.replace("github.com", "github.com.example.org"),
+            self.link.replace("github.com", "NOT_FOR_THE_MODEL@github.com"),
+            self.link.replace("/data/", "/.git/"),
+            self.link.replace("/data/", "/../"),
+            self.link.replace("/data/", "/%2e%2e/"),
+            self.link.replace("main/", "evil~ref/"),
+            self.link.replace("jsonl", "py"),
+            self.link.replace("/demo/", "/demo.git/"),
+            self.link.replace("https:", "http:"),
+            self.link + " ",
+            self.link + "\n",
+            "https://127.0.0.1/repos/a/b",
+            self.link.replace("/data/", "//"),
+        ]:
+            with self.subTest(link=link):
+                self.cli("--questions", link, "--out", str(self.folder), success=False)
+        self.http.assert_not_called()
+        self.assertFalse(self.folder.exists())
+
+    def test_private_redirected_or_unpinned_sources_stop(self):
+        for replies in [
+            [self.meta.replace(b"false", b"true")],
+            [self.meta.replace(b"public", b"private")],
+            [self.meta.replace(b"demo", b"other")],
+            [b"{}"],
+            [self.meta, b"free-form response"],
+            [self.meta, b"c" * 41],
+        ]:
+            self.http.side_effect = replies
+            self.cli("--questions", self.link, "--out", str(self.folder), success=False)
+            self.assertFalse(self.folder.exists())
+
+    def test_offline_review_requires_an_external_receipt_and_cannot_overwrite(self):
+        digest = self.imported()
+        self.http.side_effect = AssertionError("no overwrite, no new requests")
+        self.cli("--questions", self.link, "--out", str(self.folder), success=False)
+        args = ["--check-questions", str(self.folder), "--row", "1", "--receipt"]
+        for wrong in ("0" * 64, "cat", "1" * 63):
+            self.cli(*args, wrong, success=False)
+        extra = self.folder / "extra"
+        extra.write_text("text")
+        self.cli(*args, digest, success=False)
+        extra.unlink()
+        for file in ("questions.jsonl", "receipt.json"):
+            path = self.folder / file
+            original = path.read_bytes()
+            path.write_bytes(original + b"\n")
+            self.cli(*args, digest, success=False)
+            path.write_bytes(original)
+        if os.name != "nt":
+            path = self.folder / "questions.jsonl"
+            moved = path.rename(self.root / "elsewhere")
+            path.symlink_to(moved)
+            self.cli(*args, digest, success=False)
+
+    def test_bad_arguments_are_never_echoed_and_do_not_issue_requests(self):
+        out, err = self.cli(
+            "--questions", self.link, "--receipt", "NOT_FOR_THE_MODEL", success=False
+        )
+        self.assertNotIn("NOT_FOR_THE_MODEL", out + err)
+        self.http.assert_not_called()
 
 
 class PublicTransport(unittest.TestCase):

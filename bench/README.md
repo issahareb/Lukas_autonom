@@ -6,8 +6,12 @@
 
 A L.U.K.A.S. installation gives you a working assistant. Each evaluation also
 needs its own task format, permitted tools, timeouts and scoring rules. This
-starter recognizes a link, downloads the reviewed source and checks its contents
-before it writes them. You can try it without installing the assistant.
+starter prepares either a reviewed source package or [plain questions](#bring-a-public-question-file)
+from a link. You can try it without installing the assistant.
+
+Share a preset directly. The picker accepts [Claw-SWE](https://issahareb.github.io/Lukas_autonom/prepare/#swe),
+[τ²](https://issahareb.github.io/Lukas_autonom/prepare/#tau2) or [WildClaw](https://issahareb.github.io/Lukas_autonom/prepare/#wild).
+Only preset IDs enter the page URL. Pasting your own link clears the preset.
 
 **No account, API key, Docker or model required for preparation.** Never send
 credentials, private tasks or raw traces to a maintainer. There is no upload
@@ -61,7 +65,60 @@ the table. An explicit different revision stops preparation. A moving branch
 is unsuitable for a reproducibility record. Record the exact L.U.K.A.S.
 commit as well when running a connector.
 
-### Other links
+## Bring a public question file
+
+[Open a JSONL example](https://issahareb.github.io/Lukas_autonom/prepare/#questions) or paste a direct
+GitHub **file** link in the picker. This works across repositories. It does not
+require a reviewed project profile. Use plain `https://github.com/OWNER/REPO/blob/REF/path/test.jsonl`
+or `.json`, with `main`, `master` or a full 40-character lowercase commit as
+`REF`. The starter checks public visibility and resolves a branch once before
+reading the file from that exact commit. No redirects, authentication or
+downloads from URLs inside the file.
+
+For example, to prepare [GSM8K](https://github.com/openai/grade-school-math)
+in a fresh directory, use Python 3.11+ (on Windows replace `python3` with `py -3`).
+
+```sh
+python3 -I -S -B prepare.py --questions https://github.com/openai/grade-school-math/blob/master/grade_school_math/data/test.jsonl --out math
+```
+
+Keep the printed **receipt SHA-256** separately. The local `receipt.json`
+records the pinned source link, original byte digest, question digest and row
+count. The only other output, `questions.jsonl`, contains just `id` and `prompt`.
+The original file may contain answer fields. The starter parses these bytes
+locally, excludes separate reference fields from its output and never sends
+the file to a model. It cannot detect answers or instructions embedded in the
+question text. Treat that text as untrusted. Check the upstream terms and
+benchmark policy before using it.
+
+Replace `RECEIPT_SHA256` with your saved value for these offline commands.
+
+```sh
+python3 -I -S -B prepare.py --check-questions math --receipt RECEIPT_SHA256
+python3 -I -S -B prepare.py --check-questions math --receipt RECEIPT_SHA256 --row 1
+```
+
+The first command verifies the **entire** local set. The second does the same
+and emits exactly two JSON lines for [the optional adapter](REVIEW.md#3-exchange-one-json-object-per-line).
+The first line has a fixed policy and no tools. The second contains one user
+message. A selected row is one-based. No model is started. Only pass the
+lines to a model you have chosen after inspecting the text. A text export
+does not reproduce any project's grader, system prompt or official score.
+
+### Supported data
+
+- UTF-8 JSON Lines, one object per line, or a JSON array, optionally under
+  `questions` or `tasks`. Up to 8 MiB, 10,000 rows and 64 KiB of text per row.
+- Each object has one nonempty string named `question`, `instruction` or
+  `prompt`. Optional `id`, `task_id` or `instance_id` must be a short,
+  distinct label or a safe non-negative integer. Missing IDs become
+  `row-1`, `row-2` and so on. Order is preserved.
+- Any invalid row, duplicate key, duplicate ID or ambiguous field stops the
+  import. No silent skipping or partial score. Chat histories, rich media,
+  complex tools, private repositories and custom execution environments
+  need their own integration. Never place secrets in a link.
+
+## Other links
 
 An unknown link stops before any download. To check another **public GitHub**
 project, run `python3 -I -S -B prepare.py --inspect https://github.com/OWNER/REPOSITORY`.
@@ -72,14 +129,15 @@ profile. No dependency or task code is executed.
 
 ### Network and trust
 
-- A link is a selector. Downloads only use `codeload.github.com` for the three
-  pinned public ZIPs. Only `--inspect` uses `api.github.com`. GitHub can see
-  the project, IP and request. The script does not use a GitHub token. If your
-  network needs an authenticated proxy, download the ZIP for the exact
+- The three source profiles use `codeload.github.com` for their pinned public
+  archives. Inspection and question imports only use `api.github.com`. GitHub
+  can see the project, file path, IP and request. No GitHub token is needed.
+  If your network needs an authenticated proxy, download the ZIP for the exact
   commit separately and use `--archive /path/to/commit.zip` with the public
-  link. Do not edit the digest to make an unexpected archive pass.
+  project link. This workaround only covers reviewed projects.
+  Do not edit the digest to make an unexpected archive pass.
 - The script does not follow redirects, install packages, read a model
-  configuration, invoke a shell or open a task environment. It checks paths,
+  configuration, invoke a shell or open a task environment. For project archives it checks paths,
   member types, limits and a pinned manifest of the selected files before
   writing. The digest covers sorted relative paths, byte counts and per-file
   SHA-256 digests. It ignores zip compression and unselected files. It is not
@@ -101,7 +159,7 @@ profile. No dependency or task code is executed.
 python3 -I -S -B bench/test_prepare.py
 ```
 
-These checks use synthetic archives. The [browser checks](check-page.mjs)
+These checks use synthetic archives and question records. The [browser checks](check-page.mjs)
 exercise the generated page on loopback with Chromium after the repository's
 development dependencies and Playwright browser have been installed.
 They do not download a benchmark. The static page is generated from the same

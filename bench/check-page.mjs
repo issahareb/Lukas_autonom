@@ -116,6 +116,52 @@ try {
           ),
           fullPage: true,
         });
+      for (const [hash, name] of [
+        ["swe", "TokenRhythm/claw-swe-bench"],
+        ["wild", "InternLM/WildClawBench"],
+        ["questions", "openai/grade-school-math"],
+        ["tau2", "sierra-research/tau2-bench"],
+      ]) {
+        await page.goto(base + "index.html#" + hash);
+        await page.waitForFunction(
+          (fragment) =>
+            document.querySelector("#link").value.includes(fragment),
+          name,
+        );
+        await fits();
+      }
+      await page.locator("#example").click();
+      assert.equal(await page.evaluate(() => location.hash), "#questions");
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py --questions https://github.com/openai/grade-school-math/blob/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/test.jsonl",
+      );
+      assert.equal(await page.locator("#version").getAttribute("href"), null);
+      if (process.env.LUKAS_PAGE_SCREENSHOTS)
+        await page.screenshot({
+          path: join(
+            process.env.LUKAS_PAGE_SCREENSHOTS,
+            "questions-" + width + ".png",
+          ),
+          fullPage: true,
+        });
+      await fits();
+      assert.equal(
+        await link.evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+        true,
+        "The complete fixed file link must be visible",
+      );
+      const plain =
+        "https://github.com/org/public-set/blob/main/eval/test.json";
+      await link.fill(plain);
+      assert.equal(await page.evaluate(() => location.hash), "");
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py --questions " + plain,
+      );
+      assert.ok(
+        (await page.locator("#summary").textContent()).includes("text"),
+      );
       for (const [id, repo] of [
         ["swe", "TokenRhythm/claw-swe-bench"],
         ["wild", "InternLM/WildClawBench"],
@@ -151,6 +197,14 @@ try {
         await cmd.textContent(),
       );
       for (const invalid of [
+        "https://github.com/test/repo/blob/main/private.json?sig=NOT-PUBLIC",
+        "https://github.com/test/repo/blob/main/f.py",
+        "https://github.com/test/repo/blob/main/data/../file.json",
+        "https://github.com/test/repo/blob/main/.env.jsonl",
+        "https://github.com/test/repo/blob/main/notes.jsonl#readme",
+        "https://github.com/test/repo/blob/branch/d.json",
+        "https://github.com/test/repo.git/blob/master/file.json",
+        "https://github.com/test/repo/blob/main/" + "a".repeat(181) + ".jsonl",
         "https://github.com/example/proj?token=not-for-logs",
         "https://github.com/owner/example&cmd",
         "https://github.com/a/b;pwd",

@@ -117,6 +117,13 @@ host, model server and gateway are separate trust boundaries.
 
 ## 3. Exchange one JSON object per line
 
+For [a public question file](https://github.com/issahareb/Lukas_autonom/blob/main/bench/README.md#bring-a-public-question-file),
+the bundled [starter](prepare.py) can prepare and check a question set. With
+`--check-questions DIR --receipt SHA256 --row 1` it emits the two lines below
+using your selected question and a fixed tool-free policy. Inspect them before
+starting the reviewer. Separate answer fields are excluded. The starter cannot
+recognize a solution or hostile instruction embedded in the question itself.
+
 Send the initialization line over standard input. Wait for
 `{"ready":true,"schema":"lukas.agent.v1"}`. The user line triggers the first
 model request. This example does not give the model access to any tools.
