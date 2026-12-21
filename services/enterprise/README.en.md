@@ -64,6 +64,14 @@ volumes for a demo. Both stacks publish only to loopback. Personal uses
 [its own Compose file](../../docker-compose.yml). External services, HTTPS,
 SSO and live models need separate configuration.
 
+## Employee case panel
+
+[Embed an optional panel](../../docs/engineering/EMPLOYEE-PANEL.md) in a
+staff application with `ENTERPRISE_PANEL_ORIGINS`. The employee reviews
+a small case record in Enterprise, chooses an authorized model, and decides
+whether to show the answer beside the case. This feature is off by default.
+It is unavailable in public demos.
+
 ## Private development
 
 [Development](../../docs/engineering/RAILWAY-DEVELOPMENT.md) uses a dedicated

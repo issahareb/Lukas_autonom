@@ -132,6 +132,10 @@ LUKAS_DOMAIN=app.example.org \
   sind 40 Aufträge pro Tag, 10 pro Person und 3 gleichzeitig möglich. Das
   Kontolimit ist optional.
 
+- **[Vorgangspanel einbetten](docs/engineering/EMPLOYEE-PANEL.md).** Bestellungen,
+  Tickets und Angebote in einer internen Anwendung prüfen. Mitarbeitende melden sich
+  an, wählen ein Modell und entscheiden, ob die Antwort neben dem Vorgang erscheint.
+
 - **Enterprise ausprobieren.** [Beispielfirma erkunden](https://lukas-enterprise-demo-production.up.railway.app/demo) oder
   [eigene Testdaten nutzen](https://lukas-enterprise-demo-production.up.railway.app/demo/own). Beide Browserdemos werden beim
   Neuladen zurückgesetzt. Nur bestätigte Modellanfragen verursachen Anbieterkosten.

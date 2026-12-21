@@ -55,7 +55,7 @@ export async function isolatedFixture() {
     try { await exited; } finally { clearTimeout(timer); child = undefined; }
   }
   async function start({ limit, invite, development = false, demo = false,
-    deploymentModels = "local:fixture", modelPort, checkMarker } = {}) {
+    panelOrigins, deploymentModels = "local:fixture", modelPort, checkMarker } = {}) {
     if (modelPort !== undefined)
       assert(Number.isInteger(modelPort) && modelPort > 0 && modelPort < 65536 && !development);
     await stop();
@@ -71,6 +71,7 @@ export async function isolatedFixture() {
         ENTERPRISE_QA_CHILD: "true", ENTERPRISE_QA_SCHEMA: ns,
         ENTERPRISE_BOOTSTRAP_TOKEN: owner, ENTERPRISE_PLUGIN_KEY: key,
         ENTERPRISE_ALLOWED_MODELS: deploymentModels, LUKAS_LOCAL_BASE_URL: "http://127.0.0.1:1/v1",
+        ...(panelOrigins === undefined ? {} : { ENTERPRISE_PANEL_ORIGINS: panelOrigins }),
         ...(modelPort === undefined ? {} : {
           AI_INTEGRATIONS_OPENAI_API_KEY: "fixture",
           AI_INTEGRATIONS_OPENAI_BASE_URL: "http://127.0.0.1:" + modelPort + "/v1",

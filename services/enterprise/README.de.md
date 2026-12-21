@@ -34,6 +34,14 @@ docker compose -p lukas-enterprise-demo -f compose.enterprise.yaml -f compose.de
 
 Ersetze für den Inhaberschlüssel der [Demo-Anmeldung](http://127.0.0.1:8082) den Teil `up --build --wait` durch `exec enterprise cat /keys/owner` und zum Stoppen durch `down`. Die Demo ignoriert `.env.enterprise`. Verwende nie das reguläre Projekt oder seine Volumes für eine Demo. Beide Dienste sind nur lokal erreichbar. [Personal](../../docker-compose.yml) läuft separat. HTTPS, externe Dienste, SSO und Modelle müssen gesondert eingerichtet werden.
 
+## Mitarbeiterpanel
+
+Mit `ENTERPRISE_PANEL_ORIGINS` kannst du ein
+[Panel für Vorgänge](../../docs/engineering/EMPLOYEE-PANEL.md) in der internen
+Anwendung einbetten. Mitarbeitende prüfen die Daten und das Modell in Enterprise
+und entscheiden, ob sie die Antwort neben dem Vorgang anzeigen. Die Funktion
+ist standardmäßig aus und in der öffentlichen Demo gesperrt.
+
 ## Private Entwicklung
 
 Die [Entwicklungsumgebung](../../docs/engineering/RAILWAY-DEVELOPMENT.md) verwendet ein gesondertes Railway-Projekt und ist standardmäßig deaktiviert. Der Inhaber und explizit zugelassene Nutzer können Prototypen mit synthetischen Daten erstellen, die Browsertests prüfen und die abgenommene Version herunterladen. Testkonten mit 48 Stunden Laufzeit sind ausgeschlossen. Die Modellregeln und Nutzerlimits bleiben wirksam. Auf dem Smartphone heißt der Bereich **Studio**.

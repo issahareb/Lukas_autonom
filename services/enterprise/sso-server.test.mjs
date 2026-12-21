@@ -97,7 +97,8 @@ try {
     assert.match(c.out, /Trial keys need key sign-in/);
   });
 
-  child = start({ ENTERPRISE_BOOTSTRAP_TOKEN: "x".repeat(40) });
+  child = start({ ENTERPRISE_BOOTSTRAP_TOKEN: "x".repeat(40),
+    ENTERPRISE_PANEL_ORIGINS: "https://shop.example.org" });
   await ready(child);
   await check("/health reports SSO", async () => {
     assert.equal((await (await fetch(base + "/health")).json()).sso, true);
@@ -169,6 +170,25 @@ try {
     assert.equal(r.status, 200);
     assert.equal((await r.json()).user.id, "owner");
   });
+  await check("Panel uses the current Entra session and rejects missing headers, keys and stale identities", async () => {
+    const view = await call("/panel/review");
+    assert.equal(view.headers.get("x-frame-options"), "DENY");
+    assert.match(await view.text(), /data-login="sso"/);
+    assert.equal((await call("/api/panel/access", { bearer: "x".repeat(40) })).status, 401);
+    assert.equal((await call("/api/panel/access", { cookie: owner, header: false })).status, 403);
+    const access = await call("/api/panel/access", { cookie: owner });
+    assert.equal(access.status, 200);
+    const info = await access.json();
+    assert.equal(info.employee.id, "owner");
+    assert.deepEqual(Object.keys(info).sort(), ["agents", "employee", "models"]);
+    assert.equal((await call("/api/panel/run", { cookie: owner, header: false, data: {} })).status, 401);
+    assert.equal((await call("/api/panel/run", { cookie: owner, data: {
+      host: "https://shop.example.org", record: { ref: "SO-10", stage: "open", kind: "order" },
+      requestId: crypto.randomUUID(), language: "en", reviewed: true, employee: "another-account",
+      question: "Draft an answer", agent: "writer", model: "openai:gpt-6-luna",
+    } })).status, 403);
+    assert.equal((await q("SELECT FROM enterprise_runs WHERE channel='panel'")).rowCount, 0);
+  });
   await check("Security status only for management", async () => {
     assert.equal((await (await call("/api/state", { cookie: owner })).json()).backups, null);
     await q("CREATE TABLE enterprise_snapshots (id uuid PRIMARY KEY, bytes bigint NOT NULL, digest text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), verified_at timestamptz, restored_at timestamptz)");
@@ -227,6 +247,7 @@ try {
     const r = await call("/api/users/update", { cookie: owner, data: { id: staffId, role: "employee", agents: ["knowledge"], active: false } });
     assert.equal(r.status, 200);
     assert.equal((await call("/api/state", { cookie: staff })).status, 401);
+    assert.equal((await call("/api/panel/access", { cookie: staff })).status, 401);
     assert.equal((await q("SELECT count(*)::int n FROM enterprise_sessions WHERE user_id=$1", [staffId])).rows[0].n, 0);
   });
   await check("Logging out deletes the session", async () => {
@@ -235,6 +256,7 @@ try {
     assert.equal(r.status, 200);
     assert.match(r.headers.get("set-cookie"), /Max-Age=0/);
     assert.equal((await call("/api/state", { cookie: owner })).status, 401);
+    assert.equal((await call("/api/panel/access", { cookie: owner })).status, 401);
   });
   child.kill("SIGTERM");
   await exited(child);
