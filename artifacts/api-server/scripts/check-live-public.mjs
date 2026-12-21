@@ -22,19 +22,19 @@ writeFileSync(fixture, [
  'const state = globalThis.__livePublicCheck;',
  'export class SpendingDenied extends Error {}',
  'export async function reserveDirectAttempt(provider,model,units) { state.holds.push([provider,model,units]); state.onHold?.(units); if(state.declined)throw new SpendingDenied(); }',
- 'export function Router() { return { post(path, handler) { state.handlers.set(path, handler); }, get() {} }; }',
+ 'export function Router() { return { post(path, handler) { state.handlers.set(path, handler); }, get(path, handler) { state.handlers.set("GET " + path, handler); } }; }',
  'export const db = {}; export const memoriesTable = {};',
  'export const merkeVerbrauch = () => {};',
  'export const desc = () => ({}); export const eq = () => ({});',
- 'export const openai = { chat: { completions: { async create(options, config) { state.chatCalls.push(options); state.lastChatOptions = config; return options.stream ? state.frames ?? [{ choices: [{ delta: { content: "Demo" }, finish_reason: "stop" }] }] : { choices: [{ message: { content: "Weiter?" } }] }; } } } };',
+ 'export const openai = { chat: { completions: { async create(options, config) { state.chatCalls.push(options); state.lastChatOptions = config; return options.stream ? state.frames ?? [{ choices: [{ delta: { content: "Demo" }, finish_reason: "stop" }] }] : state.nonStream ?? { choices: [{ message: { content: "Weiter?" }, finish_reason: "stop" }] }; } } } };',
  'export async function buildPublicSystemPrompt() { state.promptCalls++; return "CURATED_PUBLIC_CONTEXT"; }',
  'export const anfrageVonWebsite = async () => ({});',
- 'export const logger = { info() {}, warn() {}, error() {} };',
- 'export const gleicherToken = () => false; export function recordDebugEvent() {}',
+ 'export const logger = { info() {}, warn() {}, error(data) { if (data?.err?.message?.includes("SYNTHETIC_TICKET")) state.legacyError = true; } };',
+ 'export const gleicherToken = (a,b) => !!a && a === b; export function recordDebugEvent(tag, error) { if (/SYNTHETIC_TICKET|VISITOR_NOTE/.test(error?.message ?? error)) state.legacyError = true; }',
  'export const erstelleRateLimiter = () => { const m = new Map(); return (req, limit, _w, bereich) => { const k = bereich + req.ip, n = (m.get(k) ?? 0) + 1; m.set(k, n); return n <= limit; }; };',
  'export const currentSalesPrompt = async () => ({prompt:"VERTRIEB_SALES KI-Telefonassistenz",offer:""}); export const KONTAKTKARTE_TOOL = { type: "function", function: { name: "kontaktkarte" } }; export const bereinigeKontaktkarte = () => null; export const angebotAbschnitt = () => "";',
  'export const faktenFilter = () => ({ push: (t) => t, ende: () => "" }); export const merkeFund = () => {}; export const zaehleAntwort = () => {};',
- 'export async function createLiveWebRtcSession(options) { state.calls.push(options); if (state.fail) throw new Error("PRIVATE_UPSTREAM_SECRET"); return state.session; }',
+ 'export async function createLiveWebRtcSession(options) { state.calls.push(options); state.onConnect?.(); if (state.fail) throw new Error("PRIVATE_UPSTREAM_SECRET"); return state.session; }',
  'export async function closeLiveSession(sessionId, closeToken) { state.closes.push({ sessionId, closeToken }); return sessionId === state.session.sessionId && closeToken === state.session.closeToken; }',
 ].join("\n"));
 process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS = "https://agentur.example,https://www.agentur.example";
@@ -49,7 +49,7 @@ try {
   let sequence = 0;
   async function invoke(path, options = {}) {
     const handler = state.handlers.get(path); assert.ok(handler, "Route registered: " + path);
-    const req = { body: options.body ?? {}, params: options.params ?? {},
+    const req = { body: options.body ?? {}, query: options.query ?? {}, params: options.params ?? {},
       ip: options.ip ?? ("test-" + ++sequence), headers: options.headers ?? { origin: "https://portfolio.example" } };
     const res = Object.assign(new EventEmitter(), { statusCode: 200, headers: {}, headersSent: false, events: [], destroyed: !!options.destroyed,
       flushHeaders() { this.headersSent = true; },
@@ -112,7 +112,15 @@ try {
   check(res.statusCode === 404, "Wrong capability cannot close");
   check((await invoke(closePath, closeOptions)).statusCode === 204, "Correct capability closes");
   const destroyedCloses = state.closes.length;
+  const beforeCancelled = state.calls.length;
   await invoke("/public/live-session", { body: { sdp }, destroyed: true });
+  check(state.calls.length === beforeCancelled, "No handshake after the browser has left");
+  try {
+    await invoke("/public/live-session", { body: { sdp }, observe(response) {
+      state.onConnect = () => { response.destroyed = true; response.emit("close"); };
+    } });
+    check(state.calls.at(-1).connectionSignal?.aborted, "Close reaches a pending WebRTC handshake");
+  } finally { delete state.onConnect; }
   check(state.closes.length === destroyedCloses + 1, "Disconnected handshake closes remotely");
   state.fail = true; res = await invoke("/public/live-session", { body: { sdp } });
   check(res.statusCode === 502 && !JSON.stringify(res.body).includes("PRIVATE_UPSTREAM_SECRET"), "Provider errors sanitized");
@@ -191,6 +199,148 @@ try {
   inFlight.emit("close");
   check(primary.signal?.aborted, "Client cancellation reaches the chat transport");
 
+  // Legacy consumers may confirm the configured agent. They cannot select one.
+  const legacySession = "GET /public/voice-session";
+  const legacyFetch = globalThis.fetch;
+  const previous = { key: process.env.ELEVENLABS_API_KEY, id: process.env.ELEVENLABS_AGENT_ID };
+  const id = "agent_example";
+  const ws = "wss://api.elevenlabs.io/v1/convai/conversation";
+  const signedUrl = ws + "?agent_id=" + id + "&conversation_signature=SYNTHETIC_TICKET";
+  const legacyCalls = [];
+  try {
+    let reply = { signed_url: signedUrl };
+    globalThis.fetch = async (target, options) => {
+      legacyCalls.push({ target, options });
+      return Response.json(reply);
+    };
+    process.env.ELEVENLABS_API_KEY = "local-test-value";
+    const count = state.holds.length;
+    delete process.env.ELEVENLABS_AGENT_ID;
+    for (const [setting, requested] of [[undefined, id], ["  ", id], [id, "different"], [id, [id]], [id, ""], [id, { id }]]) {
+      if (setting !== undefined) process.env.ELEVENLABS_AGENT_ID = setting;
+      const result = await invoke(legacySession, { query: { agent_id: requested } });
+      check(result.statusCode === 404 && !result.body?.signedUrl, "Only the operator selects the public voice profile");
+    }
+    await invoke(legacySession, { destroyed: true });
+    check((await invoke(legacySession, { headers: { origin: "https://other.invalid" } })).statusCode === 403,
+      "Legacy voice enforces the same website boundary");
+    check(state.holds.length === count && !legacyCalls.length, "No reservation for unavailable sessions");
+    try {
+      await invoke(legacySession, { observe: disconnectOnHold(1) });
+      check(legacyCalls.length === 0, "Cancellation during the reservation prevents a legacy ticket request");
+    } finally { delete state.onHold; }
+    for (const query of [{}, { agent_id: id }]) {
+      const result = await invoke(legacySession, { query });
+      assert.deepEqual(result.body, { agentId: id, signedUrl });
+      const { target, options } = legacyCalls.at(-1);
+      const url = new URL(target);
+      check(url.origin === "https://api.elevenlabs.io" && url.searchParams.get("agent_id") === id &&
+        options.redirect === "error" && result.headers["Cache-Control"] === "no-store",
+        "Voice tickets always go to the configured endpoint and remain uncached");
+      assert.deepEqual(state.holds.at(-1), ["elevenlabs-session", id, 1]);
+    }
+    for (const value of [undefined, null, "", [], "wss://", "https://api.elevenlabs.io",
+        "wss://example.org", "wss://elevenlabs.io.example.org", "wss://name@api.elevenlabs.io",
+        "wss://api.elevenlabs.io:81", signedUrl + "&agent_id=second", signedUrl.replace(id, "second"),
+        signedUrl + "#fragment", "\n" + signedUrl, ws + "?agent_id=" + id, ws + "?conversation_signature="]) {
+      reply = { signed_url: value };
+      const result = await invoke(legacySession);
+      check(result.statusCode === 502 && !result.body?.signedUrl &&
+        !JSON.stringify(result.body).includes("SYNTHETIC_TICKET"), "Reject malformed or unrelated voice tickets");
+    }
+    const previousCount = legacyCalls.length;
+    state.declined = true;
+    const rejected = await invoke(legacySession);
+    state.declined = false;
+    check(rejected.statusCode === 503 && legacyCalls.length === previousCount, "Refused voice budgets cannot mint tickets");
+    globalThis.fetch = async () => Response.json({ error: "SYNTHETIC_TICKET" }, { status: 503 });
+    const unavailable = await invoke(legacySession);
+    check(unavailable.statusCode === 502 && !JSON.stringify(unavailable.body).includes("SYNTHETIC_TICKET"), "No provider reply in errors");
+    let pending;
+    globalThis.fetch = async (_, { signal }) => {
+      pending.destroyed = true;
+      pending.emit("close");
+      check(signal.aborted, "Client cancellation reaches the provider");
+      return Response.json({ signed_url: signedUrl });
+    };
+    const closed = await invoke(legacySession, { observe: response => { pending = response; } });
+    check(!closed.headersSent, "No grant after the visitor has left");
+    globalThis.fetch = async () => { throw new Error("SYNTHETIC_TICKET"); };
+    const failed = await invoke(legacySession);
+    check(failed.statusCode === 502 && !JSON.stringify(failed.body).includes("SYNTHETIC_TICKET"), "Sanitized transport failure");
+    check(!state.legacyError, "No provider error or voice ticket in diagnostics");
+  } finally {
+    globalThis.fetch = legacyFetch;
+    if (previous.key === undefined) delete process.env.ELEVENLABS_API_KEY;
+    else process.env.ELEVENLABS_API_KEY = previous.key;
+    if (previous.id === undefined) delete process.env.ELEVENLABS_AGENT_ID;
+    else process.env.ELEVENLABS_AGENT_ID = previous.id;
+  }
+
+  // The legacy agent's custom language endpoint speaks OpenAI-compatible JSON and SSE.
+  const agentChat = "/public/llm/v1/chat/completions";
+  const oldToken = process.env.ELEVENLABS_LLM_TOKEN;
+  const agentInput = { role: "user", content: "VISITOR_NOTE" };
+  const talk = (stream, options = {}) => invoke(agentChat, {
+    body: { stream, messages: [agentInput] }, headers: { authorization: "Bearer mock-agent" }, ...options,
+  });
+  const piece = (content, finish_reason) => ({ choices: [{ delta: { content }, finish_reason }] });
+  try {
+    process.env.ELEVENLABS_LLM_TOKEN = "mock-agent";
+    const start = state.holds.length;
+    check((await talk(true, { headers: {} })).statusCode === 401, "A website origin cannot replace the custom agent credential");
+    for (const stream of [false, true]) await talk(stream, { destroyed: true });
+    check(state.holds.length === start, "No custom chat reservation for a disconnected client");
+    for (const stream of [false, true]) {
+      const before = state.chatCalls.length;
+      try {
+        await talk(stream, { observe: disconnectOnHold(300) });
+        check(state.chatCalls.length === before, "Disconnect during webhook reservation prevents dispatch");
+      } finally { delete state.onHold; }
+      state.declined = true;
+      const declined = await talk(stream);
+      state.declined = false;
+      check(declined.statusCode === 503 && state.chatCalls.length === before && !declined.events.length,
+        "No success response or call when a voice budget is unavailable");
+      for (const reason of ["length", "content_filter", "tool_calls", null, undefined, "stop"]) {
+        for (const text of reason === "stop" ? ["", "  ", "Complete"] : ["Partial"]) {
+          state.nonStream = { choices: [{ message: { content: text }, finish_reason: reason }] };
+          state.frames = [piece(text, null), piece("", reason), { choices: [], usage: { total_tokens: 4 } }];
+          const response = await talk(stream);
+          const success = text === "Complete";
+          if (stream) {
+            const wire = response.events.join("");
+            check(wire.includes('"finish_reason":"stop"') === success && wire.includes("[DONE]") === success &&
+              (success ? wire.includes(text) : wire.includes('"error"')), "SSE completion requires a complete nonempty answer");
+          } else {
+            check(response.statusCode === (success ? 200 : 502) &&
+              (success ? response.body.choices[0].message.content === text : !response.body.choices), "JSON completion requires a complete nonempty answer");
+          }
+          check(!!state.lastChatOptions.signal && state.lastChatOptions.maxRetries === 0, "Cancellation enabled without provider retries");
+        }
+      }
+    }
+    state.frames = [piece("Complete", "stop"), piece("Unexpected", "stop")];
+    const trailing = (await talk(true)).events.join("");
+    check(trailing.includes('"error"') && !trailing.includes("[DONE]") && !trailing.includes("Unexpected"), "No second answer after a terminal choice");
+    let listener;
+    state.frames = (async function* () {
+      yield piece("First", null);
+      listener.destroyed = true;
+      listener.emit("close");
+      yield piece("Second", "stop");
+    })();
+    const gone = (await talk(true, { observe: res => { listener = res; } })).events.join("");
+    check(state.lastChatOptions.signal.aborted && gone.includes("First") && !gone.includes("Second") && !gone.includes("[DONE]"),
+      "Cancellation reaches an active custom speech stream");
+    check(!state.legacyError, "No visitor text or ticket in diagnostics");
+  } finally {
+    if (oldToken === undefined) delete process.env.ELEVENLABS_LLM_TOKEN;
+    else process.env.ELEVENLABS_LLM_TOKEN = oldToken;
+    delete state.frames;
+    delete state.nonStream;
+  }
+
   // The fake endpoint must never forward or log test content as a URL.
   const realFetch = globalThis.fetch;
   const oldKey = process.env.ELEVENLABS_API_KEY;
@@ -215,6 +365,20 @@ try {
       JSON.parse(requests[0].body).text === tts.text, "Audio request uses the body");
     check(result.headers["Cache-Control"] === "no-store" && result.headers["Content-Type"] === "audio/mpeg" &&
       result.events[0].length === 2, "Audio is never cached");
+    for (const [path, input] of [["/public/tts", { body: tts }], ["GET /public/tts", { query: tts }]]) {
+      globalThis.fetch = async () => new Response(new Uint8Array([]));
+      const empty = await invoke(path, input);
+      check(empty.statusCode === 502 && !empty.events.length, "Empty audio cannot return a successful speech response");
+      globalThis.fetch = async () => Response.json({ text: "VISITOR_NOTE" });
+      check((await invoke(path, input)).statusCode === 502, "Provider JSON cannot be relabeled as audio");
+      globalThis.fetch = async () => { throw new Error("SYNTHETIC_TICKET"); };
+      const unavailable = await invoke(path, input);
+      check(unavailable.statusCode === 502 && !state.legacyError, "No raw speech error in diagnostics");
+      state.declined = true;
+      const denied = await invoke(path, input);
+      state.declined = false;
+      check(denied.statusCode === 503 && !denied.events.length, "No audio when the budget is unavailable");
+    }
     let endAudio, providerSignal;
     globalThis.fetch = async (_, { signal }) => {
       providerSignal = signal;

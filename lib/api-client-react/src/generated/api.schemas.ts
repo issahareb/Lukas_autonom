@@ -1767,12 +1767,14 @@ text: string;
 };
 
 export type GetPublicVoiceSessionParams = {
+/**
+ * Optional confirmation of the agent selected by the operator.
+ */
 agent_id?: string;
 };
 
 export type GetPublicVoiceSession200 = {
-  /** @nullable */
-  signedUrl: string | null;
+  signedUrl: string;
   agentId: string;
 };
 

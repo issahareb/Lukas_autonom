@@ -796,6 +796,38 @@ try {
   await api.closeLiveSession(ownerDuringCalls.sessionId, ownerDuringCalls.closeToken);
   console.log("Parallel SIP regressions passed: isolated calls, independent backend turns and shared public capacity.");
 
+  // Cancellation during the budget await must not send a new create request.
+  const beforeCancelled = fixture.requests.length;
+  const early = new AbortController();
+  const stopped = api.createLiveWebRtcSession({ ...createOptions, visibility: "public", connectionSignal: early.signal });
+  early.abort();
+  await assert.rejects(stopped, { name: "AbortError" });
+  assert.equal(fixture.requests.length, beforeCancelled);
+
+  // The provider may already own the session. Read the identifier, then
+  // close it even if the browser leaves before the POST has returned.
+  const late = new AbortController();
+  const usualFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (...args) => {
+      const result = await usualFetch(...args);
+      late.abort();
+      return result;
+    };
+    await assert.rejects(api.createLiveWebRtcSession({
+      ...createOptions, visibility: "public", connectionSignal: late.signal,
+    }), { name: "AbortError" });
+  } finally { globalThis.fetch = usualFetch; }
+  const createdThenClosed = fixture.requests.slice(beforeCancelled);
+  assert.equal(createdThenClosed.length, 1, "Only the handshake uses HTTP");
+  assert.match(createdThenClosed[0].url, /\/live\/sessions$/);
+  const abandonedId = "opaque_session_" + fixture.sequence;
+  assert.deepEqual(socketFor(abandonedId).sent.map(event => event.type), ["session.close"]);
+  const closed = fixture.logs.find(entry => entry.data.sessionId === abandonedId && entry.message === "GPT Live Session Ended");
+  assert.equal(closed.data.requestedCloseReason, "setup_failed");
+  assert.equal(closed.data.providerCloseReason, "close_requested");
+  console.log("Public WebRTC cancellation passed before and after the provider request.");
+
   const shutdownSession = await api.createLiveWebRtcSession(createOptions);
   // Shutdown must wait for a still-pending create and its remote cleanup.
   const originalFetch = globalThis.fetch; let releaseCreate;

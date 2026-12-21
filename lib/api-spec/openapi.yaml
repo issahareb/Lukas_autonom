@@ -3223,8 +3223,11 @@ paths:
           content:
             audio/mpeg:
               schema: { type: string, format: binary }
+        "400": { description: "Missing text" }
         "403": { description: "Origin denied" }
         "429": { description: "Too many requests" }
+        "502": { description: "No usable audio" }
+        "503": { description: "Speech or budget unavailable" }
     get:
       operationId: publicTtsGet
       tags: [public]
@@ -3238,8 +3241,11 @@ paths:
           content:
             audio/mpeg:
               schema: { type: string, format: binary }
+        "400": { description: "Missing text" }
         "403": { description: "Origin denied" }
         "429": { description: "Too many requests" }
+        "502": { description: "No usable audio" }
+        "503": { description: "Speech or budget unavailable" }
   /public/voice-session:
     get:
       operationId: getPublicVoiceSession
@@ -3248,7 +3254,7 @@ paths:
       deprecated: true
       security: []
       parameters:
-        - { name: agent_id, in: query, schema: { type: string } }
+        - { name: agent_id, in: query, description: "Optional confirmation of the agent selected by the operator.", schema: { type: string } }
       responses:
         "200":
           description: "Signed URL"
@@ -3258,10 +3264,13 @@ paths:
                 type: object
                 required: [signedUrl, agentId]
                 properties:
-                  signedUrl: { type: [string, "null"] }
+                  signedUrl: { type: string }
                   agentId: { type: string }
-        "404": { description: "Not configured" }
-        "502": { description: "Provider returned no URL" }
+        "403": { description: "Origin denied" }
+        "404": { description: "No matching public voice agent" }
+        "429": { description: "Too many requests" }
+        "502": { description: "Provider returned no usable voice ticket" }
+        "503": { description: "Budget unavailable" }
   /public/realtime-session:
     post:
       operationId: createLegacyPublicRealtimeSession
@@ -3351,7 +3360,8 @@ paths:
               schema: { type: string }
         "401": { description: "Missing or invalid token" }
         "429": { description: "Too many requests" }
-        "503": { description: "Not configured" }
+        "502": { description: "No complete reply. For an active stream, an error frame replaces the success marker." }
+        "503": { description: "Not configured or budget unavailable" }
   /whatsapp/webhook:
     get:
       operationId: verifyWhatsappWebhook
