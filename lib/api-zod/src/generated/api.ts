@@ -2624,11 +2624,11 @@ export const PublicTtsGetResponse = zod.unknown()
  * @summary Get a signed URL for a legacy ElevenLabs agent
  */
 export const GetPublicVoiceSessionQueryParams = zod.object({
-  "agent_id": zod.coerce.string().optional()
+  "agent_id": zod.coerce.string().optional().describe('Optional confirmation of the agent selected by the operator.')
 })
 
 export const GetPublicVoiceSessionResponse = zod.object({
-  "signedUrl": zod.string().nullable(),
+  "signedUrl": zod.string(),
   "agentId": zod.string()
 })
 

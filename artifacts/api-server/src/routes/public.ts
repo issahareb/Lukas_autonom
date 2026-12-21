@@ -104,6 +104,13 @@ function visitorSignal(res: Response): AbortSignal {
   return controller.signal;
 }
 
+/** Evaluate in the transport arguments, immediately after the reservation. */
+function dispatchSignal(res: Response, signal: AbortSignal): AbortSignal {
+  signal.throwIfAborted();
+  if (res.destroyed || res.writableEnded) throw new Error("Visitor disconnected");
+  return signal;
+}
+
 // A follow-up question is optional. Its failure cannot undo the reply.
 async function suggestFollowUp(
   convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
@@ -298,123 +305,129 @@ function cardsSentence(lastMessage: string): string {
 // Keep provider keys server-side. The widget uses POST so that replies do
 // not enter access logs as query parameters. GET serves older embeds.
 async function streamTts(text: string, res: Response): Promise<void> {
-  if (res.destroyed) return;
-  res.setHeader("Cache-Control", "no-store");
-  const apiKey = process.env.ELEVENLABS_API_KEY;
-  if (!apiKey) {
-    return void res.status(503).json({ error: localizedCopy.streamTtsTtsNotConfiguredElevenlabsApi });
-  }
+  const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
+  if (!apiKey) return void res.status(503).json({ error: "TTS failed" });
   if (!text.trim()) return void res.status(400).json({ error: "text required" });
 
   const voiceId = process.env.ELEVENLABS_VOICE_ID ?? "JBFqnCBsd6RMkjVDRZzb";
   const speechModel = process.env.ELEVENLABS_MODEL_ID ?? "eleven_flash_v2_5";
+  const signal = AbortSignal.any([visitorSignal(res), AbortSignal.timeout(30000)]);
   await reserveDirectAttempt("elevenlabs-tts", speechModel, text.length, "speech");
   const upstream = await fetch(
-    `${ELEVENLABS_BASE}/text-to-speech/${voiceId}/stream?optimize_streaming_latency=3&output_format=mp3_22050_32`,
+    `${ELEVENLABS_BASE}/text-to-speech/${encodeURIComponent(voiceId)}/stream?optimize_streaming_latency=3&output_format=mp3_22050_32`,
     {
       method: "POST",
       redirect: "error",
-      headers: {
-        "xi-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        text,
-        model_id: speechModel,
-      }),
-      signal: AbortSignal.any([visitorSignal(res), AbortSignal.timeout(30000)]),
+      headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
+      body: JSON.stringify({ text, model_id: speechModel }),
+      signal: dispatchSignal(res, signal),
     },
   );
 
-  if (!upstream.ok || !upstream.body) {
+  const type = upstream.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (!upstream.ok || !upstream.body || (type && !["audio/mpeg", "audio/mp3", "application/octet-stream"].includes(type))) {
     await upstream.body?.cancel().catch(() => {});
-    logger.warn({ status: upstream.status }, "Speech provider error");
-    return void res.status(502).json({ error: "TTS failed" });
+    throw new Error("Speech unavailable");
   }
-
-  res.setHeader("Content-Type", "audio/mpeg");
   const reader = upstream.body.getReader();
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    res.write(Buffer.from(value));
+  let started = false;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      if (!value.byteLength) continue;
+      if (!started) res.setHeader("Content-Type", "audio/mpeg");
+      started = true;
+      res.write(Buffer.from(value));
+    }
+    if (!started) throw new Error("Empty speech response");
+    res.end();
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
-  res.end();
 }
 
-router.post("/public/tts", async (req, res) => {
-  try {
-    if (!requireWidgetOrigin(req, res)) return;
-    if (!rateLimit(req, 40, 5 * 60 * 1000, "tts")) {
-      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
-    }
-    const text = typeof req.body?.text === "string" ? req.body.text.slice(0, 1000) : "";
-    await streamTts(text, res);
-  } catch (err) {
-    if (res.destroyed) return;
-    logger.error({ err }, "TTS error");
-    recordDebugEvent("public/tts", err);
-    if (!res.headersSent) res.status(500).json({ error: "TTS failed" });
-    else res.end();
+async function publicSpeech(req: Request, res: Response, input: unknown): Promise<void> {
+  if (res.destroyed || res.writableEnded) return;
+  res.setHeader("Cache-Control", "no-store");
+  if (!requireWidgetOrigin(req, res)) return;
+  if (!rateLimit(req, 40, 5 * 60 * 1000, "tts")) {
+    return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
   }
-});
-
-router.get("/public/tts", async (req, res) => {
   try {
-    if (!requireWidgetOrigin(req, res)) return;
-    if (!rateLimit(req, 40, 5 * 60 * 1000, "tts")) {
-      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
-    }
-    const text = typeof req.query.text === "string" ? req.query.text.slice(0, 1000) : "";
-    await streamTts(text, res);
-  } catch (err) {
-    if (res.destroyed) return;
-    logger.error({ err }, "TTS error");
-    recordDebugEvent("public/tts", err);
-    if (!res.headersSent) res.status(500).json({ error: "TTS failed" });
-    else res.end();
+    await streamTts(typeof input === "string" ? input.slice(0, 1000) : "", res);
+  } catch (error) {
+    if (res.destroyed || res.writableEnded) return;
+    const denied = error instanceof SpendingDenied;
+    recordDebugEvent("public/tts", denied ? "Budget unavailable" : "Speech unavailable");
+    if (res.headersSent) res.destroy(); // A partial audio file cannot indicate success.
+    else res.status(denied ? 503 : 502).json({ error: "TTS failed" });
   }
-});
+}
 
-// VOICE-SESSION (ElevenLabs Agents, Legacy) widget.js has not called this since the move to OpenAI
-// Realtime (see /public/realtime-session below). Provides the widget with a signed_url for private
-// agents (key remains here).
+router.post("/public/tts", (req, res) => publicSpeech(req, res, req.body?.text));
+router.get("/public/tts", (req, res) => publicSpeech(req, res, req.query.text));
+
+// Older embeds can request a short-lived URL for one public agent. The
+// server selects that agent even when the caller provides a matching ID.
+function validVoiceTicket(value: unknown, agentId: string): value is string {
+  if (typeof value !== "string" || !/^wss:\/\/[^\s\\#]+$/i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    const ids = url.searchParams.getAll("agent_id");
+    return !url.username && !url.password && !url.port &&
+      (url.hostname === "elevenlabs.io" || url.hostname.endsWith(".elevenlabs.io")) &&
+      url.pathname !== "/" && [...url.searchParams].some(([name, value]) => name && name !== "agent_id" && value.trim()) &&
+      (ids.length === 0 || (ids.length === 1 && ids[0] === agentId));
+  } catch {
+    return false;
+  }
+}
+
 router.get("/public/voice-session", async (req, res) => {
+  if (res.destroyed || res.writableEnded) return;
+  res.setHeader("Cache-Control", "no-store");
+  if (!requireWidgetOrigin(req, res)) return;
+  if (!rateLimit(req, 20, 5 * 60 * 1000, "voice")) {
+    return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
+  }
+  const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
+  const agentId = process.env.ELEVENLABS_AGENT_ID?.trim();
+  const requested = req.query.agent_id;
+  if (!apiKey || !agentId || (requested !== undefined && requested !== agentId)) {
+    return void res.status(404).json({ error: localizedCopy.voiceSessionNotConfigured });
+  }
   try {
-    if (!requireWidgetOrigin(req, res)) return;
-    if (!rateLimit(req, 20, 5 * 60 * 1000, "voice")) {
-      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
-    }
-    const apiKey = process.env.ELEVENLABS_API_KEY;
-    const agentId =
-      (typeof req.query.agent_id === "string" ? req.query.agent_id : undefined) ??
-      process.env.ELEVENLABS_AGENT_ID;
-    if (!apiKey || !agentId) {
-      return void res.status(404).json({ error: localizedCopy.voiceSessionNotConfigured });
-    }
+    const signal = AbortSignal.any([visitorSignal(res), AbortSignal.timeout(15000)]);
     await reserveDirectAttempt("elevenlabs-session", agentId, 1, "speech");
     const upstream = await fetch(
       `${ELEVENLABS_BASE}/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
-      { headers: { "xi-api-key": apiKey }, redirect: "error", signal: AbortSignal.any([visitorSignal(res), AbortSignal.timeout(15000)]) },
+      { headers: { "xi-api-key": apiKey }, redirect: "error", signal: dispatchSignal(res, signal) },
     );
     if (!upstream.ok) {
       await upstream.body?.cancel().catch(() => {});
-      logger.warn({ status: upstream.status }, "Signed URL failed");
-      return void res.status(502).json({ error: "Voice-Session fehlgeschlagen" });
+      throw new Error("Voice session unavailable");
     }
-    const data = (await upstream.json()) as { signed_url?: string };
-    res.json({ signedUrl: data.signed_url ?? null, agentId });
-  } catch (err) {
-    logger.error({ err }, "Voice session error");
-    recordDebugEvent("public/voice-session", err);
-    res.status(500).json({ error: "Voice-Session failed" });
+    const data = (await upstream.json()) as { signed_url?: unknown } | null;
+    signal.throwIfAborted();
+    if (res.destroyed || res.writableEnded) return;
+    if (!validVoiceTicket(data?.signed_url, agentId)) throw new Error("Invalid voice ticket");
+    res.json({ signedUrl: data.signed_url, agentId });
+  } catch (error) {
+    // Transport errors can contain the signed URL or a provider response.
+    if (res.destroyed || res.writableEnded || res.headersSent) return;
+    const denied = error instanceof SpendingDenied;
+    if (!denied) logger.warn("Legacy voice ticket unavailable");
+    res.status(denied ? 503 : 502).json({ error: localizedCopy.voiceConnectionNotCurrentlyAvailable });
   }
 });
 
 // WebRTC uses an SDP offer and a short-lived close capability. The model
 // credential stays on the server. The server enforces the 180-second cap.
 router.post("/public/live-session", async (req, res) => {
-  if (!requireWidgetOrigin(req, res)) return;
+  if (res.destroyed || res.writableEnded || !requireWidgetOrigin(req, res)) return;
   const sdp = req.body?.sdp;
   if (typeof sdp !== "string" || sdp.length > 64_000 ||
       !/^v=0\r?\n/.test(sdp) || !/(?:^|\r?\n)m=audio /.test(sdp) || sdp.includes("\0")) {
@@ -425,16 +438,18 @@ router.post("/public/live-session", async (req, res) => {
   }
   res.setHeader("Cache-Control", "no-store");
   try {
+    const connectionSignal = visitorSignal(res);
     const basePrompt = await buildPublicSystemPrompt();
+    if (connectionSignal.aborted || res.destroyed) return;
     // Select fixed prompts only. Never copy a request header into model instructions.
     const preferred = req.headers["accept-language"]?.split(",")[0]?.trim() ?? "";
     const instructions = /^en(?:-[a-z]{2})?$/i.test(preferred)
       ? "Speak natural English in short, easy-to-understand sentences.\n\n" + basePrompt
       : localizedCopy.instructionsSpeakNaturalGermanShortEasy(basePrompt);
     const session = await createLiveWebRtcSession({
-      sdp, instructions, visibility: "public", allowTools: false,
+      sdp, instructions, visibility: "public", allowTools: false, connectionSignal,
     });
-    if (res.destroyed) {
+    if (res.destroyed || connectionSignal.aborted) {
       await closeLiveSession(session.sessionId, session.closeToken);
       return;
     }
@@ -443,8 +458,9 @@ router.post("/public/live-session", async (req, res) => {
       model: session.model, voice: session.voice,
     });
   } catch (err) {
-    logger.error({ err }, "Public Live Session Error");
-    recordDebugEvent("public/live-session", err);
+    if (res.destroyed || res.writableEnded) return;
+    logger.warn("Public WebRTC setup failed");
+    recordDebugEvent("public/live-session", "WebRTC setup failed");
     if (!res.headersSent && !res.destroyed) {
       res.status(502).json({ error: localizedCopy.voiceConnectionNotCurrentlyAvailable });
     }
@@ -546,6 +562,8 @@ router.post("/public/anfrage", async (req, res) => {
 // endpoint as his brain → he speaks to Lukas’ persona, mood and curated public memories. Auth:
 // Bearer ELEVENLABS_LLM_TOKEN (insert in the ElevenLabs console as API key of the Custom LLM).
 router.post("/public/llm/v1/chat/completions", async (req, res) => {
+  if (res.destroyed || res.writableEnded) return;
+  res.setHeader("Cache-Control", "no-store");
   try {
     // .trim(): Railways Variable Editor sometimes accepts a line break when it is saved (see
     // LUKAS_API_TOKEN-Fix) — tolerated here for the same reason.
@@ -568,6 +586,7 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
       return void res.status(429).json({ error: "Rate limit" });
     }
 
+    const signal = visitorSignal(res);
     const rawMessages = Array.isArray(req.body?.messages) ? req.body.messages : [];
     const contentToString = (c: unknown): string => {
       if (typeof c === "string") return c;
@@ -614,31 +633,23 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
     const model = "lukas";
     const wantsStream = req.body?.stream !== false;
 
+    if (res.destroyed || res.writableEnded || signal.aborted) return;
+    const request = { model: PUBLIC_MODEL, max_completion_tokens: 300, messages: messagesForModel };
+    const options = () => ({ maxRetries: 0, signal: dispatchSignal(res, signal) });
+
     if (!wantsStream) {
       await reserveDirectAttempt("openai", PUBLIC_MODEL, 300, "portfolio");
-      const response = await openai.chat.completions.create({
-        model: PUBLIC_MODEL,
-        max_completion_tokens: 300,
-        messages: messagesForModel,
-      }, {maxRetries:0});
+      const response = await openai.chat.completions.create(request, options());
       recordUsage(PUBLIC_MODEL, response.usage, "openai", "portfolio");
-      const text = response.choices[0]?.message?.content ?? "";
-      if (!text.trim()) {
-        const lastUserMsg = String(convo[convo.length - 1]?.content ?? "").slice(0, 200);
-        recordDebugEvent(
-          "public/llm",
-          localizedCopy.emptyResponseOpenAiModel(`${PUBLIC_MODEL}`, `${response.choices[0]?.finish_reason}`) +
-            `nachrichten=${messagesForModel.length}, letzte_user_message="${lastUserMsg}")`,
-        );
+      if (signal.aborted || res.destroyed) return;
+      const choice = response.choices[0];
+      const text = choice?.message?.content;
+      if (choice?.finish_reason !== "stop" || !text?.trim() || choice.message.tool_calls?.length) {
+        throw new Error("Incomplete custom voice reply");
       }
       return void res.json({
-        id,
-        object: "chat.completion",
-        created,
-        model,
-        choices: [
-          { index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" },
-        ],
+        id, object: "chat.completion", created, model,
+        choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }],
         usage: {
           prompt_tokens: response.usage?.prompt_tokens ?? 0,
           completion_tokens: response.usage?.completion_tokens ?? 0,
@@ -647,66 +658,55 @@ router.post("/public/llm/v1/chat/completions", async (req, res) => {
       });
     }
 
+    // Reserve and establish the stream before committing an HTTP 200.
+    await reserveDirectAttempt("openai", PUBLIC_MODEL, 300, "portfolio");
+    const stream = await openai.chat.completions.create({
+      ...request, stream: true, stream_options: { include_usage: true },
+    }, options());
+    if (signal.aborted || res.destroyed) return;
     res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
     res.flushHeaders();
-
     const chunk = (delta: Record<string, unknown>, finish: string | null = null) =>
       res.write(
         `data: ${JSON.stringify({
-          id,
-          object: "chat.completion.chunk",
-          created,
-          model,
+          id, object: "chat.completion.chunk", created, model,
           choices: [{ index: 0, delta, finish_reason: finish }],
         })}\n\n`,
       );
-
     chunk({ role: "assistant" });
 
-    await reserveDirectAttempt("openai", PUBLIC_MODEL, 300, "portfolio");
-    const stream = await openai.chat.completions.create({
-      model: PUBLIC_MODEL,
-      max_completion_tokens: 300,
-      messages: messagesForModel,
-      stream: true,
-      stream_options: { include_usage: true },
-    }, {maxRetries:0});
-
-    let receivedAnyContent = false;
-    let lastFinishReason: string | null | undefined;
-    for await (const ev of stream) {
-      if (ev.usage) recordUsage(PUBLIC_MODEL, ev.usage, "openai", "portfolio");
-      const delta = ev.choices[0]?.delta?.content;
-      if (delta) {
-        receivedAnyContent = true;
-        chunk({ content: delta });
+    let receivedText = false;
+    let finish: string | null = null;
+    for await (const event of stream) {
+      if (event.usage) recordUsage(PUBLIC_MODEL, event.usage, "openai", "portfolio");
+      if (signal.aborted || res.destroyed) return;
+      const choice = event.choices[0];
+      if (!choice) continue; // An optional final usage frame has no choices.
+      if (finish || choice.delta.tool_calls?.length) throw new Error("Unexpected voice content");
+      const content = choice.delta.content;
+      if (content) {
+        if (content.trim()) receivedText = true;
+        chunk({ content });
       }
-      if (ev.choices[0]?.finish_reason) lastFinishReason = ev.choices[0].finish_reason;
+      finish = choice.finish_reason ?? null;
     }
-
-    if (!receivedAnyContent) {
-      const lastUserMsg = String(convo[convo.length - 1]?.content ?? "").slice(0, 200);
-      recordDebugEvent(
-        "public/llm",
-        localizedCopy.emptyStreamOpenAiModel(`${PUBLIC_MODEL}`, `${lastFinishReason}`) +
-          `nachrichten=${messagesForModel.length}, letzte_user_message="${lastUserMsg}")`,
-      );
-    }
-
+    if (signal.aborted || res.destroyed) return;
+    if (!receivedText || finish !== "stop") throw new Error("Incomplete custom voice stream");
     chunk({}, "stop");
     res.write("data: [DONE]\n\n");
     res.end();
-  } catch (err) {
-    logger.error({ err }, "Custom LLM error");
-    const rawMessage = err instanceof Error ? err.message : String(err);
-    const baseUrl = process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ?? "(Standard: https://api.openai.com/v1)";
-    recordDebugEvent("public/llm", `${rawMessage} (model="${PUBLIC_MODEL}", baseURL="${baseUrl}")`);
+  } catch (error) {
+    if (res.destroyed || res.writableEnded) return;
+    const denied = error instanceof SpendingDenied;
+    const message = denied ? "Voice budget unavailable" : "Voice reply unavailable";
+    // Keep diagnostic metadata separate from transcripts and provider details.
+    logger.warn({ streaming: res.headersSent }, message);
+    recordDebugEvent("public/llm", message);
     if (!res.headersSent) {
-      res.status(500).json({ error: "LLM failed" });
+      res.status(denied ? 503 : 502).json({ error: message });
     } else {
-      res.write("data: [DONE]\n\n");
+      res.write(`data: ${JSON.stringify({ error: { message, type: "incomplete_response" } })}\n\n`);
       res.end();
     }
   }

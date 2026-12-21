@@ -96,6 +96,32 @@ change the generated code. No API key, audio or model request is needed.
   event and visitor confirmation. The standard widget does not submit
   enquiries. A sales origin alone gives no voice access.
 
+## Voice sessions and interrupted requests
+
+The current widget uses WebRTC for live conversation and a separate
+audio route for read-aloud. When someone leaves before dispatch, Lukas
+checks again after the spending reservation. If a WebRTC session is
+already being created, the server first needs its ID to request closure.
+Check for the provider's closure event. A lost provider response, an
+interrupted session or a budget reservation can still incur charges or
+hold capacity. These checks do not refund a reservation.
+
+Older ElevenLabs embeds can use `GET /api/public/voice-session` only with
+a configured `ELEVENLABS_API_KEY` and `ELEVENLABS_AGENT_ID`. Dedicate that
+agent to visitors. Leave its ID empty to turn off ticket creation.
+A client may omit `agent_id` or confirm that exact ID. Another ID returns
+404. Treat the signed WebSocket URL as a temporary credential and never
+save it in logs. The endpoint checks its shape and provider domain. The
+provider verifies the ticket.
+
+The optional ElevenLabs custom language endpoint uses a separate
+server-to-server credential, `ELEVENLABS_LLM_TOKEN`. A regular reply
+requires nonempty text and a provider stop. A streaming client must
+observe both a successful stop and `[DONE]` before accepting the whole
+answer. A failure before streaming returns an HTTP error. After streaming
+starts, an error frame or a lost connection means the reply is incomplete.
+Audio or fragments already delivered cannot be recalled.
+
 ## Check the integration offline
 
 With the [development dependencies](OFFLINE-REVIEW.md) and Chromium
@@ -106,5 +132,6 @@ fake speech devices and a loopback preview server.
 node --test artifacts/api-server/scripts/check-widget-browser.mjs
 cd artifacts/api-server
 node scripts/check-live-public.mjs
+node scripts/check-live-session.mjs
 node scripts/check-sales.mjs
 ```

@@ -817,10 +817,23 @@ function terminateSession(state: ManagedSession, reason: string): Promise<void> 
   });
   return state.closing;
 }
-export function createLiveWebRtcSession(options: LiveSessionOptions & { sdp: string }): Promise<LiveWebRtcSession> {
+type WebRtcOptions = LiveSessionOptions & {
+  sdp: string;
+  /** Browser connection during setup only. SIP calls have their own lifecycle. */
+  connectionSignal?: AbortSignal;
+};
+
+/** Check at the point of dispatch, after the awaited reservation. */
+function webRtcOffer(options: WebRtcOptions) {
+  options.connectionSignal?.throwIfAborted();
+  return { type: "webrtc", sdp: options.sdp };
+}
+
+export function createLiveWebRtcSession(options: WebRtcOptions): Promise<LiveWebRtcSession> {
   return trackSetup(createWebRtc(options));
 }
-async function createWebRtc(options: LiveSessionOptions & { sdp: string }): Promise<LiveWebRtcSession> {
+async function createWebRtc(options: WebRtcOptions): Promise<LiveWebRtcSession> {
+  options.connectionSignal?.throwIfAborted();
   if (typeof options.sdp !== "string" || options.sdp.length > 64_000 || !/^v=0\r?\n/.test(options.sdp) ||
       !/(?:^|\r?\n)m=audio\s/.test(options.sdp) || /(?:^|\r?\n)m=video\s/.test(options.sdp) || options.sdp.includes("\0")) {
     throw new LiveSessionError(localizedCopy.createWebRtcGptLiveValidAudioSdp);
@@ -830,18 +843,22 @@ async function createWebRtc(options: LiveSessionOptions & { sdp: string }): Prom
   try {
     const connection = connectionConfig(), config = liveConfig();
     await reserveDirectAttempt("openai-live", config.model, 1, "speech");
+    // Once dispatched the provider may have created a billable session.
+    // Obtain its ID before honoring cancellation so cleanup can close it.
     const response = await apiRequest(connection, "/live/sessions", {
-      session: sessionConfig(config, true), transport: { type: "webrtc", sdp: options.sdp },
+      session: sessionConfig(config, true), transport: webRtcOffer(options),
     });
     const result = object(await response.json()), session = object(result?.session), transport = object(result?.transport);
     if (!identifier(session?.id)) throw new LiveSessionError(localizedCopy.createWebRtcGptLiveDidNotProvide);
     state = startManaged(session.id, options, connection, config, "webrtc");
     reservations.delete(reservation);
+    options.connectionSignal?.throwIfAborted();
     if (transport?.type !== "webrtc" || typeof transport.sdp !== "string" || !transport.sdp.startsWith("v=0")) {
       throw new LiveSessionError(localizedCopy.createWebRtcGptLiveDidNotProvide2);
     }
     if (shuttingDown) throw new LiveSessionError(localizedCopy.reserveLanguageServiceStartingAgain);
     await attachSideband(state);
+    options.connectionSignal?.throwIfAborted();
     if (shuttingDown || state.ended || state.closing) throw new LiveSessionError(localizedCopy.createWebRtcLanguageSessionHasAlreadyEnded);
     return { sdp: transport.sdp, sessionId: state.id, closeToken: state.token, ...config };
   } catch (error) {
