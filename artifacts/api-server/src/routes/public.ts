@@ -36,18 +36,12 @@ const PUBLIC_FALLBACK_MODEL = process.env.LUKAS_PUBLIC_FALLBACK_MODEL?.trim() ||
 
 const ELEVENLABS_BASE = "https://api.elevenlabs.io/v1";
 
-// Rate limit per visitor — — The address comes from lib/client-ip.ts: only Koepfe, the Railway or
-// Cloudflare itself set.
+// Use the client address resolved by the trusted proxy policy.
 const rateLimit = createRateLimiter();
 
-// ORIGIN TEST (only for the browser widget, not for the ElevenLabs Custom LLM endpoint — which is
-// accessed by ElevenLables on the server side and has no browser original; instead, it is protected
-// by ELEVENLABS_LLM_TOKEN) Strategie — — — — — —— - - - — • ÷ – -12 • Fonds Fonds Strategie gitter
-// gitter
-// Targeted attackers with curl, but prevents the accidental or malicious embedding of the widget on
-// a foreign website (the main case that an origin check should cover). LUKAS_WIDGET_HOSTS:
-// comma-separated hostnames of the own website(s) on which the personal widget (text and language)
-// may run.
+// This list limits browser embedding of the public chat and voice features.
+// It is not proof of identity. The separate ElevenLabs webhook authenticates
+// server-to-server requests with its own token.
 const ALLOWED_WIDGET_HOSTS = [
   ...(process.env.LUKAS_WIDGET_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean),
   "localhost", "127.0.0.1",
@@ -101,12 +95,20 @@ router.get("/public/token-check", (req, res) => {
   });
 });
 
-// Short, favorable additional call AFTER the actual answer: proposes a natural follow-up question,
-// appropriate to the exchange just conducted – not generically, but specifically to what Lukas has
-// just answered. Mistakes here must never break the chat (see .catch at the call location).
+// Bind each outbound request to the browser connection. Check again
+// after the awaited budget reservation, immediately before dispatch.
+function visitorSignal(res: Response): AbortSignal {
+  if (res.destroyed || res.writableEnded) throw new Error("Visitor disconnected");
+  const controller = new AbortController();
+  res.once("close", () => { if (!res.writableEnded) controller.abort(); });
+  return controller.signal;
+}
+
+// A follow-up question is optional. Its failure cannot undo the reply.
 async function suggestFollowUp(
   convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   answer: string,
+  res: Response,
 ): Promise<string | null> {
   const lastUser = convo[convo.length - 1];
   await reserveDirectAttempt("openai", PUBLIC_MODEL, 40, "portfolio");
@@ -125,17 +127,17 @@ async function suggestFollowUp(
       { role: "user", content: `Besucher fragte: "${lastUser?.content ?? ""}"` },
       { role: "assistant", content: answer.slice(0, 800) },
     ],
-  }, {maxRetries:0});
+  }, { maxRetries: 0, signal: visitorSignal(res) });
   recordUsage(PUBLIC_MODEL, resp.usage, "openai", "portfolio");
   const suggestion = resp.choices[0]?.message?.content?.trim() ?? "";
   return suggestion.length > 0 && suggestion.length < 160 ? suggestion : null;
 }
 
-// PUBLIC CHAT (SSE) Strategie stateless: the client sends the previous conversation with it.
+// The visitor sends the previous public conversation with each request.
 router.post("/public/chat", async (req, res) => {
   const salesChat = SALES_CHAT_ORIGINS.has(req.headers.origin ?? "");
   try {
-    if (!salesChat && !requireWidgetOrigin(req, res)) return;
+    if (res.destroyed || (!salesChat && !requireWidgetOrigin(req, res))) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000, "chat")) {
       return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
     }
@@ -165,6 +167,7 @@ router.post("/public/chat", async (req, res) => {
 
     const offer = salesChat ? await currentSalesPrompt() : undefined;
     const systemPrompt = offer?.prompt ?? await buildPublicSystemPrompt();
+    if (res.destroyed) return;
     const model = salesChat ? SALES_CHAT_MODEL : PUBLIC_MODEL;
     const sourceValue = "portfolio" as const;
 
@@ -173,6 +176,8 @@ router.post("/public/chat", async (req, res) => {
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
+    // An early EOF can otherwise look like a complete answer at the client.
+    res.write('data: {"requiresCompletion":true}\n\n');
 
     /*
      * Stable prefix + fixed cache key: the sales guide is byte-equal for all visitors, so it will be
@@ -190,14 +195,14 @@ router.post("/public/chat", async (req, res) => {
       prompt_cache_key: salesChat ? "lukas-vertriebs-chat" : "lukas-widget-chat",
       stream: true,
       stream_options: { include_usage: true },
-      }, {maxRetries:0});
+      }, { maxRetries: 0, signal: visitorSignal(res) });
     };
     let used = model;
     let stream;
     try {
       stream = await enquiry(model);
     } catch (err) {
-      if (err instanceof SpendingDenied || PUBLIC_FALLBACK_MODEL === model) throw err;
+      if (res.destroyed || err instanceof SpendingDenied || PUBLIC_FALLBACK_MODEL === model) throw err;
       logger.warn({ err, model }, "Public Chat: Replacement model");
       recordDebugEvent("public/chat", err);
       used = PUBLIC_FALLBACK_MODEL;
@@ -217,6 +222,7 @@ router.post("/public/chat", async (req, res) => {
     let full = "";
     let toolArguments = "";
     let toolName = "";
+    let finishReason: string | null = null;
     const send = (text: string) => {
       if (!text) return;
       full += text;
@@ -224,41 +230,51 @@ router.post("/public/chat", async (req, res) => {
     };
     for await (const chunk of stream) {
       if (chunk.usage) recordUsage(used, chunk.usage, "openai", sourceValue);
-      const delta = chunk.choices[0]?.delta;
+      const choice = chunk.choices[0];
+      if (!choice) continue; // Usage can arrive in a final, choice-free chunk.
+      if (finishReason) throw new Error("Unexpected content after completion");
+      finishReason = choice.finish_reason ?? null;
+      const delta = choice.delta;
       if (delta?.content) send(filter.push(delta.content));
       for (const call of delta?.tool_calls ?? []) {
         if (call.function?.name) toolName = call.function.name;
         if (call.function?.arguments) toolArguments += call.function.arguments;
       }
     }
+    // The SDK can reach EOF without a terminal choice. Never confirm or
+    // spend on a follow-up for partial, filtered or length-limited replies.
+    const cardRequested = salesChat && finishReason === "tool_calls" && toolName === CONTACT_CARD_TOOL.function.name;
+    if (!cardRequested && (finishReason !== "stop" || toolName || toolArguments)) {
+      throw new Error("Incomplete public reply");
+    }
+    const card = cardRequested ? cleanContactCard(JSON.parse(toolArguments || "{}")) : null;
+    if (cardRequested && !card) throw new Error("Incomplete contact card");
     send(filter.ende());
     if (full.trim()) countAnswer("web");
 
-    // The card has no effect on the server – the widget shows it, the visitor sends it himself via
-    // the contact form of the website.
-    if (salesChat && toolName === CONTACT_CARD_TOOL.function.name) {
-      let card = null;
-      try { card = cleanContactCard(JSON.parse(toolArguments || "{}")); } catch { /* ungueltig: keine Karte */ }
-      if (card) {
-        if (!full.trim()) {
-          full = cardsSentence(convo[convo.length - 1].content as string);
-          res.write(`data: ${JSON.stringify({ content: full })}\n\n`);
-        }
-        res.write(`data: ${JSON.stringify({ kontaktkarte: card })}\n\n`);
+    // A card is a draft. The sales site asks the visitor to review and submit it.
+    if (card) {
+      if (!full.trim()) {
+        full = cardsSentence(convo[convo.length - 1].content as string);
+        res.write(`data: ${JSON.stringify({ content: full })}\n\n`);
       }
+      res.write(`data: ${JSON.stringify({ kontaktkarte: card })}\n\n`);
     }
 
     if (full.trim()) {
       res.write(`data: ${JSON.stringify({ answerComplete: true })}\n\n`);
-      if (!salesChat) {
-        const suggestion = await suggestFollowUp(convo, full).catch(() => null);
-        if (suggestion) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
+      const suggestions = !/^(?:off|false|0|no)$/i.test(process.env.LUKAS_WIDGET_SUGGESTIONS?.trim() ?? "");
+      if (!salesChat && !res.destroyed && suggestions && req.body?.suggestions !== false) {
+        const suggestion = await suggestFollowUp(convo, full, res).catch(() => null);
+        if (suggestion && !res.destroyed) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
       }
     }
 
+    if (res.destroyed) return;
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
   } catch (err) {
+    if (res.destroyed) return;
     logger.error({ err }, "Public chat error");
     recordDebugEvent("public/chat", err);
     // The reason is the diagnosis. Visitors do not receive internal error texts (model names,
@@ -279,10 +295,11 @@ function cardsSentence(lastMessage: string): string {
   return localizedCopy.cardsSentenceVePutDetailsTogetherCheck;
 }
 
-// PUBLIC TTS (ElevenLabs proxy, streaming) — — —— —–——— The key remains on the server; the browser
-// gets only the audio stream. GET variant allows `new audio(url)` → progressive playback during
-// download (first sound much earlier than during blob download).
+// Keep provider keys server-side. The widget uses POST so that replies do
+// not enter access logs as query parameters. GET serves older embeds.
 async function streamTts(text: string, res: Response): Promise<void> {
+  if (res.destroyed) return;
+  res.setHeader("Cache-Control", "no-store");
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) {
     return void res.status(503).json({ error: localizedCopy.streamTtsTtsNotConfiguredElevenlabsApi });
@@ -303,17 +320,16 @@ async function streamTts(text: string, res: Response): Promise<void> {
       },
       body: JSON.stringify({
         text,
-        // Flash v2.5: ~75ms model latency — the fastest natural voice
         model_id: speechModel,
       }),
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.any([visitorSignal(res), AbortSignal.timeout(30000)]),
     },
   );
 
   if (!upstream.ok || !upstream.body) {
-    const errText = await upstream.text().catch(() => "");
-    logger.warn({ status: upstream.status, errText: errText.slice(0, 300) }, "ElevenLabs error");
-    return void res.status(502).json({ error: "TTS fehlgeschlagen" });
+    await upstream.body?.cancel().catch(() => {});
+    logger.warn({ status: upstream.status }, "Speech provider error");
+    return void res.status(502).json({ error: "TTS failed" });
   }
 
   res.setHeader("Content-Type", "audio/mpeg");
@@ -335,6 +351,7 @@ router.post("/public/tts", async (req, res) => {
     const text = typeof req.body?.text === "string" ? req.body.text.slice(0, 1000) : "";
     await streamTts(text, res);
   } catch (err) {
+    if (res.destroyed) return;
     logger.error({ err }, "TTS error");
     recordDebugEvent("public/tts", err);
     if (!res.headersSent) res.status(500).json({ error: "TTS failed" });
@@ -351,6 +368,7 @@ router.get("/public/tts", async (req, res) => {
     const text = typeof req.query.text === "string" ? req.query.text.slice(0, 1000) : "";
     await streamTts(text, res);
   } catch (err) {
+    if (res.destroyed) return;
     logger.error({ err }, "TTS error");
     recordDebugEvent("public/tts", err);
     if (!res.headersSent) res.status(500).json({ error: "TTS failed" });
@@ -377,11 +395,11 @@ router.get("/public/voice-session", async (req, res) => {
     await reserveDirectAttempt("elevenlabs-session", agentId, 1, "speech");
     const upstream = await fetch(
       `${ELEVENLABS_BASE}/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`,
-      { headers: { "xi-api-key": apiKey }, redirect: "error", signal: AbortSignal.timeout(15000) },
+      { headers: { "xi-api-key": apiKey }, redirect: "error", signal: AbortSignal.any([visitorSignal(res), AbortSignal.timeout(15000)]) },
     );
     if (!upstream.ok) {
-      const errText = await upstream.text().catch(() => "");
-      logger.warn({ status: upstream.status, errText: errText.slice(0, 200) }, "Signed URL failed");
+      await upstream.body?.cancel().catch(() => {});
+      logger.warn({ status: upstream.status }, "Signed URL failed");
       return void res.status(502).json({ error: "Voice-Session fehlgeschlagen" });
     }
     const data = (await upstream.json()) as { signed_url?: string };
@@ -393,8 +411,8 @@ router.get("/public/voice-session", async (req, res) => {
   }
 });
 
-// GPT LIVE (public widget) – – — — – —— SDP and an imprint capability arrive at the browser, never
-// API keys. The server ends public sessions after 180 seconds, regardless of the browser.
+// WebRTC uses an SDP offer and a short-lived close capability. The model
+// credential stays on the server. The server enforces the 180-second cap.
 router.post("/public/live-session", async (req, res) => {
   if (!requireWidgetOrigin(req, res)) return;
   const sdp = req.body?.sdp;
@@ -408,7 +426,11 @@ router.post("/public/live-session", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   try {
     const basePrompt = await buildPublicSystemPrompt();
-    const instructions = localizedCopy.instructionsSpeakNaturalGermanShortEasy(`${basePrompt}`);
+    // Select fixed prompts only. Never copy a request header into model instructions.
+    const preferred = req.headers["accept-language"]?.split(",")[0]?.trim() ?? "";
+    const instructions = /^en(?:-[a-z]{2})?$/i.test(preferred)
+      ? "Speak natural English in short, easy-to-understand sentences.\n\n" + basePrompt
+      : localizedCopy.instructionsSpeakNaturalGermanShortEasy(basePrompt);
     const session = await createLiveWebRtcSession({
       sdp, instructions, visibility: "public", allowTools: false,
     });

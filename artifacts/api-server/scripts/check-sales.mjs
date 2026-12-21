@@ -105,12 +105,14 @@ try {
     async function* stream() {
       if (body.stream && mode === 'erfunden') {
         for (const t of ['Ein Shop ist gut machbar. Für dich nur 1.', '299 € statt regulär, und fertig in 5 Tagen. ', 'Sollen wir starten?']) yield { choices: [{ delta: { content: t } }] };
+        yield { choices: [{ delta: {}, finish_reason: 'stop' }] };
         return;
       }
-      if (body.stream && mode !== 'karte') { yield { choices: [{ delta: { content: 'Hallo!' } }] }; return; }
+      if (body.stream && mode !== 'karte') { yield { choices: [{ delta: { content: 'Hallo!' }, finish_reason: 'stop' }] }; return; }
       if (body.stream) {
         yield { choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'kontaktkarte', arguments: '{"leistung":"Onlineshop","zusammenfassung":"Fahrradladen will online verkaufen.",' } }] } }] };
         yield { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '"naechster_schritt":"Angebot","email":"a@b.de"}' } }] } }] };
+        yield { choices: [{ delta: {}, finish_reason: 'tool_calls' }] };
         return;
       }
     }

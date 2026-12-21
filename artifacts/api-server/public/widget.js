@@ -1,25 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Lukas Widget v2 — Embedded, freely designable chat/voice assistant. Integration (one line):
- * <script src="https://DEINE-LUKAS-DOMAIN/widget.js" data-api="ht tps://DEIN-LUKAs-DOMAINE"
- * defer></script> Design by data attributes Strategie ++ • data-theme "dark" (standard) | "light"
- * data-accent main colour, e.g. "#e11d48" data-acten2 second gradient colour of the button
- * (standard: accent) data-bg Panel background data-text text color data-radius corner radius, e.g.
- * "0px" or "24px" (only desktop — on mobile, the panel is deliberately borderless/full-surface)
- * data-position "bottom-right" (standard) | "bottoM-left" data-width panel width (standard 380px,
- * desktop only) data-height panel height (standard 520px, only desktop) data-font font-family
- * data-button-icon emoji of the button (standard ) data-title Title data-subtitle Subtitle
- * data-greeting Welcome data-placeholder Input placeholder Full-custom per CSS — — — — Not a shadow
- * DOM: the host page can overwrite EVERYTHING with normal CSS. Stable classes: .lukas-w .lucas-btn
- * .luKas-panel .luKAs-head .luKas-msgs .lukAS-m.u .lu KAS-form .lukkas-in .luOKAS-ic
- * .lulkAS-accent-2 --lukAS - bg --lukOS-panel-bg --luKAS-text --lukANS-muted --luk AS-radius
- * --lukA-width --lukÁs-height --luk s-font Voice Edelstein Strategie Strategie Edelstein Strategie
- * Edelstein — — —— data-voice="agent" OpenAI GPT Live API — direct web RTC connection in the browser
- * (no external SDK dependency), true speech-to-speech, millisecond latency. For cost protection
- * reasons, the call is capped to a few minutes per session. data-voice="classic" browser voice
- * recognition + server TTS (standard, does not need configuration). data-voICE="off" micro-button
- * hide.
+ * Public visitor chat. Example for an English website
+ * <script src="https://lukas.example.org/widget.js" defer data-lang="en" data-voice="off"></script>
+ * See /embed-demo.html for the supported attributes. The host can style
+ * the .lukas-w container. Never include a key or employee credentials.
  */
 (function () {
   "use strict";
@@ -27,6 +12,51 @@
   var script = document.currentScript;
   var ds = (script && script.dataset) || {};
   var API = (ds.api || (script ? new URL(script.src).origin : "")).replace(/\/+$/, "");
+
+  // Page markup wins over browser preferences. Honor an explicit override
+  // on multilingual sites. An unspecified language keeps the German default.
+  var locale = [ds.lang, document.documentElement.lang, navigator.language].find(function (value) {
+    return /^(en|de)(-|$)/i.test(value || "");
+  });
+  var isEnglish = /^en/i.test(locale || "");
+  var lang = isEnglish ? "en" : "de";
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var hasVoice = ds.voice === "agent" || ((ds.voice || "classic") === "classic" && !!SR);
+  var words = {
+    open: ["Open chat", "Chat öffnen"],
+    close: ["Close", "Schließen"],
+    hide: ["Hide chat", "Chat ausblenden"],
+    input: ["Your message", "Deine Nachricht"],
+    submit: ["Send", "Senden"],
+    listen: ["Speak", "Sprechen"],
+    stop: ["Stop microphone", "Mikrofon ausschalten"],
+    source: ["Source code and licenses", "Quellcode und Lizenzen"],
+    empty: ["No reply received. Please try again.", "Keine Antwort erhalten. Bitte versuche es erneut."],
+    limit: ["Too many requests. Please wait a few minutes.", "Zu viele Anfragen. Bitte warte einige Minuten."],
+    offline: ["Connection failed. Please try again later.", "Keine Verbindung. Bitte versuche es später erneut."],
+    interrupted: ["The reply was interrupted and is incomplete.", "Die Antwort wurde unterbrochen und ist unvollständig."],
+    connecting: ["Connecting…", "Verbindung wird aufgebaut …"],
+    ready: ["Go ahead. Lukas is listening.", "Sprich einfach. Lukas hört zu."],
+    recording: ["Listening… Finish speaking to send, or tap again to cancel.",
+      "Ich höre zu. Die Nachricht wird nach dem Sprechen gesendet. Zum Abbrechen erneut tippen."],
+    speaking: ["Lukas is speaking…", "Lukas spricht …"],
+    tooLong: ["That was over 2,000 characters. Please send a shorter message.",
+      "Die Nachricht hat mehr als 2.000 Zeichen. Bitte schicke einen kürzeren Text."],
+    micError: ["Check microphone access or type your message.", "Prüfe den Mikrofonzugriff oder schreibe deine Nachricht."],
+    timeout: ["Voice connection timed out. Please try again.", "Die Sprachverbindung dauert zu lange. Bitte erneut versuchen."],
+    enableAudio: ["Allow sound in your browser to hear Lukas.", "Erlaube Ton im Browser, um Lukas zu hören."],
+    voiceEnded: ["Voice session ended.", "Die Sprachverbindung wurde beendet."],
+    reconnect: ["Reconnecting…", "Verbindung wird wiederhergestellt …"],
+    voiceError: ["Voice connection failed. Please try again.", "Die Sprachverbindung ist fehlgeschlagen. Bitte erneut versuchen."],
+    voiceLimit: ["The session limit has been reached. You can start a new one.",
+      "Die Zeit für dieses Gespräch ist um. Du kannst ein neues starten."],
+  };
+  function tr(key) { return words[key][isEnglish ? 0 : 1]; }
+  var owner = ds.owner;
+  var greeting = isEnglish
+    ? (owner ? "Hi, I’m Lukas. Ask me about " + owner + " and their projects." : "Hi, I’m Lukas. What would you like to ask?")
+    : (owner ? "Hallo, ich bin Lukas. Frag mich nach " + owner + " oder den Projekten." : "Hallo, ich bin Lukas. Frag mich etwas.");
+  if (hasVoice) greeting += isEnglish ? " Type or tap the microphone." : " Schreib mir oder tippe auf das Mikrofon.";
 
   var cfg = {
     theme: ds.theme === "light" ? "light" : "dark",
@@ -41,30 +71,25 @@
     font: ds.font || "system-ui,-apple-system,sans-serif",
     buttonIcon: ds.buttonIcon || "🤖",
     title: ds.title || "Lukas",
-    // data-owner="Anna" puts the name in the standard texts.
-    subtitle: ds.subtitle || (ds.owner ? ds.owner + "s KI-Agent — frag mich was" : "KI-Agent — frag mich was"),
-    greeting:
-      ds.greeting ||
-      (ds.owner
-        ? "Hey! Ich bin Lukas, " + ds.owner + "s KI-Agent. Frag mich etwas über " + ds.owner + " oder die Projekte — tippen oder aufs Mikro drücken."
-        : "Hey! Ich bin Lukas, ein KI-Agent. Frag mich etwas — tippen oder aufs Mikro drücken."),
-    placeholder: ds.placeholder || (ds.owner ? "Frag mich etwas über " + ds.owner + "…" : "Frag mich etwas…"),
-    voice: ds.voice || "classic",
+    subtitle: ds.subtitle || (isEnglish
+      ? (owner ? "AI assistant for " + owner : "AI assistant")
+      : (owner ? "KI-Assistent für " + owner : "KI-Assistent")),
+    greeting: ds.greeting || greeting,
+    placeholder: ds.placeholder || (isEnglish
+      ? (owner ? "Ask about " + owner + "…" : "Ask a question…")
+      : (owner ? "Frag mich nach " + owner + "…" : "Frag mich etwas…")),
+    voice: hasVoice ? (ds.voice || "classic") : "off",
   };
 
   var themes = {
-    dark: { bg: "#0c0c14", panel: "#15151f", text: "#eeeef4", muted: "#8d8da3", border: "#26263a", bubble: "#1c1c2a" },
-    light: { bg: "#ffffff", panel: "#f6f6f9", text: "#16161f", muted: "#6b6b7c", border: "#e2e2ea", bubble: "#f0f0f4" },
+    dark: { bg: "#0c0c14", panel: "#15151f", text: "#eeeef4", muted: "#a8a8bb", border: "#26263a", bubble: "#1c1c2a" },
+    light: { bg: "#ffffff", panel: "#f6f6f9", text: "#16161f", muted: "#59596e", border: "#e2e2ea", bubble: "#f0f0f4" },
   };
   var t = themes[cfg.theme];
   if (cfg.bg) t.bg = cfg.bg;
   if (cfg.text) t.text = cfg.text;
 
-  // Styles (all about variables; host CSS can override any class) Important: Input fields have at
-  // least 16px font — including iOS Safari automatically zooms into the page when focusing (the
-  // effect that feels like "the panel is zoomed in/out"). On narrow screens, the panel is also
-  // completely over the entire surface instead of as a small floating window, in which not all
-  // elements are visible at the same time.
+  // Keep the input at 16px or larger to avoid automatic zoom in mobile Safari.
   var css =
     ".lukas-w{--lukas-accent:" + cfg.accent + ";--lukas-accent-2:" + cfg.accent2 + ";--lukas-bg:" + t.bg +
     ";--lukas-panel-bg:" + t.panel + ";--lukas-text:" + t.text + ";--lukas-muted:" + t.muted +
@@ -74,6 +99,7 @@
     (cfg.position === "left" ? "left:max(20px,env(safe-area-inset-left));" : "right:max(20px,env(safe-area-inset-right));") +
     "z-index:2147483000;font-family:var(--lukas-font)}" +
     ".lukas-w *{box-sizing:border-box}" +
+    ".lukas-w button:focus-visible,.lukas-source:focus-visible{outline:2px solid currentColor;outline-offset:2px}" +
     ".lukas-btn{width:60px;height:60px;border-radius:50%;border:none;cursor:pointer;background:linear-gradient(155deg,var(--lukas-accent),var(--lukas-accent-2));color:#fff;font-size:26px;box-shadow:0 10px 30px -6px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08) inset;transition:transform .2s ease,box-shadow .2s ease}" +
     ".lukas-btn:hover{transform:scale(1.06);box-shadow:0 14px 36px -6px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.1) inset}" +
     ".lukas-btn:active{transform:scale(0.96)}" +
@@ -86,7 +112,7 @@
     ".lukas-panel.open{display:flex}" +
     ".lukas-head{padding:14px 8px 14px 16px;background:var(--lukas-panel-bg);border-bottom:1px solid var(--lukas-border);display:flex;align-items:center;gap:10px;flex:none}" +
     ".lukas-head-info{flex:1;min-width:0}" +
-    ".lukas-head b{font-size:14px;display:block;line-height:1.3}" +
+    ".lukas-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;display:block;line-height:1.3}" +
     ".lukas-head span{font-size:11.5px;color:var(--lukas-muted);display:block;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
     ".lukas-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;flex:none;box-shadow:0 0 0 3px rgba(34,197,94,.18)}" +
     ".lukas-close{flex:none;width:32px;height:32px;border-radius:50%;border:none;background:transparent;color:var(--lukas-muted);cursor:pointer;font-size:18px;line-height:1;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s}" +
@@ -95,7 +121,7 @@
     ".lukas-m{max-width:85%;padding:10px 13px;border-radius:calc(var(--lukas-radius)*.65);font-size:14px;line-height:1.5;white-space:pre-wrap;word-break:break-word}" +
     ".lukas-m.u{align-self:flex-end;background:linear-gradient(155deg,var(--lukas-accent),var(--lukas-accent-2));color:#fff;border-bottom-right-radius:4px}" +
     ".lukas-m.a{align-self:flex-start;background:var(--lukas-bubble);border:1px solid var(--lukas-border);border-bottom-left-radius:4px}" +
-    ".lukas-suggest{display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 12px;flex:none}" +
+    ".lukas-suggest{display:flex;max-height:30%;overflow-y:auto;flex-wrap:wrap;gap:6px;padding:0 16px 12px;flex:none}" +
     ".lukas-suggest:empty{display:none;padding:0}" +
     ".lukas-chip{border:1px solid var(--lukas-border);background:var(--lukas-bubble);color:var(--lukas-text);border-radius:999px;padding:7px 13px;font-size:12.5px;line-height:1.3;cursor:pointer;text-align:left;transition:border-color .15s,background .15s}" +
     ".lukas-chip:hover{border-color:var(--lukas-accent);background:var(--lukas-panel-bg)}" +
@@ -110,10 +136,12 @@
     ".lukas-ic.rec{background:#dc2626;border-color:#dc2626;color:#fff;animation:lukas-pulse 1s infinite}" +
     ".lukas-send{background:linear-gradient(155deg,var(--lukas-accent),var(--lukas-accent-2));border-color:transparent;color:#fff}" +
     "@keyframes lukas-pulse{50%{opacity:.55}}" +
+    "@media (prefers-reduced-motion:reduce){.lukas-w *{animation:none!important;transition:none!important}}" +
     "@media (max-width:640px){" +
-    ".lukas-panel{position:fixed;inset:0;width:100%;height:100dvh;height:100svh;border-radius:0;border-width:0}" +
+    ".lukas-panel{position:fixed;inset:0 0 auto;top:var(--lukas-top,0px);width:100%;height:100vh;height:var(--lukas-visible,100dvh);border-radius:0;border-width:0}" +
+    ".lukas-w .lukas-source{padding-bottom:max(8px,env(safe-area-inset-bottom))!important}" +
     ".lukas-head{padding-top:max(14px,env(safe-area-inset-top))}" +
-    ".lukas-close{width:36px;height:36px;font-size:20px}" +
+    ".lukas-close,.lukas-ic{width:44px;height:44px;font-size:20px}" +
     // The fixed panel overlay layer is later in the DOM than the floating button, so otherwise
     // paints over it – as long as the panel is open (now over the full area), it does not need the
     // button anyway, the own closing button in the header takes over.
@@ -126,22 +154,24 @@
   // ── DOM ───────────────────────────────────────────────────────────────
   var root = document.createElement("div");
   root.className = "lukas-w";
+  root.lang = lang;
   root.innerHTML =
-    '<div class="lukas-panel">' +
+    '<div class="lukas-panel" role="dialog">' +
     '<div class="lukas-head"><div class="lukas-dot"></div>' +
     '<div class="lukas-head-info"><b></b><span></span></div>' +
-    '<button type="button" class="lukas-close" aria-label="Schließen">✕</button></div>' +
-    '<div class="lukas-msgs"></div>' +
+    '<button type="button" class="lukas-close">✕</button></div>' +
+    '<div class="lukas-msgs" role="log" aria-live="polite"></div>' +
     '<div class="lukas-suggest"></div>' +
-    '<div class="lukas-status" style="display:none"></div>' +
+    '<div class="lukas-status" role="status" style="display:none"></div>' +
     '<form class="lukas-form">' +
-    '<input class="lukas-in" autocomplete="off">' +
-    '<button type="button" class="lukas-ic lukas-mic" title="Sprechen">🎤</button>' +
-    '<button type="submit" class="lukas-ic lukas-send" title="Senden">➤</button>' +
-    '</form><a class="lukas-source" style="align-self:center;font-size:11px;color:var(--lukas-muted);padding:0 6px 6px" target="_blank" rel="noopener noreferrer">Quellcode und Lizenzen</a></div>' +
-    '<button class="lukas-btn"></button>';
+    '<input class="lukas-in" maxlength="2000" autocomplete="off">' +
+    '<button type="button" class="lukas-ic lukas-mic">🎤</button>' +
+    '<button type="submit" class="lukas-ic lukas-send">➤</button>' +
+    '</form><a class="lukas-source" style="align-self:center;font-size:11px;color:var(--lukas-muted);padding:0 6px 6px" target="_blank" rel="noopener noreferrer"></a></div>' +
+    '<button type="button" class="lukas-btn" aria-expanded="false"></button>';
   document.body.appendChild(root);
 
+  root.querySelector(".lukas-source").textContent = tr("source");
   var sourceUrl = new URL(API + "/licenses.txt", document.baseURI);
   if (/^https?:$/.test(sourceUrl.protocol)) root.querySelector(".lukas-source").href = sourceUrl.href;
   root.querySelector(".lukas-head b").textContent = cfg.title;
@@ -159,14 +189,28 @@
   var sendBtn = root.querySelector(".lukas-send");
   var mainBtn = root.querySelector(".lukas-btn");
 
+  function nameControl(node, label) {
+    node.title = label;
+    node.setAttribute("aria-label", label);
+  }
+  function showMic(active) {
+    micBtn.classList.toggle("rec", active);
+    micBtn.setAttribute("aria-pressed", String(active));
+    nameControl(micBtn, tr(active ? "stop" : "listen"));
+  }
+  panel.setAttribute("aria-label", cfg.title);
+  nameControl(mainBtn, tr("open"));
+  nameControl(closeBtn, tr("close"));
+  nameControl(sendBtn, tr("submit"));
+  input.setAttribute("aria-label", tr("input"));
+  showMic(false);
+
   var history = [];
+  var greeted = false;
   var busy = false;
   var voiceMode = false;
 
-  // Suggestion chips: a few starter questions when first opened, then ONE specific follow-up
-  // question to match the last answer (comes with you from the server, see ‘suggestion’ in the SSE
-  // stream below).
-  var isEnglish = document.documentElement.lang && document.documentElement.lang.indexOf("en") === 0;
+  // Replace starter questions with the current answer's suggested follow-up.
   var STARTER_QUESTIONS = isEnglish
     ? [
         "What can you do?",
@@ -190,31 +234,57 @@
       b.className = "lukas-chip";
       b.textContent = q;
       b.addEventListener("click", function () {
-        voiceMode = false;
         send(q);
       });
       suggestBox.appendChild(b);
     });
   }
 
-  // Only the micro-click starts a language session.
+  // Opening the panel never requests microphone access.
   var stopVoiceAgent = function () {};
-
-  function setOpen(open) {
+  var viewport = window.visualViewport;
+  function fit() {
+    if (!viewport || !panel.classList.contains("open")) return;
+    panel.style.setProperty("--lukas-top", viewport.offsetTop + "px");
+    panel.style.setProperty("--lukas-visible", viewport.height + "px");
+  }
+  if (viewport) {
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+  }
+  function releaseVoice() {
+    stopVoiceAgent();
+    stopPlayback();
+  }
+  function setOpen(open, focusInput) {
     panel.classList.toggle("open", open);
+    mainBtn.setAttribute("aria-expanded", String(open));
+    nameControl(mainBtn, tr(open ? "hide" : "open"));
     if (open) {
-      input.focus();
-      if (!history.length) {
+      fit();
+      // A scripted preview must leave focus with the style picker.
+      if (focusInput) input.focus({ preventScroll: true });
+      if (!greeted) {
+        greeted = true;
         addMsg("a", cfg.greeting);
         renderChips(STARTER_QUESTIONS);
       }
     } else {
-      stopVoiceAgent();
+      releaseVoice();
+      mainBtn.focus({ preventScroll: true });
     }
   }
 
-  mainBtn.addEventListener("click", function () {
-    setOpen(!panel.classList.contains("open"));
+  window.addEventListener("pagehide", releaseVoice);
+  root.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && panel.classList.contains("open")) {
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+    }
+  });
+  mainBtn.addEventListener("click", function (event) {
+    setOpen(!panel.classList.contains("open"), event.isTrusted);
   });
   closeBtn.addEventListener("click", function () {
     setOpen(false);
@@ -244,125 +314,177 @@
     return (latin ? latin.length : 0) / letters.length < 0.5;
   }
 
-  // Classical TTS path: progressive rendering via GET URL
+  // Keep the text out of URLs and access logs. Fetch one sentence at a time
+  // and revoke each object URL after playback or cancellation.
   var audioQueue = [];
-  var playing = false;
-
+  var currentClip = null;
+  function release(clip) {
+    if (!clip || currentClip !== clip) return;
+    currentClip = null;
+    if (clip.audio) {
+      clip.audio.onended = clip.audio.onerror = null;
+      clip.audio.pause();
+      clip.audio.removeAttribute("src");
+    }
+    if (clip.url) URL.revokeObjectURL(clip.url);
+    clip.controller.abort();
+  }
+  function stopPlayback() {
+    voiceMode = false;
+    audioQueue = [];
+    release(currentClip);
+  }
   function playNext() {
-    if (playing || audioQueue.length === 0) return;
-    playing = true;
-    var audio = new Audio(audioQueue.shift());
-    audio.onended = audio.onerror = function () {
-      playing = false;
-      playNext();
-    };
-    audio.play().catch(function () {
-      playing = false;
-    });
+    if (!voiceMode || currentClip || audioQueue.length === 0) return;
+    var clip = { controller: new AbortController() };
+    currentClip = clip;
+    function finish(failed) {
+      if (currentClip !== clip) return;
+      release(clip);
+      if (failed) {
+        stopPlayback();
+        setStatus(tr("enableAudio"));
+      } else {
+        playNext();
+      }
+    }
+    fetch(API + "/api/public/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "strict-origin",
+      signal: clip.controller.signal,
+      body: JSON.stringify({ text: audioQueue.shift() }),
+    }).then(function (res) {
+      if (!res.ok) throw new Error("tts " + res.status);
+      return res.blob();
+    }).then(function (blob) {
+      if (currentClip !== clip) return;
+      clip.url = URL.createObjectURL(blob);
+      clip.audio = new Audio(clip.url);
+      clip.audio.onended = function () { finish(false); };
+      clip.audio.onerror = function () { finish(true); };
+      return clip.audio.play();
+    }).catch(function () { finish(true); });
   }
 
   function speak(sentence) {
     if (!voiceMode || !sentence.trim()) return;
-    audioQueue.push(API + "/api/public/tts?text=" + encodeURIComponent(sentence.trim()));
+    audioQueue.push(sentence.trim());
     playNext();
   }
 
-  // Text Chat (SSE) Strategie Strategie Edelstein — —
+  // Only successful exchanges become conversation history. The server
+  // can finish a reply before its optional suggestion has arrived.
   var chatTurn = 0;
-  function send(text) {
+  function working(active) {
+    busy = active;
+    sendBtn.disabled = active;
+    if (cfg.voice === "classic") micBtn.disabled = active;
+  }
+  function send(text, spokenInput) {
     if (busy || !text.trim()) return;
+    if (cfg.voice === "classic") stopVoiceAgent();
+    stopPlayback();
+    if (cfg.voice !== "agent") setStatus("");
+    voiceMode = spokenInput === true;
     var turn = ++chatTurn;
-    busy = true;
-    sendBtn.disabled = true;
+    working(true);
     renderChips(null);
     addMsg("user", text);
-    history.push({ role: "user", content: text });
-
+    var message = { role: "user", content: text };
     var el = addMsg("a", "…");
     var full = "";
     var spoken = 0;
     var committed = false;
+    var requiresCompletion = false;
+    var failure = "offline";
 
     function finishAnswer() {
-      if (committed || !full) return;
+      if (committed || !full.trim() || turn !== chatTurn) return;
       committed = true;
       if (spoken < full.length) speak(full.slice(spoken));
-      history.push({ role: "assistant", content: full });
+      history.push(message, { role: "assistant", content: full });
       if (history.length > 20) history = history.slice(-20);
-      busy = false;
-      sendBtn.disabled = false;
+      working(false);
+    }
+    function consume(line) {
+      if (turn !== chatTurn || line.indexOf("data:") !== 0) return;
+      var p = JSON.parse(line.slice(5).trim());
+      if (p.error) throw new Error("chat stream");
+      if (p.requiresCompletion === true) requiresCompletion = true;
+      if (committed) {
+        if (typeof p.suggestion === "string" && p.suggestion) renderChips([p.suggestion]);
+        return;
+      }
+      if (typeof p.content === "string" && p.content) {
+        full += p.content;
+        el.textContent = full;
+        msgs.scrollTop = msgs.scrollHeight;
+        var rest = full.slice(spoken);
+        var m = rest.match(/^[\s\S]*?[.!?…](\s|$)/);
+        if (m) {
+          speak(m[0]);
+          spoken += m[0].length;
+        }
+      }
+      if (p.answerComplete === true || p.done === true) finishAnswer();
     }
 
     fetch(API + "/api/public/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: history }),
+      method: "POST", headers: { "Content-Type": "application/json", "Accept-Language": lang },
+      credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "strict-origin",
+      body: JSON.stringify({ messages: history.concat(message),
+        suggestions: ds.suggestions === "off" ? false : undefined }),
     })
       .then(function (res) {
+        if (res.status === 429) failure = "limit";
         if (!res.ok || !res.body) throw new Error("chat " + res.status);
         var reader = res.body.getReader();
         var dec = new TextDecoder();
         var buf = "";
         function pump() {
           return reader.read().then(function (r) {
-            if (r.value) {
-              buf += dec.decode(r.value, { stream: !r.done });
-              var lines = buf.split("\n");
-              buf = lines.pop();
-              lines.forEach(function (line) {
-                if (line.indexOf("data: ") !== 0) return;
-                try {
-                  var p = JSON.parse(line.slice(6));
-                  if (p.content) {
-                    full += p.content;
-                    el.textContent = full;
-                    msgs.scrollTop = msgs.scrollHeight;
-                    var rest = full.slice(spoken);
-                    var m = rest.match(/^[\s\S]*?[.!?…](\s|$)/);
-                    if (m) {
-                      speak(m[0]);
-                      spoken += m[0].length;
-                    }
-                  } else if (p.answerComplete) {
-                    finishAnswer();
-                  } else if (p.suggestion && turn === chatTurn) {
-                    renderChips([p.suggestion]);
-                  }
-                } catch (e) {}
-              });
-            }
+            buf += dec.decode(r.value, { stream: !r.done });
+            var lines = buf.split("\n");
+            buf = lines.pop();
+            lines.forEach(consume);
             if (!r.done) return pump();
+            if (buf.trim()) consume(buf);
           });
         }
-        return pump();
+        return pump().catch(function (error) {
+          reader.cancel().catch(function () {});
+          throw error;
+        });
       })
       .then(function () {
-        if (!full) {
-          el.textContent = "Hmm, da ist etwas schiefgelaufen. Versuch es gleich nochmal.";
-        } else {
-          finishAnswer();
-        }
+        if (turn !== chatTurn || committed) return;
+        // Older servers ended replies with EOF. New servers explicitly
+        // announce framing, so a premature EOF is never a completed turn.
+        if (requiresCompletion) throw new Error("Incomplete chat stream");
+        if (full.trim()) finishAnswer();
+        else el.textContent = tr("empty");
       })
       .catch(function () {
-        if (!committed) el.textContent = "Verbindung fehlgeschlagen — bitte später nochmal versuchen.";
+        if (turn !== chatTurn || committed) return;
+        stopPlayback();
+        el.textContent = full.trim() ? full + "\n\n" + tr("interrupted") : tr(failure);
       })
       .finally(function () {
-        if (turn !== chatTurn) return;
-        busy = false;
-        sendBtn.disabled = false;
+        if (turn === chatTurn) working(false);
       });
   }
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
     if (busy || !input.value.trim()) return;
-    voiceMode = false;
     var v = input.value;
+    if (cfg.voice === "classic") stopVoiceAgent();
     input.value = "";
     send(v);
   });
 
-  // ── Stimme ────────────────────────────────────────────────────────────
+  // A live conversation and classic dictation have separate lifecycles.
   if (cfg.voice === "off") {
     micBtn.style.display = "none";
   } else if (cfg.voice === "agent") {
@@ -375,6 +497,7 @@
       fetch(API + "/api/public/live-session/" + encodeURIComponent(session.sessionId) + "/close", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ closeToken: session.closeToken }), keepalive: true,
+        credentials: "omit", redirect: "error", referrerPolicy: "strict-origin",
       }).catch(function () {});
     }
     function stopAgent(agent) {
@@ -382,7 +505,7 @@
       if (!agent || agent.stopped) return;
       agent.stopped = true;
       if (activeAgent === agent) {
-        activeAgent = null; micBtn.classList.remove("rec");
+        activeAgent = null; showMic(false);
         mainBtn.classList.remove("lukas-live"); setStatus("");
       }
       if (agent.timer) window.clearTimeout(agent.timer);
@@ -404,13 +527,12 @@
       closeRemoteSession(agent.session);
     }
     stopVoiceAgent = function () { stopAgent(activeAgent); };
-    window.addEventListener("pagehide", stopVoiceAgent);
     function markAgentReady(agent) {
       if (agent.stopped || !agent.started || agent.pc.connectionState !== "connected") return;
       if (agent.connectTimer) window.clearTimeout(agent.connectTimer);
       if (agent.disconnectTimer) window.clearTimeout(agent.disconnectTimer);
       agent.disconnectTimer = null;
-      setStatus("Sprich einfach — Lukas hört zu."); mainBtn.classList.add("lukas-live");
+      setStatus(tr("ready")); mainBtn.classList.add("lukas-live");
     }
     function showLiveTranscript(agent, evt) {
       var role = evt.type === "session.input_transcript.delta" ? "user" : "assistant";
@@ -422,12 +544,12 @@
       }
       window.clearTimeout(agent.speechTimer);
       if (role === "assistant") {
-        setStatus("Lukas spricht …");
+        setStatus(tr("speaking"));
         agent.speechTimer = window.setTimeout(function () {
-          if (!agent.stopped) setStatus("Sprich einfach — Lukas hört zu.");
+          if (!agent.stopped) setStatus(tr("ready"));
         }, 1100);
       } else {
-        setStatus("Sprich einfach — Lukas hört zu.");
+        setStatus(tr("ready"));
       }
       var start = typeof evt.start_ms === "number" ? evt.start_ms : null;
       var end = typeof evt.end_ms === "number" ? evt.end_ms : start;
@@ -452,14 +574,14 @@
         stopped: false, started: false, pc: null, dc: null, mic: null, audio: null, session: null,
         timer: null, connectTimer: null, disconnectTimer: null, transcripts: {}, eventIds: new Set(),
       };
-      activeAgent = agent; micBtn.classList.add("rec"); setStatus("Verbinde…");
+      activeAgent = agent; showMic(true); setStatus(tr("connecting"));
       agent.connectTimer = window.setTimeout(function () {
         if (activeAgent !== agent || agent.stopped) return;
-        stopAgent(agent); addMsg("a", "Die Sprachverbindung dauert zu lange. Bitte erneut versuchen.");
+        stopAgent(agent); addMsg("a", tr("timeout"));
       }, 30000);
       var micPromise = navigator.mediaDevices && navigator.mediaDevices.getUserMedia
         ? navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-        : Promise.reject(new Error("Dieser Browser unterstützt kein Mikrofon."));
+        : Promise.reject(new Error("Microphone unavailable"));
       micPromise.then(function (stream) {
         if (agent.stopped) { stream.getTracks().forEach(function (track) { track.stop(); }); return; }
         agent.mic = stream; agent.pc = new RTCPeerConnection();
@@ -470,16 +592,16 @@
           if (agent.stopped) return;
           agent.audio.srcObject = event.streams[0] || new MediaStream([event.track]);
           agent.audio.play().catch(function () {
-            if (!agent.stopped) setStatus("Ton im Browser freigeben, um Lukas zu hören.");
+            if (!agent.stopped) setStatus(tr("enableAudio"));
           });
         };
         agent.pc.onconnectionstatechange = function () {
           if (agent.stopped) return;
           if (agent.pc.connectionState === "connected") markAgentReady(agent);
           else if (agent.pc.connectionState === "failed" || agent.pc.connectionState === "closed") {
-            stopAgent(agent); addMsg("a", "Die Sprachverbindung wurde beendet.");
+            stopAgent(agent); addMsg("a", tr("voiceEnded"));
           } else if (agent.pc.connectionState === "disconnected" && !agent.disconnectTimer) {
-            setStatus("Verbindung wird wiederhergestellt…");
+            setStatus(tr("reconnect"));
             agent.disconnectTimer = window.setTimeout(function () { stopAgent(agent); }, 10000);
           }
         };
@@ -493,12 +615,12 @@
           else if (evt.type === "session.input_transcript.delta" || evt.type === "session.output_transcript.delta") showLiveTranscript(agent, evt);
           else if (evt.type === "session.closed") stopAgent(agent);
           else if (evt.type === "error") {
-            stopAgent(agent); addMsg("a", "Die Sprachverbindung ist fehlgeschlagen. Bitte erneut versuchen.");
+            stopAgent(agent); addMsg("a", tr("voiceError"));
           }
         });
         agent.dc.addEventListener("close", function () { stopAgent(agent); });
         agent.dc.addEventListener("error", function () {
-          stopAgent(agent); addMsg("a", "Die Sprachverbindung ist fehlgeschlagen. Bitte erneut versuchen.");
+          stopAgent(agent); addMsg("a", tr("voiceError"));
         });
         return agent.pc.createOffer().then(function (offer) {
           if (agent.stopped) return null;
@@ -506,62 +628,87 @@
         }).then(function (offer) {
           if (!offer || agent.stopped) return null;
           return fetch(API + "/api/public/live-session", {
-            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sdp: offer.sdp }),
+            method: "POST", headers: { "Content-Type": "application/json", "Accept-Language": lang },
+            credentials: "omit", redirect: "error", referrerPolicy: "strict-origin", body: JSON.stringify({ sdp: offer.sdp }),
           }).then(function (response) {
-            if (!response.ok) throw new Error("Sprachverbindung fehlgeschlagen (" + response.status + ")");
+            if (!response.ok) throw new Error("Session failed (" + response.status + ")");
             return response.json();
           });
         }).then(function (session) {
           if (!session) return;
           agent.session = session;
           if (agent.stopped) { closeRemoteSession(session); return; }
-          if (typeof session.sdp !== "string" || !session.sessionId || !session.closeToken) throw new Error("Ungültige Antwort für die Sprachverbindung.");
+          if (typeof session.sdp !== "string" || !session.sessionId || !session.closeToken) throw new Error("Invalid session response");
           agent.timer = window.setTimeout(function () {
-            stopAgent(agent); addMsg("a", "Die Zeit für dieses Gespräch ist um — gerne nochmal starten!");
+            stopAgent(agent); addMsg("a", tr("voiceLimit"));
           }, SESSION_MAX_MS);
           return agent.pc.setRemoteDescription({ type: "answer", sdp: session.sdp });
         });
       }).catch(function (err) {
         if (agent.stopped) return;
-        stopAgent(agent); addMsg("a", "Voice nicht verfügbar: " + (err && err.message ? err.message : "unbekannt"));
+        stopAgent(agent);
+        addMsg("a", tr(err && (err.name === "NotAllowedError" || err.name === "NotFoundError") ? "micError" : "voiceError"));
       });
     });
   } else {
-    // Classic: Browser Voice Recognition + Server-TTS
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) {
-      micBtn.style.display = "none";
-    } else {
-      var rec = new SR();
-      rec.lang =
-        document.documentElement.lang && document.documentElement.lang.indexOf("en") === 0 ? "en-US" : "de-DE";
-      rec.interimResults = true;
-      var recActive = false;
-
-      rec.onresult = function (e) {
-        var txt = "";
-        for (var i = 0; i < e.results.length; i++) txt += e.results[i][0].transcript;
-        input.value = txt;
-        if (e.results[e.results.length - 1].isFinal) {
-          rec.stop();
-          voiceMode = true;
-          var v = input.value;
-          input.value = "";
-          send(v);
-        }
-      };
-      rec.onend = function () {
-        recActive = false;
-        micBtn.classList.remove("rec");
-      };
-      rec.onerror = rec.onend;
-
-      micBtn.addEventListener("click", function () {
-        if (recActive) return rec.stop();
-        recActive = true;
-        micBtn.classList.add("rec");
-        rec.start();
-      });
+    // One recognizer per attempt. Browsers can deliver callbacks after
+    // abort() or after a new capture has already started.
+    var recognition = null;
+    var draft = "";
+    function forget(rec, restoreDraft) {
+      if (recognition !== rec) return;
+      recognition = null;
+      if (restoreDraft) input.value = draft;
+      draft = "";
+      showMic(false);
+      setStatus("");
     }
+    function cancelDictation(restoreDraft) {
+      var rec = recognition;
+      if (!rec) return;
+      forget(rec, restoreDraft);
+      try { if (typeof rec.abort === "function") rec.abort(); else rec.stop(); } catch (_) {}
+    }
+    stopVoiceAgent = function () { cancelDictation(true); };
+    input.addEventListener("input", function () { cancelDictation(false); });
+
+    micBtn.addEventListener("click", function () {
+      if (recognition) return cancelDictation(true);
+      if (busy) return;
+      stopPlayback();
+      draft = input.value;
+      var rec;
+      try {
+        rec = new SR();
+        recognition = rec;
+        rec.lang = isEnglish ? "en-US" : "de-DE";
+        rec.interimResults = true;
+        rec.onresult = function (event) {
+          if (rec !== recognition || !event.results.length) return;
+          var words = [];
+          for (var i = 0; i < event.results.length; i++) words.push(event.results[i][0].transcript);
+          input.value = words.join("");
+          if (!event.results[event.results.length - 1].isFinal) return;
+          var text = input.value;
+          forget(rec, true);
+          try { rec.stop(); } catch (_) {}
+          if (!text.trim()) return;
+          if (text.length > 2000) return setStatus(tr("tooLong"));
+          send(text, true);
+        };
+        rec.onend = function () { forget(rec, true); };
+        rec.onerror = function () {
+          if (rec !== recognition) return;
+          forget(rec, true);
+          setStatus(tr("micError"));
+        };
+        showMic(true);
+        setStatus(tr("recording"));
+        rec.start();
+      } catch (_) {
+        cancelDictation(true);
+        setStatus(tr("micError"));
+      }
+    });
   }
 })();

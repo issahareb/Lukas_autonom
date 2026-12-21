@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -20,12 +21,12 @@ globalThis.__livePublicCheck = state;
 writeFileSync(fixture, [
  'const state = globalThis.__livePublicCheck;',
  'export class SpendingDenied extends Error {}',
- 'export async function reserveDirectAttempt(provider,model,units) { state.holds.push([provider,model,units]); if(state.declined)throw new SpendingDenied(); }',
+ 'export async function reserveDirectAttempt(provider,model,units) { state.holds.push([provider,model,units]); state.onHold?.(units); if(state.declined)throw new SpendingDenied(); }',
  'export function Router() { return { post(path, handler) { state.handlers.set(path, handler); }, get() {} }; }',
  'export const db = {}; export const memoriesTable = {};',
  'export const merkeVerbrauch = () => {};',
  'export const desc = () => ({}); export const eq = () => ({});',
- 'export const openai = { chat: { completions: { async create(options) { state.chatCalls.push(options); return options.stream ? [{ choices: [{ delta: { content: "Demo" } }] }] : { choices: [{ message: { content: "Weiter?" } }] }; } } } };',
+ 'export const openai = { chat: { completions: { async create(options, config) { state.chatCalls.push(options); state.lastChatOptions = config; return options.stream ? state.frames ?? [{ choices: [{ delta: { content: "Demo" }, finish_reason: "stop" }] }] : { choices: [{ message: { content: "Weiter?" } }] }; } } } };',
  'export async function buildPublicSystemPrompt() { state.promptCalls++; return "CURATED_PUBLIC_CONTEXT"; }',
  'export const anfrageVonWebsite = async () => ({});',
  'export const logger = { info() {}, warn() {}, error() {} };',
@@ -50,7 +51,7 @@ try {
     const handler = state.handlers.get(path); assert.ok(handler, "Route registered: " + path);
     const req = { body: options.body ?? {}, params: options.params ?? {},
       ip: options.ip ?? ("test-" + ++sequence), headers: options.headers ?? { origin: "https://portfolio.example" } };
-    const res = { statusCode: 200, headers: {}, headersSent: false, events: [], destroyed: !!options.destroyed,
+    const res = Object.assign(new EventEmitter(), { statusCode: 200, headers: {}, headersSent: false, events: [], destroyed: !!options.destroyed,
       flushHeaders() { this.headersSent = true; },
       write(event) { this.events.push(event); },
       end() {},
@@ -58,7 +59,8 @@ try {
       json(body) { this.body = body; this.headersSent = true; return this; },
       setHeader(name, value) { this.headers[name] = value; return this; },
       sendStatus(code) { this.statusCode = code; this.headersSent = true; return this; },
-    };
+    });
+    options.observe?.(res);
     await handler(req, res); return res;
   }
   const chatBody = { messages: [{ role: "user", content: "Wie funktioniert KI-Telefonie?" }] };
@@ -121,6 +123,112 @@ try {
   const beforeRate = state.calls.length;
   for (let i = 0; i < 16; i++) res = await invoke("/public/live-session", { ip: "rate-limited", body: { sdp } });
   check(res.statusCode === 429 && state.calls.length === beforeRate + 15, "Public rate limit retained");
+
+  for (const [locale, english] of [["en", true], ["en-GB", true], ["de", false], ["en OVERRIDE", false]]) {
+    await invoke("/public/live-session", { body: { sdp }, headers: {
+      origin: "https://portfolio.example", "accept-language": locale,
+    }});
+    const options = state.calls.at(-1);
+    check(options.instructions.includes("CURATED_PUBLIC_CONTEXT") && !options.allowTools &&
+      !options.instructions.includes("OVERRIDE"), "Locale cannot select any other context");
+    check(options.instructions.includes("Speak natural English") === english, "Select a fixed voice language for " + locale);
+  }
+
+  const beforeDisconnected = state.chatCalls.length;
+  await invoke("/public/chat", { body: chatBody, destroyed: true });
+  check(state.chatCalls.length === beforeDisconnected, "A disconnected widget cannot start a chat");
+  const suggestionSetting = process.env.LUKAS_WIDGET_SUGGESTIONS;
+  try {
+    delete process.env.LUKAS_WIDGET_SUGGESTIONS;
+    const basic = await invoke("/public/chat", { body: { ...chatBody, suggestions: false } });
+    check(state.chatCalls.length === beforeDisconnected + 1 &&
+      basic.events.some(event => event.includes("answerComplete")) &&
+      !basic.events.some(event => event.includes("suggestion")), "Visitors can skip the extra suggestion call");
+    process.env.LUKAS_WIDGET_SUGGESTIONS = "off";
+    await invoke("/public/chat", { body: { ...chatBody, suggestions: true } });
+    check(state.chatCalls.length === beforeDisconnected + 2, "Visitors cannot turn server-disabled suggestions on");
+  } finally {
+    if (suggestionSetting === undefined) delete process.env.LUKAS_WIDGET_SUGGESTIONS;
+    else process.env.LUKAS_WIDGET_SUGGESTIONS = suggestionSetting;
+  }
+
+  for (const reason of [null, "length", "content_filter", "tool_calls"]) {
+    const count = state.chatCalls.length;
+    state.frames = [{ choices: [{ delta: { content: "unfinished" }, finish_reason: reason }] }];
+    const incomplete = await invoke("/public/chat", { ip: "cut-" + reason, body: chatBody });
+    check(incomplete.events.some(event => event.includes("Stream failed")) &&
+      !incomplete.events.some(event => event.includes("answerComplete") || event.includes("suggestion")) &&
+      state.chatCalls.length === count + 1, "An incomplete model stream cannot complete or trigger suggestions: " + reason);
+  }
+  state.frames = [
+    { choices: [{ delta: { content: "OK" }, finish_reason: null }] },
+    { choices: [{ delta: {}, finish_reason: "stop" }] },
+    { choices: [], usage: { prompt_tokens: 4, completion_tokens: 1 } },
+  ];
+  const completed = await invoke("/public/chat", { ip: "framed", body: { ...chatBody, suggestions: false } });
+  check(completed.events[0].includes("requiresCompletion") && completed.events.some(event => event.includes("answerComplete")),
+    "The stream announces its completion protocol before any partial text");
+  delete state.frames;
+
+  function disconnectOnHold(units) {
+    return res => {
+      state.onHold = current => {
+        if (units !== current) return;
+        res.destroyed = true;
+        res.emit("close");
+      };
+    };
+  }
+  for (const [units, expected] of [[400, 0], [40, 1]]) {
+    const count = state.chatCalls.length;
+    try {
+      await invoke("/public/chat", { body: chatBody, observe: disconnectOnHold(units) });
+      check(state.chatCalls.length === count + expected, "No new model dispatch when the visitor leaves during a reservation of " + units);
+    } finally { delete state.onHold; }
+  }
+  const inFlight = await invoke("/public/chat", { body: { ...chatBody, suggestions: false } });
+  const primary = state.lastChatOptions;
+  inFlight.emit("close");
+  check(primary.signal?.aborted, "Client cancellation reaches the chat transport");
+
+  // The fake endpoint must never forward or log test content as a URL.
+  const realFetch = globalThis.fetch;
+  const oldKey = process.env.ELEVENLABS_API_KEY;
+  const requests = [];
+  try {
+    process.env.ELEVENLABS_API_KEY = "local-test-value";
+    globalThis.fetch = async (endpoint, options) => {
+      requests.push({ endpoint, ...options });
+      return new Response(new Uint8Array([33, 54]));
+    };
+    const tts = { text: "SYNTHETIC_REPLY" };
+    await invoke("/public/tts", { body: tts, destroyed: true });
+    check(requests.length === 0, "Disconnected audio never starts a provider request");
+    await invoke("/public/tts", { body: tts, headers: { origin: "https://other.invalid" } });
+    check(requests.length === 0, "No audio request from an unlisted origin");
+    try {
+      await invoke("/public/tts", { body: tts, observe: disconnectOnHold(tts.text.length) });
+      check(requests.length === 0, "Disconnect during speech reservation prevents dispatch");
+    } finally { delete state.onHold; }
+    const result = await invoke("/public/tts", { body: tts });
+    check(requests.length === 1 && requests[0].method === "POST" && !requests[0].endpoint.includes(tts.text) &&
+      JSON.parse(requests[0].body).text === tts.text, "Audio request uses the body");
+    check(result.headers["Cache-Control"] === "no-store" && result.headers["Content-Type"] === "audio/mpeg" &&
+      result.events[0].length === 2, "Audio is never cached");
+    let endAudio, providerSignal;
+    globalThis.fetch = async (_, { signal }) => {
+      providerSignal = signal;
+      endAudio.destroyed = true;
+      endAudio.emit("close");
+      throw new Error("Intentional cancellation");
+    };
+    await invoke("/public/tts", { body: tts, observe: response => { endAudio = response; } });
+    check(providerSignal?.aborted === true, "In-flight audio is cancelled after disconnect");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (oldKey === undefined) delete process.env.ELEVENLABS_API_KEY;
+    else process.env.ELEVENLABS_API_KEY = oldKey;
+  }
 
   const widgetSource = readFileSync("public/widget.js", "utf8");
   const pump = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
@@ -226,6 +334,7 @@ try {
   await pump();
   check(page.requests.length === 1 && page.requests[0].url.endsWith("/api/public/live-session"), "SDP through own server");
   const startRequest = page.requests[0];
+  check(startRequest.init.headers["Accept-Language"] === "de", "Widget language header is explicit");
   check(Object.keys(JSON.parse(startRequest.init.body)).join() === "sdp" && !startRequest.init.headers.Authorization, "Browser sends no key/config");
   check(page.peers[0].remoteDescription.sdp === state.session.sdp, "Peer receives answer");
   const channel = page.peers[0].channel; channel.emit({ type: "session.started" });
