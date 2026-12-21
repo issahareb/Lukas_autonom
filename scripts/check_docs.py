@@ -26,7 +26,8 @@ HEADING = re.compile(r"^(#{1,6}) (.+)$", re.M)
 NUMBER = re.compile(r"(?<!\w)\d+(?:[.,]\d+)*(?:/\d+)?(?:[ \u00a0]?%)?")
 HISTORY = ROOT / "artifacts/api-server/bench/swe/claw/results"
 GUIDES = (
-    *HISTORY.glob("*.md"),
+    *HISTORY.glob("*.md"), ROOT / "docs/engineering/BUSINESS-PILOT.md",
+    ROOT / "artifacts/api-server/bench/paired/README.md",
     ROOT / "CONTRIBUTING.md", ROOT / "docs/README.md",
     ROOT / "artifacts/api-server/bench/swe/claw/README.md",
     BENCH / "README.md", BENCH / "REVIEW-RECORD.md", ROOT / "docs/benchmark-costs.md",
