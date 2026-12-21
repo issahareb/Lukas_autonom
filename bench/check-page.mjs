@@ -19,7 +19,9 @@ const dest = join(root, "page");
 const source = await readFile(join(directory, "prepare.py"));
 const hash = createHash("sha256").update(source).digest("hex");
 const revision = "a".repeat(40);
+const kit = `lukas-review-${revision.slice(0, 12)}.zip`;
 const types = new Map([
+  [kit, "application/zip"],
   ["index.html", "text/html;charset=utf-8"],
   ["start.js", "text/javascript"],
   ["catalog.js", "text/javascript"],
@@ -92,7 +94,14 @@ try {
           true,
         );
       await page.locator("#app").waitFor();
-      assert.equal(await page.locator(".digest").textContent(), hash);
+      assert.equal(await page.locator("#script-hash").textContent(), hash);
+      assert.equal(await page.locator("#kit").getAttribute("href"), kit);
+      assert.equal(
+        await page.locator("#kit-guide").getAttribute("href"),
+        "https://github.com/issahareb/Lukas_autonom/blob/" +
+          revision +
+          "/bench/REVIEW.md",
+      );
       assert.equal(await page.locator("input, textarea").count(), 1);
       assert.equal(
         await cmd.textContent(),
@@ -175,11 +184,23 @@ try {
       ]);
       const [item] = await Promise.all([
         page.waitForEvent("download"),
-        page.locator("[download]").click(),
+        page.locator('[download="prepare.py"]').click(),
       ]);
       assert.equal(item.suggestedFilename(), "prepare.py");
       assert.ok(source.equals(await readFile(await item.path())));
       assert.equal(requests.length, 5);
+      const [bundle] = await Promise.all([
+        page.waitForEvent("download"),
+        page.locator("#kit").click(),
+      ]);
+      assert.equal(bundle.suggestedFilename(), kit);
+      const bytes = await readFile(await bundle.path());
+      assert.equal(
+        await page.locator("#kit-hash").textContent(),
+        createHash("sha256").update(bytes).digest("hex"),
+      );
+      assert.ok(bytes.equals(await readFile(join(dest, kit))));
+      assert.equal(requests.length, 6);
       assert.deepEqual(unexpected, []);
       console.log(
         "PASS",

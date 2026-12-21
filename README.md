@@ -266,9 +266,10 @@ python3 scripts/check_docs.py
 
 ## Independent review
 
-[Prepare a benchmark from a public link](bench/README.md) on Windows, macOS or Linux.
+[Prepare a benchmark from a public link](https://issahareb.github.io/Lukas_autonom/prepare/) on Windows, macOS or Linux.
 Download and verify the source for Claw-SWE, τ² or WildClaw without an account,
-API key or model call. Running and grading tasks is a separate step.
+API key or model call. Read the [source preparation guide](bench/README.md) or
+[connect a model you control](bench/REVIEW.md). Running and grading are separate steps.
 
 I’m [Issa Hareb](https://issahareb.me). I develop and maintain L.U.K.A.S. independently,
 entirely from my iPhone 13 Pro Max. I have no computer or server of my own.

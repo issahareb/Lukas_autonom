@@ -1,5 +1,7 @@
 # Prepare a benchmark from a public link
 
+[Open the link picker](https://issahareb.github.io/Lukas_autonom/prepare/) · [Connect a model you control](REVIEW.md)
+
 [Inspect the standalone file](prepare.py) · [Read the offline tests](test_prepare.py) · [Review the published numbers](../docs/benchmarks/README.md)
 
 A L.U.K.A.S. installation gives you a working assistant. Each evaluation also

@@ -40,6 +40,7 @@
       <p class="intro">
         Choose a project or paste a public link. Get a command to download the
         reviewed source on your own computer.
+        <a href="#adapter">Already have the benchmark?</a>
       </p>
       <noscript
         >JavaScript is off.
@@ -141,6 +142,32 @@
           <p class="note" id="next"></p>
         </div>
       </section>
+      <section class="kit" id="adapter" aria-labelledby="kit-title">
+        <div>
+          <h2 id="kit-title">Connect your own model</h2>
+          <p>
+            Optional L.U.K.A.S. adapter with readable source and offline checks.
+            Use a local model or a gateway you control. No sign-up or key
+            submission.
+          </p>
+          <p>
+            Includes the tool-call interface, τ² and restricted Harbor file
+            checks.
+            <a href="@@REPO@@/artifacts/api-server/bench/swe/claw/README.md"
+              >Claw-SWE setup</a
+            >
+            uses the full repository.
+          </p>
+        </div>
+        <div class="kit-links">
+          <a id="kit" class="primary" href="@@KIT@@" download="@@KIT@@"
+            >Get adapter ZIP · @@SIZE@@ KB</a
+          >
+          <a id="kit-guide" href="@@REPO@@/bench/REVIEW.md"
+            >Review source and setup</a
+          >
+        </div>
+      </section>
       <details>
         <summary>What can leave my computer?</summary>
         <p>
@@ -157,14 +184,21 @@
         </p>
       </details>
       <details>
-        <summary>Verify the downloaded file</summary>
+        <summary>Verify the downloads</summary>
         <p>
           Compare the SHA-256 digest of <code>prepare.py</code> with the value
           below and confirm the source in
           <a href="@@REPO@@/bench/prepare.py">commit @@SHORT@@</a>. A checksum
           from this page only confirms you downloaded the same file.
         </p>
-        <code class="digest">@@HASH@@</code>
+        <code class="digest" id="script-hash">@@HASH@@</code>
+        <p>
+          Adapter ZIP · SHA-256 ·
+          <a href="@@REPO@@/bench/build_review.py"
+            >Rebuild from the same commit</a
+          >
+        </p>
+        <code class="digest" id="kit-hash">@@KITSHA@@</code>
       </details>
     </main>
     <footer>

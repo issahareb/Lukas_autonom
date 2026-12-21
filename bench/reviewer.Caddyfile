@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
+# Optional example for an isolated, single-user evaluation machine.
+# Keep the gateway's environment and config outside the project. The upstream
+# name intentionally cannot resolve. Review and replace it before real use.
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+http://127.0.0.1:4141 {
+	bind 127.0.0.1
+
+	@review {
+		method POST
+		expression {http.request.uri} == "/v1/chat/completions" && {env.OWNER_MODEL_KEY} != ""
+		header Content-Type application/json
+		not header Origin *
+		not header Sec-Fetch-Site *
+		not header Cookie *
+		not header Authorization *
+	}
+
+	handle @review {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy https://api.example.invalid {
+			header_up Authorization "Bearer {env.OWNER_MODEL_KEY}"
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 80s
+			}
+		}
+	}
+
+	respond 403
+}

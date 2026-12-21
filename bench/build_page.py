@@ -12,12 +12,15 @@ from pathlib import Path
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
 import prepare
+from build_review import archive
 
 
 def build(dest, revision):
     if not re.fullmatch(r"[a-f0-9]{40}", revision):
         raise ValueError("use a full commit ID")
+    name, kit = archive(revision)
     dest.mkdir(mode=0o700)
+    (dest / name).write_bytes(kit)
     code = (BASE / "prepare.py").read_bytes()
     (dest / "prepare.py").write_bytes(code)
     template = BASE / "start"
@@ -28,6 +31,10 @@ def build(dest, revision):
     page = page.replace("@@SHORT@@", revision[:12]).replace(
         "@@HASH@@", hashlib.sha256(code).hexdigest()
     )
+    page = page.replace("@@KIT@@", name).replace(
+        "@@SIZE@@", str((len(kit) + 999) // 1000)
+    )
+    page = page.replace("@@KITSHA@@", hashlib.sha256(kit).hexdigest())
     (dest / "index.html").write_bytes(page.encode())
     for name in ("start.css", "start.js"):
         (dest / name).write_bytes((template / name).read_bytes())

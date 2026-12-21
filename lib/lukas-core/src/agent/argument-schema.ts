@@ -42,7 +42,7 @@ function typeMatches(value: unknown, typeValue: string): boolean {
   switch (typeValue) {
     case "string": return typeof value === "string";
     case "number": return typeof value === "number" && Number.isFinite(value);
-    case "integer": return typeof value === "number" && Number.isInteger(value);
+    case "integer": return typeof value === "number" && Number.isSafeInteger(value);
     case "boolean": return typeof value === "boolean";
     case "array": return Array.isArray(value);
     case "object": return isObject(value);
@@ -60,7 +60,9 @@ function convert(value: unknown, types: string[]): unknown {
   const t = value.trim();
   if ((types.includes("integer") || types.includes("number")) && /^-?\d+(\.\d+)?$/.test(t)) {
     const n = Number(t);
-    if (types.includes("number") || Number.isInteger(n)) return n;
+    // A decimal string can round to a different integer before validation.
+    // Keep exact, larger identifiers in schemas that explicitly accept strings.
+    if (types.includes("number") || (Number.isSafeInteger(n) && !/\.\d*[1-9]/.test(t))) return n;
   }
   if (types.includes("boolean") && (t === "true" || t === "false")) return t === "true";
   return value;
