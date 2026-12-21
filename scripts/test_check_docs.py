@@ -35,7 +35,8 @@ class EvidenceTest(unittest.TestCase):
                 CHECKS["main"]()
         self.assertEqual([x.kwargs["cwd"] for x in call.call_args_list],
                          [CLAW, WILD, CHECKS["KNOWN"], CHECKS["DYNAMIC"], CHECKS["SOAK"],
-                          CHECKS["WILD3"], CHECKS["TAU"]])
+                          CHECKS["WILD3"], CHECKS["TAU"], ROOT])
+        self.assertEqual(call.call_args_list[-1].args[0][-1], str(ROOT / "scripts/benchmark_index.py"))
         self.assertTrue(all(x.kwargs["check"] for x in call.call_args_list))
 
     def test_changed_task_and_summary(self):
