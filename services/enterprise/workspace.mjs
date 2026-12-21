@@ -67,17 +67,11 @@ export function parseSkill(raw, name) {
     throw Error("Skill contains credentials");
   return { name: name.trim(), instructions: text };
 }
-export function preferences(models, rows) {
+// Preserve a saved selection even when the deployment no longer exposes
+// that model. The dispatcher must hold it until the employee chooses again.
+export function preferences(_models, rows) {
   return Object.fromEntries(
-    AGENT_IDS.map((k) => {
-      const configured = rows.find((x) => x.agent === k)?.model;
-      return [
-        k,
-        configured?.startsWith("own:") || models.includes(configured)
-          ? configured
-          : "auto",
-      ];
-    }),
+    AGENT_IDS.map(k => [k, rows.find(row => row.agent === k)?.model ?? "auto"]),
   );
 }
 export function workspace({
@@ -92,7 +86,7 @@ export function workspace({
 }) {
   const prefs = async (uid) =>
     preferences(
-      await registry.choices(uid),
+      models,
       (
         await q(
           "SELECT agent,model FROM enterprise_preferences WHERE user_id=$1",

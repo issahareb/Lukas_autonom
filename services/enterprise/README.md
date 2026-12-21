@@ -106,6 +106,24 @@ ENTERPRISE_KEY_PROVIDERS=none
 - For local use, start Ollama and run `ollama pull qwen3:4b`. Set `ENTERPRISE_ALLOWED_MODELS=local:qwen3:4b` and, on the same host, `LUKAS_LOCAL_BASE_URL=http://127.0.0.1:11434/v1`. For Docker Desktop check host access via `host.docker.internal`. Keep ports private. An active route policy requires HTTPS off loopback. See [local models](../../docs/local-models.md).
 - Omitted lists preserve legacy behavior. Recreate the service and test permissions after changes. Restrictions do not erase stored credentials. Drain work and remove and revoke obsolete credentials separately. Check operator accounts, SSO, other applications, public demos and telephony separately. Document recipients, approvals, retention and data flows before activation. Run `node --import tsx services/enterprise/access-policy.test.mjs` for offline checks.
 
+### Changing the model list
+
+After a restart the current deployment list controls the included base models.
+A retired default cannot grant itself access from an old catalog. A saved
+selection that is no longer available pauses the request. Select a replacement
+or explicitly choose **Automatic**. Check group members before a rollout.
+
+Additional hosted catalog entries require an enabled OpenAI route, a server
+credential, a current catalog entry, owner approval and a successful recorded
+owner test. A failed check for the current deployment takes precedence. An
+owner test can incur provider charges. Restarting never initiates that test.
+
+To run only local models, also set `ENTERPRISE_KEY_PROVIDERS=none`, remove
+cloud entries from **both** model settings and remove unused provider secrets.
+Drain old workers before the change. Verify the available choices after
+restarting. Review connectors and other outbound services separately.
+See [model changes and recovery](OPERATIONS.md#model-change-and-testing).
+
 ## Start a dedicated installation
 
 Use Node 22 or later. Set configuration with a private environment or secret

@@ -50,6 +50,7 @@ let models = [
   .filter((x) => /^(openai|anthropic|google|local):[a-zA-Z0-9._:/-]+$/.test(x))
   .slice(0, 12);
 const checkMarker = process.env.ENTERPRISE_MODEL_CHECK?.trim();
+const excludedModels = new Set();
 if (checkMarker) {
   // Existing manual results still apply. Reading them must never start a probe.
   await pool.query(
@@ -61,13 +62,16 @@ if (checkMarker) {
       [checkMarker],
     )
   ).rows.map((r) => r.model);
-  models = models.filter((m) => !failed.includes(m));
+  for (const model of failed) excludedModels.add(model);
+  models = models.filter((m) => !excludedModels.has(m));
   // Keep the older deployment models on standby only if a tier cannot boot.
   if (
     models.includes("openai:gpt-6-luna") &&
     models.includes("openai:gpt-6.1-terra")
-  )
-    models = models.filter((m) => !/^openai:gpt-4[.]1(-mini)?$/.test(m));
+  ) {
+    for (const model of ["openai:gpt-4.1", "openai:gpt-4.1-mini"]) excludedModels.add(model);
+    models = models.filter((m) => !excludedModels.has(m));
+  }
 }
 // With Entra-SSO, there is no key registration; without SSO, the bootstrap key is the only way to
 // get to the management account.
@@ -284,6 +288,7 @@ async function body(req, max = 200000) {
 }
 const registry = await catalogs({
   providerHelp,
+  excludedModels,
   q,
   transaction,
   models,
@@ -313,9 +318,10 @@ const status = () => ({
     maxOutputPerRound: 3072,
   },
 });
-async function reserve(user, agent, channel) {
+async function reserve(user, agent, channel, { model = null, admit } = {}) {
   return transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(7162037)");
+    if (admit && !(await admit(c))) return null;
     const {
       rows: [r],
     } = await c.query(
@@ -326,8 +332,8 @@ async function reserve(user, agent, channel) {
       throw Error("Demo-Budget oder Parallelitätsgrenze erreicht");
     const run = id();
     await c.query(
-      "INSERT INTO enterprise_runs(id,user_id,agent,channel,status) VALUES($1,$2,$3,$4,'running')",
-      [run, user.id, agent, channel],
+      "INSERT INTO enterprise_runs(id,user_id,agent,channel,status,model) VALUES($1,$2,$3,$4,'running',$5)",
+      [run, user.id, agent, channel, model],
     );
     return run;
   });
@@ -552,6 +558,11 @@ async function dispatch(user, members, query, model, channel) {
     return { error: "Zugriff verweigert" };
   }
   if (!team) return run(user, members, query, model, channel);
+  // A stale preference in the last slot must not bill the earlier members.
+  // run() also rechecks each selection before reserving its individual turn.
+  const [settings, choices] = await Promise.all([ui.prefs(user.id), registry.choices(user.id)]);
+  if (people.some(agent => settings[agent] !== "auto" && !choices.includes(settings[agent])))
+    return { error: "Modell nicht mehr verfügbar. Bitte Modellwahl prüfen." };
   const version = await policy(),
     links = await plugins.view(user);
   const off = people.find((k) => links[k] && !links[k].configured);
@@ -732,6 +743,7 @@ const flows = await workflows({
   policy,
   pool,
   prefs: ui.prefs,
+  choices: registry.choices,
 });
 const ops = operations({
   worker: flows,
