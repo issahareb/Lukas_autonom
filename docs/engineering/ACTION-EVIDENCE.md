@@ -6,7 +6,7 @@ The Personal installation has one owner. A purchase requires an R3 single-use da
 
 The optional provider contract is **off by default**. It supports one operator-pinned MCP endpoint. An arbitrary MCP integration may implement side effects under different names. Only the recognized [purchase operations](../../lib/lukas-core/src/agent/action-ledger.ts) receive these purchase-specific interlocks. Keep other writing tools unselected or disabled. On unbound recognized purchases the owner can still authorize a generic operation. A generic response remains unconfirmed and requires manual review.
 
-1. Pause outgoing work, back up PostgreSQL and apply the additive migrations through `0028`. Drain older writers. Review old unresolved actions, including orders submitted before memo normalization. Do not retry by changing labels or tool names.
+1. Pause outgoing work, back up PostgreSQL and apply the additive migrations through `0032`. Drain older writers. Review old unresolved actions, including orders submitted before memo normalization. Do not retry by changing labels or tool names.
 2. Test the connector offline first. The merchant must durably enforce idempotency per account and provider key, reject a mismatched account before execution, preserve results across reconnection and guarantee that a final absence precludes later acceptance. Keep the adapter disabled if those guarantees are missing.
 3. In the authenticated MCP setup connect the unique server and select both `order` and `get_order_status`. Use an account-specific, least-privilege bearer token stored by the connection manager. The purchase client does not refresh credentials, follow redirects or negotiate legacy SSE. Renew a revoked or expired credential separately.
 4. Only after verifying these properties, configure `LUKAS_PURCHASE_ADAPTER` as a single JSON object in the server environment. The example uses a reserved test domain. Never include a secret in the URL or this variable.
@@ -16,6 +16,8 @@ The optional provider contract is **off by default**. It supports one operator-p
 ```
 
 5. Inspect the complete dashboard review, including the destination, account, currency and total in minor units. Test a disposable merchant account before enabling live writes. Removing the variable disables verified lookup. Also disable the MCP connection and pause dispatch before rollback. Retain the database records and use a version that enforces the holds.
+
+To require an independently verifiable seller statement, see the [version 2 order protocol and offline verifier](SIGNED-ORDERS.md). It requires a compatible merchant and a separately verified public key. Version 1 remains available for existing deployments.
 
 ## Wire contract and proof
 

@@ -1,45 +1,82 @@
-# Migrations
+# Database migrations
 
-So far, the schema has been running on `db:push` : drizzle compares schema and database and aligns. Conveniently at development — but without history, without back, and without a file that someone reads before.
+Use `npm run db:deploy` from the repository root with `DATABASE_URL` for the
+intended PostgreSQL installation. The deployment startup runs this command
+before the API. A failed schema step leaves the API stopped. Back up the
+database before an upgrade and use an isolated copy for rehearsals.
 
-```bash
-npm run db:generate   # Generate numbered SQL files from schema changes
-npm run db:migrate    # Apply outstanding migrations in order
+| Command | Purpose |
+| --- | --- |
+| `npm run db:generate` | Generate a candidate migration from schema changes. Review its SQL and journal entry before committing. |
+| `npm run db:migrate` | Apply numbered migrations without adopting an untracked schema. |
+| `npm run db:deploy` | Apply migrations and recognize compatible early installations created by schema push. |
+| `npm run db:push` | Developer schema synchronization. Restrict it to a disposable database. It bypasses the migration history. |
+
+## Starting multiple instances
+
+[deploy.mjs](../deploy.mjs) uses Drizzle's migration file reader and a single
+PostgreSQL connection. The runner acquires a transaction-level advisory
+lock before creating or reading the journal. Under `READ COMMITTED`, the
+next starter sees the committed rows from the previous starter. The
+60-second timeout applies to acquisition of the startup lock. The DDL,
+legacy adoption and journal inserts commit together. Losing a worker
+before commit rolls back that transaction. A lost acknowledgement after
+commit is safe to reconcile on the next start.
+
+Both migration commands use this path. Stop old workers before the first
+upgrade. A separate raw CLI, older startup script, schema push or manual SQL
+session does not share the lock. A PostgreSQL migration must be safe inside
+a transaction. Do not edit SQL that has already shipped.
+
+The installation expects its own `drizzle.__drizzle_migrations` journal.
+It stores each SQL file's SHA-256 digest and ordered timestamp. The runner
+checks that the recorded migrations form a matching prefix of the release.
+A changed digest, a gap or an unknown newer version stops setup. Inspect
+the history on an isolated copy and recover the matching release before
+trying again. Never erase the journal or invent a row to clear this check.
+
+Before migration `0032`, Git could check out old SQL files with LF or CRLF.
+The runner also recognizes the digest for those two line endings on those
+legacy files. New migrations use LF. Identical historical duplicate entries
+remain visible with a warning and count once for upgrade decisions. The
+[rollback rehearsal](../../../docs/engineering/ROLLBACK.md) still checks exact
+history, which can require a separate operator review of legacy records.
+
+## Adopting older installations
+
+A database created by `db:push` may contain tables with no journal. The
+first migration contains unconditional `CREATE TABLE` statements and would
+fail if run directly against those tables.
+
+When the journal is empty, the deployment checks the initial migrations in
+order against public tables named `lukas_*`, `trades` or `bankroll_history`
+and the columns added by unconditional `ADD COLUMN` statements.
+
+- If none of a migration's tracked objects exist, normal migration starts
+  at that file. A file without tracked objects also ends adoption.
+- If all tracked objects exist, the runner records that prefix entry.
+- If only some exist, startup stops. Even the preceding adoption records
+  are rolled back. Inspect the reported missing objects on a private copy.
+
+Object names alone cannot attest to every constraint, type or data
+transformation. Check the original release, database backup and effective
+schema during an adoption. New installations simply run the full sequence.
+
+## Tests
+
+Set `ADMIN_DATABASE_URL` to the `postgres` database of a dedicated local
+PostgreSQL 16 cluster with database creation rights. Each check creates
+its own random test database. Keep deployment credentials out of this shell.
+
+```sh
+node --test lib/db/disposable.test.mjs
+node lib/db/check-migrations.mjs
+node lib/db/parallel-deploy.test.mjs
 ```
 
-`migrate` remembers what was already running in `drizzle.__drizzle_migrations`. Checked: on a fresh database, all 26 `lukas_*` tables ( `bench/integration` ) are created.
-
-## The switchover to the existing database
-
-** `0000` must not just run there.** The file contains `CREATE TABLE` without `IF NOT EXISTS` — on a database where everything is already written, it fails. This is reproduced and confirmed: naked `drizzle-kit migrate` against a database built by `push` ends with code 1.
-
-`0000` is therefore **not rewritten** — the file should remain exactly what it does on an empty database. Instead, the existing database is marked as “is already on this stand” once. `npm run db:deploy` (`lib/db/deploy.mjs`) does this by itself, there is no manual step anymore:
-
-| Condition | What happens |
-|---|---|
-| Journal has lines | already taken over – only migrate |
-| Journal empty, own tables available | Enter baseline, then migrate |
-| Journal empty, no tables | fresh database – everything is running normally |
-
-**Each migration is marked individually and only if it has been demonstrably completed**: `deploy.mjs` reads from each migration file which tables and columns it creates and checks them in the database. The first entry, which is not completed, it stops - everything from there is normal.
-
-This is more important than it sounds. Packaged marking was the first version and was wrong: a database can be at the level of `0000` while `0001` is pending. Package marked `0001` would be skipped**forever and the missing tables would never come.
-
-If a migration is only *partially*, the step stops. The database is then not on any status that a migration describes — that is manual work to decide, it would be automatically advised.
-
-The entry goes out in a transaction — half a baseline would be worse than none.
-
-### What is tested
-
-`lib/db/check-migrations.mjs` runs in CI against a real Postgres 16 and uses **the same path as the Deploy** (in German)`npm run db:deploy`Not a replica, but a comparison. `drizzle-kit push` from the same scheme — column by column, with type and zeroability:
-
-1. **New installation** on empty database → 260 columns, congruent
-2. **Upgrade** of a database built by `push` without journal → adopted, scheme afterwards completely
-3. **Second run** → Scheme unchanged (deploys run twice)
-4. ** Database on the status of the first migration** → the pending migrations are applied
-
-Counter-test: take `0001` From the journal, the test turns red and names the missing columns individually, and a test that cannot turn red would not be one.
-
-Additionally, manually re-enacted: a **part-state** (one of three tables of a migration is present) — where `db:deploy` cancels with a reason instead of guessing, and without `DATABASE_URL` it ends with code 1, so the server does not start.
-
-`start:deploy` calls `db:deploy` instead of `db:push`. The property of the previous one remains: if the schema step fails, the server **does not** starts — otherwise it would run against a schema that does not fit the code, and the errors appeared scattered in the logs instead of during deployment.
+The suite compares fresh, adopted and partially upgraded schemas with
+a separate Drizzle push, verifies migration history and token accounting,
+and exercises simultaneous starts, failed journal writes, legacy line
+endings, partial adoption and preservation of unrelated tables. Use real
+PostgreSQL for concurrent sessions. Embedded PGlite is a single-session
+alternative for local use.
