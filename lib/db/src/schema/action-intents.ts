@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { index, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { approvals } from "./approvals";
 import { aktionenTable } from "./emergency-stop";
 
@@ -41,6 +41,7 @@ export const actionAttempts = pgTable(
     outcome: text("outcome").notNull().default("pending"),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     proofRef: text("proof_ref"),
+    signedReceipt: jsonb("signed_receipt"),
     lookups: integer("lookups").notNull().default(0),
     fence: uuid("fence"),
     leaseUntil: timestamp("lease_until", { withTimezone: true }),

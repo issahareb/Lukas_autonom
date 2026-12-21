@@ -142,6 +142,10 @@ jobs:
           node --import tsx artifacts/api-server/bench/regression/order-proof.mjs
           node artifacts/api-server/bench/regression/outcomes-sql.mjs
           node artifacts/api-server/bench/regression/order-channel.mjs
+          node artifacts/api-server/bench/regression/order-restart.mjs
+          node --import tsx artifacts/api-server/bench/regression/signed-order.mjs
+          node artifacts/api-server/bench/regression/signed-order-mcp.mjs
+          node artifacts/api-server/bench/regression/signed-order-crash.mjs
           node artifacts/api-server/bench/regression/connector-permissions.mjs
           node artifacts/api-server/bench/regression/delivery-proof-sql.mjs
           node --import tsx artifacts/api-server/bench/regression/receipt-claims.mjs

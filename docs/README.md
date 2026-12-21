@@ -33,6 +33,8 @@ The detailed English guides include translated historical reports. For current d
 | [local-models.md](local-models.md) | Local and open models |
 | [prompt-optimization.md](prompt-optimization.md) | Tool and context optimisation |
 | [engineering/BRANCHES.md](engineering/BRANCHES.md) | Branch rules: `main` is the base; open lines not yet merged |
+| [engineering/ACTION-EVIDENCE.md](engineering/ACTION-EVIDENCE.md) | Action evidence, recovery and approval boundaries |
+| [engineering/SIGNED-ORDERS.md](engineering/SIGNED-ORDERS.md) | Optional seller signatures and offline order review |
 | [engineering/BUDGET.md](engineering/BUDGET.md) | Spending control in the shared model client |
 | [case-study/](case-study/README.md) | Case study: verifiable token efficiency |
 

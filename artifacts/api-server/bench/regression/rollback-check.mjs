@@ -13,6 +13,13 @@ import { inspectRollback } from "../../../../lib/db/rollback-check.mjs";
 import { schema } from "../../../../services/enterprise/actions.mjs";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
+const stdin = spawnSync(process.execPath, ["--input-type=module", "-"], {
+  cwd: root, env: { PATH: process.env.PATH }, encoding: "utf8", timeout: 10000,
+  input: 'import {inspectRollback} from "./lib/db/rollback-check.mjs"; console.log(typeof inspectRollback)',
+});
+assert.equal(stdin.status, 0);
+assert.equal(stdin.stdout.trim(), "function");
+assert.equal(stdin.stderr, "");
 const inspect = (url, kind = "personal", target = root) => inspectRollback(url, kind, target);
 const run = (url, kind, target, status) => {
   const child = spawnSync(process.execPath, ["lib/db/rollback-check.mjs", kind, target], {

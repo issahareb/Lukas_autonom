@@ -3,7 +3,7 @@
 import { db } from "@workspace/db";
 import { createHash } from "node:crypto";
 import { stabil as stable } from "@workspace/lukas-core/agent/action-ledger";
-import { purchaseContract, type OrderContract } from "@workspace/lukas-core/agent/order-proof";
+import { contractHash, purchaseContract, type OrderContract } from "@workspace/lukas-core/agent/order-proof";
 import { sql } from "drizzle-orm";
 import type { PolicyDecision } from "./policy";
 
@@ -21,9 +21,7 @@ export function boundContract(server: string, operation: string): OrderContract 
   return contract;
 }
 
-export function contractHash(contract: OrderContract | null) {
-  return contract ? createHash("sha256").update(stable(contract)).digest("hex") : null;
-}
+export { contractHash };
 
 export function orderReview(provider: OrderContract, order: Record<string, unknown>, afterSource: boolean, connectorScope?: string) {
   // Canonical key order also keeps the on-screen review stable across retries.
