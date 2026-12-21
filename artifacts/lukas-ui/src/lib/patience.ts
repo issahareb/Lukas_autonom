@@ -14,9 +14,9 @@
  */
 
 /** This is how long the last reported work is still in demand. */
-const PATIENCE_MS = 90_000;
+export const PATIENCE_MS = 90_000;
 
-type WaitingStep = {
+export type WaitingStep = {
   /** Date until which further requests are made. */
   frist: number;
   /** Give up and show the error. */
@@ -30,7 +30,7 @@ type WaitingStep = {
  * @param deadline Previous deadline
  * @param patienceMs Extra time after each acknowledgement
  */
-function waitStep(
+export function waitStep(
   now: number,
   running: boolean,
   deadline: number,

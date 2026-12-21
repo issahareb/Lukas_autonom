@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SprachProvider as LanguageProvider } from "@/lib/i18n";
+import { LanguageProvider } from "@/lib/i18n";
 import Diagnostics from "./diagnostics";
 
 const saved = { time: "2025-01-03T22:17:45.123Z", scope: "chat", message: "Antwort vorzeitig beendet." };

@@ -7,10 +7,10 @@ import { vi } from "vitest";
  * comes from a function that sees method, path and body. So a test checks not only what is on the
  * screen, but also what was actually sent.
  */
-type Call = { methode: string; pfad: string; body: unknown };
-type Answer = { status?: number; body?: unknown } | undefined;
+export type Call = { methode: string; pfad: string; body: unknown };
+export type Answer = { status?: number; body?: unknown } | undefined;
 
-function serverMock(answer: (r: Call) => Answer | Promise<Answer>): Call[] {
+export function serverMock(answer: (r: Call) => Answer | Promise<Answer>): Call[] {
   const calls: Call[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const call = {

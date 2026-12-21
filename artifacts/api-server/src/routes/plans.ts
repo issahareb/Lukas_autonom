@@ -3,9 +3,9 @@
 import { routesPlansMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { z } from "zod";
-import { legeDauerauftragAn as createRecurringJobAn, listeDauerauftraege as listRecurringJobs, setzeDauerauftragAktiv as setRecurringJobActive } from "../lib/schedule";
-import { listeSkills as listSkills, setzeSkillStatus as setSkillStatus } from "../lib/skills";
-import { skillImportieren as skillImport, skillPflege as skillMaintain } from "../lib/skill-learning";
+import { createRecurringJob, listRecurringJobs, setRecurringJobActive } from "../lib/schedule";
+import { listSkills, setSkillStatus } from "../lib/skills";
+import { importSkill, maintainSkills } from "../lib/skill-learning";
 import { logger } from "../lib/logger";
 import { SkillConflict } from "../lib/skill-revisions";
 
@@ -25,7 +25,7 @@ router.post("/lukas/dauerauftraege", async (req, res) => {
     zeitzone: z.string().max(64).optional(),
   }).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: localizedCopy.titleOrderPlanRequired }); return; }
-  try { res.status(201).json(await createRecurringJobAn(body.data)); }
+  try { res.status(201).json(await createRecurringJob(body.data)); }
   catch (err) {
     if (err instanceof RangeError) { res.status(400).json({ error: err.message }); return; }
     logger.warn({ err }, "Standing order not created"); res.status(503).json({ error: localizedCopy.standingOrderNotCreated });
@@ -64,7 +64,7 @@ router.post("/lukas/skills/import", async (req, res) => {
   const body = z.object({ url: z.string().max(2000).optional(), text: z.string().max(40000).optional() })
     .refine((b) => Boolean(b.url?.trim() || b.text?.trim()), localizedCopy.safeParseBodyUrlTextRequired).safeParse(req.body);
   if (!body.success) { res.status(400).json({ error: localizedCopy.urlTextSkillMdRequired }); return; }
-  try { res.json({ meldung: await skillImport(body.data) }); }
+  try { res.json({ meldung: await importSkill(body.data) }); }
   catch (err) {
     if (err instanceof RangeError) { res.status(400).json({ error: err.message }); return; }
     logger.warn({ err }, "Skill import failed"); res.status(502).json({ error: "Import fehlgeschlagen." });
@@ -73,7 +73,7 @@ router.post("/lukas/skills/import", async (req, res) => {
 
 /** Initiate learning now (otherwise daily in consolidation). */
 router.post("/lukas/skills/lernen", async (_req, res) => {
-  try { res.json(await skillMaintain()); }
+  try { res.json(await maintainSkills()); }
   catch (err) { logger.warn({ err }, "Skill-care failed"); res.status(503).json({ error: "Skill-Pflege fehlgeschlagen." }); }
 });
 

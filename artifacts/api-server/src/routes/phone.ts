@@ -9,36 +9,36 @@ import { routesPhoneMessages as localizedCopy } from "../locales/de";
  */
 import multer from "multer";
 import { toFile } from "openai";
-import { telefonHinweis as phoneHint, hinweisAnruf as hintCall } from "../lib/phone-notice";
+import { phoneHint, getActiveCallForHint } from "../lib/phone-notice";
 import { Router } from "express";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { istTelnyx as isTelnyx, telnyxBereit as telnyxReady, telnyxSignatur as telnyxSignature, telnyxXml, telnyxStand, pruefeTelefonKontext as checkPhoneContext } from "../lib/telnyx";
+import { isTelnyx, telnyxReady, telnyxSignature, telnyxXml, telnyxStatus, checkPhoneContext } from "../lib/telnyx";
 import { z } from "zod";
 import { db } from "@workspace/db";
-import { telefonNummern as phoneNumbers } from "@workspace/db";
+import { phoneNumbers } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai";
 import { reserveDirectAttempt } from "@workspace/lukas-core/usage/direct-spend";
 import {
-  nimmAn as takeAn, weiseAb as assignFrom, nummerAusSip as numberOffSip, normalisiere as normalize, letzteAnrufe as lastCalls, protokolliere as log, twilioZugang as twilioAccess,
-  twilioStand, twilioEinrichten as twilioConfigure, starteAnruf as startCall,
+  acceptCall, rejectCall, numberFromSip, normalize, lastCalls, log, twilioAccess,
+  twilioStatus, twilioConfigure, startCall,
 } from "../lib/phone";
 import { logger } from "../lib/logger";
 import { LiveSessionError } from "../lib/ai/live-error";
-import { gleicherToken as sameToken } from "../middlewares/safeguards";
+import { sameToken } from "../middlewares/safeguards";
 import { validSmsReference } from "../lib/sms-report";
 import { recordInboundSms } from "../lib/sms-inbound";
 import { checkSmsDelivery, receiptToken } from "../lib/sms-delivery";
-import { SmsInputError, sendeSms as sendSms, letzteSms as lastSms, zugangVorhanden as accessExisting, nimmSmsEntgegen as takeSmsOpposite } from "../lib/sms";
-import { meldeDichBeimBetreiber as reportYouDuringOperator } from "../lib/notify";
+import { SmsInputError, sendSms, listSms, hasSmsCredentials, receiveSms } from "../lib/sms";
+import { notifyOperator } from "../lib/notify";
 import { recordDebugEvent } from "../lib/debug-log";
-import { telnyxStatusEingang as telnyxStatusInbox, aktualisiereAnruf as updateCall } from "../lib/phone-status";
-import { telnyxAufnahmeEingang as telnyxRecordingInbox, ladeTelefonAufnahme as loadPhoneRecording, TelefonAufnahmeFehler as PhoneRecordingError } from "../lib/phone-recording";
+import { telnyxStatusInbox, updateCall } from "../lib/phone-status";
+import { telnyxRecordingInbox, loadPhoneRecording, PhoneRecordingError } from "../lib/phone-recording";
 
-import { mithoerenAntwort as monitorAnswer, mithoerenTicketAntwort as monitorTicketAnswer } from "../lib/call-monitor";
+import { handleCallMonitoring, handleMonitorTicket } from "../lib/call-monitor";
 
-const phoneWebhookRouter = Router();
+export const phoneWebhookRouter = Router();
 
 phoneWebhookRouter.post("/telefon/telnyx/aufnahme", async (req, res) => {
   const raw = (req as typeof req & { rawBody?: Buffer }).rawBody;
@@ -162,14 +162,14 @@ phoneWebhookRouter.post("/sms/eingehend", async (req, res) => {
   res.status(200).send("ok");
 
   try {
-    const inbox = await takeSmsOpposite((req.body ?? {}) as Record<string, unknown>);
+    const inbox = await receiveSms((req.body ?? {}) as Record<string, unknown>);
     /*
      * 'Assume', not 'stored': whether we could drop the message is our problem. Arrived it one way
      * or another, and operator should see it — especially in the case of a database scan, because
      * then the message is the only trace.
      */
     if (inbox.angenommen && inbox.stufe !== "gesperrt") {
-      await reportYouDuringOperator({
+      await notifyOperator({
         betreff: localizedCopy.betreffCatchSms(`${inbox.nummer}`),
         text: inbox.text,
       }).catch(() => {});
@@ -213,12 +213,12 @@ phoneWebhookRouter.post("/telefon/eingehend", async (req, res) => {
       const contextHeader = headers.find(h => h.name.toLowerCase() === "x-lukas-context")?.value ?? "";
       const context = checkPhoneContext(contextHeader);
       if (isTelnyx() && !context) {
-        await assignFrom(sessionId, localizedCopy.telnyxCallWithoutValidConversation);
+        await rejectCall(sessionId, localizedCopy.telnyxCallWithoutValidConversation);
         return;
       }
-      const number = context?.nummer ?? numberOffSip(sourceValue);
+      const number = context?.nummer ?? numberFromSip(sourceValue);
       try {
-        const tier = await takeAn(sessionId, number, context ?? undefined);
+        const tier = await acceptCall(sessionId, number, context ?? undefined);
         logger.info({ sessionId, stufe: tier }, "Live call accepted");
       } catch (err) {
         recordDebugEvent("telefon/annehmen", err);
@@ -298,8 +298,8 @@ router.get("/lukas/telefon", async (_req, res) => {
   }
 });
 
-router.get("/lukas/telefon/anrufe/:id/live", monitorAnswer);
-router.post("/lukas/telefon/anrufe/:id/live-ticket", monitorTicketAnswer);
+router.get("/lukas/telefon/anrufe/:id/live", handleCallMonitoring);
+router.post("/lukas/telefon/anrufe/:id/live-ticket", handleMonitorTicket);
 router.post("/lukas/telefon/anrufe/:id/hinweis", async (req, res) => {
   try {
     const parsed = z.object({ text: z.string().trim().min(1).max(2000) }).parse(req.body);
@@ -318,7 +318,7 @@ router.post("/lukas/telefon/anrufe/:id/einfluestern", (req, res, next) => {
   if (whisperBusy.has(id) || whisperBusy.size >= 4) return void res.status(429).json({ error: localizedCopy.voiceIndicationStillBeingProcessed });
   whisperBusy.add(id);
   try {
-    await hintCall(id);
+    await getActiveCallForHint(id);
     const file = await toFile(req.file.buffer, req.file.mimetype.includes("mp4") ? "hinweis.mp4" : req.file.mimetype.includes("webm") ? "hinweis.webm" : "hinweis.wav", { type: req.file.mimetype });
     await reserveDirectAttempt("openai-transcription", "gpt-4o-mini-transcribe", req.file.size, "speech");
     const result = await openai.audio.transcriptions.create({ model: "gpt-4o-mini-transcribe", file, language: "de" }, { timeout: 30000, maxRetries: 0 });
@@ -354,13 +354,13 @@ router.get("/lukas/telefon/anrufe/:id/aufnahme", async (req, res) => {
  * up somewhere they don't belong: the server has them as environment variables anyway.
  */
 router.get("/lukas/telefon/telnyx", async (_req, res) => {
-  try { res.json(await telnyxStand()); }
+  try { res.json(await telnyxStatus()); }
   catch (err) { res.status(502).json({ error: err instanceof Error ? err.message : localizedCopy.telnyxNotReachable }); }
 });
 
 router.get("/lukas/telefon/twilio", async (_req, res) => {
   try {
-    res.json(await twilioStand());
+    res.json(await twilioStatus());
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : "Fehler" });
   }
@@ -397,9 +397,9 @@ router.get("/lukas/sms", async (req, res) => {
   const id = smsId(req.query.id);
   if (req.query.id !== undefined && !id) return void res.status(400).json({ error:"Invalid SMS ID." });
   try {
-    const lines = await lastSms(50, id);
+    const lines = await listSms(50, id);
     res.json({
-      bereit: accessExisting(),
+      bereit: hasSmsCredentials(),
       deliveryWebhookConfigured: Boolean(receiptToken()),
       nachrichten: lines.map(({ deliverySignal: _privateSignal, actionId: _privateAction, ...z }) => ({ ...z, createdAt: z.createdAt.toISOString() })),
     });

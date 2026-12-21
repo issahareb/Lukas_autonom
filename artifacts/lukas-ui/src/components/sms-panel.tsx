@@ -3,7 +3,7 @@
 import { useState, useCallback, useLayoutEffect, useRef } from "react";
 import { CheckCheck, MessageSquare, RefreshCw, Send, TriangleAlert } from "lucide-react";
 import { displaySmsReceipt, isSmsRefusal, smsSize, validSmsReference } from "@workspace/lukas-core/sms";
-import { useSprache as useLanguage, useT } from "@/lib/i18n";
+import { useLanguage, useT } from "@/lib/i18n";
 import { apiMessage } from "@/lib/api-message";
 import { BASE, authHeaders } from "@/lib/lukas-api";
 import { Button } from "./ui/button";

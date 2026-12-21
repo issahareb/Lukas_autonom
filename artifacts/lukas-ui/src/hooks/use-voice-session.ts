@@ -3,10 +3,10 @@
 import { apiMessage } from "@/lib/api-message";
 import { t as translate, useT } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMeldeLukasZustand as useReportLukasState } from "@/lib/lukas-state";
+import { useReportLukasState } from "@/lib/lukas-state";
 
-type VoiceStatus = "aus" | "verbindet" | "bereit" | "hoert" | "spricht" | "fehler";
-type ConversationLine = { role: "user" | "assistant"; text: string };
+export type VoiceStatus = "aus" | "verbindet" | "bereit" | "hoert" | "spricht" | "fehler";
+export type ConversationLine = { role: "user" | "assistant"; text: string };
 type Section = ConversationLine & { start: number; ende: number };
 type Session = {
   peer?: RTCPeerConnection; channel?: RTCDataChannel; mikro?: MediaStream;
@@ -79,7 +79,7 @@ function transcript(s: Session, event: Record<string, unknown>): ConversationLin
   return s.zeilen.map(({ role: r, text }) => ({ role: r, text }));
 }
 /** GPT Live: SDP via our protected API, audio directly via WebRTC. */
-function useVoiceSession() {
+export function useVoiceSession() {
   const t = useT();
   const [status, setStatus] = useState<VoiceStatus>("aus");
   useReportLukasState("sprache", status === "spricht" ? "speaking" : status === "hoert" ? "listening" : status === "verbindet" ? "thinking" : "idle");

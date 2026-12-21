@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { lege as create, type Gehirn as Brain } from "./model";
+import { create, type Brain } from "./model";
 
 self.onmessage = (e: MessageEvent<Brain>) => {
   try {

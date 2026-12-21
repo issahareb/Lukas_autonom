@@ -34,7 +34,7 @@ export function skillName(name: unknown): string {
 }
 
 /** Line for the prompt; capped so that many skills do not inflate the prompt. */
-function skillOverview(skills: (Pick<Skill, "name" | "beschreibung"> & { status?: string; id?: number })[], cap = PROMPT_CAP): string {
+export function skillOverview(skills: (Pick<Skill, "name" | "beschreibung"> & { status?: string; id?: number })[], cap = PROMPT_CAP): string {
   if (!skills.length) return "";
   const header = localizedCopy.headerSkillOverviewSkillsGetInstructionsSkillLesen;
   let text = header;
@@ -55,7 +55,7 @@ export async function skillPromptText(): Promise<string> {
   } catch { return ""; }
 }
 
-async function skillRead(name: unknown): Promise<string> {
+export async function readSkill(name: unknown): Promise<string> {
   if (!privateKnowledgeAllowed()) return localizedCopy.skillReadThereAreNoActiveSkills;
   if (String(name ?? "").trim() === "?") {
     const result = await pool.query<Skill>(`SELECT * FROM lukas_skills WHERE ${visible} ORDER BY name LIMIT 200`);
@@ -72,7 +72,7 @@ async function skillRead(name: unknown): Promise<string> {
   return `SKILL ${rows[0].name} (v${rows[0].version}) [${rows[0].id}:${rows[0].quelle?.trialId ?? "0"}]${probe}\n${rows[0].anleitung}`;
 }
 
-async function skillDraft(input: { name: unknown; beschreibung: unknown; anleitung: unknown }): Promise<string> {
+export async function draftSkill(input: { name: unknown; beschreibung: unknown; anleitung: unknown }): Promise<string> {
   const name = skillName(input.name);
   const description = String(input.beschreibung ?? "").trim().slice(0, 200);
   const guide = String(input.anleitung ?? "").trim().slice(0, 6000);
@@ -82,7 +82,7 @@ async function skillDraft(input: { name: unknown; beschreibung: unknown; anleitu
   return localizedCopy.skillDraftSkillDesignVCreatedWill(`${id}`, `${name}`, `${version}`);
 }
 
-async function listSkills(): Promise<Skill[]> {
+export async function listSkills(): Promise<Skill[]> {
   if (!privateKnowledgeAllowed()) return [];
   const { rows } = await pool.query<Skill>("SELECT * FROM lukas_skills ORDER BY name, version DESC LIMIT 300");
   return rows;
@@ -90,12 +90,12 @@ async function listSkills(): Promise<Skill[]> {
 
 /** Compatibility shim. Reload on each turn so a rollback in one process
  * is effective before the next prompt in every other process. */
-function skillCacheClear(): void {}
+export function clearSkillCache(): void {}
 
 // Preserve the existing module API for consumers.
 export { skillOverview as skillUebersicht };
-export { skillRead as skillLesen };
-export { skillDraft as skillEntwerfen };
+export { readSkill as skillLesen };
+export { draftSkill as skillEntwerfen };
 export { listSkills as listeSkills };
-export { skillCacheClear as skillCacheLeeren };
-export { setSkillStatus as setzeSkillStatus };
+export { clearSkillCache as skillCacheLeeren };
+export { setSkillStatus, setSkillStatus as setzeSkillStatus };

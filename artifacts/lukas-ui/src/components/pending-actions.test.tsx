@@ -10,8 +10,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { SprachProvider as LanguageProvider } from "@/lib/i18n";
-import { WartetAufDich as PendingOnYou } from "./pending-actions";
+import { LanguageProvider } from "@/lib/i18n";
+import { NeedsAttention } from "./pending-actions";
 
 type Call = { url: string; init?: RequestInit };
 
@@ -51,7 +51,7 @@ function withAnswer(dataValue: unknown): Call[] {
 describe("Waiting for you", () => {
   it.each(["mcp_call","email_send","send_sms","firmenwissen_speichern"])("Limits %s to the displayed action", async (tool) => {
     withAnswer({ meldungen: [], freigaben: [{ ...approval, tool }], gesamt: { meldungen: 0, freigaben: 1 } });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     await screen.findByText(tool);
     expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Erlauben/ })).toBeInTheDocument();
@@ -62,7 +62,7 @@ describe("Waiting for you", () => {
       freigaben: [approval],
       gesamt: { meldungen: 1, freigaben: 1 },
     });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
 
     expect(await screen.findByText("Zugang zum Kundenpostfach fehlt")).toBeInTheDocument();
     expect(screen.getByText("email_send")).toBeInTheDocument();
@@ -76,7 +76,7 @@ describe("Waiting for you", () => {
 
   it("Allows directly from the homepage — correct ID, correct verb", async () => {
     const callsValue = withAnswer({ meldungen: [], freigaben: [approval], gesamt: { meldungen: 0, freigaben: 1 } });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     await screen.findByText("email_send");
 
     await userEvent.click(screen.getByRole("button", { name: /Erlauben/ }));
@@ -89,7 +89,7 @@ describe("Waiting for you", () => {
 
   it("Rejects with Deny, not with Allow", async () => {
     const callsValue = withAnswer({ meldungen: [], freigaben: [approval], gesamt: { meldungen: 0, freigaben: 1 } });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     await screen.findByText("email_send");
 
     await userEvent.click(screen.getByRole("button", { name: /Ablehnen/ }));
@@ -109,7 +109,7 @@ describe("Waiting for you", () => {
   it("offers the existing task route for a named, scoped tool", async () => {
     const tool = "mcp__office__preview";
     const callsValue = withAnswer({ meldungen: [], freigaben: [{ ...approval, tool }], gesamt: { meldungen: 0, freigaben: 1 } });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     await screen.findByText(tool);
 
     await userEvent.click(screen.getByRole("button", { name: /Für die Aufgabe/ }));
@@ -130,7 +130,7 @@ describe("Waiting for you", () => {
       freigaben: [{ ...approval, riskTier: "R3" }],
       gesamt: { meldungen: 0, freigaben: 1 },
     });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     await screen.findByText("email_send");
 
     expect(screen.queryByRole("button", { name: /Für die Aufgabe/ })).not.toBeInTheDocument();
@@ -139,7 +139,7 @@ describe("Waiting for you", () => {
 
   it("Answers a message on site", async () => {
     const callsValue = withAnswer({ meldungen: [notice], freigaben: [], gesamt: { meldungen: 1, freigaben: 0 } });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
 
     const field = screen.getByLabelText(/Antwort auf Zugang zum Kundenpostfach/);
@@ -158,7 +158,7 @@ describe("Waiting for you", () => {
 
   it("Don't send an empty answer", async () => {
     const callsValue = withAnswer({ meldungen: [notice], freigaben: [], gesamt: { meldungen: 1, freigaben: 0 } });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     await screen.findByText("Zugang zum Kundenpostfach fehlt");
 
     expect(screen.getByRole("button", { name: /Antworten/ })).toBeDisabled();
@@ -171,7 +171,7 @@ describe("Waiting for you", () => {
    */
   it("Say it when nothing is open", async () => {
     withAnswer(leer);
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     expect(await screen.findByText(/Nichts offen/)).toBeInTheDocument();
   });
 
@@ -181,7 +181,7 @@ describe("Waiting for you", () => {
       freigaben: [approval],
       gesamt: { meldungen: 4, freigaben: 9 },
     });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
 
     await screen.findByText("email_send");
     expect(screen.getByText(/und 8 weitere/)).toBeInTheDocument();
@@ -194,14 +194,14 @@ describe("Waiting for you", () => {
       freigaben: [],
       gesamt: { meldungen: 1, freigaben: 0 },
     });
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     expect(await screen.findByLabelText("dringend")).toBeInTheDocument();
   });
 
   it("Take the token with you", async () => {
     localStorage.setItem("lukas_token", "geheim-123");
     const callsValue = withAnswer(leer);
-    render(<PendingOnYou />);
+    render(<NeedsAttention />);
     await screen.findByText(/Nichts offen/);
 
     expect(callsValue[0].url).toBe("/api/lukas/wartet");
@@ -215,7 +215,7 @@ describe("home inbox integrity", () => {
   const data = { meldungen: [notice], freigaben: [approval], gesamt: { meldungen: 1, freigaben: 1 } };
   it.each([["email_send","Allow once","allow"],["mcp__office__preview","Allow for this task","allow-auftrag"]])("keeps the original message and tool arguments while localizing %s", async (tool,label,path) => {
     const calls = withAnswer({...data,freigaben:[{...approval,tool}]});
-    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
+    render(<LanguageProvider start="en"><NeedsAttention /></LanguageProvider>);
     expect(await screen.findByText(notice.betreff)).toBeVisible();
     expect(screen.getByText(notice.text)).toBeVisible();
     expect(screen.getByText(/kunde@example\.com/)).toHaveTextContent("Angebot");
@@ -231,7 +231,7 @@ describe("home inbox integrity", () => {
       if (mode === "network") throw new Error("transport details");
       return new Response("", { status: 409 });
     });
-    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
+    render(<LanguageProvider start="en"><NeedsAttention /></LanguageProvider>);
     const box = await screen.findByRole("textbox", { name: `Reply to ${notice.betreff}` });
     await userEvent.type(box, "Save my draft");
     await userEvent.click(screen.getByRole("button", { name: "Reply" }));
@@ -244,7 +244,7 @@ describe("home inbox integrity", () => {
     let finish!: (response: Response) => void;
     const slow = new Promise<Response>(resolve => { finish = resolve; });
     vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => init?.method === "POST" ? slow : Response.json(data));
-    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
+    render(<LanguageProvider start="en"><NeedsAttention /></LanguageProvider>);
     const box = await screen.findByRole("textbox");
     await userEvent.type(box, "One");
     const button = screen.getByRole("button", { name: "Reply" });
@@ -259,14 +259,14 @@ describe("home inbox integrity", () => {
   it("reports an unconfirmed decision instead of implying it succeeded", async () => {
     vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) =>
       init?.method === "POST" ? new Response("", { status: 404 }) : Response.json(data));
-    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
+    render(<LanguageProvider start="en"><NeedsAttention /></LanguageProvider>);
     await userEvent.click(await screen.findByRole("button", { name: "Deny" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Decision unconfirmed");
   });
 
   it("does not present a malformed response as an empty queue", async () => {
     withAnswer({ error: "bad response" });
-    render(<LanguageProvider start="en"><PendingOnYou /></LanguageProvider>);
+    render(<LanguageProvider start="en"><NeedsAttention /></LanguageProvider>);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the current status");
     expect(screen.queryByText(/Nothing pending/)).not.toBeInTheDocument();
   });
@@ -275,7 +275,7 @@ describe("home inbox integrity", () => {
 it("opens the linked SMS and reads an alert without an operator answer", async () => {
   const alert = { ...notice, betreff:"SMS #88", dringend:true, smsId:88, text:"Please check the status." };
   const calls = withAnswer({ ...leer, meldungen:[alert], gesamt:{meldungen:1,freigaben:0} });
-  render(<PendingOnYou />);
+  render(<NeedsAttention />);
   expect(await screen.findByRole("link",{name:"SMS prüfen"})).toHaveAttribute("href","/telefon?sms=88");
   expect(screen.queryByRole("textbox")).toBeNull();
   await userEvent.click(screen.getByRole("button",{name:"Als gelesen markieren"}));
@@ -290,7 +290,7 @@ it.each([
 ])("acknowledges %s without submitting a reply", async (betreff, text) => {
   const report = { ...notice, betreff, text };
   const calls = withAnswer({ ...leer, meldungen:[report], gesamt:{meldungen:1,freigaben:0} });
-  render(<PendingOnYou />);
+  render(<NeedsAttention />);
   await userEvent.click(await screen.findByRole("button",{name:"Als gelesen markieren"}));
   expect(screen.queryByRole("textbox")).toBeNull();
   const post = calls.find(call=>call.init?.method==="POST");
@@ -303,7 +303,7 @@ it.each([{}, { ok: false }, { ok: "true" }])("leaves an SMS alert visible after 
   const current = { ...leer, meldungen: [item], gesamt: { meldungen: 1, freigaben: 0 } };
   vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) =>
     init?.method === "POST" ? Response.json(body) : Response.json(current));
-  render(<PendingOnYou />);
+  render(<NeedsAttention />);
   await userEvent.click(await screen.findByRole("button", { name: "Als gelesen markieren" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Bericht konnte nicht als gelesen markiert werden.");
   expect(screen.getByRole("link", { name: "SMS prüfen" })).toHaveAttribute("href", "/telefon?sms=88");

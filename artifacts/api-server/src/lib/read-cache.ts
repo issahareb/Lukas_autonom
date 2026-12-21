@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Only authorized idempotent reads may share a response within one task.
 // Callers still run policy, provenance and stop checks separately.
-import { auftragsSpeicher as jobStorage } from "./ai/result-store";
-import { aktionsFingerabdruck as actionFingerprint } from "@workspace/lukas-core/agent/action-ledger";
+import { jobStorage } from "./ai/result-store";
+import { actionFingerprint } from "@workspace/lukas-core/agent/action-ledger";
 import { isReusableRead, unusableRead } from "./read-outcome";
 
 const ttl = Number(process.env.LUKAS_LESE_CACHE_TTL_MS ?? 5 * 60_000);
@@ -88,11 +88,11 @@ export async function readOnce(
   }
 }
 
-const readCacheStand = () => ({ eintraege: cache()?.entries.size ?? 0, treffer: cache()?.hits ?? 0 });
+export const readCacheStats = () => ({ eintraege: cache()?.entries.size ?? 0, treffer: cache()?.hits ?? 0 });
 
 // Existing API names and counter keys remain unchanged.
 export { canCacheRead as istCachebar, cachedRead as leseCacheHole,
   rememberRead as leseCacheMerke, invalidateReads as leseCacheLeeren };
 
 // Preserve the existing module API for consumers.
-export { readCacheStand as leseCacheStand };
+export { readCacheStats as leseCacheStand };

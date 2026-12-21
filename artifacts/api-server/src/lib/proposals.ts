@@ -12,13 +12,13 @@ import {
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 import { githubRequest, resolveGithubOwner, selfBranch } from "./github";
 import { logger } from "./logger";
-import { betreiberName as operatorName } from "./operator";
+import { operatorName } from "./operator";
 
 export const targetBranch = selfBranch;
 export type Decision = "accept" | "reject" | "revision";
 export class ProposalConflict extends Error {}
 export class ProposalMissing extends Error {}
-type Conflict = { pfad: string; grund: string };
+export type Conflict = { pfad: string; grund: string };
 
 const proposalBranch = (id: number) => `lukas/vorschlag-${id}`;
 const claimInterval = 10 * 60_000;

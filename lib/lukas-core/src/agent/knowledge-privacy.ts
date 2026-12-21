@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ohneGeheimnisse as stripSecrets } from "./skill-learning-core.ts";
+import { withoutSecrets as stripSecrets } from "./skill-learning-core.ts";
 
 /** A host-only boundary inherited by asynchronous children. An isolated
  * evaluation can create fixtures in its own DB but never use personal recall. */

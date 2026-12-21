@@ -19,7 +19,7 @@ export function rrf<T extends string | number>(listen: T[][], k = 60): Map<T, nu
 }
 
 /** 0..1 based on the best possible result (place 1 in all lists). */
-function rrfNormalized<T extends string | number>(listen: T[][], k = 60): Map<T, number> {
+export function rrfNormalized<T extends string | number>(listen: T[][], k = 60): Map<T, number> {
   const raw = rrf(listen, k);
   const max = listen.filter(l => l.length).length / (k + 1);
   const out = new Map<T, number>();

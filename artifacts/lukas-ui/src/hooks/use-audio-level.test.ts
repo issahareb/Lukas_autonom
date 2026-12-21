@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useAudioPegel as useAudioLevel } from "./use-audio-level";
+import { useAudioLevel } from "./use-audio-level";
 class Context {
   static all: Context[] = [];
   state = "running"; destination = {};

@@ -9,10 +9,10 @@ import { libCompanyKnowledgeImportMessages as localizedCopy } from "../locales/d
 import { callLukasModel } from "./ai/model-client";
 import { directRoute } from "./ai/model-router";
 import { fetchUrl } from "./web-reader";
-import { BEREICHE as AREAS, EINTRAG_GRENZE as ENTRY_LIMIT, type Bereich as Area } from "./profile-status";
+import { AREAS, ENTRY_LIMIT, type Area } from "./profile-status";
 import { logger } from "./logger";
 
-type KnowledgeProposal = { titel: string; inhalt: string; bereich: Area };
+export type KnowledgeProposal = { titel: string; inhalt: string; bereich: Area };
 
 const MAX_TEXT = 200_000;
 const MAX_ENTRIES = 60;
@@ -26,7 +26,7 @@ function clean(e: Partial<KnowledgeProposal>): KnowledgeProposal | null {
 }
 
 /** Without model: Share Markdown headlines, otherwise a single entry. */
-function structureSimple(text: string, title = "Importiertes Wissen"): KnowledgeProposal[] {
+export function structureSimple(text: string, title = "Importiertes Wissen"): KnowledgeProposal[] {
   const parts = text.split(/\n(?=#{1,3}\s)/);
   const list = parts.length > 1
     ? parts.map((t) => {
@@ -39,7 +39,7 @@ function structureSimple(text: string, title = "Importiertes Wissen"): Knowledge
 
 const INSTRUCTION = localizedCopy.instructionDivideMaterialAboutCompanySelf(`${MAX_ENTRIES}`);
 
-async function structureCompanyKnowledge(text: string, title?: string): Promise<{ vorschlaege: KnowledgeProposal[]; methode: "modell" | "abschnitte" }> {
+export async function structureCompanyKnowledge(text: string, title?: string): Promise<{ vorschlaege: KnowledgeProposal[]; methode: "modell" | "abschnitte" }> {
   const raw = String(text ?? "").slice(0, MAX_TEXT).trim();
   if (!raw) throw new Error(localizedCopy.structureCompanyKnowledgeNoContentFound);
   try {
@@ -63,7 +63,7 @@ async function structureCompanyKnowledge(text: string, title?: string): Promise<
 }
 
 /** Get a website as text — via secure retrieval (no internal goals). */
-async function readPageForKnowledge(url: string): Promise<string> {
+export async function readPageForKnowledge(url: string): Promise<string> {
   let u: URL;
   const raw = url.trim();
   // Another scheme (ftp://, file://, javascript:) is rejected, not with https:// before "fixed".

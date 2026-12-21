@@ -36,7 +36,7 @@ const areas = new Map<string, State>();
  * to be able to pass the same sentence that the real failure would have produced. A "just
  * unavailable" without reason would be for Lukas a new kind of Raetsel instead of a saving.
  */
-function unavailable(area: string, nowValue = Date.now()): string | null {
+export function unavailable(area: string, nowValue = Date.now()): string | null {
   const z = areas.get(area);
   if (!z || z.fehlschlaege < THRESHOLD) return null;
   if (nowValue >= z.offenBis) {
@@ -57,7 +57,7 @@ function unavailable(area: string, nowValue = Date.now()): string | null {
   );
 }
 
-function recordOutage(area: string, reason: string, nowValue = Date.now()): void {
+export function recordOutage(area: string, reason: string, nowValue = Date.now()): void {
   const z = areas.get(area) ?? { fehlschlaege: 0, offenBis: 0, grund: "" };
   z.fehlschlaege++;
   z.grund = reason;
@@ -72,7 +72,7 @@ function recordOutage(area: string, reason: string, nowValue = Date.now()): void
   }
 }
 
-function recordSuccess(area: string): void {
+export function recordSuccess(area: string): void {
   const z = areas.get(area);
   if (!z) return;
   if (z.fehlschlaege >= THRESHOLD) {
@@ -82,7 +82,7 @@ function recordSuccess(area: string): void {
 }
 
 /** For tests and for the diagnostic view. */
-function outageStand(): Array<{ bereich: string; fehlschlaege: number; grund: string }> {
+export function outageState(): Array<{ bereich: string; fehlschlaege: number; grund: string }> {
   return [...areas.entries()].map(([area, z]) => ({
     bereich: area,
     fehlschlaege: z.fehlschlaege,
@@ -90,7 +90,7 @@ function outageStand(): Array<{ bereich: string; fehlschlaege: number; grund: st
   }));
 }
 
-function outagesReset(): void {
+export function resetOutages(): void {
   areas.clear();
 }
 
@@ -98,5 +98,5 @@ function outagesReset(): void {
 export { unavailable as ausgefallen };
 export { recordOutage as merkeAusfall };
 export { recordSuccess as merkeErfolg };
-export { outageStand as ausfallStand };
-export { outagesReset as ausfaelleZuruecksetzen };
+export { outageState as ausfallStand };
+export { resetOutages as ausfaelleZuruecksetzen };

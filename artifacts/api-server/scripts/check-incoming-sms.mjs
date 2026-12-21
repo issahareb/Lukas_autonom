@@ -20,9 +20,9 @@ const mock = join(dir, "attrappe.mjs");
 writeFileSync(
   mock,
   `const t = (name) => new Proxy({ __name: name }, { get: (o, k) => (k === "__name" ? name : String(k)) });
-export const smsNachrichten = t("sms");
+export const smsMessages = t("sms");
 export const inArray = (field, values) => (row) => values.includes(row[field]);
-export const telefonNummern = t("nummern");
+export const phoneNumbers = t("nummern");
 export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const sql = (parts, ...values) => {
   if (parts.length !== 1 || parts[0] !== "statement_timestamp() - interval '5 minutes'" || values.length)
@@ -32,7 +32,7 @@ export const sql = (parts, ...values) => {
 export const gte = (feld, wert) => (z) => z[feld] >= wert;
 export const and = (...bed) => (z) => bed.filter(Boolean).every((b) => b(z));
 export const desc = () => ({});
-export const mitAktionsbuch = () => { throw Error("Inbound messages cannot send SMS"); };
+export const withActionLedger = () => { throw Error("Inbound messages cannot send SMS"); };
 
 globalThis.__nummern = [];
 globalThis.__sms = [];
@@ -89,27 +89,27 @@ const werkzeug = (name) => (...args) => {
   globalThis.__werkzeugAufrufe.push({ name, args });
   return Promise.resolve("");
 };
-export const nimmAn = werkzeug("nimmAn");
-export const weiseAb = werkzeug("weiseAb");
-export const starteAnruf = werkzeug("starteAnruf");
-export const telefonStatus = werkzeug("telefonStatus");
-export const telnyxAufnahmeEingang = async () => {};
-export class TelefonAufnahmeFehler extends Error {}
-export const hinweisAnruf = async () => ({});
-export const telefonHinweis = async () => "Hinweis übermittelt";
-export const mithoerenTicketAntwort = async (_req, res) => res.status(409).json({ error: "not running" });
-export const mithoerenAntwort = async (_req, res) => res.status(409).json({ error: "not running" });
-export const ladeTelefonAufnahme = async () => null;
-export const telnyxStatusEingang = async () => true, aktualisiereAnruf = async () => {};
-export const protokolliere = werkzeug("protokolliere");
-export const letzteAnrufe = async () => [];
-export const twilioZugang = () => false;
-export const twilioStand = async () => ({});
-export const twilioEinrichten = werkzeug("twilioEinrichten");
-export const nummerAusSip = (h) => h;
-export const normalisiere = (r) => String(r).replace(/[^0-9]/g, "").replace(/^00/, "");
+export const acceptCall = werkzeug("nimmAn");
+export const rejectCall = werkzeug("weiseAb");
+export const startCall = werkzeug("starteAnruf");
+export const phoneStatus = werkzeug("telefonStatus");
+export const telnyxRecordingInbox = async () => {};
+export class PhoneRecordingError extends Error {}
+export const getActiveCallForHint = async () => ({});
+export const phoneHint = async () => "Hinweis übermittelt";
+export const handleMonitorTicket = async (_req, res) => res.status(409).json({ error: "not running" });
+export const handleCallMonitoring = async (_req, res) => res.status(409).json({ error: "not running" });
+export const loadPhoneRecording = async () => null;
+export const telnyxStatusInbox = async () => true, updateCall = async () => {};
+export const log = werkzeug("protokolliere");
+export const lastCalls = async () => [];
+export const twilioAccess = () => false;
+export const twilioStatus = async () => ({});
+export const twilioConfigure = werkzeug("twilioEinrichten");
+export const numberFromSip = (h) => h;
+export const normalize = (r) => String(r).replace(/[^0-9]/g, "").replace(/^00/, "");
 
-export const meldeDichBeimBetreiber = async (opts) => {
+export const notifyOperator = async (opts) => {
   globalThis.__meldungen.push(opts);
   return "abgelegt";
 };

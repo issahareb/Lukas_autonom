@@ -8,8 +8,8 @@ function datum(value: unknown): Date {
   if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0,10) !== value) throw new RangeError(localizedCopy.datumInvalidCalendarDate);
   return d;
 }
-type PeriodInput = { von?: unknown; bis?: unknown; vergleichVon?: unknown; vergleichBis?: unknown };
-function usagePeriod(input: PeriodInput = {}, now = new Date()) {
+export type PeriodInput = { von?: unknown; bis?: unknown; vergleichVon?: unknown; vergleichBis?: unknown };
+export function usagePeriod(input: PeriodInput = {}, now = new Date()) {
   const today = now.toISOString().slice(0,10);
   if ((input.von === undefined) !== (input.bis === undefined)) throw new RangeError(localizedCopy.usagePeriodIndicatedTogether);
   // Default: seven completed UTC days, then the seven immediately before them.

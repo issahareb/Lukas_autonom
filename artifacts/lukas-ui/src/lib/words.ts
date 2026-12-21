@@ -80,13 +80,13 @@ const translator = (table: Record<string, string>) =>
   (value: string | null | undefined, t: (key: string) => string = key => key) =>
     value ? (Object.hasOwn(table, value) ? t(table[value]) : value) : "—";
 
-const mood = translator(MOOD);
-const energy = translator(ENERGY);
-const goalState = translator(GOAL_STATE);
-const priority = translator(PRIORITY);
-const category = translator(CATEGORY);
-const approval = translator(APPROVAL);
-const tier = translator(TIER);
+export const mood = translator(MOOD);
+export const energy = translator(ENERGY);
+export const goalState = translator(GOAL_STATE);
+export const priority = translator(PRIORITY);
+export const category = translator(CATEGORY);
+export const approval = translator(APPROVAL);
+export const tier = translator(TIER);
 
 // Preserve the existing module API for consumers.
 export { mood as stimmung };

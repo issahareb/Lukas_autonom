@@ -51,12 +51,12 @@ export async function probeWorkLease() { throw Error("Unexpected lease in vision
 export async function refreshKnowledgeRead() { throw Error("Unexpected refresh in vision check"); }
 export async function startWorkStep() {}
 export async function finishWorkStep() {}
-export async function mitVerbrauchsAuftrag(_quelle, _conversationId, fn) { return fn(); }
-export function markiereAuftrag() {}
-export function auftragsStatus() {}
+export async function withUsageJob(_quelle, _conversationId, fn) { return fn(); }
+export function markJob() {}
+export function jobStatus() {}
 export async function recordEmotion() {}
-export async function fuehleWerkzeug() {}
-export async function merkeErfahrung() { globalThis.__learned = true; }
+export async function feelTool() {}
+export async function recordExperience() { globalThis.__learned = true; }
 export function recordDebugEvent() {}
 export const logger = { info() {}, warn() {}, error() {}, debug() {} };
 export async function renderLukasVoice({ draft }) { return draft; }

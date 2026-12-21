@@ -8,10 +8,10 @@ const dir = mkdtempSync(resolve('.hinweis-check-'));
 try {
   const stub = join(dir, 'stub.mjs');
   writeFileSync(stub, `
-export const telefonAnrufe={id:'id'};
+export const phoneCalls={id:'id'};
 export const eq=(field,value)=>({field,value});
 export const db={select:()=>({from:()=>({where:condition=>({limit:async()=>globalThis.hintCall?.id===condition.value?[globalThis.hintCall]:[]})})})};
-export const fluestereLiveTelefon=(...args)=>{globalThis.hintSent.push(args);return globalThis.hintResult;};
+export const whisperLivePhone=(...args)=>{globalThis.hintSent.push(args);return globalThis.hintResult;};
 `);
   const out = join(dir, 'hinweis.mjs');
   await build({entryPoints:['src/lib/phone-notice.ts'],outfile:out,bundle:true,platform:'node',format:'esm',logLevel:'silent',plugins:[{name:'isolate',setup(b){b.onResolve({filter:/^(@workspace\/db|drizzle-orm|\.\/ai\/live-session)$/},()=>({path:stub}));}}]});

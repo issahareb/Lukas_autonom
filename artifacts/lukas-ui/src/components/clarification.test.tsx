@@ -3,8 +3,8 @@
 import {render,screen,waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {expect,it,vi} from 'vitest';
-import { SprachProvider as LanguageProvider } from "@/lib/i18n";
-import {RueckfrageFenster as ClarificationWindow,rueckfrageAus as clarificationOff,type Rueckfrage as Clarification} from './clarification';
+import { LanguageProvider } from "@/lib/i18n";
+import {ClarificationWindow,clarificationFromSteps,type Clarification} from './clarification';
 const question:Clarification={surface:'lukas-rueckfrage',id:'q',conversationId:9,fragen:[{frage:'Welcher Termin?',optionen:['Montag','Dienstag']}]};
 it("retains responses after closing and after a broadcast problem",async()=>{
   const user=userEvent.setup(),send=vi.fn().mockResolvedValue(false);render(<ClarificationWindow frage={question} busy={false} antworten={send}/>);
@@ -26,8 +26,8 @@ it("sends an English follow-up without inserting the original question", async (
 });
 it("accepts only successful structured questions of active conversation",()=>{
   const step={tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(question),ms:1};
-  expect(clarificationOff([step],9)?.id).toBe('q');expect(clarificationOff([step],10)).toBeNull();
-  expect(clarificationOff([{...step,ok:false}],9)).toBeNull();
-  expect(clarificationOff([{...step,tool:'fetch_url'}],9)).toBeNull();
-  expect(clarificationOff([{...step,result:'Was möchtest du?'}],9)).toBeNull();
+  expect(clarificationFromSteps([step],9)?.id).toBe('q');expect(clarificationFromSteps([step],10)).toBeNull();
+  expect(clarificationFromSteps([{...step,ok:false}],9)).toBeNull();
+  expect(clarificationFromSteps([{...step,tool:'fetch_url'}],9)).toBeNull();
+  expect(clarificationFromSteps([{...step,result:'Was möchtest du?'}],9)).toBeNull();
 });

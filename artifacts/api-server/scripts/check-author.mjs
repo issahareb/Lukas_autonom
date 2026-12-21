@@ -51,7 +51,7 @@ for (const [channel, file] of Object.entries(channels)) {
   assert.match(text, /lukas-core(?:\/src)?\/author/, `${channel}: liest den Urheber nicht aus lukas-core/author (${file})`);
 }
 for (const page of ["artifacts/lukas-ui/src/pages/setup-wizard.tsx", "artifacts/lukas-ui/src/pages/settings.tsx"]) {
-  assert.match(lies(page), /URHEBER_ZEILE/, `${page} zeigt die Urheberzeile nicht`);
+  assert.match(lies(page), /AUTHOR_LINE/, `${page} must display the author line`);
 }
 
 // 3. Licence notice.

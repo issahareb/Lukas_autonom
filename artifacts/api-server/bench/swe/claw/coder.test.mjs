@@ -3,13 +3,14 @@
 // Drives the real solver without a provider, files from a benchmark or Docker.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import { isolate } from "../../regression/local-only.mjs";
 isolate();
 Object.assign(process.env,{ LUKAS_MODEL_CODE:"local:fake", LUKAS_SWE_REASONING_EFFORT:"xhigh" });
-const { solveTask } = await import("../../../src/bench/swe-coder.ts");
+const { solveTask, TOOLS, SYSTEM } = await import("../../../src/bench/swe-coder.ts");
 const call=(name,args)=>({name,arguments:typeof args==="string"?args:JSON.stringify(args)});
 const finish=call("finish",{summary:"ready"});
 const write=call("create_file",{path:"parser.go",content:"package parser\n"});
@@ -19,7 +20,7 @@ async function drive(steps,opts={}){
   const writes=[],seen=[],tests=[];
   let i=0;
   try{
-    const answer=await solveTask({
+    const answer=await (opts.solver ?? solveTask)({
       aufgabe:"Correct the isolated parser.",out,container:"toy",maxRunden:steps.length,wiederholPauseMs:0,
       async modell(request){
         assert.equal(request.effort,"xhigh");
@@ -127,4 +128,32 @@ test("a fixed pass can still use the ordinary successful flow without extra turn
   assert.equal(result.finish,"stop");
   assert.equal(result.runden,3);
   assert.deepEqual(tests,[0]);
+});
+
+test("the standalone bundle runs the same tool sequence and accounts for every call without the application database", async () => {
+  const { buildCoder } = await import("../build-coder.mjs");
+  const directory = mkdtempSync(join(tmpdir(), "claw-bundle-"));
+  try {
+    const file = join(directory, "lukas-coder.mjs");
+    writeFileSync(file, await buildCoder(), { flag: "wx" });
+    const coder = await import(pathToFileURL(file).href);
+    assert.equal(coder.solveTask, coder.loeseAufgabe);
+    assert.deepEqual(coder.TOOLS, TOOLS);
+    assert.equal(coder.SYSTEM, SYSTEM);
+    for (const steps of [[write, run, finish], ["broke", finish]]) {
+      const expected = await drive(steps);
+      const actual = await drive(steps, { solver: coder.solveTask });
+      assert.deepEqual(actual.seen, expected.seen);
+      assert.deepEqual(actual.writes, expected.writes);
+      assert.equal(actual.answer.patch, expected.answer.patch);
+      // The result includes elapsed seconds, which may differ across executions.
+      const { dauerSek: elapsed, ...outcome } = actual.result;
+      const { dauerSek: referenceElapsed, ...baseline } = expected.result;
+      assert.ok(elapsed >= 0 && referenceElapsed >= 0);
+      assert.deepEqual(outcome, baseline);
+      assert.equal(actual.receipts.length, expected.receipts.length);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

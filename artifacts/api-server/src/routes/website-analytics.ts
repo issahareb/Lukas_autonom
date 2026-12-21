@@ -4,10 +4,10 @@ import { routesWebsiteAnalyticsMessages as localizedCopy } from "../locales/de";
 import { Router } from 'express';
 import { EventEmitter } from 'node:events';
 import { pool } from '@workspace/db';
-import { gleicherToken as sameToken } from '../middlewares/safeguards';
+import { sameToken } from '../middlewares/safeguards';
 import { websiteBatch } from '../lib/website-event-schema';
 import { WEBSITE_ANALYTICS_PREFIX, WEBSITE_SUMMARY_SELECT } from '../lib/website-metrics';
-import { schreibTokenFuer as writeTokenFor, websiteListe as websiteList, eigeneWebsites as ownWebsites, leseExterneAnalytics as readExternalAnalytics } from '../lib/websites';
+import { writeTokenFor, websiteList, ownWebsites, readExternalAnalytics } from '../lib/websites';
 
 const router=Router(), changes=new EventEmitter();changes.setMaxListeners(100);
 let retentionAt=0;

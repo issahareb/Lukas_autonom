@@ -5,9 +5,9 @@ import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import type { Request, Response } from "express";
 import { WebSocketServer, WebSocket } from "ws";
-import { db, telefonAnrufe as phoneCalls, telefonNummern as phoneNumbers, type TelefonAnruf as PhoneCall } from "@workspace/db";
+import { db, phoneCalls, phoneNumbers, type PhoneCall } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { pruefeMithoerTicket as checkMonitorTicket } from "./telnyx";
+import { checkMonitorTicket } from "./telnyx";
 import { logger } from "./logger";
 
 const ended = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
@@ -23,11 +23,11 @@ let stopping = false;
 
 const browserTickets = new Map<string, { id: number; expires: number }>();
 /** One-use capability issued only behind owner bearer authentication. */
-async function monitorTicketAnswer(req: Request, res: Response): Promise<void> {
+export async function handleMonitorTicket(req: Request, res: Response): Promise<void> {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: localizedCopy.monitorTicketAnswerInvalidCallId }); return; }
   try {
-    if (stopping || !await permittedMonitorCall(id)) { res.status(409).json({ error: localizedCopy.monitorTicketAnswerNoOngoingCallValidConsent }); return; }
+    if (stopping || !await authorizedMonitorCall(id)) { res.status(409).json({ error: localizedCopy.monitorTicketAnswerNoOngoingCallValidConsent }); return; }
     for (const [key, value] of browserTickets) if (value.expires < Date.now()) browserTickets.delete(key);
     if (browserTickets.size >= 128) { res.status(429).json({ error: localizedCopy.monitorTicketAnswerPleaseWaitMinute }); return; }
     const ticket = randomBytes(32).toString("hex");
@@ -36,7 +36,7 @@ async function monitorTicketAnswer(req: Request, res: Response): Promise<void> {
   } catch { res.status(503).json({ error: localizedCopy.monitorTicketAnswerListeningNotAvailableRightNow }); }
 }
 
-async function permittedMonitorCall(id: number | string): Promise<PhoneCall | null> {
+export async function authorizedMonitorCall(id: number | string): Promise<PhoneCall | null> {
   const [call] = await db.select().from(phoneCalls).where(typeof id === "number"
     ? eq(phoneCalls.id, id) : eq(phoneCalls.kontextId, id)).limit(1);
   if (!call?.kontextId || call.richtung !== "ausgehend" || !call.mithoerenZustimmung || !call.mithoerenBestaetigtAm ||
@@ -70,11 +70,11 @@ function endForAgent(k: Channel, message: string) {
 }
 
 /** Dashboard-authenticated HTTP stream. Never accepts or forwards microphone audio. */
-async function monitorAnswer(req: Request, res: Response): Promise<void> {
+export async function handleCallMonitoring(req: Request, res: Response): Promise<void> {
   const id = Number(req.params.id);
   if (!Number.isSafeInteger(id) || id <= 0) { res.status(400).json({ error: localizedCopy.monitorTicketAnswerInvalidCallId }); return; }
   try {
-    const call = await permittedMonitorCall(id);
+    const call = await authorizedMonitorCall(id);
     if (!call || stopping) { res.status(409).json({ error: localizedCopy.monitorAnswerListeningOnlyPossibleOngoingCalls }); return; }
     if (res.destroyed) return;
     const k = channel(call);
@@ -135,7 +135,7 @@ export function streamAudio(message: Record<string, any>, format: Format, onReje
 }
 
 /** The provider socket is ingestion-only and uses a signed, call-bound capability. */
-function startPhoneMonitor(server: Server): () => void {
+export function startPhoneMonitor(server: Server): () => void {
   stopping = false;
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16384, perMessageDeflate: false });
   const browsers = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
@@ -150,7 +150,7 @@ function startPhoneMonitor(server: Server): () => void {
         if (!grant || grant.expires < Date.now() || stopping || browsers.clients.size >= 24 || pending >= 8) { socket.destroy(); return; }
         pending++;
         try {
-          const call = await permittedMonitorCall(grant.id);
+          const call = await authorizedMonitorCall(grant.id);
           if (!call || socket.destroyed || stopping) { socket.destroy(); return; }
           const k = channel(call);
           if (k.listeners.size >= 3) { socket.destroy(); return; }
@@ -183,7 +183,7 @@ function startPhoneMonitor(server: Server): () => void {
     pending++;
     const deadline = setTimeout(() => socket.destroy(), 10000);
     try {
-      const call = await permittedMonitorCall(context);
+      const call = await authorizedMonitorCall(context);
       if (!call || socket.destroyed || stopping) { socket.destroy(); return; }
       const k = channel(call);
       wss.handleUpgrade(req, socket, head, ws => {
@@ -227,7 +227,7 @@ function startPhoneMonitor(server: Server): () => void {
             void (async () => {
               // The provider can answer before the dial response has reached our DB.
               for (let attempt = 0; attempt < 5 && ws.readyState === WebSocket.OPEN; attempt++) {
-                const current = await permittedMonitorCall(k.context);
+                const current = await authorizedMonitorCall(k.context);
                 if (!current) break;
                 if (current.providerSid && current.providerSid === callSid) {
                   clearTimeout(startDeadline);
@@ -267,7 +267,7 @@ function startPhoneMonitor(server: Server): () => void {
     checking = true;
     void Promise.all([...channelsValue.values()].map(async k => {
       try {
-        if (!await permittedMonitorCall(k.id)) endForAgent(k, localizedCopy.finallyTimerCallTerminatedConsentListeningNo);
+        if (!await authorizedMonitorCall(k.id)) endForAgent(k, localizedCopy.finallyTimerCallTerminatedConsentListeningNo);
         else if (Date.now() - k.lastAudio > 5000) sendForAgent(k, wait(k));
       } catch { endForAgent(k, localizedCopy.finallyTimerConnectionListeningInterruptedReconnectAgain); }
     })).finally(() => { checking = false; });
@@ -284,7 +284,7 @@ function startPhoneMonitor(server: Server): () => void {
 }
 
 // Preserve the existing module API for consumers.
-export { monitorTicketAnswer as mithoerenTicketAntwort };
-export { permittedMonitorCall as erlaubterMithoerAnruf };
-export { monitorAnswer as mithoerenAntwort };
+export { handleMonitorTicket as mithoerenTicketAntwort };
+export { authorizedMonitorCall as erlaubterMithoerAnruf };
+export { handleCallMonitoring as mithoerenAntwort };
 export { startPhoneMonitor as starteTelefonMithoeren };

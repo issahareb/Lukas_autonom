@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { SmsArea } from "@/components/sms-panel";
 import { apiMessage } from "@/lib/api-message";
-import { useT, useSprache as useLanguage } from "@/lib/i18n";
+import { useT, useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Phone, PhoneIncoming, PhoneOutgoing, Plus, Trash2, ShieldAlert, MessageSquare, Search, Settings2, ChevronRight, AudioLines } from "lucide-react";
-import { LiveMithoeren as LiveMonitor } from "@/components/call-monitor";
-import { Seite as Page } from "@/components/page";
-import { TelefonAnleitung as PhoneGuide } from "@/components/phone-guide";
+import { LiveMonitor } from "@/components/call-monitor";
+import { Page } from "@/components/page";
+import { PhoneGuide } from "@/components/phone-guide";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 

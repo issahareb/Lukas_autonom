@@ -13,7 +13,7 @@ import { queueChat } from "@/lib/chat-draft";
  * card briefly explains what is necessary and opens a chat on request, in which Lukas leads step by
  * step through the establishment.
  */
-const PHONE_CONFIGURE_PROMPT = `Hilf mir, deine Telefonie einzurichten, damit du Anrufe annehmen und selbst anrufen kannst. Führe mich bitte Schritt für Schritt — immer nur einen Schritt, dann wartest du, bis ich sage, dass es geklappt hat:
+export const PHONE_CONFIGURE_PROMPT = `Hilf mir, deine Telefonie einzurichten, damit du Anrufe annehmen und selbst anrufen kannst. Führe mich bitte Schritt für Schritt — immer nur einen Schritt, dann wartest du, bis ich sage, dass es geklappt hat:
 
 1. Kurz erklären, was ich brauche (Telnyx oder Twilio, eine Rufnummer, OpenAI-Projekt für die Live-Stimme) und mir eine Empfehlung geben.
 2. Konto beim Anbieter anlegen und eine Rufnummer besorgen (inkl. Hinweis auf Adress- bzw. Identitätsnachweis für deutsche Nummern).
@@ -31,7 +31,7 @@ const STEPS = [
   ["Test", "Diagnose prüft alles, dann ein Probeanruf."],
 ] as const;
 
-function PhoneGuide({ kompakt: compact = false }: { kompakt?: boolean }) {
+export function PhoneGuide({ kompakt: compact = false }: { kompakt?: boolean }) {
   const t = useT();
   const [, navigate] = useLocation();
   const withLukas = () => { queueChat(t(PHONE_CONFIGURE_PROMPT), "draft"); navigate("/chat"); };

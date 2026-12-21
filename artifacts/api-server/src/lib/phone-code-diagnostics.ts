@@ -3,7 +3,7 @@
 import { githubRequest, ownRepoRef, resolveGithubOwner } from "./github";
 
 /** Read-only startup check of the same repository/ref used by github_read_path. */
-async function inspectPhoneCodeAccess(): Promise<{ readable: boolean; reason?: string }> {
+export async function inspectPhoneCodeAccess(): Promise<{ readable: boolean; reason?: string }> {
   if (!process.env.GITHUB_TOKEN?.trim()) return { readable: false, reason: "github_not_configured" };
   try {
     const { owner, repo } = await resolveGithubOwner("Lukas_autonom");

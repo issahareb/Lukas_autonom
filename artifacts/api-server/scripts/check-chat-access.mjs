@@ -58,9 +58,9 @@ const modules = {
     export const db={select:()=>({from:table=>chain(table===conversations?[{id:1}]:table===attachments?[]:state.rows)}),
       update:()=>({set:()=>chain([])}),insert:()=>({values:row=>{
         const saved={...row,id:state.rows.length+1,createdAt:new Date()};state.rows.push(saved);return chain([saved]);}})};`,
-  'usage-job': `export const markiereAuftrag=()=>{}; export const aktuellerAuftragId=()=> 'test-root';
-export const mitVerbrauchsAuftrag=(_q,_id,fn)=>fn();
-    export const auftragsStatus=status=>globalThis.__chatAccessCheck.statuses.push(status);`,
+  'usage-job': `export const markJob=()=>{}; export const currentJobId=()=> 'test-root';
+export const withUsageJob=(_q,_id,fn)=>fn();
+    export const jobStatus=status=>globalThis.__chatAccessCheck.statuses.push(status);`,
   'lukas-tools': `import {waehleWerkzeuge} from ${JSON.stringify(resolve('src/lib/tool-selection.ts'))};
     export const allLukasTools=async(task,discovered)=>discovered
       ?globalThis.__chatAccessCheck.tools.filter(t=>discovered.includes(t.function.name))
@@ -78,10 +78,10 @@ export const mitVerbrauchsAuftrag=(_q,_id,fn)=>fn();
     }
   }};`,
   'owner-call-grant': 'export const ownerCallGrantFromMessage=()=>undefined;',
-  'image-storage': 'export const nimmBilder=()=>[]; export const entwerteAlteBilder=()=>{}; export const BILD_MARKE="";',
-  'learning': 'export const merkeErfahrung=()=>{}; export const merkeBewertung=async()=>{};',
-  'usage-case-study': 'export const abnahmeAusChatBewertung=async()=>null;',
-  'emotion-engine': 'export const fuehleWerkzeug=()=>{};',
+  'image-storage': 'export const takeImages=()=>[]; export const invalidateOldImages=()=>{}; export const IMAGE_MARKER="";',
+  'learning': 'export const recordExperience=()=>{}; export const recordRating=async()=>{};',
+  'usage-case-study': 'export const reviewFromChatRating=async()=>null;',
+  'emotion-engine': 'export const feelTool=()=>{};',
   'reflection': 'export const maybeReflect=()=>{};',
   'system-prompt': `import {waehleLukasPrompt} from ${JSON.stringify(resolve('src/lib/lukas-prompt-selection.ts'))};
     export const buildSystemPrompt=async(user,opts)=>{

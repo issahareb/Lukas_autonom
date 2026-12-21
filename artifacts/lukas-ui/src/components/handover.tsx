@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { LukasAvatar } from "@/components/lukas-avatar";
 import type { Expression } from "@/lib/expression";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 
 /*
  * The handover after the interior assistant. Lukas moves forward and grows, while the dashboard is
@@ -41,7 +41,7 @@ type Phase = "kommen" | "wellen" | "funken" | "satz" | "gehen";
 
 const SPARKS = 16;
 
-function Handover({ vorname: firstName, onEnde: onEnd }: { vorname?: string; onEnde: () => void }) {
+export function Handover({ vorname: firstName, onEnde: onEnd }: { vorname?: string; onEnde: () => void }) {
   const { t } = useLanguage();
   const quiet = useReducedMotion();
   const [phase, setPhase] = useState<Phase>(quiet ? "satz" : "kommen");

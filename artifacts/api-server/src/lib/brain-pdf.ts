@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libBrainPdfMessages as localizedCopy } from "../locales/de";
-import type { Gehirn as Brain, Kante as Edge, Knoten as Nodes } from "./brain";
+import type { Brain, Edge, Nodes } from "./brain";
 
 type ExportNodes = { knoten: Nodes; tiefe: number };
 
@@ -208,7 +208,7 @@ function nodesBlock(g: Brain, k: Nodes, depth: number): string[] {
   return out;
 }
 
-function topicsPdf(g: Brain, startId: string): {
+export function topicsPdf(g: Brain, startId: string): {
   pdf: Buffer;
   dateiname: string;
   knoten: number;

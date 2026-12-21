@@ -4,7 +4,7 @@
 type Json = Record<string, unknown>;
 type Endpoint = { id: string; url: string; event_types: string[] };
 type RequestResult = { ok: boolean; httpStatus?: number; data?: Json };
-type PhoneWebhookRepairReport = {
+export type PhoneWebhookRepairReport = {
   enabled: boolean;
   status: "disabled" | "invalid_config" | "api_error" | "live_event_unavailable" |
     "listing_incomplete" | "endpoint_missing" | "endpoint_ambiguous" | "endpoint_changed" |
@@ -143,7 +143,7 @@ async function performRepair(options: { publicBaseUrl?: string }): Promise<Phone
   }
 }
 /** Default off; one promise per process. Clear the deployment flag after verification. */
-function repairPhoneWebhookOnce(options: { publicBaseUrl?: string } = {}): Promise<PhoneWebhookRepairReport> {
+export function repairPhoneWebhookOnce(options: { publicBaseUrl?: string } = {}): Promise<PhoneWebhookRepairReport> {
   if (process.env.LUKAS_TELEFON_WEBHOOK_REPAIR?.trim().toLowerCase() !== "true") return Promise.resolve(initialReport(false));
   attempt ??= performRepair(options);
   return attempt;

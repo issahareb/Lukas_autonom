@@ -183,7 +183,7 @@ check("And the unknown also.", authorOff("irgendwas ging schief") === "ich");
 globalThis.__charakter = null;
 export const emotionsTable = new Proxy({}, { get: (_t, k) => String(k) });
 export const characterTable = new Proxy({}, { get: (_t, k) => String(k) });
-export const erfahrungenTable = new Proxy({}, { get: (_t, k) => String(k) });
+export const experiencesTable = new Proxy({}, { get: (_t, k) => String(k) });
 export const and = () => ({}); export const eq = () => ({});
 export const gte = () => ({}); export const desc = () => ({}); export const ne = () => ({});
 export const db = {

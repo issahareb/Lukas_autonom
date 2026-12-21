@@ -3,7 +3,7 @@
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { fileOnlyWorkspace, WorkspaceExitError, workspaceSchema } from "./workspace-tools";
 import type OpenAI from "openai";
-import { inputOnlyDraft, istAntwortEntwurf as isAnswerDraft, requestsPublicSearch } from "./task-requirements";
+import { inputOnlyDraft, isAnswerDraft, requestsPublicSearch } from "./task-requirements";
 
 const WEBSITE_METRICS = /aufrufzahl|\baufrufe\b|seitenaufruf|besucher|pageviews?|scrolltiefe|verweildauer|analytics|website.{0,30}(?:statistik|kennzahl|traffic)|(?:statistik|kennzahl|traffic).{0,30}website/i;
 // Routing hints only. Permission and approval checks still apply.
@@ -141,7 +141,7 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
  */
 const STABILE_SENTENCES = new Map<string, string[]>();
 const MAX_SENTENCES = 500;
-function stableToolSet(key: string | undefined, selected: string[], max = Number(process.env.LUKAS_STABILE_WERKZEUGE_MAX ?? 24)): string[] {
+export function stableToolSet(key: string | undefined, selected: string[], max = Number(process.env.LUKAS_STABILE_WERKZEUGE_MAX ?? 24)): string[] {
   if (!key || selected.length === 0) return selected;
   const before = STABILE_SENTENCES.get(key) ?? [];
   const newValue = selected.filter(n => !before.includes(n));
@@ -171,7 +171,7 @@ export function mergeDiscoveredTools(
 // Preserve the established export and the wire-level tool identifiers.
 export { inputOnlyDraft, selectTools as waehleWerkzeuge };
 
-function accessError(name: string, error: unknown): boolean {
+export function accessError(name: string, error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error);
   const status = (error as {status?: unknown} | null)?.status;
   if (typeof status === "number") return status === 401 || status === 403;
@@ -181,7 +181,7 @@ function accessError(name: string, error: unknown): boolean {
 }
 
 /** Include unavailable siblings even when task routing omitted their schemas. */
-function blockedToolNames(name: string, error: unknown): Set<string> {
+export function blockedToolNames(name: string, error: unknown): Set<string> {
   if (!accessError(name, error)) return new Set();
   const text = error instanceof Error ? error.message : String(error);
   return /VPS_SSH_KEY|authentication methods failed/.test(text)
@@ -191,7 +191,7 @@ function blockedToolNames(name: string, error: unknown): Set<string> {
     : new Set([name]);
 }
 
-function toolsAfterError(tools: OpenAI.Chat.Completions.ChatCompletionTool[], name: string, error: unknown) {
+export function toolsAfterError(tools: OpenAI.Chat.Completions.ChatCompletionTool[], name: string, error: unknown) {
   const blocked = blockedToolNames(name, error);
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" && name === "mcp_call" &&
       error instanceof WorkspaceExitError && !("status" in error) && blocked.has(name)) {

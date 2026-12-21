@@ -10,7 +10,7 @@
  */
 import { render, screen } from "@testing-library/react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { Fehlergrenze as ErrorBoundary } from "./error-boundary";
+import { ErrorBoundary } from "./error-boundary";
 
 function Fails({ wirft: throws }: { wirft: boolean }) {
   if (throws) throw new Error("unerwartete Antwort vom Server");

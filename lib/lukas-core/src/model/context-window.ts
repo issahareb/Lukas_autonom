@@ -3,9 +3,9 @@
 import { modelContextWindowMessages as localizedCopy } from "../locales/de.ts";
 import type OpenAI from "openai";
 import { logger } from "../logger";
-import { BILD_MARKE as IMAGE_MARKER } from "./image-marker";
+import { IMAGE_MARKER } from "./image-marker";
 import { activeRoutingTask, previousRoutingTask } from "./model-router";
-import { kontextObergrenze as contextUpperLimit } from "./context-tier";
+import { contextUpperLimit } from "./context-tier";
 
 /*
  * The value was 220,000 characters — about 60,000 tokens — and when a thread reaches this size, it's
@@ -97,11 +97,11 @@ export function fitLukasContext(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   factor = 1,
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
-  return passeContextAn(messages, factor).messages;
+  return fitContextWithStats(messages, factor).messages;
 }
 
 /** Like fitLukasContext, but additionally reports how many messages have been omitted. */
-function passeContextAn(
+export function fitContextWithStats(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   factor = 1,
 ): { messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]; weggelassen: number } {
@@ -173,7 +173,7 @@ function passeContextAn(
  * parts upstairs anyway and has its own cache brands; local chat templates do not always tolerate
  * it.
  */
-function changingPartHinterHistory(
+export function moveDynamicContextAfterHistory(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   separator: string,
 ): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
@@ -196,5 +196,5 @@ function changingPartHinterHistory(
 }
 
 // Preserve the existing module API for consumers.
-export { passeContextAn as passeKontextAn };
-export { changingPartHinterHistory as wechselndenTeilHinterVerlauf };
+export { fitContextWithStats as passeKontextAn };
+export { moveDynamicContextAfterHistory as wechselndenTeilHinterVerlauf };

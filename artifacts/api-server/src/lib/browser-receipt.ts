@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { BedienErgebnis, Schritt } from "./browser";
+import type { OperationResult, Step } from "./browser";
 
 // A complete trace attests to the actions performed, never their business outcome.
-export function completedBrowserPlan(plan: readonly Schritt[], result: BedienErgebnis): boolean {
+export function completedBrowserPlan(plan: readonly Step[], result: OperationResult): boolean {
   const steps = result?.schritte;
   return result?.ok === true && !result.fehler && plan.length > 0 &&
     Array.isArray(steps) && steps.length === plan.length &&

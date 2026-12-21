@@ -20,10 +20,10 @@ const mock = join(dir, "attrappe.mjs");
 writeFileSync(
   mock,
   `const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
-export const erfahrungenTable = t("erfahrungen");
-export const tageskostenTable = t("kosten");
+export const experiencesTable = t("erfahrungen");
+export const dailyCostsTable = t("kosten");
 export const approvals = t("approvals");
-export const meldungen = t("meldungen");
+export const notifications = t("meldungen");
 export const debugLogTable = t("debug");
 
 export const eq = (feld, wert) => (z) => z[feld] === wert;
@@ -38,7 +38,7 @@ globalThis.__daten = { erfahrungen: [], kosten: [], approvals: [], meldungen: []
 globalThis.__dbKaputt = false;
 globalThis.__gemeldet = [];
 
-export const meldeDichBeimBetreiber = async (opts) => {
+export const notifyOperator = async (opts) => {
   globalThis.__gemeldet.push(opts);
   return "abgelegt";
 };

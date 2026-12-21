@@ -29,10 +29,10 @@ export const navigation = [
   { href: "/einstellungen", label: "Einstellungen", icon: SlidersHorizontal, group: "System", bereich: "system", tone: "cyan" },
 ] as const;
 
-type Page = (typeof navigation)[number];
-type AreaId = Page["bereich"];
+export type Page = (typeof navigation)[number];
+export type AreaId = Page["bereich"];
 
-const areas = [
+export const areas = [
   { id: "start", label: "Übersicht", icon: House, start: "/" },
   { id: "chat", label: "Chat", icon: MessageSquare, start: "/chat" },
   { id: "posteingang", label: "Posteingang", icon: Inbox, start: "/approvals" },
@@ -45,11 +45,11 @@ const areas = [
 
 export const navigationGroups = ["Arbeitsraum", "Wissen", "Entscheidungen", "System"] as const;
 
-const pageFor = (path: string) => navigation.find((n) => n.href === path);
-const areaFor = (path: string) => areas.find((b) => b.id === pageFor(path)?.bereich);
-const pagesInArea = (id: AreaId) => navigation.filter((n) => n.bereich === id);
+export const pageFor = (path: string) => navigation.find((n) => n.href === path);
+export const areaFor = (path: string) => areas.find((b) => b.id === pageFor(path)?.bereich);
+export const pagesInArea = (id: AreaId) => navigation.filter((n) => n.bereich === id);
 
-function indexInArea(path: string) {
+export function indexInArea(path: string) {
   const page = pageFor(path);
   if (!page) return null;
   return { bereich: page.bereich, index: pagesInArea(page.bereich).findIndex((n) => n.href === path) };

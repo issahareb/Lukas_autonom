@@ -15,7 +15,7 @@ import { useEffect, useRef } from "react";
  */
 
 /** Both are allowed at the same time (louder wins). */
-type LevelSource = {
+export type LevelSource = {
   stream?: MediaStream | null;
   element?: HTMLAudioElement | null;
   /** Without that, it is not measured — saves audio context and rAF in idle. */
@@ -25,7 +25,7 @@ type LevelSource = {
 /**
  * Measures the current level (0...1) and writes it continuously into the returned ref.
  */
-function useAudioLevel({ stream, element, aktiv: active }: LevelSource) {
+export function useAudioLevel({ stream, element, aktiv: active }: LevelSource) {
   const level = useRef(0);
 
   useEffect(() => {

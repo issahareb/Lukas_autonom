@@ -19,8 +19,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Trash2, Search, Brain, Star } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { Page, Card, Chip, EmptyState, Loading, Error, stagger } from "@/components/page";
+import { useLanguage } from "@/lib/i18n";
 
 const CATEGORIES = ["personal", "preference", "goal", "project", "finance", "gaming", "health", "learning", "trading", "work", "other"];
 
@@ -288,7 +288,7 @@ export default function Memory() {
       </div>
 
       {!isLoading && !isError && memories.length === 0 && (
-        <Leer
+        <EmptyState
           icon={Brain}
           titel={search ? t("No matches") : t("No memories yet")}
           hinweis={

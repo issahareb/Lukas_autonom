@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libBrainMessages as localizedCopy } from "../locales/de";
-import { projektFuerAlias as projectForAlias, projekteImText as projectsInText } from "./project-aliases";
+import { projectForAlias, projectsInText } from "./project-aliases";
 /*
  * Lukas' brain as knots and edges. His memory is in a dozen Postgres tables, and each table is a
  * list in itself. What you don’t see on a list is the only thing that really matters to him: that a
@@ -27,12 +27,12 @@ import {
   episodesTable,
   strategiesTable,
   subagentsTable,
-  meldungen as notifications,
+  notifications,
 } from "@workspace/db";
 import { desc } from "drizzle-orm";
-import { mitBetreiber as withOperator } from "./operator";
+import { withOperator } from "./operator";
 
-type NodeType =
+export type NodeType =
   | "identitaet"
   | "gefuehl"
   | "ziel"
@@ -49,7 +49,7 @@ type NodeType =
   | "tagebuch"
   | "meldung";
 
-type Nodes = {
+export type Nodes = {
   id: string;
   art: NodeType;
   titel: string;
@@ -62,14 +62,14 @@ type Nodes = {
   ordner: string;
 };
 
-type Edge = {
+export type Edge = {
   von: string;
   nach: string;
   art: string;
   gewicht: number;
 };
 
-type Brain = {
+export type Brain = {
   stand: string;
   knoten: Nodes[];
   kanten: Edge[];
@@ -129,7 +129,7 @@ const topicTitle = (s: string) => s.replace(/[_-]+/g, " ").trim();
 
 const agentKey = (handle: string) => handle.toLowerCase().replace(/\s+/g, "_");
 
-async function buildBrain(): Promise<Brain> {
+export async function buildBrain(): Promise<Brain> {
   const [character, memories, goals, diary, emotions, agents, claims, episodes, strategies, team, notificationsRows] =
     await Promise.all([
       db.select().from(characterTable).limit(1),
@@ -536,13 +536,13 @@ function canvas(g: Brain, limitValue = 140): string {
   return JSON.stringify({ nodes, edges }, null, 1);
 }
 
-type VaultFile = { pfad: string; inhalt: string };
+export type VaultFile = { pfad: string; inhalt: string };
 
 /**
  * The complete Vault as a list of files — ready to pack or write to disk — intentionally without a
  * file system: the same function serves the download and consolidation.
  */
-function brainVault(g: Brain): VaultFile[] {
+export function brainVault(g: Brain): VaultFile[] {
   const after = new Map(g.knoten.map((k) => [k.id, k]));
   const out = new Map<string, Edge[]>();
   const rein = new Map<string, Edge[]>();

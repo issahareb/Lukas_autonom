@@ -3,7 +3,7 @@
 import { useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, AlertTriangle } from "lucide-react";
-import { beschrifte as labelValue, dauer as duration, kernAus as coreOff, SchrittDetails as StepDetails, type ToolStep } from "@/components/tool-steps";
+import { labelForAgent as labelValue, duration, summarizeToolInput, StepDetails, type ToolStep } from "@/components/tool-steps";
 
 /*
  * The work history of a response — a line instead of a wall of chips — is folded down to what is
@@ -11,10 +11,10 @@ import { beschrifte as labelValue, dauer as duration, kernAus as coreOff, Schrit
  * follows: thoughts (think summary, intermediate steps) and tool steps in the order in which they
  * happened; one step opens its details.
  */
-type HistoryEntry = { art: "gedanke"; text: string } | { art: "schritt"; schritt: ToolStep };
+export type HistoryEntry = { art: "gedanke"; text: string } | { art: "schritt"; schritt: ToolStep };
 
 /** Translate saved steps of a response into inputs. */
-function historyOffSteps(steps: ToolStep[]): HistoryEntry[] {
+export function historyFromSteps(steps: ToolStep[]): HistoryEntry[] {
   return steps.map((s) => (s.tool === "gedanke" || s.tool === "gedankengang"
     ? { art: "gedanke" as const, text: s.result }
     : { art: "schritt" as const, schritt: s }));
@@ -32,7 +32,7 @@ function lastLine(text: string): string {
   return (lines[lines.length - 1] ?? "").replace(/^[*_#>\-\s]+|[*_]+$/g, "");
 }
 
-function WorkHistory({ eintraege: entries, live = false, dauerMs: durationMs, aktuellesWerkzeug: currentTool }: {
+export function WorkHistory({ eintraege: entries, live = false, dauerMs: durationMs, aktuellesWerkzeug: currentTool }: {
   eintraege: HistoryEntry[];
   live?: boolean;
   dauerMs?: number;
@@ -99,7 +99,7 @@ function WorkHistory({ eintraege: entries, live = false, dauerMs: durationMs, ak
 function StepLine({ schritt: step }: { schritt: ToolStep }) {
   const t = useT();
   const { label, icon: Icon } = labelValue(step.tool, t);
-  const core = coreOff(step.input);
+  const core = summarizeToolInput(step.input);
   return (
     <>
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -112,5 +112,5 @@ function StepLine({ schritt: step }: { schritt: ToolStep }) {
 
 // Preserve the existing module API for consumers.
 export type { HistoryEntry as VerlaufEintrag };
-export { historyOffSteps as verlaufAusSchritten };
+export { historyFromSteps as verlaufAusSchritten };
 export { WorkHistory as Arbeitsverlauf };

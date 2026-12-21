@@ -5,9 +5,9 @@
  * (permanent daily budget, own accounting) hangs in here. Without a hook, nothing happens: a product
  * without a daily budget does not book one.
  */
-import type { VerbrauchsQuelle as UsageSource } from "./usage/source";
+import type { UsageSource } from "./usage/source";
 
-type TagesCharge = {
+export type DailyCharge = {
   provider: string;
   model: string;
   quelle?: UsageSource;
@@ -17,11 +17,11 @@ type TagesCharge = {
   inCache?: number;
 };
 
-let dailyBudget: ((b: TagesCharge) => Promise<unknown>) | undefined;
+let dailyBudget: ((b: DailyCharge) => Promise<unknown>) | undefined;
 
 /** The product reports here how a model call is permanently booked per day. */
-function setDailyBudgetHooks(
-  fn: ((b: TagesCharge) => Promise<unknown>) | undefined,
+export function setDailyBudgetHooks(
+  fn: ((b: DailyCharge) => Promise<unknown>) | undefined,
   missing?: (provider: string) => void,
 ): void {
   dailyBudget = fn;
@@ -34,11 +34,11 @@ export function missingUsageHook(): typeof onMissing {
   return onMissing;
 }
 
-function dailyBudgetHooks(): ((b: TagesCharge) => Promise<unknown>) | undefined {
+export function dailyBudgetHooks(): ((b: DailyCharge) => Promise<unknown>) | undefined {
   return dailyBudget;
 }
 
 // Preserve the existing module API for consumers.
-export type { TagesCharge as TagesBuchung };
+export type { DailyCharge as TagesBuchung };
 export { setDailyBudgetHooks as setzeTagesbudgetHaken };
 export { dailyBudgetHooks as tagesbudgetHaken };

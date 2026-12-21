@@ -21,7 +21,7 @@ writeFileSync(
   mock,
   `const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
 export const approvals = t("approvals");
-export const meldungen = t("meldungen");
+export const notifications = t("meldungen");
 export const sql = { raw: () => (row) => row.automatic !== true };
 export const eq = (f, w) => (z) => z[f] === w;
 export const and = (...b) => (z) => b.filter(Boolean).every((fn) => fn(z));

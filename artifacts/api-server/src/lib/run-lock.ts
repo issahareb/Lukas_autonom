@@ -26,7 +26,7 @@ import { logger } from "./logger";
  * Fixed numbers instead of names: Advisory locks only know numbers. They're arbitrary, but they have
  * to stay stable across deployments — two versions with different numbers wouldn't see each other.
  */
-const LOCK = {
+export const LOCK = {
   autonomie: 815_001,
   moltbook: 815_002,
   konsolidierung: 815_003,
@@ -34,7 +34,7 @@ const LOCK = {
   dauerauftrag: 815_005,
 } as const;
 
-type LockName = keyof typeof LOCK;
+export type LockName = keyof typeof LOCK;
 
 /**
  * Do work when the lock is free. If the process is already running elsewhere, NOTHING happens and it
@@ -49,7 +49,7 @@ type LockName = keyof typeof LOCK;
  */
 const runningLock = new Set<LockName>();
 
-async function withLock<T>(name: LockName, work: () => Promise<T>): Promise<T | null> {
+export async function withLock<T>(name: LockName, work: () => Promise<T>): Promise<T | null> {
   if (runningLock.has(name)) {
     logger.info({ sperre: name }, "Already running — this beat is omitted");
     return null;

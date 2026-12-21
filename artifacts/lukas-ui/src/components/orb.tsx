@@ -15,7 +15,7 @@ import orbGif from "@/assets/orb.gif";
  * write instead of four — and the transitions remain in the CSS file where they belong.
  */
 
-type OrbState = "ruhe" | "denkt" | "hoert" | "spricht";
+export type OrbState = "ruhe" | "denkt" | "hoert" | "spricht";
 
 export function Orb({
   zustand: state,

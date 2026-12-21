@@ -23,7 +23,7 @@ type Schema = {
   additionalProperties?: boolean | Schema;
 };
 
-type SchemaResult = {
+export type SchemaResult = {
   /** Arguments as it gets the tool (without unknown fields). */
   input: Record<string, unknown>;
   /** Removed unknown fields (path) for the indication to the model. */
@@ -111,7 +111,7 @@ function checkObject(path: string, value: Record<string, unknown>, schema: Schem
  * Check arguments against a tool's parameter scheme, and without a usable schema (no or empty
  * properties), everything remains as it is.
  */
-function validateArguments(input: Record<string, unknown>, schema: unknown): SchemaResult {
+export function validateArguments(input: Record<string, unknown>, schema: unknown): SchemaResult {
   const e: SchemaResult = { input, entfernt: [], fehler: [] };
   // Empty properties are considered "undescribed" (placeholders, loose foreign schemes), not "no
   // fields allowed".
@@ -121,7 +121,7 @@ function validateArguments(input: Record<string, unknown>, schema: unknown): Sch
 }
 
 /** Note text for the model (field names, no values). */
-function schemaHint(e: SchemaResult): string | null {
+export function schemaHint(e: SchemaResult): string | null {
   if (e.fehler.length) return localizedCopy.schemaHintErrorArgumentsNotFitTool(`${e.fehler.slice(0, 6).join("; ")}`);
   if (e.entfernt.length) return localizedCopy.schemaHintNoteUnrequestedFieldsHaveNot(`${e.entfernt.slice(0, 8).join(", ")}`);
   return null;

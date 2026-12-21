@@ -3,7 +3,7 @@
 import { middlewaresAuthMessages as localizedCopy } from "../locales/de";
 import type { Request, Response, NextFunction } from "express";
 import { logger } from "../lib/logger";
-import { gleicherToken as sameToken } from "./safeguards";
+import { sameToken } from "./safeguards";
 
 /*
  * Bearer-Auth for the private API. Always stay open: /healthz Railways Healthcheck — otherwise the

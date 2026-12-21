@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { istTelnyx as isTelnyx, telnyxAnfrage as telnyxEnquiry, telnyxSipRegion } from "./telnyx";
+import { isTelnyx, telnyxEnquiry, telnyxSipRegion } from "./telnyx";
 
 const ANCHORS = ["Latency", "Frankfurt, Germany", "Amsterdam, Netherlands", "London, UK"] as const;
 type Status = "not_checked" | "unchanged" | "updated" | "unavailable" | "configuration_mismatch" | "verification_failed" | "failed";
 type Check<T> = { status: Status; before: T | null; after: T | null; httpStatus?: number; code?: string };
-type PhoneAudioSetup = {
+export type PhoneAudioSetup = {
   enabled: boolean; sipRegion: string | null;
   mediaAnchor: Check<string>; hdVoice: Check<boolean>;
 };
@@ -25,7 +25,7 @@ function failed<T>(check: Check<T>, error: unknown): void {
  * the destination network and SDP negotiation. This never changes monitoring.
  */
 let setup: Promise<PhoneAudioSetup> | undefined;
-function configurePhoneAudioOnce(): Promise<PhoneAudioSetup> {
+export function configurePhoneAudioOnce(): Promise<PhoneAudioSetup> {
   return setup ??= configurePhoneAudio();
 }
 async function configurePhoneAudio(): Promise<PhoneAudioSetup> {

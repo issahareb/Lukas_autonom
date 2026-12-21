@@ -28,7 +28,7 @@ globalThis.__dbKaputt = false;
 const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
 globalThis.__schritte = [];
 export const episodesTable = t("episoden");
-export const laufSchritteTable = t("schritte");
+export const runStepsTable = t("schritte");
 export const eq = (f, w) => (z) => z[f] === w;
 export const isNull = (f) => (z) => z[f] === null || z[f] === undefined;
 export const lt = (f, w) => (z) => new Date(z[f]).getTime() < new Date(w).getTime();

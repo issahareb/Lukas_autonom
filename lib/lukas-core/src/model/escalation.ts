@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelEscalationMessages as localizedCopy } from "../locales/de.ts";
 import type { LukasProvider, ModelRoute } from "./model-router";
-import { stufe as tier, version, type AutoKatalog as AutoCatalog } from "./auto-selection";
+import { tier, version, type AutoCatalog } from "./auto-selection";
 
 /*
  * Escalation to premium models — only if the operator allows it. The automatic choice never takes a
@@ -23,34 +23,34 @@ let allowed = false;
 let providerSwitchAllowed = false;
 let candidates: Partial<Record<LukasProvider, string>> = {};
 
-function setEscalationAllowed(value: unknown): void {
+export function setEscalationAllowed(value: unknown): void {
   allowed = value === true;
 }
-function escalationAllowed(): boolean {
+export function escalationAllowed(): boolean {
   return allowed;
 }
-function setProviderSwitchAllowed(value: unknown): void {
+export function setProviderSwitchAllowed(value: unknown): void {
   providerSwitchAllowed = value === true;
 }
-function providerSwitchIsAllowed(): boolean {
+export function providerSwitchIsAllowed(): boolean {
   return providerSwitchAllowed;
 }
 
-type ModelSwitch = { zeit: string; von: string; nach: string; grund: string; anbieterGewechselt: boolean };
+export type ModelSwitch = { zeit: string; von: string; nach: string; grund: string; anbieterGewechselt: boolean };
 const LOG_MAX = 100;
 const SAME_WINDOW_MS = 10 * 60_000;
 let log: ModelSwitch[] = [];
 let observer: ((w: ModelSwitch) => void) | null = null;
 
 /** Last model change, latest first. */
-function modelSwitchLog(): readonly ModelSwitch[] {
+export function modelSwitchLog(): readonly ModelSwitch[] {
   return [...log].reverse();
 }
 /** Additional report to the outside (e.g. to the server log). */
-function atModelSwitch(f: ((w: ModelSwitch) => void) | null): void {
+export function atModelSwitch(f: ((w: ModelSwitch) => void) | null): void {
   observer = f;
 }
-function emptyModelSwitchLog(): void {
+export function emptyModelSwitchLog(): void {
   log = [];
 }
 
@@ -81,7 +81,7 @@ function latest(ids: string[]): string | undefined {
 }
 
 /** The strongest model per connected provider: Premium, otherwise the latest big one. */
-function premiumCandidates(catalog: AutoCatalog): Partial<Record<LukasProvider, string>> {
+export function premiumCandidates(catalog: AutoCatalog): Partial<Record<LukasProvider, string>> {
   const out: Partial<Record<LukasProvider, string>> = {};
   for (const a of catalog) {
     if (!a.verbunden) continue;
@@ -94,14 +94,14 @@ function premiumCandidates(catalog: AutoCatalog): Partial<Record<LukasProvider, 
   return out;
 }
 
-function setPremiumCandidates(k: Partial<Record<LukasProvider, string>>): void {
+export function setPremiumCandidates(k: Partial<Record<LukasProvider, string>>): void {
   candidates = Object.freeze({ ...k });
 }
-function premiumCandidatesNow(): Partial<Record<LukasProvider, string>> {
+export function premiumCandidatesNow(): Partial<Record<LukasProvider, string>> {
   return candidates;
 }
 
-type Difficulty = {
+export type Difficulty = {
   /** Rounds in a row in which tools failed. */
   fehlrunden?: number;
   /** How often the server had to "work on" */
@@ -110,11 +110,11 @@ type Difficulty = {
   runde?: number;
 };
 
-const ESCALATION_FROM_FAILED_ROUNDS = 2;
-const ESCALATION_FROM_ROUND = 25;
+export const ESCALATION_FROM_FAILED_ROUNDS = 2;
+export const ESCALATION_FROM_ROUND = 25;
 
 /** Why escalate – or zero, if the task is not (yet) difficult. */
-function escalationReason(s: Difficulty): string | null {
+export function escalationReason(s: Difficulty): string | null {
   if ((s.fehlrunden ?? 0) >= ESCALATION_FROM_FAILED_ROUNDS) return `${s.fehlrunden} Runden in Folge gescheitert`;
   if ((s.weiterHinweise ?? 0) >= 1) return localizedCopy.escalationReasonAnswerWasUnfinished;
   if ((s.runde ?? 0) >= ESCALATION_FROM_ROUND) return localizedCopy.escalationReasonAlreadyRoundsWithoutCompletion(`${s.runde}`);
@@ -126,7 +126,7 @@ function escalationReason(s: Difficulty): string | null {
  * recommender); another connected only if the operator has allowed the change of provider. null: not
  * allowed, no reason, no candidate or already premium.
  */
-function escalatedRoute(route: ModelRoute, s: Difficulty): ModelRoute | null {
+export function escalatedRoute(route: ModelRoute, s: Difficulty): ModelRoute | null {
   if (!allowed) return null;
   const reasonValue = escalationReason(s);
   if (!reasonValue) return null;

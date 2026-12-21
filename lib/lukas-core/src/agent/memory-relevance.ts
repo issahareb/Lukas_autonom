@@ -31,7 +31,7 @@ const GENERIC = new Set(localizedCopy.splitGenericUntilWhenMustMustMust.split(/\
 
 // German stemming removes common suffixes and preserves umlauts.
 const ENDINGS = ["ierten", "innen", "ungen", "ierte", "iert", "heit", "keit", "ung", "in", "en", "er", "es", "em", "e", "n", "s", "t"];
-function stem(word: string): string {
+export function stem(word: string): string {
   // A single final letter will only disappear from a trunk of 5 characters: otherwise "Operators
   // Dog" will become "Operator" and any memory about Operator will fit.
   for (const e of ENDINGS) if (word.length - e.length >= (e.length === 1 ? 5 : 4) && word.endsWith(e)) return word.slice(0, -e.length);
@@ -64,7 +64,7 @@ const splitValue = (text: string) => {
  * mentor went down in the everyday noise. The weights are calculated per question from the
  * candidates that the search loaded anyway — no index, no global state.
  */
-function rarity(query: string, texts: readonly string[]): (word: string) => number {
+export function rarity(query: string, texts: readonly string[]): (word: string) => number {
   return rarityOf(queryWords(query), texts);
 }
 
@@ -225,7 +225,7 @@ export function boundedMemory(hits: Array<{ text: string }>, maxChars = 6000, qu
 
 // The memory adapter only delivers already authorized candidates, no global database, no
 // cross-account cache.
-async function searchApproved<T>(
+export async function searchApproved<T>(
   load: () => Promise<readonly T[]>,
   evaluate: (hitsValue: T) => number,
   limit: number,

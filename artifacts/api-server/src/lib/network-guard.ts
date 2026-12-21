@@ -59,7 +59,7 @@ function v6Private(ip: string): boolean {
 }
 
 /** Is this IP in the private, local or otherwise non-public area? */
-function isInternalAddress(ip: string): boolean {
+export function isInternalAddress(ip: string): boolean {
   const art = net.isIP(ip);
   // What doesn't go through cleanly as IP is rejected instead of guessed. This is exactly where
   // libraries have stumbled: "0177.0.0.1" reads one as text, the operating system resolver as
@@ -68,23 +68,23 @@ function isInternalAddress(ip: string): boolean {
   return art === 4 ? v4Private(ip) : v6Private(ip);
 }
 
-export class ZielAbgelehnt extends Error {}
+export class DestinationRejected extends Error {}
 
 /**
  * Can you ask for this address? Throws if not. Solution included: the name alone says nothing.
  */
-type TestedGoal = { url: URL; adresse: string; familie: 4 | 6 };
+export type ValidatedDestination = { url: URL; adresse: string; familie: 4 | 6 };
 
-async function checkGoal(rawUrl: string): Promise<TestedGoal> {
+export async function validateDestination(rawUrl: string): Promise<ValidatedDestination> {
   let url: URL;
   try {
     url = new URL(rawUrl);
   } catch {
-    throw new ZielAbgelehnt(localizedCopy.checkGoalNoValidAddress(`${String(rawUrl).slice(0, 200)}`));
+    throw new DestinationRejected(localizedCopy.checkGoalNoValidAddress(`${String(rawUrl).slice(0, 200)}`));
   }
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new ZielAbgelehnt(
+    throw new DestinationRejected(
       localizedCopy.checkGoalOnlyHttpHttpsAreAllowed(`${url.protocol}`),
     );
   }
@@ -105,16 +105,16 @@ async function checkGoal(rawUrl: string): Promise<TestedGoal> {
       const hits = await lookup(host, { all: true });
       addresses.push(...hits.map((t) => t.address));
     } catch {
-      throw new ZielAbgelehnt(localizedCopy.checkGoalNameCouldNotResolved(`${host}`));
+      throw new DestinationRejected(localizedCopy.checkGoalNameCouldNotResolved(`${host}`));
     }
   }
 
-  if (addresses.length === 0) throw new ZielAbgelehnt(localizedCopy.checkGoalNoAddress(`${host}`));
+  if (addresses.length === 0) throw new DestinationRejected(localizedCopy.checkGoalNoAddress(`${host}`));
 
   // A name with two A-records, one of which is 127.0.0.1, would otherwise be a game of wizarding.
   for (const addressValue of addresses) {
     if (isInternalAddress(addressValue)) {
-      throw new ZielAbgelehnt(
+      throw new DestinationRejected(
         localizedCopy.checkGoalPointsThatSInternalAddress(`${host}`, `${addressValue}`) +
           localizedCopy.checkGoalLukasDoesNotGoOver +
           localizedCopy.checkGoalIfRequestComesForeignMail,
@@ -145,7 +145,7 @@ async function checkGoal(rawUrl: string): Promise<TestedGoal> {
  * unchanged. A self-made "write IP to the URL instead of host" would invalidate any HTTPS
  * certificate — or worse, tempt it to turn off the check.
  */
-async function safeFetch(
+export async function safeFetch(
   rawUrl: string,
   init: RequestInit & { maxWeiterleitungen?: number } = {},
 ): Promise<Response> {
@@ -153,7 +153,7 @@ async function safeFetch(
   let goal = rawUrl;
 
   for (let sprung = 0; sprung <= maxRedirects; sprung++) {
-    const { url, adresse: addressValue } = await checkGoal(goal);
+    const { url, adresse: addressValue } = await validateDestination(goal);
 
     const options: RequestInit & { dispatcher?: unknown } = {
       ...rest,
@@ -197,11 +197,13 @@ async function safeFetch(
     goal = new URL(next, url).toString();
   }
 
-  throw new ZielAbgelehnt(localizedCopy.safeFetchTooManyRedirects);
+  throw new DestinationRejected(localizedCopy.safeFetchTooManyRedirects);
 }
 
 // Preserve the existing module API for consumers.
 export { isInternalAddress as istInterneAdresse };
-export type { TestedGoal as GeprueftesZiel };
-export { checkGoal as pruefeZiel };
+export type { ValidatedDestination as GeprueftesZiel };
+export { validateDestination as pruefeZiel };
 export { safeFetch as sicherFetch };
+
+export { DestinationRejected as ZielAbgelehnt };

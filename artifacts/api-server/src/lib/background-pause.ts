@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { selbststartGesperrt as autoStartBlocked } from "./emergency-stop-state";
+import { autoStartBlocked } from "./emergency-stop-state";
 /**
  * Persistent pause for self-started work. Read at execution time as well as
  * scheduler startup; user-requested chat and telephone turns remain available.
@@ -9,10 +9,10 @@ import { selbststartGesperrt as autoStartBlocked } from "./emergency-stop-state"
  * Just the configuration. For start-up decisions: a later released emergency stop should not be used
  * to disable the workers until the next restart.
  */
-function pauseConfigured(): boolean {
+export function pauseConfigured(): boolean {
   return (process.env.LUKAS_BACKGROUND_PAUSED ?? "false").trim().toLowerCase() === "true";
 }
-const goalEventsConfigured = () =>
+export const goalEventsConfigured = () =>
   supervised() && process.env.LUKAS_GOAL_EVENTS_ONLY === "true";
 
 export function backgroundPaused(): boolean {

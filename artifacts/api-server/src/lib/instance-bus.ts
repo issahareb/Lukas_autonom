@@ -17,27 +17,27 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { logger } from "./logger";
 
-const CHANNEL = "lukas_ereignis";
-const INSTANCE_ID = randomUUID();
+export const CHANNEL = "lukas_ereignis";
+export const INSTANCE_ID = randomUUID();
 
-type Role = "alles" | "web" | "worker";
-function lukasRole(env: NodeJS.ProcessEnv = process.env): Role {
+export type Role = "alles" | "web" | "worker";
+export function lukasRole(env: NodeJS.ProcessEnv = process.env): Role {
   const r = String(env.LUKAS_ROLLE ?? "").trim().toLowerCase();
   return r === "web" || r === "worker" ? r : "alles";
 }
 /** Does background work occur in this instance? */
-function backgroundHere(env: NodeJS.ProcessEnv = process.env): boolean {
+export function backgroundHere(env: NodeJS.ProcessEnv = process.env): boolean {
   return lukasRole(env) !== "web";
 }
 
-type Event =
+export type Event =
   | { art: "notstopp" }
   | { art: "stopp"; conversationId: number };
 
 type Envelope = Event & { von: string };
 
 /** Only known, well-formed events; everything else is rejected. */
-function readEnvelope(raw: string | undefined): Envelope | null {
+export function readEnvelope(raw: string | undefined): Envelope | null {
   if (!raw || raw.length > 2000) return null;
   try {
     const j = JSON.parse(raw) as Record<string, unknown>;
@@ -63,20 +63,20 @@ function senderPool(): pg.Pool | null {
 }
 
 /** Let's never throw: local effect is already there. */
-async function sendEvent(e: Event): Promise<void> {
+export async function sendEvent(e: Event): Promise<void> {
   const p = senderPool();
   if (!p) return;
   try { await p.query("SELECT pg_notify($1, $2)", [CHANNEL, JSON.stringify({ ...e, von: INSTANCE_ID })]); }
   catch (err) { logger.warn({ err, art: e.art }, "Unsent instance event"); }
 }
 
-type Recipient = { notstopp: () => unknown; stopp: (conversationId: number) => unknown };
+export type Recipient = { notstopp: () => unknown; stopp: (conversationId: number) => unknown };
 
 let listener: pg.Client | null = null;
 let active = false;
 let againTimer: ReturnType<typeof setTimeout> | undefined;
 
-function startInstanceBus(reception: Recipient, waitingTimeMs = 5_000): void {
+export function startInstanceBus(reception: Recipient, waitingTimeMs = 5_000): void {
   if (active || !process.env.DATABASE_URL) return;
   active = true;
   const connectValue = async (): Promise<void> => {
@@ -111,7 +111,7 @@ function startInstanceBus(reception: Recipient, waitingTimeMs = 5_000): void {
   void connectValue();
 }
 
-async function stopInstanceBus(): Promise<void> {
+export async function stopInstanceBus(): Promise<void> {
   active = false;
   if (againTimer) clearTimeout(againTimer);
   againTimer = undefined;
@@ -122,7 +122,7 @@ async function stopInstanceBus(): Promise<void> {
 }
 
 /** For diagnosis and tests. */
-function instanceBusConnected(): boolean { return listener !== null; }
+export function instanceBusConnected(): boolean { return listener !== null; }
 
 // Preserve the existing module API for consumers.
 export { CHANNEL as KANAL };

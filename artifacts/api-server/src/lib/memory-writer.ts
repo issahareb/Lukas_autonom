@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMemoryWriterMessages as localizedCopy } from "../locales/de";
-import { projektSchluessel as projectKey } from "./project-aliases";
+import { projectKey } from "./project-aliases";
 /*
  * Memory writer — the only place to write into long-term memory. Principle against false memories:
  * model text is NEVER automatically stored as truth. Evidence levels: 0 = own thought 1 = own

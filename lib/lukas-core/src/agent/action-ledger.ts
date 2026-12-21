@@ -11,16 +11,16 @@ import { agentActionLedgerMessages as localizedCopy } from "../locales/de.ts";
  */
 import { createHash } from "node:crypto";
 
-type ActionStatus = "erfolgreich" | "fehlgeschlagen" | "unklar";
+export type ActionStatus = "erfolgreich" | "fehlgeschlagen" | "unklar";
 
-type Book = {
+export type Book = {
   offeneUnklare(tool: string, fp: string): Promise<{ id: number }[]>;
   /** zero: an identical action is reserved or unclear. */
   reserviere(tool: string, fp: string, context: number | string | undefined): Promise<number | null>;
   schliesse(id: number, status: ActionStatus, result: string): Promise<void>;
 };
 
-type ActionLedgerOptions = {
+export type ActionLedgerOptions = {
   /** Who clears unclear actions; appears in the answer to the model. */
   klaerer?: string;
   /** Where the clarification happens. */
@@ -29,7 +29,7 @@ type ActionLedgerOptions = {
 };
 
 /** Recognize tool result as failure (text or JSON with status). */
-function isFailure(result: string): boolean {
+export function isFailure(result: string): boolean {
   const text = result.trim();
   // Subject text is user data. It can describe an unrelated failure.
   if (/^E-Mail vom Mailserver akzeptiert\. An: [^|\n]+ \| Betreff: .* \| Message-ID: .+/s.test(text)) return false;
@@ -57,7 +57,7 @@ function isFailure(result: string): boolean {
 }
 
 /** Key independent of the order of arguments. */
-function stable(value: unknown): string {
+export function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (value && typeof value === "object") {
     return `{${Object.keys(value as object)
@@ -69,7 +69,7 @@ function stable(value: unknown): string {
 }
 
 /** Same calculation as shippingblocke.fingerprint: existing entries remain valid. */
-function actionFingerprint(tool: string, input: unknown): string {
+export function actionFingerprint(tool: string, input: unknown): string {
   return createHash("sha256")
     .update([tool, stable(input)].map(String).join(" "))
     .digest("hex")
@@ -117,7 +117,7 @@ export function purchaseEffect(tool: string, input: Record<string, unknown> = {}
 }
 
 /** Errors in which the action may have arrived at the opposite party. */
-function isOutcomeUncertain(err: unknown): boolean {
+export function isOutcomeUncertain(err: unknown): boolean {
   const e = err as { name?: string; code?: string; message?: string } | null;
   const text = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? String(err)}`;
   return /AbortError|TimeoutError|ETIMEDOUT|ECONNRESET|EPIPE|socket hang up|fetch failed|network|timed? ?out|Zeitlimit/i.test(
@@ -125,7 +125,7 @@ function isOutcomeUncertain(err: unknown): boolean {
   );
 }
 
-async function withActionLedger(
+export async function withActionLedger(
   tool: string,
   input: Record<string, unknown>,
   context: number | string | undefined,

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-function PhoneHint({ id, onRecording }: { id: number; onRecording: (active: boolean) => void }) {
+export function PhoneHint({ id, onRecording }: { id: number; onRecording: (active: boolean) => void }) {
   const t = useT();
   const [text, setText] = useState("");
   const [status, setStatus] = useState("");

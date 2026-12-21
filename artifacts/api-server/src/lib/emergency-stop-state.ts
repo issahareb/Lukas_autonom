@@ -10,18 +10,18 @@ import { libEmergencyStopStateMessages as localizedCopy } from "../locales/de";
 let emergencyStop: { aktiv: boolean; grund: string } = { aktiv: false, grund: "" };
 let startupLock: string | null = null;
 
-function emergencyStopActive(): boolean { return emergencyStop.aktiv; }
-function emergencyStopReason(): string { return emergencyStop.grund; }
-function setEmergencyStopState(active: boolean, reason = ""): void { emergencyStop = { aktiv: active, grund: active ? reason : "" }; }
+export function emergencyStopActive(): boolean { return emergencyStop.aktiv; }
+export function emergencyStopReason(): string { return emergencyStop.grund; }
+export function setEmergencyStopState(active: boolean, reason = ""): void { emergencyStop = { aktiv: active, grund: active ? reason : "" }; }
 
 /** A start test has failed: self-started work is missing, chat and telephone continue to run. */
-function lockAutoStart(reason: string): void { startupLock = reason; }
-function startupLockReason(): string | null { return startupLock; }
+export function lockAutoStart(reason: string): void { startupLock = reason; }
+export function startupLockReason(): string | null { return startupLock; }
 
 /** Can Luke start something on his own? */
-function autoStartBlocked(): boolean { return emergencyStop.aktiv || startupLock !== null; }
+export function autoStartBlocked(): boolean { return emergencyStop.aktiv || startupLock !== null; }
 
-function emergencyStopNotice(tool: string): string {
+export function emergencyStopNotice(tool: string): string {
   return localizedCopy.emergencyStopNoticeNotStopActivivalHasNot(`${tool}`) +
     (emergencyStop.grund ? ` (Grund: ${emergencyStop.grund.slice(0, 200)})` : "") +
     localizedCopy.emergencyStopNoticeReadTellMeHonestlyThat;

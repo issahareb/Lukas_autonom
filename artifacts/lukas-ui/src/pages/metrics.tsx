@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import ExternalWebsiteStats from "@/components/external-site-stats";
 import WebsiteActivity from "@/components/website-activity";
 import Usage from "@/components/usage";
 import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Seite as Page, Fehler as Error } from "@/components/page";
+import { Page, Error } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Activity, AlertTriangle, Info, Inbox, ShieldCheck, Wrench } from "lucide-react";
 

@@ -7,7 +7,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Notstopp as EmergencyStop } from "./emergency-stop";
+import { EmergencyStop } from "./emergency-stop";
 
 type Call = { url: string; init?: RequestInit };
 function server(stand: object, uncertain: object[] = []): Call[] {

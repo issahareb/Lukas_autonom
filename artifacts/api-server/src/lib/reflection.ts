@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { libReflectionMessages as localizedCopy } from "../locales/de";
-import { ohneAuftragsKontext as withoutJobContext } from "./usage-job";
+import { withoutJobContext } from "./usage-job";
 import { backgroundPaused } from "./background-pause";
 import { db } from "@workspace/db";
 import { diaryTable, goalsTable, messages, memoriesTable } from "@workspace/db";
@@ -20,7 +20,7 @@ import { queryRows } from "./vps-db";
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
-import { betreiberName as operatorName } from "./operator";
+import { operatorName } from "./operator";
 
 const REFLECTION_COOLDOWN_MS = 6 * 60 * 60 * 1000; // max. one auto-reflection every 6h
 

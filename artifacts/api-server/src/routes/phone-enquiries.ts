@@ -4,7 +4,7 @@ import { routesPhoneEnquiriesMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { pool } from "@workspace/db";
 import { z } from "zod";
-import { telefonNummer as phoneNumber } from "../lib/phone-number";
+import { phoneNumber } from "../lib/phone-number";
 import { logger } from "../lib/logger";
 
 const router = Router();

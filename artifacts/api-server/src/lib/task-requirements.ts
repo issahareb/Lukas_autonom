@@ -19,7 +19,7 @@ export function inputOnlyDraft(task = ""): boolean {
  * inside it. Keep this gate conservative: ambiguous or combined action requests
  * keep normal routing. Discovery and memory lookup remain available.
  */
-function isAnswerDraft(task: string): boolean {
+export function isAnswerDraft(task: string): boolean {
   const text = task.trim();
   if (inputOnlyDraft(text)) return true;
   if (!text || text.length > 6000) return false;
@@ -40,7 +40,7 @@ function isAnswerDraft(task: string): boolean {
   return create && (vorlage || (onlyChat && limited) || synthetic);
 }
 
-const ANSWER_DRAFT_RULE = localizedCopy.jobRequiresResponseTemplateChat;
+export const ANSWER_DRAFT_RULE = localizedCopy.jobRequiresResponseTemplateChat;
 
 /** A matching request offers a search tool. It never authorizes or invokes it. */
 export function requestsPublicSearch(task: string): boolean {

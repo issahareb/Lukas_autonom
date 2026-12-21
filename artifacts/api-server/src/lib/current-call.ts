@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Current SIP sessions, separate from the last status persisted by a webhook. */
 const sessions = new Map<string, string>();
-function recordPhoneSession(sessionId: string, contextId: string) {
+export function recordPhoneSession(sessionId: string, contextId: string) {
   sessions.set(sessionId, contextId);
 }
-function removePhoneSession(sessionId: string) {
+export function removePhoneSession(sessionId: string) {
   sessions.delete(sessionId);
 }
 
-function currentCall<T extends {
+export function currentCall<T extends {
   ergebnis: string; kontextId: string | null; createdAt: Date;
 }>(call: T, nowValue = Date.now()): T {
   if (!["gewaehlt", "klingelt", "angenommen", "verbunden"].includes(call.ergebnis)) return call;

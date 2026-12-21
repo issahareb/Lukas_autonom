@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import type { ToolStep } from './tool-steps';
-type Clarification = { surface: 'lukas-rueckfrage'; id: string; conversationId: number; fragen: { frage: string; optionen?: string[] }[] };
-function clarificationOff(steps: ToolStep[], conversationId: number | null): Clarification | null {
+export type Clarification = { surface: 'lukas-rueckfrage'; id: string; conversationId: number; fragen: { frage: string; optionen?: string[] }[] };
+export function clarificationFromSteps(steps: ToolStep[], conversationId: number | null): Clarification | null {
   for (const step of [...steps].reverse()) {
     if (!step.ok || !['frage_betreiber','mcp_call'].includes(step.tool)) continue;
     try {
@@ -18,7 +18,7 @@ function clarificationOff(steps: ToolStep[], conversationId: number | null): Cla
   }
   return null;
 }
-function ClarificationWindow({ frage: question, busy, antworten: answersValue }: { frage: Clarification; busy: boolean; antworten: (text: string) => Promise<boolean> }) {
+export function ClarificationWindow({ frage: question, busy, antworten: answersValue }: { frage: Clarification; busy: boolean; antworten: (text: string) => Promise<boolean> }) {
   const t = useT();
   const [open, setOpen] = useState(true);
   const [answers, setAnswers] = useState<string[]>(() => {
@@ -62,5 +62,5 @@ function ClarificationWindow({ frage: question, busy, antworten: answersValue }:
 
 // Preserve the existing module API for consumers.
 export type { Clarification as Rueckfrage };
-export { clarificationOff as rueckfrageAus };
+export { clarificationFromSteps as rueckfrageAus };
 export { ClarificationWindow as RueckfrageFenster };

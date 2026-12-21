@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
-import { stabil as stable } from "./action-ledger.ts";
+import { stable } from "./action-ledger.ts";
 import { parseStrictJson } from "./strict-json.ts";
 
 // An optional operator-pinned purchase adapter. No fields are taken from a

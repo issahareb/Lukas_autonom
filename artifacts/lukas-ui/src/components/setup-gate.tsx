@@ -2,22 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useT } from "@/lib/i18n";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, type EinrichtungsStand as SetupStand } from "@/lib/lukas-api";
+import { api, type SetupStatus } from "@/lib/lukas-api";
 
 const Setup = lazy(() => import("@/pages/setup-wizard"));
-const Handover = lazy(() => import("@/components/handover").then((m) => ({ default: m.Uebergabe })));
+const Handover = lazy(() => import("@/components/handover").then((m) => ({ default: m.Handover })));
 
-type SetupContext = { stand: SetupStand | null; neuLaden: () => Promise<void>; oeffnen: () => void };
+type SetupContext = { stand: SetupStatus | null; neuLaden: () => Promise<void>; oeffnen: () => void };
 const Context = createContext<SetupContext>({ stand: null, neuLaden: async () => {}, oeffnen: () => {} });
-const useSetup = () => useContext(Context);
+export const useSetup = () => useContext(Context);
 
 /*
  * If the stand cannot be loaded (server older, short offline), it continues without an assistant –
  * no one should stand in front of an empty page just because a query fails.
  */
-function SetupGate({ children }: { children: ReactNode }) {
+export function SetupGate({ children }: { children: ReactNode }) {
   const t = useT();
-  const [stand, setStand] = useState<SetupStand | null>(null);
+  const [stand, setStand] = useState<SetupStatus | null>(null);
   const [checked, setChecked] = useState(false);
   const [pending, setPending] = useState(false);
   // After completion: Dashboard already renders (loads in the background), the handover is above it.
@@ -25,7 +25,7 @@ function SetupGate({ children }: { children: ReactNode }) {
 
   const newLoad = useCallback(async () => {
     try {
-      const s = await api<SetupStand>("/lukas/einrichtung");
+      const s = await api<SetupStatus>("/lukas/einrichtung");
       setStand(s);
       setPending(s?.eingerichtet === false);
     } catch {

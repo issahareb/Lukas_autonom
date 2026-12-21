@@ -4,7 +4,7 @@ import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, ArrowLeft, Check, ChevronRight, Copy, Loader2, X } from "lucide-react";
-import { ARTEN as KINDS, BEREICHE as AREAS, bereich as area, type Knoten as Nodes } from "./model";
+import { KINDS, AREAS, area, type Nodes } from "./model";
 
 type Connection = { knoten: Nodes; beziehung: string; key: string };
 type Props = {
@@ -23,7 +23,7 @@ const colorValue = (k: Nodes) =>
   k.art === "identitaet" ? "#e8f2ff" : AREAS[area(k.art)].farbe;
 
 /** Full text and relationships share the same navigation. */
-function BrainEntry(props: Props) {
+export function BrainEntry(props: Props) {
   const t = useT();
   const { knoten: nodes, verbindungen: connections } = props;
   const [view, setView] = useState<"inhalt" | "verbindungen">("inhalt");

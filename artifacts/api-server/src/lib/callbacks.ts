@@ -2,16 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libCallbacksMessages as localizedCopy } from "../locales/de";
 /** Durable user-requested calls. No model runs in the scheduler. */
-import { notstoppAktiv as emergencyStopActive } from "./emergency-stop-state";
+import { emergencyStopActive } from "./emergency-stop-state";
 import { randomUUID } from "node:crypto";
 import { calendarInstant } from "@workspace/lukas-core/agent/calendar-instant";
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
-import { findeTelefonKontakte as findPhoneContacts } from "./phone-contacts";
-import { normalisiere as normalize, starteAnrufMitStatus as startCallWithStatus } from "./phone";
+import { findPhoneContacts } from "./phone-contacts";
+import { normalize, startCallWithStatus } from "./phone";
 
 type Job = { id: string; kontakt_id: number | null; nummer: string; anlass: string; faellig_am: Date; status: string; conversation_id: number | null };
-function callbackTime(input: { in_minuten?: unknown; zeitpunkt?: unknown; timeZone?: unknown }, now = Date.now()): Date {
+export function callbackTime(input: { in_minuten?: unknown; zeitpunkt?: unknown; timeZone?: unknown }, now = Date.now()): Date {
   if ((input.in_minuten !== undefined) === (input.zeitpunkt !== undefined)) throw new Error(localizedCopy.callbackTimeSpecifyExactlyOneTimeMinuten);
   let at: number;
   if (input.in_minuten !== undefined) {
@@ -25,7 +25,7 @@ function callbackTime(input: { in_minuten?: unknown; zeitpunkt?: unknown; timeZo
   if (!Number.isFinite(at) || at < now + 30_000 || at > now + 30 * 86400_000) throw new Error(localizedCopy.callbackTimeCallBackTimeMustFuture);
   return new Date(at);
 }
-async function planeCallback(input: Record<string, unknown>, ctx: { telefonOwnerContactId?: number; conversationId?: number; signal?: AbortSignal },
+export async function scheduleCallback(input: Record<string, unknown>, ctx: { telefonOwnerContactId?: number; conversationId?: number; signal?: AbortSignal },
   record?:import("@workspace/lukas-core/agent/effect-receipt").RecordEvidence) {
   const at = callbackTime(input);
   const target = typeof input.nummer === "string" ? input.nummer.trim() : "";
@@ -62,11 +62,11 @@ async function planeCallback(input: Record<string, unknown>, ctx: { telefonOwner
   } catch (error) { await client.query("ROLLBACK").catch(() => {}); throw error; }
   finally { client.release(); }
 }
-async function callbackStatus() {
+export async function callbackStatus() {
   const { rows } = await pool.query("SELECT r.id, r.kontakt_id, r.faellig_am, r.status, r.ergebnis, r.anruf_id, r.updated_at, a.ergebnis AS anruf_status FROM lukas_rueckrufe r LEFT JOIN lukas_telefon_anrufe a ON a.kontext_id=r.anruf_id ORDER BY r.created_at DESC LIMIT 30");
   return rows;
 }
-async function cancelCallback(id: string) {
+export async function cancelCallback(id: string) {
   const { rows } = await pool.query("UPDATE lukas_rueckrufe SET status='storniert', updated_at=now() WHERE id=$1 AND status='geplant' RETURNING id,status", [id]);
   if (!rows.length) throw new Error(localizedCopy.cancelCallbackNotCancelledOrderMissingHas);
   return rows[0];
@@ -80,7 +80,7 @@ async function finish(id: string, status: string, message: string, callId?: stri
     SELECT 'Rückrufauftrag ' || id, $3, $2 <> 'gestartet' FROM done`, [id,status,message,callId ?? null]);
 }
 /** One batch, also used by integration tests with a fake dialer. */
-async function executeCallbacksOff(dial = startCallWithStatus) {
+export async function runCallbacks(dial = startCallWithStatus) {
   await pool.query(`WITH expired AS (
     UPDATE lukas_rueckrufe SET status=CASE WHEN status='startet' THEN 'unklar' ELSE 'verpasst' END,
       ergebnis=CASE WHEN status='startet' THEN 'Ausführung unterbrochen; Anbieterstatus prüfen. Keine automatische Wiederholung.' ELSE 'Rückruf mehr als 15 Minuten überfällig; nicht nachträglich angerufen.' END, updated_at=now()
@@ -109,20 +109,20 @@ async function executeCallbacksOff(dial = startCallWithStatus) {
 }
 let timer: ReturnType<typeof setInterval> | undefined;
 let running: Promise<void> | undefined;
-function startCallbacks() {
+export function startCallbacks() {
   if (timer) return;
-  const tick = () => { if (!running) running = executeCallbacksOff().catch(() => logger.error("Recall queue could not be processed")).finally(() => { running=undefined; }); };
+  const tick = () => { if (!running) running = runCallbacks().catch(() => logger.error("Recall queue could not be processed")).finally(() => { running=undefined; }); };
   // Explicit user jobs must run even if unsolicited autonomous work is paused.
   timer=setInterval(tick,5000); timer.unref(); tick();
   logger.info("Call back queue active (5 seconds)");
 }
-async function stopCallbacks() { if (timer) clearInterval(timer); timer=undefined; await running; }
+export async function stopCallbacks() { if (timer) clearInterval(timer); timer=undefined; await running; }
 
 // Preserve the existing module API for consumers.
 export { callbackTime as rueckrufZeit };
-export { planeCallback as planeRueckruf };
+export { scheduleCallback as planeRueckruf };
 export { callbackStatus as rueckrufStatus };
 export { cancelCallback as storniereRueckruf };
-export { executeCallbacksOff as fuehreRueckrufeAus };
+export { runCallbacks as fuehreRueckrufeAus };
 export { startCallbacks as startRueckrufe };
 export { stopCallbacks as stopRueckrufe };

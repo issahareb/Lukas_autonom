@@ -18,8 +18,8 @@ import { insertRevision, reviewRevision, SkillConflict } from "./skill-revisions
 import { logger } from "./logger";
 
 import {
-  anleitungAusJson as guideOffJson, bilanzen as summaries, gruppen as groups, ohneGeheimnisse as withoutSecrets, parseSkillMd, pruefeAnleitung as checkGuide, rohUrl as rawUrl,
-  taskFingerprint, sourceExampleKeys, type Gruppe as Group, type Lauf as Run,
+  guideFromJson, summaries, groups, withoutSecrets, parseSkillMd, checkGuide, rawUrl,
+  taskFingerprint, sourceExampleKeys, type Group, type Run,
 } from "./skill-learning-core";
 export * from "./skill-learning-core";
 
@@ -41,7 +41,7 @@ async function createDraftAn(input: {
   return { id: r.id, name, version, warnungen: warnings };
 }
 
-async function skillImport(input: { text?: unknown; url?: unknown }): Promise<string> {
+export async function importSkill(input: { text?: unknown; url?: unknown }): Promise<string> {
   if (!privateKnowledgeAllowed()) throw new SkillConflict();
   let raw = typeof input.text === "string" ? input.text : "";
   let url = "";
@@ -51,7 +51,7 @@ async function skillImport(input: { text?: unknown; url?: unknown }): Promise<st
     const source = new URL(url);
     if (source.username || source.password || source.search || source.hash || cleanKnowledge(url) !== url)
       throw new RangeError("Use a public link without embedded credentials or query parameters.");
-    const { sicherFetch: safeFetch } = await import("./network-guard");
+    const { safeFetch } = await import("./network-guard");
     const res = await safeFetch(url, { signal: AbortSignal.timeout(15000), headers: { Accept: "text/markdown,text/plain,*/*" } });
     if (!res.ok) throw new RangeError(localizedCopy.skillImportHttpWhenRetrieved(`${res.status}`));
     raw = (await res.text()).slice(0, 40000);
@@ -65,7 +65,7 @@ async function skillImport(input: { text?: unknown; url?: unknown }): Promise<st
 }
 
 /** Chat runs of the last days: answers with tool steps + the request before. */
-async function loadRuns(days = 30, limitValue = 1500): Promise<Run[]> {
+export async function loadRuns(days = 30, limitValue = 1500): Promise<Run[]> {
   if (!privateKnowledgeAllowed()) return [];
   const since = new Date(Date.now() - days * 24 * 3600 * 1000);
   // Bind each answer to its own closest preceding user turn. Independent
@@ -120,7 +120,7 @@ async function distill(g: Group): Promise<string | null> {
   if (!m) return null;
   let j: Record<string, unknown>;
   try { j = JSON.parse(m[0]); } catch { return null; }
-  const a = guideOffJson(j);
+  const a = guideFromJson(j);
   if (!a || !a.beschreibung) return null;
   const s = await createDraftAn({ ...a, herkunft: "destilliert", quelle: {
     signatur: g.signatur, laeufe: g.laeufe.map(l => l.messageId).slice(0, 20),
@@ -129,10 +129,10 @@ async function distill(g: Group): Promise<string | null> {
   return s.name;
 }
 
-type MaintainResult = { laeufe: number; neu: string[]; befoerdert: string[]; zurueck: string[]; schwach: string[] };
+export type MaintainResult = { laeufe: number; neu: string[]; befoerdert: string[]; zurueck: string[]; schwach: string[] };
 
 /** Review safely from consolidation or on operator request. */
-async function skillMaintain(opts: { hoechstensNeu?: number } = {}): Promise<MaintainResult> {
+export async function maintainSkills(opts: { hoechstensNeu?: number } = {}): Promise<MaintainResult> {
   const runs = await loadRuns();
   const erg: MaintainResult = { laeufe: runs.length, neu: [], befoerdert: [], zurueck: [], schwach: [] };
   if (!privateKnowledgeAllowed()) return erg;
@@ -166,14 +166,14 @@ async function skillMaintain(opts: { hoechstensNeu?: number } = {}): Promise<Mai
     try { const n = await distill(g); if (n) erg.neu.push(n); }
     catch (err) { logger.warn({ err, signatur: g.signatur }, "Skill distillation failed"); }
   }
-  const { skillCacheLeeren: skillCacheClear } = await import("./skills");
-  skillCacheClear();
+  const { clearSkillCache } = await import("./skills");
+  clearSkillCache();
   logger.info(erg, "Skill-care completed");
   return erg;
 }
 
 // Preserve the existing module API for consumers.
-export { skillImport as skillImportieren };
+export { importSkill as skillImportieren };
 export { loadRuns as ladeLaeufe };
 export type { MaintainResult as PflegeErgebnis };
-export { skillMaintain as skillPflege };
+export { maintainSkills as skillPflege };

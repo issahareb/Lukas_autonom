@@ -8,7 +8,7 @@ import { checkWorkspaceSubmission } from "./workspace-exports";
 import { needsObservation, checkObservation, observationTool } from "./workspace-evidence";
 import { workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
 import { webSearch } from "./web-search";
-import { inputOnlyDraft, waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
+import { inputOnlyDraft, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable } from "@workspace/db";
@@ -24,27 +24,27 @@ import { MCP_TOOL_PREFIX, activeServers, callMcpTool, orderChannel } from "./mcp
 import { reviewTool, type ConnectorReview } from "./mcp-contract";
 import { submitOrder } from "./order-resolution";
 import type { ReceiptBook, RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
-import { runSubagent, subagentUebersicht as subagentOverview, createSubagent, fixError } from "./subagents";
-import { meldeDichBeimBetreiber as reportYouDuringOperator } from "./notify";
-import { starteAnruf as startCall } from "./phone";
-import { telefonStatus as phoneStatus } from "./phone-status";
-import { telefonKontakte as phoneContacts } from "./phone-contacts";
+import { runSubagent, subagentOverview, createSubagent, fixError } from "./subagents";
+import { notifyOperator } from "./notify";
+import { startCall } from "./phone";
+import { phoneStatus } from "./phone-status";
+import { phoneContacts } from "./phone-contacts";
 import type { OwnerCallGrant } from "./owner-call-grant";
-import { fehlerGruppen as errorGroups } from "./debug-log";
-import { verbrauchsUebersicht as usageOverview } from "./ai/model-client";
+import { errorGroups } from "./debug-log";
+import { usageOverview } from "./ai/model-client";
 import { logger } from "./logger";
-import { checkPolicy, setMcpRiskTiers, policyHinweis as policyHint, markiereFremdinhalt as markExternalContent, riskFor } from "./policy";
-import { notstoppAktiv as emergencyStopActive, notstoppMeldung as emergencyStopNotice } from "./emergency-stop-state";
-import { brauchtAktionsbuch as needsActionLedger, mitAktionsbuch as withActionLedger } from "./action-ledger";
-import { istCachebar, readOnce, leseCacheLeeren } from "./read-cache";
-import { sendeSms as sendSms } from "./sms";
+import { checkPolicy, setMcpRiskTiers, policyHint, markExternalContent, riskFor } from "./policy";
+import { emergencyStopActive, emergencyStopNotice } from "./emergency-stop-state";
+import { needsActionLedger, withActionLedger } from "./action-ledger";
+import { canCacheRead, readOnce, invalidateReads } from "./read-cache";
+import { sendSms } from "./sms";
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { completedBrowserPlan } from "./browser-receipt";
-import { bedienePage as operatePage, type Schritt as Step } from "./browser";
-import { merkeBild as recordImage, bildschirmfotoErlaubt as screenshotAllowed } from "./image-storage";
-import { merkeZielArbeit as recordGoalWork, zielBilanz as goalSummary, bilanzZeile as summaryLine } from "./goal-summary";
-import { zugangFuer as accessFor } from "./credentials";
-import { nurEinmal as onlyOnce } from "./send-guard";
+import { operatePage, type Step } from "./browser";
+import { recordImage, screenshotAllowed } from "./image-storage";
+import { recordGoalWork, goalSummary, summaryLine } from "./goal-summary";
+import { accessFor } from "./credentials";
+import { onlyOnce } from "./send-guard";
 import { emailReservation } from "./email-envelope";
 
 export { LUKAS_TOOLS } from "./lukas-tool-catalog";
@@ -386,7 +386,7 @@ export async function executeLukasTool(
   await ctx.lease?.check();
   // External impact: make a reservation beforehand, then complete it (see Action Book.ts).
   if (needsActionLedger(name)) {
-    leseCacheLeeren();
+    invalidateReads();
     try {
       const completed=await withActionLedger(name, input, ctx.conversationId, async (ref) => {
         ctx.signal?.throwIfAborted();
@@ -401,16 +401,16 @@ export async function executeLukasTool(
         return output;
       }, undefined, decision.authorization, ctx.workStep);
       return publish(completed);
-    } finally { leseCacheLeeren(); }
+    } finally { invalidateReads(); }
   }
   // Read sharing never bypasses authorization or crosses an effect boundary.
   const readOnly = riskFor(name, input, ctx.conversationId) === "R0";
-  if (readOnly && istCachebar(name) && !(ctx.lease && name==="firmenwissen_lesen"))
+  if (readOnly && canCacheRead(name) && !(ctx.lease && name==="firmenwissen_lesen"))
     return readOnce(name, input, () => runToolImplementation(name, input, ctx), ctx.signal);
-  if (!readOnly) leseCacheLeeren();
+  if (!readOnly) invalidateReads();
   try {
     return publish(await runToolImplementation(name, input, ctx,undefined,stage?.record,connector));
-  } finally { if (!readOnly) leseCacheLeeren(); }
+  } finally { if (!readOnly) invalidateReads(); }
 }
 
 async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number, record?:RecordEvidence, connector?:ConnectorReview): Promise<string> {
@@ -431,27 +431,27 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace") throw Error("Unavailable tool.");
       return checkSchedule(input);
     case 'frage_betreiber': {
-      const { frageBetreiber: questionOperator } = await import('./ask-operator');
-      return questionOperator(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
+      const { askOperator } = await import('./ask-operator');
+      return askOperator(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
     }
     case "lese_website_kennzahlen": {
-      const { leseWebsiteKennzahlen: readWebsiteMetrics } = await import("./website-metrics");
+      const { readWebsiteMetrics } = await import("./website-metrics");
       return await readWebsiteMetrics(input);
     }
     case "lese_anfragen": {
-      const { leseAnfragen: readEnquiries } = await import("./read-enquiries");
+      const { readEnquiries } = await import("./read-enquiries");
       return await readEnquiries(input);
     }
     case "plane_rueckruf": {
-      const { planeRueckruf: planeCallback } = await import("./callbacks");
-      return await planeCallback(input, ctx,record);
+      const { scheduleCallback } = await import("./callbacks");
+      return await scheduleCallback(input, ctx,record);
     }
     case "rueckruf_status": {
-      const { rueckrufStatus: callbackStatus } = await import("./callbacks");
+      const { callbackStatus } = await import("./callbacks");
       return JSON.stringify(await callbackStatus());
     }
     case "storniere_rueckruf": {
-      const { storniereRueckruf: cancelCallback } = await import("./callbacks");
+      const { cancelCallback } = await import("./callbacks");
       const result=await cancelCallback(String(input.id ?? ""));
       if (result.status==="storniert") record?.({kind:"callback",status:"cancelled",destination:String(result.id),reference:String(result.id)});
       return JSON.stringify(result);
@@ -462,7 +462,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return JSON.stringify({ ok: true, expression, surface: "lukas-web-chat" });
     }
     case "firmenwissen_lesen": {
-      const { wissenJetzt: knowledgeNow, ladeWissen: loadKnowledge } = await import("./profile");
+      const { knowledgeNow, loadKnowledge } = await import("./profile");
       const id = Number(input.id);
       const allValue = ctx.lease && Number.isSafeInteger(id) && id>0 ? [await ctx.lease.readKnowledge(id)] :
         knowledgeNow().length ? knowledgeNow() : await loadKnowledge();
@@ -478,7 +478,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         : hits.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
     }
     case "firmenwissen_speichern": {
-      const { legeWissenAn: createKnowledgeAn, aendereWissen: changeKnowledge } = await import("./profile");
+      const { createKnowledge, changeKnowledge } = await import("./profile");
       const dataValue = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
         oeffentlich: input.oeffentlich === true, quelle: "chat" };
       const replaced = Number(input.ersetzt);
@@ -486,7 +486,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         const e = await changeKnowledge(replaced, dataValue);
         return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : localizedCopy.runToolImplementationNoCompanyKnowledgeNothingChanged(`${replaced}`);
       }
-      const e = await createKnowledgeAn(dataValue);
+      const e = await createKnowledge(dataValue);
       return localizedCopy.runToolImplementationCompanyKnowledgeStored(`${e.id}`, `${e.titel}`, `${e.bereich}`, `${e.oeffentlich ? localizedCopy.publicScope : localizedCopy.internalScope}`);
     }
     case "save_memory": {
@@ -498,26 +498,26 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         : localizedCopy.runToolImplementationRememberingSaved(String(saved.id));
     }
     case "lies_ergebnis": {
-      const { liesAusschnitt: liesExcerpt } = await import("./ai/result-store");
-      return liesExcerpt(input.ref, input.offset, input.laenge);
+      const { readResultSlice } = await import("./ai/result-store");
+      return readResultSlice(input.ref, input.offset, input.laenge);
     }
     case "skill_lesen": {
-      const { skillLesen: skillRead } = await import("./skills");
-      return await skillRead(input.name);
+      const { readSkill } = await import("./skills");
+      return await readSkill(input.name);
     }
     case "skill_entwerfen": {
-      const { skillEntwerfen: skillDraft } = await import("./skills");
-      try { return await skillDraft(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
+      const { draftSkill } = await import("./skills");
+      try { return await draftSkill(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
       catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
     }
     case "skill_importieren": {
-      const { skillImportieren: skillImport } = await import("./skill-learning");
-      try { return await skillImport(input as { url?: unknown; text?: unknown }); }
+      const { importSkill } = await import("./skill-learning");
+      try { return await importSkill(input as { url?: unknown; text?: unknown }); }
       catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotImported(`${err.message}`) : Promise.reject(err); }
     }
     case "plane_dauerauftrag": {
-      const { legeDauerauftragAn: createRecurringJobAn } = await import("./schedule");
-      try { const a = await createRecurringJobAn(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
+      const { createRecurringJob } = await import("./schedule");
+      try { const a = await createRecurringJob(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
       catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
     }
     case "create_goal": {
@@ -653,13 +653,13 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return await startCall(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true,record);
     case "telefon_hinweis": {
       if (!ctx.conversationId) return localizedCopy.runToolImplementationHintsUseFieldWhenPhone;
-      const { telefonHinweis: phoneHint } = await import("./phone-notice");
+      const { phoneHint } = await import("./phone-notice");
       return await phoneHint(Number(input.anruf_id), String(input.text ?? ""), ctx.conversationId > 0 ? ctx.conversationId : undefined);
     }
     case "telefon_status":
       return await phoneStatus(input);
     case "telefon_einrichtung":
-      return (await import("./phone-setup")).telefonEinrichtungsStand();
+      return (await import("./phone-setup")).phoneSetupStatus();
     case "telefon_kontakte":
       return await phoneContacts(typeof input.suche === "string" ? input.suche : "");
     case "github_read_path":
@@ -680,13 +680,13 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         signal: ctx.signal,
       });
     case "read_usage": {
-      const { fallstudienBericht: caseStudiesReport, formatiereFallstudie: formatCaseStudy } = await import("./usage-case-study");
+      const { caseStudiesReport, formatCaseStudy } = await import("./usage-case-study");
       return formatCaseStudy(await caseStudiesReport({von:input.von,bis:input.bis,vergleichVon:input.vergleichVon,vergleichBis:input.vergleichBis}));
     }
     case "read_diagnostics":
       return await readDiagnose(typeof input.stunden === "number" ? input.stunden : 24);
     case "melde_dich_beim_betreiber":
-      return await reportYouDuringOperator({
+      return await notifyOperator({
         betreff: String(input.betreff ?? ""),
         text: String(input.text ?? ""),
         dringend: input.dringend === true,
@@ -980,7 +980,7 @@ export async function mcpCallByName(
  * Apply to each tool what the policy says about it — instead of someone writing it in the
  * description and obsolete it there.
  */
-function withPolicyHint(
+export function withPolicyHint(
   tools: OpenAI.Chat.Completions.ChatCompletionTool[],
 ): OpenAI.Chat.Completions.ChatCompletionTool[] {
   // Recheck after merging the stable prefix with discovered tools.

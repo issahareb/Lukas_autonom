@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { db, versandTable as deliveryTable } from "@workspace/db";
+import { db, deliveryTable } from "@workspace/db";
 import { and, eq, lt } from "drizzle-orm";
 import { logger } from "./logger";
 
 const windowMs = Number(process.env.LUKAS_VERSAND_FENSTER_MS ?? 600_000);
-type DeliveryResult<T> = { wiederholung: boolean; ergebnis: T | string; uncertain?: boolean };
+export type DeliveryResult<T> = { wiederholung: boolean; ergebnis: T | string; uncertain?: boolean };
 
 function isUniquenessConflict(error: unknown): boolean {
   // Drizzle wraps PostgreSQL errors. A network error must never be treated
@@ -17,7 +17,7 @@ function isUniquenessConflict(error: unknown): boolean {
 /** Reserve before transport. Only a *completed* reservation may age out.
  * An interrupted/ambiguous delivery requires deliberate operator review.
  */
-async function onlyOnce<T>(
+export async function onlyOnce<T>(
   art: string,
   key: string,
   work: () => Promise<T>,
@@ -73,6 +73,7 @@ async function onlyOnce<T>(
   return { wiederholung: false, ergebnis: result };
 }
 
-export { deliveryKey as fingerabdruck } from "./delivery-key";
+export { deliveryKey, deliveryKey as fingerabdruck } from "./delivery-key";
+// Preserve the existing module API for consumers.
 export type { DeliveryResult as VersandErgebnis };
 export { onlyOnce as nurEinmal };

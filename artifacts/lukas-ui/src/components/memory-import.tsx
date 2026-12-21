@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useSprache as useLanguage, useT } from "@/lib/i18n";
+import { useLanguage, useT } from "@/lib/i18n";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ClipboardCopy, FileUp, Loader2, Sparkles, ArrowLeft, FileJson, MoreHorizontal, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { KI_ANBIETER as AI_PROVIDER, importPrompt, type KiAnbieter as AiProvider } from "@/lib/ai-providers";
-import { KiLogo as AiLogo } from "@/components/ai-logo";
-import { api, leseDatei as readFile, type ErinnerungsVorschlag as MemoryProposal } from "@/lib/lukas-api";
+import { AI_PROVIDER, importPrompt, type AiProvider } from "@/lib/ai-providers";
+import { AiLogo } from "@/components/ai-logo";
+import { api, readFile, type MemoryProposal } from "@/lib/lukas-api";
 
 /*
  * Retrieve reminders from another AI app (or Lukas export) used in the setup wizard and settings.
@@ -19,14 +19,14 @@ import { api, leseDatei as readFile, type ErinnerungsVorschlag as MemoryProposal
  * blocked. In the setup assistant, its next button controls the sequence (control + onmode); the
  * component has its own button, e.g. in the settings.
  */
-type ImportState = { aktion: { text: string; aus?: boolean } | null; laedt: boolean };
-type ImportControls = { weiter: () => void };
+export type ImportState = { aktion: { text: string; aus?: boolean } | null; laedt: boolean };
+export type ImportControls = { weiter: () => void };
 
 // Cutting long answers (hundreds of memories) into parts: each request remains fast, the output of
 // the model is not cut off, and the progress is real instead of being done.
 const PART_CHARACTERS = 5000;
 const STORAGE_BLOCK = 200;
-function partsText(text: string, max = PART_CHARACTERS): string[] {
+export function partsText(text: string, max = PART_CHARACTERS): string[] {
   const parts: string[] = [];
   let currentValue = "";
   for (const line of text.split(/\r?\n/)) {
@@ -50,7 +50,7 @@ const IMPORT_PARTS = [
   { key: "profil", label: "Profil", tabelle: "lukas_profil" },
 ] as const;
 
-function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZustand: onState, steuerung: controls }: {
+export function MemoryImport({ onFertig: onDone, onAbschluss: onCompletion, onZustand: onState, steuerung: controls }: {
   onFertig?: (count: number) => void;
   /** "No, that's it" after an import (assistant: next step). */
   onAbschluss?: () => void;

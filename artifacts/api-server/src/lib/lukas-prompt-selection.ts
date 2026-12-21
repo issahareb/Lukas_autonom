@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libLukasPromptSelectionMessages as localizedCopy } from "../locales/de";
 import { LUKAS_SOUL } from "./lukas-soul";
-import { istAntwortEntwurf as isAnswerDraft, requestsPublicSearch, ANTWORT_ENTWURF_REGEL as ANSWER_DRAFT_RULE } from "./task-requirements";
+import { isAnswerDraft, requestsPublicSearch, ANSWER_DRAFT_RULE } from "./task-requirements";
 
 /**
  * The soul remains fully in the repository. The model always has the same core; extensive
@@ -32,7 +32,7 @@ const FIXED = [
   section(localizedCopy.sectionEmotionalReality),
 ].join("\n\n");
 
-const LUKAS_PROMPT_CORE = [
+export const LUKAS_PROMPT_CORE = [
   localizedCopy.joinAreLukasActionReadyAi,
   localizedCopy.joinPersistentMemoryDatabaseRetrievedSpecifically,
   localizedCopy.joinAvailableToolsAreCurrentTool,
@@ -49,14 +49,14 @@ const LUKAS_PROMPT_CORE = [
   "</tool_execution>",
 ].join("\n");
 
-type LukasPromptBuildingBlocks = {
+export type LukasPromptBuildingBlocks = {
   stabil: string;
   dynamisch: string;
   module: string[];
 };
 
 /** All decisions are deterministic: same task -> same prompt. */
-function chooseLukasPrompt(task = ""): LukasPromptBuildingBlocks {
+export function chooseLukasPrompt(task = ""): LukasPromptBuildingBlocks {
   if (isAnswerDraft(task)) {
     return { stabil: LUKAS_PROMPT_CORE, dynamisch: ANSWER_DRAFT_RULE, module: ['antwort-entwurf'] };
   }

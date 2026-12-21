@@ -5,7 +5,7 @@ import type OpenAI from "openai";
 import { callLukasModel } from "./model-client";
 import { routeLukasVoiceModel } from "./model-router";
 import { logger } from "../logger";
-import { hatMedien as hatMedia } from "../../../../../lib/lukas-core/src/model/media";
+import { containsMedia } from "../../../../../lib/lukas-core/src/model/media";
 import {canPolish,keepFaithfulRewrite} from "@workspace/lukas-core/agent/answer-review";
 import {reviewComplete} from "@workspace/lukas-core/agent/review-verdict";
 
@@ -27,7 +27,7 @@ export async function renderLukasVoice(opts: {
   // Lukas is already familiar with the working round; a second token bill is optional.
   if (process.env.LUKAS_VOICE_POLISH?.trim().toLowerCase() !== "true") return draft;
   // Polishing prose never justifies forwarding an attachment to a second route.
-  if (hatMedia(opts.conversation) || !canPolish(draft)) return draft;
+  if (containsMedia(opts.conversation) || !canPolish(draft)) return draft;
 
   const route = routeLukasVoiceModel();
 

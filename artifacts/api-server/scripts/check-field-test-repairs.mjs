@@ -9,8 +9,8 @@ const dir = mkdtempSync(join(process.cwd(), ".praxis-check-"));
 try {
   const stub = join(dir, "db.mjs");
   writeFileSync(stub, `
-    export const verbrauchAuftraege = { id: "id", name: "auftraege" };
-    export const verbrauchAufrufe = { name: "aufrufe" };
+    export const usageJobs = { id: "id", name: "auftraege" };
+    export const usageCalls = { name: "aufrufe" };
     export const logger = { info() {}, warn() {}, error() {} };
     globalThis.__rows = { auftraege: new Map(), aufrufe: [] };
     export const db = { insert: table => ({ values: row => {

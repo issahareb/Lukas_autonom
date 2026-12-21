@@ -17,13 +17,13 @@ import { libAiCredentialsMessages as localizedCopy } from "../locales/de";
  * themselves; to use them in a third-party program violates their terms and conditions and may cost
  * the account.
  */
-import { db, kiZugaengeTable as aiCredentialsTable } from "@workspace/db";
+import { db, aiCredentialsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { entschluessele as decrypt, tresorBereit as vaultReady, verschluessele as encrypt } from "./vault";
+import { decrypt, vaultReady, encrypt } from "./vault";
 import { logger } from "./logger";
 
-type AiAccessId = "openai" | "anthropic" | "google" | "openrouter" | "endpunkt";
-type AiArt = "schluessel" | "anmeldung" | "lokal";
+export type AiAccessId = "openai" | "anthropic" | "google" | "openrouter" | "endpunkt";
+export type AiCredentialKind = "schluessel" | "anmeldung" | "lokal";
 
 type Definition = {
   id: AiAccessId;
@@ -38,7 +38,7 @@ type Definition = {
   schluesselUrl: string;
 };
 
-const AI_DEFINITIONS: Definition[] = [
+export const AI_DEFINITIONS: Definition[] = [
   { id: "openai", name: "OpenAI", env: "AI_INTEGRATIONS_OPENAI_API_KEY", muster: /^sk-(?!ant-|or-)/, schluesselUrl: "https://platform.openai.com/api-keys" },
   { id: "anthropic", name: "Anthropic (Claude)", env: "ANTHROPIC_API_KEY", muster: /^sk-ant-/, schluesselUrl: "https://platform.claude.com/keys/api-keys" },
   { id: "google", name: "Google (Gemini)", env: "GEMINI_API_KEY", envAuch: ["GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY"], muster: /^AIza/, schluesselUrl: "https://aistudio.google.com/apikey" },
@@ -47,7 +47,7 @@ const AI_DEFINITIONS: Definition[] = [
 ];
 
 /** OpenAI-compatible providers and local servers as templates for "own endpoint". */
-const END_POINT_TEMPLATES: Array<{ id: string; name: string; basisUrl: string; schluessel: boolean; lokal?: boolean; schluesselUrl?: string }> = [
+export const END_POINT_TEMPLATES: Array<{ id: string; name: string; basisUrl: string; schluessel: boolean; lokal?: boolean; schluesselUrl?: string }> = [
   { id: "ollama", name: "Ollama", basisUrl: "http://127.0.0.1:11434/v1", schluessel: false, lokal: true },
   { id: "lmstudio", name: "LM Studio", basisUrl: "http://127.0.0.1:1234/v1", schluessel: false, lokal: true },
   { id: "llamacpp", name: "llama.cpp", basisUrl: "http://127.0.0.1:8080/v1", schluessel: false, lokal: true },
@@ -66,7 +66,7 @@ const END_POINT_TEMPLATES: Array<{ id: string; name: string; basisUrl: string; s
 const PLACEHOLDER = new Set(["*", "**", "***", "changeme", "your_api_key", "your_api_key_here", "your-api-key", "placeholder", "example", "dummy", "null", "none", "test"]);
 
 /** Empty, placeholder or obviously cut off? Not checking at all. */
-function isPlaceholder(value: string): boolean {
+export function isPlaceholder(value: string): boolean {
   const w = value.trim().toLowerCase();
   if (w.length < 8 || PLACEHOLDER.has(w)) return true;
   if (w.startsWith("your_") && w.endsWith("_here")) return true;
@@ -77,7 +77,7 @@ function isPlaceholder(value: string): boolean {
 }
 
 /** Recognizes a key that obviously belongs to another provider. */
-function wrongProvider(id: AiAccessId, value: string): AiAccessId | null {
+export function wrongProvider(id: AiAccessId, value: string): AiAccessId | null {
   const w = value.trim();
   if (id === "endpunkt") return null;
   for (const d of AI_DEFINITIONS) {
@@ -88,7 +88,7 @@ function wrongProvider(id: AiAccessId, value: string): AiAccessId | null {
 }
 
 /** Only the last four signs — enough to recognize, too little to abuse. */
-function mask(value: string): string {
+export function mask(value: string): string {
   const w = value.trim();
   return w.length <= 8 ? "••••" : `••••${w.slice(-4)}`;
 }
@@ -117,7 +117,7 @@ function basis(url: string): string {
 }
 
 /** Check an access without storing it. Provides the number of models. */
-async function checkAccess(id: AiAccessId, keyValue: string | undefined, basisUrl?: string): Promise<number> {
+export async function checkAccess(id: AiAccessId, keyValue: string | undefined, basisUrl?: string): Promise<number> {
   const key = keyValue?.trim() ?? "";
   try {
     if (id === "openai") return await modelsRetrieve(`${basis(process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ?? "https://api.openai.com/v1")}/models`, { Authorization: `Bearer ${key}` });
@@ -174,7 +174,7 @@ function apply(z: Line[]): void {
   setForAgent("LUKAS_LOCAL_API_KEY", clear(e));
 }
 
-async function loadAiCredentials(): Promise<void> {
+export async function loadAiCredentials(): Promise<void> {
   try {
     lines = await db.select().from(aiCredentialsTable);
     apply(lines);
@@ -183,21 +183,21 @@ async function loadAiCredentials(): Promise<void> {
   }
 }
 
-type AccessStand = {
+export type CredentialStatus = {
   id: AiAccessId;
   name: string;
   verbunden: boolean;
   /** hoster = variable at the hoster, dashboard = connected here */
   quelle: "hoster" | "dashboard" | null;
-  art?: AiArt;
+  art?: AiCredentialKind;
   hinweis?: string;
   basisUrl?: string | null;
   bezeichnung?: string | null;
   schluesselUrl: string;
 };
 
-function aiCredentialsOverview(): { zugaenge: AccessStand[]; vorlagen: typeof END_POINT_TEMPLATES; tresor: boolean } {
-  const credentials = AI_DEFINITIONS.map((d): AccessStand => {
+export function aiCredentialsOverview(): { zugaenge: CredentialStatus[]; vorlagen: typeof END_POINT_TEMPLATES; tresor: boolean } {
+  const credentials = AI_DEFINITIONS.map((d): CredentialStatus => {
     const hoster = [d.env, ...(d.envAuch ?? []), ...(d.id === "endpunkt" ? ["LUKAS_LOCAL_BASE_URL"] : [])].some((n) => fromHoster.has(n));
     const z = lines.find((r) => r.id === d.id);
     let hint: string | undefined;
@@ -206,7 +206,7 @@ function aiCredentialsOverview(): { zugaenge: AccessStand[]; vorlagen: typeof EN
       id: d.id, name: d.id === "endpunkt" && z?.bezeichnung ? z.bezeichnung : d.name,
       verbunden: hoster || !!z,
       quelle: hoster ? "hoster" : z ? "dashboard" : null,
-      art: z?.art as AiArt | undefined,
+      art: z?.art as AiCredentialKind | undefined,
       hinweis: hint, basisUrl: z?.basisUrl ?? null, bezeichnung: z?.bezeichnung ?? null,
       schluesselUrl: d.schluesselUrl,
     };
@@ -214,40 +214,40 @@ function aiCredentialsOverview(): { zugaenge: AccessStand[]; vorlagen: typeof EN
   return { zugaenge: credentials, vorlagen: END_POINT_TEMPLATES, tresor: vaultReady() };
 }
 
-export class ZugangsFehler extends Error {}
+export class CredentialError extends Error {}
 
 /**
  * Check, lock, store, apply. throws access errors with a message that you can show to the operator
  * (never with the key in it).
  */
-async function connectAi(input: { id: string; schluessel?: unknown; basisUrl?: unknown; bezeichnung?: unknown; art?: AiArt }): Promise<{ modelle: number }> {
+export async function connectAi(input: { id: string; schluessel?: unknown; basisUrl?: unknown; bezeichnung?: unknown; art?: AiCredentialKind }): Promise<{ modelle: number }> {
   const def = AI_DEFINITIONS.find((d) => d.id === input.id);
-  if (!def) throw new ZugangsFehler("Unbekannter Anbieter.");
+  if (!def) throw new CredentialError("Unbekannter Anbieter.");
   const keyValue = typeof input.schluessel === "string" ? input.schluessel.trim() : "";
   const basisUrl = typeof input.basisUrl === "string" ? input.basisUrl.trim() : "";
   const nameValue = typeof input.bezeichnung === "string" ? input.bezeichnung.trim().slice(0, 60) : "";
   if ([def.env, ...(def.envAuch ?? [])].some((n) => fromHoster.has(n))) {
-    throw new ZugangsFehler(localizedCopy.connectAiAlreadyStoredHoster(`${def.name}`, `${def.env}`));
+    throw new CredentialError(localizedCopy.connectAiAlreadyStoredHoster(`${def.name}`, `${def.env}`));
   }
 
   if (def.id === "endpunkt") {
     let url: URL;
-    try { url = new URL(basisUrl); } catch { throw new ZugangsFehler(localizedCopy.connectAiPleaseProvideFullAddressE); }
-    if (!/^https?:$/.test(url.protocol)) throw new ZugangsFehler(localizedCopy.connectAiOnlyHttpHttpsAddresses);
-    if (keyValue && isPlaceholder(keyValue)) throw new ZugangsFehler(localizedCopy.connectAiLooksLikePlaceholderNotReal);
+    try { url = new URL(basisUrl); } catch { throw new CredentialError(localizedCopy.connectAiPleaseProvideFullAddressE); }
+    if (!/^https?:$/.test(url.protocol)) throw new CredentialError(localizedCopy.connectAiOnlyHttpHttpsAddresses);
+    if (keyValue && isPlaceholder(keyValue)) throw new CredentialError(localizedCopy.connectAiLooksLikePlaceholderNotReal);
   } else {
-    if (!keyValue) throw new ZugangsFehler(localizedCopy.connectAiPleaseInsertKey);
-    if (isPlaceholder(keyValue)) throw new ZugangsFehler(localizedCopy.connectAiLooksLikePlaceholderNotReal);
+    if (!keyValue) throw new CredentialError(localizedCopy.connectAiPleaseInsertKey);
+    if (isPlaceholder(keyValue)) throw new CredentialError(localizedCopy.connectAiLooksLikePlaceholderNotReal);
     const other = wrongProvider(def.id, keyValue);
-    if (other) throw new ZugangsFehler(localizedCopy.connectAiThatSKeyNot(`${AI_DEFINITIONS.find((d) => d.id === other)!.name}`, `${def.name}`));
+    if (other) throw new CredentialError(localizedCopy.connectAiThatSKeyNot(`${AI_DEFINITIONS.find((d) => d.id === other)!.name}`, `${def.name}`));
   }
   if ((keyValue || def.id !== "endpunkt") && !vaultReady()) {
-    throw new ZugangsFehler(localizedCopy.connectAiKeysCanOnlySavedWhen);
+    throw new CredentialError(localizedCopy.connectAiKeysCanOnlySavedWhen);
   }
 
   let modelsValue: number;
   try { modelsValue = await checkAccess(def.id, keyValue || undefined, basisUrl || undefined); }
-  catch (err) { throw new ZugangsFehler(err instanceof Error ? err.message : localizedCopy.connectAiTestFailed); }
+  catch (err) { throw new CredentialError(err instanceof Error ? err.message : localizedCopy.connectAiTestFailed); }
 
   const valuesValue = {
     art: input.art ?? (def.id === "endpunkt" && !keyValue ? "lokal" : "schluessel"),
@@ -263,7 +263,7 @@ async function connectAi(input: { id: string; schluessel?: unknown; basisUrl?: u
   return { modelle: modelsValue };
 }
 
-async function disconnectAi(id: string): Promise<boolean> {
+export async function disconnectAi(id: string): Promise<boolean> {
   if (!AI_DEFINITIONS.some((d) => d.id === id)) return false;
   const deleted = await db.delete(aiCredentialsTable).where(eq(aiCredentialsTable.id, id)).returning();
   await loadAiCredentials();
@@ -273,7 +273,7 @@ async function disconnectAi(id: string): Promise<boolean> {
 /* - - -- - --- Search for local servers - */
 
 /** Asks for the usual local addresses (fixed, no external input). */
-async function searchLocal(): Promise<Array<{ id: string; name: string; basisUrl: string; modelle: string[] }>> {
+export async function searchLocal(): Promise<Array<{ id: string; name: string; basisUrl: string; modelle: string[] }>> {
   const candidates = END_POINT_TEMPLATES.filter((v) => v.lokal);
   const results = await Promise.all(candidates.map(async (v) => {
     try {
@@ -293,25 +293,25 @@ async function searchLocal(): Promise<Array<{ id: string; name: string; basisUrl
  * Verifier and Challenge, opens openrouter.ais/auth and gets a code back. Here, it is exchanged for
  * a key belonging to the operator and revocable in his OpenRouter account.
  */
-async function openrouterLogin(code: unknown, verifier: unknown): Promise<{ modelle: number }> {
-  if (typeof code !== "string" || !/^[\w-]{8,512}$/.test(code)) throw new ZugangsFehler(localizedCopy.openrouterLoginInvalidDeclarationCode);
-  if (typeof verifier !== "string" || !/^[\w.~-]{43,128}$/.test(verifier)) throw new ZugangsFehler(localizedCopy.openrouterLoginInvalidRegistrationVerifier);
-  if (!vaultReady()) throw new ZugangsFehler(localizedCopy.openrouterLoginSignUpPossibleSoonHoster);
+export async function openRouterLogin(code: unknown, verifier: unknown): Promise<{ modelle: number }> {
+  if (typeof code !== "string" || !/^[\w-]{8,512}$/.test(code)) throw new CredentialError(localizedCopy.openrouterLoginInvalidDeclarationCode);
+  if (typeof verifier !== "string" || !/^[\w.~-]{43,128}$/.test(verifier)) throw new CredentialError(localizedCopy.openrouterLoginInvalidRegistrationVerifier);
+  if (!vaultReady()) throw new CredentialError(localizedCopy.openrouterLoginSignUpPossibleSoonHoster);
   const res = await fetch("https://openrouter.ai/api/v1/auth/keys", {
     method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
     body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }),
     signal: AbortSignal.timeout(20_000),
-  }).catch(() => { throw new ZugangsFehler(localizedCopy.resOpenrouterLoginOpenRouterNotAccessible); });
-  if (res.status === 403) throw new ZugangsFehler(localizedCopy.openrouterLoginOpenRouterHasRejectedCode);
-  if (!res.ok) throw new ZugangsFehler(`OpenRouter-Anmeldung fehlgeschlagen (HTTP ${res.status}).`);
+  }).catch(() => { throw new CredentialError(localizedCopy.resOpenrouterLoginOpenRouterNotAccessible); });
+  if (res.status === 403) throw new CredentialError(localizedCopy.openrouterLoginOpenRouterHasRejectedCode);
+  if (!res.ok) throw new CredentialError(`OpenRouter-Anmeldung fehlgeschlagen (HTTP ${res.status}).`);
   const key = String(((await res.json().catch(() => ({}))) as { key?: unknown }).key ?? "").trim();
-  if (!key) throw new ZugangsFehler(localizedCopy.openrouterLoginOpenRouterDidNotProvide);
+  if (!key) throw new CredentialError(localizedCopy.openrouterLoginOpenRouterDidNotProvide);
   return connectAi({ id: "openrouter", schluessel: key, art: "anmeldung" });
 }
 
 // Preserve the existing module API for consumers.
 export type { AiAccessId as KiZugangId };
-export type { AiArt as KiArt };
+export type { AiCredentialKind as KiArt };
 export { AI_DEFINITIONS as KI_DEFINITIONEN };
 export { END_POINT_TEMPLATES as ENDPUNKT_VORLAGEN };
 export { isPlaceholder as istPlatzhalter };
@@ -319,9 +319,11 @@ export { wrongProvider as falscherAnbieter };
 export { mask as maskiere };
 export { checkAccess as pruefeZugang };
 export { loadAiCredentials as ladeKiZugaenge };
-export type { AccessStand as ZugangStand };
+export type { CredentialStatus as ZugangStand };
 export { aiCredentialsOverview as kiZugaengeUebersicht };
 export { connectAi as verbindeKi };
 export { disconnectAi as trenneKi };
 export { searchLocal as sucheLokal };
-export { openrouterLogin as openrouterAnmeldung };
+export { openRouterLogin as openrouterAnmeldung };
+
+export { CredentialError as ZugangsFehler };

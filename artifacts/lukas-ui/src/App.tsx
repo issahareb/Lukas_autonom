@@ -3,15 +3,15 @@
 import { Suspense, lazy, useEffect } from "react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
-import { SprachProvider as LanguageProvider, useT } from "@/lib/i18n";
-import { registriereVorlader as registerPreloader, useUebergangsOrt as useTransitionalOrt } from "@/lib/transition";
+import { LanguageProvider, useT } from "@/lib/i18n";
+import { registerPreloader, useTransitionLocation } from "@/lib/transition";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Layout } from "@/components/layout";
 import { AuthGate } from "@/components/auth-gate";
-import { EinrichtungsGate as SetupGate } from "@/components/setup-gate";
+import { SetupGate } from "@/components/setup-gate";
 import NotFound from "@/pages/not-found";
 
 import Dashboard from "@/pages/dashboard";
@@ -107,7 +107,7 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <SetupGate>
-            <WouterRouter hook={useTransitionalOrt} base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+            <WouterRouter hook={useTransitionLocation} base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
               <Router />
             </WouterRouter>
           </SetupGate>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { indexImBereich as indexInArea } from "./navigation";
+import { indexInArea } from "./navigation";
 
 /*
  * Wouter gets its own location hook here. Each page change — link, navigate(), back button — goes
@@ -42,7 +42,7 @@ function directionFor(sourceValue: string, after: string, back: boolean): Direct
   return back ? "zurueck" : "vor";
 }
 
-function withTransition(change: () => void, goal = ort(), back = false) {
+export function withTransition(change: () => void, goal = ort(), back = false) {
   const doc = typeof document === "undefined" ? null : (document as Document & {
     startViewTransition?: (cb: () => void) => { finished: Promise<void> };
   });
@@ -65,7 +65,7 @@ function withTransition(change: () => void, goal = ort(), back = false) {
  */
 const preloader = new Map<string, () => Promise<unknown>>();
 const loaded = new Set<string>();
-function registerPreloader(path: string, load: () => Promise<unknown>) {
+export function registerPreloader(path: string, load: () => Promise<unknown>) {
   preloader.set(path, () => load().then(() => loaded.add(path)));
 }
 function ready(path: string): Promise<unknown> | null {
@@ -82,7 +82,7 @@ if (typeof window !== "undefined") {
   });
 }
 
-function navigate(after: string, opts: { replace?: boolean; state?: unknown } = {}) {
+export function navigate(after: string, opts: { replace?: boolean; state?: unknown } = {}) {
   const goal = new URL(after, location.href);
   if (goal.pathname + goal.search + goal.hash === location.pathname + location.search + location.hash) return;
   const changeValue = () => withTransition(() => {
@@ -95,7 +95,7 @@ function navigate(after: string, opts: { replace?: boolean; state?: unknown } = 
 }
 
 /** Location hook for <Router hook={...}>. */
-function useTransitionalOrt(): [string, typeof navigate] {
+export function useTransitionLocation(): [string, typeof navigate] {
   return [useSyncExternalStore(subscribe, () => stand, () => stand), navigate];
 }
 
@@ -103,7 +103,7 @@ function useTransitionalOrt(): [string, typeof navigate] {
  * Name an item before switching so that it morphs into the new page — for example, the clicked tile
  * of the overview in the head of the landing page.
  */
-function morphSource(el: Element | null, name = "seiten-symbol") {
+export function morphSource(el: Element | null, name = "seiten-symbol") {
   if (!(el instanceof HTMLElement)) return;
   document.querySelectorAll<HTMLElement>(`[data-morph-quelle]`).forEach((old) => {
     old.style.viewTransitionName = "";
@@ -116,7 +116,7 @@ function morphSource(el: Element | null, name = "seiten-symbol") {
 /**
  * Switching light/dark: the new look grows as a circle from the switch.
  */
-function switchToDesign(setValue: () => void, trigger?: { clientX: number; clientY: number } | null) {
+export function switchToDesign(setValue: () => void, trigger?: { clientX: number; clientY: number } | null) {
   const doc = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
   if (!doc.startViewTransition || quiet()) { setValue(); return; }
   const root = doc.documentElement;
@@ -130,6 +130,6 @@ function switchToDesign(setValue: () => void, trigger?: { clientX: number; clien
 export { withTransition as mitUebergang };
 export { registerPreloader as registriereVorlader };
 export { navigate as navigiere };
-export { useTransitionalOrt as useUebergangsOrt };
+export { useTransitionLocation as useUebergangsOrt };
 export { morphSource as morphQuelle };
 export { switchToDesign as wechsleDesign };

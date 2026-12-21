@@ -4,7 +4,7 @@
 // No JWT key discovery, signing material, provider calls or database access here.
 import { createPublicKey, randomUUID } from "node:crypto";
 import { compactVerify } from "jose";
-import { stabil as stable } from "@workspace/lukas-core/agent/action-ledger";
+import { stable } from "@workspace/lukas-core/agent/action-ledger";
 import {
   checkOrder,
   contractHash,

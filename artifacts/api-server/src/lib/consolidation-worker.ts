@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { backgroundPaused, pauseKonfiguriert as pauseConfigured } from "./background-pause";
+import { backgroundPaused, pauseConfigured } from "./background-pause";
 /*
  * Consolidation Worker — the "night" memory nurse. Daily: Confidence forfeiture of unconfirmed
  * claims, strategy evaluation from measured action results, embedding backfill, obsidian vault sync,
@@ -14,7 +14,7 @@ import { sql } from "drizzle-orm";
 import { syncObsidianVault } from "./obsidian-sync";
 import { embedNewRows } from "./memory-retrieval";
 import { logger } from "./logger";
-import { mitSperre as withLock } from "./run-lock";
+import { withLock } from "./run-lock";
 
 const CYCLE_MS = 24 * 60 * 60 * 1000;
 
@@ -95,7 +95,7 @@ export async function runConsolidation(): Promise<void> {
   const vaultDir = await syncObsidianVault();
   runGraphifyIfAvailable(vaultDir);
   // New skills from repeated successful runs, trial balance, decay.
-  await import("./skill-learning").then((m) => m.skillPflege()).catch((err) => logger.warn({ err }, "Skill-care failed"));
+  await import("./skill-learning").then((m) => m.maintainSkills()).catch((err) => logger.warn({ err }, "Skill-care failed"));
   logger.info({ decayed, embedded, prunedDebugLogs }, "Memory consolidation completed");
 }
 

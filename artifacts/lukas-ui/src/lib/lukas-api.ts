@@ -25,7 +25,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   return data as T;
 }
 
-type Profile = {
+export type Profile = {
   name: string | null;
   art: "selbststaendig" | "privat" | null;
   firma: string | null;
@@ -38,7 +38,7 @@ type Profile = {
   eingerichtet: boolean;
 };
 
-type SetupStand = {
+export type SetupStatus = {
   eingerichtet: boolean;
   profil: Profile | null;
   urheber: { name: string; portfolio: string; portfolioKurz: string; zeile: string };
@@ -48,20 +48,20 @@ type SetupStand = {
   telefon: { eingerichtet: boolean };
 };
 
-type KnowledgeProposal = { titel: string; inhalt: string; bereich: string };
-type KnowledgeEntry = KnowledgeProposal & {
+export type KnowledgeProposal = { titel: string; inhalt: string; bereich: string };
+export type KnowledgeEntry = KnowledgeProposal & {
   id: number; oeffentlich: boolean; quelle: string; quelleDetail: string | null; reihenfolge: number; createdAt: string; updatedAt: string;
 };
-type MemoryProposal = { inhalt: string; kategorie: string; wichtigkeit: number };
+export type MemoryProposal = { inhalt: string; kategorie: string; wichtigkeit: number };
 
 /** Read a text file in the browser — the server only gets the content. */
-function readFile(file: File, maxBytes = 25 * 1024 * 1024): Promise<string> {
+export function readFile(file: File, maxBytes = 25 * 1024 * 1024): Promise<string> {
   if (file.size > maxBytes) return Promise.reject(new Error(translate("The file is too large (maximum {v1} MB).", { v1: Math.round(maxBytes / 1024 / 1024) })));
   return file.text();
 }
 
 /** Downloads the complete export (with token, therefore via fetch instead of link). */
-async function loadExportDown(): Promise<void> {
+export async function downloadExport(): Promise<void> {
   const res = await fetch(`${BASE}/api/lukas/sicherung/export`, { headers: authHeaders() });
   if (!res.ok) throw new Error(translate("Export failed (HTTP {v1})", { v1: res.status }));
   const blob = await res.blob();
@@ -76,7 +76,7 @@ async function loadExportDown(): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-const AREA_NAMES: Record<string, string> = {
+export const AREA_NAMES: Record<string, string> = {
   firma: "Firma",
   angebot: "Angebot & Preise",
   referenzen: "Referenzen",
@@ -86,10 +86,10 @@ const AREA_NAMES: Record<string, string> = {
 
 // Preserve the existing module API for consumers.
 export type { Profile as Profil };
-export type { SetupStand as EinrichtungsStand };
+export type { SetupStatus as EinrichtungsStand };
 export type { KnowledgeProposal as WissensVorschlag };
 export type { KnowledgeEntry as WissensEintrag };
 export type { MemoryProposal as ErinnerungsVorschlag };
 export { readFile as leseDatei };
-export { loadExportDown as ladeExportHerunter };
+export { downloadExport as ladeExportHerunter };
 export { AREA_NAMES as BEREICH_NAMEN };

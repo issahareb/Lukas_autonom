@@ -15,11 +15,11 @@
  * LUKAS_CONTEXT_OBERGRENZE) and how much of old tool outputs remains.
  */
 
-const CONTEXT_SIGNALS = ["nachgelesen", "fenster_voll", "fehlrunden", "lange_arbeit"] as const;
-type ContextSignal = (typeof CONTEXT_SIGNALS)[number];
+export const CONTEXT_SIGNALS = ["nachgelesen", "fenster_voll", "fehlrunden", "lange_arbeit"] as const;
+export type ContextSignal = (typeof CONTEXT_SIGNALS)[number];
 
 /** What makes a model call different at the current level. */
-type ContextSetting = {
+export type ContextSetting = {
   stufe: number;
   /** Factor to the base limit of the window (chat 32k/60k, coder 400k characters). */
   faktor: number;
@@ -29,25 +29,25 @@ type ContextSetting = {
   abZeichen: number;
 };
 
-const CONTEXT_STAGES: readonly ContextSetting[] = [
+export const CONTEXT_STAGES: readonly ContextSetting[] = [
   { stufe: 0, faktor: 1, geschont: 2, abZeichen: 4_000 },
   { stufe: 1, faktor: 2, geschont: 6, abZeichen: 12_000 },
   { stufe: 2, faktor: 4, geschont: 12, abZeichen: 32_000 },
 ];
 
 /** At least as many rounds between two raises. */
-const DISTANCE = 5;
+export const DISTANCE = 5;
 
 /** On these rounds, a task is considered long work (once, not every round). */
-const LONG_TERM_WORK_ROUNDS: readonly number[] = [40, 80];
+export const LONG_TERM_WORK_ROUNDS: readonly number[] = [40, 80];
 
 /** Hard upper limit in characters, no matter at which level (protect model windows). */
-function contextUpperLimit(): number {
+export function contextUpperLimit(): number {
   const value = Number(process.env.LUKAS_CONTEXT_OBERGRENZE);
   return Number.isFinite(value) && value > 0 ? Math.floor(value) : 600_000;
 }
 
-export class KontextRegler {
+export class ContextController {
   private index = 0;
   private letzteAnhebung = -Infinity;
   private readonly gruende: Array<{ signal: ContextSignal; runde: number; stufe: number }> = [];
@@ -83,7 +83,7 @@ export class KontextRegler {
  * Derives the signals of a lap: what the model called, whether the hard limit has cut off, how many
  * laps in a row have failed.
  */
-function roundContextSignals(r: {
+export function roundContextSignals(r: {
   runde: number;
   werkzeuge: string[];
   fensterVoll?: boolean;
@@ -106,3 +106,5 @@ export { DISTANCE as ABSTAND };
 export { LONG_TERM_WORK_ROUNDS as LANGE_ARBEIT_RUNDEN };
 export { contextUpperLimit as kontextObergrenze };
 export { roundContextSignals as kontextSignaleDerRunde };
+
+export { ContextController as KontextRegler };

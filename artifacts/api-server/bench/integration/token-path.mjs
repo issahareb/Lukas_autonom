@@ -111,11 +111,11 @@ export const openai = new OpenAI({
   baseURL: "http://127.0.0.1:${port}/v1",
   maxRetries: 0,
 });
-export const verbucheTag = async () => {};
+export const recordDailyUsage = async () => {};
 export const fitLukasContext = (m) => m;
-export const passeKontextAn = (m) => ({ messages: m, weggelassen: 0 });
+export const fitContextWithStats = (m) => ({ messages: m, weggelassen: 0 });
 // Remove the marker and preserve the text. Section 2b of check-efficiency.mjs checks its position in real history.
-export const wechselndenTeilHinterVerlauf = (m, t) => m.map((x) => x.role === "system" && typeof x.content === "string" && x.content.includes(t) ? { ...x, content: x.content.split(t).join("\\n") } : x);
+export const moveDynamicContextAfterHistory = (m, t) => m.map((x) => x.role === "system" && typeof x.content === "string" && x.content.includes(t) ? { ...x, content: x.content.split(t).join("\\n") } : x);
 `,
   );
 

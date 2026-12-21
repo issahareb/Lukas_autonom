@@ -3,7 +3,7 @@
 // Keep the emergency stop on the home screen and the list of unresolved
 // actions available for operator review. Only the server confirms a change.
 import { apiMessage } from "@/lib/api-message";
-import { useSprache as useLanguage, useT } from "@/lib/i18n";
+import { useLanguage, useT } from "@/lib/i18n";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -78,7 +78,7 @@ function SmsHold({action, disabled, release}: {
   );
 }
 
-function EmergencyStop() {
+export function EmergencyStop() {
   const t = useT();
   const [stand, setStand] = useState<Stand | null>(null);
   const [uncertain, setUncertain] = useState<Action[]>([]);

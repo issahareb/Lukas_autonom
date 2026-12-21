@@ -3,16 +3,16 @@
 import { libMemoryRetrievalMessages as localizedCopy } from "../locales/de";
 import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
 import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
-import { sucheFreigegeben as searchApproved } from "../../../../lib/lukas-core/src/agent/memory-relevance";
-import { queryWords, prepareMemoryQuery, grundform as stem } from "./memory-relevance";
-import { projektGedachtnis as projectMemory } from "./project-context";
+import { searchApproved } from "../../../../lib/lukas-core/src/agent/memory-relevance";
+import { queryWords, prepareMemoryQuery, stem } from "./memory-relevance";
+import { projectMemory } from "./project-context";
 /*
  * Memory retrieval — rated searches across memories, claims, episodes AND the raw chat archive
  * stock, so not in the current model context is not synonymous with forgetting: old original
  * messages remain searchable.
  */
 import { db, pool } from "@workspace/db";
-import { rrfNormiert as rrfNormalized } from "./rrf";
+import { rrfNormalized } from "./rrf";
 import {
   memoriesTable,
   claimsTable,
@@ -22,10 +22,10 @@ import {
 } from "@workspace/db";
 import { and, desc, eq, isNull, ilike, or, inArray, sql } from "drizzle-orm";
 import { formatClaim } from "./memory-writer";
-import { graphTreffer as graphHits, erinnerungenZuKnoten as memoriesToNodes, episodenZuIds as episodesToIds } from "./memory-graph";
+import { graphHits, memoriesToNodes, episodesToIds } from "./memory-graph";
 import { logger } from "./logger";
 import { actionInCompound, identityConstraint, memoryWeight, isCurrentCopy, isCurrentInput } from "./memory-evidence";
-import { betreiberName as operatorName } from "./operator";
+import { operatorName } from "./operator";
 
 /*
  * Categories that are NOT from Operator, and not from Lukas' own work, but from strangers, and when
@@ -209,7 +209,7 @@ async function memoryCandidates({ words, aliases }: ReturnType<typeof prepareMem
  * density (ts_rank_cd, BM25-like). The GIN index from Migration 0017 makes it fast; without an index
  * or an error, the function simply does not deliver anything – the rest of the search remains.
  */
-function fullTextCandidates(query: string, limitValue = 40) {
+export function fullTextCandidates(query: string, limitValue = 40) {
   return fullTextCandidatesForTerms(queryWords(query), limitValue);
 }
 
@@ -245,7 +245,7 @@ function orExpression(words: readonly string[]): string {
   return words.slice(0, 12).join(" OR ");
 }
 
-function orQuery(query: string): string {
+export function orQuery(query: string): string {
   return orExpression(queryWords(query));
 }
 
@@ -535,7 +535,7 @@ export async function memoryContextFor(query: string, limit = 6): Promise<string
  * compare the number, throws away real hits and never notice it – it is just something missing,
  * there is nothing wrong.
  */
-function chooseWithoutDuplicate(
+export function chooseWithoutDuplicate(
   hits: MemoryHit[],
   limit: number,
   except: Set<number>,
@@ -543,7 +543,7 @@ function chooseWithoutDuplicate(
   return hits.filter((h) => !(h.kind === "memory" && except.has(h.id))).slice(0, limit);
 }
 
-async function memoryContextWithout(
+export async function memoryContextWithout(
   query: string,
   limit: number,
   except: Set<number>,

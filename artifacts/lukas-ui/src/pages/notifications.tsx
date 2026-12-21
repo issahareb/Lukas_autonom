@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { SmsAlert } from "@/components/sms-alert";
 import { isDailyReport } from "@/lib/daily-report";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { aktualisiereWartet as updatePending } from "@/hooks/use-pending";
+import { updatePending } from "@/hooks/use-pending";
 import { Textarea } from "@/components/ui/textarea";
 import { Inbox, AlertTriangle, Check, Loader2, Send } from "lucide-react";
-import { Seite as Page, Chip, Leer, Laedt as Loading, staffel as stagger } from "@/components/page";
+import { Page, Chip, EmptyState, Loading, stagger } from "@/components/page";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 
@@ -127,7 +127,7 @@ export default function Notifications() {
         {old.length > 0 && <div className="card-soft rounded-3xl p-4 text-sm space-y-2"><p>{old.length} {t("older notification(s) awaiting confirmation. They stay open until reviewed. Their current impact is unknown.")}</p><button onClick={() => setOldShow(v => !v)} className="underline">{oldShow ? t("Collapse older notifications") : t("Review older notifications")}</button></div>}
 
         {!loading && !error && rows.length === 0 && (
-          <Leer
+          <EmptyState
             icon={Inbox}
             titel={t("No notifications from Lukas yet")}
             hinweis={t("Requests for decisions, access or answers will appear here.")}

@@ -3,8 +3,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { LiveMithoeren as LiveMonitor } from "./call-monitor";
-import { aktiviereTelefonWiedergabe as activatePhonePlayback, decodeTelefonAudio as decodePhoneAudio, TelefonAudio as PhoneAudio } from "@/lib/phone-audio";
+import { LiveMonitor } from "./call-monitor";
+import { activatePhonePlayback, decodePhoneAudio, PhoneAudio } from "@/lib/phone-audio";
 
 function audioFixture() {
   const order: string[] = [], sources: Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn> }> = [];

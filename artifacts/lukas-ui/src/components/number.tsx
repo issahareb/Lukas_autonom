@@ -16,7 +16,7 @@ const standard = (n: number) => Math.round(n).toLocaleString(currentLocale());
  * value — the text is right in the DOM (for screen readers, tests, and reduced motion) from the
  * start; only the display is running.
  */
-function Number({ wert: value, format = standard, className }: { wert: number; format?: (n: number) => string; className?: string }) {
+export function AnimatedNumber({ wert: value, format = standard, className }: { wert: number; format?: (n: number) => string; className?: string }) {
   const el = useRef<HTMLSpanElement>(null);
   const before = useRef<number | null>(null);
   useEffect(() => {
@@ -35,11 +35,11 @@ function Number({ wert: value, format = standard, className }: { wert: number; f
 }
 
 /** Short form for large numbers: 182,400 → “182 thousand” */
-const short = (n: number) =>
+export const short = (n: number) =>
   n >= 1_000_000 ? translate("{v1}M", { v1: (n / 1_000_000).toLocaleString(currentLocale(), { maximumFractionDigits: 1 }) })
     : n >= 10_000 ? translate("{v1}K", { v1: Math.round(n / 1000).toLocaleString(currentLocale()) })
       : Math.round(n).toLocaleString(currentLocale());
 
 // Preserve the existing module API for consumers.
-export { Number as Zahl };
+export { AnimatedNumber as Zahl };
 export { short as kurz };

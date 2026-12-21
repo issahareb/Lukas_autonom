@@ -12,7 +12,7 @@ const REQUIRED =
 const NUMBER = /\d+(?:[.,\u00a0\u202f ]\d{3})*(?:[.,]\d+)?/g;
 
 /** "1.500" = "1500" = "1,500" = "1 500"; "49,90" = "49.9"; "10.00" = "10". */
-function normNumber(raw: string): string {
+export function normNumber(raw: string): string {
   let s = raw.replace(/[\u00a0\u202f ]/g, "");
   s = s.replace(/[.,](?=\d{3}(?!\d))/g, "");
   s = s.replace(",", ".");
@@ -20,11 +20,11 @@ function normNumber(raw: string): string {
   return s;
 }
 
-function numbersIn(text: string): string[] {
+export function numbersIn(text: string): string[] {
   return [...text.matchAll(NUMBER)].map((m) => normNumber(m[0])).filter(Boolean);
 }
 
-function knownNumbers(...sources: string[]): Set<string> {
+export function knownNumbers(...sources: string[]): Set<string> {
   return new Set(sources.flatMap(numbersIn));
 }
 
@@ -102,7 +102,7 @@ function hasFigure(known: Figures, number: string, unit: string | undefined) {
 
 /** A bare Set preserves the public helper for callers with number-only
  * knowledge. Both web and telephone use the evidence with units. */
-function checkSentence(
+export function checkSentence(
   sentence: string,
   known: Set<string> | Figures,
   visitor?: Figures,
@@ -149,7 +149,7 @@ export class SentenceBuffer {
   }
 }
 
-function replacementSentence(sentence: string, language?: "en" | "de"): string {
+export function replacementSentence(sentence: string, language?: "en" | "de"): string {
   const trailingSpace = sentence.match(/\s*$/)?.[0] ?? "";
   if (language === "en" || /\b(the|and|you|price|costs?|days?|within)\b/i.test(sentence)) {
     return "I can't confirm that exact figure here — it's best clarified personally." + (trailingSpace || " ");
@@ -157,12 +157,12 @@ function replacementSentence(sentence: string, language?: "en" | "de"): string {
   return localizedCopy.ersatzSentenceCanNotGiveExactValue + (trailingSpace || " ");
 }
 
-export type Fund = { satz: string; fehlend: string[] };
+export type FactCheckFinding = { satz: string; fehlend: string[] };
 
 /** Buffer and check an entire sentence before emitting its first fragment. */
-function factsFilter(
+export function factsFilter(
   sources: readonly string[],
-  atFund: (f: Fund) => void,
+  atFund: (f: FactCheckFinding) => void,
   language?: "en" | "de",
   visitorTurns: readonly string[] = [],
 ) {
@@ -189,7 +189,7 @@ function factsFilter(
 /** Observe spoken replies after the fact. Flush pending assistant speech
  * before accepting any new caller evidence. Transcript fragments within
  * one caller turn can be adjacent digits. Separate turns never are. */
-function factsObserver(sources: string[], atFund: (f: Fund) => void) {
+export function factsObserver(sources: string[], atFund: (f: FactCheckFinding) => void) {
   const approved = approvedFigures(sources);
   const buffer = new SentenceBuffer();
   let said = "";
@@ -231,3 +231,5 @@ export { checkSentence as pruefeSatz };
 export { replacementSentence as ersatzSatz };
 export { factsFilter as faktenFilter };
 export { factsObserver as faktenBeobachter };
+
+export type { FactCheckFinding as Fund };

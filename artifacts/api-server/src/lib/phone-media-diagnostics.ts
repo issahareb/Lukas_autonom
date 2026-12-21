@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { istTelnyx as isTelnyx, telnyxAnfrage as telnyxEnquiry } from "./telnyx";
+import { isTelnyx, telnyxEnquiry } from "./telnyx";
 
 const object = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -14,7 +14,7 @@ function codec(value: unknown): string | null {
   return typeof value === "string" && allowed.includes(value.toUpperCase()) ? value.toUpperCase() : null;
 }
 /** Narrow, read-only metadata probe. No recordings, phone numbers or provider IDs in output. */
-async function inspectRecentPhoneMedia(now = Date.now()) {
+export async function inspectRecentPhoneMedia(now = Date.now()) {
   const empty = { status: "not_checked", recordsScanned: 0, matchingRecords: 0,
     pageMayBeTruncated: false, legs: [] as Array<{ startedAt: string | null; mos: number | null; codec: string | null }> };
   if (!isTelnyx() || !process.env.TELNYX_APP_ID || !process.env.TELNYX_API_KEY) return empty;

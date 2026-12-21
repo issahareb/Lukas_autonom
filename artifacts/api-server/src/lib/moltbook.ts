@@ -75,7 +75,7 @@ export function solveMathInstruction(instructions: string): number | null {
  * is rejected instead of using it; the authorization header must never see a foreign origin. Zero is
  * given instead of a replacement goal: rather no verification than one in the wrong place.
  */
-function verificationGoal(url: string | undefined, basis = BASE): string | null {
+export function verificationGoal(url: string | undefined, basis = BASE): string | null {
   const rawValue = (url ?? "").trim() || "/verify";
 
   /*

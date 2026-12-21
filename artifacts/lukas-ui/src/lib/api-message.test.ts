@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, it } from "vitest";
 import { apiErrorKeys, apiMessage } from "./api-message";
-import { uebersetze as translateText } from "./i18n";
+import { translateText } from "./i18n";
 import { EN } from "./i18n-en";
 
 const english = (text: string) => translateText("en", text);

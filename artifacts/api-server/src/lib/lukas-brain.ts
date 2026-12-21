@@ -2,41 +2,41 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libLukasBrainMessages as localizedCopy } from "../locales/de";
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
-import { agentenRunden as agentsRounds } from "../../../../lib/lukas-core/src/agent/rounds";
+import { agentRounds } from "../../../../lib/lukas-core/src/agent/rounds";
 import { runTeamBatch as runToolBatch } from "./team-batch";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "./tool-batch";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "./work-progress";
 import { checkFinalAnswer, type ToolOutcome } from "./action-receipts";
 import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot} from "./child-results";
-import { istMisserfolg as isFailure } from "./tool-result";
-import { markiereAuftrag as markJob, mitVerbrauchsAuftrag as withUsageJob, auftragsStatus as jobStatus } from "./usage-job";
-import { zugangsFehler as accessError, werkzeugeNachFehler as toolsAfterError, gesperrteWerkzeugNamen as blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
+import { isFailure } from "./tool-result";
+import { markJob, withUsageJob, jobStatus } from "./usage-job";
+import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "./tool-selection";
 import { randomInt } from "node:crypto";
 import type OpenAI from "openai";
 import { allLukasTools, executeLukasTool } from "./lukas-tools";
-import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "./image-storage";
+import { takeImages, invalidateOldImages } from "./image-storage";
 import { withImageOmission, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
-import { merkeErfahrung as recordExperience } from "./learning";
+import { recordExperience } from "./learning";
 import { buildSystemPrompt } from "./system-prompt";
 import { ensureResultReader } from "./result-reader";
 import { revokeWorkspaceEvidence } from "./workspace-evidence";
 import { revokeToolResults } from "./ai/result-store";
-import { KontextRegler as ContextController, kontextSignaleDerRunde as roundContextSignals } from "@workspace/lukas-core/model/context-tier";
-import { eskalierteRoute as escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
-import { fuehleWerkzeug as feelTool } from "./emotion-engine";
+import { ContextController, roundContextSignals } from "@workspace/lukas-core/model/context-tier";
+import { escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
+import { feelTool } from "./emotion-engine";
 import { logger } from "./logger";
-import { fehlerText as errorText, netzDiagnose as networkDiagnose } from "./error-message";
+import { errorText, diagnoseNetwork } from "./error-message";
 import { recordDebugEvent } from "./debug-log";
 import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
 import { callLukasModel, type LukasModelResult } from "./ai/model-client";
 import { renderLukasVoice } from "./ai/voice-renderer";
-import type { VerbrauchsQuelle as UsageSource } from "./usage-source";
-import { Arbeitsschleife as AgentLoop } from "./agent-loop";
+import type { UsageSource } from "./usage-source";
+import { AgentLoop } from "./agent-loop";
 import type { OwnerCallGrant } from "./owner-call-grant";
 import type { ToolStep } from "@workspace/db";
 import { toolStep } from "./tool-step";
-import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "./final-history";
+import { completionMessages, stoppedAnswer, withoutPseudoCalls } from "./final-history";
 
 /*
  * A Lukas pass without streaming — for Kanaele like WhatsApp. Special models work internally. Only
@@ -177,7 +177,7 @@ export async function runLukasTurn(opts: {
   const context = new ContextController();
   let windowFull = false;
   let finalAnswerReceived = false;
-  const rounds = agentsRounds(loop, async (i) => {
+  const rounds = agentRounds(loop, async (i) => {
     const route = fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
       : routeLukasModel({
@@ -306,7 +306,7 @@ export async function runLukasTurn(opts: {
          * what makes read_diagnostics and self-healing live.
          */
         recordDebugEvent(`tool:${tc.name}`, err);
-        await finishWorkStep(tc, localizedCopy.toolMessagesRunError(`${networkDiagnose(err)}`), true);
+        await finishWorkStep(tc, localizedCopy.toolMessagesRunError(`${diagnoseNetwork(err)}`), true);
         message = {
           role: "tool",
           tool_call_id: tc.id,
@@ -316,7 +316,7 @@ export async function runLukasTurn(opts: {
            * and could only conclude from it to try again - even if a second attempt could never work
            * out.
            */
-          content: localizedCopy.toolMessagesRunError(`${networkDiagnose(err)}`),
+          content: localizedCopy.toolMessagesRunError(`${diagnoseNetwork(err)}`),
         };
         // A mistake thrown is the most obvious failure there is — nothing is guessed here.
         if (!opts.scopedExecutor) void recordExperience({
@@ -507,7 +507,7 @@ export async function runLukasTurn(opts: {
     if (completionError) {
       parts.push(
         localizedCopy.runLukasTurnAnswerItselfFailedMeThen +
-          `${networkDiagnose(completionError)}`,
+          `${diagnoseNetwork(completionError)}`,
       );
     } else if (!abort) {
       parts.push(

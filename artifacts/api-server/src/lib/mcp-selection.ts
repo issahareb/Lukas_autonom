@@ -34,7 +34,7 @@ const MCP_IMPORTANT: RegExp[] = [
  * Sort by purpose: Important first, within one stage the order of the server is preserved, the rest
  * hangs at the back and falls under the lid first.
  */
-function sortMcpTools<T extends { name: string }>(tools: T[]): T[] {
+export function sortMcpTools<T extends { name: string }>(tools: T[]): T[] {
   const rang = (name: string) => {
     const i = MCP_IMPORTANT.findIndex((re) => re.test(name));
     return i === -1 ? MCP_IMPORTANT.length : i;

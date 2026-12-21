@@ -4,12 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { EN } from "./i18n-en";
 
 // System locale is used until the user chooses a language explicitly.
-type Language = "de" | "en";
-type LanguagePreference = Language | "auto";
+export type Language = "de" | "en";
+export type LanguagePreference = Language | "auto";
 
 const STORAGE = "lukas_sprache";
 
-function languageFromSystem(languagesValue: readonly string[] | undefined): Language {
+export function languageFromSystem(languagesValue: readonly string[] | undefined): Language {
   const first = (languagesValue ?? []).find((s) => typeof s === "string" && s.trim()) ?? "";
   return /^de(?:[-_]|$)/i.test(first.trim()) ? "de" : "en";
 }
@@ -22,14 +22,14 @@ function systemLanguages(): readonly string[] {
   return navigator.languages?.length ? navigator.languages : [navigator.language];
 }
 
-function savedPreference(): LanguagePreference {
+export function savedPreference(): LanguagePreference {
   try {
     const w = localStorage.getItem(STORAGE);
     return w === "de" || w === "en" ? w : "auto";
   } catch { return "auto"; }
 }
 
-function activeLanguage(choice: LanguagePreference = savedPreference()): Language {
+export function activeLanguage(choice: LanguagePreference = savedPreference()): Language {
   return choice === "auto" ? languageFromSystem(systemLanguages()) : choice;
 }
 
@@ -51,7 +51,7 @@ for (const [original, english] of Object.entries(EN)) {
   labelSources.set(key, original);
 }
 
-function translateText(languageValue: Language, text: string, values?: Record<string, string | number>): string {
+export function translateText(languageValue: Language, text: string, values?: Record<string, string | number>): string {
   text = labelSources.get(text) ?? text;
   const raw = languageValue === "en" && Object.prototype.hasOwnProperty.call(EN, text) ? EN[text] : text;
   return values ? raw.replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(values, k) ? String(values[k]) : m)) : raw;
@@ -73,7 +73,7 @@ type Context = {
 
 const LanguageContext = createContext<Context | null>(null);
 
-function LanguageProvider({ children, start }: { children: ReactNode; start?: LanguagePreference }) {
+export function LanguageProvider({ children, start }: { children: ReactNode; start?: LanguagePreference }) {
   const [choice, setChoice] = useState<LanguagePreference>(start ?? savedPreference());
   const languageValue = activeLanguage(choice);
   useEffect(() => {
@@ -108,7 +108,7 @@ function contextWithoutProvider(languageValue: Language): Context {
   });
 }
 
-function useLanguage(): Context {
+export function useLanguage(): Context {
   const k = useContext(LanguageContext);
   return k ?? contextWithoutProvider(activeLanguage());
 }

@@ -17,10 +17,10 @@ import { z } from "zod";
 const DOMAIN = /^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
 const VARNAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 
-type OwnWebsite = { domain: string; tokenVar: string };
-type ExternalWebsite = { domain: string; url: string; tokenVar: string };
+export type OwnWebsite = { domain: string; tokenVar: string };
+export type ExternalWebsite = { domain: string; url: string; tokenVar: string };
 
-function ownWebsites(): OwnWebsite[] {
+export function ownWebsites(): OwnWebsite[] {
   return (process.env.LUKAS_WEBSITES ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((entry) => {
     const [domain, tokenVar] = entry.split(":").map((t) => t.trim());
     return domain && DOMAIN.test(domain.toLowerCase()) && tokenVar && VARNAME.test(tokenVar)
@@ -28,7 +28,7 @@ function ownWebsites(): OwnWebsite[] {
   });
 }
 
-function externalWebsites(): ExternalWebsite[] {
+export function externalWebsites(): ExternalWebsite[] {
   return (process.env.LUKAS_WEBSITES_EXTERN ?? "").split(",").map((s) => s.trim()).filter(Boolean).flatMap((entry) => {
     const [domain, url, tokenVar] = entry.split("|").map((t) => t.trim());
     let ok = false;
@@ -38,21 +38,21 @@ function externalWebsites(): ExternalWebsite[] {
   });
 }
 
-function websiteList(): Array<{ domain: string; art: "eigen" | "extern" }> {
+export function websiteList(): Array<{ domain: string; art: "eigen" | "extern" }> {
   return [
     ...ownWebsites().map((w) => ({ domain: w.domain, art: "eigen" as const })),
     ...externalWebsites().map((w) => ({ domain: w.domain, art: "extern" as const })),
   ];
 }
 
-function writeTokenFor(domain: string): string | undefined {
+export function writeTokenFor(domain: string): string | undefined {
   const w = ownWebsites().find((e) => e.domain === domain);
   return w ? process.env[w.tokenVar] : undefined;
 }
 
 const number = z.number().finite().nonnegative();
 // All other fields of the source are discarded: here only sums go through.
-export const externAnalyticsSchema = z.object({
+export const externalAnalyticsSchema = z.object({
   rangeDays: z.number().int().min(1).max(180),
   summary: z.object({ pageviews: number, sessions: number, avgScrollDepth: number, avgActiveSecondsPerSession: number }),
   clicks: z.array(z.object({ target: z.string().max(60), clicks: number, sessions: number })).max(100),
@@ -61,7 +61,7 @@ export const externAnalyticsSchema = z.object({
 });
 
 /** Common for dashboard and tool; the token remains on the server. */
-async function readExternalAnalytics(domain: string, days: number) {
+export async function readExternalAnalytics(domain: string, days: number) {
   const source = externalWebsites().find((w) => w.domain === domain);
   if (!source) throw new Error(localizedCopy.readExternalAnalyticsNoExternalEvaluationSetUp(`${domain}`));
   if (![7, 30, 90, 180].includes(days)) throw new Error(localizedCopy.readExternalAnalyticsExternalEvaluationsSupportDays);
@@ -74,7 +74,7 @@ async function readExternalAnalytics(domain: string, days: number) {
       headers: { "x-analytics-token": token }, redirect: "error", signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) throw new Error("upstream unavailable");
-    const data = externAnalyticsSchema.parse(await response.json());
+    const data = externalAnalyticsSchema.parse(await response.json());
     if (data.rangeDays !== days) throw new Error("Unexpected analytics range");
     return { ...data, fetchedAt: new Date().toISOString() };
   } catch {
@@ -90,3 +90,5 @@ export { externalWebsites as externeWebsites };
 export { websiteList as websiteListe };
 export { writeTokenFor as schreibTokenFuer };
 export { readExternalAnalytics as leseExterneAnalytics };
+
+export { externalAnalyticsSchema as externAnalyticsSchema };

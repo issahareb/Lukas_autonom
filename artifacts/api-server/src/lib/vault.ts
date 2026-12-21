@@ -61,7 +61,7 @@ function keyForAgent(): Buffer {
 }
 
 /** Whether it can be encrypted at all — for the surface, not as a gate. */
-function vaultReady(): boolean {
+export function vaultReady(): boolean {
   try {
     keyForAgent();
     return true;
@@ -70,7 +70,7 @@ function vaultReady(): boolean {
   }
 }
 
-function encrypt(plainText: string): string {
+export function encrypt(plainText: string): string {
   const iv = randomBytes(12); // 96 bits — the length foreseen for GCM.
   const c = createCipheriv(ALGO, keyForAgent(), iv);
   const data = Buffer.concat([c.update(plainText, "utf8"), c.final()]);
@@ -85,7 +85,7 @@ function encrypt(plainText: string): string {
  * Back to plain text — or an error. Never in between. The error text deliberately doesn't mention a
  * field, a session, or any part of the value: it ends up in logs, and a log is not a safe.
  */
-function decrypt(saved: string): string {
+export function decrypt(saved: string): string {
   const parts = saved.split(":");
   if (parts.length !== 3) throw new Error(localizedCopy.decryptStoredValueDoesNotHave);
   const [ivB64, tagB64, dataB64] = parts;

@@ -14,8 +14,8 @@ import { desc, gte } from "drizzle-orm";
 import { eq } from "drizzle-orm";
 import { setLukasStatus } from "./lukas-status";
 import { logger } from "./logger";
-import { bewerte as score, urheberAus as authorOff } from "./assessment";
-import { bisherGescheitert as previousFailed } from "./learning";
+import { score, inferAuthor } from "./assessment";
+import { previousFailures } from "./learning";
 
 // Half-life of feelings: after ~8h, an emotion weighs only half as much.
 const DECAY_HOURS = 12; // w = intensity * exp(-alter_h / 12) → half-life ≈ 8.3h
@@ -171,7 +171,7 @@ const FOLLOWING: Record<string, string> = {
  * would simply be neutral — and an agent who is neutral in silence waits. Boredom is the only
  * emotion here that comes not from an event, but from the absence of events.
  */
-function urgency(affect: Affect): string {
+export function urgency(affect: Affect): string {
   if (affect.arousal < 0.15 && !affect.dominant) return FOLLOWING.langeweile;
   const strongest = affect.dominant?.emotion ?? "";
   return FOLLOWING[strongest] ?? "";
@@ -358,7 +358,7 @@ export async function getCharacterContext(): Promise<string> {
  * that cover all the rest. Success after a series of mishaps, on the other hand, is exactly the
  * moment when pride is the right word.
  */
-async function feelTool(input: {
+export async function feelTool(input: {
   werkzeug: string;
   eingabe: Record<string, unknown>;
   gelungen: boolean;
@@ -370,7 +370,7 @@ async function feelTool(input: {
 }): Promise<void> {
   if (!privateKnowledgeAllowed()) return;
   try {
-    const stand = await previousFailed(input.werkzeug, input.eingabe);
+    const stand = await previousFailures(input.werkzeug, input.eingabe);
     const quote = stand.versuche > 0 ? stand.gelungen / stand.versuche : null;
 
     // Success is only news if it has been left before.
@@ -386,7 +386,7 @@ async function feelTool(input: {
         ? 1 - quote
         : 0.35;
 
-    const author = input.gelungen ? "ich" : authorOff(input.grund ?? "");
+    const author = input.gelungen ? "ich" : inferAuthor(input.grund ?? "");
     const emotionValue = score({
       ausgang: input.gelungen ? "gelungen" : "gescheitert",
       urheber: author,

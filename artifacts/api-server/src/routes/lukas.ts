@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesLukasMessages as localizedCopy } from "../locales/de";
 import { routesLukasMessages as english } from "../locales/en";
-import { fallstudienBericht as caseStudiesReport, nehmeAuftragAb as takeJobFrom } from "../lib/usage-case-study";
-import { fuehreMeldungenZusammen as executeNotificationsTogether } from "../lib/merge-notifications";
+import { caseStudiesReport, recordJobReview } from "../lib/usage-case-study";
+import { mergeNotifications } from "../lib/merge-notifications";
 import { NoticeUnavailable } from "../lib/notification-policy";
-import { meldungIstVeraltet as noticeIsStale } from "../lib/notification-status";
-import { verbrauchsbericht as usageReport, bestaetigeGuthaben as confirmBalance } from "../lib/usage-report";
+import { noticeIsStale } from "../lib/notification-status";
+import { usageReport, confirmBalance } from "../lib/usage-report";
 import { Router, type Request } from "express";
-import { db, verbrauchBerichte as usageReports } from "@workspace/db";
+import { db, usageReports } from "@workspace/db";
 import {
   memoriesTable,
   goalsTable,
@@ -22,14 +22,14 @@ import { getLukasStatus, DEFAULT_STATUS } from "../lib/lukas-status";
 import { getCharacter } from "../lib/emotion-engine";
 import { runReflection } from "../lib/reflection";
 import { getDebugLog, recordDebugEvent } from "../lib/debug-log";
-import { listeMeldungen as listNotifications, beantworteMeldung as answerNotice, bestaetigeMeldung as confirmNotice } from "../lib/notify";
-import { kennzahlen as metrics } from "../lib/metrics";
-import { wartendes as pending } from "../lib/pending";
-import { listeZugaenge as listCredentials, setzeZugang as setAccess, loescheZugang as deleteAccess } from "../lib/credentials";
-import { tresorBereit as vaultReady } from "../lib/vault";
-import { baueGehirn as buildBrain, gehirnVault as brainVault } from "../lib/brain";
-import { themenPdf as topicsPdf } from "../lib/brain-pdf";
-import { packeZip as packZip } from "../lib/zip";
+import { listNotifications, answerNotice, confirmNotice } from "../lib/notify";
+import { metrics } from "../lib/metrics";
+import { pending } from "../lib/pending";
+import { listCredentials, setAccess, deleteAccess } from "../lib/credentials";
+import { vaultReady } from "../lib/vault";
+import { buildBrain, brainVault } from "../lib/brain";
+import { topicsPdf } from "../lib/brain-pdf";
+import { packZip } from "../lib/zip";
 import { buildSystemPrompt } from "../lib/system-prompt";
 import { z } from "zod";
 import { logger } from "../lib/logger";
@@ -478,7 +478,7 @@ router.get("/lukas/verbrauch/archiv/:id", async(req,res)=>{
 });
 // Owner/runner acceptance is append-only. There is intentionally no model tool to grant itself success.
 router.post("/lukas/verbrauch/auftraege/:id/abnahme", async(req,res) => {
-  try { res.status(201).json(await takeJobFrom(String(req.params.id),req.body)); }
+  try { res.status(201).json(await recordJobReview(String(req.params.id),req.body)); }
   catch(err) { if(err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Acceptance not stored"); res.status(503).json({error:localizedCopy.acceptanceNotStored}); }
 });
 
@@ -539,7 +539,7 @@ router.post("/lukas/meldungen/:id/zusammenfassen", async (req, res) => {
   if (!id || !Number.isSafeInteger(goalId) || goalId <= 0 || goalId > 2147483647 || id === goalId) {
     return void res.status(400).json({ error: notificationCopy(req).twoDifferentMessageIdsAre });
   }
-  try { await executeNotificationsTogether(id, goalId); res.json({ ok: true }); }
+  try { await mergeNotifications(id, goalId); res.json({ ok: true }); }
   catch (err) { logger.warn({ err }, "Not reported in aggregated form"); res.status(409).json({ error: notificationCopy(req).notificationsCouldNotSummarised }); }
 });
 

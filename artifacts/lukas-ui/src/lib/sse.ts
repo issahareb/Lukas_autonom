@@ -8,14 +8,14 @@
  * with it, the whole answer. Short answers fit into a bite and arrived, for a long time.
  */
 
-type SseAverage = {
+export type SseLineSplit = {
   /** Lines that are guaranteed to be complete. */
   zeilen: string[];
   /** Started line waiting for the next bite. */
   rest: string;
 };
 
-export function takeCompleteLines(puffer: string): SseAverage {
+export function takeCompleteLines(puffer: string): SseLineSplit {
   const limit = puffer.lastIndexOf("\n");
   if (limit < 0) return { zeilen: [], rest: puffer };
   return {
@@ -36,4 +36,4 @@ export function parseSseData(line: string): Record<string, unknown> | null {
 }
 
 // Preserve the existing module API for consumers.
-export type { SseAverage as SseSchnitt };
+export type { SseLineSplit as SseSchnitt };

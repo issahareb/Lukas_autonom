@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 /** One gesture owner: never translate the orbit target as a side effect of zoom. */
-function neuronControls(
+export function neuronControls(
   camera: THREE.PerspectiveCamera,
   canvas: HTMLCanvasElement,
   inverted = true,

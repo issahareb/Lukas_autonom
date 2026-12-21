@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { useState } from "react";
 import {
   useGetGoals,
@@ -18,8 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Plus, Trash2, CheckCircle2, Target, Clock, AlertCircle, RotateCcw, Search } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
-import { prioritaet as priorityValue, zielstand as goalState } from "@/lib/words";
+import { Page, Card, Chip, EmptyState, Loading, Error, stagger } from "@/components/page";
+import { priority as priorityValue, goalState } from "@/lib/words";
 
 const PRIO_TON = { high: "schlecht", medium: "warnung", low: "gut" } as const;
 
@@ -238,7 +238,7 @@ export default function Goals() {
       </div>
 
       {!isLoading && !isError && filtered.length === 0 && (
-        <Leer
+        <EmptyState
           icon={Target}
           titel={search ? t("No matching goals") : filter === "all" ? t("No goals yet") : t("No goals under “{v1}”", { v1: goalState(filter, t) })}
           hinweis={

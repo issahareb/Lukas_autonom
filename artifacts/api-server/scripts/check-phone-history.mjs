@@ -13,7 +13,7 @@ let pool, client;
 try {
   const stub = join(dir, 'db.mjs');
   writeFileSync(stub, `
-    export {telefonAnrufe,telefonNummern} from ${JSON.stringify(resolve('../../lib/db/src/schema/phone.ts'))};
+    export {telefonAnrufe as phoneCalls, telefonNummern as phoneNumbers} from ${JSON.stringify(resolve('../../lib/db/src/schema/phone.ts'))};
     export const messages={}, conversations={};
     export const db={select:()=>({from:()=>({where:condition=>({orderBy:()=>({limit:limit=>({offset:offset=>globalThis.__historyQuery(condition,limit,offset),then:(resolve,reject)=>globalThis.__historyQuery(condition,limit,0).then(resolve,reject)})})})})})};
   `);

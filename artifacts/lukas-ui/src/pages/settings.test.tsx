@@ -9,9 +9,9 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import Settings from "./settings";
-import { EinrichtungsGate as SetupGate } from "@/components/setup-gate";
-import { TelefonAnleitung as PhoneGuide, TELEFON_EINRICHTEN_PROMPT as PHONE_CONFIGURE_PROMPT } from "@/components/phone-guide";
-import { serverAttrappe as serverMock, type Ruf as Call } from "@/test/mock-server";
+import { SetupGate } from "@/components/setup-gate";
+import { PhoneGuide, PHONE_CONFIGURE_PROMPT } from "@/components/phone-guide";
+import { serverMock, type Call } from "@/test/mock-server";
 import { readHandoff } from "@/lib/chat-draft";
 
 const profile = { name: "Anna Berg", art: "selbststaendig", firma: "Berg Design", branche: null, website: null, ort: null, kontaktEmail: null, telefonOeffentlich: null, ueber: null, eingerichtet: true };

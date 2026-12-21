@@ -5,7 +5,7 @@
  * which is deliberately worded strictly (one row, nothing invented) so Lukas can cleanly break down
  * the answer into individual memories.
  */
-type AiProvider = {
+export type AiProvider = {
   id: string;
   name: string;
   farbe: string;
@@ -31,7 +31,7 @@ export function importPrompt(provider: AiProvider, t: (key: string, vars?: Recor
   return t(provider.prompt);
 }
 
-const AI_PROVIDER: AiProvider[] = [
+export const AI_PROVIDER: AiProvider[] = [
   {
     id: "chatgpt", name: "ChatGPT", farbe: "#10a37f", kuerzel: "GPT", logo: "openai",
     hinweis: "Öffne einen neuen Chat mit eingeschalteten Erinnerungen und schick den Prompt ab. Die gespeicherten Erinnerungen findest du außerdem in den Einstellungen unter Personalisierung — die Liste kannst du auch direkt hier einfügen.",

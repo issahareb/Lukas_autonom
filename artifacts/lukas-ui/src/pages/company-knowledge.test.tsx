@@ -10,7 +10,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import CompanyKnowledge from "./company-knowledge";
-import { serverAttrappe as serverMock } from "@/test/mock-server";
+import { serverMock } from "@/test/mock-server";
 import { readHandoff } from "@/lib/chat-draft";
 
 const basis = { quelleDetail: null, reihenfolge: 0, createdAt: "2026-12-01", updatedAt: "2026-12-01" };

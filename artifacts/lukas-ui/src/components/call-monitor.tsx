@@ -4,11 +4,11 @@ import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { aktiviereTelefonWiedergabe as activatePhonePlayback, TelefonAudio as PhoneAudio } from "@/lib/phone-audio";
-import { TelefonHinweis as PhoneHint } from "./phone-notice";
+import { activatePhonePlayback, PhoneAudio } from "@/lib/phone-audio";
+import { PhoneHint } from "./phone-notice";
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-function LiveMonitor({ id, aktiv: activeValue, zustimmung: consent }: { id: number; aktiv: boolean; zustimmung: boolean }) {
+export function LiveMonitor({ id, aktiv: activeValue, zustimmung: consent }: { id: number; aktiv: boolean; zustimmung: boolean }) {
   const t = useT();
   const session = useRef<{ controller: AbortController; player: PhoneAudio; freigeben: () => void } | null>(null);
   const [running, setRunning] = useState(false);

@@ -19,7 +19,7 @@ try {
     outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "silent",
     plugins: [{ name: "stub", setup(b) {
       b.onResolve({ filter: /^@workspace\/db$|usage-job$|\/logger$|^drizzle-orm$/ }, (a) => ({ path: a.path, namespace: "stub" }));
-      b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const db={}, zielArbeitTable={}, verbrauchAufrufe={}, verbrauchAbnahmen={}, eq=()=>0, inArray=()=>0, sql=()=>0, aktuellerAuftragId=()=>undefined, logger={warn(){}};", loader: "js" }));
+      b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents: "export const db={}, goalWorkTable={}, usageCalls={}, usageReviews={}, eq=()=>0, inArray=()=>0, sql=()=>0, currentJobId=()=>undefined, logger={warn(){}};", loader: "js" }));
     } }],
   });
   const z = await import(out);

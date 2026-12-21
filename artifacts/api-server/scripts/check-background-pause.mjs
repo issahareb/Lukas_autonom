@@ -51,7 +51,7 @@ try {
   }
   const stub = join(dir, "services.mjs");
   // Operation settings (operation.ts) are pure values without side effect: reading the heartbeat does not start anything.
-  const special = new Set(["logger", "moltbookEnabled", "LUKAS_SOUL", "DEFAULT_STATUS", "herzschlag", "ruhetakt", "beiTaktAenderung", "meldeHerzschlagQuelle"]);
+  const special = new Set(["logger", "moltbookEnabled", "LUKAS_SOUL", "DEFAULT_STATUS", "heartbeat", "idleInterval", "atIntervalChange", "reportHeartbeatSource"]);
   writeFileSync(stub, [
     'function forbidden(name) { globalThis.__backgroundPauseTest.calls.push(name); throw new Error("Unexpected background service: " + name); }',
     'function blocked(name) { return new Proxy(function() { return forbidden(name); }, { get(_target, property) { return forbidden(name + "." + String(property)); } }); }',
@@ -59,10 +59,10 @@ try {
     'export const moltbookEnabled = () => true;',
     'export const LUKAS_SOUL = "synthetic test soul";',
     'export const DEFAULT_STATUS = { mood: "curious", energy: "normal" };',
-    'export const herzschlag = () => ({ minuten: 270, quelle: "dashboard" });',
-    'export const ruhetakt = () => ({ minuten: 270, quelle: "dashboard" });',
-    'export const beiTaktAenderung = () => () => {};',
-    'export const meldeHerzschlagQuelle = () => {};',
+    'export const heartbeat = () => ({ minuten: 270, quelle: "dashboard" });',
+    'export const idleInterval = () => ({ minuten: 270, quelle: "dashboard" });',
+    'export const atIntervalChange = () => () => {};',
+    'export const reportHeartbeatSource = () => {};',
     ...[...names].filter(name => !special.has(name)).map(name => 'export const ' + name + ' = blocked(' + JSON.stringify(name) + ');'),
   ].join("\n"));
   const out = join(dir, "workers.mjs");

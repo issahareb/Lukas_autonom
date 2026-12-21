@@ -6,7 +6,7 @@ import type { LucideIcon } from "lucide-react";
 
 import { PageHeader } from "./page-header";
 
-function Page({
+export function Page({
   icon: Icon,
   titel: titleValue,
   unterzeile: subHeading,
@@ -37,7 +37,7 @@ function Page({
  * looks like there and not like rows of tables. `delay' staggers the emergence; without it, twenty
  * cards appear at once, and the animation looks like a twitch.
  */
-function Card({
+export function Card({
   verzoegerung: delays = 0,
   className = "",
   children,
@@ -60,7 +60,7 @@ function Card({
  * Staggering for lists: do not delay after the eighth entry, otherwise the thirtyth entry will wait
  * two seconds for its appearance — and if you scroll down quickly, you will see a blank page.
  */
-const stagger = (i: number) => Math.min(i, 8) * 45;
+export const stagger = (i: number) => Math.min(i, 8) * 45;
 
 type Ton = "neutral" | "gut" | "warnung" | "schlecht" | "info" | "akzent";
 
@@ -96,7 +96,7 @@ export function Chip({
 }
 
 /** Nothing there. With a sentence that says why — not just "No data." */
-export function Leer({
+export function EmptyState({
   icon: Icon,
   titel: titleValue,
   hinweis: hint,
@@ -119,7 +119,7 @@ export function Leer({
 }
 
 /** Consciously restrained — it's not an event. */
-function Loading({ was: label }: { was?: string }) {
+export function Loading({ was: label }: { was?: string }) {
   const t = useT();
   const was = label ?? t("Loading…");
   return <div className="laedt-skelett" role="status" aria-label={was}>
@@ -132,7 +132,7 @@ function Loading({ was: label }: { was?: string }) {
  * A page that just stays empty when it's bugged looks like a page with no data — and you search in
  * the wrong place.
  */
-function Error({ text }: { text: string }) {
+export function Error({ text }: { text: string }) {
   return (
     <div role="alert" className="rise rounded-2xl bg-[var(--bad-soft)] px-4 py-3 text-sm text-[color:var(--bad)]">{text}</div>
   );
@@ -144,3 +144,5 @@ export { Card as Karte };
 export { stagger as staffel };
 export { Loading as Laedt };
 export { Error as Fehler };
+
+export { EmptyState as Leer };

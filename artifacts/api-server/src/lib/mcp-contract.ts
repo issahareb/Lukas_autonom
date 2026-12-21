@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash, randomUUID } from "node:crypto";
 import type { McpAccessContract, McpServer, McpToolSpec } from "@workspace/db";
-import { stabil as stable } from "@workspace/lukas-core/agent/action-ledger";
+import { stable } from "@workspace/lukas-core/agent/action-ledger";
 
 import { isWorkspaceEndpoint } from "./workspace-endpoint";
 import { workspaceTools as privateTools } from "./workspace-tools";

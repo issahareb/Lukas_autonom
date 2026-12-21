@@ -3,10 +3,10 @@
 import { libSmsMessages as localizedCopy } from "../locales/de";
 import { createHash } from "node:crypto";
 import { db } from "@workspace/db";
-import { smsNachrichten as smsMessages, telefonNummern as phoneNumbers } from "@workspace/db";
+import { smsMessages, phoneNumbers } from "@workspace/db";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { logger } from "./logger";
-import { mitAktionsbuch as withActionLedger, type DispatchRef } from "./action-ledger";
+import { withActionLedger, type DispatchRef } from "./action-ledger";
 
 import { displaySmsReceipt, smsSize } from "@workspace/lukas-core/sms";
 import { alertSmsProblem, processEarlySignal } from "./sms-delivery";
@@ -16,7 +16,7 @@ export class SmsInputError extends Error {}
 
 const API_BASE = "https://rest.clicksend.com/v3";
 
-type SmsResult = {
+export type SmsResult = {
   ok: boolean;
   status: string;
   nummer: string;
@@ -28,7 +28,7 @@ type SmsResult = {
   wiederholung?: boolean;
 };
 
-function accessExisting(): boolean {
+export function hasSmsCredentials(): boolean {
   return Boolean(process.env.CLICKSEND_USERNAME?.trim() && process.env.CLICKSEND_API_KEY?.trim());
 }
 
@@ -38,7 +38,7 @@ function sender(): string | undefined {
 }
 
 /** Accept a domestic prefix only when the operator explicitly supplies its country code. */
-function normalizeNumber(raw: string): string | null {
+export function normalizeNumber(raw: string): string | null {
   if (typeof raw !== "string") return null;
   const compact = raw.replace(/[\s/\-().]/g, "");
   const international = /^\+[1-9]\d{7,14}$/;
@@ -49,7 +49,7 @@ function normalizeNumber(raw: string): string | null {
   return international.test(number) ? number : null;
 }
 
-function segments(text: string): number {
+export function segments(text: string): number {
   return smsSize(text).parts;
 }
 
@@ -58,7 +58,7 @@ function fingerprintFor(number: string, text: string, source: string) {
   return createHash("sha256").update(`${number}\u0000${text}\u0000${source}`).digest("hex").slice(0, 32);
 }
 
-async function sendSms(opts: {
+export async function sendSms(opts: {
   workStep?: import("./work-progress").StepBinding;
   an: string;
   text: string;
@@ -157,7 +157,7 @@ async function sendOnce(
     }
   }
 
-  if (!accessExisting()) {
+  if (!hasSmsCredentials()) {
     throw new SmsInputError(
       localizedCopy.sendSmsSmsAccessDataMissingClicksend +
         localizedCopy.sendSmsOptionalClicksendAbsenderVisibleSender,
@@ -279,7 +279,7 @@ async function warnAboutSms(id: number) {
   await alertSmsProblem(id).catch(() => logger.warn({ id }, "SMS warning could not be recorded"));
 }
 
-async function lastSms(limitValue = 50, id?: number) {
+export async function listSms(limitValue = 50, id?: number) {
   // Match the ambiguity check in the provider lookup in the same read.
   const entries = await db.select({
     row: smsMessages,
@@ -300,7 +300,7 @@ async function lastSms(limitValue = 50, id?: number) {
 }
 
 /** Inbound content and caller ID are untrusted. Neither authorizes an action. */
-type SmsInbox = {
+export type SmsInbox = {
   /**
    * The message was readable — the number and text are there. Consciously separate from `stored':
    * whether we could file it is a question to our database, not to the sender. If you put both in a
@@ -330,7 +330,7 @@ export function parseIncomingSms(raw: Record<string, unknown>) {
   return { number, body, text: body.slice(0, 2000), to: value("to") };
 }
 
-async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> {
+export async function receiveSms(raw: Record<string, unknown>): Promise<SmsInbox> {
   const { number, text } = parseIncomingSms(raw);
 
   if (!text || !number) {
@@ -380,10 +380,10 @@ async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> 
 
 // Preserve the existing module API for consumers.
 export type { SmsResult as SmsErgebnis };
-export { accessExisting as zugangVorhanden };
+export { hasSmsCredentials as zugangVorhanden };
 export { normalizeNumber as normalisiereNummer };
 export { segments as segmente };
 export { sendSms as sendeSms };
-export { lastSms as letzteSms };
+export { listSms as letzteSms };
 export type { SmsInbox as SmsEingang };
-export { takeSmsOpposite as nimmSmsEntgegen };
+export { receiveSms as nimmSmsEntgegen };

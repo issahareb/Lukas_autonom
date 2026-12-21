@@ -7,9 +7,9 @@ import path from "path";
 import fs from "fs";
 import router from "./routes";
 import whatsappRouter from "./routes/whatsapp";
-import { telefonWebhookRouter as phoneWebhookRouter } from "./routes/phone";
+import { phoneWebhookRouter } from "./routes/phone";
 import { lukasAuth } from "./middlewares/auth";
-import { korsRegeln as korsRules, sicherheitsKopfzeilen as securityHeaders, apiDrossel as apiThrottle } from "./middlewares/safeguards";
+import { corsRules, securityHeaders, apiThrottle } from "./middlewares/safeguards";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
@@ -45,7 +45,7 @@ app.use(
  * details in middlewares/safeguards.ts.
  */
 app.use(securityHeaders);
-app.use(cors(korsRules));
+app.use(cors(corsRules));
 app.use(apiThrottle);
 // Raw body recording: the WhatsApp webhook signature (HMAC-SHA256) is formed via the exact bytes –
 // after JSON parsing it can no longer be reliably recalculated.

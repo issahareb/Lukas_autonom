@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { usageMethodologyMessages as localizedCopy } from "../locales/de.ts";
 /** No model call and no prompt text is persisted by this classifier. Labels are descriptive, never a proof of equal difficulty. */
-const MEASUREMENT_VERSION = 2;
-export function messRevision(): string | null {
+export const MEASUREMENT_VERSION = 2;
+export function measurementRevision(): string | null {
   return process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.LUKAS_BUILD_REVISION ?? null;
 }
-function typeOfTask(text: string, profile?: string): string {
+export function typeOfTask(text: string, profile?: string): string {
   if (profile === 'code' || /\b(code|coding|repository|github|refactor|typescript|javascript|python|bug|build|deploy|skript|implementier\w*)\b/i.test(text)) return 'coding';
   if (/\b(seo|suchanfragen|impressionen|search console|sichtbarkeit|analytics|aufrufzahlen|kennzahlen)\b/i.test(text)) return 'analyse';
   if (/\b(text|entwurf|angebot|anschreiben|email|e-mail|schreib\w*)\b/i.test(text)) return 'entwurf';
   if (/\b(recherch\w*|vergleich\w*|quelle\w*|such\w*)\b/i.test(text)) return 'recherche';
   return 'allgemein';
 }
-type CaseStudy = { serie: string; fall: string; abnahme: string };
-function checkCaseStudy(value: unknown): CaseStudy | undefined {
+export type CaseStudy = { serie: string; fall: string; abnahme: string };
+export function checkCaseStudy(value: unknown): CaseStudy | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new RangeError(localizedCopy.checkCaseStudyInvalidCaseStudy);
   const v = value as Record<string, unknown>;
@@ -44,7 +44,7 @@ const detailGroups = new Set([
 ]);
 
 /** Only retain the supported top-level fields and one layer of provider details. */
-function usageReceipt(value: unknown): Record<string, unknown> | undefined {
+export function usageReceipt(value: unknown): Record<string, unknown> | undefined {
   function pick(input: unknown, nested: boolean): Record<string, unknown> | undefined {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
     const out: Record<string, unknown> = {};
@@ -61,7 +61,7 @@ function usageReceipt(value: unknown): Record<string, unknown> | undefined {
   }
   return pick(value, false);
 }
-const METHODOLOGY = {
+export const METHODOLOGY = {
   version: MEASUREMENT_VERSION,
   einheit: localizedCopy.einheitMethodologyProviderReportedTokensCacheCategories,
   aufteilung: localizedCopy.aufteilungMethodologyChannelTaskTypeOrderModel,
@@ -77,3 +77,5 @@ export type { CaseStudy as Fallstudie };
 export { checkCaseStudy as pruefeFallstudie };
 export { usageReceipt as usageBeleg };
 export { METHODOLOGY as METHODIK };
+
+export { measurementRevision as messRevision };

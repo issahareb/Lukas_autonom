@@ -3,11 +3,11 @@
 import { createHash } from "node:crypto";
 import { cleanKnowledge } from "./knowledge-privacy.ts";
 import {
-  pruefeAnleitung as warnings,
+  checkGuide as warnings,
   sourceExampleKeys,
   taskFingerprint,
-  type Lauf as Run,
-  type Bilanz as Summary,
+  type Run,
+  type Summary,
 } from "./skill-learning-core.ts";
 
 export type Revision = {

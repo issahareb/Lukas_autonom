@@ -14,9 +14,9 @@ try {
   const stub=join(dir,'adapters.mjs');
   writeFileSync(stub,`export const pool=globalThis.__callbackPool;
 export const logger={error(){},info(){}};
-export const normalisiere=n=>n.replace(/[^0-9]/g,'').replace(/^00/,'');
-export async function findeTelefonKontakte(n){return (await pool.query('SELECT * FROM lukas_telefon_nummern WHERE name=$1',[n])).rows;}
-export async function starteAnrufMitStatus(){throw new Error('Real calls forbidden in tests');}`);
+export const normalize=n=>n.replace(/[^0-9]/g,'').replace(/^00/,'');
+export async function findPhoneContacts(n){return (await pool.query('SELECT * FROM lukas_telefon_nummern WHERE name=$1',[n])).rows;}
+export async function startCallWithStatus(){throw new Error('Real calls forbidden in tests');}`);
   const out=join(dir,'queue.mjs');
   await build({entryPoints:['src/lib/callbacks.ts'],outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'test-adapters',setup(b){b.onResolve({filter:/^(?:@workspace\/db|\.\/logger|\.\/phone-contacts|\.\/phone)$/},()=>({path:stub}));}}]});
   const pure=join(dir,'pure.mjs');
@@ -36,7 +36,7 @@ export async function starteAnrufMitStatus(){throw new Error('Real calls forbidd
   const routeOut=join(dir,'routes.mjs');
   await build({stdin:{contents:'export {default as router} from "./src/routes/callbacks.ts"; export {lukasAuth} from "./src/middlewares/auth.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:routeOut,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'route-adapters',setup(b){
     b.onResolve({filter:/^\.\.\/lib\/(callbacks|logger)$/},args=>({path:args.path,namespace:'route-test'}));
-    b.onLoad({filter:/.*/,namespace:'route-test'},args=>({loader:'js',contents:args.path.endsWith('/logger')?'export const logger={error(){}}':'export const rueckrufStatus=async()=>[]; export async function storniereRueckruf(id){if(id!=="planned")throw Error("already started");return {status:"storniert"};}'}));
+    b.onLoad({filter:/.*/,namespace:'route-test'},args=>({loader:'js',contents:args.path.endsWith('/logger')?'export const logger={error(){}}':'export const callbackStatus=async()=>[]; export async function cancelCallback(id){if(id!=="planned")throw Error("already started");return {status:"storniert"};}'}));
   }}]});
   const oldToken=process.env.LUKAS_API_TOKEN;process.env.LUKAS_API_TOKEN='callback-test-owner';
   const {router,lukasAuth}=await import(pathToFileURL(routeOut).href);const app=express();app.use('/api',lukasAuth,router);

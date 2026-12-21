@@ -3,7 +3,7 @@
 import { modelMediaMessages as localizedCopy } from "../locales/de.ts";
 
 import type OpenAI from "openai";
-import { BILD_MARKE as IMAGE_MARKER } from "./image-marker.ts";
+import { IMAGE_MARKER } from "./image-marker.ts";
 import type { ModelRoute } from "./model-router";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -22,7 +22,7 @@ export function deniedToolImage(message: Message, denied: ReadonlySet<string>) {
   });
 }
 
-function toolImageMessage(image: { quelle: string; datenUrl: string }): Message {
+export function toolImageMessage(image: { quelle: string; datenUrl: string }): Message {
   return toolImageWithSources(image,[]);
 }
 
@@ -38,7 +38,7 @@ export function toolImageWithSources(image: { quelle: string; datenUrl: string }
   };
 }
 
-function onlyTextModel(route: Route): boolean {
+export function onlyTextModel(route: Route): boolean {
   // Match exact IDs, not model families. In particular do not disable
   // vision variants or future versions on the strength of a name prefix.
   const id = route.model.trim();
@@ -51,18 +51,18 @@ function isMedia(part: unknown): boolean {
   return !!part && typeof part === "object" && "type" in part && media.has(String(part.type));
 }
 
-function hatMedia(messages: Message[]): boolean {
+export function containsMedia(messages: Message[]): boolean {
   return messages.some(m => Array.isArray(m.content) && m.content.some(isMedia));
 }
 
-export class MedienFehler extends Error {
+export class MediaError extends Error {
   constructor() {
     super(localizedCopy.medienFehlerSelectedModelCannotEvaluateAttachment);
     this.name = "MedienFehler";
   }
 }
 
-const IMAGE_HINT = localizedCopy.leastOneToolImageCould;
+export const IMAGE_HINT = localizedCopy.leastOneToolImageCould;
 
 // Narrow wording guard for *direct* first-person sight claims. Preserve
 // independent text evidence and do not infer which image was missing if
@@ -88,15 +88,15 @@ export function withImageOmission(answer: string, receivedVisualInput: boolean):
   return kept ? IMAGE_HINT + "\n\n" + kept : IMAGE_HINT;
 }
 
-function mediaForRoute(route: Route, messages: Message[]) {
-  const hasMedia = hatMedia(messages);
+export function mediaForRoute(route: Route, messages: Message[]) {
+  const hasMedia = containsMedia(messages);
   if (!hasMedia || !onlyTextModel(route)) return { messages, hasMedia, omitted: 0 };
   let omitted = 0;
   const text = messages.map((m): Message => {
     if (!Array.isArray(m.content) || !m.content.some(isMedia)) return m;
     for (const p of m.content) {
       if (!isMedia(p)) continue;
-      if (p.type !== "image_url" || !generated.has(p)) throw new MedienFehler();
+      if (p.type !== "image_url" || !generated.has(p)) throw new MediaError();
       ++omitted;
     }
     return {
@@ -111,8 +111,8 @@ function mediaForRoute(route: Route, messages: Message[]) {
 
 // Never include the raw provider payload in the user-facing error. The
 // request can contain private attachments, credentials and signed URLs.
-function illegitimateMedia(error: unknown): boolean {
-  if (error instanceof MedienFehler) return true;
+export function isUnsupportedMediaError(error: unknown): boolean {
+  if (error instanceof MediaError) return true;
   const msg = (error instanceof Error ? error.message : String(error)).slice(0, 2048);
   return /(?:unsupported|does(?:n't| not) support|not supported|only supports? text|cannot process|not accept)/i.test(msg)
     && /\b(?:image(?:s|_url)?|vision|media|modalit(?:y|ies)|input_image|image_url|video|audio|pdf|document)\b/i.test(msg);
@@ -121,7 +121,9 @@ function illegitimateMedia(error: unknown): boolean {
 // Preserve the existing module API for consumers.
 export { toolImageMessage as werkzeugbildNachricht };
 export { onlyTextModel as nurTextModell };
-export { hatMedia as hatMedien };
+export { containsMedia as hatMedien };
 export { IMAGE_HINT as BILD_HINWEIS };
 export { mediaForRoute as medienFuerRoute };
-export { illegitimateMedia as unzulaessigeMedien };
+export { isUnsupportedMediaError as unzulaessigeMedien };
+
+export { MediaError as MedienFehler };

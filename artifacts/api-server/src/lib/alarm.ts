@@ -60,7 +60,7 @@ async function claimBatch(): Promise<Notice[]> {
   }
 }
 
-async function checkAlerts(
+export async function checkAlerts(
   send: (to: string, subject: string, text: string) => Promise<unknown>,
   nowValue = Date.now(),
 ): Promise<number> {
@@ -74,7 +74,7 @@ async function checkAlerts(
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
-function startAlerts(): void {
+export function startAlerts(): void {
   if (timer || !process.env.LUKAS_ALARM_EMAIL?.trim()) return;
   const tick = () =>
     void import("./email")
@@ -84,7 +84,7 @@ function startAlerts(): void {
   timer.unref();
   logger.info("Alert mails for urgent notifications active");
 }
-function stopAlerts(): void {
+export function stopAlerts(): void {
   if (timer) clearInterval(timer);
   timer = undefined;
 }

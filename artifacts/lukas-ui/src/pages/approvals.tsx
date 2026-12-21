@@ -3,11 +3,11 @@
 import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { aktualisiereWartet as updatePending } from "@/hooks/use-pending";
+import { updatePending } from "@/hooks/use-pending";
 import { ShieldCheck, RefreshCw, Check, CheckCheck, X, Clock, Search, History } from "lucide-react";
-import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as ErrorValue, staffel as stagger } from "@/components/page";
+import { Page, Card, Chip, EmptyState, Loading, Error as ErrorValue, stagger } from "@/components/page";
 import { approvalLabel, approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -139,7 +139,7 @@ export default function Approvals() {
       {error && <ErrorValue text={t("Could not load approvals. {fehler}", { fehler: error })} />}
 
       {pending.length === 0 && filter === "offen" && !search && !loading && !error && (
-        <Leer
+        <EmptyState
           icon={ShieldCheck}
           titel={t("Nothing pending")}
           hinweis={t("No requests need your approval right now. Actions that need your permission will appear here.")}
@@ -240,7 +240,7 @@ export default function Approvals() {
         </AnimatePresence>
       </div>
 
-      {!loading && !error && (search || filter !== "offen") && shownPending.length + shownRest.length === 0 && <Leer icon={Search} titel={t("No matching approvals")} hinweis={t("Change the search or select a different filter.")} />}
+      {!loading && !error && (search || filter !== "offen") && shownPending.length + shownRest.length === 0 && <EmptyState icon={Search} titel={t("No matching approvals")} hinweis={t("Change the search or select a different filter.")} />}
       {shownRest.length > 0 && <section>
         <div className="workspace-subhead"><h2>{t("Decision history")}</h2><p>{shownRest.length === 1 ? t("1 entry") : t("{n} entries", { n: shownRest.length })}</p></div>
         <div className="approval-history">{shownRest.slice(0, limit).map(r => {

@@ -7,24 +7,24 @@ import { routesSetupWizardMessages as localizedCopy } from "../locales/de";
  * i.e. only after registration.
  */
 import express, { Router, type Request, type Response } from "express";
-import { URHEBER as AUTHOR, URHEBER_ZEILE as AUTHOR_LINE } from "../../../../lib/lukas-core/src/author";
-import { profilJetzt as profileNow } from "../lib/operator";
+import { AUTHOR, AUTHOR_LINE } from "../../../../lib/lukas-core/src/author";
+import { profileNow } from "../lib/operator";
 import {
-  BEREICHE as AREAS, aendereWissen as changeKnowledge, ladeWissen as loadKnowledge, legeWissenAn as createKnowledgeAn, loescheWissen as deleteKnowledge, speichereBetrieb as saveRuntime, speichereModellWahl as saveModelChoice, speichereProfil as saveProfile, wissenJetzt as knowledgeNow,
-  type ProfilEingabe as ProfileInput, type WissensEingabe as KnowledgeInput,
+  AREAS, changeKnowledge, loadKnowledge, createKnowledge, deleteKnowledge, saveRuntime, saveModelChoice, saveProfile, knowledgeNow,
+  type ProfileInput, type KnowledgeInput,
 } from "../lib/profile";
-import { ANBIETER as PROVIDER, speichereErinnerungen as saveMemories, zerlegeErinnerungen as splitMemories } from "../lib/memory-import";
-import { gliedereFirmenwissen as structureCompanyKnowledge, leseSeiteFuerWissen as readPageForKnowledge } from "../lib/company-knowledge-import";
+import { PROVIDER, saveMemories, splitMemories } from "../lib/memory-import";
+import { structureCompanyKnowledge, readPageForKnowledge } from "../lib/company-knowledge-import";
 import {
-  exportUebersicht as exportOverview, leseExportEin as readExportOne, pruefeExport as checkExport, schreibeExport as writeExport, setzePersoenlichesZurueck as setPersonalBack, zaehlePersoenliches as countPersonal,
-  type ImportAuswahl as ImportSelection,
+  exportOverview, importBackup, checkExport, writeExport, resetPersonalData, countPersonal,
+  type ImportSelection,
 } from "../lib/backup";
 import { logger } from "../lib/logger";
-import { betriebUebersicht as runtimeOverview } from "../lib/runtime-settings";
+import { runtimeOverview } from "../lib/runtime-settings";
 import { backgroundSpending } from "@workspace/lukas-core/usage/spend-policy";
-import { ZugangsFehler as AccessError, kiZugaengeUebersicht as aiCredentialsOverview, openrouterAnmeldung as openrouterLogin, sucheLokal as searchLocal, trenneKi as disconnectAi, verbindeKi as connectAi } from "../lib/ai-credentials";
-import { anbieterVerbunden as providerConnected, modellKatalog as modelCatalog, modellPlaetze as modelSlots } from "../lib/model-catalog";
-import { WAHL_PLAETZE as CHOICE_SLOTS, istModellSpec as isModelSpec, modellWahlJetzt as modelChoiceNow } from "../../../../lib/lukas-core/src/model/model-selection";
+import { CredentialError as AccessError, aiCredentialsOverview, openRouterLogin, searchLocal, disconnectAi, connectAi } from "../lib/ai-credentials";
+import { providerConnected, modelCatalog, modelSlots } from "../lib/model-catalog";
+import { CHOICE_SLOTS, isModelSpec, modelChoiceNow } from "../../../../lib/lukas-core/src/model/model-selection";
 
 const router = Router();
 const gross = express.json({ limit: "30mb" });
@@ -105,7 +105,7 @@ router.get("/lukas/ki/lokal", async (_req, res) => {
 
 router.post("/lukas/ki/openrouter/code", async (req, res) => {
   try {
-    const { modelle: models } = await openrouterLogin(req.body?.code, req.body?.verifier);
+    const { modelle: models } = await openRouterLogin(req.body?.code, req.body?.verifier);
     await modelCatalog(true).catch(() => undefined);
     res.json({ ...aiCredentialsOverview(), modelle: models });
   } catch (err) {
@@ -187,7 +187,7 @@ router.get("/lukas/firmenwissen", async (_req, res) => {
 });
 
 router.post("/lukas/firmenwissen", async (req, res) => {
-  try { res.status(201).json({ eintrag: await createKnowledgeAn(req.body as KnowledgeInput) }); }
+  try { res.status(201).json({ eintrag: await createKnowledge(req.body as KnowledgeInput) }); }
   catch (err) { errorForAgent(res, err); }
 });
 
@@ -243,7 +243,7 @@ router.post("/lukas/firmenwissen/import", gross, async (req, res) => {
     try {
       // Import previews can contain model-generated fields. Visibility is
       // chosen separately by the operator on the company knowledge page.
-      await createKnowledgeAn({ ...e, oeffentlich:false, quelle: b.quelle ?? e.quelle ?? "import", quelleDetail: b.quelleDetail ?? e.quelleDetail ?? null });
+      await createKnowledge({ ...e, oeffentlich:false, quelle: b.quelle ?? e.quelle ?? "import", quelleDetail: b.quelleDetail ?? e.quelleDetail ?? null });
       saved++;
     } catch (err) {
       errorList.push(`${String(e?.titel ?? "?").slice(0, 60)}: ${err instanceof Error ? err.message : "Fehler"}`);
@@ -310,7 +310,7 @@ router.post("/lukas/sicherung/import", gross, async (req, res) => {
     ziele: a.ziele === true, tagebuch: a.tagebuch === true, skills: a.skills === true,
   };
   if (!Object.values(selection).some(Boolean)) return void res.status(400).json({ error: localizedCopy.nothingSelected });
-  try { res.json({ eingelesen: await readExportOne(req.body?.daten, selection) }); }
+  try { res.json({ eingelesen: await importBackup(req.body?.daten, selection) }); }
   catch (err) { errorForAgent(res, err); }
 });
 
@@ -322,7 +322,7 @@ router.post("/lukas/sicherung/zuruecksetzen", async (req, res) => {
   if (req.body?.bestaetigung !== "ZURUECKSETZEN") {
     return void res.status(400).json({ error: localizedCopy.confirmationMissingCause });
   }
-  try { res.json({ geloescht: await setPersonalBack() }); }
+  try { res.json({ geloescht: await resetPersonalData() }); }
   catch (err) { errorForAgent(res, err, 500); }
 });
 

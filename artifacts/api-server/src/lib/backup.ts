@@ -12,9 +12,9 @@ import { pool } from "@workspace/db";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { insertRevisionIn } from "./skill-revisions";
 import { skillName } from "./skills";
-import { pruefeAnleitung as reviewGuide } from "./skill-learning-core";
-import { URHEBER as AUTHOR } from "../../../../lib/lukas-core/src/author";
-import { ladeProfil as loadProfile, ladeWissen as loadKnowledge } from "./profile";
+import { checkGuide as reviewGuide } from "./skill-learning-core";
+import { AUTHOR } from "../../../../lib/lukas-core/src/author";
+import { loadProfile, loadKnowledge } from "./profile";
 import { logger } from "./logger";
 
 export const EXPORT_FORMAT = "lukas-export";
@@ -38,7 +38,7 @@ const SECRET_COLUMNS: Record<string, string[]> = {
 };
 
 /** What's going to be deleted when you're sitting back. Children in front of parents. */
-const PERSONAL_TABLES = [
+export const PERSONAL_TABLES = [
   "lukas_arbeitsfortschritt", "lukas_attachments", "lukas_messages", "lukas_conversations", "lukas_lauf_schritte",
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
   "lukas_ziel_arbeit", "lukas_goals", "lukas_diary", "lukas_emotions", "lukas_character", "lukas_status", "lukas_autonomie_stand",
@@ -67,7 +67,7 @@ const ident = (n: string) => `"${n.replace(/"/g, '""')}"`;
  * Write the export piece by piece (table by table, 2000 lines per query) so that even a large memory
  * does not end up.
  */
-async function writeExport(write: (part: string) => void | Promise<void>): Promise<{ tabellen: number; zeilen: number }> {
+export async function writeExport(write: (part: string) => void | Promise<void>): Promise<{ tabellen: number; zeilen: number }> {
   const present = await existingTables();
   let lines = 0;
   let tables = 0;
@@ -101,7 +101,7 @@ async function writeExport(write: (part: string) => void | Promise<void>): Promi
   return { tabellen: tables, zeilen: lines };
 }
 
-async function countPersonal(): Promise<Record<string, number>> {
+export async function countPersonal(): Promise<Record<string, number>> {
   const present = await existingTables();
   const out: Record<string, number> = {};
   for (const t of PERSONAL_TABLES) {
@@ -112,7 +112,7 @@ async function countPersonal(): Promise<Record<string, number>> {
   return out;
 }
 
-async function setPersonalBack(): Promise<Record<string, number>> {
+export async function resetPersonalData(): Promise<Record<string, number>> {
   const present = await existingTables();
   const client = await pool.connect();
   const deleted: Record<string, number> = {};
@@ -143,9 +143,9 @@ async function setPersonalBack(): Promise<Record<string, number>> {
 type ExportFile = { format?: unknown; version?: unknown; tabellen?: Record<string, unknown> };
 
 /** What a Lukas export contributes when reading: only knowledge, no operating data. */
-type ImportSelection = { profil: boolean; firmenwissen: boolean; erinnerungen: boolean; ziele: boolean; tagebuch: boolean; skills: boolean };
+export type ImportSelection = { profil: boolean; firmenwissen: boolean; erinnerungen: boolean; ziele: boolean; tagebuch: boolean; skills: boolean };
 
-function checkExport(data: unknown): ExportFile {
+export function checkExport(data: unknown): ExportFile {
   const d = data as ExportFile;
   if (!d || typeof d !== "object" || d.format !== EXPORT_FORMAT || typeof d.tabellen !== "object" || !d.tabellen) {
     throw new Error(localizedCopy.checkExportNotLukasExportFormatLukas);
@@ -156,7 +156,7 @@ function checkExport(data: unknown): ExportFile {
   return d;
 }
 
-function exportOverview(d: ExportFile): Record<string, number> {
+export function exportOverview(d: ExportFile): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [t, rows] of Object.entries(d.tabellen ?? {})) if (Array.isArray(rows)) out[t] = rows.length;
   return out;
@@ -165,7 +165,7 @@ function exportOverview(d: ExportFile): Record<string, number> {
 const str = (v: unknown, max = 20_000) => (typeof v === "string" ? v.slice(0, max) : v == null ? null : String(v).slice(0, max));
 const number = (v: unknown, hours: number) => (Number.isFinite(Number(v)) ? Math.trunc(Number(v)) : hours);
 
-async function readExportOne(data: unknown, selection: ImportSelection): Promise<Record<string, number>> {
+export async function importBackup(data: unknown, selection: ImportSelection): Promise<Record<string, number>> {
   if (!privateKnowledgeAllowed()) throw new Error("Personal import unavailable in this task.");
   const d = checkExport(data);
   const t = d.tabellen as Record<string, Array<Record<string, unknown>>>;
@@ -286,8 +286,8 @@ async function readExportOne(data: unknown, selection: ImportSelection): Promise
 export { PERSONAL_TABLES as PERSOENLICHE_TABELLEN };
 export { writeExport as schreibeExport };
 export { countPersonal as zaehlePersoenliches };
-export { setPersonalBack as setzePersoenlichesZurueck };
+export { resetPersonalData as setzePersoenlichesZurueck };
 export type { ImportSelection as ImportAuswahl };
 export { checkExport as pruefeExport };
 export { exportOverview as exportUebersicht };
-export { readExportOne as leseExportEin };
+export { importBackup as leseExportEin };

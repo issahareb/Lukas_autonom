@@ -3,19 +3,19 @@
 import { libSystemPromptMessages as localizedCopy } from "../locales/de";
 import { workspaceChecks } from "./workspace-safety";
 import { db } from "@workspace/db";
-import { CACHE_TRENNER as CACHE_SEPARATOR } from "./ai/cache-marker";
+import { CACHE_SEPARATOR } from "./ai/cache-marker";
 import { goalsTable, diaryTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
-import { waehleLukasPrompt as chooseLukasPrompt } from "./lukas-prompt-selection";
+import { chooseLukasPrompt } from "./lukas-prompt-selection";
 import { getLukasStatus, DEFAULT_STATUS } from "./lukas-status";
 import { getEmotionalContext, getCharacterContext } from "./emotion-engine";
-import { lehrenText as lessonsText } from "./learning";
-import { budgetHinweis as budgetHint } from "./daily-budget";
+import { lessonsText } from "./learning";
+import { budgetHint } from "./daily-budget";
 import { getProposalContext } from "./proposals";
 import { logger } from "./logger";
-import { mitBetreiber as withOperator, betreiberVollname as operatorFullName } from "./operator";
-import { betreiberAbschnitt as operatorSection } from "./profile-status";
-import { urheberHinweis as authorHint } from "../../../../lib/lukas-core/src/author";
+import { withOperator, operatorFullName } from "./operator";
+import { operatorSection } from "./profile-status";
+import { authorHint } from "../../../../lib/lukas-core/src/author";
 
 const CONTINUITY_PROMPT = localizedCopy.identityContinuityRulesNotTransactable;
 
@@ -109,7 +109,7 @@ export async function buildSystemPrompt(
   // Only task-relevant memories enter the prompt. No second broad memory feed.
   const relevantContext = userQuery
     ? await import("./memory-retrieval")
-        .then(({ memoryContextOhne: memoryContextWithout }) =>
+        .then(({ memoryContextWithout }) =>
           memoryContextWithout(userQuery, 6, new Set()),
         )
         .then((block) =>

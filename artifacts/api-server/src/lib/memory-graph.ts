@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMemoryGraphMessages as localizedCopy } from "../locales/de";
-import { projektSchluessel as projectKey, projekteImText as projectsInText, aliasSchluessel as aliasKey } from "./project-aliases";
+import { projectKey, projectsInText, aliasKey } from "./project-aliases";
 /*
  * Targeted access to memory through the graph — instead of reading everything. So far, each memory
  * question went like this: get 500 memories, 300 claims, 150 episodes, and up to 300 chat lines from
@@ -22,7 +22,7 @@ import { desc, inArray, or, sql } from "drizzle-orm";
 import { logger } from "./logger";
 
 /** The same normalization as in memory-writer.ts — keys must fit. */
-function normEntity(s: string): string {
+export function normEntity(s: string): string {
   return projectKey(s);
 }
 
@@ -45,7 +45,7 @@ const STOP = new Set([
  * first: "Example Studio" should meet "example" BEFORE, otherwise you end up on a more general node
  * than necessary and drag its entire neighborhood with you.
  */
-function entityCandidates(question: string, maximal = 12): string[] {
+export function entityCandidates(question: string, maximal = 12): string[] {
   const words = question
     .toLowerCase()
     .split(/[^\p{L}\p{N}_-]+/u)
@@ -67,7 +67,7 @@ function entityCandidates(question: string, maximal = 12): string[] {
   return candidates.slice(0, maximal);
 }
 
-type GraphEdge = {
+export type GraphEdge = {
   von: string;
   praedikat: string;
   nach: string;
@@ -76,7 +76,7 @@ type GraphEdge = {
   schritt: number;
 };
 
-type Neighborhood = {
+export type Neighborhood = {
   einstieg: string[];
   kanten: GraphEdge[];
   /** All the notorious Entities, Entry included. */
@@ -88,7 +88,7 @@ type Neighborhood = {
  * Pure function over already loaded lines: this allows the running behavior to be checked without a
  * database (see scripts/check-memory-graph.mjs).
  */
-function runGraph(
+export function runGraph(
   entry: string[],
   claims: Claim[],
   depth = 2,
@@ -163,7 +163,7 @@ async function claimsUm(keyValue: string[], limitValue: number): Promise<Claim[]
  * normalized key. A "%by%" ILIKE would also be "example" and "when" catching and orphaning the entry
  * — and the whole point of the exercise is to hit EXACTLY.
  */
-async function entryNodes(question: string): Promise<string[]> {
+export async function entryNodes(question: string): Promise<string[]> {
   const candidates = entityCandidates(question);
   if (candidates.length === 0) return [];
 
@@ -188,7 +188,7 @@ async function entryNodes(question: string): Promise<string[]> {
   return candidates.filter((k) => existing.has(k)).slice(0, 4);
 }
 
-type GraphHits = { text: string; score: number; claimId: number; kontext?: string; observedAt?: Date; sources: Claim[] };
+export type GraphHits = { text: string; score: number; claimId: number; kontext?: string; observedAt?: Date; sources: Claim[] };
 
 const descriptive = new Set(["ist", "branche", "typ", "kategorie"]);
 
@@ -214,7 +214,7 @@ export function verifiedNeighbour(edge: GraphEdge, graph: Neighborhood): GraphEd
 
 /** Keep a neighbour's descriptive attributes with their actual connecting
  * claim. Following an owner's other projects is not descriptive context. */
-function graphContext(edgeValue: GraphEdge, neighborhood: Neighborhood, sources?: Claim[]): string | undefined {
+export function graphContext(edgeValue: GraphEdge, neighborhood: Neighborhood, sources?: Claim[]): string | undefined {
   if (edgeValue.schritt !== 2 || !descriptive.has(edgeValue.praedikat)) return;
   const connection = neighborhood.kanten.find(k => k.schritt === 1 &&
     (k.von === edgeValue.von || k.nach === edgeValue.von));
@@ -229,7 +229,7 @@ function graphContext(edgeValue: GraphEdge, neighborhood: Neighborhood, sources?
  * Neighborhood of a question as a finished hit. Two rounds instead of a table run: first the claims
  * at the beginning, then the neighbors found, both via indexed columns.
  */
-async function graphHits(
+export async function graphHits(
   question: string,
   limitValue = 8,
 ): Promise<{ treffer: GraphHits[]; einstieg: string[]; knoten: string[]; episodenIds: number[] }> {
@@ -298,7 +298,7 @@ async function graphHits(
 }
 
 /** Memories that hail from one of the found Entities. */
-async function memoriesToNodes(nodes: string[], limitValue = 5) {
+export async function memoriesToNodes(nodes: string[], limitValue = 5) {
   if (nodes.length === 0) return [];
   try {
     // Two ways to the same entity: set as a tag or named in the text.
@@ -323,7 +323,7 @@ async function memoriesToNodes(nodes: string[], limitValue = 5) {
 }
 
 /** Episodes from which the found statements originate. */
-async function episodesToIds(ids: number[], limitValue = 3) {
+export async function episodesToIds(ids: number[], limitValue = 3) {
   if (ids.length === 0) return [];
   try {
     return await db

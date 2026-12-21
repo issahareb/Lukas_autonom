@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash, randomUUID } from "node:crypto";
-import { stabil as stable, purchaseEffect } from "./action-ledger.ts";
+import { stable, purchaseEffect } from "./action-ledger.ts";
 
 const fingerprint = (tool: string, input: Record<string, unknown>) =>
   createHash("sha256")

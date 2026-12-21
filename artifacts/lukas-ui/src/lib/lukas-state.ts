@@ -20,18 +20,18 @@ function newValue() {
   if (best !== stand) { stand = best; listener.forEach((h) => h()); }
 }
 
-function setLukasState(source: string, state: LukasMood | null) {
+export function setLukasState(source: string, state: LukasMood | null) {
   if (!state || state === "idle") sources.delete(source);
   else sources.set(source, state);
   newValue();
 }
 
-function useLukasState() {
+export function useLukasState() {
   return useSyncExternalStore((h) => { listener.add(h); return () => listener.delete(h); }, () => stand, () => stand);
 }
 
 /** Reports a condition as long as the component holds it, and cleans up afterwards. */
-function useReportLukasState(source: string, state: LukasMood) {
+export function useReportLukasState(source: string, state: LukasMood) {
   useEffect(() => {
     setLukasState(source, state);
     return () => setLukasState(source, null);

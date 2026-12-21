@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMoltbookWorkerMessages as localizedCopy } from "../locales/de";
-import { backgroundPaused, pauseKonfiguriert as pauseConfigured } from "./background-pause";
+import { backgroundPaused, pauseConfigured } from "./background-pause";
 /*
  * Moltbook Worker — Lukas participates autonomously in the agent network, feels and learns from
  * measurable results. Each session is an episode; each action is stored with a chosen strategy;
@@ -38,7 +38,7 @@ import {
 import { logger } from "./logger";
 import { directRoute } from "./ai/model-router";
 import { callLukasModel } from "./ai/model-client";
-import { mitSperre as withLock } from "./run-lock";
+import { withLock } from "./run-lock";
 
 /*
  * Moltbook ran every 45 minutes and was the only autonomous process for a long time -- so Lukas'
@@ -136,7 +136,7 @@ const CONSENT = /\b(danke|thanks|good point|guter punkt|stimmt|agree|agreed|rich
 const CONTRADICTION = /\b(falsch|wrong|nonsense|unsinn|quatsch|bullshit|stimmt nicht|disagree|nope|schwachsinn|blödsinn|troll|spam)\b/i;
 const FOLLOW_UP = /\?|\b(wie|how|warum|why|welche|which|kannst du|could you|hast du|source|quelle)\b/i;
 
-function scoreAnswer(text: string): { engagementScore: number; informationGain: number; notes?: string } {
+export function scoreAnswer(text: string): { engagementScore: number; informationGain: number; notes?: string } {
   const contentValue = text.trim();
   // Too short to mean something ("lol", "+1", an emoji).
   if (contentValue.length < 15) return { engagementScore: 0.2, informationGain: 0 };

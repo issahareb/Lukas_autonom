@@ -6,9 +6,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, Cpu, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Fehler as ErrorValue } from "@/components/page";
+import { Error as ErrorValue } from "@/components/page";
 import { api } from "@/lib/lukas-api";
-import { KiLogo as AiLogo } from "@/components/ai-logo";
+import { AiLogo } from "@/components/ai-logo";
 
 /*
  * Model choice: which AI Lukas uses for which task. The API keys are located at the hoster (e.g.
@@ -16,11 +16,11 @@ import { KiLogo as AiLogo } from "@/components/ai-logo";
  * models for individual tasks. The model lists come live from the provider; each model ID can also
  * be entered freely.
  */
-type Provider = {
+export type Provider = {
   id: string; name: string; verbunden: boolean; schluessel: string;
   modelle: Array<{ id: string; name: string }>; fehler?: string;
 };
-type Slot = { platz: string; gewaehlt?: string; gilt?: string; quelle?: string; aktiv?: string };
+export type Slot = { platz: string; gewaehlt?: string; gilt?: string; quelle?: string; aktiv?: string };
 type Answer = { anbieter?: Provider[]; wahl?: Record<string, string>; plaetze?: Slot[] };
 
 const TASKS: Array<{ platz: string; name: string; hilfe: string }> = [
@@ -34,7 +34,7 @@ const TASKS: Array<{ platz: string; name: string; hilfe: string }> = [
 ];
 const MUSTER = /^(openai|anthropic|google|local):\S+$/;
 
-function ModelSelection() {
+export function ModelSelection() {
   const t = useT();
   const [data, setData] = useState<Answer | null>(null);
   const [choice, setChoice] = useState<Record<string, string>>({});

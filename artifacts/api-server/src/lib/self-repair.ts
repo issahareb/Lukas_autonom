@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libSelfRepairMessages as localizedCopy } from "../locales/de";
-import { backgroundPaused, pauseKonfiguriert as pauseConfigured } from "./background-pause";
-import { fehlerGruppen as errorGroups, recordDebugEvent, type Fehlergruppe as FaultGroup } from "./debug-log";
+import { backgroundPaused, pauseConfigured } from "./background-pause";
+import { errorGroups, recordDebugEvent, type FaultGroup } from "./debug-log";
 import { fixError } from "./subagents";
 import { runLukasTurn } from "./lukas-brain";
 import { logger } from "./logger";
-import { mitSperre as withLock } from "./run-lock";
+import { withLock } from "./run-lock";
 import { hasBackgroundBudget, inSpendScope } from "@workspace/lukas-core/usage/spend-policy";
 
 /*
@@ -53,7 +53,7 @@ function alreadyProcessed(signature: string): boolean {
  * To pick out the most rewarding mistake: often enough, not yet worked, and not from self-healing
  * itself.
  */
-async function nextError(): Promise<FaultGroup | null> {
+export async function nextError(): Promise<FaultGroup | null> {
   /*
    * Excluding your own mistakes, and this is not a detail: the chain itself fails, it logs it — and
    * the next run would examine the mistake that arose in the investigation. A loop that feeds
@@ -65,7 +65,7 @@ async function nextError(): Promise<FaultGroup | null> {
   );
 }
 
-async function runSelfRepair(): Promise<void> {
+export async function runSelfRepair(): Promise<void> {
   if (backgroundPaused()) return;
   if (!(await hasBackgroundBudget())) return;
   return inSpendScope("autonomie", repairWithinBudget);
@@ -137,7 +137,7 @@ async function repairWithinBudget(): Promise<void> {
 let timer: ReturnType<typeof setInterval> | null = null;
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 
-function startSelfRepair(): void {
+export function startSelfRepair(): void {
   if (pauseConfigured()) {
     logger.info("StartSelf-Healing: paused (LUKAS_BACKGROUND_PAUSED=true)");
     return;
@@ -164,7 +164,7 @@ function startSelfRepair(): void {
   logger.info({ alleMinuten: CYCLE_MS / 60000, schwelle: THRESHOLD }, "Self-healing actively");
 }
 
-function stopSelfRepair(): void {
+export function stopSelfRepair(): void {
   if (startupTimer) clearTimeout(startupTimer);
   startupTimer = null;
   if (timer) clearInterval(timer);

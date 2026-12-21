@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { LukasModelResult } from "../model/model-client";
-import { mitFortsetzung as withContinuation } from "../model/continuation";
-import type { Arbeitsschleife as AgentLoop } from "./agent-loop";
+import { withContinuation } from "../model/continuation";
+import type { AgentLoop } from "./agent-loop";
 
 // The product provides the model route and only runs its own released tools, and between two rounds
 // the generator remains stopped.
-async function* agentsRounds(
+export async function* agentRounds(
   loop: AgentLoop,
   call: (round: number) => Promise<LukasModelResult>,
   signal?: AbortSignal,
@@ -32,4 +32,4 @@ async function* agentsRounds(
 }
 
 // Preserve the existing module API for consumers.
-export { agentsRounds as agentenRunden };
+export { agentRounds as agentenRunden };

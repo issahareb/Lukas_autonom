@@ -31,10 +31,10 @@ const voiceStand = {
   beenden: vi.fn(),
 };
 vi.mock("@/hooks/use-voice-session", () => ({
-  useSprachsitzung: () => voiceStand,
+  useVoiceSession: () => voiceStand,
 }));
 vi.mock("@/hooks/use-audio-level", () => ({
-  useAudioPegel: () => ({ current: 0 }),
+  useAudioLevel: () => ({ current: 0 }),
 }));
 
 // The tiles show real values, and they're fixed here so the test checks that they ARE AWARD — not
@@ -63,7 +63,7 @@ vi.mock("@workspace/api-client-react", () => ({
 }));
 // The block "Wait for you" gets its own data; it has nothing to check here and is therefore
 // decommissioned.
-vi.mock("@/components/pending-actions", () => ({ WartetAufDich: () => null }));
+vi.mock("@/components/pending-actions", () => ({ NeedsAttention: () => null }));
 
 import Dashboard from "./dashboard";
 import { readHandoff } from "@/lib/chat-draft";

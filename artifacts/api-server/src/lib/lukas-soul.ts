@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libLukasSoulMessages as localizedCopy } from "../locales/de";
-import { modelHinweisFuerPrompt as modelHintForPrompt } from "./higgsfield-models";
-import { mitBetreiber as withOperator } from "./operator";
-import { URHEBER as AUTHOR } from "../../../../lib/lukas-core/src/author";
+import { modelHintForPrompt } from "./higgsfield-models";
+import { withOperator } from "./operator";
+import { AUTHOR } from "../../../../lib/lukas-core/src/author";
 
 /*
  * The soul with placeholders ({{CONTROL}}, etc.). Raw, so that sections are found independently of

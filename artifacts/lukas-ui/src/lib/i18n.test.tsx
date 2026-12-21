@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { EN } from "./i18n-en";
-import { aktiveSprache as activeLanguage, gespeicherteWahl as savedPreference, SprachProvider as LanguageProvider, spracheAusSystem as languageFromSystem, uebersetze as translateText, useSprache as useLanguage } from "./i18n";
+import { activeLanguage, savedPreference, LanguageProvider, languageFromSystem, translateText, useLanguage } from "./i18n";
 
 it("keeps all placeholders intact, including repeated placeholders", () => {
   const keys = (value: string) => (value.match(/\{\w+\}/g) ?? []).sort();

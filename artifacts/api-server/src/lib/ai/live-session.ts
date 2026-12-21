@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libAiLiveSessionMessages as localizedCopy } from "../../locales/de";
 import type { PhoneEnquiry } from "./phone-enquiry";
-import { mitBetreiber as withOperator } from "../operator";
-import { phoneBusinessContext, telefonRueckrufKontext as phoneCallbackContext, anfragenspeicherFehlt as requestMemoryMissing } from "../business-phone";
+import { withOperator } from "../operator";
+import { phoneBusinessContext, phoneCallbackContext, requestMemoryMissing } from "../business-phone";
 import type { PhoneMemory, PhonePeer } from "./phone-memory";
 import type { OwnerPhoneChat } from "../owner-phone-chat";
 import { shutdownOwnerPhoneWork } from "../chat-work-state";
@@ -13,13 +13,13 @@ import { WebSocket } from "undici";
 import { reserveDirectAttempt } from "@workspace/lukas-core/usage/direct-spend";
 import type OpenAI from "openai";
 import { logger } from "../logger";
-import { verbrauchSchreiben as usageWrite } from "../usage-source";
-import { sprachModell as voiceModel, sprachStimme as voiceVoice, telefonSprachStimme as phoneVoiceVoice } from "./voice-session";
+import { trackUsageWrite } from "../usage-source";
+import { voiceModel, liveVoice, phoneLiveVoice } from "./voice-session";
 
-import { TelefonGespraech as PhoneConversation } from "./phone-conversation";
-import { merkeTelefonSitzung as recordPhoneSession, entferneTelefonSitzung as removePhoneSession } from "../current-call";
+import { PhoneConversation } from "./phone-conversation";
+import { recordPhoneSession, removePhoneSession } from "../current-call";
 import { LiveOutputAudio } from "./live-output-audio";
-import { TELEFON_SPRACHREGELN as PHONE_LANGUAGE_RULES, telefonStartInput as phoneStartInput } from "./phone-voice-profile";
+import { PHONE_LANGUAGE_RULES, phoneStartInput } from "./phone-voice-profile";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type Visibility = "private" | "public";
@@ -42,7 +42,7 @@ export type LiveWebRtcSession = {
   sdp: string; sessionId: string; closeToken: string; model: string; voice: string;
 };
 import { LiveSessionError } from "./live-error";
-import { faktenBeobachter as factsObserver } from "../fact-check";
+import { factsObserver } from "../fact-check";
 export { LiveSessionError } from "./live-error";
 type Transcript = { role: "user" | "assistant"; text: string; endMs: number };
 type Work = { id: string; messages: Message[]; userText: string };
@@ -139,7 +139,7 @@ function liveConfig(phoneValue = false) {
   if (!/^gpt-live-[A-Za-z0-9.-]+$/.test(model)) {
     throw new LiveSessionError(localizedCopy.liveConfigGptLiveRequiresGptLive);
   }
-  return { model, voice: (phoneValue ? phoneVoiceVoice() : voiceVoice()).trim() || "cedar" };
+  return { model, voice: (phoneValue ? phoneLiveVoice() : liveVoice()).trim() || "cedar" };
 }
 function reserve(visibility: Visibility): symbol {
   if (shuttingDown) throw new LiveSessionError(localizedCopy.reserveLanguageServiceStartingAgain);
@@ -479,7 +479,7 @@ function persistUsage(state: ManagedSession, endConfirmed = false) {
     quelle: state.transport === "sip" ? "telefon" : state.options.visibility === "public" ? "portfolio" : "sprache",
     sekunden: state.usageReported ? state.usageSeconds : null,
     gestartetAt: new Date(state.createdAt), beendet: endConfirmed };
-  usageWrite(import("../live-usage").then(m => m.speichereLiveVerbrauch(input))
+  trackUsageWrite(import("../live-usage").then(m => m.saveLiveUsage(input))
     .catch(err => logger.warn({ err }, "Live consumption not stored")));
 }
 
@@ -927,7 +927,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       if (business) {
         // Contact metadata, instructions and example prices do not establish commercial terms.
         state.faktenpruefung = factsObserver(business.sources, (fund) => {
-          void import("../daily-report").then(({ merkeFund: recordFund }) => recordFund("telefon", fund, false)).catch(() => {});
+          void import("../daily-report").then(({ recordFactCheck }) => recordFactCheck("telefon", fund, false)).catch(() => {});
         });
       }
       reservations.delete(reservation);
@@ -972,7 +972,7 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
   try { await trackSetup(job); } finally { if (sipInFlight.get(options.sessionId) === job) sipInFlight.delete(options.sessionId); }
 }
 /** Server-only: context comes from the verified tracked call, never a browser session ID. */
-function whisperLivePhone(contextId: string, text: string, allowQueue = false): boolean | "queued" {
+export function whisperLivePhone(contextId: string, text: string, allowQueue = false): boolean | "queued" {
   const state = [...sessions.values()].find(s => s.transport === "sip" && s.options.telefonKontextId === contextId && !s.ended && !s.closing);
   if (!text.trim()) return false;
   if (!state) {

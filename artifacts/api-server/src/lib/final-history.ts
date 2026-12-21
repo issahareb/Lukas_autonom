@@ -9,7 +9,7 @@ type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
 /** A provider stop must survive the final rendering pass. Never ask a
  * different model to finish a refused or filtered response. */
-function stoppedAnswer(result: { finishReason?: string | null; content?: string }): string | undefined {
+export function stoppedAnswer(result: { finishReason?: string | null; content?: string }): string | undefined {
   const reason = result.finishReason?.toLowerCase();
   if (!reason || ["stop", "completed", "end_turn", "stop_sequence"].includes(reason)) return;
   if (["length", "max_tokens", "max_output_tokens"].includes(reason)) {
@@ -19,7 +19,7 @@ function stoppedAnswer(result: { finishReason?: string | null; content?: string 
   return localizedCopy.stoppedAnswerModelHasInterruptedResponseThere;
 }
 
-function completionMessages(history: Message[]): Message[] {
+export function completionMessages(history: Message[]): Message[] {
   return [
     ...historyWithoutToolBlocks(history),
     {
@@ -66,7 +66,7 @@ function short(s: string): string {
 }
 
 /** Tool calls and results as a backsight in words, without call syntax. */
-function historyWithoutToolBlocks(history: Message[]): Message[] {
+export function historyWithoutToolBlocks(history: Message[]): Message[] {
   const names = new Map<string, string>();
   const out: Message[] = [];
   for (const m of restrictedView(history)) {
@@ -96,7 +96,7 @@ function historyWithoutToolBlocks(history: Message[]): Message[] {
 /**
  * Removes "[tool call...]", "[tool result for...]")" from a response.
  */
-function withoutPseudoCalls(answer: string): string {
+export function withoutPseudoCalls(answer: string): string {
   // Walk balanced brackets once. A later call must not consume intervening
   // prose, and brackets in a quoted JSON value must not reveal call fragments.
   const markers = /\[tool (?:call|result for)\b/gi;

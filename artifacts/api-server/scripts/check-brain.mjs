@@ -38,7 +38,7 @@ export const claimsTable = t("claims");
 export const episodesTable = t("episodes");
 export const strategiesTable = t("strategies");
 export const subagentsTable = t("team");
-export const meldungen = t("meldungen");
+export const notifications = t("meldungen");
 
 export const desc = () => ({});
 
@@ -133,7 +133,7 @@ const routeSource = readFileSync("src/routes/lukas.ts", "utf8");
 const exports = [...new Set([...routeSource.matchAll(/import\s*\{([^}]+)\}\s*from\s*["']([^"']+)["']/g)]
   .filter((m) => !["express", "zod"].includes(m[2]))
   .flatMap((m) => m[1].split(",").map((name) => name.trim().split(/\s+as\s+/)[0]).filter(Boolean)))];
-const fake = exports.map((name) => `export const ${name} = ${name === "baueGehirn" ? "async () => globalThis.__brainHttpFixture" : name === "logger" ? "{ error() {} }" : "() => {}"};`).join("\n");
+const fake = exports.map((name) => `export const ${name} = ${name === "buildBrain" ? "async () => globalThis.__brainHttpFixture" : name === "logger" ? "{ error() {} }" : "() => {}"};`).join("\n");
 const langerText = "Nordwind Crew: feste Referenzen und räumliche Anker. ".repeat(40) + "VOLLSTÄNDIGES ENDE";
 globalThis.__brainHttpFixture = { ...g, knoten: [{ ...g.knoten[0], text: langerText }] };
 let server;

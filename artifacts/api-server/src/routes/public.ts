@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesPublicMessages as localizedCopy } from "../locales/de";
 import { routesPublicMessages as english } from "../locales/en";
-import { merkeVerbrauch as recordUsage } from "../lib/ai/model-client";
+import { recordUsage } from "../lib/ai/model-client";
 import { Router } from "express";
 import type { Request, Response } from "express";
 import type OpenAI from "openai";
@@ -12,16 +12,16 @@ import { desc, eq } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai";
 import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
 import { buildPublicSystemPrompt, currentWebsitePrompt, type WebsiteLanguage } from "../lib/public-prompt";
-import { anfrageVonWebsite as enquiryFromWebsite } from "../lib/notify";
+import { notifyWebsiteEnquiry } from "../lib/notify";
 import { logger } from "../lib/logger";
-import { gleicherToken as sameToken } from "../middlewares/safeguards";
+import { sameToken } from "../middlewares/safeguards";
 import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
-import { erstelleRateLimiter as createRateLimiter } from "../lib/client-ip";
-import { currentSalesPrompt, contactCardTool, bereinigeKontaktkarte as cleanContactCard } from "../lib/sales";
+import { createRateLimiter } from "../lib/client-ip";
+import { currentSalesPrompt, contactCardTool, cleanContactCard } from "../lib/sales";
 import { toolArguments as parseToolArguments } from "@workspace/lukas-core/agent/strict-json";
-import { faktenFilter as factsFilter } from "../lib/fact-check";
-import { merkeFund as recordFund, zaehleAntwort as countAnswer } from "../lib/daily-report";
+import { factsFilter } from "../lib/fact-check";
+import { recordFactCheck, countAnswer } from "../lib/daily-report";
 
 const router = Router();
 
@@ -241,7 +241,7 @@ router.post("/public/chat", async (req, res) => {
 
     // Keep requests separate from terms. A visitor budget can be repeated
     // as a budget without authorizing the same amount as our price.
-    const filter = factsFilter(sources, (fund) => recordFund("web", fund, true), language, visitorTurns);
+    const filter = factsFilter(sources, (fund) => recordFactCheck("web", fund, true), language, visitorTurns);
     let full = "";
     let toolArguments = "";
     let toolName = "";
@@ -583,7 +583,7 @@ router.post("/public/anfrage", async (req, res) => {
     const projectTypeValue =
       PROJECT_TYPES.find((p) => p.toLowerCase() === projectTypeRaw.toLowerCase()) ?? localizedCopy.projectTypeValueRequestWithoutProjectType;
 
-    const row = await enquiryFromWebsite({ name, email, projektart: projectTypeValue, firma: companyValue, nachricht: messageValue, quelle: sourceValue });
+    const row = await notifyWebsiteEnquiry({ name, email, projektart: projectTypeValue, firma: companyValue, nachricht: messageValue, quelle: sourceValue });
     res.status(201).json({ ok: true, id: row.id });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

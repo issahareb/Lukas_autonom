@@ -7,7 +7,7 @@ let restore: (() => void) | undefined;
 /** iOS otherwise treats Web Audio as ambient sound and the silent switch mutes it.
  * Acquire before creating/resuming the context, in the original tap handler.
  * Multiple calls share the browser's one audio session; do not reset it early. */
-function activatePhonePlayback(): () => void {
+export function activatePhonePlayback(): () => void {
   if (playbacks++ === 0) {
     try {
       const session = (navigator as Navigator & { audioSession?: BrowserAudioSession }).audioSession;
@@ -30,7 +30,7 @@ function activatePhonePlayback(): () => void {
 }
 
 /** G.711 from Telnyx, decoded locally; no microphone or recording API involved. */
-function decodePhoneAudio(payload: string, codec: "PCMU" | "PCMA"): Float32Array<ArrayBuffer> {
+export function decodePhoneAudio(payload: string, codec: "PCMU" | "PCMA"): Float32Array<ArrayBuffer> {
   const bytes = atob(payload), samples = new Float32Array(bytes.length);
   for (let i = 0; i < bytes.length; i++) {
     let value = bytes.charCodeAt(i), sample: number;
@@ -52,7 +52,7 @@ function decodePhoneAudio(payload: string, codec: "PCMU" | "PCMA"): Float32Array
   return samples;
 }
 
-export class TelefonAudio {
+export class PhoneAudio {
   private sources = new Set<AudioBufferSourceNode>();
   private seen = new Set<string>();
   private codec: "PCMU" | "PCMA" = "PCMU";
@@ -115,3 +115,5 @@ export class TelefonAudio {
 // Preserve the existing module API for consumers.
 export { activatePhonePlayback as aktiviereTelefonWiedergabe };
 export { decodePhoneAudio as decodeTelefonAudio };
+
+export { PhoneAudio as TelefonAudio };

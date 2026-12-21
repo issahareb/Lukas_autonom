@@ -17,9 +17,9 @@ import { db } from "@workspace/db";
 import {
   approvals,
   debugLogTable,
-  erfahrungenTable as experiencesTable,
-  meldungen as notifications,
-  tageskostenTable as dailyCostsTable,
+  experiencesTable,
+  notifications,
+  dailyCostsTable,
 } from "@workspace/db";
 import { eq, gte } from "drizzle-orm";
 import { logger } from "./logger";
@@ -35,7 +35,7 @@ const MINIMUM_QUANTITY = 10;
 /** Before the end of this time, a day has begun and is worth nothing. */
 const EARLIEST_AFTER_H = 2;
 
-type DailyValue = {
+export type DailyValue = {
   /** UTC date, "2026-09-02". Same limit as in the daily budget. */
   tag: string;
   werkzeugAufrufe: number;
@@ -56,7 +56,7 @@ type DailyValue = {
   stoerungen: number;
 };
 
-type Anomaly = {
+export type Anomaly = {
   /** What was measured as key — for tests and the surface. */
   kennzahl: string;
   heute: number;
@@ -66,7 +66,7 @@ type Anomaly = {
   satz: string;
 };
 
-type Metrics = {
+export type Metrics = {
   reihe: DailyValue[];
   auffaelligkeiten: Anomaly[];
   /** What is open right now — no course, a state. */
@@ -86,7 +86,7 @@ function median(valuesValue: number[]): number {
 }
 
 /** How much of today's UTC day is already over. 0..1. */
-function shareDesTages(nowValue = new Date()): number {
+export function elapsedDayFraction(nowValue = new Date()): number {
   const midnight = Date.UTC(nowValue.getUTCFullYear(), nowValue.getUTCMonth(), nowValue.getUTCDate());
   return Math.min(1, (nowValue.getTime() - midnight) / TAG_MS);
 }
@@ -97,7 +97,7 @@ function shareDesTages(nowValue = new Date()): number {
  * in a string that doesn't touch a type or test. At fourteen days, that is a few thousand lines;
  * that is cheaper than surveillance that no one trusts.
  */
-async function timeSeries(days = 14): Promise<DailyValue[]> {
+export async function timeSeries(days = 14): Promise<DailyValue[]> {
   const since = new Date(Date.now() - days * TAG_MS);
   const sinceTag = tagFrom(since);
 
@@ -208,11 +208,11 @@ async function timeSeries(days = 14): Promise<DailyValue[]> {
  * QUANTITIES is scaled with the already past share of the day; QUOTAS do not need this, they are
  * already standardized.
  */
-function anomalies(row: DailyValue[], nowValue = new Date()): Anomaly[] {
+export function anomalies(row: DailyValue[], nowValue = new Date()): Anomaly[] {
   if (row.length < 3) return [];
   const today = row[row.length - 1];
   const previousDays = row.slice(0, -1);
-  const share = shareDesTages(nowValue);
+  const share = elapsedDayFraction(nowValue);
   const findings: Anomaly[] = [];
 
   const percent = (v: number) => `${Math.round(v * 100)} %`;
@@ -335,7 +335,7 @@ async function worstTools(): Promise<Metrics["schlechtesteWerkzeuge"]> {
     }));
 }
 
-async function metrics(days = 14): Promise<Metrics> {
+export async function metrics(days = 14): Promise<Metrics> {
   const row = await timeSeries(days);
   const [pendingApprovals, pendingNotifications, worst] = await Promise.all([
     db.select().from(approvals).where(eq(approvals.status, "pending")),
@@ -358,7 +358,7 @@ async function metrics(days = 14): Promise<Metrics> {
  * "everything normal" would be text, which he leaves after three days - and then he also leaves the
  * one who says something.
  */
-async function metricsHint(): Promise<string> {
+export async function metricsHint(): Promise<string> {
   try {
     const k = await metrics(14);
     if (k.auffaelligkeiten.length === 0) return "";
@@ -394,13 +394,13 @@ async function metricsHint(): Promise<string> {
  * is open. Therefore, the subject wears the KENNNBEL and not the measured value – otherwise each
  * percentage point would be a new subject and the block would be ineffective.
  */
-async function reportAnomalies(): Promise<number> {
+export async function reportAnomalies(): Promise<number> {
   try {
     const k = await metrics(14);
     const warnings = k.auffaelligkeiten.filter((a) => a.schwere === "warnung");
     if (warnings.length === 0) return 0;
 
-    const { meldeDichBeimBetreiber: reportYouDuringOperator } = await import("./notify");
+    const { notifyOperator } = await import("./notify");
     let reported = 0;
     for (const a of warnings) {
       const details =
@@ -410,7 +410,7 @@ async function reportAnomalies(): Promise<number> {
               .map((w) => `- ${w.schluessel}: ${w.fehler}× — ${w.grund}`)
               .join("\n")
           : "";
-      await reportYouDuringOperator({
+      await notifyOperator({
         betreff: localizedCopy.betreffReportAnomaliesConspicuous(`${a.kennzahl}`),
         text: localizedCopy.reportAnomaliesMeasuredOverLastDaysComparison(`${a.satz}`, `${details}`),
       });
@@ -427,7 +427,7 @@ async function reportAnomalies(): Promise<number> {
 export type { DailyValue as Tageswert };
 export type { Anomaly as Auffaelligkeit };
 export type { Metrics as Kennzahlen };
-export { shareDesTages as anteilDesTages };
+export { elapsedDayFraction as anteilDesTages };
 export { timeSeries as zeitreihe };
 export { anomalies as auffaelligkeiten };
 export { metrics as kennzahlen };

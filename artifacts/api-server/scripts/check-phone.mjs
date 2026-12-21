@@ -22,42 +22,42 @@ writeFileSync(
   `
 import { randomUUID } from "node:crypto";
 const tracked = new Map();
-export const findeTelefonKontakte = async () => globalThis.telefonSuchtreffer ?? [];
-export const telefonKontakte = async () => JSON.stringify(globalThis.telefonSuchtreffer ?? []);
-export const neuerVerfolgterAnruf = async (nummer, anlass) => {
+export const findPhoneContacts = async () => globalThis.telefonSuchtreffer ?? [];
+export const phoneContacts = async () => JSON.stringify(globalThis.telefonSuchtreffer ?? []);
+export const newTrackedCall = async (nummer, anlass) => {
   const id = randomUUID(); tracked.set(id, { nummer, anlass }); return id;
 };
-export const aktualisiereAnruf = async (id, patch) => {
+export const updateCall = async (id, patch) => {
   (globalThis.telefonStatusUpdates ??= []).push({ id, patch });
   if (patch.liveBereit) globalThis.telefonProtokoll.push({ ...tracked.get(id), richtung: "ausgehend", ergebnis: "angenommen", stufe: globalThis.telefonEintrag?.stufe ?? "oeffentlich" });
 };
 export const db = {
   select: () => ({ from: table => ({ where: () => {
-    const rows = table === telefonAnrufe ? (globalThis.telefonHistorie ?? []) : (globalThis.telefonLookupTreffer ?? (globalThis.telefonEintrag ? [globalThis.telefonEintrag] : []));
+    const rows = table === phoneCalls ? (globalThis.telefonHistorie ?? []) : (globalThis.telefonLookupTreffer ?? (globalThis.telefonEintrag ? [globalThis.telefonEintrag] : []));
     return {limit: async n => rows.slice(0,n), orderBy: () => ({limit: async n => rows.slice(0,n)})};
   } }) }),
   update: (table) => ({ set: (row) => {
-    if (table === telefonNummern && Object.keys(row).some(key => key !== "zuletztGesehen")) {
+    if (table === phoneNumbers && Object.keys(row).some(key => key !== "zuletztGesehen")) {
       (globalThis.telefonNummernSchreibversuche ??= []).push({ operation: "update", row });
       throw new Error("Test forbids persistent phone permissions");
     }
     return { where: () => globalThis.telefonLastSeenPending ? new Promise(() => {}) : Promise.resolve() };
   } }),
   insert: (table) => ({ values: (row) => {
-    if (table !== telefonAnrufe) {
+    if (table !== phoneCalls) {
       (globalThis.telefonNummernSchreibversuche ??= []).push({ operation: "insert", row });
       throw new Error("Test forbids persistent phone permissions");
     }
     globalThis.telefonProtokoll.push(row); return Promise.resolve();
   } }),
 };
-export const telefonNummern = {}; export const telefonAnrufe = {};
+export const phoneNumbers = {}; export const phoneCalls = {};
 export const and = (...args) => args; export const gte = () => ({}); export const eq = () => ({}); export const desc = () => ({}); export const sql = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
 export const buildSystemPrompt = async () => { globalThis.telefonPromptBuilds = (globalThis.telefonPromptBuilds ?? 0) + 1; return "privat"; };
 export const buildPublicSystemPrompt = async (channel) => { if (channel !== "telefon") throw new Error("External calls must use the phone prompt"); globalThis.telefonPromptBuilds = (globalThis.telefonPromptBuilds ?? 0) + 1; return "oeffentlich"; };
-export const SPRACH_REGEL = ""; export const sprachAudio = () => ({});
-export const sprachModell = () => "gpt-live-1";
+export const VOICE_RULE = ""; export const voiceAudio = () => ({});
+export const voiceModel = () => "gpt-live-1";
 export const acceptLiveSipSession = async (options) => {
   if (typeof options.instructions !== "function") throw new Error("Phone prompt must be lazy");
   if (globalThis.telefonExpectedPromptBuilds !== undefined && (globalThis.telefonPromptBuilds ?? 0) !== globalThis.telefonExpectedPromptBuilds) {
@@ -596,7 +596,7 @@ writeFileSync(promptFixture, [
   'export const db = { select() { throw new Error("Phone prompt must not query memories"); } };',
   'export const customerKnowledge = () => { throw Error("No business knowledge on outbound calls"); }; export const privateKnowledgeAllowed = () => true; export const isNull = () => ({}); export const cleanKnowledge=x=>x; export const memoriesTable = {}; export const and = (...args) => args; export const gte = () => ({}); export const eq = () => ({}); export const desc = () => ({});',
   'export const LUKAS_SOUL = "PRIVATE_OWNER_BIOGRAPHY_SENTINEL"; export const lukasSoul = () => LUKAS_SOUL;',
-  'export const mitBetreiber = (t) => t; export const profilJetzt = () => null; export const oeffentlichesWissen = () => ""; export const urheberHinweis = () => "URHEBER_SENTINEL";',
+  'export const withOperator = (t) => t; export const profileNow = () => null; export const publicKnowledge = () => ""; export const authorHint = () => "URHEBER_SENTINEL";',
   'export async function getLukasStatus() { throw new Error("Phone prompt must not query mood"); }',
 ].join("\n"));
 const promptOutput = join(dir, "phone-prompt.mjs");

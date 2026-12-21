@@ -6,15 +6,15 @@ import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-m
 import { ArrowLeft, ArrowRight, Briefcase, Check, Globe, Sparkles, User } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { LukasAvatar } from "@/components/lukas-avatar";
-import { ErinnerungsImport as MemoryImport, type ImportSteuerung as ImportControls, type ImportZustand as ImportState } from "@/components/memory-import";
-import { FirmenwissenImport as CompanyKnowledgeImport } from "@/components/company-knowledge-import";
-import { KiLogo as AiLogo } from "@/components/ai-logo";
-import { KiVerbinden as AiConnect } from "@/components/connect-ai";
-import { MorphKnopf, type KnopfZustand as KnopfState } from "@/components/morph-button";
-import { api, type EinrichtungsStand as SetupStand, type Profil as Profile } from "@/lib/lukas-api";
-import { useSprache as useLanguage, type SprachWahl as LanguagePreference } from "@/lib/i18n";
+import { MemoryImport, type ImportControls, type ImportState } from "@/components/memory-import";
+import { CompanyKnowledgeImport } from "@/components/company-knowledge-import";
+import { AiLogo } from "@/components/ai-logo";
+import { AiConnect } from "@/components/connect-ai";
+import { MorphButton, type ButtonState } from "@/components/morph-button";
+import { api, type SetupStatus, type Profile } from "@/lib/lukas-api";
+import { useLanguage, type LanguagePreference } from "@/lib/i18n";
 import "./setup-wizard.css";
-import { URHEBER as AUTHOR, URHEBER_ZEILE as AUTHOR_LINE } from "@/lib/author";
+import { AUTHOR, AUTHOR_LINE } from "@/lib/author";
 
 /*
  * The setup assistant. Appears on the first start (as long as the profile is not marked as set up)
@@ -29,7 +29,7 @@ type Step = "willkommen" | "name" | "art" | "ki" | "erinnerungen" | "firmenwisse
 
 const SPRING = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as const;
 
-export default function Setup({ stand, onFertig: onDone }: { stand: SetupStand; onFertig: (info?: { vorname: string }) => void }) {
+export default function Setup({ stand, onFertig: onDone }: { stand: SetupStatus; onFertig: (info?: { vorname: string }) => void }) {
   const { t, wahl: choice, setzeWahl: setPreference, sprache: language } = useLanguage();
   const p = stand.profil;
   const [step, setStep] = useState<Step>(() => (sessionStorage.getItem("lukas_einrichtung_weiter") === "ki" ? "ki" : "willkommen"));
@@ -41,7 +41,7 @@ export default function Setup({ stand, onFertig: onDone }: { stand: SetupStand; 
   const [supplied, setSupplied] = useState(0);
   const [knowledge, setKnowledge] = useState(stand.firmenwissen);
   const [aiConnected, setAiConnected] = useState(0);
-  const [knopf, setKnopf] = useState<KnopfState>("bereit");
+  const [knopf, setKnopf] = useState<ButtonState>("bereit");
   const [error, setError] = useState<string | null>(null);
   const quiet = useReducedMotion();
   // The reminder import reports what the main button should do (split, take over) – otherwise it is
@@ -277,10 +277,10 @@ export default function Setup({ stand, onFertig: onDone }: { stand: SetupStand; 
                   </motion.button>
                 )}
               </AnimatePresence>
-              <MorphKnopf layoutId="einrichtung-haupt" gross={welcome || step === "fertig"} inhaltKey={main.text} label={main.text}
+              <MorphButton layoutId="einrichtung-haupt" gross={welcome || step === "fertig"} inhaltKey={main.text} label={main.text}
                 zustand={main.laedt ? "laedt" : knopf} disabled={main.aus} onClick={main.tun} okText={t("Here we go!")}>
                 {main.text} <ArrowRight size={17} aria-hidden="true" />
-              </MorphKnopf>
+              </MorphButton>
             </motion.div>
           </motion.section>
 

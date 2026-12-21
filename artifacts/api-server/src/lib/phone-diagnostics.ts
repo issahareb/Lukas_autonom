@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { sprachModell as voiceModel, telefonSprachStimme as phoneVoiceVoice } from "./ai/voice-session";
+import { voiceModel, phoneLiveVoice } from "./ai/voice-session";
 type Json = Record<string, unknown>;
 type Check = { status: "not_run" | "ok" | "missing_config" | "invalid_config" | "network_error" | "http_error" | "invalid_response"; httpStatus?: number };
 type ReadResult = { check: Check; data?: Json };
@@ -10,7 +10,7 @@ type OpenAIWebhookReport = {
   endpointEnabled: "not_exposed_by_api"; signingSecretMatches: "not_verified";
   pagesScanned: number; pageLimit: number; pageLimitReached: boolean; listingComplete: boolean;
 };
-type PhoneSetupReport = {
+export type PhoneSetupReport = {
   checkedAt: string; provider: "telnyx" | "twilio"; openaiWebhooks: OpenAIWebhookReport; configurationChecksPassed: boolean;
   openai: {
     keyConfigured: boolean; keySource: "AI_INTEGRATIONS_OPENAI_API_KEY" | "OPENAI_API_KEY" | null;
@@ -81,7 +81,7 @@ async function inspectOpenAI(): Promise<PhoneSetupReport["openai"]> {
   const connection = openaiConnection();
   let model: string | null = null, voice: string | null = null;
   try { const candidate = voiceModel().trim(); if (/^gpt-live-[A-Za-z0-9.-]{1,100}$/.test(candidate)) model = candidate; } catch {}
-  try { const candidate = phoneVoiceVoice().trim(); if (/^[a-z][a-z0-9_-]{0,63}$/.test(candidate)) voice = candidate; } catch {}
+  try { const candidate = phoneLiveVoice().trim(); if (/^[a-z][a-z0-9_-]{0,63}$/.test(candidate)) voice = candidate; } catch {}
   const project = process.env.OPENAI_PROJECT_ID?.trim() ?? "";
   const projectConfigured = /^proj_[A-Za-z0-9_-]+$/.test(project);
   const report: PhoneSetupReport["openai"] = {
@@ -217,7 +217,7 @@ async function inspectOpenAIWebhooks(publicBaseUrl?: string): Promise<OpenAIWebh
 }
 
 /** Metadata only: no generated answer, session creation, dial or provider mutation. */
-async function inspectPhoneSetup(options: { publicBaseUrl?: string } = {}): Promise<PhoneSetupReport> {
+export async function inspectPhoneSetup(options: { publicBaseUrl?: string } = {}): Promise<PhoneSetupReport> {
   const [openai, telnyx, openaiWebhooks] = await Promise.all([
     inspectOpenAI(), inspectTelnyx(options.publicBaseUrl), inspectOpenAIWebhooks(options.publicBaseUrl),
   ]);

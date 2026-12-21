@@ -15,8 +15,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const dir = mkdtempSync(join(process.cwd(), ".notstopp-check-"));
-const stub = "export const db={}; export const pool={}; export const aktionenTable={}; export const notstoppTable={};" +
-  "export const and=()=>{}; export const eq=()=>{}; export const desc=()=>{}; export const inArray=()=>{}; export const gte=()=>{}; export const lt=()=>{}; export const versandTable={};" +
+const stub = "export const db={}; export const pool={}; export const actionsTable={}; export const emergencyStopTable={};" +
+  "export const and=()=>{}; export const eq=()=>{}; export const desc=()=>{}; export const inArray=()=>{}; export const gte=()=>{}; export const lt=()=>{}; export const deliveryTable={};" +
   "export const logger={info(){},warn(){},error(){}};";
 const plugin = { name: "stubs", setup(b) {
   b.onResolve({ filter: /^(@workspace\/db|drizzle-orm|\.\/logger)$/ }, () => ({ path: "stub", namespace: "stub" }));

@@ -8,9 +8,9 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { lukasSoul } from "./lukas-soul";
 import { getLukasStatus } from "./lukas-status";
-import { mitBetreiber as withOperator, profilJetzt as profileNow } from "./operator";
+import { withOperator, profileNow } from "./operator";
 import { customerKnowledge } from "./customer-knowledge";
-import { urheberHinweis as authorHint } from "../../../../lib/lukas-core/src/author";
+import { authorHint } from "../../../../lib/lukas-core/src/author";
 
 export type WebsiteLanguage = "en" | "de";
 

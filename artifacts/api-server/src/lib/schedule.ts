@@ -9,12 +9,12 @@ import { libScheduleMessages as localizedCopy } from "../locales/de";
  */
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
-import { selbststartGesperrt as autoStartBlocked } from "./emergency-stop-state";
-import { naechsterLauf as nextRun, pruefePlan as checkPlan, planText, type Plan } from "./schedule-calculation";
+import { autoStartBlocked } from "./emergency-stop-state";
+import { nextRun, checkPlan, planText, type Plan } from "./schedule-calculation";
 
-type RecurringJob = { id: number; titel: string; auftrag: string; plan: Plan; zeitzone: string; aktiv: boolean; naechster_lauf: Date; letzter_lauf: Date | null; letzter_status: string };
+export type RecurringJob = { id: number; titel: string; auftrag: string; plan: Plan; zeitzone: string; aktiv: boolean; naechster_lauf: Date; letzter_lauf: Date | null; letzter_status: string };
 
-async function createRecurringJobAn(input: { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }) {
+export async function createRecurringJob(input: { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }) {
   const title = String(input.titel ?? "").trim().slice(0, 120);
   const job = String(input.auftrag ?? "").trim().slice(0, 2000);
   if (!title || !job) throw new RangeError(localizedCopy.createRecurringJobTitleOrderRequired);
@@ -26,12 +26,12 @@ async function createRecurringJobAn(input: { titel: unknown; auftrag: unknown; p
   return { ...rows[0], text: localizedCopy.createRecurringJobNextRun(`${planText(plan, timezone)}`, `${next.toLocaleString("de-DE", { timeZone: timezone })}`) };
 }
 
-async function listRecurringJobs() {
+export async function listRecurringJobs() {
   const { rows } = await pool.query<RecurringJob>("SELECT * FROM lukas_dauerauftraege ORDER BY aktiv DESC, naechster_lauf LIMIT 100");
   return rows.map(r => ({ ...r, planText: planText(r.plan, r.zeitzone) }));
 }
 
-async function setRecurringJobActive(id: number, active: boolean): Promise<boolean> {
+export async function setRecurringJobActive(id: number, active: boolean): Promise<boolean> {
   const { rows } = await pool.query<RecurringJob>("SELECT * FROM lukas_dauerauftraege WHERE id=$1", [id]);
   if (!rows[0]) return false;
   // When re-engagement plan from now on, do not make up any pent-up appointments.
@@ -41,7 +41,7 @@ async function setRecurringJobActive(id: number, active: boolean): Promise<boole
 }
 
 /** Get a job and plan it immediately (before it is done). */
-async function takeDue(): Promise<RecurringJob | null> {
+export async function claimDueJob(): Promise<RecurringJob | null> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -58,9 +58,9 @@ async function takeDue(): Promise<RecurringJob | null> {
   finally { client.release(); }
 }
 
-async function executeRecurringJobsOff(execute: (a: RecurringJob) => Promise<string>): Promise<number> {
+export async function runRecurringJobs(execute: (a: RecurringJob) => Promise<string>): Promise<number> {
   if (autoStartBlocked()) return 0;
-  const a = await takeDue();
+  const a = await claimDueJob();
   if (!a) return 0;
   let status: string;
   try { status = (await execute(a)).trim().slice(0, 1500) || localizedCopy.executeRecurringJobsRunWithoutResult; }
@@ -72,16 +72,16 @@ async function executeRecurringJobsOff(execute: (a: RecurringJob) => Promise<str
 
 let timer: ReturnType<typeof setInterval> | undefined;
 let running = false;
-function startSchedule(): void {
+export function startSchedule(): void {
   if (timer) return;
   const tick = () => {
     if (running) return;
     running = true;
     void (async () => {
-      const [{ runLukasTurn }, { mitSperre: withLock }, { budgetTor }] = await Promise.all([import("./lukas-brain"), import("./run-lock"), import("./daily-budget")]);
+      const [{ runLukasTurn }, { withLock }, { checkDailyBudget }] = await Promise.all([import("./lukas-brain"), import("./run-lock"), import("./daily-budget")]);
       const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
-      if (!(await hasBackgroundBudget()) || !(await budgetTor({ istBetreiber: false })).weiter) return;
-      await withLock("dauerauftrag", () => executeRecurringJobsOff(a => runLukasTurn({
+      if (!(await hasBackgroundBudget()) || !(await checkDailyBudget({ istBetreiber: false })).weiter) return;
+      await withLock("dauerauftrag", () => runRecurringJobs(a => runLukasTurn({
         quelle: "autonomie", progressKey: "dauerauftrag",
         history: [{ role: "user", content: localizedCopy.historyDurableOrderBetreiberDoneNow(`${planText(a.plan, a.zeitzone)}`, `${a.titel}`, `${a.auftrag}`) }],
         userText: a.auftrag, ohneZieleUndTagebuch: true,
@@ -93,17 +93,17 @@ function startSchedule(): void {
   timer.unref();
   logger.info("Standing orders active (cycle 60 s)");
 }
-function stopSchedule(): void {
+export function stopSchedule(): void {
   if (timer) clearInterval(timer);
   timer = undefined;
 }
 
 // Preserve the existing module API for consumers.
 export type { RecurringJob as Dauerauftrag };
-export { createRecurringJobAn as legeDauerauftragAn };
+export { createRecurringJob as legeDauerauftragAn };
 export { listRecurringJobs as listeDauerauftraege };
 export { setRecurringJobActive as setzeDauerauftragAktiv };
-export { takeDue as nimmFaelligen };
-export { executeRecurringJobsOff as fuehreDauerauftraegeAus };
+export { claimDueJob as nimmFaelligen };
+export { runRecurringJobs as fuehreDauerauftraegeAus };
 export { startSchedule as starteZeitplan };
 export { stopSchedule as stopZeitplan };

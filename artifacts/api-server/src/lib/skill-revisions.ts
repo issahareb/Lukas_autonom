@@ -12,10 +12,10 @@ import {
   trialProgram,
 } from "@workspace/lukas-core/agent/skill-trial";
 import {
-  naechsterStatus as nextStatus,
-  schwach as weak,
-  type Bilanz as Summary,
-  type Lauf as Run,
+  nextStatus,
+  weak,
+  type Summary,
+  type Run,
 } from "./skill-learning-core";
 import type { Skill, SkillStatus } from "./skills";
 import type { PoolClient as Client } from "pg";

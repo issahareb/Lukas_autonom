@@ -65,12 +65,12 @@ const NAMES: Record<string, { label: string; icon: LucideIcon }> = {
   browse_page: { label: "Seite geöffnet", icon: Globe },
 };
 
-function labelForAgent(tool: string, t = translate) {
+export function labelForAgent(tool: string, t = translate) {
   if (!Object.hasOwn(NAMES, tool)) return { label: tool.replace(/^mcp__/, "").replace(/_/g, " "), icon: Wrench };
   return { ...NAMES[tool], label: t(NAMES[tool].label) };
 }
 
-function duration(ms: number): string {
+export function duration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`;
   return `${Math.round(ms / 60000)} min`;
@@ -81,7 +81,7 @@ function duration(ms: number): string {
  * the question. Showing them directly on the chip saves the unfolding in most cases — you can see at
  * a glance WHAT he did, not just THAT he did something.
  */
-function coreOff(input: string): string | null {
+export function summarizeToolInput(input: string): string | null {
   try {
     const values = JSON.parse(input) as Record<string, unknown>;
     for (const keyValue of ["command", "cmd", "frage", "question", "task", "url", "query", "prompt", "path", "title", "titel", "name"]) {
@@ -158,7 +158,7 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
       <div className="flex flex-wrap gap-1.5 mt-2.5">
         {steps.map((step, i) => {
           const { label, icon: Icon } = labelForAgent(step.tool, t);
-          const core = coreOff(step.input);
+          const core = summarizeToolInput(step.input);
           return (
             <button
               key={i}
@@ -194,7 +194,7 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
 }
 
 /** Details of a step as a bottom sheet (arguments and result). */
-function StepDetails({ schritt: pending, onClose }: { schritt: ToolStep | null; onClose: () => void }) {
+export function StepDetails({ schritt: pending, onClose }: { schritt: ToolStep | null; onClose: () => void }) {
   const t = useT();
   const info = pending ? labelForAgent(pending.tool, t) : null;
   return (
@@ -248,5 +248,5 @@ function StepDetails({ schritt: pending, onClose }: { schritt: ToolStep | null; 
 // Preserve the existing module API for consumers.
 export { labelForAgent as beschrifte };
 export { duration as dauer };
-export { coreOff as kernAus };
+export { summarizeToolInput as kernAus };
 export { StepDetails as SchrittDetails };

@@ -25,7 +25,7 @@ writeFileSync(
   `globalThis.__tabelle ??= [];
 globalThis.__id ??= 0;
 
-export const meldungen = { betreff: "betreff", status: "status", id: "id", gelesen: "gelesen", erledigtAt: "erledigtAt", createdAt: "createdAt" };
+export const notifications = { betreff: "betreff", status: "status", id: "id", gelesen: "gelesen", erledigtAt: "erledigtAt", createdAt: "createdAt" };
 
 // Represent each condition as a row predicate.
 // This table contains ordinary questions only. The PostgreSQL fixture

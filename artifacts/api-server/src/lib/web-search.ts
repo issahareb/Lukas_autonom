@@ -15,7 +15,7 @@ const goalUrl = (href: string) => {
 };
 
 /** Hit the HTML page (html.duckduckgo.com), whether fetched by GET or POST. */
-function parseHtmlHits(html: string): SearchResult[] {
+export function parseHtmlHits(html: string): SearchResult[] {
   const links = [...html.matchAll(/<a[^>]+class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
   const snippets = [...html.matchAll(/<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
   return links.map((m,i) => ({ url: goalUrl(m[1]), title: text(m[2]), snippet: text(snippets[i]?.[1] || "") }))
@@ -23,7 +23,7 @@ function parseHtmlHits(html: string): SearchResult[] {
 }
 
 /** Hits of the lite page (lite.duckduckgo.com): other classes, links protocol relative. */
-function parseLiteHits(html: string): SearchResult[] {
+export function parseLiteHits(html: string): SearchResult[] {
   const links = [...html.matchAll(/<a[^>]+href="([^"]+)"[^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>/g)].slice(0,8);
   const snippets = [...html.matchAll(/<td[^>]*class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/g)].slice(0,8);
   return links.map((m,i) => ({ url: goalUrl(m[1].replace(/&amp;/g, "&")), title: text(m[2]), snippet: text(snippets[i]?.[1] || "") }))

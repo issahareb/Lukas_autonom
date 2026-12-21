@@ -3,10 +3,10 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { KiVerbinden as AiConnect, type Zugang as Access } from "./connect-ai";
-import { Uebergabe as Handover } from "./handover";
-import { serverAttrappe as serverMock } from "@/test/mock-server";
-import { SprachProvider as LanguageProvider } from "@/lib/i18n";
+import { AiConnect, type Access } from "./connect-ai";
+import { Handover } from "./handover";
+import { serverMock } from "@/test/mock-server";
+import { LanguageProvider } from "@/lib/i18n";
 
 const leer = (): Access[] => [
   { id: "openai", name: "OpenAI", verbunden: false, quelle: null, schluesselUrl: "https://platform.openai.com/api-keys" },

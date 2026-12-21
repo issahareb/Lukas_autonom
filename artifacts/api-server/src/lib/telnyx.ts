@@ -5,8 +5,8 @@ import { createHmac, createPublicKey, randomUUID, timingSafeEqual, verify } from
 
 const API = "https://api.telnyx.com/v2";
 const E164 = /^\+[1-9]\d{5,14}$/;
-const isTelnyx = () => (process.env.LUKAS_TELEFON_ANBIETER ?? "twilio") === "telnyx";
-const telnyxReady = () => Boolean(process.env.TELNYX_API_KEY && process.env.TELNYX_NUMMER &&
+export const isTelnyx = () => (process.env.LUKAS_TELEFON_ANBIETER ?? "twilio") === "telnyx";
+export const telnyxReady = () => Boolean(process.env.TELNYX_API_KEY && process.env.TELNYX_NUMMER &&
   process.env.TELNYX_APP_ID && process.env.TELNYX_PUBLIC_KEY && process.env.OPENAI_PROJECT_ID &&
   process.env.OPENAI_WEBHOOK_SECRET);
 
@@ -18,7 +18,7 @@ function telnyxOperation(pathValue: string): string {
   return "API-Anfrage";
 }
 
-async function telnyxEnquiry<T>(pathValue: string, body?: unknown, method?: "PATCH"): Promise<T> {
+export async function telnyxEnquiry<T>(pathValue: string, body?: unknown, method?: "PATCH"): Promise<T> {
   const key = process.env.TELNYX_API_KEY?.trim();
   if (!key) throw new Error(localizedCopy.telnyxEnquiryTelnyxApiKeyMissing);
   const res = await fetch(`${API}${pathValue}`, {
@@ -46,7 +46,7 @@ async function telnyxEnquiry<T>(pathValue: string, body?: unknown, method?: "PAT
 }
 
 /** Ed25519 over timestamp|exact request bytes, including form-encoded TeXML. */
-function telnyxSignature(body: Buffer | undefined, timestamp: string, signature: string): boolean {
+export function telnyxSignature(body: Buffer | undefined, timestamp: string, signature: string): boolean {
   const publicKey = process.env.TELNYX_PUBLIC_KEY?.trim();
   if (!body || !publicKey || !/^\d+$/.test(timestamp) || !signature) return false;
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
@@ -59,10 +59,10 @@ function telnyxSignature(body: Buffer | undefined, timestamp: string, signature:
   } catch { return false; }
 }
 
-type PhoneContext = { nummer: string; richtung: "eingehend" | "ausgehend"; anlass: string; exp: number; id: string; aufnahme?: boolean; mithoeren?: boolean };
+export type PhoneContext = { nummer: string; richtung: "eingehend" | "ausgehend"; anlass: string; exp: number; id: string; aufnahme?: boolean; mithoeren?: boolean };
 
 /** Signed call context survives a restart and does not trust a SIP caller ID. */
-function phoneContext(number: string, direction: PhoneContext["richtung"], trigger = "", id: string = randomUUID(), recordingValue = false, monitor = false): string {
+export function phoneContext(number: string, direction: PhoneContext["richtung"], trigger = "", id: string = randomUUID(), recordingValue = false, monitor = false): string {
   const key = process.env.TELNYX_API_KEY;
   if (!key) throw new Error(localizedCopy.telnyxEnquiryTelnyxApiKeyMissing);
   if (number && !E164.test(number)) throw new Error(localizedCopy.phoneContextInvalidTelephoneNumber);
@@ -70,7 +70,7 @@ function phoneContext(number: string, direction: PhoneContext["richtung"], trigg
   return `${data}.${createHmac("sha256", key).update(data).digest("base64url")}`;
 }
 
-function checkPhoneContext(token: string): PhoneContext | null {
+export function checkPhoneContext(token: string): PhoneContext | null {
   const key = process.env.TELNYX_API_KEY;
   if (!key || token.length > 8000) return null;
   try {
@@ -135,12 +135,12 @@ export function telnyxXml(number: string, direction: PhoneContext["richtung"], t
   return `<?xml version="1.0" encoding="UTF-8"?><Response>${stream}<Dial answerOnBridge="true" timeout="30"${ringback}${recording}><Sip sipRegion="${xml(telnyxSipRegion())}"${callback}>${xml(target)}</Sip></Dial></Response>`;
 }
 
-export type TelnyxStand = {
+export type TelnyxStatus = {
   anbieter: "telnyx"; nummer: string; status: string; verbunden: boolean;
   konfiguriert: boolean; freigeschaltet: boolean; bereit: boolean; hinweis: string;
 };
 
-export async function telnyxStand(): Promise<TelnyxStand> {
+export async function telnyxStatus(): Promise<TelnyxStatus> {
   const number = process.env.TELNYX_NUMMER?.trim() ?? "";
   if (!E164.test(number)) throw new Error(localizedCopy.telnyxStandTelnyxNummerMissingInvalid);
   const result = await telnyxEnquiry<{ data: Array<{ phone_number: string; status: string; connection_id: string }> }>(
@@ -158,9 +158,9 @@ export async function telnyxStand(): Promise<TelnyxStand> {
   };
 }
 
-async function telnyxChoose(number: string, trigger: string, id?: string, recordingValue = false, monitor = false): Promise<string | null> {
+export async function dialTelnyx(number: string, trigger: string, id?: string, recordingValue = false, monitor = false): Promise<string | null> {
   if (!E164.test(number)) throw new Error(localizedCopy.telnyxChooseInvalidDestinationNumber);
-  const stand = await telnyxStand();
+  const stand = await telnyxStatus();
   if (!stand.bereit) throw new Error(stand.hinweis);
   if (id) {
     // The connection-scoped dial endpoint inherits the application's callback.
@@ -182,13 +182,13 @@ async function telnyxChoose(number: string, trigger: string, id?: string, record
 }
 
 /** Provider-only ingestion capability, independent of SIP context and dashboard credentials. */
-function monitorTicket(id: string): string {
+export function monitorTicket(id: string): string {
   const key = process.env.TELNYX_API_KEY;
   if (!key) throw new Error(localizedCopy.telnyxEnquiryTelnyxApiKeyMissing);
   const data = Buffer.from(JSON.stringify({ id, exp: Date.now() + 12 * 60 * 60 * 1000 })).toString("base64url");
   return `${data}.${createHmac("sha256", key).update("telefon-live:" + data).digest("base64url")}`;
 }
-function checkMonitorTicket(ticket: string): string | null {
+export function checkMonitorTicket(ticket: string): string | null {
   try {
     if (!process.env.TELNYX_API_KEY || ticket.length > 1024) return null;
     const [data, mac, extra] = ticket.split(".");
@@ -210,6 +210,9 @@ export { telnyxSignature as telnyxSignatur };
 export type { PhoneContext as TelefonKontext };
 export { phoneContext as telefonKontext };
 export { checkPhoneContext as pruefeTelefonKontext };
-export { telnyxChoose as telnyxWaehle };
+export { dialTelnyx as telnyxWaehle };
 export { monitorTicket as mithoerTicket };
 export { checkMonitorTicket as pruefeMithoerTicket };
+
+export { telnyxStatus as telnyxStand };
+export type { TelnyxStatus as TelnyxStand };

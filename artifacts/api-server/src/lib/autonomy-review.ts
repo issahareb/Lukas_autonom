@@ -20,7 +20,7 @@ import {
   supervised,
   goalEventsOnly,
 } from "./background-pause";
-import { budgetTor } from "./daily-budget";
+import { checkDailyBudget } from "./daily-budget";
 import { logger } from "./logger";
 
 const scope = "personal/autonomy";
@@ -102,7 +102,7 @@ export function addReviewStep(steps: ReviewStep[], step: ReviewStep) {
   steps.splice(keepFirst ? 1 : 0, 1);
 }
 
-function preliminaryTest(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
+export function preliminaryTest(evidence: string): { pass: false; reason: "unsupported"; routine: ("outcome" | "sources")[]; reviewer: string; tokens: number; hinweis: string } | null {
   let stepsValue: { tool?: unknown; ok?: unknown }[];
   try { stepsValue = JSON.parse(evidence || "[]"); } catch { return null; }
   if (!Array.isArray(stepsValue)) return null;
@@ -139,7 +139,7 @@ export async function processReview() {
     ).rowCount
   )
     return;
-  if (!(await budgetTor({ istBetreiber: false })).weiter) return;
+  if (!(await checkDailyBudget({ istBetreiber: false })).weiter) return;
   const job = (
     await q(
       `UPDATE lukas_review_queue SET claimed_at=now() WHERE episode=(SELECT episode FROM lukas_review_queue WHERE claimed_at IS NULL ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`,

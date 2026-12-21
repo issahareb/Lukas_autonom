@@ -10,7 +10,7 @@ import { attemptKey } from "./attempt-key";
  */
 
 /** Emergency brake against real endless loops. No work limit. */
-const EMERGENCY_BRAKE = Number(process.env.LUKAS_MAX_TOOL_ROUNDS ?? 200);
+export const EMERGENCY_BRAKE = Number(process.env.LUKAS_MAX_TOOL_ROUNDS ?? 200);
 
 /*
  * Tokens add up input and output, all round — that's the number that goes on the bill. Both are
@@ -25,7 +25,7 @@ const REPEATS = 3;
 /** Every number of rounds a location determination comes. */
 const LOCATION_ALL = 25;
 
-type Hint = { role: "system"; content: string };
+export type Hint = { role: "system"; content: string };
 
 /** Arguments as a set of words — for the comparison "similar enough". */
 function wordQuantity(text: string): Set<string> {
@@ -68,7 +68,7 @@ function similar(a: Set<string>, b: Set<string>): boolean {
   return true;
 }
 
-export class Arbeitsschleife {
+export class AgentLoop {
   private gesehen = new Map<string, number>();
   private gemeldet = new Set<string>();
   private aufrufeJeWerkzeug = new Map<string, Set<string>[]>();
@@ -247,7 +247,7 @@ export class Arbeitsschleife {
   }
 }
 
-export { Arbeitsschleife as AgentLoop };
+export { AgentLoop as Arbeitsschleife };
 
 // Preserve the existing module API for consumers.
 export { EMERGENCY_BRAKE as NOTBREMSE };

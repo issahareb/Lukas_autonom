@@ -49,7 +49,7 @@ function inV6(ip: string, cidr: string): boolean {
   return v6ToBigInt(ip) >> shift === v6ToBigInt(base) >> shift;
 }
 
-function isCloudflare(ip: string): boolean {
+export function isCloudflare(ip: string): boolean {
   const kind = isIP(ip);
   if (kind === 4) return CLOUDFLARE_V4.some((c) => inV4(ip, c));
   if (kind === 6) return CLOUDFLARE_V6.some((c) => inV6(ip.toLowerCase(), c));
@@ -77,7 +77,7 @@ export function clientIp(req: Request): string {
  * expired intakes are dropped. If the table is still full, all NEW addresses share a common overflow
  * pot with the same limit: existing borders remain, and a flood costs a pot full of requests.
  */
-function createRateLimiter(maxEntries = 10_000) {
+export function createRateLimiter(maxEntries = 10_000) {
   const buckets = new Map<string, { count: number; resetAt: number }>();
   return function rateLimit(req: Request, limit: number, windowMs: number, area = "standard"): boolean {
     let key = `${area}:${clientIp(req)}`;

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libUsageLogMessages as localizedCopy } from "../locales/de";
-import { belegHash as receiptHash, werteVerbrauchAus as valuesUsageOff } from './usage-analysis';
-import type { fallstudienBericht as caseStudiesReport } from './usage-case-study';
+import { receiptHash, analyzeUsage } from './usage-analysis';
+import type { caseStudiesReport } from './usage-case-study';
 type Report = Awaited<ReturnType<typeof caseStudiesReport>>;
 type Basis = { berichtId: string; sha256: string; stand: string; version: number };
 
@@ -16,7 +16,7 @@ function isoWeek(tag: string): string {
 
 /** Derived log views retain the archive's proof and snapshot. Never combine
  * overlapping daily archives or publish prompts, criteria or review references. */
-function archiveLogData(basis: Basis, b: Report): Record<string, unknown>[] {
+export function archiveLogData(basis: Basis, b: Report): Record<string, unknown>[] {
   const { nachweis: evidence, ...payload } = b;
   if (basis.sha256 !== evidence.sha256 || receiptHash(payload) !== basis.sha256 || basis.stand !== b.stand) {
     throw new Error(localizedCopy.archiveLogDataConsumptionArchiveShaDataStatus);
@@ -45,7 +45,7 @@ function archiveLogData(basis: Basis, b: Report): Record<string, unknown>[] {
   for (const [week, days] of weeks) {
     const unique = [...new Set(days)].sort(), sourceValue = unique[0], until = unique.at(-1)!;
     const covered = new Set(unique);
-    const part = valuesUsageOff(jobs.filter(a => a.parentId || covered.has(a.gestartetAt.toISOString().slice(0,10))),
+    const part = analyzeUsage(jobs.filter(a => a.parentId || covered.has(a.gestartetAt.toISOString().slice(0,10))),
       calls.filter(c => covered.has(c.gestartetAt.toISOString().slice(0,10))), reviews, sourceValue, until, new Date(b.stand));
     add({ art: 'kalenderwoche', woche: week, zeitzone: 'UTC', von: sourceValue, bis: until, abgedeckteTage: unique,
       vollstaendig: unique.length === 7 && part.zeitraum.vollstaendig,

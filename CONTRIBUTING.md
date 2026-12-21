@@ -1,8 +1,9 @@
 # Contributing to L.U.K.A.S.
 
-English and German contributions are welcome. New technical notes in English
-help people who are unfamiliar with the German identifiers. The
-[glossary](docs/GLOSSARY.md) maps common names and stable aliases.
+Use English for new source names, comments and technical documentation.
+Import the English binding directly. The [glossary](docs/GLOSSARY.md) maps
+older names to the same functions, types and data tables. Keep translated
+interface text, saved field names and compatibility exports intact.
 [Deutschsprachiger Einstieg](docs/engineering/OFFLINE-REVIEW.de.md).
 
 ## First local check
@@ -17,6 +18,7 @@ npm ci --no-audit --no-fund
 npm run typecheck:libs
 node_modules/.bin/tsc -p artifacts/api-server/tsconfig.json --noEmit
 npm run typecheck -w @workspace/lukas-ui
+node --test scripts/module-exports.test.mjs
 node scripts/i18n-inventory.mjs --check > /tmp/lukas-languages.json
 node services/enterprise/language.test.mjs
 python3 -B scripts/test_installer.py

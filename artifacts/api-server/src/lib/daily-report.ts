@@ -10,7 +10,7 @@ import { pool } from "@workspace/db";
 import { closeAutomaticNotice, notificationTransaction } from "./notification-transaction";
 import { storedReport } from "./notification-policy";
 import { logger } from "./logger";
-import type { Fund } from "./fact-check";
+import type { FactCheckFinding } from "./fact-check";
 
 const ZONE = "Europe/Berlin";
 
@@ -30,7 +30,7 @@ function startHour(): number | undefined {
 
 // Work in calendar dates. Adding 24 hours to an instant in Berlin can
 // cross two local dates in March or stay on the same date in October.
-function berlinDate(now = new Date(), offsetDays = 0): string {
+export function berlinDate(now = new Date(), offsetDays = 0): string {
   const day = now.toLocaleDateString("sv-SE", { timeZone: ZONE });
   if (!offsetDays) return day;
   const calendar = new Date(day + "T00:00:00Z");
@@ -42,11 +42,11 @@ function formatDate(day: string, language: Language) {
   return language === "en" ? day : day.split("-").reverse().join(".");
 }
 
-function berlinHour(now = new Date()): number {
+export function berlinHour(now = new Date()): number {
   return Number(now.toLocaleString("en-GB", { timeZone: ZONE, hour: "2-digit", hour12: false }));
 }
 
-function countAnswer(channel: "web"): void {
+export function countAnswer(channel: "web"): void {
   void pool.query(
     `INSERT INTO lukas_kanal_antworten (tag, kanal, antworten) VALUES ((now() AT TIME ZONE '${ZONE}')::date, $1, 1)
      ON CONFLICT (tag, kanal) DO UPDATE SET antworten = lukas_kanal_antworten.antworten + 1`,
@@ -54,7 +54,7 @@ function countAnswer(channel: "web"): void {
   ).catch((err) => logger.warn({ err }, "Response counter not stored"));
 }
 
-function recordFund(channel: "web" | "telefon", fund: Fund, replaced: boolean): void {
+export function recordFactCheck(channel: "web" | "telefon", fund: FactCheckFinding, replaced: boolean): void {
   logger.warn({ channel, count: fund.fehlend.length, replaced }, "Numeric claim requires review");
   void pool.query(
     "INSERT INTO lukas_faktenpruefung (kanal, satz, fehlend, ersetzt) VALUES ($1, $2, $3, $4)",
@@ -72,7 +72,7 @@ const short = (s: string, n: number) => {
 /** Period of a German calendar day as an SQL condition on a column. */
 const onReportDay = (column: string) => `(${column} AT TIME ZONE '${ZONE}')::date = $1::date`;
 
-async function createDailyReport(tag: string, q: Q = pool, language: Language = reportLanguage()): Promise<string> {
+export async function createDailyReport(tag: string, q: Q = pool, language: Language = reportLanguage()): Promise<string> {
   const copy = language === "en" ? en : de;
   const [actions, approvals, pending, web, calls, enquiries, findings, callsValue] = await Promise.all([
     q.query(`SELECT werkzeug, status, ergebnis FROM lukas_aktionen WHERE ${onReportDay("created_at AT TIME ZONE 'UTC'")} ORDER BY id`, [tag]),
@@ -134,7 +134,7 @@ async function createDailyReport(tag: string, q: Q = pool, language: Language = 
 
 // A single SQL statement commits the report and its dashboard notification.
 // Only the winner of the unique date can attempt optional email delivery.
-async function dailyReportDue(now = new Date(), q: Q & Pick<typeof pool, "connect"> = pool,
+export async function dailyReportDue(now = new Date(), q: Q & Pick<typeof pool, "connect"> = pool,
   mail?: (to: string, subject: string, body: string) => Promise<unknown>): Promise<string | null> {
   const hour = startHour();
   if (!enabled() || hour === undefined || berlinHour(now) < hour) return null;
@@ -185,7 +185,7 @@ async function dailyReportDue(now = new Date(), q: Q & Pick<typeof pool, "connec
 
 let timer: NodeJS.Timeout | undefined;
 let initial: NodeJS.Timeout | undefined;
-function startDailyReport(): void {
+export function startDailyReport(): void {
   if (timer || !enabled()) return;
   if (startHour() === undefined) {
     logger.warn("Daily reports paused. Set LUKAS_TAGESBERICHT_STUNDE to a Berlin hour from 0 to 23.");
@@ -199,7 +199,7 @@ function startDailyReport(): void {
   initial = setTimeout(tick, 30_000);
   initial.unref();
 }
-function stopDailyReport(): void {
+export function stopDailyReport(): void {
   if (initial) clearTimeout(initial);
   if (timer) clearInterval(timer);
   initial = timer = undefined;
@@ -233,7 +233,7 @@ export async function markReportRead(id: number): Promise<boolean> {
 // Preserve the existing module API for consumers.
 export { berlinDate as tagInDeutschland, berlinHour as stundeInDeutschland };
 export { countAnswer as zaehleAntwort };
-export { recordFund as merkeFund };
+export { recordFactCheck as merkeFund };
 export { createDailyReport as erstelleTagesbericht };
 export { dailyReportDue as tagesberichtFaellig };
 export { startDailyReport as starteTagesbericht };
