@@ -128,7 +128,7 @@ systems explicitly authorized for the review.
 ## Measure elapsed time
 
 Choose and record the duration before starting. The default quick check
-executes at least three cycles. A separate run can request up to seven days.
+executes at least three cycles. A separate run can request up to 31 days.
 The example below requests 24 hours. An interruption invalidates a continuous
 run. Preserve the partial log, record the reason and start a fresh log for
 a new observation window. Never concatenate attempts.
@@ -146,9 +146,15 @@ up. After each cycle the driver waits about five seconds. Every 20 cycles
 it changes the document grant and checks a stale write. The last checks
 deactivate an account and verify access again. The verifier checks the
 observed duration, heartbeat gaps, request and rejection counts, restart
-counts, the final status and the hashes of 20 source, bundle and lock files.
+counts, the final status and the hashes of the recorded source, bundle and lock files.
 Run it against the **original build**. Retain the build privately if a
 different compiler or location produces a different bundle.
+
+For a [three-track month of access and restart checks](../../artifacts/api-server/bench/regression/README.md#thirty-continuous-days),
+use the dedicated controller and require 30 full days of shared observations.
+The example above exercises document isolation alone. A synthetic counter
+test, a short rehearsal and a production availability measurement answer
+different questions. Report their results separately.
 
 Failures, forced termination, missing heartbeats or a changed input require
 investigation. Keep measurements of resource use, external reachability,

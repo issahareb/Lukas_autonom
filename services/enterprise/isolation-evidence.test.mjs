@@ -6,7 +6,7 @@ import { verifyLog } from "./isolation-evidence.mjs";
 
 const utc = elapsed => new Date(Date.UTC(2026, 0, 1, 0, 0, elapsed)).toISOString();
 const digests = { file: "test digest" };
-const header = { format: 1, node: process.version, seconds: 180, startedUtc: utc(0), sourceSha256: digests };
+const header = { format: 2, runId: "a88d69a0-75a1-4651-9f2d-2df1472d4d7e", node: process.version, seconds: 180, startedUtc: utc(0), sourceSha256: digests };
 function sample(elapsedSeconds, cycles, final = false) {
   const transfers = Math.ceil(cycles / 20);
   return {
@@ -27,4 +27,11 @@ for (const records of [[a, b], [a, last], [b, a, last], [a, b, last, last], [a, 
 for (const change of [{ requests: 0 }, { denied: last.denied - 1 }, { transfers: 3 },
                       { restarted: 0 }, { utc: utc(350) }, { cycles: 100 }])
   assert.throws(() => verifyLog(encode(header, a, b, { ...last, ...change }), 180, digests));
+// Consistent sums alone cannot distinguish an active process from a long stall.
+for (const records of [
+  [a, sample(120, 13), sample(180, 14, true)],
+  [a, b, sample(181, 24, true)],
+  [a, b, { ...last, utc: utc(176).replace("Z", "+00:00") }],
+  [a, { ...b, restarted: 0 }, last],
+]) assert.throws(() => verifyLog(encode(header, ...records), 180, digests));
 console.log("PASS isolation evidence completeness, duration, counters, timestamps and input identity");

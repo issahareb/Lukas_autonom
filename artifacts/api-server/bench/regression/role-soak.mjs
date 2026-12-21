@@ -6,11 +6,12 @@ import { randomBytes } from "node:crypto";
 import pg from "pg";
 import { isolatedFixture } from "../../../../services/enterprise/isolated-fixture.mjs";
 import { privateUrl, withPostgres } from "./postgres.mjs";
-import { observe } from "./soak-log.mjs";
+import { observe, restartSlot } from "./soak-log.mjs";
 
 const test = observe("roles");
 const admin = new pg.Client({ connectionString: privateUrl(process.env.ADMIN_DATABASE_URL, true).href });
 let sqlDenials = 0, suspensions = 0;
+const instanceRestarts = [0, 0];
 
 async function installation(name, work) {
   const role = "soak_" + randomBytes(15).toString("hex");
@@ -77,9 +78,12 @@ try {
     await test.run(async (i, restart) => {
       const { call, instance, staff } = i % 2 ? a : b;
       if (restart) {
-        const previous = instance.pid;
-        await instance.start({ limit: 3 });
-        assert.notEqual(instance.pid, previous);
+        const slot = restartSlot(test.stats.restarted);
+        const target = [a, b][slot].instance;
+        const previous = target.pid;
+        await target.start({ limit: 3 });
+        assert.notEqual(target.pid, previous);
+        instanceRestarts[slot]++;
       }
       await Promise.all([verify(a, b), verify(b, a)]);
       const change = (role, active = true) => call("/api/users/update", 200, instance.owner,
@@ -95,7 +99,7 @@ try {
       const restored = await call("/api/state", 200, staff.token);
       assert.deepEqual(restored.users, []);
       assert.equal(restored.user.role, "employee");
-      return { sqlDenials, suspensions };
+      return { sqlDenials, suspensions, instanceRestarts };
     }, async () => {});
   }));
 } finally { await admin.end(); }

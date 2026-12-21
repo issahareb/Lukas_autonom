@@ -8,8 +8,11 @@ import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-export const seconds = Number(process.env.SOAK_SECONDS ?? 0);
-assert(Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 7 * 86400);
+import { duration, runHeader, checkedId, maximumSeconds, observationSignal, timestamp, sources }
+  from "../../../../services/enterprise/isolation-evidence.mjs";
+export { timestamp };
+
+export const seconds = duration(process.env.SOAK_SECONDS);
 export const root = fileURLToPath(new URL("../../../../", import.meta.url));
 
 // Only read known paths from a reviewer-selected build. No path in an input
@@ -25,18 +28,35 @@ const inputs = {
   ],
 };
 
-export function soakSources(kind) {
+const prefix = "artifacts/api-server/bench/regression/";
+const writer = prefix + "soak-log.mjs";
+const priorWriters = new Set([
+  "2575980c06ef531ff0f49e18f37361432711627b46f35cea14b8e9c4b2f04d9b",
+  "41c4446fc85f40bccc0e39e1fb6e64a4c1709a3c8977becbc9045485bf5eee3b",
+]);
+const digest = file => createHash("sha256").update(readFileSync(file)).digest("hex");
+
+export function soakSources(kind, legacy = false) {
   assert(Object.hasOwn(inputs, kind), "Unknown endurance track");
-  return [...inputs[kind], "artifacts/api-server/bench/regression/soak-log.mjs", "package-lock.json"];
+  const files = [...inputs[kind], writer, "package-lock.json"];
+  if (legacy) return files;
+  files.push(...["soak.mjs", "soak-capacity.mjs", "soak-review.mjs", "postgres.mjs"].map(name => prefix + name));
+  const service = kind === "roles" ? sources : ["isolation-evidence.mjs"];
+  for (const file of service) if (!file.startsWith("../")) files.push("services/enterprise/" + file);
+  return [...new Set(files)];
 }
 
 export function buildHashes(kind, build = root) {
-  return Object.fromEntries(soakSources(kind).map(name => [
-    name, createHash("sha256").update(readFileSync(resolve(build, name))).digest("hex"),
-  ]));
+  const prior = priorWriters.has(digest(resolve(build, writer)));
+  return Object.fromEntries(soakSources(kind, prior).map(name => [name, digest(resolve(build, name))]));
 }
 
+// Every hourly restart used to coincide with an even minute index, so
+// the same installation restarted every time. Count restarts independently.
+export const restartSlot = previousRestarts => previousRestarts % 2;
+
 export function observe(kind) {
+  const signal = observationSignal();
   const inspect = () => buildHashes(kind);
   const hashes = inspect();
   const stats = { requests: 0, denied: 0, restarted: 0, cycles: 0, maxRequestMs: 0 };
@@ -53,7 +73,8 @@ export function observe(kind) {
   return {
     checked, stats,
     async run(tick, finish) {
-      emit({ format: 1, seconds, node: process.version, hashes });
+      signal.throwIfAborted();
+      emit({ ...runHeader(), seconds, node: process.version, hashes });
       const start = performance.now();
       const elapsed = () => Math.floor(performance.now() - start);
       // A short invocation exercises a complete restart cycle. Timed runs
@@ -62,7 +83,8 @@ export function observe(kind) {
       const count = seconds === 0 ? 2 : Math.max(1, Math.ceil(seconds / 60));
       for (let i = 0; i <= count; i++) {
         const deadline = seconds === 0 ? i : Math.min(i * period, seconds * 1000);
-        while (elapsed() < deadline) await wait(Math.max(1, deadline - elapsed()));
+        while (elapsed() < deadline) await wait(Math.max(1, deadline - elapsed()), undefined, { signal });
+        signal.throwIfAborted();
         const restart = i > 0 && (seconds < 3600 ? i === 1 : i % 60 === 0);
         const metrics = await tick(i, restart, i === count);
         if (restart) stats.restarted++;
@@ -71,6 +93,7 @@ export function observe(kind) {
           await finish();
           assert.deepEqual(inspect(), hashes, "Build changed during observation");
         }
+        signal.throwIfAborted();
         assert(elapsed() - deadline < 50_000, "Missed scheduled check");
         emit({ ...stats, ...metrics, elapsedMs: elapsed(), status: i === count ? "passed" : "running" });
       }
@@ -78,21 +101,17 @@ export function observe(kind) {
   };
 }
 
-export function timestamp(utc) {
-  assert.equal(typeof utc, "string");
-  const millis = Date.parse(utc);
-  assert(Number.isFinite(millis) && new Date(millis).toISOString() === utc, "Invalid UTC observation");
-  return millis;
-}
-
 export function verifySoak(records, minimum, kind = records[0]?.kind, build = root) {
   const [header, ...samples] = records;
   assert(Number.isSafeInteger(minimum) && minimum >= 0);
-  assert(header.kind === kind && header.format === 1, "Wrong endurance track or format");
+  const expected = buildHashes(kind, build);
+  const legacy = priorWriters.has(expected[writer]);
+  assert(header.kind === kind && header.format === (legacy ? 1 : 2), "Wrong endurance track or format");
+  if (!legacy) checkedId(header.runId);
   assert.match(header.node, /^v\d+\.\d+\.\d+$/);
-  assert.deepEqual(header.hashes, buildHashes(kind, build), "Source or bundle differs from the tested build");
+  assert.deepEqual(header.hashes, expected, "Source or bundle differs from the tested build");
   const start = timestamp(header.utc);
-  assert(Number.isSafeInteger(header.seconds) && header.seconds >= minimum && header.seconds <= 7 * 86400);
+  assert(Number.isSafeInteger(header.seconds) && header.seconds >= minimum && header.seconds <= (legacy ? 7 * 86400 : maximumSeconds));
   const target = header.seconds * 1000;
   assert.equal(samples.length, 1 + (target ? Math.ceil(target / 60_000) : 2));
   let prev;
@@ -102,7 +121,7 @@ export function verifySoak(records, minimum, kind = records[0]?.kind, build = ro
     assert.equal(row.kind, header.kind);
     assert.equal(row.cycles, i + 1);
     assert.equal(row.status, final ? "passed" : "running");
-    assert(row.elapsedMs >= due && row.elapsedMs <= due + 50_000);
+    assert(row.elapsedMs >= due && row.elapsedMs < due + 50_000);
     const observed = timestamp(row.utc);
     assert(observed >= (prev ? timestamp(prev.utc) : start) && Math.abs(observed - start - row.elapsedMs) < 10_000);
     assert.equal(row.restarted, header.seconds < 3600 ? Math.min(i, 1) : Math.floor(i / 60));
@@ -118,6 +137,10 @@ export function verifySoak(records, minimum, kind = records[0]?.kind, build = ro
       assert.equal(row.denied, i + 1);
       assert.equal(row.requests, 3 + 4 * (i + 1) + 2 * rewrites);
     } else {
+      if (!legacy) {
+        assert.deepEqual(row.instanceRestarts, [Math.ceil(row.restarted / 2), Math.floor(row.restarted / 2)],
+          "Uneven installation restarts");
+      }
       assert.equal(row.sqlDenials, 2 * (i + 1));
       assert.equal(row.suspensions, i + 1);
       assert.equal(row.denied, 7 * (i + 1));
@@ -130,6 +153,7 @@ export function verifySoak(records, minimum, kind = records[0]?.kind, build = ro
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  assert(process.argv.length === 4, "Supply the log and minimum duration");
   const entries = readFileSync(process.argv[2], "utf8").trim().split("\n").map(line => JSON.parse(line));
-  console.log(JSON.stringify(verifySoak(entries, Number(process.argv[3]))));
+  console.log(JSON.stringify(verifySoak(entries, duration(process.argv[3]))));
 }

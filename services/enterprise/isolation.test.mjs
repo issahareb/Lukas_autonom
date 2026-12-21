@@ -3,12 +3,12 @@
 // Two live application processes and two throwaway PostgreSQL schemas.
 // The longer mode repeats the same assertions over real elapsed time.
 import assert from "node:assert/strict";
-import { sourceDigests } from "./isolation-evidence.mjs";
+import { duration, observationSignal, runHeader, sourceDigests } from "./isolation-evidence.mjs";
 import { setTimeout as wait } from "node:timers/promises";
 import { isolatedFixture } from "./isolated-fixture.mjs";
 
-const seconds = Number(process.env.ENTERPRISE_TEST_SECONDS ?? 0);
-assert(Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 7 * 86400);
+const seconds = duration(process.env.ENTERPRISE_TEST_SECONDS);
+const signal = observationSignal();
 const hashes = sourceDigests();
 const fixtures = [], tenants = [];
 const startedUtc = new Date().toISOString();
@@ -80,13 +80,14 @@ const report = status => console.log(JSON.stringify({
   status, utc: new Date().toISOString(), elapsedSeconds: Math.floor(age()), ...stats,
 }));
 try {
-  console.log(JSON.stringify({ format: 1, startedUtc, node: process.version, seconds, sourceSha256: hashes }));
+  console.log(JSON.stringify({ ...runHeader(), startedUtc, node: process.version, seconds, sourceSha256: hashes }));
   await setup("A");
   await setup("B");
   const [left, right] = tenants;
   let nextRestart = 900, nextReport = 60;
   const stopAt = age() + seconds;
   do {
+    signal.throwIfAborted();
     if (stats.cycles === 1 || age() >= nextRestart) {
       const was = left.instance.pid;
       await left.instance.start({ limit: 3 });
@@ -99,7 +100,7 @@ try {
     stats.cycles++;
     if (age() >= nextReport) { report("running"); nextReport = age() + 60; }
     if (stats.cycles >= 3 && age() >= stopAt) break;
-    if (seconds > 0) await wait(Math.max(0, Math.min(5000, (stopAt - age()) * 1000)));
+    if (seconds > 0) await wait(Math.max(0, Math.min(5000, (stopAt - age()) * 1000)), undefined, { signal });
   } while (true);
   await Promise.all([checkTenant(left, right), checkTenant(right, left)]);
   await checked(left.instance.edit(left.b.id, false), 200);
@@ -110,4 +111,5 @@ try {
 } finally {
   await Promise.all(fixtures.map(instance => instance.close()));
 }
+signal.throwIfAborted();
 report("passed");
