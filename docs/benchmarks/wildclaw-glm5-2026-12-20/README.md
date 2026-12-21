@@ -118,6 +118,9 @@ Run `python3 -B verify.py` from this folder. Its output should match
 `summary.json`. The CSV contains scores from 0 to 1, task checksums, deadlines
 and Run 2 usage across all attempts. Cached tokens are a subset of input.
 The check verifies the file digest, counts, means and charge arithmetic.
+It compares the entire recomputed summary, including the audio sensitivity
+calculation and each task score, to the published JSON. Duplicate JSON
+fields fail the check.
 It cannot authenticate provider billing or independently reproduce a grade.
 The private host adapter, agent traces, task payloads and billing records
 are excluded from the public package.

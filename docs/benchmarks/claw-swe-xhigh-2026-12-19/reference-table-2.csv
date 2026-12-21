@@ -1,0 +1,8 @@
+system,runs,instances,total_pass1,resolved,cost_usd
+Hermes Agent,3,350,81.7,286,36
+OpenClaw,3,350,79.8,279.3,50
+nanobot,3,350,79.6,278.7,78
+DeepSeek Harness,3,350,76.5,267.7,41
+ZeroClaw,3,350,76.1,266.3,99
+Meta-Harness,3,350,74.9,262.3,13
+GenericAgent,3,350,71.5,250.3,12

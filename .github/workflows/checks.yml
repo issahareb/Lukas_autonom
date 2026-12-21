@@ -49,6 +49,7 @@ jobs:
           node --test artifacts/api-server/bench/swe/smoke/options.test.mjs
           python3 -B scripts/test_installer.py
           python3 -I -S -B scripts/check_docs.py
+          python3 -I -S -B scripts/test_check_docs.py
           python3 -I -S -B scripts/check_config_template.py
           for script in artifacts/api-server/bench/swe/claw/*.sh; do bash -n "$script"; done
           python3 -B artifacts/api-server/bench/swe/claw/test_scoring.py
