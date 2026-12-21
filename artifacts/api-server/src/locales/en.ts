@@ -1927,6 +1927,9 @@ export const libProjectContextMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libProjectContextMessages]: typeof import("./de").libProjectContextMessages[K] extends string ? string : typeof import("./de").libProjectContextMessages[K] };
 
 export const libProposalsMessages = {
+  pullUnconfirmed: "The branch is confirmed. A pull request has not been verified.",
+  referenceUnconfirmed: "The branch response was missing or did not match the expected commit. Check the branch before taking another action.",
+  preparationFailed: "Preparation was interrupted before any branch request.",
   pendingCodeChanges: "## YOUR PENDING CODE PROPOSALS",
   grundCheckFreshnessFileDidNotExistTime: "The file did not exist at the time of the proposal, already.",
   grundCheckFreshnessFileHasSinceBeenDeleted: "The file has since been deleted.",

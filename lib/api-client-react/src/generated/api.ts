@@ -22,6 +22,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AcceptProposalBody,
   Anhang,
   AnthropicConversation,
   AnthropicConversationInput,
@@ -83,6 +84,7 @@ import type {
   GetLukasModelleParams,
   GetMemoriesParams,
   GetPersonalPhoneNumber200,
+  GetPublicBrainTopology200,
   GetPublicVoiceSession200,
   GetPublicVoiceSessionParams,
   GetScheduledCallbacks200Item,
@@ -144,7 +146,9 @@ import type {
   PublicTtsBody,
   PublicTtsGetParams,
   RateAnthropicMessageBody,
+  RejectProposalBody,
   ResetLukasPersoenlichBody,
+  ReviseProposalBody,
   SendSms200,
   SendSmsBody,
   SendTelefonHinweisBody,
@@ -8433,6 +8437,83 @@ export function useGetWartendes<TData = Awaited<ReturnType<typeof getWartendes>>
 
 
 
+export const getGetPublicBrainTopologyUrl = () => {
+
+
+
+
+  return `/api/public/lukas-brain`
+}
+
+/**
+ * @summary Get the anonymous brain topology with transient numeric IDs and no private text
+ */
+export const getPublicBrainTopology = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetPublicBrainTopology200> => {
+
+  return customFetch<GetPublicBrainTopology200>(getGetPublicBrainTopologyUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPublicBrainTopologyQueryKey = () => {
+    return [
+    `/api/public/lukas-brain`
+    ] as const;
+    }
+
+
+export const getGetPublicBrainTopologyQueryOptions = <TData = Awaited<ReturnType<typeof getPublicBrainTopology>>, TError = ErrorType<ErrorResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicBrainTopology>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPublicBrainTopologyQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPublicBrainTopology>>> = ({ signal }) => getPublicBrainTopology({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPublicBrainTopology>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPublicBrainTopologyQueryResult = NonNullable<Awaited<ReturnType<typeof getPublicBrainTopology>>>
+export type GetPublicBrainTopologyQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Get the anonymous brain topology with transient numeric IDs and no private text
+ */
+
+export function useGetPublicBrainTopology<TData = Awaited<ReturnType<typeof getPublicBrainTopology>>, TError = ErrorType<ErrorResponse>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPublicBrainTopology>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPublicBrainTopologyQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getGetProposalsUrl = () => {
 
 
@@ -8509,6 +8590,347 @@ export function useGetProposals<TData = Awaited<ReturnType<typeof getProposals>>
 
 
 
+
+export const getAcceptProposalUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/proposals/${id}/accept`
+}
+
+/**
+ * @summary Publish an approved pending proposal on its own branch and attempt a pull request
+ */
+export const acceptProposal = async (id: number,
+    acceptProposalBody?: AcceptProposalBody, options?: Parameters<typeof customFetch>[1]): Promise<CodeProposal> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CodeProposal>(getAcceptProposalUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(acceptProposalBody)
+  }
+);}
+
+
+
+
+
+export const getAcceptProposalMutationKey = () => ['acceptProposal'] as const;
+
+export const getAcceptProposalMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptProposal>>, TError,AcceptProposalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acceptProposal>>, TError,AcceptProposalMutationVariables, TContext> => {
+
+const mutationKey = getAcceptProposalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acceptProposal>>, AcceptProposalMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  acceptProposal(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcceptProposalMutationResult = NonNullable<Awaited<ReturnType<typeof acceptProposal>>>
+    export type AcceptProposalMutationBody = BodyType<AcceptProposalBody> | undefined
+    export type AcceptProposalMutationError = ErrorType<ErrorResponse>
+    export type AcceptProposalMutationVariables = {id: number;data?: BodyType<AcceptProposalBody>}
+
+    /**
+ * @summary Publish an approved pending proposal on its own branch and attempt a pull request
+ */
+export const useAcceptProposal = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acceptProposal>>, TError,AcceptProposalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acceptProposal>>,
+        TError,
+        AcceptProposalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAcceptProposalMutationOptions(options));
+    }
+
+export const getRejectProposalUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/proposals/${id}/reject`
+}
+
+/**
+ * @summary Reject a pending proposal
+ */
+export const rejectProposal = async (id: number,
+    rejectProposalBody?: RejectProposalBody, options?: Parameters<typeof customFetch>[1]): Promise<CodeProposal> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CodeProposal>(getRejectProposalUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(rejectProposalBody)
+  }
+);}
+
+
+
+
+
+export const getRejectProposalMutationKey = () => ['rejectProposal'] as const;
+
+export const getRejectProposalMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rejectProposal>>, TError,RejectProposalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof rejectProposal>>, TError,RejectProposalMutationVariables, TContext> => {
+
+const mutationKey = getRejectProposalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rejectProposal>>, RejectProposalMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  rejectProposal(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RejectProposalMutationResult = NonNullable<Awaited<ReturnType<typeof rejectProposal>>>
+    export type RejectProposalMutationBody = BodyType<RejectProposalBody> | undefined
+    export type RejectProposalMutationError = ErrorType<ErrorResponse>
+    export type RejectProposalMutationVariables = {id: number;data?: BodyType<RejectProposalBody>}
+
+    /**
+ * @summary Reject a pending proposal
+ */
+export const useRejectProposal = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rejectProposal>>, TError,RejectProposalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof rejectProposal>>,
+        TError,
+        RejectProposalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRejectProposalMutationOptions(options));
+    }
+
+export const getReviseProposalUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/proposals/${id}/revise`
+}
+
+/**
+ * @summary Send a pending proposal back for revision with a nonempty comment
+ */
+export const reviseProposal = async (id: number,
+    reviseProposalBody: ReviseProposalBody, options?: Parameters<typeof customFetch>[1]): Promise<CodeProposal> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CodeProposal>(getReviseProposalUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(reviseProposalBody)
+  }
+);}
+
+
+
+
+
+export const getReviseProposalMutationKey = () => ['reviseProposal'] as const;
+
+export const getReviseProposalMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviseProposal>>, TError,ReviseProposalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reviseProposal>>, TError,ReviseProposalMutationVariables, TContext> => {
+
+const mutationKey = getReviseProposalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reviseProposal>>, ReviseProposalMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  reviseProposal(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReviseProposalMutationResult = NonNullable<Awaited<ReturnType<typeof reviseProposal>>>
+    export type ReviseProposalMutationBody = BodyType<ReviseProposalBody>
+    export type ReviseProposalMutationError = ErrorType<ErrorResponse>
+    export type ReviseProposalMutationVariables = {id: number;data: BodyType<ReviseProposalBody>}
+
+    /**
+ * @summary Send a pending proposal back for revision with a nonempty comment
+ */
+export const useReviseProposal = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviseProposal>>, TError,ReviseProposalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reviseProposal>>,
+        TError,
+        ReviseProposalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReviseProposalMutationOptions(options));
+    }
+
+export const getCheckProposalUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/proposals/${id}/check`
+}
+
+/**
+ * @summary Review an interrupted publication with read-only requests to GitHub
+ */
+export const checkProposal = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<CodeProposal> => {
+
+  return customFetch<CodeProposal>(getCheckProposalUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCheckProposalMutationKey = () => ['checkProposal'] as const;
+
+export const getCheckProposalMutationOptions = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkProposal>>, TError,CheckProposalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkProposal>>, TError,CheckProposalMutationVariables, TContext> => {
+
+const mutationKey = getCheckProposalMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkProposal>>, CheckProposalMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  checkProposal(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckProposalMutationResult = NonNullable<Awaited<ReturnType<typeof checkProposal>>>
+
+    export type CheckProposalMutationError = ErrorType<ErrorResponse>
+    export type CheckProposalMutationVariables = {id: number}
+
+    /**
+ * @summary Review an interrupted publication with read-only requests to GitHub
+ */
+export const useCheckProposal = <TError = ErrorType<ErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkProposal>>, TError,CheckProposalMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof checkProposal>>,
+        TError,
+        CheckProposalMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckProposalMutationOptions(options));
+    }
 
 export const getGetZugaengeUrl = () => {
 

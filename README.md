@@ -115,7 +115,7 @@ LUKAS_DOMAIN=app.example.org \
   for common English and German claims about outgoing messages.
   Mail server acceptance still leaves delivery unconfirmed.
   A [daily report](artifacts/api-server/src/lib/daily-report.ts) summarizes actions, approvals and usage.
-  [Recurring errors](artifacts/api-server/src/lib/self-repair.ts) can lead to proposed fixes for review.
+  [Recurring errors](artifacts/api-server/src/lib/self-repair.ts) can lead to [proposed fixes for review](docs/engineering/CODE-PROPOSALS.md).
 
 ### Enterprise and other options
 

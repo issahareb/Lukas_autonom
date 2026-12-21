@@ -1,46 +1,90 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { libProposalsMessages as localizedCopy } from "../locales/de";
-import { db } from "@workspace/db";
-import { codeProposals, type CodeProposal, type ProposalFile } from "@workspace/db";
-import { desc, eq, inArray } from "drizzle-orm";
+import { libProposalsMessages as copy } from "../locales/de";
+import { libProposalsMessages as githubCopy } from "../locales/en";
+import {
+  db,
+  codeProposals,
+  type CodeProposal,
+  type ProposalFile,
+  type ProposalSubmission,
+} from "@workspace/db";
+import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 import { githubRequest, resolveGithubOwner, selfBranch } from "./github";
 import { logger } from "./logger";
 import { betreiberName as operatorName } from "./operator";
 
-/*
- * Lukas' code proposition. The path is intentionally short: Lukas creates a suggestion, Operator
- * reads it in the dashboard in normal language and decides there. No branch, no pull request, no
- * change to GitHub. It's only when we accept that something is written at all — before that, the
- * proposal is only in our own database, so creating it doesn't need separate approval: the proposal
- * itself can't break anything, and the decision about it IS approval.
- */
-
-// Branch on which an assumed change is written — the same one that Lukas also uses when reading his
-// own code (lib/github.ts).
 export const targetBranch = selfBranch;
+export type Decision = "accept" | "reject" | "revision";
+export class ProposalConflict extends Error {}
+export class ProposalMissing extends Error {}
+type Conflict = { pfad: string; grund: string };
 
-/**
- * The current blob SHA of a file on the target branch. `zero` if the file does not (yet) exist
- * there.
- */
+const proposalBranch = (id: number) => `lukas/vorschlag-${id}`;
+const claimInterval = 10 * 60_000;
+
+function validRepository(name: string) {
+  return (
+    /^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(name) &&
+    ![".", ".."].includes(name.split("/")[1])
+  );
+}
+
+async function repositoryFor(name: string) {
+  if (name.includes("/") && !validRepository(name))
+    throw new Error("Invalid repository");
+  const { owner, repo } = await resolveGithubOwner(name);
+  if (!validRepository(`${owner}/${repo}`))
+    throw new Error("Invalid repository");
+  return `${owner}/${repo}`;
+}
+
 async function currentSha(
-  owner: string,
-  repo: string,
-  pathValue: string,
+  repository: string,
+  file: string,
   branch: string | null,
 ): Promise<string | null> {
-  const apiPath = `/repos/${owner}/${repo}/contents/${pathValue
-    .split("/")
-    .map(encodeURIComponent)
-    .join("/")}`;
+  const segments = file.split("/");
+  if (segments.some((s) => !s || s === "." || s === ".."))
+    throw new Error("Invalid proposal file path");
+  const path = segments.map(encodeURIComponent).join("/");
+  const query = branch ? `?ref=${encodeURIComponent(branch)}` : "";
   try {
-    const query = branch ? `?ref=${encodeURIComponent(branch)}` : "";
-    const existing = (await githubRequest(`${apiPath}${query}`)) as { sha?: string };
-    return existing?.sha ?? null;
-  } catch {
-    return null; // File is not yet
+    const existing = (await githubRequest(
+      `/repos/${repository}/contents/${path}${query}`,
+    )) as { sha?: string };
+    if (!existing?.sha || typeof existing.sha !== "string")
+      throw new Error("Missing file metadata");
+    return existing.sha;
+  } catch (error) {
+    // A rate limit, missing credentials or a transient error cannot establish absence.
+    if ((error as { status?: number })?.status === 404) return null;
+    throw error;
   }
+}
+
+async function resolveTarget(repository: string) {
+  const configured = targetBranch();
+  if (configured) return configured;
+  const { default_branch: target } = (await githubRequest(
+    `/repos/${repository}`,
+  )) as { default_branch?: string };
+  if (typeof target !== "string" || !target)
+    throw new Error(copy.headerCommitDefaultBranchDoesNotHave);
+  return target;
+}
+
+async function headerCommit(
+  repository: string,
+  target: string,
+): Promise<string> {
+  const root = `/repos/${repository}`;
+  const ref = (await githubRequest(
+    `${root}/git/ref/heads/${encodeURIComponent(target)}`,
+  )) as { object?: { sha?: string } };
+  if (!ref?.object?.sha)
+    throw new Error(copy.headerCommitBranchDoesNotHaveHead(target));
+  return ref.object.sha;
 }
 
 export async function createProposal(args: {
@@ -51,152 +95,191 @@ export async function createProposal(args: {
   reasoning: string;
   files: ProposalFile[];
 }): Promise<CodeProposal> {
-  /*
-   * Stick to what state this proposal is written against. Without that, a later adopted proposal
-   * tacitly overwrites everything that has happened to the same file in the meantime — the content
-   * is the full old file content plus Lukas’ change.
-   */
-  const { owner, repo } = await resolveGithubOwner(args.repo);
-  const branch = targetBranch();
+  // Save the parent before reading the files. A later branch movement must not replace it.
+  const repository = await repositoryFor(args.repo);
+  const branch = await resolveTarget(repository);
+  const baseCommit = await headerCommit(repository, branch);
   const files: ProposalFile[] = [];
   for (const file of args.files) {
-    const pathValue = file.path.replace(/^\/+/, "");
+    const path = file.path.replace(/^\/+/, "");
     files.push({
       ...file,
-      path: pathValue,
-      baseSha: await currentSha(owner, repo, pathValue, branch),
+      path,
+      baseSha: await currentSha(repository, path, baseCommit),
     });
   }
-
-  /*
-   * The Blob-SHA says if ONE file has changed, the base commit says against which overall score the
-   * proposal is written — and that's exactly what the parent of the commit will be when accepting.
-   * If it does not allow itself to be determined, the proposal is nevertheless created: a proposal
-   * without a basis is better than no one at all, the acceptance then announces.
-   */
-  let baseCommit: string | null = null;
-  try {
-    baseCommit = await headerCommit(owner, repo, branch);
-  } catch (err) {
-    logger.warn({ err }, "Basiccommit not determinable — proposal without basis");
-  }
-
   const [row] = await db
     .insert(codeProposals)
     .values({
-      conversationId: args.conversationId ?? null,
-      repo: args.repo,
-      title: args.title,
-      summary: args.summary,
-      reasoning: args.reasoning,
+      ...args,
+      repo: repository,
+      baseBranch: branch,
       files,
       baseCommit,
       status: "pending",
     })
     .returning();
-  logger.info({ proposalId: row.id, files: args.files.length }, "Code proposal created");
+  logger.info(
+    { proposalId: row.id, files: files.length },
+    "Code proposal created",
+  );
   return row;
 }
 
+/** Releases that recorded a branch and the final decision in separate
+ * transactions could leave a pending row after GitHub confirmed the write. */
+function observed(row: CodeProposal): CodeProposal {
+  return row.status === "pending" &&
+    (row.branchName != null ||
+      row.pullRequestUrl != null ||
+      row.submission != null)
+    ? { ...row, status: "uncertain" }
+    : row;
+}
+
 export async function listProposals(): Promise<CodeProposal[]> {
-  return db.select().from(codeProposals).orderBy(desc(codeProposals.createdAt)).limit(100);
+  const rows = await db
+    .select()
+    .from(codeProposals)
+    .orderBy(desc(codeProposals.createdAt))
+    .limit(100);
+  return rows.map(observed);
 }
 
 export async function getProposal(id: number): Promise<CodeProposal | null> {
-  const [row] = await db.select().from(codeProposals).where(eq(codeProposals.id, id));
-  return row ?? null;
+  const [row] = await db
+    .select()
+    .from(codeProposals)
+    .where(eq(codeProposals.id, id));
+  return row ? observed(row) : null;
 }
 
-/** A file that has changed since the proposal. */
-type Conflict = { pfad: string; grund: string };
-
-/*
- * Is the proposal still up to date? That's the check that was missing. One proposal contains the
- * FULL new file content — written against the state of the day. If it is accepted later and the file
- * has changed in the meantime, then the interim is lost without anyone noticing, and so when it was
- * accepted, suggestion #3 removed a line that had just been added.
- */
-async function checkFreshness(proposal: CodeProposal): Promise<Conflict[]> {
-  const { owner, repo } = await resolveGithubOwner(proposal.repo);
-  const branch = targetBranch();
+async function checkFreshness(
+  proposal: CodeProposal,
+  repository: string,
+  target: string | null,
+): Promise<Conflict[]> {
   const conflicts: Conflict[] = [];
-
   for (const file of proposal.files) {
-    const pathValue = file.path.replace(/^\/+/, "");
-    const now = await currentSha(owner, repo, pathValue, branch);
-
-    // Old propositions have no baseSha — then no examination is possible.
-    if (file.baseSha === undefined) continue;
-
-    if ((file.baseSha ?? null) === now) continue;
-
+    // A historical proposal without a per-file base must be reviewed again.
+    const path = file.path.replace(/^\/+/, "");
+    const now = await currentSha(repository, path, target);
+    if (file.baseSha === now) continue;
     conflicts.push({
-      pfad: pathValue,
+      pfad: path,
       grund:
         file.baseSha === null
-          ? localizedCopy.grundCheckFreshnessFileDidNotExistTime
+          ? copy.grundCheckFreshnessFileDidNotExistTime
           : now === null
-            ? localizedCopy.grundCheckFreshnessFileHasSinceBeenDeleted
-            : localizedCopy.grundCheckFreshnessFileHasBeenChangedSince,
+            ? copy.grundCheckFreshnessFileHasSinceBeenDeleted
+            : copy.grundCheckFreshnessFileHasBeenChangedSince,
     });
   }
-
   return conflicts;
 }
 
-/** The commit on which the target branch is currently standing. */
-async function headerCommit(owner: string, repo: string, branch: string | null): Promise<string> {
-  if (branch) {
-    const ref = (await githubRequest(
-      `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}`,
-    )) as { object?: { sha?: string } };
-    if (!ref?.object?.sha) throw new Error(localizedCopy.headerCommitBranchDoesNotHaveHead(`${branch}`));
-    return ref.object.sha;
-  }
-  const info = (await githubRequest(`/repos/${owner}/${repo}`)) as { default_branch?: string };
-  const ref = (await githubRequest(
-    `/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(info.default_branch ?? "main")}`,
-  )) as { object?: { sha?: string } };
-  if (!ref?.object?.sha) throw new Error(localizedCopy.headerCommitDefaultBranchDoesNotHave);
-  return ref.object.sha;
+function rationaleFor(conflicts: Conflict[]) {
+  return (
+    copy.rationaleDecideProposalNotAdoptedProposalNoLonger +
+    conflicts.map((item) => `- ${item.pfad}: ${item.grund}`).join("\n") +
+    copy.rationaleDecideProposalContainsFullFileContentsThat +
+    copy.rationaleDecideProposalOverwriteEverythingThatHasHappened +
+    copy.rationaleDecideProposalLukasReReadAffectedFiles +
+    copy.rationaleDecideProposalWriteCurrentStatusAgain
+  );
 }
 
-/*
- * Applying adopted suggestion: ONE commit, own branch, pull request. WHY NOT MORE FATE FOR FATEI.
- * The Contents API writes one file per call and thus one commit. If the third failed, the first two
- * were already written — a state that no one has decided, and no one from which one comes back
- * clean. Before that, writing got the CURRENT Blob-SHA and wrote against it, and anyone who changed
- * anything between exam and writing was overwritten — the exam before that didn't help, because
- * there was a window between it and writing. Now the parent of the commit is fixed: basecommit. Once
- * the target branch has continued, the pull request cannot merge readily and says so. WHY A PULL
- * REQUEST STAKE DIRECTLY ON THE GOAL BRANK. Because a conflict is visible there, instead of either
- * failing or overtaking something when writing. It's still decided in the dashboard; the pull
- * request is the proof, not the decision-making process. The four steps of the Git Data API build up
- * one after the other. If one breaks down, nothing has happened at the target branch: Tree and
- * commit do not hang on any branch unless the reference is there.
- */
-async function applyProposal(proposal: CodeProposal): Promise<string> {
-  const { owner, repo } = await resolveGithubOwner(proposal.repo);
-  const branch = targetBranch();
+type Condition = ReturnType<typeof eq>;
 
-  const basis = proposal.baseCommit ?? (await headerCommit(owner, repo, branch));
-  const withoutBasis = !proposal.baseCommit;
+/** One conditional update also arbitrates between different server processes.
+ * Never keep a database lock or a transaction open while contacting GitHub. */
+async function change(
+  row: CodeProposal,
+  values: Partial<CodeProposal>,
+  ...conditions: Condition[]
+) {
+  const [saved] = await db
+    .update(codeProposals)
+    .set(values)
+    .where(
+      and(
+        eq(codeProposals.id, row.id),
+        eq(codeProposals.status, row.status),
+        ...(row.status === "pending"
+          ? [
+              isNull(codeProposals.branchName),
+              isNull(codeProposals.pullRequestUrl),
+              isNull(codeProposals.submission),
+            ]
+          : []),
+        ...conditions,
+      ),
+    )
+    .returning();
+  if (!saved) throw new ProposalConflict();
+  return saved;
+}
 
-  // Tree with ALL files at once, on the tree of the basic commit.
-  const basisCommit = (await githubRequest(`/repos/${owner}/${repo}/git/commits/${basis}`)) as {
+function matchesRef(data: unknown, receipt: ProposalSubmission) {
+  const value = data as {
+    ref?: string;
+    object?: { sha?: string; type?: string };
+  };
+  return (
+    value?.ref === `refs/heads/${receipt.branch}` &&
+    value.object?.sha === receipt.commit &&
+    (value.object?.type == null || value.object.type === "commit")
+  );
+}
+
+function pullUrl(data: unknown, receipt: ProposalSubmission): string | null {
+  const value = data as {
+    html_url?: string;
+    number?: number;
+    head?: { sha?: string; ref?: string; repo?: { full_name?: string } };
+    base?: { ref?: string; repo?: { full_name?: string } };
+  };
+  if (
+    !value ||
+    typeof value.number !== "number" ||
+    !Number.isSafeInteger(value.number) ||
+    value.number < 1
+  )
+    return null;
+  const url = `https://github.com/${receipt.repository}/pull/${value.number}`;
+  if (
+    value.html_url?.toLowerCase() !== url.toLowerCase() ||
+    value.head?.ref !== receipt.branch ||
+    value.head.sha !== receipt.commit ||
+    (receipt.target && value.base?.ref !== receipt.target)
+  )
+    return null;
+  for (const side of [value.head, value.base]) {
+    if (
+      side?.repo?.full_name?.toLowerCase() !== receipt.repository.toLowerCase()
+    )
+      return null;
+  }
+  return url;
+}
+
+/** Tree and commit creation alone publish no branch. The stored commit
+ * identifies the exact reference to look up if its acknowledgement is lost. */
+async function buildSubmission(
+  proposal: CodeProposal,
+  repository: string,
+  target: string,
+): Promise<ProposalSubmission> {
+  const root = `/repos/${repository}/git`;
+  const basis = proposal.baseCommit ?? (await headerCommit(repository, target));
+  const parent = (await githubRequest(`${root}/commits/${basis}`)) as {
     tree?: { sha?: string };
   };
-  if (!basisCommit?.tree?.sha) {
-    throw new Error(
-      localizedCopy.applyProposalBasicComplexNoLongerFindable(`${basis.slice(0, 7)}`) +
-        localizedCopy.applyProposalProposalMustReEstablished,
-    );
-  }
-
-  const baum = (await githubRequest(`/repos/${owner}/${repo}/git/trees`, {
+  if (!parent?.tree?.sha) throw new Error("Missing parent tree");
+  const tree = (await githubRequest(root + "/trees", {
     method: "POST",
     body: {
-      base_tree: basisCommit.tree.sha,
+      base_tree: parent.tree.sha,
       tree: proposal.files.map((f) => ({
         path: f.path.replace(/^\/+/, ""),
         mode: "100644",
@@ -205,161 +288,226 @@ async function applyProposal(proposal: CodeProposal): Promise<string> {
       })),
     },
   })) as { sha?: string };
-  if (!baum?.sha) throw new Error(localizedCopy.applyProposalGitHubHasNotReturned);
-
-  // A commit, parent is exactly the basic commit.
-  const commit = (await githubRequest(`/repos/${owner}/${repo}/git/commits`, {
+  if (!tree?.sha) throw new Error("Missing proposal tree");
+  const commit = (await githubRequest(root + "/commits", {
     method: "POST",
     body: {
       message:
         `${proposal.title}\n\n${proposal.summary}\n\n` +
-        localizedCopy.bodyProposalLukasAdopted(`${proposal.id}`, `${operatorName()}`),
-      tree: baum.sha,
+        githubCopy.bodyProposalLukasAdopted(
+          String(proposal.id),
+          operatorName(),
+        ),
+      tree: tree.sha,
       parents: [basis],
     },
-  })) as { sha?: string; html_url?: string };
-  if (!commit?.sha) throw new Error(localizedCopy.applyProposalGitHubDidNotReturn);
+  })) as { sha?: string };
+  if (!commit?.sha || !/^[0-9a-f]{40}$/i.test(commit.sha))
+    throw new Error("Missing proposal commit");
+  return {
+    repository,
+    target,
+    branch: proposalBranch(proposal.id),
+    commit: commit.sha,
+  };
+}
 
-  // It's only here that the change becomes visible at all.
-  const proposalBranch = `lukas/vorschlag-${proposal.id}`;
-  await githubRequest(`/repos/${owner}/${repo}/git/refs`, {
-    method: "POST",
-    body: { ref: `refs/heads/${proposalBranch}`, sha: commit.sha },
-  });
-
-  // Pull Request. If that goes wrong (lack of rights, branch rule), the branch still stops — the
-  // work is not lost, it just needs a handle. So this is not a hard break.
-  const goal = branch ?? undefined;
-  let prUrl: string | null = null;
-  let prHint = "";
-  try {
-    const pr = (await githubRequest(`/repos/${owner}/${repo}/pulls`, {
-      method: "POST",
-      body: {
-        title: proposal.title,
-        head: proposalBranch,
-        ...(goal ? { base: goal } : {}),
-        body:
-          localizedCopy.bodyBodyWhy(`${proposal.summary}`, `${proposal.reasoning}`) +
-          localizedCopy.bodyBodyProposalAdoptedDashboard(`${proposal.id}`) +
-          `Basis: \`${basis.slice(0, 7)}\``,
-      },
-    })) as { html_url?: string; mergeable?: boolean };
-    prUrl = pr?.html_url ?? null;
-  } catch (err) {
-    prHint =
-      localizedCopy.applyProposalPullRequestCouldNotCreated(`${(err as Error).message}`) +
-      localizedCopy.applyProposalBranchHoweverThereEverythingPreserved(`${proposalBranch}`);
-  }
-
-  await db
-    .update(codeProposals)
-    .set({ branchName: proposalBranch, pullRequestUrl: prUrl })
-    .where(eq(codeProposals.id, proposal.id));
-
-  logger.info(
-    { proposalId: proposal.id, commit: commit.sha, branch: proposalBranch, pr: prUrl },
-    "Proposal filed as a commit",
-  );
-
-  const basisHint = withoutBasis
-    ? localizedCopy.basisHintApplyNoteProposalWasMadeBefore +
-      localizedCopy.basisHintApplyWasBuiltAgainstCurrentState
+function accepted(
+  row: CodeProposal,
+  receipt: ProposalSubmission,
+  url: string | null,
+) {
+  const hint = !row.baseCommit
+    ? copy.basisHintApplyNoteProposalWasMadeBefore +
+      copy.basisHintApplyWasBuiltAgainstCurrentState
     : "";
-
-  const filesValue = proposal.files.map((f) => f.path).join(", ");
-  return (
-    localizedCopy.applyProposalTakenOverCommitFileS(`${proposalBranch}`, `${proposal.files.length}`, `${filesValue}`) +
-    (prUrl ? `\n\nPull Request: ${prUrl}` : "") +
-    basisHint +
-    prHint
+  const evidence =
+    copy.applyProposalTakenOverCommitFileS(
+      receipt.branch,
+      String(row.files.length),
+      row.files.map((f) => f.path).join(", "),
+    ) +
+    (url ? `\n\nPull Request: ${url}` : "\n\n" + copy.pullUnconfirmed) +
+    hint;
+  return change(
+    row,
+    {
+      status: "accepted",
+      appliedResult: evidence,
+      branchName: receipt.branch,
+      pullRequestUrl: url,
+    },
+    eq(codeProposals.submission, receipt),
   );
 }
 
-export type Decision = "accept" | "reject" | "revision";
+async function publish(row: CodeProposal, receipt: ProposalSubmission) {
+  const root = `/repos/${receipt.repository}`;
+  try {
+    const ref = await githubRequest(root + "/git/refs", {
+      method: "POST",
+      body: {
+        ref: `refs/heads/${receipt.branch}`,
+        sha: receipt.commit,
+      },
+    });
+    if (!matchesRef(ref, receipt)) throw new Error("Unconfirmed reference");
+  } catch {
+    // A timeout may follow a successful write. The original intent remains on file.
+    logger.warn(
+      { proposalId: row.id },
+      "Check the proposal branch before taking another action",
+    );
+    return change(
+      row,
+      { status: "uncertain", appliedResult: copy.referenceUnconfirmed },
+      eq(codeProposals.submission, receipt),
+    );
+  }
+  let url: string | null = null;
+  try {
+    const pr = await githubRequest(root + "/pulls", {
+      method: "POST",
+      body: {
+        title: row.title,
+        head: receipt.branch,
+        ...(receipt.target ? { base: receipt.target } : {}),
+        body:
+          githubCopy.bodyBodyWhy(row.summary, row.reasoning) +
+          githubCopy.bodyBodyProposalAdoptedDashboard(String(row.id)) +
+          `Basis: \`${(row.baseCommit ?? receipt.commit).slice(0, 7)}\``,
+      },
+    });
+    url = pullUrl(pr, receipt);
+  } catch {
+    logger.warn(
+      { proposalId: row.id },
+      "Proposal branch confirmed, pull request unconfirmed",
+    );
+  }
+  return accepted(row, receipt, url);
+}
 
 export async function decideProposal(
   id: number,
   decision: Decision,
   comment?: string,
+  displayedTarget?: string | null,
 ): Promise<CodeProposal> {
   const proposal = await getProposal(id);
-  if (!proposal) throw new Error(localizedCopy.decideProposalProposalDoesNotExist(`${id}`));
-  if (proposal.status === "accepted") {
-    throw new Error(localizedCopy.decideProposalProposalHasAlreadyBeenAdopted(`${id}`));
-  }
-
+  if (!proposal) throw new ProposalMissing();
+  if (proposal.status !== "pending") throw new ProposalConflict();
+  const decisionFields = { comment: comment ?? null, decidedAt: new Date() };
   if (decision !== "accept") {
-    const [row] = await db
-      .update(codeProposals)
-      .set({
-        status: decision === "reject" ? "rejected" : "revision",
-        comment: comment ?? null,
-        decidedAt: new Date(),
-      })
-      .where(eq(codeProposals.id, id))
-      .returning();
-    return row;
+    return change(proposal, {
+      ...decisionFields,
+      status: decision === "reject" ? "rejected" : "revision",
+    });
   }
-
-  /*
-   * Before writing, is the proposal still relevant? If not, it will NOT be written. Instead, the
-   * proposal goes back to Lukas with a greeting to rewrite it against the current state. That is the
-   * difference between "Operator has agreed" and "Operators have agreed that the work of the last
-   * hour be deleted".
-   */
-  const conflicts = await checkFreshness(proposal);
-  if (conflicts.length > 0) {
-    const rationale =
-      localizedCopy.rationaleDecideProposalNotAdoptedProposalNoLonger +
-      conflicts.map((k) => `- ${k.pfad}: ${k.grund}`).join("\n") +
-      localizedCopy.rationaleDecideProposalContainsFullFileContentsThat +
-      localizedCopy.rationaleDecideProposalOverwriteEverythingThatHasHappened +
-      localizedCopy.rationaleDecideProposalLukasReReadAffectedFiles +
-      localizedCopy.rationaleDecideProposalWriteCurrentStatusAgain;
-
-    logger.warn({ proposalId: id, konflikte: conflicts }, "Proposal obsolete — not adopted");
-
-    const [row] = await db
-      .update(codeProposals)
-      .set({
-        status: "revision",
-        comment: [comment, rationale].filter(Boolean).join("\n\n"),
-        appliedResult: rationale,
-        decidedAt: new Date(),
-      })
-      .where(eq(codeProposals.id, id))
-      .returning();
-    return row;
-  }
-
-  // First write, then mark as accepted. On the other hand, the proposal is "taken over", although
-  // GitHub has rejected the commit.
-  let appliedResult: string;
-  try {
-    appliedResult = await applyProposal(proposal);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    logger.error({ err, proposalId: id }, "Proposal could not be accepted");
-    const [row] = await db
-      .update(codeProposals)
-      .set({ appliedResult: `Fehlgeschlagen: ${message}` })
-      .where(eq(codeProposals.id, id))
-      .returning();
-    return row;
-  }
-
-  const [row] = await db
-    .update(codeProposals)
-    .set({
-      status: "accepted",
-      comment: comment ?? null,
-      appliedResult,
+  const visible = proposal.baseBranch ?? targetBranch();
+  if (displayedTarget !== undefined && displayedTarget !== visible)
+    throw new ProposalConflict();
+  const repository = await repositoryFor(proposal.repo);
+  const target = await resolveTarget(repository);
+  if (visible != null && target !== visible) throw new ProposalConflict();
+  const conflicts = await checkFreshness(proposal, repository, target);
+  if (conflicts.length) {
+    const rationale = rationaleFor(conflicts);
+    return change(proposal, {
+      status: "revision",
+      comment: [comment, rationale].filter(Boolean).join("\n\n"),
+      appliedResult: rationale,
       decidedAt: new Date(),
-    })
-    .where(eq(codeProposals.id, id))
-    .returning();
-  return row;
+    });
+  }
+  const requestedAt = new Date();
+  const claimed = await change(
+    proposal,
+    {
+      ...decisionFields,
+      status: "applying",
+      decidedAt: requestedAt,
+      appliedResult: null,
+    },
+    isNull(codeProposals.submission),
+  );
+  const owned = [
+    eq(codeProposals.decidedAt, requestedAt),
+    isNull(codeProposals.submission),
+  ];
+  let receipt: ProposalSubmission;
+  try {
+    receipt = await buildSubmission(claimed, repository, target);
+  } catch (error) {
+    // No reference was requested. Explicit operator action will be needed to try again.
+    await change(
+      claimed,
+      {
+        status: "pending",
+        decidedAt: null,
+        appliedResult: copy.preparationFailed,
+      },
+      ...owned,
+    );
+    throw error;
+  }
+  const recorded = await change(claimed, { submission: receipt }, ...owned);
+  return publish(recorded, receipt);
+}
+
+/** Operator-only reconciliation. Only GET is permitted at GitHub. The browser
+ * supplies the local ID, never a repository, reference, commit or URL. */
+export async function checkProposal(id: number): Promise<CodeProposal> {
+  const row = await getProposal(id);
+  if (!row) throw new ProposalMissing();
+  const cutoff = new Date(Date.now() - claimInterval);
+  const interrupted =
+    row.status === "applying" && row.decidedAt && row.decidedAt < cutoff;
+  const missingLink = row.status === "accepted" && !row.pullRequestUrl;
+  if (!interrupted && row.status !== "uncertain" && !missingLink)
+    throw new ProposalConflict();
+  const receipt = row.submission;
+  if (!receipt) {
+    // The branch call cannot start until the intent is saved. Invalidate the
+    // old claim atomically so a suspended worker cannot publish after release.
+    if (!interrupted) throw new ProposalConflict();
+    return change(
+      row,
+      { status: "pending", decidedAt: null, appliedResult: null },
+      isNull(codeProposals.submission),
+      lt(codeProposals.decidedAt, cutoff),
+    );
+  }
+  if (
+    !validRepository(receipt.repository) ||
+    receipt.repository.toLowerCase() !==
+      (await repositoryFor(row.repo)).toLowerCase() ||
+    (row.baseBranch != null && receipt.target !== row.baseBranch) ||
+    receipt.branch !== proposalBranch(id) ||
+    !/^[0-9a-f]{40}$/i.test(receipt.commit)
+  )
+    throw new ProposalConflict();
+  const root = `/repos/${receipt.repository}`;
+  const ref = await githubRequest(`${root}/git/ref/heads/${receipt.branch}`);
+  if (!matchesRef(ref, receipt)) throw new ProposalConflict();
+  const query = new URLSearchParams({
+    head: receipt.repository.split("/")[0] + ":" + receipt.branch,
+    state: "all",
+  });
+  if (receipt.target) query.set("base", receipt.target);
+  let link: string | null = null;
+  try {
+    const pulls = await githubRequest(`${root}/pulls?${query}`);
+    if (Array.isArray(pulls) && pulls.length === 1)
+      link = pullUrl(pulls[0], receipt);
+  } catch {
+    logger.warn(
+      { proposalId: id },
+      "Unable to confirm a pull request for a verified branch",
+    );
+  }
+  if (missingLink && !link) throw new ProposalConflict();
+  return accepted(row, receipt, link);
 }
 
 /*
@@ -376,18 +524,27 @@ export async function getProposalContext(): Promise<string> {
     .limit(10);
   if (rows.length === 0) return "";
 
-  const lines = rows.map((r) => {
-    if (r.status === "revision") {
-      return (
-        localizedCopy.linesGetProposalBetreiberHasSentBackCommented(`${r.id}`, `${r.title}`) +
-        `"${(r.comment ?? "").slice(0, 400)}" ` +
-        localizedCopy.linesGetProposalWorkCommentReSendProposal
+  const lines = rows
+    .map(observed)
+    .filter((r) => r.status !== "uncertain")
+    .map((r) => {
+      if (r.status === "revision") {
+        return (
+          copy.linesGetProposalBetreiberHasSentBackCommented(
+            `${r.id}`,
+            `${r.title}`,
+          ) +
+          `"${(r.comment ?? "").slice(0, 400)}" ` +
+          copy.linesGetProposalWorkCommentReSendProposal
+        );
+      }
+      return copy.linesGetProposalDashboardWaitingBetreibersDecision(
+        `${r.id}`,
+        `${r.title}`,
       );
-    }
-    return localizedCopy.linesGetProposalDashboardWaitingBetreibersDecision(`${r.id}`, `${r.title}`);
-  });
+    });
 
-  return [localizedCopy.pendingCodeChanges, ...lines].join("\n");
+  return lines.length ? [copy.pendingCodeChanges, ...lines].join("\n") : "";
 }
 
 // Preserve the existing module API for consumers.

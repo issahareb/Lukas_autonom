@@ -120,7 +120,7 @@ LUKAS_DOMAIN=app.example.org \
   Versandmeldungen [prüft L.U.K.A.S. die Werkzeugbelege](artifacts/api-server/src/lib/action-receipts.ts).
   Die Annahme durch den Mailserver lässt die Zustellung offen.
   Ein [Tagesbericht](artifacts/api-server/src/lib/daily-report.ts) fasst Aktionen, Freigaben und Verbrauch zusammen.
-  Bei [wiederkehrenden Fehlern](artifacts/api-server/src/lib/self-repair.ts) kann L.U.K.A.S. Korrekturen zur Prüfung vorschlagen.
+  Bei [wiederkehrenden Fehlern](artifacts/api-server/src/lib/self-repair.ts) kann L.U.K.A.S. [Korrekturen zur Prüfung vorschlagen](docs/engineering/CODE-PROPOSALS.md).
 
 ### Enterprise und weitere Optionen
 

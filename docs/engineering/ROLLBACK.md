@@ -39,7 +39,7 @@ requires review. The report lists counts and source paths only.
 
 - **HOLD** (exit 2) includes reserved, uncertain or proposed actions, open
   permissions, incomplete deliveries, pending order attempts, open usage
-  jobs, outstanding delegation holds, interrupted workflows and running
+  jobs, unresolved code publications, outstanding delegation holds, interrupted workflows and running
   Enterprise requests. A missing input also results in a hold. Check provider
   records against [action evidence](ACTION-EVIDENCE.md) before approving
   any corrective work. Do not clear rows or edit the migration history.

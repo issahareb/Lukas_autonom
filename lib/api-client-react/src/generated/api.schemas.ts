@@ -483,6 +483,18 @@ export interface ProposalDatei {
   content: string;
 }
 
+/**
+ * Expected branch identity recorded before the reference request
+ * @nullable
+ */
+export type CodeProposalSubmission = {
+  repository: string;
+  /** @nullable */
+  target: string | null;
+  branch: string;
+  commit: string;
+} | null;
+
 export interface CodeProposal {
   id: number;
   /** @nullable */
@@ -498,12 +510,22 @@ export interface CodeProposal {
      * @nullable
      */
   baseCommit?: string | null;
+  /**
+     * Branch selected when the proposal was prepared
+     * @nullable
+     */
+  baseBranch?: string | null;
   /** @nullable */
   branchName?: string | null;
   /** @nullable */
   pullRequestUrl?: string | null;
-  /** pending | accepted | rejected | revision */
+  /** pending | applying | uncertain | accepted | rejected | revision */
   status: string;
+  /**
+     * Expected branch identity recorded before the reference request
+     * @nullable
+     */
+  submission?: CodeProposalSubmission;
   /** @nullable */
   comment?: string | null;
   /** @nullable */
@@ -1529,6 +1551,67 @@ export type GetClaimsParams = {
  * @nullable
  */
 limit?: number | null;
+};
+
+export type GetPublicBrainTopology200Version = typeof GetPublicBrainTopology200Version[keyof typeof GetPublicBrainTopology200Version];
+
+
+export const GetPublicBrainTopology200Version = {
+  NUMBER_1: 1,
+} as const;
+
+export type GetPublicBrainTopology200NodesItem = {
+  /** @minimum 0 */
+  id: number;
+  type: string;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  weight: number;
+};
+
+export type GetPublicBrainTopology200EdgesItem = {
+  /** @minimum 0 */
+  source: number;
+  /** @minimum 0 */
+  target: number;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  weight: number;
+};
+
+export type GetPublicBrainTopology200 = {
+  version: GetPublicBrainTopology200Version;
+  nodes: GetPublicBrainTopology200NodesItem[];
+  edges: GetPublicBrainTopology200EdgesItem[];
+};
+
+export type AcceptProposalBody = {
+  /** @maxLength 4000 */
+  comment?: string;
+  /**
+     * Reject a stale dashboard if the deployment target changed
+     * @minLength 1
+     * @maxLength 1024
+     * @nullable
+     */
+  targetBranch?: string | null;
+};
+
+export type RejectProposalBody = {
+  /** @maxLength 4000 */
+  comment?: string;
+};
+
+export type ReviseProposalBody = {
+  /**
+     * @maxLength 4000
+     * @pattern \S
+     */
+  comment: string;
 };
 
 export type RateAnthropicMessageBody = {
