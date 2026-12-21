@@ -64,6 +64,16 @@ and 192 with development packages omitted. A lockfile-only scan failed on
 a stale mockup workspace and optional WASM dependencies. Do not describe the
 installed-tree inventory as all possible targets.
 
+Run `node artifacts/api-server/bench/regression/log-privacy.mjs` to exercise
+production JSON serialization with synthetic errors. The shared Pino logger
+keeps a short diagnostic for direct exceptions and the top-level `err`,
+`error` and `cause` fields. It preserves known error categories, SQLSTATE,
+selected network codes and HTTP status. Use a fixed event description and
+separate safe fields for context. Keep credentials, private URLs and user
+data out of log messages, other fields and nested payloads. Application
+filtering does not sanitize upstream proxies, third-party logging, previous
+records or arbitrary free text. Restrict log access and retention accordingly.
+
 Use an isolated PostgreSQL server with a disposable administration URL in
 `ADMIN_DATABASE_URL` for the next group. Each check creates test databases.
 

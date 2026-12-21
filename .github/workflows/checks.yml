@@ -169,6 +169,7 @@ jobs:
           node artifacts/api-server/bench/regression/message-channel.mjs
           node artifacts/api-server/bench/regression/sms-delivery.mjs
           node artifacts/api-server/bench/regression/alert-batches.mjs
+          node artifacts/api-server/bench/regression/log-privacy.mjs
           node artifacts/api-server/bench/regression/proposal-decisions.mjs
           node artifacts/api-server/bench/agency/run.mjs
           node artifacts/api-server/scripts/check-team-budget.mjs
