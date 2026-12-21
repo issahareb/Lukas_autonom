@@ -16,7 +16,7 @@ try {
 export const db = {};
 export const tageskostenTable = {}, liveVerbrauchTable = {}, openaiGuthabenTable = {};
 export const verbrauchAuftraege = {}, verbrauchAufrufe = {};
-export const and = () => {}, isNull = () => {}, desc = () => {};
+export const and = (...conditions) => row => conditions.every(fn => fn(row)), isNull = () => {}, desc = () => {};
 export const meldungen = {id: 'id'};
 export const gte = () => {};
 export const lt = () => {}; export const lte = () => {};
@@ -24,6 +24,7 @@ export const asc = x => x;
 export const eq = (k,v) => row => row[k] === v;
 export const inArray = (k,v) => row => v.includes(row[k]);
 export const sql = (parts, ...values) => ({parts, values});
+sql.raw = () => row => row.automatic !== true;
 `);
   const outfile = join(dir, "test.mjs");
   await build({ stdin: { contents: `

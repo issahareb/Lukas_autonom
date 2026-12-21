@@ -7,6 +7,8 @@ import { libDailyReportMessages as en } from "../locales/en";
  * the fixed LUKAS_TAGESBERICHT_EMAIL address.
  */
 import { pool } from "@workspace/db";
+import { closeAutomaticNotice, notificationTransaction } from "./notification-transaction";
+import { storedReport } from "./notification-policy";
 import { logger } from "./logger";
 import type { Fund } from "./fact-check";
 
@@ -132,7 +134,7 @@ async function createDailyReport(tag: string, q: Q = pool, language: Language = 
 
 // A single SQL statement commits the report and its dashboard notification.
 // Only the winner of the unique date can attempt optional email delivery.
-async function dailyReportDue(now = new Date(), q: Q = pool,
+async function dailyReportDue(now = new Date(), q: Q & Pick<typeof pool, "connect"> = pool,
   mail?: (to: string, subject: string, body: string) => Promise<unknown>): Promise<string | null> {
   const hour = startHour();
   if (!enabled() || hour === undefined || berlinHour(now) < hour) return null;
@@ -142,12 +144,34 @@ async function dailyReportDue(now = new Date(), q: Q = pool,
   const language = reportLanguage();
   const title = (language === "en" ? en : de).title(formatDate(day, language));
   const text = await createDailyReport(day, q, language);
-  const saved = await q.query(`WITH saved AS (
-      INSERT INTO lukas_tagesberichte (tag, text) VALUES ($1::date, $2)
-      ON CONFLICT (tag) DO NOTHING RETURNING text
-    ) INSERT INTO lukas_meldungen (betreff, text, dringend)
-    SELECT $3, text, false FROM saved RETURNING id`, [day, text, title]);
-  if (!saved.rows.length) return null;
+  const saved = await notificationTransaction(async (client) => {
+    const report = await client.query(
+      `INSERT INTO lukas_tagesberichte (tag, text) VALUES ($1::date, $2)
+       ON CONFLICT (tag) DO NOTHING RETURNING tag`,
+      [day, text],
+    );
+    if (!report.rowCount) {
+      // Only a competing writer for this same day is an expected no-op.
+      const winner = await client.query("SELECT 1 FROM lukas_tagesberichte WHERE tag=$1::date", [day]);
+      if (winner.rowCount === 1) return false;
+      throw new Error("Unconfirmed daily report");
+    }
+    const notice = await client.query<{ id: number }>(
+      "INSERT INTO lukas_meldungen (betreff, text, dringend) VALUES ($1,$2,false) RETURNING id",
+      [title, text],
+    );
+    if (notice.rowCount !== 1) throw new Error("Unconfirmed daily report notice");
+    const verified = await client.query(
+      `SELECT m.id FROM lukas_meldungen m JOIN lukas_tagesberichte r ON ${storedReport}
+       WHERE r.tag=$1::date AND r.text=$2 AND m.betreff=$3 AND m.id=$4
+       AND m.status='offen' AND NOT m.dringend AND NOT m.gelesen
+       AND m.antwort IS NULL AND m.alarmiert_at IS NULL AND m.erledigt_at IS NULL`,
+      [day, text, title, notice.rows[0].id],
+    );
+    if (verified.rowCount !== 1) throw new Error("Unexpected daily report or notice");
+    return true;
+  }, q);
+  if (!saved) return null;
   const recipient = process.env.LUKAS_TAGESBERICHT_EMAIL?.trim();
   if (recipient && mail) {
     // Delivery might have succeeded despite a lost response. Retrying
@@ -182,17 +206,28 @@ function stopDailyReport(): void {
 }
 
 /** Match the exact report before closing a notification. No agent reply is queued. */
-export async function markReportRead(id: number, q: Q = pool): Promise<boolean> {
-  const result = await q.query(`UPDATE lukas_meldungen AS m
-      SET status='erledigt', gelesen=true, antwort=NULL, erledigt_at=now()
-      FROM lukas_tagesberichte AS r
-      WHERE m.id=$1 AND m.status='offen' AND m.text=r.text
-        AND ((m.betreff='Tagesbericht ' || to_char(r.tag,'DD.MM.YYYY')
-            AND split_part(m.text, chr(10), 1)='Tagesbericht für ' || to_char(r.tag,'DD.MM.YYYY'))
-          OR (m.betreff='Daily report ' || to_char(r.tag,'YYYY-MM-DD')
-            AND split_part(m.text, chr(10), 1)='Daily report for ' || to_char(r.tag,'YYYY-MM-DD')))
-      RETURNING m.id`, [id]);
-  return result.rows.length === 1;
+export async function markReportRead(id: number): Promise<boolean> {
+  return notificationTransaction(async (client) => {
+    const source = await client.query<{ subject: string; text: string }>(
+      `SELECT m.betreff AS subject, m.text FROM lukas_meldungen m
+       JOIN lukas_tagesberichte r ON ${storedReport}
+       WHERE m.id=$1 AND m.status='offen' AND m.antwort IS NULL
+       AND NOT EXISTS (SELECT 1 FROM lukas_sms s WHERE s.delivery_notice_id=m.id)
+       FOR UPDATE OF m`,
+      [id],
+    );
+    if (source.rowCount !== 1) return false;
+    const { subject, text } = source.rows[0];
+    await closeAutomaticNotice(client, id);
+    const verified = await client.query(
+      `SELECT m.id FROM lukas_meldungen m JOIN lukas_tagesberichte r ON ${storedReport}
+       WHERE m.id=$1 AND m.betreff=$2 AND m.text=$3 AND m.status='erledigt' AND m.gelesen
+       AND m.antwort IS NULL AND m.erledigt_at=transaction_timestamp()`,
+      [id, subject, text],
+    );
+    if (verified.rowCount !== 1) throw new Error("Unexpected report acknowledgement");
+    return true;
+  });
 }
 
 // Preserve the existing module API for consumers.

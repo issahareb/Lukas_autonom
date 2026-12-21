@@ -45,6 +45,12 @@ changed, the transaction rolls back and the lookup returns HTTP 503. Check the
 same message again after the fault clears. This repeats only a receipt lookup.
 The dashboard waits for an explicit acknowledgement before clearing an alert.
 
+The server checks the stored links even for requests from older dashboards.
+An SMS alert or an archived daily report can only be marked as read.
+Sending an answer, confirming relevance or merging it with another notice
+returns HTTP 409. Concurrent replies to an ordinary question preserve the first
+accepted answer. The agent ignores legacy replies attached to system notices.
+
 The [optional email worker](../operations/README.md#background-work) can forward urgent
 notices when mail credentials, a background worker and `LUKAS_ALARM_EMAIL` are configured.
 Each database can claim one batch of up to ten notifications every 30 minutes.

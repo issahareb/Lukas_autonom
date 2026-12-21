@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
+import { closeAutomaticNotice, notificationTransaction as transaction } from "./notification-transaction";
 import { libSmsMessages as en } from "../locales/en";
 import { libSmsMessages as de } from "../locales/de";
 import { deliveryTransition, parseSmsReport, validSmsReference, type SentMessage } from "./sms-report";
@@ -30,22 +31,6 @@ export function receiptToken(): string | null {
   )
     return null;
   return token;
-}
-
-async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  let discard = false;
-  try {
-    await client.query("BEGIN");
-    const result = await work(client);
-    if ((await client.query("COMMIT")).command !== "COMMIT") throw new Error("Unconfirmed SMS transaction");
-    return result;
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => { discard = true; });
-    throw error;
-  } finally {
-    client.release(discard);
-  }
 }
 
 /** Call with the SMS row locked. Do not copy private text, addresses, IDs
@@ -146,12 +131,7 @@ export async function markSmsAlertRead(id: number) {
     );
     if (source.rowCount !== 1) return false;
     const { sms, text } = source.rows[0];
-    const closed = await client.query(
-      `UPDATE lukas_meldungen SET status='erledigt', gelesen=true, antwort=NULL, erledigt_at=now()
-       WHERE id=$1 AND status='offen' RETURNING id`,
-      [id],
-    );
-    if (closed.rowCount !== 1) throw new Error("Unconfirmed SMS acknowledgement");
+    await closeAutomaticNotice(client, id);
     const verified = await client.query(
       `SELECT m.id FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
        WHERE m.id=$1 AND s.id=$2 AND m.text=$3 AND m.betreff='SMS #' || s.id::text
