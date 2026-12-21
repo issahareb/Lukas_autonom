@@ -84,6 +84,31 @@ a generic instruction. The phone number, message text, gateway ID and raw error 
 of the alert. Email delivery and immediate alert arrival are not guaranteed. Without a
 receipt, L.U.K.A.S. cannot detect a downstream failure automatically.
 
+## When a final report is missing
+
+Set `LUKAS_SMS_REPORT_REMINDER_MINUTES=1440` on all Personal instances to request
+one local reminder after 24 hours. Choose a whole number from 5 to 10080 minutes.
+The feature is off by default. Missing, zero and invalid settings disable it.
+No new process or provider request is needed.
+
+The submission records the delay only when ClickSend accepts a new SMS. Earlier
+messages keep their original delay, if any. Enabling this setting cannot schedule
+messages sent while it was off. Removing the setting pauses the checks. Restoring
+it resumes them for outstanding messages that already have a saved delay.
+
+At startup and roughly every five minutes, the existing recovery check compares
+the database clock with the submission time. An accepted SMS with no report or
+only a temporary report (200 or 300) can trigger a single **Delivery pending**
+notice in the dashboard and inbox. This notice stays out of the urgent email
+queue. It does not record a failure, change an action hold, contact ClickSend
+or submit anything. Use **Review SMS** to open the message and **Check delivery**
+to request the latest report. Check the original submission before resending.
+
+**Mark as read** dismisses the reminder. It does not suppress later evidence.
+A verified delivery closes an open reminder automatically. A failed, expired
+or conflicting report replaces it with a separate urgent alert. An old browser
+tab cannot acknowledge that new alert by dismissing the reminder.
+
 ## Recognize an uncertain submission
 
 A documented rejection such as `INVALID_RECIPIENT` on a consistent HTTP 400 response
@@ -276,6 +301,7 @@ the test harness, run these checks from the repository root.
 node artifacts/api-server/bench/regression/sms-delivery.mjs
 node artifacts/api-server/bench/regression/sms-submission.mjs
 node artifacts/api-server/bench/regression/sms-submission-crash.mjs
+node artifacts/api-server/bench/regression/sms-reminders.mjs
 node artifacts/api-server/bench/regression/sms-inbound.mjs
 node artifacts/api-server/bench/regression/sms-chat.mjs
 node artifacts/api-server/bench/regression/automatic-notices.mjs

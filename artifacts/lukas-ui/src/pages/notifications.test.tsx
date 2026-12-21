@@ -174,7 +174,7 @@ it.each([
   ["de", "Zustellung noch offen · Kein abschließender Bericht von ClickSend", "SMS prüfen", "Als gelesen markieren"],
   ["en", "Delivery pending · No final report from ClickSend yet", "Review SMS", "Mark as read"],
 ] as const)("shows a missing receipt without claiming a failure in %s", async (language, copy, label, acknowledge) => {
-  const item = { ...pending, betreff: "SMS #45", dringend: true, smsId: 45, smsStatus: "pending" };
+  const item = { ...pending, betreff: "SMS #45", dringend: false, smsId: 45, smsStatus: "pending" };
   const calls = withNotifications([item]);
   render(<LanguageProvider start={language}><Notifications /></LanguageProvider>);
   expect(await screen.findByText(copy)).toBeInTheDocument();
