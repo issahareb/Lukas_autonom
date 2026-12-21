@@ -283,6 +283,7 @@ async function lastSms(limitValue = 50, id?: number) {
   // Match the ambiguity check in the provider lookup in the same read.
   const entries = await db.select({
     row: smsMessages,
+    checkedNow: sql<number>`extract(epoch from statement_timestamp())::double precision * 1000`,
     shared: sql<boolean>`EXISTS (
       SELECT 1 FROM lukas_sms other
       WHERE other.anbieter_id=lukas_sms.anbieter_id AND other.id<>lukas_sms.id
@@ -290,10 +291,10 @@ async function lastSms(limitValue = 50, id?: number) {
   }).from(smsMessages)
     .where(id == null ? undefined : eq(smsMessages.id, id))
     .orderBy(desc(smsMessages.createdAt), desc(smsMessages.id)).limit(limitValue);
-  return entries.map(({ row, shared }) => ({
+  return entries.map(({ row, shared, checkedNow }) => ({
     ...row,
     deliveryState: row.richtung === "raus" && row.status === "SUCCESS"
-      ? displaySmsReceipt(shared ? null : row.anbieterId, row)
+      ? displaySmsReceipt(shared ? null : row.anbieterId, row, Number(checkedNow))
       : null,
   }));
 }

@@ -29,6 +29,13 @@ A missing or expired delivery receipt leaves the outcome open. A 301 response cl
 successful delivery in another field is inconsistent and cannot replace a saved result.
 Silence alone never proves delivery or failure.
 
+Older installations could store `fehlgeschlagen` after a lost connection. That label,
+an HTTP server error or a throttling response leaves the submission uncertain. Only a
+recognized rejection with no provider ID or receipt evidence supports **Submission
+rejected**. A delivery check and an alert link apply only to the selected SMS. If a
+different entry comes back, the dashboard asks you to reload. It never uses the other
+entry as evidence for the selected message.
+
 The SMS list, inbox and overview check the saved report each time they read it.
 For a confirmed delivery or failure, the submission must have a unique provider ID,
 the matching carrier code and plausible submission, report and verification times.
@@ -36,6 +43,8 @@ An incomplete record after a restore is inconclusive. The dashboard cannot repai
 it by refreshing the page. A new **Check delivery** request can restore missing
 timestamps from a matching provider report. If an ID is missing or shared by two
 messages, the server refuses the lookup. Review the provider history separately.
+The history and its linked alerts use the database clock to check future dates.
+The time on the operator's phone does not establish when the carrier delivered a message.
 An optional price on a submission provides no evidence of delivery.
 
 An immediate rejection or uncertain submission creates an urgent notice when the

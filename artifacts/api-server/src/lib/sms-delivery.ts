@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readSmsResponse } from "./sms-gateway";
 import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
-import { displaySmsReceipt } from "@workspace/lukas-core/sms";
+import { displaySmsReceipt, isSmsRefusal } from "@workspace/lukas-core/sms";
 import { closeAutomaticNotice, notificationTransaction as transaction } from "./notification-transaction";
 import { libSmsMessages as en } from "../locales/en";
 import { libSmsMessages as de } from "../locales/de";
@@ -18,18 +18,22 @@ function signalOf(reference: string) {
   return createHash("sha256").update(reference).digest("hex");
 }
 const columns = `id, nummer, quelle, anbieter_id, created_at, delivery_state, delivery_code,
-  delivery_at, delivery_checked_at, delivery_notice_id, richtung, status`;
-type Row = SentMessage & { richtung: string; status: string; delivery_checked_at: Date | null };
+  delivery_at, delivery_checked_at, delivery_notice_id, richtung, status, statement_timestamp() AS checked_now`;
+type Row = SentMessage & { checked_now: Date; richtung: string; status: string; delivery_checked_at: Date | null };
 type NoticeSource = Pick<Row, "id" | "status" | "delivery_notice_id">;
 
-function storedStatus(row: Row, shared = false) {
-  return displaySmsReceipt(shared ? null : row.anbieter_id, {
+function savedFields(row: Row) {
+  return {
     createdAt: row.created_at,
     deliveryAt: row.delivery_at,
     deliveryCheckedAt: row.delivery_checked_at,
     deliveryState: row.delivery_state,
     deliveryCode: row.delivery_code,
-  });
+  };
+}
+
+function storedStatus(row: Row, shared = false) {
+  return displaySmsReceipt(shared ? null : row.anbieter_id, savedFields(row), row.checked_now.getTime());
 }
 
 export function receiptToken(): string | null {
@@ -172,9 +176,9 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
     if (sms.richtung !== "raus" || !m.dringend) return m;
     const smsStatus =
       sms.status !== "SUCCESS"
-        ? sms.status === "uncertain" || sms.status === "offen"
-          ? "uncertain"
-          : "rejected"
+        ? isSmsRefusal(sms.status, sms.anbieter_id != null, savedFields(sms))
+          ? "rejected"
+          : "uncertain"
         : storedStatus(sms, sms.shared);
     return { ...m, smsId: sms.id, smsStatus };
   });

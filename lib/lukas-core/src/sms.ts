@@ -42,6 +42,54 @@ type ReceiptFields = {
   deliveryState?: string | null;
 };
 
+// https://developers.clicksend.com/docs#application-status-codes
+// Keep ambiguous cases such as THROTTLED (a recent identical message),
+// ALREADY_EXISTS and internal errors on hold. Never persist arbitrary
+// provider text as an operator-visible status.
+const refusals = new Set([
+  "MISSING_CREDENTIALS",
+  "ACCOUNT_NOT_ACTIVATED",
+  "INVALID_RECIPIENT",
+  "INVALID_SENDER_ID",
+  "INSUFFICIENT_CREDIT",
+  "INVALID_CREDENTIALS",
+  "COUNTRY_NOT_ENABLED",
+  "EMPTY_MESSAGE",
+  "TOO_MANY_RECIPIENTS",
+  "MISSING_REQUIRED_FIELDS",
+  "INVALID_SCHEDULE",
+  "REGISTRATION_NEEDED",
+]);
+const httpErrors = new Map([
+  [400, "BAD_REQUEST"],
+  [401, "UNAUTHORIZED"],
+  [403, "FORBIDDEN"],
+  [404, "NOT_FOUND"],
+  [405, "METHOD_NOT_ALLOWED"],
+  [429, "TOO_MANY_REQUESTS"],
+]);
+
+export function smsHttpRefusal(http: number) {
+  return httpErrors.get(http);
+}
+
+export function isSmsApplicationRefusal(code: string) {
+  return refusals.has(code);
+}
+
+function hasReceipt(fields: Partial<ReceiptFields>) {
+  return fields.deliveryAt != null || fields.deliveryCheckedAt != null ||
+    fields.deliveryState != null || fields.deliveryCode != null;
+}
+
+/** Older releases recorded connection failures as "fehlgeschlagen".
+ * Treat only a known, uncontradicted refusal as evidence of rejection.
+ * A duplicated reference still counts even when it cannot be looked up. */
+export function isSmsRefusal(status: unknown, hasReference: boolean, fields: Partial<ReceiptFields>) {
+  return typeof status === "string" && !hasReference && !hasReceipt(fields) &&
+    (isSmsApplicationRefusal(status) || [...httpErrors.values()].includes(status));
+}
+
 function instant(value: Date | string | null | undefined): number {
   if (value instanceof Date) return value.getTime();
   // The HTTP API serializes PostgreSQL timestamps as UTC ISO strings.
@@ -56,9 +104,9 @@ function instant(value: Date | string | null | undefined): number {
 
 /** Recheck saved evidence after a restore and when reading an older server.
  * The server supplies a reference only if it belongs to a single SMS. */
-export function displaySmsReceipt(reference: unknown, fields: ReceiptFields) {
+export function displaySmsReceipt(reference: unknown, fields: ReceiptFields, dbTimeMs?: number) {
   const { deliveryCode: code, deliveryState: state } = fields;
-  if (state == null) return null;
+  if (state == null) return hasReceipt(fields) ? "unconfirmed" : null;
   if (state === "conflict" || state === "unconfirmed") return state;
   if (!validSmsReference(reference)) return "unconfirmed";
   const submitted = instant(fields.createdAt);
@@ -66,6 +114,9 @@ export function displaySmsReceipt(reference: unknown, fields: ReceiptFields) {
   const checked = instant(fields.deliveryCheckedAt);
   if (
     ![submitted, event, checked].every(Number.isFinite) ||
+    // Use the database clock at read time. A phone may have the wrong time.
+    (dbTimeMs !== undefined && (!Number.isFinite(dbTimeMs) ||
+      Math.max(submitted, event, checked) > dbTimeMs + smsClockToleranceMs)) ||
     checked < submitted - smsClockToleranceMs ||
     event < submitted - smsClockToleranceMs ||
     event > checked + smsClockToleranceMs

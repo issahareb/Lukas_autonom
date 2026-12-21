@@ -221,6 +221,36 @@ try{
         assert.deepEqual(f.errors,[]);
       } finally { await f.context.close(); }
     });
+    await check(`SMS historical timeout and alert mismatch ${locale} ${width}px`, async () => {
+      const f = await fixture({width,height},[],locale);
+      try {
+        const {page} = f;
+        const de = locale === "de-DE";
+        page.setDefaultTimeout(6000);
+        const requests=[];
+        const legacy={id:81,richtung:"raus",status:"fehlgeschlagen",anbieterId:null,
+          nummer:"+493023125041",text:"Legacy message",createdAt:stamp,quelle:"dashboard"};
+        await page.route(/\/api\/lukas\/sms(?:\/.*|\?.*)?$/, async route => {
+          const req=route.request(), address=new URL(req.url());
+          requests.push([address.search,req.method()]);
+          return route.fulfill({json:{bereit:true,nachrichten:[legacy]}});
+        });
+        await page.goto(base+"/telefon?sms=81");
+        const dialog=page.getByRole("dialog");
+        await dialog.getByText("Legacy message",{exact:true}).waitFor();
+        const text=await dialog.innerText();
+        assert.match(text,de ? /Versand unklar/ : /Submission uncertain/);
+        assert.doesNotMatch(text,/Versand abgelehnt|Submission rejected/);
+        assert.equal(await dialog.getByRole("button",{name:de ? "Zustellung prüfen" : "Check delivery",exact:true}).count(),0);
+        assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await page.goto(base+"/telefon?sms=82");
+        await dialog.getByText(de ? /SMS-Verlauf nicht aktuell/ : /Could not refresh SMS history/).waitFor();
+        assert.doesNotMatch(await dialog.innerText(),/Legacy message|493023125041/);
+        assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert.deepEqual(requests,[["?id=81","GET"],["?id=82","GET"]]);
+        assert.deepEqual(f.errors,[]);
+      } finally { await f.context.close(); }
+    });
     for (const screen of ["/", "/meldungen"]) await check(`Incoming SMS ${screen} ${locale} ${width}px`, async () => {
       const f = await fixture({width,height},[],locale);
       try {
