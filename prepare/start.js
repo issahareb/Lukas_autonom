@@ -7,11 +7,22 @@ const byId = (id) => document.getElementById(id);
 const input = byId("link");
 const copy = byId("copy");
 const cards = document.querySelectorAll("[data-id]");
+const example =
+  "https://github.com/openai/grade-school-math/blob/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/test.jsonl";
 let windows = false;
 let generation = 0;
 
+// Fit complete pinned links on narrow screens without inline styles.
+function sizeLink() {
+  input.rows = 2;
+  while (input.rows < 18 && input.scrollHeight > input.clientHeight + 1)
+    input.rows++;
+}
+window.addEventListener("resize", sizeLink);
+
 function update() {
   generation++;
+  sizeLink();
   const link = input.value;
   const normalized = link
     .replace(/#readme$/, "")
@@ -30,6 +41,17 @@ function update() {
       link,
     ) &&
     !link.includes("..");
+  const file =
+    valid &&
+    link.length <= 250 &&
+    /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/blob\/(?:main|master|[a-f0-9]{40})\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/){0,12}[A-Za-z0-9][A-Za-z0-9._-]*\.jsonl?$/.test(
+      link,
+    ) &&
+    !link.includes("..") &&
+    !/\.git\/blob\//i.test(link) &&
+    link.replace(/\/blob\/(?:main|master)\//, "/blob/" + "0".repeat(40) + "/")
+      .length <= 250;
+  byId("example").setAttribute("aria-pressed", String(link === example));
   cards.forEach((card) =>
     card.setAttribute("aria-pressed", String(match?.id === card.dataset.id)),
   );
@@ -54,6 +76,15 @@ function update() {
       "Checks " +
       match.files +
       " files against a pinned digest. No model or test starts.";
+  } else if (file) {
+    byId("title").textContent = "Prepare a question file";
+    byId("summary").textContent =
+      "Extract question text and IDs from a public GitHub JSON or JSONL file. The starter pins the commit and checks every row.";
+    byId("later").textContent =
+      "Unreviewed text. Check the prompts before using them. No tools or scoring are included.";
+    args = "--questions " + link;
+    byId("next").textContent =
+      "Up to 8 MiB and 10,000 rows. Keep the receipt hash to recheck the file offline.";
   } else if (repository) {
     byId("title").textContent = "Inspect the layout";
     byId("summary").textContent =
@@ -65,7 +96,7 @@ function update() {
   } else {
     byId("title").textContent = link ? "Check this link" : "Choose a project";
     byId("summary").textContent =
-      "Use a public repository homepage without credentials or URL parameters.";
+      "Use a public repository or a GitHub JSON or JSONL file on main, master or a full commit. No credentials or URL parameters.";
     byId("later").textContent = "";
     byId("next").textContent = "";
   }
@@ -77,17 +108,35 @@ function update() {
     : "A valid link is required.";
 }
 
-function choose(id) {
-  input.value = catalog.find((row) => row.id === id).links[0];
+function choose(id, share = false) {
+  input.value =
+    id === "questions"
+      ? example
+      : catalog.find((row) => row.id === id).links[0];
+  if (share) history.replaceState(null, "", "#" + id);
   update();
 }
+// Only fixed example IDs can be shared. Pasted links never enter browser history.
+function selectedExample() {
+  const id = location.hash.slice(1);
+  return id === "questions" || catalog.some((row) => row.id === id) ? id : null;
+}
+window.addEventListener("hashchange", () => {
+  const id = selectedExample();
+  if (id) choose(id);
+});
 cards.forEach((card) =>
-  card.addEventListener("click", () => choose(card.dataset.id)),
+  card.addEventListener("click", () => choose(card.dataset.id, true)),
 );
-input.addEventListener("input", update);
+function edited() {
+  if (selectedExample()) history.replaceState(null, "", location.pathname);
+  update();
+}
+byId("example").addEventListener("click", () => choose("questions", true));
+input.addEventListener("input", edited);
 byId("clear").addEventListener("click", () => {
   input.value = "";
-  update();
+  edited();
   input.focus();
 });
 for (const id of ["unix", "windows"]) {
@@ -108,5 +157,5 @@ copy.addEventListener("click", async () => {
       byId("feedback").textContent = "Select the text to copy.";
   }
 });
-choose("tau2");
 byId("app").hidden = false;
+choose(selectedExample() ?? "tau2");
