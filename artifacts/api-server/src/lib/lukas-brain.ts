@@ -192,7 +192,7 @@ export async function runLukasTurn(opts: {
     // The shared model client compacts the filtered transcript exactly once.
     // Duplicate-only savings do not require a tool. Preserve closed scopes.
     if (opts.tools === undefined) {
-      tools = await ensureResultReader(tools, blockedTools, convo, allLukasTools, context.einstellung);
+      tools = await ensureResultReader(tools, blockedTools, convo, allLukasTools, context.setting);
       opts.signal?.throwIfAborted();
     }
 
@@ -207,7 +207,7 @@ export async function runLukasTurn(opts: {
       tools,
       messages: convo,
       signal: opts.signal,
-      kontext: context.einstellung,
+      kontext: context.setting,
       ...(failedRounds >= 2 ? { effort: "high" as const } : {}),
     });
   }, opts.signal);
@@ -383,8 +383,8 @@ export async function runLukasTurn(opts: {
      */
     const roundFailed = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown);
     failedRounds = roundFailed ? failedRounds + 1 : 0;
-    for (const signal of roundContextSignals({ runde: i, werkzeuge: result.toolCalls.map(call => call.name), fensterVoll: windowFull, fehlrunden: failedRounds })) {
-      if (context.melde(signal, i)) logger.info({ runde: i, kontextStufe: context.einstellung.stufe, signal }, "Context window enlarged");
+    for (const signal of roundContextSignals({ round: i, tools: result.toolCalls.map(call => call.name), windowFull, failedRounds })) {
+      if (context.raiseTier(signal, i)) logger.info({ runde: i, kontextStufe: context.tier, signal }, "Context window enlarged");
     }
     if (opts.tools === undefined && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
       const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
@@ -413,11 +413,11 @@ export async function runLukasTurn(opts: {
 
   opts.signal?.throwIfAborted();
   // Finishing on the last allowed round is still a normal completion.
-  const abort = finalAnswerReceived ? null : loop.abbruchGrund();
+  const abort = finalAnswerReceived ? null : loop.stopReason();
   if (abort) {
     workProgressStatus("interrupted");
     logger.warn(
-      { runden: loop.rundenZahl, tokens: loop.verbrauchteTokens, grund: abort },
+      { runden: loop.roundCount, tokens: loop.usedTokens, grund: abort },
       "Train was finished before Lukas was finished",
     );
   }
@@ -445,7 +445,7 @@ export async function runLukasTurn(opts: {
           previousUserText: routingTask,
           hasAttachments,
           usedTools,
-          iteration: loop.rundenZahl,
+          iteration: loop.roundCount,
         })),
         messages: completionMessages(convo),
       });
@@ -453,7 +453,7 @@ export async function runLukasTurn(opts: {
       observe(last, []);
       if (last.ausgelasseneWerkzeugbilder) imageMissing = true;
         if (last.sentImage) sentImage = true;
-      loop.verbucht(last.usage);
+      loop.recordUsage(last.usage);
       const stopped = stoppedAnswer(last);
       if (stopped) {
         workProgressStatus("interrupted");
@@ -490,7 +490,7 @@ export async function runLukasTurn(opts: {
 
     if (toolsValue.length > 0) {
       parts.push(
-        localizedCopy.runLukasTurnWorkedMoveLapS(`${loop.rundenZahl}`) +
+        localizedCopy.runLukasTurnWorkedMoveLapS(`${loop.roundCount}`) +
           `${toolsValue.join(", ")} benutzt.`,
       );
     } else {
@@ -518,10 +518,10 @@ export async function runLukasTurn(opts: {
 
     const emergency = parts.join(" ");
     logger.warn(
-      { runden: loop.rundenZahl, werkzeuge: toolsValue, abbruch: abort },
+      { runden: loop.roundCount, werkzeuge: toolsValue, abbruch: abort },
       "Train without text finished – replacement response sent",
     );
-    recordDebugEvent("antwort:leer", new Error(localizedCopy.runLukasTurnRounds(`${abort ?? localizedCopy.noText}`, `${loop.rundenZahl}`)));
+    recordDebugEvent("antwort:leer", new Error(localizedCopy.runLukasTurnRounds(`${abort ?? localizedCopy.noText}`, `${loop.roundCount}`)));
     workProgressStatus("interrupted");
     return emergency;
   }

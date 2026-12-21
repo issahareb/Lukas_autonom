@@ -31,6 +31,30 @@ export const agentAgentLoopMessages = {
   hinweiseBreakUpHereSayWhat: "Break up here and say what you have and what is missing.",
 } as const satisfies { [K in keyof typeof import("./de").agentAgentLoopMessages]: typeof import("./de").agentAgentLoopMessages[K] extends string ? string : typeof import("./de").agentAgentLoopMessages[K] };
 
+/** Select these hints with new AgentLoop("en"). The default stays unchanged. */
+export const loopMessages = {
+  deadline: "Task deadline reached",
+  roundLimit: (rounds: number) => `Round limit reached after ${rounds} rounds`,
+  budgetStop: (tokens: number, minutes: number) =>
+    `Budget exhausted (${tokens.toLocaleString("en-US")} tokens, ${minutes} min)`,
+  timeLeft: (seconds: number, final: boolean) =>
+    `At most ${seconds} seconds left. ` + (final
+      ? "Save and validate the result now. Avoid starting new work. Report any remaining gaps."
+      : "Save a usable draft in the requested location. Check coverage and hard requirements. Switch methods if errors persist."),
+  repeated: "You called the same tool repeatedly with the same arguments. Check whether the state could have changed. " +
+    "You may continue. If stuck, try another authorized approach or explain what is missing.",
+  similar: "You made several very similar calls to one tool. If you find no new evidence, change the tool or source.",
+  budgetWarning: (tokens: number, minutes: number, rounds: number) =>
+    `You have used the budget for this turn (${tokens.toLocaleString("en-US")} tokens, ${minutes} minutes, ${rounds} rounds). ` +
+    "Wrap up with your findings, remaining gaps and next step. For work that needs another turn, " +
+    "create a goal or contact {{BETREIBER}}.",
+  progress: (rounds: number, minutes: number) =>
+    `You have reached round ${rounds} after about ${minutes} minutes. ` +
+    "Keep going if you are making progress and know the next step. If you are repeating yourself " +
+    "or the goal is unclear, stop and report what you have and what is missing.",
+} as const satisfies { [K in keyof typeof import("./de").loopMessages]:
+  typeof import("./de").loopMessages[K] extends string ? string : typeof import("./de").loopMessages[K] };
+
 export const agentArgumentSchemaMessages = {
   checkValue: " or ",
   checkValueOnlyAllowedValues: (value0: string, value1: string) => `${value0} : only allowed values ( ${value1} )`,

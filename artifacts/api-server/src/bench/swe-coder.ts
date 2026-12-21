@@ -328,8 +328,8 @@ async function solveIsolatedTask(o: CoderOptions) {
         r = await meter.call(round, attempt, route.provider + ":" + route.model, effort, () => model({
           signal: AbortSignal.timeout(Math.max(1, Math.min(2_147_483_647, deadline - Date.now()))),
           quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: TOOLS, allowFallback: false,
-          messages: compactToolResults(convo, true, context.einstellung), maxTokens: outputLimit,
-          kontext: context.einstellung,
+          messages: compactToolResults(convo, true, context.setting), maxTokens: outputLimit,
+          kontext: context.setting,
           ...(effort ? { effort } : {}),
         }));
         break;
@@ -345,7 +345,7 @@ async function solveIsolatedTask(o: CoderOptions) {
       }
     }
     if (!r) { if (finishReason === "max_turns") finishReason = Date.now() >= deadline ? "timeout" : "model_error"; break; }
-    loop.verbucht(r.usage);
+    loop.recordUsage(r.usage);
     if (meter.writeFailed) { finishReason = "evidence_error"; break; }
     windowFull = r.kontextVoll === true;
     log({ runde: round, model: `${r.route.provider}:${r.route.model}`, requestedEffort: effort ?? null, text: r.content, calls: r.toolCalls, usage: r.usage });
@@ -371,7 +371,7 @@ async function solveIsolatedTask(o: CoderOptions) {
       role: "assistant", content: r.content || null,
       tool_calls: r.toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.name, arguments: tc.arguments } })),
     }));
-    const hints = loop.hinweise(r.toolCalls);
+    const hints = loop.hints(r.toolCalls);
     let allFailed = true;
     let summary: string | undefined;
     for (const tc of r.toolCalls) {
@@ -399,8 +399,8 @@ async function solveIsolatedTask(o: CoderOptions) {
     for (const h of hints) convo.push({ role: "user", content: `[system] ${h.content}` });
     failedRounds = allFailed ? failedRounds + 1 : 0;
     if (summary !== undefined) { finishReason = "stop"; log({ runde: round, finish: summary }); break; }
-    for (const signal of roundContextSignals({ runde: round, werkzeuge: r.toolCalls.map((tc) => tc.name), fensterVoll: windowFull, fehlrunden: failedRounds })) {
-      if (context.melde(signal, round)) log({ runde: round, kontextStufe: context.einstellung.stufe, signal });
+    for (const signal of roundContextSignals({ round, tools: r.toolCalls.map((tc) => tc.name), windowFull, failedRounds })) {
+      if (context.raiseTier(signal, round)) log({ runde: round, kontextStufe: context.tier, signal });
     }
   }
 
@@ -409,7 +409,7 @@ async function solveIsolatedTask(o: CoderOptions) {
   if (diff.code !== 0 || (finishReason === "stop" && !patch.trim() && !onlyNewFiles)) finishReason = "patch_error";
   if (meter.writeFailed) finishReason = "evidence_error";
   const usage = meter.totals();
-  const result = { verification, reasoningEffort: fixedEffort ?? "adaptive", finish: finishReason, runden: round + (finishReason === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: context.bericht() };
+  const result = { verification, reasoningEffort: fixedEffort ?? "adaptive", finish: finishReason, runden: round + (finishReason === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: context.report() };
   writeFileSync(join(o.out, "result.json"), evidenceString({ ...result, patch: undefined, patchBytes: Buffer.byteLength(patch) }, 2));
   return result;
 }
