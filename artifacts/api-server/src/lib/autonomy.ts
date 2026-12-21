@@ -4,21 +4,21 @@ import { libAutonomyMessages as localizedCopy } from "../locales/de";
 import { plannedMode, plannedBrief, type GoalBrief } from "./goal-planner";
 import { withinPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { addReviewStep, routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
-import { backgroundPaused, supervised, goalEventsOnly, pauseKonfiguriert as pauseConfigured, goalEventsKonfiguriert as goalEventsConfigured } from "./background-pause";
+import { backgroundPaused, supervised, goalEventsOnly, pauseConfigured, goalEventsConfigured } from "./background-pause";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable, approvals } from "@workspace/db";
 import { eq, desc, and, gt, inArray } from "drizzle-orm";
 import { runLukasTurn } from "./lukas-brain";
 import { openEpisode, closeEpisode } from "./memory-writer";
 import { logger } from "./logger";
-import { neueAntworten as newAnswers } from "./notify";
-import { anlass as trigger, laufNotiert as recordRun } from "./autonomy-trigger";
-import { mitSperre as withLock } from "./run-lock";
-import { budgetTor } from "./daily-budget";
-import { kennzahlenHinweis as metricsHint, meldeAuffaelligkeiten as reportAnomalies } from "./metrics";
+import { newReplies } from "./notify";
+import { trigger, recordRun } from "./autonomy-trigger";
+import { withLock } from "./run-lock";
+import { checkDailyBudget } from "./daily-budget";
+import { metricsHint, reportAnomalies } from "./metrics";
 import { closeInterruptedRuns, recoveryNotice, recordCheckpoint, delayUntilRecoveryCheck } from "./run-recovery";
-import { zielBilanzen as goalSummaries, bilanzZeile as summaryLine } from "./goal-summary";
-import { herzschlag as heartbeat, beiTaktAenderung as atIntervalChange, meldeHerzschlagQuelle as reportHeartbeatSource } from "./runtime-settings";
+import { goalSummaries, summaryLine } from "./goal-summary";
+import { heartbeat, atIntervalChange, reportHeartbeatSource } from "./runtime-settings";
 
 /*
  * Lukas is working on Operators Goals. So far, there was exactly ONE autonomous process: every 45
@@ -106,7 +106,7 @@ async function briefing(): Promise<GoalBrief | null> {
 
   // Did Operator respond to a message? That's why Lukas waited — it belongs to the beginning of his
   // run, not the end.
-  const answers = await newAnswers();
+  const answers = await newReplies();
 
   /*
    * What is different today than usual. Here and not in the general system prompt: in the chat
@@ -160,7 +160,7 @@ async function runFundedCycle(onlyAtInterruption: boolean): Promise<void> {
    * question. Operators' own requests continue; it slows down exactly what spends money without
    * supervision.
    */
-  const tor = await budgetTor({ istBetreiber: false });
+  const tor = await checkDailyBudget({ istBetreiber: false });
   if (!tor.weiter) {
     logger.warn({ grund: tor.grund }, "Autonomy: daily budget reached");
     return;
@@ -256,7 +256,7 @@ let lastHeartbeatAm: number | null = null;
 let intervalLogout: (() => void) | undefined;
 
 /** For the dashboard: when the next heartbeat is due (zero = none planned). */
-function heartbeatStand(): { naechster: string | null; letzter: string | null } {
+export function heartbeatStatus(): { naechster: string | null; letzter: string | null } {
   return {
     naechster: nextHeartbeatAm ? new Date(nextHeartbeatAm).toISOString() : null,
     letzter: lastHeartbeatAm ? new Date(lastHeartbeatAm).toISOString() : null,
@@ -285,7 +285,7 @@ function planeHeartbeat(run: () => void, fromNowMs?: number): void {
   }, ms);
   timer.unref?.();
 }
-reportHeartbeatSource(heartbeatStand);
+reportHeartbeatSource(heartbeatStatus);
 let startupTimer: ReturnType<typeof setTimeout> | null = null;
 let verificationTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -384,4 +384,4 @@ export function stopAutonomy(): void {
 }
 
 // Preserve the existing module API for consumers.
-export { heartbeatStand as herzschlagStand };
+export { heartbeatStatus as herzschlagStand };

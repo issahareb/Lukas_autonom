@@ -4,18 +4,18 @@ import { libSalesMessages as localizedCopy } from "../locales/de";
 import { libSalesMessages as english } from "../locales/en";
 import type { WebsiteLanguage } from "./public-prompt";
 import {
-  profilJetzt as profileNow,
-  mitBetreiber as withOperator,
-  betreiberVollname as operatorFullName,
+  profileNow,
+  withOperator,
+  operatorFullName,
 } from "./operator";
-import { urheberHinweis as authorHint } from "../../../../lib/lukas-core/src/author";
-import { oeffentlichesWissen as publicKnowledge } from "./profile-status";
+import { authorHint } from "../../../../lib/lukas-core/src/author";
+import { publicKnowledge } from "./profile-status";
 
 function salesCopy(language: WebsiteLanguage) {
   return language === "en" ? english : localizedCopy;
 }
 
-function requesterName(language: WebsiteLanguage = "de"): string {
+export function requesterName(language: WebsiteLanguage = "de"): string {
   const profile = profileNow();
   return (
     profile?.firma?.trim() ||
@@ -27,7 +27,7 @@ function requesterName(language: WebsiteLanguage = "de"): string {
 
 /** Company terms come from the operator. Example numbers in the playbook
  * cannot supply a missing price or delivery date. */
-function offerSection(
+export function offerSection(
   channel: "web" | "telefon",
   knowledge = publicKnowledge(channel),
   language: WebsiteLanguage = "de",
@@ -38,7 +38,7 @@ function offerSection(
     : copy.offerSectionNoCompanyKnowledgeHasBeen;
 }
 
-const SALES_METHODOLOGY = localizedCopy.areDistributorProfessionalAdvisoryDurable;
+export const SALES_METHODOLOGY = localizedCopy.areDistributorProfessionalAdvisoryDurable;
 
 function chatRules(language: WebsiteLanguage): string {
   const copy = salesCopy(language);
@@ -76,7 +76,7 @@ export async function currentSalesPrompt(language: WebsiteLanguage = "de") {
 }
 
 /** Incoming business calls retain their phone-specific instructions. */
-function phoneSales(knowledge?: string): string {
+export function phoneSales(knowledge?: string): string {
   return withOperator(
     localizedCopy.phoneSalesDistributionTelefonPhoneSameSales(
       `${SALES_METHODOLOGY}`,
@@ -120,9 +120,9 @@ export function contactCardTool(language: WebsiteLanguage = "de") {
     },
   };
 }
-const CONTACT_CARD_TOOL = contactCardTool();
+export const CONTACT_CARD_TOOL = contactCardTool();
 
-type ContactCard = {
+export type ContactCard = {
   name: string;
   email: string;
   telefon: string;
@@ -157,7 +157,7 @@ function visitorSupplied(card: ContactCard, visitorTurns: readonly string[]): Co
 }
 
 /** Parse an untrusted contact draft. */
-function cleanContactCard(
+export function cleanContactCard(
   raw: unknown,
   language: WebsiteLanguage = "de",
   visitorTurns?: readonly string[],

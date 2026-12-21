@@ -32,7 +32,7 @@ const IMAGES_PRO_ROUND = 2;
  * (LUKAs_BROWTER_BILder_SPERRE="bank.example,intern.examples"; subdomains included). Without
  * indication, it remains with the picture, because Lukas can otherwise only use a page blindly.
  */
-function screenshotAllowed(url: string | undefined): boolean {
+export function screenshotAllowed(url: string | undefined): boolean {
   if (/^(aus|off|false|0|no|nein)$/i.test((process.env.LUKAS_BROWSER_BILDER ?? "").trim())) return false;
   const lock = (process.env.LUKAS_BROWSER_BILDER_SPERRE ?? "")
     .split(",").map((d) => d.trim().toLowerCase().replace(/^\*?\./, "")).filter(Boolean);
@@ -42,7 +42,7 @@ function screenshotAllowed(url: string | undefined): boolean {
   return !lock.some((d) => host === d || host.endsWith("." + d));
 }
 
-function recordImage(conversationId: number | undefined, source: string, base64: string, mimeType = "image/jpeg", capture?: "browser"): void {
+export function recordImage(conversationId: number | undefined, source: string, base64: string, mimeType = "image/jpeg", capture?: "browser"): void {
   if (conversationId === undefined || !base64) return;
   const nowValue = Date.now();
   for (const [id, list] of imageStorage) {
@@ -68,8 +68,8 @@ function recordImage(conversationId: number | undefined, source: string, base64:
  * impossible to distinguish between what Lukas himself created at the click and what Operator had on
  * — and to quietly throw away Operator’s photo at the third click would simply be a mistake.
  */
-import { BILD_MARKE } from "../../../../lib/lukas-core/src/model/image-marker";
-export { BILD_MARKE };
+import { IMAGE_MARKER } from "../../../../lib/lukas-core/src/model/image-marker";
+export { IMAGE_MARKER, IMAGE_MARKER as BILD_MARKE };
 
 /*
  * Old screenshots are degraded before a new one is added, each image costs around 2,500 tokens and
@@ -78,13 +78,13 @@ export { BILD_MARKE };
  * the older ones are history. Only the picture, not the message, is removed: the line remains as
  * text so that it remains visible in the course that he looked there.
  */
-function invalidateOldImages(
+export function invalidateOldImages(
   convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
 ): void {
   for (const message of convo as any[]) {
     if (message?.role !== "user" || !Array.isArray(message.content)) continue;
     const parts = message.content as any[];
-    const ours = parts.some((t) => t?.type === "text" && String(t.text).includes(BILD_MARKE));
+    const ours = parts.some((t) => t?.type === "text" && String(t.text).includes(IMAGE_MARKER));
     if (!ours || !parts.some((t) => t?.type === "image_url")) continue;
     message.content = parts
       .filter((t) => t?.type !== "image_url")
@@ -96,7 +96,7 @@ function invalidateOldImages(
   }
 }
 
-function takeImages(conversationId: number | undefined): { quelle: string; datenUrl: string }[] {
+export function takeImages(conversationId: number | undefined): { quelle: string; datenUrl: string }[] {
   if (conversationId === undefined) return [];
   const list = imageStorage.get(conversationId);
   if (!list?.length) return [];

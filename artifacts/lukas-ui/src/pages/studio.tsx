@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useT, useSprache as useLanguage } from "@/lib/i18n";
+import { useT, useLanguage } from "@/lib/i18n";
 import { useState, useEffect, useCallback } from "react";
 import {
   useGenerateHiggsfieldPrompt,
@@ -34,7 +34,7 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 import { PageHeader } from "@/components/page-header";
-import { Fehler as ErrorValue } from "@/components/page";
+import { Error as ErrorValue } from "@/components/page";
 
 type MediaType = "image" | "video";
 type Step = "vision" | "prompt" | "generating" | "done";

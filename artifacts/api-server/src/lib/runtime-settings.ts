@@ -13,9 +13,9 @@
  * environment variable wins at the hoster (LUKAS_AUTONOMY_INTERVAL_MIN,
  * LUKAS_AutONOMY-MIN_PAUSE_MIN); the dashboard shows this.
  */
-import { setzeEskalationErlaubt as setEscalationAllowed, setzeAnbieterWechselErlaubt as setProviderSwitchAllowed, premiumKandidatenJetzt as premiumCandidatesNow, modellWechselProtokoll as modelSwitchLog } from "../../../../lib/lukas-core/src/model/escalation";
+import { setEscalationAllowed, setProviderSwitchAllowed, premiumCandidatesNow, modelSwitchLog } from "../../../../lib/lukas-core/src/model/escalation";
 
-type Runtime = {
+export type Runtime = {
   /** Minutes between two heartbeats; 0 = heartbeat off. */
   herzschlagMin: number;
   /** At most, as many minutes without an occasion; 0 = only on occasion. */
@@ -25,10 +25,10 @@ type Runtime = {
   anbieterWechselErlaubt: boolean;
 };
 
-const HEARTBEAT_STANDARD = 270;
-const HEARTBEAT_MIN = 10;
-const HEARTBEAT_MAX = 24 * 60;
-const IDLE_INTERVAL_MAX = 7 * 24 * 60;
+export const HEARTBEAT_STANDARD = 270;
+export const HEARTBEAT_MIN = 10;
+export const HEARTBEAT_MAX = 24 * 60;
+export const IDLE_INTERVAL_MAX = 7 * 24 * 60;
 
 const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD, premiumErlaubt: false, anbieterWechselErlaubt: false };
 
@@ -38,7 +38,7 @@ function whole(value: unknown): number | undefined {
 }
 
 /** Unknown things fade away, numbers are placed in the allowed range. */
-function cleanRuntime(raw: unknown, basis: Runtime = STANDARD): Runtime {
+export function cleanRuntime(raw: unknown, basis: Runtime = STANDARD): Runtime {
   const r = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   let heart = whole(r.herzschlagMin) ?? basis.herzschlagMin;
   if (heart !== 0) heart = Math.min(HEARTBEAT_MAX, Math.max(HEARTBEAT_MIN, heart));
@@ -52,7 +52,7 @@ function cleanRuntime(raw: unknown, basis: Runtime = STANDARD): Runtime {
 let current: Runtime = STANDARD;
 const observer = new Set<() => void>();
 
-function setRuntime(raw: unknown): void {
+export function setRuntime(raw: unknown): void {
   const before = current;
   current = Object.freeze(cleanRuntime(raw, STANDARD));
   setEscalationAllowed(current.premiumErlaubt);
@@ -61,11 +61,11 @@ function setRuntime(raw: unknown): void {
     for (const f of observer) f();
   }
 }
-function runtimeNow(): Runtime {
+export function runtimeNow(): Runtime {
   return current;
 }
 /** Called when heartbeat or rest time changes (autonomy.ts reschedules). */
-function atIntervalChange(f: () => void): () => void {
+export function atIntervalChange(f: () => void): () => void {
   observer.add(f);
   return () => observer.delete(f);
 }
@@ -78,12 +78,12 @@ function envMin(name: string): number | undefined {
 }
 
 /** Heartbeat in minutes, which is just valid, and where it comes from. 0 = from. */
-function heartbeat(): { minuten: number; quelle: "variable" | "dashboard" } {
+export function heartbeat(): { minuten: number; quelle: "variable" | "dashboard" } {
   const env = envMin("LUKAS_AUTONOMY_INTERVAL_MIN");
   return env !== undefined ? { minuten: env, quelle: "variable" } : { minuten: current.herzschlagMin, quelle: "dashboard" };
 }
 /** Rest in minutes, which is just valid. 0 = only on occasion. */
-function idleInterval(): { minuten: number; quelle: "variable" | "dashboard" } {
+export function idleInterval(): { minuten: number; quelle: "variable" | "dashboard" } {
   const env = envMin("LUKAS_AUTONOMY_MIN_PAUSE_MIN");
   // As before: 0 or nonsense in the variable counts as "not set".
   return env !== undefined && env > 0 ? { minuten: env, quelle: "variable" } : { minuten: current.ruhetaktMin, quelle: "dashboard" };
@@ -96,9 +96,9 @@ function idleInterval(): { minuten: number; quelle: "variable" | "dashboard" } {
  */
 type HeartbeatStand = { naechster: string | null; letzter: string | null };
 let standSource: () => HeartbeatStand = () => ({ naechster: null, letzter: null });
-function reportHeartbeatSource(f: () => HeartbeatStand): void { standSource = f; }
+export function reportHeartbeatSource(f: () => HeartbeatStand): void { standSource = f; }
 
-function runtimeOverview() {
+export function runtimeOverview() {
   const stand = standSource();
   return {
     betrieb: current,

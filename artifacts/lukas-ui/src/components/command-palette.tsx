@@ -14,7 +14,7 @@ import { queueChat } from "@/lib/chat-draft";
  * Jump, search, act — without taking your hand off your keyboard. What doesn't fit a page becomes a
  * question for Lukas.
  */
-function CommandPalette({ offen: pending, setOffen: setPending, abmelden: logout }: { offen: boolean; setOffen: (v: boolean) => void; abmelden: () => void }) {
+export function CommandPalette({ offen: pending, setOffen: setPending, abmelden: logout }: { offen: boolean; setOffen: (v: boolean) => void; abmelden: () => void }) {
   const t = useT();
   const [, navigate] = useLocation();
   const { theme, setTheme } = useTheme();

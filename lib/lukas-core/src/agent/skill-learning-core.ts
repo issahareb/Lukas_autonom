@@ -7,8 +7,8 @@ import { agentSkillLearningCoreMessages as localizedCopy } from "../locales/de.t
  */
 import { createHash } from "node:crypto";
 
-type Step = { tool: string; input?: string; result?: string; ok: boolean };
-type Run = {
+export type Step = { tool: string; input?: string; result?: string; ok: boolean };
+export type Run = {
   messageId: number;
   requestId?: number;
   conversationId: number;
@@ -27,7 +27,7 @@ const MIN_TOOLS = 2;
 const PROBE_SUCCESSES = 2;
 const PROBE_FAILURES = 2;
 
-function successful(l: Run): boolean {
+export function successful(l: Run): boolean {
   return l.bewertung === true;
 }
 
@@ -40,12 +40,12 @@ function draftCandidate(l: Run): boolean {
 }
 
 /** What tools did the run need? Sorted, without noise. */
-function signature(l: Run): string {
+export function signature(l: Run): string {
   return [...new Set(l.schritte.map((s) => s.tool).filter((t) => !NOISE.has(t)))].sort().join("+");
 }
 
 /** Read skills of a run (from the shortened arguments of skill_lesen). */
-function readSkills(l: Run): string[] {
+export function readSkills(l: Run): string[] {
   const names = new Set<string>();
   for (const s of l.schritte) {
     if (s.tool !== "skill_lesen") continue;
@@ -55,10 +55,10 @@ function readSkills(l: Run): string[] {
   return [...names];
 }
 
-type Group = { signatur: string; laeufe: Run[] };
+export type Group = { signatur: string; laeufe: Run[] };
 
 /** Potential patterns, never promoted from the trace alone. */
-function groups(runs: Run[], known: Set<string> = new Set()): Group[] {
+export function groups(runs: Run[], known: Set<string> = new Set()): Group[] {
   const after = new Map<string, Run[]>();
   for (const l of runs) {
     if (!draftCandidate(l)) continue;
@@ -72,7 +72,7 @@ function groups(runs: Run[], known: Set<string> = new Set()): Group[] {
     .sort((a, b) => b.laeufe.length - a.laeufe.length);
 }
 
-type Summary = { erfolge: number; fehlschlaege: number };
+export type Summary = { erfolge: number; fehlschlaege: number };
 
 // A smooth tool trace is useful for proposing a draft. Promotion requires
 // feedback on distinct tasks and an actual read of exactly one revision.
@@ -92,7 +92,7 @@ export function sourceExampleKeys(source: Record<string, unknown>): ReadonlySet<
   return new Set(keys);
 }
 
-function summaries(runs: Run[], exclusions: ReadonlyMap<string, ReadonlySet<string> | null> = new Map()): Map<string, Summary> {
+export function summaries(runs: Run[], exclusions: ReadonlyMap<string, ReadonlySet<string> | null> = new Map()): Map<string, Summary> {
   const b = new Map<string, Summary>();
   const credited = new Set<string>();
   for (const l of runs) {
@@ -120,7 +120,7 @@ function summaries(runs: Run[], exclusions: ReadonlyMap<string, ReadonlySet<stri
 }
 
 /** What will become of a skill in probation or active? zero = remains. */
-function nextStatus(status: string, b: Summary): "aktiv" | "entwurf" | null {
+export function nextStatus(status: string, b: Summary): "aktiv" | "entwurf" | null {
   if (status !== "probe") return null;
   if (b.fehlschlaege >= PROBE_FAILURES) return "entwurf";
   if (b.erfolge >= PROBE_SUCCESSES) return "aktiv";
@@ -128,7 +128,7 @@ function nextStatus(status: string, b: Summary): "aktiv" | "entwurf" | null {
 }
 
 /** Decline: active skill, often used, usually without success. */
-function weak(b: Summary): boolean {
+export function weak(b: Summary): boolean {
   const n = b.erfolge + b.fehlschlaege;
   return n >= 4 && b.erfolge / n < 0.4;
 }
@@ -142,7 +142,7 @@ const SECRET = [
   /\b(passwor[dt]|password|api[_-]?key|token|secret)\s*[:=]\s*\S{6,}/gi,
 ];
 
-function withoutSecrets(text: string): string {
+export function withoutSecrets(text: string): string {
   return SECRET.reduce((t, re) => t.replace(re, "[entfernt]"), text);
 }
 
@@ -159,7 +159,7 @@ const SUSPICION: [RegExp, string][] = [
 ];
 
 /** Warnings for the operator. Don't block anything: the skill remains a draft anyway. */
-function checkGuide(text: string): string[] {
+export function checkGuide(text: string): string[] {
   return SUSPICION.filter(([re]) => re.test(text)).map(([, w]) => w);
 }
 
@@ -193,7 +193,7 @@ export function parseSkillMd(raw: string): SkillMd {
 }
 
 /** github.com/…/blob/… → raw.githubusercontent.com/…; Ordner → SKILL.md darin. */
-function rawUrl(url: string): string {
+export function rawUrl(url: string): string {
   const u = new URL(url);
   if (u.protocol !== "https:") throw new RangeError(localizedCopy.rawUrlHttpsAddressesOnly);
   if (u.hostname === "github.com") {
@@ -208,7 +208,7 @@ function rawUrl(url: string): string {
   return u.toString();
 }
 
-function guideOffJson(j: Record<string, unknown>): { name: string; beschreibung: string; anleitung: string } | null {
+export function guideFromJson(j: Record<string, unknown>): { name: string; beschreibung: string; anleitung: string } | null {
   const list = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean) : []);
   const name = String(j.name ?? "").trim();
   const expiry = list(j.ablauf);
@@ -239,4 +239,4 @@ export { weak as schwach };
 export { withoutSecrets as ohneGeheimnisse };
 export { checkGuide as pruefeAnleitung };
 export { rawUrl as rohUrl };
-export { guideOffJson as anleitungAusJson };
+export { guideFromJson as anleitungAusJson };

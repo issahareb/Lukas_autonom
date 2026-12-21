@@ -19,7 +19,7 @@ const MAX_DEPTH = 5;
  * The error text and all the causes, as one line. Double levels drop out: undici likes to repeat the
  * same message two levels deep, and "fetch failed: fetch failed" doesn't help anyone.
  */
-function errorText(err: unknown): string {
+export function errorText(err: unknown): string {
   const parts: string[] = [];
   let current: unknown = err;
 
@@ -49,7 +49,7 @@ function errorText(err: unknown): string {
  * needs is not "what error code," but: LOWS A SECOND TRY? A time limit maybe. An unknown name never.
  * And then the cases are sorted.
  */
-function networkDiagnose(err: unknown, goal?: string): string {
+export function diagnoseNetwork(err: unknown, goal?: string): string {
   const raw = errorText(err);
   const wo = goal ? ` (${goal})` : "";
   const again = localizedCopy.againNetworkDiagnoseSecondAttemptCanWork;
@@ -95,4 +95,4 @@ function networkDiagnose(err: unknown, goal?: string): string {
 
 // Preserve the existing module API for consumers.
 export { errorText as fehlerText };
-export { networkDiagnose as netzDiagnose };
+export { diagnoseNetwork as netzDiagnose };

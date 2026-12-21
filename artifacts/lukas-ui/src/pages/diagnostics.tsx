@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, RefreshCw, ShieldCheck } from "lucide-react";
-import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as ErrorValue, staffel as stagger } from "@/components/page";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { Page, Card, Chip, EmptyState, Loading, Error as ErrorValue, stagger } from "@/components/page";
+import { useLanguage } from "@/lib/i18n";
 
 interface DebugLogEntry {
   time: string;
@@ -115,7 +115,7 @@ export default function Diagnostics() {
         ))}
       </div>
       {!loading && !error && entries.length === 0 && (
-        <Leer
+        <EmptyState
           icon={ShieldCheck}
           titel={t("No recorded errors")}
           hinweis={t("The log is currently empty.")}

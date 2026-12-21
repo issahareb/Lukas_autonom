@@ -18,8 +18,8 @@ try {
     plugins:[{name:"offline",setup(b){
       b.onResolve({filter:/^\.\/(browser|logger|network-guard)$/}, () => ({path:"fixture",namespace:"local"}));
       b.onLoad({filter:/.*/,namespace:"local"}, () => ({contents:
-        'export const logger={};export function renderPage(){throw Error("unexpected")}export function pruefeZiel(){}'+
-        'export async function sicherFetch(){return globalThis.__pageFixture?.() ?? new Response("",{status:429,headers:{"retry-after":"19"}})}'}));
+        'export const logger={};export function renderPage(){throw Error("unexpected")}export function validateDestination(){}'+
+        'export async function safeFetch(){return globalThis.__pageFixture?.() ?? new Response("",{status:429,headers:{"retry-after":"19"}})}'}));
     }}],
   });
   m = await import(outfile);

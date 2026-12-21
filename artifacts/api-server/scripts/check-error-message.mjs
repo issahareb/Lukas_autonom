@@ -25,7 +25,7 @@ await build({
   logLevel: "silent",
 });
 
-const { fehlerText: errorText, netzDiagnose: networkDiagnose } = await import(`file://${out}`);
+const { fehlerText: errorText, netzDiagnose: diagnoseNetwork } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 let errorValue = 0;
@@ -87,7 +87,7 @@ const cases = [
 ];
 
 for (const [msg, code, muster, worthAgain] of cases) {
-  const text = networkDiagnose(howNode(msg, code), "api.github.com");
+  const text = diagnoseNetwork(howNode(msg, code), "api.github.com");
   check(`"${msg.slice(0, 28)}…" wird eingeordnet`, muster.test(text));
   check("... and calls the goal", text.includes("api.github.com"));
   check(
@@ -104,7 +104,7 @@ for (const [msg, code, muster, worthAgain] of cases) {
  * have nothing to do with each other, in one pot.
  */
 {
-  const texts = new Set(cases.map(([m, c]) => networkDiagnose(howNode(m, c))));
+  const texts = new Set(cases.map(([m, c]) => diagnoseNetwork(howNode(m, c))));
   check("Six causes result in six different diagnoses", texts.size === cases.length);
 }
 
@@ -114,14 +114,14 @@ for (const [msg, code, muster, worthAgain] of cases) {
  * otherwise Lukas will look for a meaning that the text does not have and guess it up.
  */
 {
-  const text = networkDiagnose(new TypeError("fetch failed"));
+  const text = diagnoseNetwork(new TypeError("fetch failed"));
   check("It is said that no cause came along", /ohne Ursache|keinen Grund/.test(text));
   check("And that he should not guess", /rate nicht/.test(text));
 }
 
 // Non-network errors remain unadulterated
 {
-  const text = networkDiagnose(new Error("GitHub API 401: Bad credentials"));
+  const text = diagnoseNetwork(new Error("GitHub API 401: Bad credentials"));
   check("an application error is not reinterpreted", text.includes("401"));
   check("And it doesn't have an invented network cause.", !/DNS|TLS|Proxy/.test(text));
 }
@@ -135,8 +135,8 @@ for (const [msg, code, muster, worthAgain] of cases) {
   const fs = await import("node:fs");
   const brain = readLocalizedSource("src/lib/lukas-brain.ts");
   check(
-    "The tool error goes through networkDiagnose",
-    /content: `Fehler: \$\{networkDiagnose\(err\)\}`/.test(brain),
+    "The tool error goes through diagnoseNetwork",
+    /content: `Fehler: \$\{diagnoseNetwork\(err\)\}`/.test(brain),
   );
   check(
     "and the raw message is no longer used there",

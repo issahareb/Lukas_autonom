@@ -22,7 +22,7 @@ type Store = {
 const resultScope = new AsyncLocalStorage<Store>();
 
 /** Allocate a private slot for a product cache, cleared at task exit. */
-function jobStorage<T>(create: () => T): () => T | undefined {
+export function jobStorage<T>(create: () => T): () => T | undefined {
   const slot = Symbol();
   return () => {
     const scope = resultScope.getStore();

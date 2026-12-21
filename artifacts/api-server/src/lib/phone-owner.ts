@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { telefonNummer as phoneNumber } from "./phone-number";
-import { db, telefonNummern as phoneNumbers } from "@workspace/db";
+import { phoneNumber } from "./phone-number";
+import { db, phoneNumbers } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
-import type { TelefonKontext as PhoneContext } from "./telnyx";
+import type { PhoneContext } from "./telnyx";
 
 function configuredContactId(): number | undefined {
   const raw = process.env.LUKAS_TELEFON_OWNER_CONTACT_ID?.trim() ?? "";
@@ -21,7 +21,7 @@ function strict(): boolean {
  * The route has already verified both provider signatures and the context HMAC.
  * Caller ID still carries the owner's explicitly accepted telephone-network risk.
  */
-function phoneOwnerContactId(input: {
+export function phoneOwnerContactId(input: {
   id?: number; stufe: string; nummer: string; kontext?: PhoneContext;
 }): number | undefined {
   const configured = configuredContactId();
@@ -34,7 +34,7 @@ function phoneOwnerContactId(input: {
 }
 
 /** Read-only startup lookup; never logs or returns phone numbers or contact names. */
-async function inspectPhoneOwnerContact(): Promise<{
+export async function inspectPhoneOwnerContact(): Promise<{
   enabled: boolean; status: "unique" | "missing" | "ambiguous";
   contactId?: number; stufe?: string; configured: boolean;
 }> {

@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
-import { notstoppTable as emergencyStopTable } from "@workspace/db";
+import { emergencyStopTable } from "@workspace/db";
 import {
   allowedTools, MAX_CATALOG, mcpNetworkMode, permittedEndpoint, reviewTool, rotateGrant,
   validCatalog, type ConnectorReview,
@@ -26,7 +26,7 @@ import type {
 import { logger } from "./logger";
 import { purchaseContract } from "@workspace/lukas-core/agent/order-proof";
 import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
-import { notstoppAktiv as emergencyStopActive } from "./emergency-stop-state";
+import { emergencyStopActive } from "./emergency-stop-state";
 import type { OrderChannel } from "./order-resolution";
 
 /*

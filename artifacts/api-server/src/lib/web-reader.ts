@@ -8,7 +8,7 @@ import { libWebReaderMessages as localizedCopy } from "../locales/de";
  */
 import { renderPage } from "./browser";
 import { logger } from "./logger";
-import { sicherFetch as safeFetch, pruefeZiel as checkGoal } from "./network-guard";
+import { safeFetch, validateDestination } from "./network-guard";
 
 function stripHtml(html: string): string {
   return html
@@ -184,7 +184,7 @@ function inSections(fullValue: string, offset: number, nextWith: string): string
 export async function browsePage(url: string, offset = 0, scrolls = 12): Promise<string> {
   // The same protection as with fetch_url: the browser runs in a container on the droplet and
   // reaches the internal network from there.
-  await checkGoal(url);
+  await validateDestination(url);
   const r = await renderPage(url, scrolls);
   if (!r.ok) {
     throw new Error(

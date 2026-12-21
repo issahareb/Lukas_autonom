@@ -45,10 +45,10 @@ export async function toolHarness({baselineRef,live=false}={}) {
     export const logger={info(){},warn(){},error(){},debug(){}};
     export const db={}; export const approvals={};
     export const isIsolatedBackend=()=>true; export const isLinkFromEmail=()=>false;
-    export const hatAktivenAuftrag=()=>true; export const mitVerbrauchsAuftrag=(_q,_id,fn)=>fn();
-    export const merkeProviderBeleg=()=>{}; export const hatAufrufMessung=()=>true; export const bucheEinzelBeleg=()=>{};
-    export const messeModellAufruf=(_input,_phase,fn)=>fn(); export const merkeAufrufUsage=()=>{}; export const merkeToolSchema=()=>{};
-    export const verbucheTag=async()=>{};
+    export const hasActiveJob=()=>true; export const withUsageJob=(_q,_id,fn)=>fn();
+    export const recordProviderReceipt=()=>{}; export const hasCallMeasurement=()=>true; export const bookSingleReceipt=()=>{};
+    export const measureModelCall=(_input,_phase,fn)=>fn(); export const recordCallUsage=()=>{}; export const recordToolSchema=()=>{};
+    export const recordDailyUsage=async()=>{};
     export const openai={responses:{create:async(request,opts)=>{
       globalThis.__toolBenchRequests??=[];globalThis.__toolBenchRequests.push(request);
       ${live?'return provider.responses.create(request,opts);':`return {output:[],output_text:'offline',status:'completed'};`}

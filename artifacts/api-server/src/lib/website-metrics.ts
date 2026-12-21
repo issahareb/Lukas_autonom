@@ -3,7 +3,7 @@
 import { libWebsiteMetricsMessages as localizedCopy } from "../locales/de";
 import { pool } from "@workspace/db";
 import { z } from "zod";
-import { leseExterneAnalytics as readExternalAnalytics, externeWebsites as externalWebsites, eigeneWebsites as ownWebsites } from "./websites";
+import { readExternalAnalytics, externalWebsites, ownWebsites } from "./websites";
 
 // These are the same aggregate queries as the authenticated dashboard.
 export const WEBSITE_ANALYTICS_PREFIX = "WITH e AS (SELECT * FROM lukas_website_events WHERE site=$1 AND received_at >= now()-($2::int * interval '1 day')) ";
@@ -17,7 +17,7 @@ const count = z.union([z.number(), z.string().regex(/^\d+(?:\.\d+)?$/)]).transfo
 const summarySchema = z.object({ sessions: count, views: count, active: count, seconds: count, depth: count });
 
 /** Read-only, fresh aggregates for private chat and verified owner calls. */
-async function readWebsiteMetrics(input: Record<string, unknown>) {
+export async function readWebsiteMetrics(input: Record<string, unknown>) {
   const f = inputSchema.parse(input);
   const hint = localizedCopy.hintReadWebsiteRecordedPageViewsAreNot;
   const website = f.website.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");

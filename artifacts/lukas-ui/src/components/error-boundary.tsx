@@ -20,7 +20,7 @@ import { AlertTriangle } from "lucide-react";
 
 type Stand = { fehler: Error | null };
 
-export class Fehlergrenze extends Component<
+export class ErrorBoundary extends Component<
   { children: ReactNode; /** If this value changes, then the attempt is made again. */ schluessel?: string },
   Stand
 > {
@@ -79,3 +79,6 @@ export class Fehlergrenze extends Component<
     );
   }
 }
+
+// Preserve the existing module API for consumers.
+export { ErrorBoundary as Fehlergrenze };

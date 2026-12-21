@@ -16,11 +16,11 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const SECRET_FILE = "geheimnisse.json";
+export const SECRET_FILE = "geheimnisse.json";
 
 type Secrets = { LUKAS_API_TOKEN?: string; LUKAS_TRESOR_SCHLUESSEL?: string };
 
-type SecretStand = {
+export type SecretStatus = {
   verzeichnis: string | null;
   erzeugt: string[];
   geladen: string[];
@@ -31,9 +31,9 @@ function random(bytes: number): string {
   return randomBytes(bytes).toString("base64url");
 }
 
-function loadOrCreateSecrets(env: NodeJS.ProcessEnv = process.env): SecretStand {
+export function loadOrCreateSecrets(env: NodeJS.ProcessEnv = process.env): SecretStatus {
   const directory = env.LUKAS_DATEN_DIR?.trim() || null;
-  const stand: SecretStand = { verzeichnis: directory, erzeugt: [], geladen: [] };
+  const stand: SecretStatus = { verzeichnis: directory, erzeugt: [], geladen: [] };
   const missing = (["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL"] as const).filter((k) => !env[k]?.trim());
   if (!directory || missing.length === 0) return stand;
 
@@ -69,10 +69,10 @@ function loadOrCreateSecrets(env: NodeJS.ProcessEnv = process.env): SecretStand 
   return stand;
 }
 
-const secretStand: SecretStand = loadOrCreateSecrets();
+export const secretStatus: SecretStatus = loadOrCreateSecrets();
 
 // Preserve the existing module API for consumers.
 export { SECRET_FILE as GEHEIMNIS_DATEI };
-export type { SecretStand as GeheimnisStand };
+export type { SecretStatus as GeheimnisStand };
 export { loadOrCreateSecrets as ladeOderErzeugeGeheimnisse };
-export { secretStand as geheimnisStand };
+export { secretStatus as geheimnisStand };

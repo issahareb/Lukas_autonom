@@ -2,41 +2,41 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { indexMessages as localizedCopy } from "./locales/de";
 // Must load first: creates missing secrets before another module reads process.env.
-import { geheimnisStand as secretStand, GEHEIMNIS_DATEI as SECRET_FILE } from "./lib/secrets";
+import { secretStatus, SECRET_FILE } from "./lib/secrets";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
-import { sperreSelbststart as lockAutoStart } from "./lib/emergency-stop-state";
-import { ladeNotstopp as loadEmergencyStop, starteNotstoppAbgleich as startEmergencyStopComparison } from "./lib/emergency-stop";
-import { starteInstanzBus as startInstanceBus, stoppeInstanzBus as stopInstanceBus, hintergrundHier as backgroundHere, lukasRolle as lukasRole } from "./lib/instance-bus";
+import { lockAutoStart } from "./lib/emergency-stop-state";
+import { loadEmergencyStop, startEmergencyStopSync } from "./lib/emergency-stop";
+import { startInstanceBus, stopInstanceBus, backgroundHere, lukasRole } from "./lib/instance-bus";
 import { stopConversationWork } from "./lib/chat-work-state";
-import { markiereVerwaisteAktionen as markOrphanedActions } from "./lib/action-ledger";
-import { startVerbrauchsArchiv as startUsageArchive, stopVerbrauchsArchiv as stopUsageArchive } from "./lib/usage-archive";
-import { startRueckrufe as startCallbacks, stopRueckrufe as stopCallbacks } from "./lib/callbacks";
-import { inspectTelefonOwnerContact as inspectPhoneOwnerContact } from "./lib/phone-owner";
-import { inspectTelefonCodeAccess as inspectPhoneCodeAccess } from "./lib/phone-code-diagnostics";
-import { inspectRecentTelefonMedia as inspectRecentPhoneMedia } from "./lib/phone-media-diagnostics";
-import { configureTelefonAudioOnce as configurePhoneAudioOnce } from "./lib/phone-audio-setup";
-import { repairTelefonWebhookOnce as repairPhoneWebhookOnce } from "./lib/phone-webhook-repair";
+import { markOrphanedActions } from "./lib/action-ledger";
+import { startUsageArchive, stopUsageArchive } from "./lib/usage-archive";
+import { startCallbacks, stopCallbacks } from "./lib/callbacks";
+import { inspectPhoneOwnerContact } from "./lib/phone-owner";
+import { inspectPhoneCodeAccess } from "./lib/phone-code-diagnostics";
+import { inspectRecentPhoneMedia } from "./lib/phone-media-diagnostics";
+import { configurePhoneAudioOnce } from "./lib/phone-audio-setup";
+import { repairPhoneWebhookOnce } from "./lib/phone-webhook-repair";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
-import { inspectTelefonSetup as inspectPhoneSetup } from "./lib/phone-diagnostics";
-import { pruefeLetzteTelefonAufnahme as checkLastPhoneRecording } from "./lib/phone-recording";
+import { inspectPhoneSetup } from "./lib/phone-diagnostics";
+import { checkLastPhoneRecording } from "./lib/phone-recording";
 import app from "./app";
 import { development } from "./routes/development";
-import { starteTelefonMithoeren as startPhoneMonitor } from "./lib/call-monitor";
+import { startPhoneMonitor } from "./lib/call-monitor";
 import { startMoltbookWorker, stopMoltbookWorker } from "./lib/moltbook-worker";
 import { startAutonomy, stopAutonomy } from "./lib/autonomy";
-import { starteZeitplan as startSchedule, stopZeitplan as stopSchedule } from "./lib/schedule";
-import { starteAlarme as startAlerts, stopAlarme as stopAlerts } from "./lib/alarm";
-import { starteTagesbericht as startDailyReport, stoppeTagesbericht as stopDailyReport } from "./lib/daily-report";
-import { startSelbstheilung as startSelfRepair, stopSelbstheilung as stopSelfRepair } from "./lib/self-repair";
+import { startSchedule, stopSchedule } from "./lib/schedule";
+import { startAlerts, stopAlerts } from "./lib/alarm";
+import { startDailyReport, stopDailyReport } from "./lib/daily-report";
+import { startSelfRepair, stopSelfRepair } from "./lib/self-repair";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
 import { startConsolidationWorker, stopConsolidationWorker } from "./lib/consolidation-worker";
-import { starteProfilTakt as startProfileInterval } from "./lib/profile";
-import { richteAbschiedEin as setFarewellOne } from "./lib/farewell";
+import { startProfileInterval } from "./lib/profile";
+import { installShutdownHandlers } from "./lib/farewell";
 import { logger } from "./lib/logger";
 import { shutdownLiveSessions } from "./lib/ai/live-session";
-import { istTelnyx as isTelnyx, telnyxStand, telnyxXml } from "./lib/telnyx";
+import { isTelnyx, telnyxStatus, telnyxXml } from "./lib/telnyx";
 
 const rawPort = process.env["PORT"];
 
@@ -76,7 +76,7 @@ await Promise.race([
   loadEmergencyStop().catch(() => logger.warn("Emergency stop not readable at start; adjustment continues")),
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
-startEmergencyStopComparison();
+startEmergencyStopSync();
 // Profile and company knowledge before the first conversation: prompts use the name synchronously.
 if (!isolatedWorker) await Promise.race([
   startProfileInterval().catch(() => logger.warn("Profile not readable at start; clock continues")),
@@ -121,14 +121,14 @@ const server = app.listen(bind, (err) => {
     ].map((k) => [k, process.env[k] ? "gesetzt" : "FEHLT"]),
   );
   logger.info(envStatus, "Env-Status");
-  if (secretStand.erzeugt.length) {
+  if (secretStatus.erzeugt.length) {
     logger.warn(
-      { erzeugt: secretStand.erzeugt, datei: `${secretStand.verzeichnis}/${SECRET_FILE}` },
+      { erzeugt: secretStatus.erzeugt, datei: `${secretStatus.verzeichnis}/${SECRET_FILE}` },
       "First start: missing secrets are created and stored in the data folder (values are only in the file)",
     );
   }
-  if (secretStand.fehler) {
-    logger.error({ fehler: secretStand.fehler }, "Secrets in the data folder not readable/writable");
+  if (secretStatus.fehler) {
+    logger.error({ fehler: secretStatus.fehler }, "Secrets in the data folder not readable/writable");
   }
   if (!process.env.AI_INTEGRATIONS_OPENAI_API_KEY) {
     logger.warn(
@@ -165,7 +165,7 @@ const server = app.listen(bind, (err) => {
   if (!isolatedWorker && isTelnyx()) {
     void Promise.resolve().then(() => {
       telnyxXml("", "eingehend"); // Validate the configured OpenAI SIP destination.
-      return telnyxStand();
+      return telnyxStatus();
     }).then(stand => logger.info(stand, "Telnyx-Status"))
       .catch(err => logger.warn({ grund: err instanceof Error ? err.message : localizedCopy.grundServerConfigurationIncomplete }, "Telnyx-Status"));
   }
@@ -219,7 +219,7 @@ const server = app.listen(bind, (err) => {
    * SIGTERM every deployment — without this, it cuts off in the middle of a response.
    */
   const stopMonitor = isolatedWorker ? () => {} : startPhoneMonitor(server);
-  setFarewellOne(server, () => {
+  installShutdownHandlers(server, () => {
     const developmentStopped = development.stop();
     clearInterval(actionRecovery);
     stopUsageArchive();

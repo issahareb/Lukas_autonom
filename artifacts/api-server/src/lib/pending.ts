@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { meldungIstVeraltet as noticeIsStale } from "./notification-status";
+import { noticeIsStale } from "./notification-status";
 /*
  * What's waiting for Operator. THE ONLASS: Lukas reports when he gets stuck alone — and then stops.
  * The message was in a tab of his own, the open permits in a second. You only saw both when you
@@ -12,9 +12,9 @@ import { meldungIstVeraltet as noticeIsStale } from "./notification-status";
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
-import { offeneMeldungen as pendingNotifications, offeneAnzahl as pendingCount } from "./notify";
+import { pendingNotifications, pendingCount } from "./notify";
 
-type PendingNotice = {
+export type PendingNotice = {
   id: number;
   betreff: string;
   text: string;
@@ -24,7 +24,7 @@ type PendingNotice = {
   geprueftAt?: string | null;
 };
 
-type PendingApproval = {
+export type PendingApproval = {
   id: number;
   tool: string;
   riskTier: string;
@@ -32,7 +32,7 @@ type PendingApproval = {
   expiresAt: string;
 };
 
-type Pending = {
+export type Pending = {
   meldungen: PendingNotice[];
   freigaben: PendingApproval[];
   /** How much there is TOTAL — the lists above are shortened. */
@@ -42,7 +42,7 @@ type Pending = {
 /** How many are on the front page, more becomes the wall. */
 const SHOW = 5;
 
-async function pending(nowValue = Date.now()): Promise<Pending> {
+export async function pending(nowValue = Date.now()): Promise<Pending> {
   const [notifications, rawApprovals, countNotifications] = await Promise.all([
     pendingNotifications(SHOW),
     db

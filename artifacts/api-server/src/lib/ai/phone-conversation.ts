@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Transcript fragments are incremental. Keep only the current speaker's short tail. */
-export class TelefonGespraech {
+export class PhoneConversation {
   private role = "";
   private text = "";
   private farewell = false;
@@ -32,3 +32,6 @@ export class TelefonGespraech {
   cancel() { clearTimeout(this.timer); this.farewell = false; }
   close() { this.done = true; this.cancel(); }
 }
+
+// Preserve the existing module API for consumers.
+export { PhoneConversation as TelefonGespraech };

@@ -109,14 +109,14 @@ try {
         return { contents: `
           export const buildPublicSystemPrompt = async () => 'PORTFOLIO';
           export const currentWebsitePrompt = async (lang) => ({ prompt: lang === 'en' ? 'Read 1.299 carefully, then consider 5 points.' : 'PORTFOLIO', sources: [] });
-          export const anfrageVonWebsite = async () => ({ id: 1 });
+          export const notifyWebsiteEnquiry = async () => ({ id: 1 });
           export const recordDebugEvent = () => {};
           export const logger = { info(){}, warn(){}, error(){} };
-          export const merkeVerbrauch = () => ({ rein: 0, raus: 0 });
+          export const recordUsage = () => ({ rein: 0, raus: 0 });
           export const createLiveWebRtcSession = async () => ({}); export const closeLiveSession = () => {};
-          export const gleicherToken = () => false;
-          export const zaehleAntwort = (k) => globalThis.__bericht.push(['antwort', k]);
-          export const merkeFund = (k, f, ersetzt) => globalThis.__bericht.push(['fund', k, f.fehlend, ersetzt]);` };
+          export const sameToken = () => false;
+          export const countAnswer = (k) => globalThis.__bericht.push(['antwort', k]);
+          export const recordFactCheck = (k, f, ersetzt) => globalThis.__bericht.push(['fund', k, f.fehlend, ersetzt]);` };
       });
     },
   };

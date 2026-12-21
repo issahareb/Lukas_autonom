@@ -8,8 +8,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ErinnerungsImport as MemoryImport, teileText as partsText } from "./memory-import";
-import { serverAttrappe as serverMock } from "@/test/mock-server";
+import { MemoryImport, partsText } from "./memory-import";
+import { serverMock } from "@/test/mock-server";
 
 const proposals = [
   { inhalt: "Heißt Anna", kategorie: "persoenliches", wichtigkeit: 8 },

@@ -7,14 +7,14 @@ import { libProfileStatusMessages as english } from "../locales/en";
  * public canals are built synchronously and end up in slim bunkers (distribution, telephone, check
  * scripts). Therefore, only the cache memory is located here; loading and writing makes profile.ts.
  */
-import { profilJetzt as profileNow } from "./operator";
+import { profileNow } from "./operator";
 
-const AREAS = ["firma", "angebot", "referenzen", "telefon", "sonstiges"] as const;
-type Area = (typeof AREAS)[number];
-const SOURCES = ["text", "datei", "url", "chat", "import"] as const;
-type Source = (typeof SOURCES)[number];
+export const AREAS = ["firma", "angebot", "referenzen", "telefon", "sonstiges"] as const;
+export type Area = (typeof AREAS)[number];
+export const SOURCES = ["text", "datei", "url", "chat", "import"] as const;
+export type Source = (typeof SOURCES)[number];
 
-type KnowledgeEntry = {
+export type KnowledgeEntry = {
   id: number;
   titel: string;
   inhalt: string;
@@ -29,15 +29,15 @@ type KnowledgeEntry = {
 
 /** Ceiling for company knowledge in the prompt of a public channel. */
 const PROMPT_LIMIT = 16_000;
-const ENTRY_LIMIT = 40_000;
+export const ENTRY_LIMIT = 40_000;
 
 let knowledge: KnowledgeEntry[] = [];
 
-function setKnowledge(list: KnowledgeEntry[]): void {
+export function setKnowledge(list: KnowledgeEntry[]): void {
   knowledge = list;
 }
 
-function knowledgeNow(): KnowledgeEntry[] {
+export function knowledgeNow(): KnowledgeEntry[] {
   return knowledge;
 }
 
@@ -63,7 +63,7 @@ const ENGLISH_AREA_TITLE: Record<Area, string> = {
  * Shared company knowledge as a prompt section. order fixed (range, order, id) so that the text
  * remains stable. Telephone briefings only for the telephone channel.
  */
-function publicKnowledge(channel: "web" | "telefon" | "whatsapp", records: readonly Pick<KnowledgeEntry,"titel"|"inhalt"|"bereich"|"oeffentlich">[]=knowledge, language: "de" | "en" = "de"): string {
+export function publicKnowledge(channel: "web" | "telefon" | "whatsapp", records: readonly Pick<KnowledgeEntry,"titel"|"inhalt"|"bereich"|"oeffentlich">[]=knowledge, language: "de" | "en" = "de"): string {
   const useEnglish = language === "en" && channel === "web";
   const headings = useEnglish ? ENGLISH_AREA_TITLE : AREA_TITLE;
   const parts: string[] = [];
@@ -84,7 +84,7 @@ function publicKnowledge(channel: "web" | "telefon" | "whatsapp", records: reado
 }
 
 /** Short description of the operator for the PRIVATE prompt (stable part). */
-function operatorSection(): string {
+export function operatorSection(): string {
   const p = profileNow();
   if (!p?.name) {
     return localizedCopy.operatorSectionIfAreUsingFacilityAssistant;

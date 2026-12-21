@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libBusinessPhoneMessages as localizedCopy } from "../locales/de";
-import { telefonVertrieb as phoneSales, auftraggeberName as requesterName } from "./sales";
-import { profilJetzt as profileNow, mitBetreiber as withOperator } from "./operator";
-import { urheberHinweis as authorHint } from "../../../../lib/lukas-core/src/author";
+import { phoneSales, requesterName } from "./sales";
+import { profileNow, withOperator } from "./operator";
+import { authorHint } from "../../../../lib/lukas-core/src/author";
 
 /*
  * Incoming calls from third-party numbers on the operator's business number. The process is the same
@@ -23,18 +23,18 @@ export async function phoneBusinessContext() {
   return { prompt, sources: [knowledge] };
 }
 
-async function phoneBusinessPrompt(): Promise<string> {
+export async function phoneBusinessPrompt(): Promise<string> {
   return (await phoneBusinessContext()).prompt;
 }
 
 /** Note when the request memory is not reachable. */
-function requestMemoryMissing(): string {
+export function requestMemoryMissing(): string {
   const contact = profileNow()?.kontaktEmail?.trim();
   return localizedCopy.requestMemoryMissingAttentionRequestMemoryNotAvailable(`${contact ? localizedCopy.sendTo(`${contact}`) : localizedCopy.tryLater}`);
 }
 
 /** Server-provided caller ID only; never interpolate untrusted header text into instructions. */
-function phoneCallbackContext(number: string): string {
+export function phoneCallbackContext(number: string): string {
   const valid = /^\+?[1-9]\d{5,14}$/.test(number);
   return valid
     ? localizedCopy.phoneCallbackContextCallNumberStatusUsableTelephone

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { libToolBatchMessages as localizedCopy } from "../locales/de";
 import { workspaceSearch } from "./workspace-tools";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
-import { pruefeArgumente as validateArguments, schemaHinweis as schemaHint } from "@workspace/lukas-core/agent/argument-schema";
+import { validateArguments, schemaHint } from "@workspace/lukas-core/agent/argument-schema";
 import { attemptKey } from "@workspace/lukas-core/agent/attempt-key";
 import { isReusableRead, retryAfterMs } from "./read-outcome";
 import type OpenAI from "openai";

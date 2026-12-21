@@ -34,10 +34,10 @@ export const eq = () => ({}); export const ne = () => ({}); export const and = (
 export const or = () => ({}); export const desc = () => ({}); export const asc = () => ({});
 export const gte = () => ({}); export const lte = () => ({}); export const sql = () => ({});
 export const inArray = () => ({}); export const ilike = () => ({}); export const isNull = () => ({});
-export const graphTreffer = async () => ({ einstieg: [], treffer: [] });
+export const graphHits = async () => ({ einstieg: [], treffer: [] });
 export const knotenFuer = async () => [];
-export const erinnerungenZuKnoten = async () => [];
-export const episodenZuIds = async () => [];
+export const memoriesToNodes = async () => [];
+export const episodesToIds = async () => [];
 `,
 );
 

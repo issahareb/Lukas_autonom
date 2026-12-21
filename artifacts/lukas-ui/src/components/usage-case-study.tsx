@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from 'react';
 const BASE = import.meta.env.BASE_URL.replace(/\/$/,'');
 const headers = () => ({Authorization:`Bearer ${localStorage.getItem('lukas_token') ?? ''}`});

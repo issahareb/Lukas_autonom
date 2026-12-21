@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libProjectContextMessages as localizedCopy } from "../locales/de";
 import { allReferencesPresent } from "@workspace/lukas-core/agent/work-references";
-import { projekteImText as projectsInText, projektKontext as projectContext } from "./project-aliases";
-import { boundedMemory, memoryExcerpt, grundform as stem, queryWords, relevantEnough } from "./memory-relevance";
+import { projectsInText, projectContext } from "./project-aliases";
+import { boundedMemory, memoryExcerpt, stem, queryWords, relevantEnough } from "./memory-relevance";
 
 type Hits = { kind: string; id: number; text: string; observedAt?: Date };
 const generic = new Set(["angabe", "angaben", "herr", "herrn", "frau", "wann", "womit", "worauf", "woran", "wieviel", "name", "namen"]);
@@ -55,7 +55,7 @@ function area(text: string): Area {
 
 /** A bounded view of existing canonical-memory hits. No separate project store,
  * no inferred completion, and no traversal through an owner's other projects. */
-function projectMemory(query: string, hits: Hits[], maxChars = 6000): string {
+export function projectMemory(query: string, hits: Hits[], maxChars = 6000): string {
   const packed = renderEvidence(query, hits, maxChars);
   if (!packed || allReferencesPresent(query, packed)) return packed;
   // Only the visible excerpts can substantiate a comparison. Never introduce

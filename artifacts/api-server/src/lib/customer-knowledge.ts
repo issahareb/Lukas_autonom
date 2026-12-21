@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import {
-  oeffentlichesWissen as render,
-  BEREICHE as areas,
-  type Bereich as Area,
+  publicKnowledge as render,
+  AREAS as areas,
+  type Area,
 } from "./profile-status";
 import {
   cleanKnowledge,

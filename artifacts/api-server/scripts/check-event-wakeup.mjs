@@ -20,9 +20,9 @@ const stubs = {
   "@workspace/db": `export const pool = { query: (...a) => globalThis.__w.query(...a), connect: async () => globalThis.__w.connect() };`,
   "./supervision": `export const reviewSchema = ""; export const category = () => "x"; export const checkDraft = async () => ({});
     export const learned = async () => ""; export const pickReviewer = () => null; export const remember = async () => {};`,
-  "./daily-budget": `export const budgetTor = async () => ({ weiter: true });`,
+  "./daily-budget": `export const checkDailyBudget = async () => ({ weiter: true });`,
   "./logger": `export const logger = { info() {}, warn() {}, error() {} };`,
-  "./emergency-stop-state": `export const selbststartGesperrt = () => globalThis.__w.gesperrt;`,
+  "./emergency-stop-state": `export const autoStartBlocked = () => globalThis.__w.gesperrt;`,
 };
 try {
   await build({

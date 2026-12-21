@@ -10,7 +10,7 @@ const dir = mkdtempSync(join(process.cwd(), ".routing-check-"));
 const stub = join(dir, "stub.mjs"), entry = join(dir, "entry.mjs");
 writeFileSync(stub, [
   "export const logger = { info(){}, warn(){}, error(){}, debug(){} };",
-  "export const verbucheTag = async (u) => { globalThis.__booked.push(u); };",
+  "export const recordDailyUsage = async (u) => { globalThis.__booked.push(u); };",
   "export const openai = { responses: { create: async (r, options) => { globalThis.__requests.push(r); return globalThis.__reply(r, options); } } };",
 ].join("\n"));
 writeFileSync(entry, ["model-router", "model-client", "context-window", "voice-renderer"]
@@ -187,7 +187,7 @@ try {
           'const markExternalContent = () => {};',
           'const riskFor = () => "R1"; const emergencyStopActive = () => false; const emergencyStopNotice = (n) => n;',
           'const needsActionLedger = () => false; const withActionLedger = (_n, _i, _c, arbeit) => arbeit();',
-          'const istCachebar = () => false; const readOnce = (_n, _i, load) => load(); const leseCacheLeeren = () => {};',
+          'const canCacheRead = () => false; const readOnce = (_n, _i, load) => load(); const invalidateReads = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           'const resolveConnector = (...args) => globalThis.__resolveConnector(...args);',
           source.slice(binding, bindingEnd + 3),

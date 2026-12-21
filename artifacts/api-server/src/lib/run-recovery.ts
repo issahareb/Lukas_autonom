@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libRunRecoveryMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
-import { episodesTable, laufSchritteTable as runStepsTable } from "@workspace/db";
+import { episodesTable, runStepsTable } from "@workspace/db";
 import { and, desc, eq, isNull, lt } from "drizzle-orm";
 import { logger } from "./logger";
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { neuronSteuerung as neuronControls } from "./controls";
+import { neuronControls } from "./controls";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach((fn) => fn()));

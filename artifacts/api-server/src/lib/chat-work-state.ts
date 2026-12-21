@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libChatWorkStateMessages as localizedCopy } from "../locales/de";
 /** Shared foreground work state for dashboard chat and verified owner calls. */
-const stopWishes = new Set<number>();
-const runningTurns = new Map<number, number>();
+export const stopWishes = new Set<number>();
+export const runningTurns = new Map<number, number>();
 const modelWork = new Map<number, Set<AbortController>>();
 export async function withChatCancellation<T>(id: number, run: (signal: AbortSignal) => Promise<T>, remainingMs = Infinity): Promise<T | undefined> {
   if (stopWishes.has(id) || !(remainingMs > 0)) return;

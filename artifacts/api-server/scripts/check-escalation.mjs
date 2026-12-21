@@ -23,7 +23,7 @@ await build({
   // The database is not needed here; cleanup is pure.
   plugins: [{ name: "ohne-db", setup(b) {
     b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: "db", namespace: "attrappe" }));
-    b.onLoad({ filter: /.*/, namespace: "attrappe" }, () => ({ contents: "export const db = {}; export const profilTable = {};" }));
+    b.onLoad({ filter: /.*/, namespace: "attrappe" }, () => ({ contents: "export const db = {}; export const profileTable = {};" }));
   } }],
 });
 const m = await import(pathToFileURL(join(dir, "b.mjs")));

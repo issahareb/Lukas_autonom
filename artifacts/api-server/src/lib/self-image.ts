@@ -7,8 +7,8 @@ import { libSelfImageMessages as localizedCopy } from "../locales/de";
  * each task and where the choice comes from, which providers are connected, which version runs. No
  * keys, no variable values except model names.
  */
-import { profilAngabe as profileField, stimmAngabe as voiceField, type ModelProfile, type ModelRoute, type ModellQuelle as ModelSource } from "./ai/model-router";
-import { verbundeneAnbieter as connectedProvider } from "./model-catalog";
+import { profileField, voiceField, type ModelProfile, type ModelRoute, type ModelSource } from "./ai/model-router";
+import { connectedProvider } from "./model-catalog";
 
 const TASKS: Array<[ModelProfile, string]> = [
   ["fast", localizedCopy.tasksQuickAnswers], ["general", "Allgemein"], ["reasoning", "Denken & Planen"],
@@ -32,7 +32,7 @@ function runtime(): string {
 }
 
 /** Compact prompt building block; `current` is the route of the ongoing response. */
-function selfImage(current?: Pick<ModelRoute, "provider" | "model" | "profile">): string {
+export function selfImage(current?: Pick<ModelRoute, "provider" | "model" | "profile">): string {
   const lines: string[] = [localizedCopy.linesSelfImageSelfLiveTechnicalFactsAbout];
   if (current) {
     const name = TASKS.find(([p]) => p === current.profile)?.[1] ?? current.profile;

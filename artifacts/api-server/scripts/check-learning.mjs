@@ -31,7 +31,7 @@ writeFileSync(
   mock,
   `globalThis.__zeilen = [];
 globalThis.__eingefuegt = [];
-export const erfahrungenTable = new Proxy({}, { get: (_t, k) => String(k) });
+export const experiencesTable = new Proxy({}, { get: (_t, k) => String(k) });
 export const and = () => ({}); export const eq = () => ({});
 export const gte = () => ({}); export const desc = () => ({}); export const ne = () => ({});
 export const db = {

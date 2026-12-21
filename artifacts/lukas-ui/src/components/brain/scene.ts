@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { t as translate } from "@/lib/i18n";
 import * as THREE from "three";
-import { neuronSteuerung as neuronControls } from "./controls";
-import { BEREICHE as AREAS, hash, istHub as isHub, type Gehirn as Brain, type Raum as Room } from "./model";
+import { neuronControls } from "./controls";
+import { AREAS, hash, isHub, type Brain, type Room } from "./model";
 
-type View = {
+export type View = {
   sichtbar: Set<string>;
   umfeld: Map<string, number>;
   treffer: Set<string> | null;
@@ -13,7 +13,7 @@ type View = {
   bewegung: boolean;
   invertiert?: boolean;
 };
-type SceneValue = {
+export type SceneValue = {
   update: (a: View) => void;
   fokus: (id: string | null) => void;
   zoom: (factorValue: number) => void;
@@ -30,7 +30,7 @@ const FRAGMENT = `
   void main() { if(vAlpha<.001) discard; gl_FragColor=vec4(vTint,vAlpha); }
 `;
 
-function createScene(
+export function createScene(
   box: HTMLDivElement,
   labels: HTMLDivElement,
   g: Brain,

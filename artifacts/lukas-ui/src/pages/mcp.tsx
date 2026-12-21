@@ -6,7 +6,7 @@ import { useEffect, useState, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Plug, RefreshCw, Plus, Trash2, ExternalLink, ChevronDown, ChevronRight, Search, CircleCheck, Wrench, AlertCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Seite as Page, Leer, Laedt as Loading, Fehler as ErrorValue } from "@/components/page";
+import { Page, EmptyState, Loading, Error as ErrorValue } from "@/components/page";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -378,14 +378,14 @@ export default function Mcp() {
         {loading && servers.length === 0 && <Loading />}
 
         {!loading && !error && servers.length === 0 && (
-          <Leer
+          <EmptyState
             icon={Plug}
             titel={t("Start connecting services")}
             hinweis={t("MCP lets Lukas use tools from other services, such as a calendar or file storage.")}
           />
         )}
 
-        {!loading && !error && servers.length > 0 && visible.length === 0 && <Leer icon={Search} titel={t("No matching services")} hinweis={t("Adjust your search or choose a different filter.")} />}
+        {!loading && !error && servers.length > 0 && visible.length === 0 && <EmptyState icon={Search} titel={t("No matching services")} hinweis={t("Adjust your search or choose a different filter.")} />}
         <div className="connection-grid">{visible.map((s) => <ServerCard key={s.id} server={s} onChange={load} />)}</div>
       </div>
     </Page>

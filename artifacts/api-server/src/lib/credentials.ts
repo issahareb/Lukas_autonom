@@ -12,19 +12,19 @@ import { libCredentialsMessages as localizedCopy } from "../locales/de";
  * place where you can change something without re-deploying.
  */
 import { db } from "@workspace/db";
-import { zugaenge as credentials, type Zugang as Access } from "@workspace/db";
+import { credentials, type Access } from "@workspace/db";
 import { and, asc, eq } from "drizzle-orm";
-import { entschluessele as decrypt, verschluessele as encrypt } from "./vault";
+import { decrypt, encrypt } from "./vault";
 import { logger } from "./logger";
 
 /** What a field name may look like: that which is also suitable as {{Place Holder}}. */
 const FIELD_MUSTER = /^[A-Z][A-Z0-9_]{0,31}$/;
 
-function normalizeSession(raw: string): string {
+export function normalizeSession(raw: string): string {
   return String(raw ?? "").trim().toLowerCase().replace(/[^a-z0-9_-]/g, "-").slice(0, 60);
 }
 
-type AccessOverview = {
+export type AccessOverview = {
   sitzung: string;
   feld: string;
   notiz: string;
@@ -37,7 +37,7 @@ type AccessOverview = {
  * expand: a `...row` when you assemble, and the cryptotext is in the API response. Therefore, the
  * fields are listed individually instead of spread out, and therefore it has its own test.
  */
-async function listCredentials(): Promise<AccessOverview[]> {
+export async function listCredentials(): Promise<AccessOverview[]> {
   const rows = await db.select().from(credentials).orderBy(asc(credentials.sitzung), asc(credentials.feld));
   return rows.map((r) => ({
     sitzung: r.sitzung,
@@ -48,7 +48,7 @@ async function listCredentials(): Promise<AccessOverview[]> {
   }));
 }
 
-async function setAccess(opts: {
+export async function setAccess(opts: {
   sitzung: string;
   feld: string;
   wert: string;
@@ -99,7 +99,7 @@ async function setAccess(opts: {
   };
 }
 
-async function deleteAccess(session: string, field: string): Promise<boolean> {
+export async function deleteAccess(session: string, field: string): Promise<boolean> {
   const rows = await db
     .delete(credentials)
     .where(
@@ -119,7 +119,7 @@ async function deleteAccess(session: string, field: string): Promise<boolean> {
  * cannot be unlocked is passed through instead of UEBERGANGEN: after a key change, Muell is usually
  * in the registration form, and five failed attempts block an account.
  */
-async function accessFor(session: string): Promise<Record<string, string>> {
+export async function accessFor(session: string): Promise<Record<string, string>> {
   const name = normalizeSession(session);
   const valuesValue: Record<string, string> = {};
 
@@ -165,7 +165,7 @@ async function accessFor(session: string): Promise<Record<string, string>> {
  * honest answer instead of guessing: "for higgsfield, USERS and PASSWORT are ready" is something
  * other than a failed registration attempt, which he has to explain to himself.
  */
-async function availableFields(session: string): Promise<string[]> {
+export async function availableFields(session: string): Promise<string[]> {
   return Object.keys(await accessFor(session)).sort();
 }
 

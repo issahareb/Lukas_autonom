@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef } from "react";
 import { CodeXml } from "lucide-react";
-import { Seite } from "@/components/page";
-import { useSprache } from "@/lib/i18n";
+import { Page } from "@/components/page";
+import { useLanguage } from "@/lib/i18n";
 import { authHeaders, BASE } from "@/lib/lukas-api";
 import { mountDevelopment } from "../../../../lib/development-view/view.mjs";
 import "../../../../lib/development-view/view.css";
@@ -25,14 +25,14 @@ async function request(path: string, data?: Record<string, unknown>) {
 }
 
 export default function Development() {
-  const { t, locale } = useSprache();
+  const { t, locale } = useLanguage();
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     return el.current ? mountDevelopment(el.current, { locale, request }) : undefined;
   }, [locale]);
   return (
-    <Seite icon={CodeXml} titel={t("Entwicklung")} breit>
+    <Page icon={CodeXml} titel={t("Entwicklung")} breit>
       <div ref={el} />
-    </Seite>
+    </Page>
   );
 }

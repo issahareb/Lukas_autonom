@@ -33,7 +33,7 @@ try {
     'export const pool=globalThis.__localMemoryDb;',
     'export const db=drizzle(pool);',
     'export const logger={info(){},debug(){},warn(){},error(){}};',
-    'export const betreiberName=()=>"Test user";'
+    'export const operatorName=()=>"Test user";'
   ].join("\n"));
   const imports=["ai/result-store","memory-retrieval","memory-writer","memory-evidence","conversation-memory","project-context","memory-relevance"];
   await build({

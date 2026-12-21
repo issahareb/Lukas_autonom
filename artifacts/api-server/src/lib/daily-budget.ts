@@ -15,12 +15,12 @@ import { libDailyBudgetMessages as localizedCopy } from "../locales/de";
  * LUKAS_LOCAL_BILLABLE=true includes the local route in this product's UTC daily count.
  */
 import { db } from "@workspace/db";
-import { tageskostenTable as dailyCostsTable } from "@workspace/db";
+import { dailyCostsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
 import { hasUnmeasuredUsage, isBillable, noteUnmeasuredUsage } from "./daily-usage-gaps";
 export { noteUnmeasuredUsage };
 import { logger } from "./logger";
-import type { VerbrauchsQuelle as UsageSource } from "./usage-source";
+import type { UsageSource } from "./usage-source";
 
 const WARNING = () => Number(process.env.LUKAS_TAGESBUDGET_WARNUNG ?? 2_000_000);
 const STOP = () => Number(process.env.LUKAS_TAGESBUDGET_STOPP ?? 0);
@@ -31,12 +31,12 @@ const STOP = () => Number(process.env.LUKAS_TAGESBUDGET_STOPP ?? 0);
 let lastMissingWrite = "";
 
 /** The tag in UTC — same limit as in the protocols. */
-function today(): string {
+export function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
 
-async function recordTag(input: {
+export async function recordDailyUsage(input: {
   provider: string;
   model: string;
   rein: number;
@@ -85,7 +85,7 @@ async function recordTag(input: {
   }
 }
 
-type DailyTotal = {
+export type DailyTotal = {
   tag: string;
   tokens: number;
   aufrufe: number;
@@ -97,7 +97,7 @@ type DailyTotal = {
   jeModell: Array<{ model: string; provider: string; tokens: number; aufrufe: number }>;
 };
 
-async function dailyTotal(): Promise<DailyTotal> {
+export async function dailyTotal(): Promise<DailyTotal> {
   const tag = today();
   let problem: DailyTotal["problem"];
   let lines: Array<{ provider: string; model: string; rein: number; raus: number; ausCache: number; inCache: number; aufrufe: number }> = [];
@@ -158,7 +158,7 @@ async function dailyTotal(): Promise<DailyTotal> {
  * for himself whether it is worth it. Autonomous runs are braked, i.e. exactly what spends money
  * without supervision.
  */
-export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<{ weiter: boolean; grund?: string; stand: DailyTotal }> {
+export async function checkDailyBudget(opts: { istBetreiber?: boolean } = {}): Promise<{ weiter: boolean; grund?: string; stand: DailyTotal }> {
   const stand = await dailyTotal();
   if (stand.problem && !opts.istBetreiber && (stand.stopp > 0 || stand.problem === "invalid-limit")) {
     const reason = stand.problem === "invalid-limit"
@@ -179,7 +179,7 @@ export async function budgetTor(opts: { istBetreiber?: boolean } = {}): Promise<
 }
 
 /** The set for the system prompt when it gets tight. */
-async function budgetHint(): Promise<string> {
+export async function budgetHint(): Promise<string> {
   const stand = await dailyTotal();
   if (stand.problem) return localizedCopy.budgetHintDailyConsumptionDailyLimitCannot;
   if (!stand.ueberWarnung) return "";
@@ -193,7 +193,9 @@ async function budgetHint(): Promise<string> {
 
 // Preserve the existing module API for consumers.
 export { today as heute };
-export { recordTag as verbucheTag };
+export { recordDailyUsage as verbucheTag };
 export type { DailyTotal as Tagesstand };
 export { dailyTotal as tagesstand };
 export { budgetHint as budgetHinweis };
+
+export { checkDailyBudget as budgetTor };

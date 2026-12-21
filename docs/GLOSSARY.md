@@ -1,21 +1,37 @@
-# Glossary — German names in the code, in English
+# English module names and compatibility glossary
 
 [English guide](engineering/OFFLINE-REVIEW.md) · [Deutscher Leitfaden](engineering/OFFLINE-REVIEW.de.md)
 
-Source identifiers, comments and prompts include German. New contributions can
-use English. The following aliases refer to the same implementations as the
-original exports. Existing import paths and serialized field names stay valid.
+Use the English names in new code. A compatibility export refers to the same
+binding. For example, `sendSms` and `sendeSms` use one implementation and
+one action ledger. Importing the English name changes neither the approval
+requirements nor the stored message.
+
+The following table covers common entry points. Both names work at the linked
+module path.
 
 | Existing export | English export | Source |
 |---|---|---|
+| `sendeSms` / `letzteSms` / `nimmSmsEntgegen` | `sendSms` / `listSms` / `receiveSms` | [SMS](../artifacts/api-server/src/lib/sms.ts) |
+| `mitAktionsbuch` / `klaereAktion` | `withActionLedger` / `clarifyAction` | [Personal action ledger](../artifacts/api-server/src/lib/action-ledger.ts) |
+| `meldeDichBeimBetreiber` | `notifyOperator` | [Notifications](../artifacts/api-server/src/lib/notify.ts) |
+| `smsNachrichten` / `telefonNummern` | `smsMessages` / `phoneNumbers` | [Database package](../lib/db/src/index.ts) |
+| `useSprache` / `SprachProvider` | `useLanguage` / `LanguageProvider` | [Dashboard](../artifacts/lukas-ui/src/lib/i18n.tsx) |
+| `KontextRegler` | `ContextController` | [Context levels](../lib/lukas-core/src/model/context-tier.ts) |
+| `denktiefeFuerRunde` | `reasoningEffortForRound` | [Coding effort](../artifacts/api-server/src/bench/reasoning-effort.ts) |
 | `Arbeitsschleife` | `AgentLoop` | [Loop](../lib/lukas-core/src/agent/agent-loop.ts) |
 | `merkeVerbrauch` | `recordUsage` | [Model client](../lib/lukas-core/src/model/model-client.ts) |
 | `waehleWerkzeuge` | `selectTools` | [Tool selection](../artifacts/api-server/src/lib/tool-selection.ts) |
 | `verdichteWerkzeugErgebnisse` / `ersparnis` | `compactToolResults` / `charactersSaved` | [Compaction](../lib/lukas-core/src/model/compact.ts) |
 | `mitErgebnisAblage` / `legeAb` / `liesAusschnitt` | `withResultStore` / `storeResult` / `readResultSlice` | [Result store](../lib/lukas-core/src/model/result-store.ts) |
 
-Keep `lies_ergebnis` as the tool name and `cacheLesen` and `cacheSchreiben`
-as receipt fields. A character count alone cannot show token or currency savings.
+Use `@workspace/db` for the English table names. It exports the original
+objects after Drizzle registers the schema. There is one table per entity.
+Existing database column names, request fields, tool names, saved prompts,
+localized examples and receipt keys can still contain German. Keep them stable
+across upgrades. For example, `lies_ergebnis` is a tool name and `cacheLesen`
+and `cacheSchreiben` are receipt fields. A character count alone cannot show
+token or currency savings.
 
 ## Concepts
 
@@ -84,6 +100,12 @@ as receipt fields. A character count alone cannot show token or currency savings
 | mit… | with… / wrapped in (e.g. `mitBetreiber` = substitute operator name) |
 
 ## Checks
+
+Run `node scripts/i18n-inventory.mjs --check` from the repository root to
+check direct module exports and interface translations. This checks named
+aliases in the application modules. Dedicated compatibility shims can still
+expose just the old names. The check cannot identify every German word or
+prove that the behavior of a renamed function stayed the same.
 
 The [server checks](../artifacts/api-server/scripts/) cover
 [task approvals](../artifacts/api-server/scripts/check-task-approval.mjs),

@@ -4,7 +4,7 @@ import { privateKnowledgeAllowed, cleanKnowledge } from "@workspace/lukas-core/a
 import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
 import { logger } from "./logger";
-import { betreiberName as operatorName } from "./operator";
+import { operatorName } from "./operator";
 
 /*
  * The canonical chat history is in the messages table, and each page of the conversation is also
@@ -36,7 +36,7 @@ const WITHOUT_CONTENT = [
   /^(\p{Extended_Pictographic}|\s)+$/u, // nur Emoji
 ];
 
-function isMemorability(text: string): boolean {
+export function isWorthRemembering(text: string): boolean {
   const t = text.trim();
   if (!t) return false;
   // Everything from a full set does not even come into the exam.
@@ -53,7 +53,7 @@ export async function rememberConversationMessage(
   const text = cleanKnowledge(content.trim());
   if (!text) return;
   // Lukas’s own answers remain in it — they always carry content.
-  if (role === "user" && !isMemorability(text)) return;
+  if (role === "user" && !isWorthRemembering(text)) return;
   try {
     const prefix = role === "user" ? operatorName() : "Lukas";
     await db.insert(memoriesTable).values({
@@ -84,4 +84,4 @@ export async function rememberAssistantMessage(
 }
 
 // Preserve the existing module API for consumers.
-export { isMemorability as istErinnerungswert };
+export { isWorthRemembering as istErinnerungswert };

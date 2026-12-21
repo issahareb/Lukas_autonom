@@ -14,9 +14,9 @@
  */
 import type { ModelProfile } from "./model-router";
 
-type AutoProvider = "openai" | "anthropic" | "google" | "local";
-type AutoCatalog = Array<{ id: AutoProvider; verbunden: boolean; modelle: Array<{ id: string }> }>;
-type AutoChoice = Partial<Record<ModelProfile, string>>;
+export type AutoProvider = "openai" | "anthropic" | "google" | "local";
+export type AutoCatalog = Array<{ id: AutoProvider; verbunden: boolean; modelle: Array<{ id: string }> }>;
+export type AutoChoice = Partial<Record<ModelProfile, string>>;
 
 type Tier = "klein" | "mittel" | "gross" | "premium";
 
@@ -36,7 +36,7 @@ function shortName(id: string): string {
   return id.split("/").pop()!.toLowerCase();
 }
 
-function tier(id: string): Tier {
+export function tier(id: string): Tier {
   const n = shortName(id);
   if (PREMIUM.test(n)) return "premium";
   if (SMALL.test(n)) return "klein";
@@ -86,7 +86,7 @@ const GOAL: Record<ModelProfile, Tier[]> = {
 };
 
 /** If one model of the first connected provider with model list is selected for each task. */
-function automaticChoice(catalog: AutoCatalog, preferred?: AutoProvider): AutoChoice {
+export function automaticChoice(catalog: AutoCatalog, preferred?: AutoProvider): AutoChoice {
   const order = preferred ? [preferred, ...ORDER.filter((a) => a !== preferred)] : ORDER;
   for (const id of order) {
     const a = catalog.find((k) => k.id === id);
@@ -111,10 +111,10 @@ function automaticChoice(catalog: AutoCatalog, preferred?: AutoProvider): AutoCh
 }
 
 let current: AutoChoice = {};
-function setAutoChoice(choice: AutoChoice): void {
+export function setAutoChoice(choice: AutoChoice): void {
   current = Object.freeze({ ...choice }) as AutoChoice;
 }
-function autoChoiceNow(): AutoChoice {
+export function autoChoiceNow(): AutoChoice {
   return current;
 }
 

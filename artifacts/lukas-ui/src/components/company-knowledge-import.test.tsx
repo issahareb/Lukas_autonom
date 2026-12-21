@@ -8,8 +8,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { FirmenwissenImport as CompanyKnowledgeImport } from "./company-knowledge-import";
-import { serverAttrappe as serverMock } from "@/test/mock-server";
+import { CompanyKnowledgeImport } from "./company-knowledge-import";
+import { serverMock } from "@/test/mock-server";
 
 const proposals = [
   { titel: "Website-Paket Start", inhalt: "Ab 990 €, Lieferung in zwei Wochen.", bereich: "angebot" },

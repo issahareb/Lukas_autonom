@@ -96,8 +96,8 @@ export { passeKontextAn } from "${core("context-window.ts")}";
 
   // ── Verdrahtung ──────────────────────────────────────────────────────
   const coder = lies("src/bench/swe-coder.ts");
-  assert.match(coder, /new KontextRegler\(process\.env\.LUKAS_SWE_KONTEXT === "fest"\)/, "the coder applies a controller per task");
-  assert.match(coder, /verdichteWerkzeugErgebnisse\(convo, true, kontext\.einstellung\)/, "The coder is tailored to the current level");
+  assert.match(coder, /new ContextController\(process\.env\.LUKAS_SWE_KONTEXT === "fest"\)/, "the coder applies a controller per task");
+  assert.match(coder, /compactToolResults\(convo, true, kontext\.einstellung\)/, "The coder is tailored to the current level");
   assert.match(coder, /kontext: kontext\.einstellung,/, "the coder gives the stage to the model call");
   assert.match(coder, /kontext: kontext\.bericht\(\)/, "result.json contains level and increases");
   assert.match(coder, /LUKAS_CONTEXT_OBERGRENZE \?\?= "1600000"/, "Cut-off of the coder fits a 1-million token model");
@@ -108,7 +108,7 @@ export { passeKontextAn } from "${core("context-window.ts")}";
   assert.doesNotMatch(brain, /compactToolResults\(/, "only the shared client compacts this transcript");
   assert.match(brain, /kontext: context\.einstellung,/, "The chat gives the level to the model call");
   const client = lies("../../lib/lukas-core/src/model/model-client.ts");
-  assert.match(client, /const compacted = compactToolResults\(input\.messages, canRetrieve, input\.kontext\);[\s\S]*const matched = passeContextAn\(compacted, input\.kontext\?\.faktor\)/, "both shaping stages apply the selected level in order");
+  assert.match(client, /const compacted = compactToolResults\(input\.messages, canRetrieve, input\.kontext\);[\s\S]*const matched = fitContextWithStats\(compacted, input\.kontext\?\.faktor\)/, "both shaping stages apply the selected level in order");
 
   console.log("Check-Context Level: OK");
 } finally {

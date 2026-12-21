@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from "vitest";
-import { lege as create, normalisiere as normalize, umfeld as environment, type Gehirn as Brain, type Knoten as Nodes } from "./model";
+import { create, normalize, environment, type Brain, type Nodes } from "./model";
 
 const node = (id: string, art = "erinnerung"): Nodes => ({
   id,

@@ -29,24 +29,24 @@ export const logger = { warn() {}, info() {}, error() {} };
 // Record policy decisions and allow reads unless the fixture specifies a denial.
 export const checkPolicy = async (name, input, conversationId, rawUserMessage) => { globalThis.__policyCalls ??= []; globalThis.__policyCalls.push({name, input, conversationId, rawUserMessage}); return globalThis.__deny === name ? {allow: false, message: "test denied"} : {allow: true}; };
 // The tool bundle imports its policy hint even for read tests.
-export const policyHinweis = () => "";
-export const markiereFremdinhalt = () => {};
+export const policyHint = () => "";
+export const markExternalContent = () => {};
 // Keep the emergency stop off and pass the read through the ledger.
 export const riskFor = () => "R0";
-export const notstoppAktiv = () => false;
-export const notstoppMeldung = (name) => "stopp " + name;
-export const brauchtAktionsbuch = () => false;
-export const mitAktionsbuch = (_n, _i, _c, arbeit) => arbeit();
+export const emergencyStopActive = () => false;
+export const emergencyStopNotice = (name) => "stopp " + name;
+export const needsActionLedger = () => false;
+export const withActionLedger = (_n, _i, _c, arbeit) => arbeit();
 // The bundle imports the network guard. Its unit tests cover target validation.
-export const sicherFetch = (url, init) => fetch(url, init);
-export const pruefeZiel = async (url) => new URL(url);
-export const sendeSms = async () => ({ ok: true, status: "SUCCESS", nummer: "+49", segmente: 1 });
-export const bedienePage = async () => ({ ok: true, url: "", titel: "", schritte: [], felder: [], text: "" });
-export const merkeBild = () => {};
-export const bildschirmfotoErlaubt = () => true;
-export const merkeZielArbeit = async () => {};
-export const zielBilanz = async () => ({ arbeitsgaenge: 0 });
-export const bilanzZeile = () => "";
+export const safeFetch = (url, init) => fetch(url, init);
+export const validateDestination = async (url) => new URL(url);
+export const sendSms = async () => ({ ok: true, status: "SUCCESS", nummer: "+49", segmente: 1 });
+export const operatePage = async () => ({ ok: true, url: "", titel: "", schritte: [], felder: [], text: "" });
+export const recordImage = () => {};
+export const screenshotAllowed = () => true;
+export const recordGoalWork = async () => {};
+export const goalSummary = async () => ({ arbeitsgaenge: 0 });
+export const summaryLine = () => "";
 export const setMcpRiskTiers = () => {};
 // Stub the web readers for this bundle.
 export const fetchUrl = async () => "";
@@ -62,7 +62,7 @@ export const activeServers = async () => [];
 export const callMcpTool = async () => "";
 export const orderChannel = async () => { throw Error("Unexpected order transport"); };
 export const submitOrder = async () => { throw Error("Unexpected purchase"); };
-export const ordneMcpWerkzeuge = (t) => t;
+export const sortMcpTools = (t) => t;
 export const setLukasStatus = async () => {};
 export const recordEmotion = async () => {};
 export const queryRows = async () => [];
@@ -70,9 +70,9 @@ export const searchEmails = async () => []; export const readEmail = async () =>
 export const sendEmail = async () => "";
 export const checkEmailSetup = () => {};
 /* The send guard has its own idempotency tests. */
-export const nurEinmal = async (art, schluessel, arbeit) => ({ wiederholung: false, ergebnis: await arbeit() });
+export const onlyOnce = async (art, schluessel, arbeit) => ({ wiederholung: false, ergebnis: await arbeit() });
 /* This test needs no credentials or browser actions. */
-export const zugangFuer = async () => ({});
+export const accessFor = async () => ({});
 export const fingerabdruck = (...teile) => teile.map(String).join("|");
 export const executeCommand = async () => ""; export const resetSandbox = async () => "";
 export const executeOnHost = async () => "";
@@ -80,14 +80,14 @@ export const renderPage = async () => "";
 export const webSearch = async () => "";
 export const createProposal = async () => ({});
 export const getProposal = async (id) => id===5 ? globalThis.__proposal : null;
-export const runSubagent = async () => ""; export const subagentUebersicht = async () => "";
+export const runSubagent = async () => ""; export const subagentOverview = async () => "";
 export const createSubagent = async () => ""; export const fixError = async () => "";
-export const meldeDichBeimBetreiber = async () => "";
-export const starteAnruf = async (...args) => { globalThis.__phoneArgs = args; return "mock call"; };
-export const telefonStatus = async input => { globalThis.__phoneStatusArgs = input; return "mock phone status"; };
-export const telefonKontakte = async () => "mock contacts";
-export const fehlerGruppen = async () => [];
-export const verbrauchsUebersicht = () => [];
+export const notifyOperator = async () => "";
+export const startCall = async (...args) => { globalThis.__phoneArgs = args; return "mock call"; };
+export const phoneStatus = async input => { globalThis.__phoneStatusArgs = input; return "mock phone status"; };
+export const phoneContacts = async () => "mock contacts";
+export const errorGroups = async () => [];
+export const usageOverview = () => [];
 `,
 );
 

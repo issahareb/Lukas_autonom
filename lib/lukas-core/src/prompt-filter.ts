@@ -10,11 +10,11 @@ type Filter = (text: string) => string;
 
 let filter: Filter | null = null;
 
-function setPromptFilter(f: Filter | null): void {
+export function setPromptFilter(f: Filter | null): void {
   filter = f;
 }
 
-function filterText(text: string): string {
+export function filterText(text: string): string {
   return filter && text.includes("{{") ? filter(text) : text;
 }
 
@@ -34,7 +34,7 @@ function filterContent(content: unknown): unknown {
 }
 
 /** Messages and tool definitions in one go, unchanged when nothing is done. */
-function filterCall<M extends { content?: unknown }, T>(messages: M[], tools?: T[]): { messages: M[]; tools?: T[] } {
+export function filterCall<M extends { content?: unknown }, T>(messages: M[], tools?: T[]): { messages: M[]; tools?: T[] } {
   if (!filter) return { messages, tools };
   // Per-model continuation data is attached to the original object via a
   // WeakMap. Keep identity on no-ops, never transfer it across actual edits.

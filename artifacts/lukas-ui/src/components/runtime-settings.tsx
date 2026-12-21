@@ -5,9 +5,9 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { Check, HeartPulse, Loader2, Rocket, Zap } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
-import { Fehler as ErrorValue } from "@/components/page";
+import { Error as ErrorValue } from "@/components/page";
 import { api } from "@/lib/lukas-api";
-import { useSprache as useLanguage, useT } from "@/lib/i18n";
+import { useLanguage, useT } from "@/lib/i18n";
 
 /*
  * Operation: heartbeat, resting rate and optional premium escalation. Heartbeat = how often Lukas
@@ -15,7 +15,7 @@ import { useSprache as useLanguage, useT } from "@/lib/i18n";
  * his continuous performance. Rest time = how long he waits without any reason, until he continues
  * to work anyway.
  */
-type RuntimeAnswer = {
+export type RuntimeAnswer = {
   autonomousSpending?: "missing" | "unavailable" | "local" | "available";
   betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean; anbieterWechselErlaubt?: boolean };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
@@ -93,7 +93,7 @@ function Saved({ sichtbar: visible }: { sichtbar: boolean }) {
 }
 
 /** Switch under the model selection: switch to expensive models for heavy tasks. */
-function PremiumToggle() {
+export function PremiumToggle() {
   const { t } = useLanguage();
   const { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set } = useRuntime();
   const an = data?.betrieb?.premiumErlaubt ?? false;
@@ -168,7 +168,7 @@ function timeText(iso: string | null | undefined, locale: string): string | null
 }
 
 /** Heartbeat card in the settings. */
-function HeartbeatSetting() {
+export function HeartbeatSetting() {
   const { t, locale } = useLanguage();
   const { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set } = useRuntime();
   if (!data && !error) return <p className="text-sm text-muted-foreground"><Loader2 size={14} className="mr-2 inline animate-spin" />{t("Loading …")}</p>;

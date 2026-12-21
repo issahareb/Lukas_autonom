@@ -11,7 +11,7 @@
  */
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { baueGehirn as buildBrain, gehirnVault as brainVault } from "./brain";
+import { buildBrain, brainVault } from "./brain";
 import { logger } from "./logger";
 
 const VAULT_DIR = process.env.MEMORY_VAULT_DIR ?? path.resolve(process.cwd(), "..", "..", "memory-vault");

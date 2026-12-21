@@ -5,9 +5,9 @@ import { libAiVoiceSessionMessages as localizedCopy } from "../../locales/de";
  * GPT Live for dashboard, public widget and phone. Real-time model names and their VAD/transcription
  * parameters do not belong in a live session.
  */
-const VOICE_RULE = localizedCopy.speakNaturalGermanCalmDirect;
+export const VOICE_RULE = localizedCopy.speakNaturalGermanCalmDirect;
 
-function voiceModel(): string {
+export function voiceModel(): string {
   const model = process.env.LUKAS_LIVE_MODEL?.trim() || "gpt-live-1";
   if (!model.startsWith("gpt-live-")) {
     throw new Error(localizedCopy.voiceModelLukasLiveModelMustGpt);
@@ -15,23 +15,23 @@ function voiceModel(): string {
   return model;
 }
 
-function voiceVoice(): string {
+export function liveVoice(): string {
   return process.env.LUKAS_LIVE_VOICE?.trim() || "cedar";
 }
 
 /** Independent SIP voice; dashboard and widget retain their previous voice. */
-function phoneVoiceVoice(): string {
-  return process.env.LUKAS_TELEFON_LIVE_VOICE?.trim() || voiceVoice();
+export function phoneLiveVoice(): string {
+  return process.env.LUKAS_TELEFON_LIVE_VOICE?.trim() || liveVoice();
 }
 
 /** WebRTC and SIP negotiate the audio format themselves. */
-function voiceAudio() {
-  return { output: { voice: voiceVoice() } };
+export function voiceAudio() {
+  return { output: { voice: liveVoice() } };
 }
 
 // Preserve the existing module API for consumers.
 export { VOICE_RULE as SPRACH_REGEL };
 export { voiceModel as sprachModell };
-export { voiceVoice as sprachStimme };
-export { phoneVoiceVoice as telefonSprachStimme };
+export { liveVoice as sprachStimme };
+export { phoneLiveVoice as telefonSprachStimme };
 export { voiceAudio as sprachAudio };

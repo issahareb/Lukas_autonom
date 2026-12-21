@@ -11,7 +11,7 @@ import type {
   Operation,
   PlanStep,
 } from "@workspace/lukas-core/agent/step-graph";
-import { notstoppAktiv as emergencyStop } from "./emergency-stop-state";
+import { emergencyStopActive as emergencyStop } from "./emergency-stop-state";
 import { probeWorkLease, refreshKnowledgeRead } from "./work-progress";
 import { inspectGoal } from "./goal-approval";
 

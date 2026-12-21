@@ -19,9 +19,9 @@ writeFileSync(
  * Expose field names so the idempotency query checks both the fingerprint and the time window.
  */
 const t = (name) => new Proxy({ __name: name }, { get: (o, k) => (k === "__name" ? name : String(k)) });
-export const smsNachrichten = t("sms");
+export const smsMessages = t("sms");
 export const inArray = (field, values) => (row) => values.includes(row[field]);
-export const telefonNummern = t("nummern");
+export const phoneNumbers = t("nummern");
 export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const sql = (parts, ...values) => {
   if (parts.length !== 1 || parts[0] !== "statement_timestamp() - interval '5 minutes'" || values.length)
@@ -32,7 +32,7 @@ export const gte = (feld, wert) => (z) => z[feld] >= wert;
 export const and = (...bed) => (z) => bed.filter(Boolean).every((b) => b(z));
 export const desc = () => ({});
 let nextAction = 0;
-export const mitAktionsbuch = async (tool,input,conversation,run) => run({actionId:++nextAction,assertLive(){}});
+export const withActionLedger = async (tool,input,conversation,run) => run({actionId:++nextAction,assertLive(){}});
 export const logger = {
   info(daten) { (globalThis.__protokoll ??= []).push(JSON.stringify(daten)); },
   warn(daten) { (globalThis.__protokoll ??= []).push(JSON.stringify(daten)); },

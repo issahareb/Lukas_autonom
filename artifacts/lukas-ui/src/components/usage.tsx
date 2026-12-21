@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import UsageCaseStudy from "./usage-case-study";
 import { useCallback, useEffect, useState } from "react";
 

@@ -9,19 +9,19 @@ import { libModelCatalogMessages as localizedCopy } from "../locales/de";
  * sees if one is set and what the variable is called.
  */
 import {
-  OPENROUTER_BASE_URL, directRoute, localApiKey, localBaseUrl, profilAngabe as profileField, stimmAngabe as voiceField,
-  type LukasProvider, type ModelProfile, type ModellQuelle as ModelSource,
+  OPENROUTER_BASE_URL, directRoute, localApiKey, localBaseUrl, profileField, voiceField,
+  type LukasProvider, type ModelProfile, type ModelSource,
 } from "./ai/model-router";
-import { modellWahlJetzt as modelChoiceNow, type ModellWahl as ModelChoice, type WahlPlatz as ChoiceSlot } from "../../../../lib/lukas-core/src/model/model-selection";
-import { automatischeWahl as automaticChoice, setzeAutoWahl as setAutoChoice, autoWahlJetzt as autoChoiceNow, type AutoWahl as AutoChoice } from "../../../../lib/lukas-core/src/model/auto-selection";
-import { premiumKandidaten as premiumCandidates, setzePremiumKandidaten as setPremiumCandidates, beiModellWechsel as atModelSwitch } from "../../../../lib/lukas-core/src/model/escalation";
+import { modelChoiceNow, type ModelChoice, type ChoiceSlot } from "../../../../lib/lukas-core/src/model/model-selection";
+import { automaticChoice, setAutoChoice, autoChoiceNow, type AutoChoice } from "../../../../lib/lukas-core/src/model/auto-selection";
+import { premiumCandidates, setPremiumCandidates, atModelSwitch } from "../../../../lib/lukas-core/src/model/escalation";
 import { logger } from "./logger";
 
 // Every model change due to the premium escalation is also in the server log.
 atModelSwitch((w) => logger.info({ modellWechsel: w }, "Model change through escalation"));
 
-type CatalogModel = { id: string; name: string };
-type CatalogProvider = {
+export type CatalogModel = { id: string; name: string };
+export type CatalogProvider = {
   id: LukasProvider;
   name: string;
   verbunden: boolean;
@@ -30,7 +30,7 @@ type CatalogProvider = {
   modelle: CatalogModel[];
   fehler?: string;
 };
-type CatalogSlot = {
+export type CatalogSlot = {
   platz: ChoiceSlot;
   /** Selected information in the dashboard, if available. */
   gewaehlt?: string;
@@ -114,7 +114,7 @@ function providerList(): Array<Omit<CatalogProvider, "modelle">> {
 }
 
 /** All providers with connection status and, if connected, their models. */
-async function modelCatalog(newValue = false): Promise<CatalogProvider[]> {
+export async function modelCatalog(newValue = false): Promise<CatalogProvider[]> {
   const catalog = await loadCatalog(newValue);
   // Every fresh list updates the automatic choice. Empty lists (providers not available at the
   // moment) leave the previous choice.
@@ -126,13 +126,13 @@ async function modelCatalog(newValue = false): Promise<CatalogProvider[]> {
 }
 
 /** Automatically selected models (per task) as they apply. */
-function automaticSelected(): AutoChoice {
+export function isAutomaticallySelected(): AutoChoice {
   return autoChoiceNow();
 }
 
 let autoInterval: NodeJS.Timeout | null = null;
 /** At the start and every six hours thereafter: loading the catalogue, re-choose the automatic system. */
-function startAutoChoice(): void {
+export function startAutoChoice(): void {
   if (autoInterval) return;
   const run = () => void modelCatalog(true).catch((err) => logger.warn({ err }, "Automatic model selection failed"));
   run();
@@ -160,7 +160,7 @@ async function loadCatalog(newValue: boolean): Promise<CatalogProvider[]> {
 const PROFILE: ModelProfile[] = ["fast", "general", "reasoning", "code", "vision", "long_context"];
 
 /** What is the place, what is valid and what is actually going on. */
-function modelSlots(choice: ModelChoice = modelChoiceNow()): CatalogSlot[] {
+export function modelSlots(choice: ModelChoice = modelChoiceNow()): CatalogSlot[] {
   const slots: CatalogSlot[] = [{ platz: "haupt", gewaehlt: choice.haupt }];
   for (const p of PROFILE) {
     const field = profileField(p);
@@ -173,13 +173,13 @@ function modelSlots(choice: ModelChoice = modelChoiceNow()): CatalogSlot[] {
 }
 
 /** If the provider of a claim is connected, the choice would be quietly replaced. */
-function providerConnected(spec: string): boolean {
+export function providerConnected(spec: string): boolean {
   const id = spec.split(":")[0] as LukasProvider;
   return providerList().some((a) => a.id === id && a.verbunden);
 }
 
 /** Names of the connected providers (for self-image in the prompt). */
-function connectedProvider(): string[] {
+export function connectedProvider(): string[] {
   return providerList().filter((a) => a.verbunden).map((a) => a.name);
 }
 
@@ -188,7 +188,7 @@ export type { CatalogModel as KatalogModell };
 export type { CatalogProvider as KatalogAnbieter };
 export type { CatalogSlot as KatalogPlatz };
 export { modelCatalog as modellKatalog };
-export { automaticSelected as automatischGewaehlt };
+export { isAutomaticallySelected as automatischGewaehlt };
 export { startAutoChoice as starteAutoWahl };
 export { modelSlots as modellPlaetze };
 export { providerConnected as anbieterVerbunden };

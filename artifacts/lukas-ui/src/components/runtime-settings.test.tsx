@@ -3,9 +3,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { HerzschlagEinstellung as HeartbeatSetting, PremiumSchalter as PremiumToggle, type BetriebAntwort as RuntimeAnswer } from "./runtime-settings";
-import { serverAttrappe as serverMock } from "@/test/mock-server";
-import { SprachProvider as LanguageProvider } from "@/lib/i18n";
+import { HeartbeatSetting, PremiumToggle, type RuntimeAnswer } from "./runtime-settings";
+import { serverMock } from "@/test/mock-server";
+import { LanguageProvider } from "@/lib/i18n";
 
 function stand(b: Partial<RuntimeAnswer["betrieb"]> = {}, extra: Partial<RuntimeAnswer> = {}): RuntimeAnswer {
   const runtime = { herzschlagMin: 270, ruhetaktMin: 270, premiumErlaubt: false, ...b };

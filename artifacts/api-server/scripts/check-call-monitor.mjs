@@ -14,10 +14,10 @@ globalThis.monitorLogs = [];
 try {
   const stub = join(dir, 'db.mjs');
   writeFileSync(stub, `
-export const telefonAnrufe = {id:'id',kontextId:'kontextId'}, telefonNummern = {nummer:'nummer'};
+export const phoneCalls = {id:'id',kontextId:'kontextId'}, phoneNumbers = {nummer:'nummer'};
 export const eq = (field,value) => ({field,value});
 export const db = { select:()=>({from:table=>({where:condition=>({limit:async()=>{
- const rows=table===telefonAnrufe?[globalThis.liveCall]:[globalThis.liveContact];
+ const rows=table===phoneCalls?[globalThis.liveCall]:[globalThis.liveContact];
  return rows.filter(row=>row && row[condition.field]===condition.value);
 }})})}) };
 export const logger={

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libAutonomyTriggerMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
-import { goalsTable, approvals, meldungen as notifications, debugLogTable, autonomieStandTable as autonomyStandTable } from "@workspace/db";
+import { goalsTable, approvals, notifications, debugLogTable, autonomyStateTable } from "@workspace/db";
 import { eq, inArray, gte, desc } from "drizzle-orm";
 import { logger } from "./logger";
-import { ruhetakt as idleInterval } from "./runtime-settings";
+import { idleInterval } from "./runtime-settings";
 
 /*
  * Does this autonomous run even have to happen? Up until now, it has been running stubbornly every
@@ -26,7 +26,7 @@ let lastStand: string | null = null;
 let loaded = false;
 
 /** For tests only. */
-function triggerReset(): void {
+export function resetTriggers(): void {
   lastRun = 0;
   lastStand = null;
   loaded = false;
@@ -46,8 +46,8 @@ async function loadStand(): Promise<void> {
   try {
     const [line] = await db
       .select()
-      .from(autonomyStandTable)
-      .orderBy(desc(autonomyStandTable.id))
+      .from(autonomyStateTable)
+      .orderBy(desc(autonomyStateTable.id))
       .limit(1);
     if (line?.letzterLauf) {
       lastRun = new Date(line.letzterLauf).getTime();
@@ -102,7 +102,7 @@ async function newError(since: Date): Promise<number> {
   return kinds.size;
 }
 
-async function trigger(): Promise<{ starten: boolean; grund: string }> {
+export async function trigger(): Promise<{ starten: boolean; grund: string }> {
   await loadStand();
   const nowValue = Date.now();
   /*
@@ -167,7 +167,7 @@ async function trigger(): Promise<{ starten: boolean; grund: string }> {
  * Call after the run — not before it. See the head of the file: otherwise, each run will trigger the
  * next one.
  */
-async function recordRun(): Promise<void> {
+export async function recordRun(): Promise<void> {
   lastRun = Date.now();
   try {
     lastStand = (await worldview()).signatur;
@@ -185,14 +185,14 @@ async function recordRun(): Promise<void> {
   try {
     const [existing] = await db
       .select()
-      .from(autonomyStandTable)
-      .orderBy(desc(autonomyStandTable.id))
+      .from(autonomyStateTable)
+      .orderBy(desc(autonomyStateTable.id))
       .limit(1);
     const valuesValue = { letzterLauf: new Date(lastRun), stand: lastStand, updatedAt: new Date() };
     if (existing) {
-      await db.update(autonomyStandTable).set(valuesValue).where(eq(autonomyStandTable.id, existing.id));
+      await db.update(autonomyStateTable).set(valuesValue).where(eq(autonomyStateTable.id, existing.id));
     } else {
-      await db.insert(autonomyStandTable).values(valuesValue);
+      await db.insert(autonomyStateTable).values(valuesValue);
     }
   } catch (err) {
     logger.warn({ err }, "Autonomy status not storable");
@@ -200,6 +200,6 @@ async function recordRun(): Promise<void> {
 }
 
 // Preserve the existing module API for consumers.
-export { triggerReset as anlassZuruecksetzen };
+export { resetTriggers as anlassZuruecksetzen };
 export { trigger as anlass };
 export { recordRun as laufNotiert };

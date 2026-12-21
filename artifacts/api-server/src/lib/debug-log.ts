@@ -6,7 +6,7 @@
 // in-memory buffer would practically always be empty as soon as you look at it.
 
 import { db } from "@workspace/db";
-import { fehlerText as errorText } from "./error-message";
+import { errorText } from "./error-message";
 import { debugLogTable } from "@workspace/db";
 import { desc, gte } from "drizzle-orm";
 import { logger } from "./logger";
@@ -47,7 +47,7 @@ export async function getDebugLog(limit = 50): Promise<DebugLogEntry[]> {
  * same thing is the same, and everything that differs from case to case comes away — numbers, IDs,
  * UUIDs, addresses, paths, times.
  */
-function errorSignature(scope: string, message: string): string {
+export function errorSignature(scope: string, message: string): string {
   const core = message
     .toLowerCase()
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<id>")
@@ -60,7 +60,7 @@ function errorSignature(scope: string, message: string): string {
   return `${scope}::${core}`;
 }
 
-type FaultGroup = {
+export type FaultGroup = {
   signatur: string;
   scope: string;
   /** The last wording seen — that goes into diagnosis. */
@@ -74,7 +74,7 @@ type FaultGroup = {
  * basis for Lukas to notice what is happening — instead of seeing each entry individually and not in
  * context.
  */
-async function errorGroups(hours = 24, exceptScopes: string[] = []): Promise<FaultGroup[]> {
+export async function errorGroups(hours = 24, exceptScopes: string[] = []): Promise<FaultGroup[]> {
   const since = new Date(Date.now() - hours * 3600 * 1000);
   const rows = await db
     .select()

@@ -5,7 +5,7 @@ import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { subagentsTable, type Subagent as DbSubagent } from "@workspace/db";
 import { eq, desc, sql } from "drizzle-orm";
-import { LUKAS_TOOLS, mitPolicyHinweis as withPolicyHint } from "./lukas-tools";
+import { LUKAS_TOOLS, withPolicyHint } from "./lukas-tools";
 import { runLukasTurn } from "./lukas-brain";
 import { logger } from "./logger";
 
@@ -24,7 +24,7 @@ export { SUBAGENTS, type SubagentId } from "./subagent-profiles";
  * realizes that he has the same kind of job constantly, he should create his own role for it - and
  * find them next time. A team that is forgotten after every move is not one.
  */
-async function ownSubagents(): Promise<DbSubagent[]> {
+export async function ownSubagents(): Promise<DbSubagent[]> {
   try {
     return await db
       .select()
@@ -112,7 +112,7 @@ export async function createSubagent(opts: {
 }
 
 /** The list Lukas is looking at — basic roles and his own together. */
-async function subagentOverview(): Promise<string> {
+export async function subagentOverview(): Promise<string> {
   const lines = (Object.keys(SUBAGENTS) as SubagentId[]).map(
     (id) => `- ${id} (${SUBAGENTS[id].name}) — Grundrolle`,
   );
@@ -239,7 +239,7 @@ export async function runSubagent(
       options.signal?.throwIfAborted();
       const {directRoute}=await import("./ai/model-router");
       const {callLukasModel}=await import("./ai/model-client");
-      const {mitVerbrauchsAuftrag:withUsageJob}=await import("./usage-job");
+      const {withUsageJob}=await import("./usage-job");
       const reply=await withUsageJob("unteragent",undefined,()=>callLukasModel({
         route:directRoute(profile),quelle:"unteragent",allowFallback:false,
         tools:[],maxTokens:1300,signal:options.signal,messages:[

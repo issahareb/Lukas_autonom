@@ -7,9 +7,9 @@ import { useEffect, useSyncExternalStore } from "react";
  * (‘useWaitQuest’), everyone else reads only (‘useWit’): sidebar, switch in the sidehead, Lukas’
  * face and the overview show the same number without calling the same endpoint five times.
  */
-type PendingNotice = { id: number; betreff: string; text: string; dringend: boolean; createdAt: string; veraltet?: boolean; geprueftAt?: string | null };
-type PendingApproval = { id: number; tool: string; riskTier: string; argumentsPreview: string; expiresAt: string };
-type Pending = { meldungen: PendingNotice[]; freigaben: PendingApproval[]; gesamt: { meldungen: number; freigaben: number } };
+export type PendingNotice = { id: number; betreff: string; text: string; dringend: boolean; createdAt: string; veraltet?: boolean; geprueftAt?: string | null };
+export type PendingApproval = { id: number; tool: string; riskTier: string; argumentsPreview: string; expiresAt: string };
+export type Pending = { meldungen: PendingNotice[]; freigaben: PendingApproval[]; gesamt: { meldungen: number; freigaben: number } };
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 let stand: Pending | null = null;
@@ -20,7 +20,7 @@ const valid = (d: unknown): d is Pending =>
   !!d && typeof d === "object" && Array.isArray((d as Pending).meldungen) && Array.isArray((d as Pending).freigaben) &&
   typeof (d as Pending).gesamt?.meldungen === "number";
 
-async function updatePending() {
+export async function updatePending() {
   try {
     const token = localStorage.getItem("lukas_token");
     const r = await fetch(`${BASE}/api/lukas/wartet`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
@@ -29,11 +29,11 @@ async function updatePending() {
   } catch { /* Die letzte gültige Zahl bleibt stehen. */ }
 }
 
-function usePending() {
+export function usePending() {
   return useSyncExternalStore((h) => { listener.add(h); return () => listener.delete(h); }, () => stand, () => stand);
 }
 
-function usePendingQuery(interval = 15_000) {
+export function usePendingQuery(interval = 15_000) {
   useEffect(() => {
     void updatePending();
     const t = setInterval(() => { if (!document.hidden) void updatePending(); }, interval);
@@ -41,7 +41,7 @@ function usePendingQuery(interval = 15_000) {
   }, [interval]);
 }
 
-const pendingTotal = (w: Pending | null) => (w ? w.gesamt.meldungen + w.gesamt.freigaben : 0);
+export const pendingTotal = (w: Pending | null) => (w ? w.gesamt.meldungen + w.gesamt.freigaben : 0);
 
 // Preserve the existing module API for consumers.
 export type { PendingNotice as WartendeMeldung };

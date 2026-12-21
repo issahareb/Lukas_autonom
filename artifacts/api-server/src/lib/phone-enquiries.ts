@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libPhoneEnquiriesMessages as localizedCopy } from "../locales/de";
-import { telefonNummer as phoneNumber } from "./phone-number";
+import { phoneNumber } from "./phone-number";
 import { pool } from "@workspace/db";
 import { callLukasModel } from "./ai/model-client";
 import { directRoute } from "./ai/model-router";
 import { PhoneEnquiry, enquirySummarySchema, type EnquirySummary } from "./ai/phone-enquiry";
 import { sendEmail } from "./email";
 import { logger } from "./logger";
-import { profilJetzt as profileNow } from "./operator";
-import { auftraggeberName as requesterName } from "./sales";
+import { profileNow } from "./operator";
+import { requesterName } from "./sales";
 
 const EXTRACTION = localizedCopy.extractionCreateGermanConversationNoteClient;
 

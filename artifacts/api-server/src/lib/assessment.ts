@@ -24,10 +24,10 @@ import { libAssessmentMessages as localizedCopy } from "../locales/de";
  * give different feelings in different situations.
  */
 
-type Outcome = "gelungen" | "gescheitert" | "offen";
-type Author = "ich" | "anderer" | "umstand";
+export type Outcome = "gelungen" | "gescheitert" | "offen";
+export type Author = "ich" | "anderer" | "umstand";
 
-type Trigger = {
+export type Trigger = {
   ausgang: Outcome;
   urheber: Author;
   /** 0 = completely surprising ... 1 = exactly calculated */
@@ -46,7 +46,7 @@ type Trigger = {
   was: string;
 };
 
-type Emotion = {
+export type Emotion = {
   emotion: string;
   valence: number;
   intensity: number;
@@ -81,7 +81,7 @@ function direction(a: Trigger): number {
  * first maps to frustration never arrives at shame — and shame is the one that matters because it
  * changes behavior.
  */
-function score(a: Trigger): Emotion {
+export function score(a: Trigger): Emotion {
   const intensity = strength(a);
   const valence = direction(a);
   const done = (emotion: string, rationale: string, v = valence, i = intensity): Emotion => ({
@@ -181,7 +181,7 @@ const CIRCUMSTANCE =
 const OTHER =
   /\b(401|403|unauthorized|forbidden|kein Passwort hinterlegt|nicht gesetzt|fehlt|Guthaben|quota|abgelehnt|gesperrt)\b/i;
 
-function authorOff(reason: string): Author {
+export function inferAuthor(reason: string): Author {
   if (CIRCUMSTANCE.test(reason)) return "umstand";
   if (OTHER.test(reason)) return "anderer";
   return "ich";
@@ -193,4 +193,4 @@ export type { Author as Urheber };
 export type { Trigger as Anlass };
 export type { Emotion as Gefuehl };
 export { score as bewerte };
-export { authorOff as urheberAus };
+export { inferAuthor as urheberAus };

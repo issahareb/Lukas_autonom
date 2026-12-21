@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { t as translate } from "@/lib/i18n";
-type Nodes = {
+export type Nodes = {
   id: string;
   art: string;
   titel: string;
@@ -11,21 +11,21 @@ type Nodes = {
   datei: string;
   ordner: string;
 };
-type Edge = { von: string; nach: string; art: string; gewicht: number };
-type Brain = {
+export type Edge = { von: string; nach: string; art: string; gewicht: number };
+export type Brain = {
   stand: string;
   knoten: Nodes[];
   kanten: Edge[];
   zahlen: Record<string, number>;
 };
-type Room = {
+export type Room = {
   positionen: Float32Array;
   regionen: Uint8Array;
   grad: Uint32Array;
 };
 
 // Content areas, no claim about biological brain areas.
-const AREAS = [
+export const AREAS = [
   { name: "Erinnerungen", farbe: "#78baff", mitte: [-76, 20, 0] },
   { name: "Wissen", farbe: "#9f99ff", mitte: [70, 28, -8] },
   { name: "Erlebnisse", farbe: "#65d8ce", mitte: [-44, -63, 18] },
@@ -33,7 +33,7 @@ const AREAS = [
   { name: "Beziehungen", farbe: "#87c8bc", mitte: [77, -52, 12] },
   { name: "Gefühle", farbe: "#d7a1d8", mitte: [-57, 91, -18] },
 ] as const;
-const KINDS: Record<string, string> = {
+export const KINDS: Record<string, string> = {
   identitaet: "Identität",
   erinnerung: "Erinnerung",
   kategorie: "Kategorie",
@@ -50,7 +50,7 @@ const KINDS: Record<string, string> = {
   gefuehl: "Gefühl",
   meldung: "Meldung",
 };
-function area(art: string): number {
+export function area(art: string): number {
   if (["subjekt", "aussage"].includes(art)) return 1;
   if (["episode", "episodenart", "tagebuch", "meldung"].includes(art)) return 2;
   if (["ziel", "strategie"].includes(art)) return 3;
@@ -58,7 +58,7 @@ function area(art: string): number {
   if (art === "gefuehl") return 5;
   return 0;
 }
-const isHub = (art: string) =>
+export const isHub = (art: string) =>
   ["identitaet", "thema", "kategorie", "subjekt", "episodenart"].includes(art);
 export function hash(s: string): number {
   let h = 2166136261;
@@ -66,7 +66,7 @@ export function hash(s: string): number {
     h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return h >>> 0;
 }
-function normalize(g: Brain): Brain {
+export function normalize(g: Brain): Brain {
   if (!g || !Array.isArray(g.knoten) || !Array.isArray(g.kanten))
     throw new Error(translate("Invalid memory data."));
   const ids = new Set<string>();
@@ -104,7 +104,7 @@ function normalize(g: Brain): Brain {
 }
 
 /** Stable, bounded clustered layout. All iterations run in a module worker. */
-function create(g: Brain): Room {
+export function create(g: Brain): Room {
   const n = g.knoten.length;
   const positions = new Float32Array(n * 3);
   const regions = new Uint8Array(n);
@@ -238,7 +238,7 @@ function create(g: Brain): Room {
 }
 
 /** Undirected exploration of stored relations, restricted to visible nodes. */
-function environment(
+export function environment(
   g: Brain,
   start: string | null,
   visible: Set<string>,

@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { db, liveVerbrauchTable as liveUsageTable } from "@workspace/db";
+import { db, liveUsageTable } from "@workspace/db";
 import { sql } from "drizzle-orm";
 
-async function saveLiveUsage(input: {
+export async function saveLiveUsage(input: {
   id: string; model: string; quelle: string; sekunden: number | null;
   gestartetAt: Date; beendet: boolean;
 }): Promise<void> {

@@ -81,7 +81,7 @@ export function higgsfieldMediaType(model: string | null | undefined): Higgsfiel
 }
 
 /** The model list as text for the prompt — one source, not a second list. */
-function modelHintForPrompt(): string {
+export function modelHintForPrompt(): string {
   const line = (t: HiggsfieldMediaType) =>
     HIGGSFIELD_MODELS[t].map((m) => `  - ${m.id}: ${m.wofuer}`).join("\n");
   return `BILD-MODELLE:\n${line("image")}\n\nVIDEO-MODELLE:\n${line("video")}`;

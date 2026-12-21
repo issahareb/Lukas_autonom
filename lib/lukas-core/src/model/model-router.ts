@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelModelRouterMessages as localizedCopy } from "../locales/de.ts";
 import { logger } from "../logger";
-import { modellWahlJetzt as modelChoiceNow } from "./model-selection";
-import { autoWahlJetzt as autoChoiceNow } from "./auto-selection";
+import { modelChoiceNow } from "./model-selection";
+import { autoChoiceNow } from "./auto-selection";
 
 export type LukasProvider = "openai" | "anthropic" | "google" | "local";
 export type ModelProfile = "fast" | "general" | "reasoning" | "code" | "vision" | "long_context";
@@ -38,9 +38,9 @@ function parseModelSpec(spec: string, profile: ModelProfile, reason: string): Mo
     ? { provider: match[1].toLowerCase() as LukasProvider, model: match[2].trim(), profile, reason }
     : { provider: "openai", model: spec.trim(), profile, reason };
 }
-type ModelSource = "variable" | "dashboard" | "dashboard_haupt" | "variable_core" | "automatisch" | "standard";
+export type ModelSource = "variable" | "dashboard" | "dashboard_haupt" | "variable_core" | "automatisch" | "standard";
 /** Which information applies to a profile and where it comes from (see priority in model choice.ts). */
-function profileField(profile: ModelProfile): { spec: string; quelle: ModelSource } {
+export function profileField(profile: ModelProfile): { spec: string; quelle: ModelSource } {
   const explicit = nonEmpty(process.env["LUKAS_MODEL_" + profile.toUpperCase()]);
   // LUKAS_PUBLIC_MODEL belongs solely to the public portfolio widget.
   const legacyFast = profile === "fast" ? nonEmpty(process.env.LUKAS_FAST_MODEL) : undefined;
@@ -61,7 +61,7 @@ function profileField(profile: ModelProfile): { spec: string; quelle: ModelSourc
   return { spec: MODEL_DEFAULTS[profile], quelle: "standard" };
 }
 /** Optional output polish (voice) */
-function voiceField(): { spec: string; quelle: ModelSource } {
+export function voiceField(): { spec: string; quelle: ModelSource } {
   const explicit = nonEmpty(process.env.LUKAS_MODEL_VOICE);
   if (explicit) return { spec: explicit, quelle: "variable" };
   const choice = modelChoiceNow();

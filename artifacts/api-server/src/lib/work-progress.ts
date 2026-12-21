@@ -5,7 +5,7 @@ import { protectWorkspaceText, workspaceLogInput } from "./workspace-safety";
 import { withWorkspaceEvidence } from "./workspace-evidence";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isTaskContinuation } from "./ai/model-router";
-import { istMisserfolg as isFailure } from "./tool-result";
+import { isFailure } from "./tool-result";
 import { logger } from "./logger";
 import { isToolFreeTask } from "./tool-selection";
 import { isParallelRead } from "./tool-batch";

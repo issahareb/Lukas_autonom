@@ -109,35 +109,35 @@ try {
   globalThis.fetch = oldFetch;
   const stub = join(dir, 'stub.mjs');
   writeFileSync(stub, `
-export const db = {}, telefonNummern = {}, desc = () => {}, eq = () => {};
+export const db = {}, phoneNumbers = {}, desc = () => {}, eq = () => {};
 export async function reserveDirectAttempt() { throw Error("Webhook fixture cannot initiate billable work"); }
 export const logger = { warn(...args){ globalThis.telefonLogs?.push(args); }, info(...args){ globalThis.telefonLogs?.push(args); }, error(){} };
 import OpenAI from "openai";
 export const openai = new OpenAI({ apiKey: "local-test-only", webhookSecret: process.env.OPENAI_WEBHOOK_SECRET });
 export class LiveSessionError extends Error { constructor(message, accepted = false) { super(message); this.accepted = accepted; } }
-export const nimmAn = async (...args) => {
+export const acceptCall = async (...args) => {
   globalThis.acceptedCalls.push(args);
   if (globalThis.acceptGate) await globalThis.acceptGate;
   if (globalThis.acceptFailure) throw new Error("temporary provider failure");
   if (globalThis.acceptTerminalFailure) throw new LiveSessionError("sideband unavailable after accept", true);
   return "oeffentlich";
 };
-export const weiseAb = async () => { globalThis.rejectedCalls++; };
-export const nummerAusSip = () => 'untrusted', normalisiere = s => s.replace(/[^0-9]/g, '');
-export const letzteAnrufe = async () => [], protokolliere = async () => {};
-export const telnyxStatusEingang = async (...args) => { globalThis.statusCalls.push(args); return true; }, aktualisiereAnruf = async () => {};
-export const telnyxAufnahmeEingang = async (...args) => { globalThis.recordingCalls.push(args); };
-export class TelefonAufnahmeFehler extends Error {}
-export const hinweisAnruf = async () => ({});
-export const telefonHinweis = async () => "Hinweis übermittelt";
-export const mithoerenTicketAntwort = async (_req, res) => res.status(409).json({ error: "not running" });
-export const mithoerenAntwort = async (_req, res) => res.status(409).json({ error: "not running" });
-export const ladeTelefonAufnahme = async () => { globalThis.mediaAccess++; return new Response('test-audio', { headers: { 'content-type': 'audio/mpeg' } }); };
-export const twilioZugang = () => null, twilioStand = async () => ({}), twilioEinrichten = async () => [], starteAnruf = async () => '';
+export const rejectCall = async () => { globalThis.rejectedCalls++; };
+export const numberFromSip = () => 'untrusted', normalize = s => s.replace(/[^0-9]/g, '');
+export const lastCalls = async () => [], log = async () => {};
+export const telnyxStatusInbox = async (...args) => { globalThis.statusCalls.push(args); return true; }, updateCall = async () => {};
+export const telnyxRecordingInbox = async (...args) => { globalThis.recordingCalls.push(args); };
+export class PhoneRecordingError extends Error {}
+export const getActiveCallForHint = async () => ({});
+export const phoneHint = async () => "Hinweis übermittelt";
+export const handleMonitorTicket = async (_req, res) => res.status(409).json({ error: "not running" });
+export const handleCallMonitoring = async (_req, res) => res.status(409).json({ error: "not running" });
+export const loadPhoneRecording = async () => { globalThis.mediaAccess++; return new Response('test-audio', { headers: { 'content-type': 'audio/mpeg' } }); };
+export const twilioAccess = () => null, twilioStatus = async () => ({}), twilioConfigure = async () => [], startCall = async () => '';
 export class SmsInputError extends Error {}
 export const recordInboundSms = async () => { throw new Error("Voice callbacks cannot record SMS"); };
 export const receiptToken = () => null, validSmsReference = () => false, checkSmsDelivery = async () => 'ineligible';
-export const sendeSms = async () => ({}), letzteSms = async () => [], zugangVorhanden = () => false, nimmSmsEntgegen = async () => ({}), meldeDichBeimBetreiber = async () => {}, recordDebugEvent = () => {};
+export const sendSms = async () => ({}), listSms = async () => [], hasSmsCredentials = () => false, receiveSms = async () => ({}), notifyOperator = async () => {}, recordDebugEvent = () => {};
 `);
   const routes = join(dir, 'routes.mjs');
   await build({ entryPoints: ['src/routes/phone.ts'], outfile: routes, bundle: true, platform: 'node', format: 'esm', packages: 'external', plugins: [{ name: 'test-adapters', setup(b) {

@@ -21,13 +21,13 @@ writeFileSync(
   `const t = (name) => ({ __name: name });
 export const goalsTable = t("goals");
 export const approvals = t("approvals");
-export const meldungen = t("meldungen");
+export const notifications = t("meldungen");
 export const debugLogTable = t("debug");
 export const eq = () => () => true;
 export const inArray = () => () => true;
 export const gte = (_f, wert) => (z) => new Date(z.createdAt).getTime() >= new Date(wert).getTime();
 export const logger = { info() {}, warn() {}, error() {}, debug() {} };
-export const tageskostenTable = new Proxy({}, { get: (_t, k) => String(k) });
+export const dailyCostsTable = new Proxy({}, { get: (_t, k) => String(k) });
 export const sql = () => ({});
 export const desc = () => ({});
 
@@ -35,7 +35,7 @@ export const desc = () => ({});
  * Persist idle backoff so restarting the service does not trigger a full agent run.
  */
 globalThis.__stand = [];
-export const autonomieStandTable = t("stand");
+export const autonomyStateTable = t("stand");
 
 // Stub the SDK response and usage receipt.
 globalThis.__usage = {};

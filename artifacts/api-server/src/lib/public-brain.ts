@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { Gehirn as Brain } from './brain';
+import type { Brain } from './brain';
 
 /** Only topology crosses the public boundary. Never spread a private record. */
 export type PublicBrain = {

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libNotifyMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
-import { meldungen as notifications, type Meldung as Notice } from "@workspace/db";
+import { notifications, type Notice } from "@workspace/db";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { NoticeUnavailable, ordinaryNotice } from "./notification-policy";
 import { logger } from "./logger";
-import { normalisiereBetreff as normalizeSubject, meldungIstVeraltet as noticeIsStale } from "./notification-status";
+import { normalizeSubject, noticeIsStale } from "./notification-status";
 
 /*
  * What Lukas needs from Operator. In autonomous running, he works alone. If he needs something that
@@ -35,7 +35,7 @@ async function alreadyPending(subject: string): Promise<Notice | undefined> {
   return rows.find(m => normalizeSubject(m.betreff) === normalizeSubject(subject));
 }
 
-async function reportYouDuringOperator(opts: {
+export async function notifyOperator(opts: {
   betreff: string;
   text: string;
   dringend?: boolean;
@@ -78,7 +78,7 @@ async function reportYouDuringOperator(opts: {
  * urgent: true is not a drama, but the truth about the object - someone is waiting for answer, and
  * the message list sorts urgent visible up.
  */
-async function enquiryFromWebsite(opts: {
+export async function notifyWebsiteEnquiry(opts: {
   name: string;
   email: string;
   projektart: string;
@@ -131,7 +131,7 @@ async function enquiryFromWebsite(opts: {
  * it's now. recent confirmed messages, long ago unchecked ones. Within these groups: urgent first,
  * then the oldest.
  */
-async function pendingNotifications(limit = 5): Promise<Notice[]> {
+export async function pendingNotifications(limit = 5): Promise<Notice[]> {
   const rows = await db
     .select()
     .from(notifications)
@@ -141,24 +141,24 @@ async function pendingNotifications(limit = 5): Promise<Notice[]> {
     Number(b.dringend) - Number(a.dringend) || a.createdAt.getTime() - b.createdAt.getTime()).slice(0, limit);
 }
 
-async function confirmNotice(id: number): Promise<Notice> {
+export async function confirmNotice(id: number): Promise<Notice> {
   const [row] = await db.update(notifications).set({ geprueftAt: new Date() })
     .where(and(eq(notifications.id, id), eq(notifications.status, "offen"), ordinaryNotice())).returning();
   if (!row) throw new Error(localizedCopy.confirmNoticeOpenMessageNotFound);
   return row;
 }
 
-async function listNotifications(): Promise<Notice[]> {
+export async function listNotifications(): Promise<Notice[]> {
   return db.select().from(notifications).orderBy(desc(notifications.createdAt)).limit(200);
 }
 
-async function pendingCount(): Promise<number> {
+export async function pendingCount(): Promise<number> {
   const rows = await db.select().from(notifications).where(eq(notifications.status, "offen"));
   return rows.length;
 }
 
 /** Operator responds. So the message is done — the response goes to Lukas. */
-async function answerNotice(id: number, answer: string): Promise<Notice> {
+export async function answerNotice(id: number, answer: string): Promise<Notice> {
   const [row] = await db
     .update(notifications)
     .set({
@@ -180,7 +180,7 @@ async function answerNotice(id: number, answer: string): Promise<Notice> {
  * dead end: Lukas asks, operator answers, and the answer never arrives. That's the difference
  * between a mailbox and a complaint box.
  */
-async function newAnswers(): Promise<string> {
+export async function newReplies(): Promise<string> {
   const rows = await db
     .select()
     .from(notifications)
@@ -208,11 +208,11 @@ async function newAnswers(): Promise<string> {
 }
 
 // Preserve the existing module API for consumers.
-export { reportYouDuringOperator as meldeDichBeimBetreiber };
-export { enquiryFromWebsite as anfrageVonWebsite };
+export { notifyOperator as meldeDichBeimBetreiber };
+export { notifyWebsiteEnquiry as anfrageVonWebsite };
 export { pendingNotifications as offeneMeldungen };
 export { confirmNotice as bestaetigeMeldung };
 export { listNotifications as listeMeldungen };
 export { pendingCount as offeneAnzahl };
 export { answerNotice as beantworteMeldung };
-export { newAnswers as neueAntworten };
+export { newReplies as neueAntworten };

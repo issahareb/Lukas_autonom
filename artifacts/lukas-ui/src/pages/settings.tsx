@@ -7,17 +7,17 @@ import { Check, Download, Loader2, RotateCcw, SlidersHorizontal, Sparkles, Trian
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Seite as Page, Karte as Card, Fehler as ErrorValue } from "@/components/page";
-import { ErinnerungsImport as MemoryImport } from "@/components/memory-import";
-import { Modellwahl as ModelSelection } from "@/components/model-selection";
-import { KiVerbinden as AiConnect } from "@/components/connect-ai";
+import { Page, Card, Error as ErrorValue } from "@/components/page";
+import { MemoryImport } from "@/components/memory-import";
+import { ModelSelection } from "@/components/model-selection";
+import { AiConnect } from "@/components/connect-ai";
 import { LanguageSelect } from "@/components/language-select";
-import { useSprache as useLanguage, useT } from "@/lib/i18n";
-import { HerzschlagEinstellung as HeartbeatSetting, PremiumSchalter as PremiumToggle } from "@/components/runtime-settings";
-import { useEinrichtung as useSetup } from "@/components/setup-gate";
-import { api, ladeExportHerunter as loadExportDown, type Profil as Profile } from "@/lib/lukas-api";
+import { useLanguage, useT } from "@/lib/i18n";
+import { HeartbeatSetting, PremiumToggle } from "@/components/runtime-settings";
+import { useSetup } from "@/components/setup-gate";
+import { api, downloadExport, type Profile } from "@/lib/lukas-api";
 import "./setup-wizard.css";
-import { URHEBER as AUTHOR, URHEBER_ZEILE as AUTHOR_LINE } from "@/lib/author";
+import { AUTHOR, AUTHOR_LINE } from "@/lib/author";
 
 /*
  * Settings: Profile, models, bringing memories, export, resetting. Resetting only deletes personal
@@ -63,7 +63,7 @@ export default function Settings() {
 
   const exportData = async () => {
     setLoading("export"); setError(null);
-    try { await loadExportDown(); setExported(true); }
+    try { await downloadExport(); setExported(true); }
     catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Export failed")); }
     finally { setLoading(null); }
   };

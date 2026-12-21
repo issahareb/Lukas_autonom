@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useSprache as useLanguage, useT } from "@/lib/i18n";
+import { useLanguage, useT } from "@/lib/i18n";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -15,13 +15,13 @@ import {
   GitPullRequest,
 } from "lucide-react";
 import {
-  Seite as Page,
-  Karte as Card,
+  Page,
+  Card,
   Chip,
-  Leer,
-  Laedt as Loading,
-  Fehler as ErrorValue,
-  staffel as stagger,
+  EmptyState,
+  Loading,
+  Error as ErrorValue,
+  stagger,
 } from "@/components/page";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -490,7 +490,7 @@ export default function Proposals() {
       )}
 
       {!loading && !error && open.length === 0 && review.length === 0 && (
-        <Leer
+        <EmptyState
           icon={Lightbulb}
           titel={t("Nothing pending")}
           hinweis={t(

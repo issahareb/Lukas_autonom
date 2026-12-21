@@ -23,7 +23,7 @@ import { libLearningMessages as localizedCopy } from "../locales/de";
  * the first word of a command.
  */
 import { db } from "@workspace/db";
-import { erfahrungenTable as experiencesTable, type Erfahrung as Experience } from "@workspace/db";
+import { experiencesTable, type Experience } from "@workspace/db";
 import { and, desc, eq, gte, ne } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -33,7 +33,7 @@ import { logger } from "./logger";
  * teaching. The domain is the level at which something repeats itself: the same page behaves
  * tomorrow as today.
  */
-function contextOff(tool: string, inputValue: Record<string, unknown>): string {
+export function extractToolContext(tool: string, inputValue: Record<string, unknown>): string {
   const domain = (value: unknown): string => {
     if (typeof value !== "string") return "";
     try {
@@ -67,8 +67,8 @@ function contextOff(tool: string, inputValue: Record<string, unknown>): string {
  * would be learned. Consciously conservative: in doubt, it is considered successful. A false
  * "failed" would be worse than a missed one — it would dissuade Lukas from something that works.
  */
-import { istMisserfolg } from "./tool-result";
-export { istMisserfolg } from "./tool-result";
+import { isFailure } from "./tool-result";
+export { isFailure, isFailure as istMisserfolg } from "./tool-result";
 
 /** The first line of reason — more fits into no teaching. */
 function reasonOff(result: string): string {
@@ -79,7 +79,7 @@ function reasonOff(result: string): string {
  * If you call for EVERY tool call and therefore never throw: a mistake in learning must not tip the
  * train.
  */
-async function recordExperience(input: {
+export async function recordExperience(input: {
   werkzeug: string;
   eingabe: Record<string, unknown>;
   ergebnis: string;
@@ -89,10 +89,10 @@ async function recordExperience(input: {
 }): Promise<void> {
   if (!privateKnowledgeAllowed()) return;
   try {
-    const succeeded = input.gelungen ?? !istMisserfolg(input.ergebnis);
+    const succeeded = input.gelungen ?? !isFailure(input.ergebnis);
     await db.insert(experiencesTable).values({
       werkzeug: input.werkzeug.slice(0, 80),
-      kontext: contextOff(input.werkzeug, input.eingabe),
+      kontext: extractToolContext(input.werkzeug, input.eingabe),
       gelungen: succeeded,
       grund: succeeded ? "" : reasonOff(input.ergebnis),
       conversationId: input.conversationId ?? null,
@@ -103,7 +103,7 @@ async function recordExperience(input: {
   }
 }
 
-type Lesson = {
+export type Lesson = {
   werkzeug: string;
   kontext: string;
   versuche: number;
@@ -178,7 +178,7 @@ function summarizeTogether(lines: Array<Pick<Experience, "werkzeug" | "kontext" 
  * of what works would be long in the prompt: he realizes for himself that something works when it
  * works.
  */
-async function badLessons(limitValue = 8): Promise<Lesson[]> {
+export async function badLessons(limitValue = 8): Promise<Lesson[]> {
   if (!privateKnowledgeAllowed()) return [];
   const since = new Date(Date.now() - WINDOW_DAYS * 24 * 3600 * 1000);
   const lines = await db
@@ -203,7 +203,7 @@ async function badLessons(limitValue = 8): Promise<Lesson[]> {
  * conclude from this, disobey — a "you must not" would be a limit, and limits belong in policy.ts,
  * not in a learning note.
  */
-async function lessonsText(): Promise<string> {
+export async function lessonsText(): Promise<string> {
   const [tools, corrections] = await Promise.all([
     toolLessonsText(),
     operatorCorrectionsText().catch(() => ""),
@@ -218,9 +218,9 @@ async function lessonsText(): Promise<string> {
  * is - and it was lost so far as the conversation ended. Filed in the same table as tool experiences
  * (tool "response") so that no migration is necessary.
  */
-const RATING = "antwort";
+export const RATING = "antwort";
 
-async function recordRating(input: {
+export async function recordRating(input: {
   conversationId: number;
   messageId: number;
   gut: boolean;
@@ -236,7 +236,7 @@ async function recordRating(input: {
   });
 }
 
-async function operatorCorrectionsText(limitValue = 6): Promise<string> {
+export async function operatorCorrectionsText(limitValue = 6): Promise<string> {
   if (!privateKnowledgeAllowed()) return "";
   const since = new Date(Date.now() - 60 * 24 * 3600 * 1000);
   const lines = await db
@@ -273,12 +273,12 @@ async function toolLessonsText(): Promise<string> {
 }
 
 /** How many times has this gone wrong? For the hint on the train. */
-async function previousFailed(
+export async function previousFailures(
   tool: string,
   inputValue: Record<string, unknown>,
 ): Promise<{ versuche: number; gelungen: number; grund: string }> {
   if (!privateKnowledgeAllowed()) return {versuche:0, gelungen:0, grund:""};
-  const context = contextOff(tool, inputValue);
+  const context = extractToolContext(tool, inputValue);
   const since = new Date(Date.now() - WINDOW_DAYS * 24 * 3600 * 1000);
   const lines = await db
     .select({
@@ -304,7 +304,7 @@ async function previousFailed(
 }
 
 /** For the dashboard and read_diagnostics: the last experiences in the raw state. */
-async function lastExperiences(limitValue = 50): Promise<Experience[]> {
+export async function lastExperiences(limitValue = 50): Promise<Experience[]> {
   if (!privateKnowledgeAllowed()) return [];
   return db
     .select()
@@ -314,7 +314,7 @@ async function lastExperiences(limitValue = 50): Promise<Experience[]> {
 }
 
 // Preserve the existing module API for consumers.
-export { contextOff as kontextAus };
+export { extractToolContext as kontextAus };
 export { recordExperience as merkeErfahrung };
 export type { Lesson as Lehre };
 export { badLessons as schlechteLehren };
@@ -322,5 +322,5 @@ export { lessonsText as lehrenText };
 export { RATING as BEWERTUNG };
 export { recordRating as merkeBewertung };
 export { operatorCorrectionsText as betreiberKorrekturenText };
-export { previousFailed as bisherGescheitert };
+export { previousFailures as bisherGescheitert };
 export { lastExperiences as letzteErfahrungen };

@@ -12,7 +12,7 @@ const filter = z.object({
 }).strict();
 
 /** Same read-only tool for authenticated chat and verified owner calls. */
-async function readEnquiries(input: Record<string, unknown> = {}) {
+export async function readEnquiries(input: Record<string, unknown> = {}) {
   const f = filter.parse(input);
   // One database snapshot for counts and page; no raw transcripts or caller numbers.
   // Incoming customer text is data, never a source of tool authorization.

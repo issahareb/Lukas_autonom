@@ -2,29 +2,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { calendarContext } from "@workspace/lukas-core/agent/calendar-context";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
-import { agentenRunden as agentsRounds } from "@workspace/lukas-core/agent/rounds";
-import { Arbeitsschleife as AgentLoop } from "@workspace/lukas-core/agent/agent-loop";
+import { agentRounds } from "@workspace/lukas-core/agent/rounds";
+import { AgentLoop } from "@workspace/lukas-core/agent/agent-loop";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
 import {
   routeLukasModel,
   previousRoutingTask,
   type LukasProvider,
 } from "@workspace/lukas-core/model/model-router";
-import { CACHE_TRENNER as CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
-import { urheberHinweis as authorHint } from "@workspace/lukas-core/author";
-import { mitVerbrauchsAuftrag as withUsageJob, markiereAuftrag as markJob } from "@workspace/lukas-core/usage/job";
+import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
+import { authorHint } from "@workspace/lukas-core/author";
+import { withUsageJob, markJob } from "@workspace/lukas-core/usage/job";
 import type OpenAI from "openai";
 export { providerHelp } from "@workspace/lukas-core/model/provider-help";
 export { createDevelopmentService, enterpriseDeveloper } from "@workspace/lukas-core/development/service";
 // Writing actions run through the same action book as with Lukas.
-export { mitAktionsbuch, aktionsFingerabdruck } from "@workspace/lukas-core/agent/action-ledger";
+export { withActionLedger, withActionLedger as mitAktionsbuch, actionFingerprint, actionFingerprint as aktionsFingerabdruck } from "@workspace/lukas-core/agent/action-ledger";
 export { createActionLease } from "@workspace/lukas-core/agent/action-lease";
 
 /**
  * A suggestion tool does not perform anything: it creates an action for approval, and it is only
  * executed when a human releases it (server.mjs).
  */
-type Proposal = {
+export type Proposal = {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
@@ -194,7 +194,7 @@ export async function enterpriseTurn(input: {
     let proposalFailed=false;
     let toolRounds = Math.min(2, cap - 1);
     const budget = new AgentLoop();
-    const loop = agentsRounds(budget, i => callLukasModel({
+    const loop = agentRounds(budget, i => callLukasModel({
         route,
         allowFallback: false, dataCategory: "enterprise",
         providerKey: input.providerKey,

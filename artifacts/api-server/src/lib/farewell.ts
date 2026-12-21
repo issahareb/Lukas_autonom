@@ -21,16 +21,16 @@
 import type { Server } from "node:http";
 import { pool } from "@workspace/db";
 import { logger } from "./logger";
-import { verbrauchLeeren as usageClear } from "./usage-source";
+import { drainUsageWrites } from "./usage-source";
 
 let weGo = false;
 
 /** Is a shutdown happening? The health sample asks. */
-function isShuttingDown(): boolean {
+export function isShuttingDown(): boolean {
   return weGo;
 }
 
-function setFarewellOne(
+export function installShutdownHandlers(
   server: Server,
   timerStop: () => void | Promise<void>,
 ): void {
@@ -70,7 +70,7 @@ function setFarewellOne(
     server.close(() => {
       logger.info("All requests terminated — language connections closed");
       stopped
-        .then(() => usageClear())
+        .then(() => drainUsageWrites())
         .then(() => pool.end())
         .catch((err) => logger.warn({ err }, "The pool did not close cleanly"))
         .finally(() => { clearTimeout(emergency); process.exit(0); });
@@ -114,4 +114,4 @@ function setFarewellOne(
 
 // Preserve the existing module API for consumers.
 export { isShuttingDown as istImAbschied };
-export { setFarewellOne as richteAbschiedEin };
+export { installShutdownHandlers as richteAbschiedEin };

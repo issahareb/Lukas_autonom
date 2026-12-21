@@ -6,7 +6,7 @@ const {outputFiles} = await build({
   bundle:true,platform:'node',format:'cjs',write:false,
   plugins:[{name:'mock-images',setup(b){
     b.onResolve({filter:/image-storage$/},()=>({path:'test',namespace:'mock'}));
-    b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const bildschirmfotoErlaubt=()=>false, merkeBild=()=>{throw Error("unexpected image")};'}));
+    b.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const screenshotAllowed=()=>false, recordImage=()=>{throw Error("unexpected image")};'}));
   }}]
 });
 const out={}; const {createRequire}=await import('node:module');

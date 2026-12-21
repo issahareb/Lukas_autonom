@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libMcpImagesMessages as localizedCopy } from "../locales/de";
-import { bildschirmfotoErlaubt as screenshotAllowed, merkeBild as recordImage } from "./image-storage";
+import { screenshotAllowed, recordImage } from "./image-storage";
 import { observeFile } from "./workspace-evidence";
 import { rasterInfo } from "@workspace/lukas-core/agent/raster";
 import { protectWorkspaceText } from "./workspace-safety";

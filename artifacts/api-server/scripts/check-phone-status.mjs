@@ -12,7 +12,7 @@ let pool, restartPool, client, schema;
 const oldUrl = process.env.DATABASE_URL;
 try {
   const stub = join(dir, "stub.mjs");
-  writeFileSync(stub, "export const db={select:()=>({from:()=>({where:()=>({orderBy:()=>({limit:n=>({offset:async offset=>(globalThis.telefonStatusRows??[]).slice(offset,offset+n)})})})})})}, telefonAnrufe={}, messages={}, conversations={};");
+  writeFileSync(stub, "export const db={select:()=>({from:()=>({where:()=>({orderBy:()=>({limit:n=>({offset:async offset=>(globalThis.telefonStatusRows??[]).slice(offset,offset+n)})})})})})}, phoneCalls={}, messages={}, conversations={};");
   const out = join(dir, "pure.mjs");
   await build({ stdin: { contents: 'export * from "./src/lib/phone-status.ts"; export * from "./src/lib/current-call.ts";', resolveDir: process.cwd(), loader: "ts" }, outfile: out, bundle: true,
     platform: "node", format: "esm", packages: "external", alias: { "@workspace/db": stub } });

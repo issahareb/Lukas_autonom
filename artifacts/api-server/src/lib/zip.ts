@@ -35,9 +35,9 @@ function dosTime(d: Date): { zeit: number; datum: number } {
   };
 }
 
-type ZipFile = { pfad: string; inhalt: string | Buffer };
+export type ZipFile = { pfad: string; inhalt: string | Buffer };
 
-function packZip(files: ZipFile[], stand = new Date()): Buffer {
+export function packZip(files: ZipFile[], stand = new Date()): Buffer {
   const { zeit: time, datum } = dosTime(stand);
   const pieces: Buffer[] = [];
   const directory: Buffer[] = [];

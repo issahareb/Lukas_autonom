@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { SprachProvider as LanguageProvider, useSprache as useLanguage } from "@/lib/i18n";
+import { LanguageProvider, useLanguage } from "@/lib/i18n";
 import Memory from "./memory";
 
 const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn(), remove: vi.fn() }));

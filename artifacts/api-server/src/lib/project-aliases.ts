@@ -26,10 +26,10 @@ function loadProjects(): Project[] {
     return [];
   }
 }
-const PROJECTS: Project[] = loadProjects();
+export const PROJECTS: Project[] = loadProjects();
 const basis = (s: string) => s.normalize("NFKC").toLowerCase().trim()
   .replace(/^https?:\/\//, "").replace(/\/$/, "").replace(/[ _-]+/g, " ");
-function projectForAlias(s: string) {
+export function projectForAlias(s: string) {
   // Resolve URLs by their parsed authority, never by a matching substring.
   // A project page is still the same project; a lookalike host or userinfo is not.
   if (/^https?:\/\//i.test(s.trim())) {
@@ -44,7 +44,7 @@ function projectForAlias(s: string) {
   const key = basis(s);
   return PROJECTS.find(p => p.aliases.some(a => basis(a) === key));
 }
-function projectsInText(text: string) {
+export function projectsInText(text: string) {
   const s = text.normalize("NFKC").toLowerCase();
   const urls = s.match(/https?:\/\/[^\s<>"']+/g) ?? [];
   const urlProjects = urls.map(url => projectForAlias(url.replace(/[),;!?.]+$/, ""))).filter(Boolean);
@@ -54,17 +54,17 @@ function projectsInText(text: string) {
     return new RegExp(`(?<![\\p{L}\\p{N}_.@:/-])${pattern}(?![\\p{L}\\p{N}_@-]|\\.[\\p{L}\\p{N}]|:\\d)`, "u").test(plain);
   }));
 }
-function projectKey(s: string): string {
+export function projectKey(s: string): string {
   return projectForAlias(s)?.id ?? s.trim().toLowerCase().replace(/\s+/g, "_").slice(0, 120);
 }
-function aliasKey(keys: string[]): string[] {
+export function aliasKey(keys: string[]): string[] {
   return [...new Set(keys.flatMap(k => {
     const p = projectForAlias(k);
     return p ? [p.id, ...p.aliases.flatMap(a => [a, "https://" + a, "https://" + a + "/"])
       .map(a => a.trim().toLowerCase().replace(/\s+/g, "_"))] : [k];
   }))];
 }
-function projectContext(query: string): string {
+export function projectContext(query: string): string {
   return projectsInText(query).map(p => `[Projekt ${p.id}] ${p.titel}; Domain: ${p.domain}; Repository: ${p.repository}. ` +
     localizedCopy.joinProjectContextTheseNamesBelongSameProject).join("\n");
 }

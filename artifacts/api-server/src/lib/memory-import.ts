@@ -15,11 +15,11 @@ import { callLukasModel } from "./ai/model-client";
 import { directRoute } from "./ai/model-router";
 import { logger } from "./logger";
 
-const PROVIDER = ["chatgpt", "claude", "gemini", "copilot", "perplexity", "grok", "lukas", "sonstige"] as const;
-type Provider = (typeof PROVIDER)[number];
-const CATEGORIES = ["personal", "beruf", "projekte", "vorlieben", "kontakte", "sonstiges"] as const;
+export const PROVIDER = ["chatgpt", "claude", "gemini", "copilot", "perplexity", "grok", "lukas", "sonstige"] as const;
+export type Provider = (typeof PROVIDER)[number];
+export const CATEGORIES = ["personal", "beruf", "projekte", "vorlieben", "kontakte", "sonstiges"] as const;
 
-type MemoryProposal = { inhalt: string; kategorie: string; wichtigkeit: number };
+export type MemoryProposal = { inhalt: string; kategorie: string; wichtigkeit: number };
 
 const MAX_TEXT = 120_000;
 const MAX_ENTRIES = 400;
@@ -38,7 +38,7 @@ function clean(e: Partial<MemoryProposal>): MemoryProposal | null {
 }
 
 /** Without model: lines and counting points as a memory. */
-function splitSimple(text: string): MemoryProposal[] {
+export function splitSimple(text: string): MemoryProposal[] {
   return text
     .split(/\r?\n/)
     .map((z) => z.replace(/^\s*(?:[-*•–]|\d+[.)])\s*/, "").trim())
@@ -50,7 +50,7 @@ function splitSimple(text: string): MemoryProposal[] {
 
 const INSTRUCTION = localizedCopy.instructionBreakDownExportedReminderText;
 
-async function splitMemories(text: string, provider: unknown): Promise<{ anbieter: Provider; vorschlaege: MemoryProposal[]; methode: "modell" | "zeilen" }> {
+export async function splitMemories(text: string, provider: unknown): Promise<{ anbieter: Provider; vorschlaege: MemoryProposal[]; methode: "modell" | "zeilen" }> {
   if (!privateKnowledgeAllowed()) throw new Error("Personal memory unavailable in this task.");
   const a = alsProvider(provider);
   const raw = String(text ?? "").slice(0, MAX_TEXT).trim();
@@ -76,7 +76,7 @@ async function splitMemories(text: string, provider: unknown): Promise<{ anbiete
   return { anbieter: a, vorschlaege: splitSimple(raw), methode: "zeilen" };
 }
 
-async function saveMemories(entries: unknown, provider: unknown): Promise<number> {
+export async function saveMemories(entries: unknown, provider: unknown): Promise<number> {
   if (!privateKnowledgeAllowed()) throw new Error("Personal memory unavailable in this task.");
   const a = alsProvider(provider);
   const list = (Array.isArray(entries) ? entries : []).map((e) => clean(e as Partial<MemoryProposal>)).filter((e): e is MemoryProposal => !!e).slice(0, MAX_ENTRIES);

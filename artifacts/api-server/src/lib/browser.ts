@@ -156,7 +156,7 @@ export async function ensureBrowser(): Promise<void> {
   await runningSetup;
 }
 
-type BrowseResult = {
+export type BrowseResult = {
   ok: boolean;
   fehler?: string;
   status?: number | null;
@@ -213,7 +213,7 @@ export async function renderPage(url: string, scrolls = 12): Promise<BrowseResul
 
 // ── BEDIENEN ────────────────────────────────────────────────────────────────
 
-type Step = {
+export type Step = {
   art: "oeffne" | "klicke" | "tippe" | "taste" | "waehle" | "lade_hoch" | "scrolle" | "warte";
   wahl?: string;
   url?: string;
@@ -226,7 +226,7 @@ type Step = {
   timeout?: number;
 };
 
-type OperationResult = {
+export type OperationResult = {
   ok: boolean;
   fehler?: string;
   url?: string;
@@ -243,7 +243,7 @@ type OperationResult = {
  * the environment of THE CONTAINER. They are therefore neither in the step plan nor in the
  * conversation; in the plan only {{USER}} or {{PASSWORT}}.
  */
-async function operatePage(
+export async function operatePage(
   session: string,
   steps: Step[],
   access?: Record<string, string>,

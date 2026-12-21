@@ -10,10 +10,10 @@ import { Check, Loader2 } from "lucide-react";
  * or the line bouncing underneath. With layoutId, the same button can wander over steps (Facilities
  * Assistant).
  */
-type KnopfState = "bereit" | "laedt" | "ok";
+export type ButtonState = "bereit" | "laedt" | "ok";
 
 type Props = Omit<HTMLMotionProps<"button">, "children"> & {
-  zustand?: KnopfState;
+  zustand?: ButtonState;
   /** Content in the "ready" state (text, optionally with symbol). */
   children: ReactNode;
   laedtText?: ReactNode;
@@ -31,7 +31,7 @@ type Props = Omit<HTMLMotionProps<"button">, "children"> & {
 
 const SPRING = { type: "spring", stiffness: 420, damping: 36, mass: 0.8 } as const;
 
-export const MorphKnopf = forwardRef<HTMLButtonElement, Props>(function MorphKnopf(
+export const MorphButton = forwardRef<HTMLButtonElement, Props>(function MorphButton(
   { zustand: state = "bereit", children, laedtText: loadingText, okText, variante: variant = "haupt", gross, inhaltKey: contentKey, label, className = "", disabled, ...rest }, ref,
 ) {
   const key = state === "bereit" ? `b-${contentKey ?? ""}` : state;
@@ -66,4 +66,6 @@ export const MorphKnopf = forwardRef<HTMLButtonElement, Props>(function MorphKno
 });
 
 // Preserve the existing module API for consumers.
-export type { KnopfState as KnopfZustand };
+export type { ButtonState as KnopfZustand };
+
+export { MorphButton as MorphKnopf };

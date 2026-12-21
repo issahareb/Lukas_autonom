@@ -41,7 +41,7 @@ try {
       b.onResolve({ filter: /^@workspace\/(db|integrations-openai-ai)$|(^|\/)logger$/ }, (a) => ({ path: a.path, namespace: "attrappe" }));
       b.onLoad({ filter: /.*/, namespace: "attrappe" }, (a) => ({ loader: "js", contents: a.path.endsWith("logger")
         ? "export const logger = { info(){}, warn(){}, error(){}, debug(){}, child(){ return this; } };"
-        : a.path.endsWith("db") ? "export const db = {}; export const verbrauchAuftraege = {}; export const verbrauchAufrufe = {};"
+        : a.path.endsWith("db") ? "export const db = {}; export const usageJobs = {}; export const usageCalls = {};"
         : "export const openai = { responses: { create: async () => { throw new Error('Plattformschluessel benutzt'); } } };" }));
     } }],
   });

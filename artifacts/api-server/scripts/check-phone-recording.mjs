@@ -8,11 +8,11 @@ const dir = mkdtempSync(resolve(".aufnahme-check-"));
 try {
   const stub = join(dir, "stub.mjs");
   writeFileSync(stub, `
-export const telefonAnrufe = {}, eq = () => {}, and = () => {}, desc = () => {};
+export const phoneCalls = {}, eq = () => {}, and = () => {}, desc = () => {};
 const rows = { limit: async () => globalThis.recordingRow ? [globalThis.recordingRow] : [], orderBy: () => rows };
 export const db = { select: () => ({ from: () => ({ where: () => rows }) }) };
-export const telnyxAnfrage = async path => { globalThis.recordingPaths.push(path); return globalThis.recordingMeta; };
-export const sicherFetch = async (url, options) => { globalThis.mediaRequests.push({url, options}); return globalThis.mediaReply ? globalThis.mediaReply(url, options) : new Response('audio', {headers:{'Content-Type':'audio/mpeg'}}); };
+export const telnyxEnquiry = async path => { globalThis.recordingPaths.push(path); return globalThis.recordingMeta; };
+export const safeFetch = async (url, options) => { globalThis.mediaRequests.push({url, options}); return globalThis.mediaReply ? globalThis.mediaReply(url, options) : new Response('audio', {headers:{'Content-Type':'audio/mpeg'}}); };
 `);
   const out = join(dir, "aufnahme.mjs");
   await build({ entryPoints: ["src/lib/phone-recording.ts"], outfile: out, bundle: true, platform: "node", format: "esm",

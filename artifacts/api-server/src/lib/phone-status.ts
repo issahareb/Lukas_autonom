@@ -2,21 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libPhoneStatusMessages as localizedCopy } from "../locales/de";
 import { randomUUID } from "node:crypto";
-import { db, telefonAnrufe as phoneCalls, messages, conversations, type TelefonAnruf as PhoneCall } from "@workspace/db";
+import { db, phoneCalls, messages, conversations, type PhoneCall } from "@workspace/db";
 import { and, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { aktuellerAnruf as currentCall } from "./current-call";
-import { telefonNummer as phoneNumber } from "./phone-number";
+import { currentCall } from "./current-call";
+import { phoneNumber } from "./phone-number";
 
 const terminal = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
 const rank: Record<string, number> = { "": 0, queued: 1, initiated: 1, ringing: 2, "in-progress": 3 };
 const failure = new Set(["busy", "no-answer", "failed", "canceled"]);
-function nextStatus(old: string, newValue: string): string {
+export function nextStatus(old: string, newValue: string): string {
   if (terminal.has(old)) return old;
   if (terminal.has(newValue) || (rank[newValue] ?? -1) > (rank[old] ?? 0)) return newValue;
   return old;
 }
-function callResult(r: Pick<PhoneCall, "zielStatus" | "sipStatus" | "liveBereit">): string {
+export function callResult(r: Pick<PhoneCall, "zielStatus" | "sipStatus" | "liveBereit">): string {
   if (r.zielStatus === "busy") return "besetzt";
   if (r.zielStatus === "no-answer") return "keine_antwort";
   if (r.zielStatus === "failed") return "fehlgeschlagen";
@@ -28,7 +28,7 @@ function callResult(r: Pick<PhoneCall, "zielStatus" | "sipStatus" | "liveBereit"
   if (r.zielStatus === "ringing") return "klingelt";
   return "gewaehlt";
 }
-const CALL_LABEL: Record<string, string> = {
+export const CALL_LABEL: Record<string, string> = {
   gewaehlt: localizedCopy.gewaehltCallStartedAcceptanceNotYet, klingelt: "Es klingelt",
   angenommen: localizedCopy.angenommenTargetHasAcceptedCallConnection,
   verbunden: localizedCopy.verbundenCallAcceptedConnectedLukas, beendet: localizedCopy.beendetCallEnded,
@@ -37,7 +37,7 @@ const CALL_LABEL: Record<string, string> = {
   unbekannt: localizedCopy.unbekanntCurrentCallStatusNotConfirmed,
 };
 
-async function newTrackedCall(numberValue: string, trigger: string, conversationId?: number,
+export async function newTrackedCall(numberValue: string, trigger: string, conversationId?: number,
   recording?: Pick<PhoneCall, "aufnahmeZustimmung" | "aufnahmeQuelle" | "aufnahmeBestaetigtAm">,
   monitor?: Pick<PhoneCall, "mithoerenZustimmung" | "mithoerenQuelle" | "mithoerenBestaetigtAm">): Promise<string> {
   const contextId = randomUUID();
@@ -48,7 +48,7 @@ async function newTrackedCall(numberValue: string, trigger: string, conversation
 }
 
 /** The row lock also serializes duplicate/out-of-order callbacks across replicas. */
-async function updateCall(contextId: string, patch: Partial<Pick<PhoneCall,
+export async function updateCall(contextId: string, patch: Partial<Pick<PhoneCall,
   "providerSid" | "sipSid" | "zielStatus" | "sipStatus" | "liveBereit" | "dauer" | "detail" | "stufe">>): Promise<void> {
   await db.transaction(async tx => {
     const [old] = await tx.select().from(phoneCalls).where(eq(phoneCalls.kontextId, contextId)).for("update");
@@ -80,7 +80,7 @@ const statusFilter = z.object({
   offset: z.number().int().min(0).max(10000).default(0),
 }).strict().refine(f => !f.von || !f.bis || Date.parse(f.von) < Date.parse(f.bis), localizedCopy.statusFilterMustBefore);
 
-async function phoneStatus(input: Record<string, unknown> = {}): Promise<string> {
+export async function phoneStatus(input: Record<string, unknown> = {}): Promise<string> {
   const f = statusFilter.parse(input);
   const literal = f.suche.replace(/[\\%_]/g, "\\$&");
   const numberValue = phoneNumber(f.suche) || f.suche.replace(/\D/g, "");
@@ -108,7 +108,7 @@ async function phoneStatus(input: Record<string, unknown> = {}): Promise<string>
 }
 
 /** Only called after verifying the Telnyx signature on the exact body bytes. */
-async function telnyxStatusInbox(body: Record<string, unknown>, contextId?: string): Promise<boolean> {
+export async function telnyxStatusInbox(body: Record<string, unknown>, contextId?: string): Promise<boolean> {
   const sid = typeof body.CallSid === "string" ? body.CallSid : "";
   if (!sid || sid.length > 512) throw new Error(localizedCopy.telnyxStatusInboxCallSidMissing);
   if (body.ConnectionId && body.ConnectionId !== process.env.TELNYX_APP_ID) throw new Error("Falsche Anwendung");

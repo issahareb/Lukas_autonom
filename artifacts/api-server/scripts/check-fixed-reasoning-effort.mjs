@@ -17,22 +17,22 @@ try {
   await build({ entryPoints: ["src/bench/reasoning-effort.ts"], outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "silent" });
   const d = await import(out);
 
-  assert.equal(d.festeDenktiefeAusUmgebung(undefined), undefined, "Without variable adaptive");
-  assert.equal(d.festeDenktiefeAusUmgebung("  "), undefined, "leer heisst adaptiv");
-  assert.equal(d.festeDenktiefeAusUmgebung("XHigh "), "xhigh", "Gross-/Kleinschreibung egal");
-  assert.throws(() => d.festeDenktiefeAusUmgebung("xhihg"), /unbekannt/, "Tippfehler bricht laut ab, statt still adaptiv zu laufen");
-  assert.throws(() => d.festeDenktiefeAusUmgebung("max"), /erlaubt: low, medium, high, xhigh/);
+  assert.equal(d.parseReasoningEffort(undefined), undefined, "Without variable adaptive");
+  assert.equal(d.parseReasoningEffort("  "), undefined, "leer heisst adaptiv");
+  assert.equal(d.parseReasoningEffort("XHigh "), "xhigh", "Gross-/Kleinschreibung egal");
+  assert.throws(() => d.parseReasoningEffort("xhihg"), /unbekannt/, "Tippfehler bricht laut ab, statt still adaptiv zu laufen");
+  assert.throws(() => d.parseReasoningEffort("max"), /erlaubt: low, medium, high, xhigh/);
 
-  assert.equal(d.denktiefeFuerRunde(undefined, 0, 0), undefined, "adaptive: Initial default of the provider");
-  assert.equal(d.denktiefeFuerRunde(undefined, 2, 0), "high", "Adaptive: after two missed rounds high");
-  assert.equal(d.denktiefeFuerRunde(undefined, 2, 1), undefined, "Adaptive: not after the turn has been cut off");
+  assert.equal(d.reasoningEffortForRound(undefined, 0, 0), undefined, "adaptive: Initial default of the provider");
+  assert.equal(d.reasoningEffortForRound(undefined, 2, 0), "high", "Adaptive: after two missed rounds high");
+  assert.equal(d.reasoningEffortForRound(undefined, 2, 1), undefined, "Adaptive: not after the turn has been cut off");
   for (const [f, a] of [[0, 0], [5, 0], [5, 3]]) {
-    assert.equal(d.denktiefeFuerRunde("xhigh", f, a), "xhigh", `fest gilt in jeder Runde (Fehlrunden ${f}, abgeschnitten ${a})`);
+    assert.equal(d.reasoningEffortForRound("xhigh", f, a), "xhigh", `fest gilt in jeder Runde (Fehlrunden ${f}, abgeschnitten ${a})`);
   }
 
   const coder = lies("src/bench/swe-coder.ts");
-  assert.match(coder, /festeDenktiefeAusUmgebung\(process\.env\.LUKAS_SWE_REASONING_EFFORT\)/, "The coder reads the variable");
-  assert.match(coder, /const effort = denktiefeFuerRunde\(festeDenktiefe, fehlrunden, abgeschnitten\)/, "jede Runde fragt dieselbe Regel");
+  assert.match(coder, /parseReasoningEffort\(process\.env\.LUKAS_SWE_REASONING_EFFORT\)/, "The coder reads the variable");
+  assert.match(coder, /const effort = reasoningEffortForRound\(festeDenktiefe, fehlrunden, abgeschnitten\)/, "jede Runde fragt dieselbe Regel");
   assert.doesNotMatch(coder, /effort: "high" as const/, "No second, deviating rule in the coder");
 
   const adapter = lies("bench/swe/claw/lukas.py");

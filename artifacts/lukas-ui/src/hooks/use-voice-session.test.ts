@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useSprachsitzung as useVoiceSession } from "./use-voice-session";
+import { useVoiceSession } from "./use-voice-session";
 class Track extends EventTarget { enabled = true; stop = vi.fn(); }
 class Stream {
   track = new Track();

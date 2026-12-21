@@ -27,7 +27,7 @@ await build({
     b.onResolve({ filter: /\/logger$/ }, () => ({ path: "logger", namespace: "attrappe" }));
     b.onLoad({ filter: /^logger$/, namespace: "attrappe" }, () => ({ contents: "export const logger = { info() {}, warn() {}, error() {}, debug() {} };" }));
     b.onLoad({ filter: /^db$/, namespace: "attrappe" }, () => ({ contents: `
-      export const kiZugaengeTable = { id: "id" };
+      export const aiCredentialsTable = { id: "id" };
       const zeilen = globalThis.__kiZeilen = [];
       export const db = {
         select: () => ({ from: async () => zeilen.map(z => ({ ...z })) }),

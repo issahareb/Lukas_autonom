@@ -16,14 +16,14 @@ const UNFINISHED: RegExp[] = [
   /\b(melde|meld) mich (gleich|später|sobald|wieder)\b/i,
 ];
 
-const MAX_NEXT_HINTS = 2;
+export const MAX_NEXT_HINTS = 2;
 
-function worksUnfinished(text: string | null | undefined): boolean {
+export function worksUnfinished(text: string | null | undefined): boolean {
   const t = String(text ?? "");
   return t.trim().length > 0 && UNFINISHED.some((r) => r.test(t));
 }
 
-const NEXT_HINT =
+export const NEXT_HINT =
   localizedCopy.haveNotYetCompletedTask +
   localizedCopy.runNowToolsInsteadFinishing +
   localizedCopy.finishOnlyWhenOrderCompleted +

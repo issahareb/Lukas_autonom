@@ -3,16 +3,16 @@
 import type { Request, Response } from "express";
 import { pool } from "@workspace/db";
 import { createDevelopmentService } from "@workspace/lukas-core/development/service";
-import { gleicherToken } from "../middlewares/safeguards";
-import { selbststartGesperrt } from "../lib/emergency-stop-state";
-import { ladeNotstopp } from "../lib/emergency-stop";
-import { budgetTor } from "../lib/daily-budget";
+import { sameToken } from "../middlewares/safeguards";
+import { autoStartBlocked } from "../lib/emergency-stop-state";
+import { loadEmergencyStop } from "../lib/emergency-stop";
+import { checkDailyBudget } from "../lib/daily-budget";
 
 export const development = createDevelopmentService(pool, "personal", {
   allowed: async (owner) => owner === "operator" && !!process.env.LUKAS_API_TOKEN?.trim(),
-  canRun: async () => !selbststartGesperrt() && !(await ladeNotstopp()).aktiv,
+  canRun: async () => !autoStartBlocked() && !(await loadEmergencyStop()).aktiv,
   async beforeAttempt() {
-    if (selbststartGesperrt() || !(await budgetTor()).weiter) throw Error("Development unavailable");
+    if (autoStartBlocked() || !(await checkDailyBudget()).weiter) throw Error("Development unavailable");
     return async () => {};
   },
 });
@@ -22,7 +22,7 @@ export async function developmentRoute(req: Request & { rawBody?: Buffer }, res:
   // Even the development-mode authentication exception must never allow cloud spending.
   const key = process.env.LUKAS_API_TOKEN?.trim();
   const header = req.headers.authorization;
-  if (!key || !header?.startsWith("Bearer ") || !gleicherToken(header.slice(7).trim(), key)) {
+  if (!key || !header?.startsWith("Bearer ") || !sameToken(header.slice(7).trim(), key)) {
     res.status(401).json({ error: "denied" });
     return;
   }

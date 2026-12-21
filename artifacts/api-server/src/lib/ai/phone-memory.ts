@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libAiPhoneMemoryMessages as localizedCopy } from "../../locales/de";
 /** Contact-scoped telephone history. Never grants tools or changes contact permissions. */
-import { telefonNummer as phoneNumberValue } from "../phone-number";
+import { phoneNumber as phoneNumberValue } from "../phone-number";
 import { pool } from "@workspace/db";
 import { logger } from "../logger";
 

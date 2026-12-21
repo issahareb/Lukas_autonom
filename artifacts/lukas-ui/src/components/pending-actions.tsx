@@ -17,10 +17,10 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { AnimatePresence, motion } from "framer-motion";
 import { de, enUS } from "date-fns/locale";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
 
-import { aktualisiereWartet as updatePending } from "@/hooks/use-pending";
+import { updatePending } from "@/hooks/use-pending";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -63,7 +63,7 @@ const TIER_STYLE: Record<string, string> = {
 };
 
 // Both entry points show the same risk words and preserve original arguments.
-function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) {
+export function NeedsAttention({ kompakt: compact = false }: { kompakt?: boolean } = {}) {
   const { t, locale, sprache: language } = useLanguage();
   const [failed, setFailed] = useState<"reply" | "report" | "decision" | null>(null);
   const [stale, setStale] = useState(false);
@@ -321,4 +321,4 @@ function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) 
 }
 
 // Preserve the existing module API for consumers.
-export { PendingOnYou as WartetAufDich };
+export { NeedsAttention as WartetAufDich };

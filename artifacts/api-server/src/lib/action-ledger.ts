@@ -15,9 +15,9 @@
  * run. Without a reservation, a crash could leave an action that no one knows about.
  */
 import { randomUUID } from "node:crypto";
-import { db, pool, aktionenTable as actionsTable } from "@workspace/db";
+import { db, pool, actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { mitAktionsbuch as mitBuch, aktionsFingerabdruck as actionFingerprint, purchaseEffect, type Buch } from "@workspace/lukas-core/agent/action-ledger";
+import { withActionLedger as withCoreLedger, actionFingerprint, purchaseEffect, type Book } from "@workspace/lukas-core/agent/action-ledger";
 import type { StepBinding } from "./work-progress";
 import type { PurchaseAuthorization } from "./purchase-policy";
 import type { PoolClient } from "pg";
@@ -25,7 +25,7 @@ import { logger } from "./logger";
 import { emailReservation } from "./email-envelope";
 import { createActionLease, type ActionLease } from "@workspace/lukas-core/agent/action-lease";
 // The rules are at the common core; here only the book in lukas_Aktions.
-export { stabil, wirkungUnklar, type Buch } from "@workspace/lukas-core/agent/action-ledger";
+export { stable, stable as stabil, isOutcomeUncertain, isOutcomeUncertain as wirkungUnklar, type Book, type Book as Buch } from "@workspace/lukas-core/agent/action-ledger";
 
 /** Tools whose effect lands outside of Lukas' own database. */
 const WITH_EXTERNAL_EFFECT = new Set([
@@ -36,12 +36,12 @@ const WITH_EXTERNAL_EFFECT = new Set([
   "execute_on_host",
   "mcp_call",
 ]);
-function needsActionLedger(tool: string): boolean {
+export function needsActionLedger(tool: string): boolean {
   return WITH_EXTERNAL_EFFECT.has(tool) || tool.startsWith("mcp__");
 }
 
 /** New per process start: open reservations of earlier processes are unclear. */
-const PROCESS = randomUUID();
+export const PROCESS = randomUUID();
 
 const leases = createActionLease(PROCESS, async () => {
   // Keep the sole connection available on small installations.
@@ -115,7 +115,7 @@ async function lockAuthorizedIntent(client: PoolClient, order: Purchase, convers
   return result.rows[0] ?? null;
 }
 
-function sqlBook(lease: ActionLease, order?: Purchase): Buch {
+function sqlBook(lease: ActionLease, order?: Purchase): Book {
   return {
     async offeneUnklare(tool, fp) {
       return db
@@ -191,12 +191,12 @@ function sqlBook(lease: ActionLease, order?: Purchase): Buch {
 
 export type DispatchRef = Readonly<{ actionId: number; owner: string; assertLive: () => void }>;
 
-async function withActionLedger(
+export async function withActionLedger(
   tool: string,
   input: Record<string, unknown>,
   conversation: number | undefined,
   work: (reference: DispatchRef) => Promise<string>,
-  book?: Buch,
+  book?: Book,
   approval?: PurchaseAuthorization,
   step?: StepBinding,
 ): Promise<string> {
@@ -211,7 +211,7 @@ async function withActionLedger(
     reason: prior === "completed" ? "Recorded in the interrupted task. No new action was sent."
       : "Unconfirmed action in the interrupted task. Verify before continuing.",
   });
-  const invoke = async (target: Buch, lease?: ActionLease) => {
+  const invoke = async (target: Book, lease?: ActionLease) => {
     const guarded = async (actionId: number) => {
       if (lease) {
         await step?.link({ id: actionId, tool: ledgerTool, fingerprint, conversation: conversation ?? null });
@@ -227,9 +227,9 @@ async function withActionLedger(
       lease?.assertLive();
       return work({ actionId, owner: lease?.owner ?? "", assertLive: () => lease?.assertLive() });
     };
-    if (tool !== "email_send") return mitBuch(tool, input, conversation, guarded, target, { log: logger });
+    if (tool !== "email_send") return withCoreLedger(tool, input, conversation, guarded, target, { log: logger });
     const key = fingerprint;
-    const linked: Buch = {
+    const linked: Book = {
       offeneUnklare: async () => {
         if (mail?.legacy) {
           const priorMail = await target.offeneUnklare(tool, mail.legacy);
@@ -240,7 +240,7 @@ async function withActionLedger(
       reserviere: () => target.reserviere(tool, key, conversation),
       schliesse: (id, status, result) => target.schliesse(id, status, result),
     };
-    return mitBuch(tool, input, conversation, guarded, linked, { log: logger });
+    return withCoreLedger(tool, input, conversation, guarded, linked, { log: logger });
   };
   if (!book) {
     const order = effect ? { effect, tool, payload: JSON.stringify(input), approval } : undefined;
@@ -250,7 +250,7 @@ async function withActionLedger(
 }
 
 /** A rolling deploy may outlive the startup sweep. Mark and notify exactly once. */
-async function markOrphanedActions(): Promise<number> {
+export async function markOrphanedActions(): Promise<number> {
   const r = await pool.query(
     `WITH abandoned AS (
       SELECT w.id, CASE
@@ -296,7 +296,7 @@ async function markOrphanedActions(): Promise<number> {
   return r.rowCount ?? 0;
 }
 
-async function listActions(status?: string, limit = 50) {
+export async function listActions(status?: string, limit = 50) {
   const q = db.select().from(actionsTable);
   const rows = await (status ? q.where(eq(actionsTable.status, status)) : q)
     .orderBy(desc(actionsTable.id))
@@ -363,7 +363,7 @@ export async function reviewOutcome(id: number, reviewedSmsId?: number | null) {
   return result.rows[0]?.done ? "reviewed" : result.rows[0]?.matched ? "conflict" : "missing";
 }
 
-async function clarifyAction(id: number, reviewedSmsId?: number | null): Promise<boolean> {
+export async function clarifyAction(id: number, reviewedSmsId?: number | null): Promise<boolean> {
   return (await reviewOutcome(id, reviewedSmsId)) === "reviewed";
 }
 

@@ -9,11 +9,11 @@
  * consumption.
  */
 
-type StreamDelta = { art: "text" | "denken"; text: string } | { art: "neu" };
+export type StreamDelta = { art: "text" | "denken"; text: string } | { art: "neu" };
 export type OnDelta = (d: StreamDelta) => void;
 
 /** Read Server-Sent Events: provides name and data line(s) for each event. */
-async function* sseEvents(body: ReadableStream<Uint8Array> | null): AsyncGenerator<{ event?: string; data: string }> {
+export async function* sseEvents(body: ReadableStream<Uint8Array> | null): AsyncGenerator<{ event?: string; data: string }> {
   if (!body) return;
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -43,11 +43,11 @@ async function* sseEvents(body: ReadableStream<Uint8Array> | null): AsyncGenerat
 }
 
 /** Surely pass on: an error in the display must never cost the model call. */
-function safe(onDelta: OnDelta | undefined): OnDelta {
+export function safe(onDelta: OnDelta | undefined): OnDelta {
   return (d) => { try { onDelta?.(d); } catch { /* Anzeige egal */ } };
 }
 
-type ChatStreamResult = {
+export type ChatStreamResult = {
   id?: string;
   model?: string;
   content: string;
@@ -61,7 +61,7 @@ type ChatStreamResult = {
  * OpenAI-compatible /chat/completions with stream:true (OpenRouter, Ollama, vLLM, Gemini
  * compatibility).
  */
-async function readChatStream(body: ReadableStream<Uint8Array> | null, onDelta: OnDelta): Promise<ChatStreamResult> {
+export async function readChatStream(body: ReadableStream<Uint8Array> | null, onDelta: OnDelta): Promise<ChatStreamResult> {
   const erg: ChatStreamResult = { content: "", toolCalls: [], finishReason: "stop" };
   const tools = new Map<number, { id: string; name: string; arguments: string }>();
   const reasoningPath: any[] = [];
@@ -133,10 +133,10 @@ function addReasoningPathAn(list: any[], part: any): void {
   for (const [k, v] of Object.entries(part)) if (!["text", "summary", "data"].includes(k) && v != null) last[k] = v;
 }
 
-type AnthropicStreamResult = { id?: string; model?: string; content: any[]; stop_reason?: string; usage: any };
+export type AnthropicStreamResult = { id?: string; model?: string; content: any[]; stop_reason?: string; usage: any };
 
 /** Combine Anthropic /v1/messages with stream:true to the usual response form. */
-async function readAnthropicStream(body: ReadableStream<Uint8Array> | null, onDelta: OnDelta): Promise<AnthropicStreamResult> {
+export async function readAnthropicStream(body: ReadableStream<Uint8Array> | null, onDelta: OnDelta): Promise<AnthropicStreamResult> {
   const erg: AnthropicStreamResult = { content: [], usage: {} };
   const json: string[] = [];
   for await (const { event, data } of sseEvents(body)) {

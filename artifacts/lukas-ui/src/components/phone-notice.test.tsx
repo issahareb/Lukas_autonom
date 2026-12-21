@@ -3,7 +3,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { TelefonHinweis as PhoneHint } from "./phone-notice";
+import { PhoneHint } from "./phone-notice";
 
 it("sends a private text hint to the selected call and reports refusal without claiming delivery", async () => {
   localStorage.setItem("lukas_token", "owner");

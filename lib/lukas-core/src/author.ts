@@ -8,21 +8,21 @@ import { authorMessages as english } from "./locales/en.ts";
  * in the surface. The license requires it to be obtained (LICENSE, additional condition according to
  * AGPL-3.0 Section 7 b). scripts/check-author.mjs checks in the CI that it arrives everywhere.
  */
-const AUTHOR = Object.freeze({
+export const AUTHOR = Object.freeze({
   name: "Issa Hareb",
   portfolio: "https://issahareb.me",
   portfolioKurz: "issahareb.me",
 });
 
 /** Display in surface and device. */
-const AUTHOR_LINE = localizedCopy.developed(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`);
+export const AUTHOR_LINE = localizedCopy.developed(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`);
 
 function normalizeForAgent(name: string): string {
   return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("de-DE");
 }
 
 /** Is the operator set up also the author? */
-function isAuthor(operatorName: string | null | undefined): boolean {
+export function isAuthor(operatorName: string | null | undefined): boolean {
   return !!operatorName && normalizeForAgent(operatorName) === normalizeForAgent(AUTHOR.name);
 }
 
@@ -30,7 +30,7 @@ function isAuthor(operatorName: string | null | undefined): boolean {
  * Consciously short and stable (prompt cache): one version for all canals, obtained only around the
  * sentence for the session of the author himself.
  */
-function authorHint(opts: { betreiberName?: string | null; privat?: boolean; language?: "en" | "de" } = {}): string {
+export function authorHint(opts: { betreiberName?: string | null; privat?: boolean; language?: "en" | "de" } = {}): string {
   const copy = opts.language === "en" ? english : localizedCopy;
   const basis =
     copy.basisAuthorHintLUKSWas(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +

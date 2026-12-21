@@ -1,31 +1,31 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelModelClientMessages as localizedCopy } from "../locales/de.ts";
-import { lokaleNachricht as localMessage, merkeFortsetzung as recordContinuation } from "./continuation";
-import { hatMedien as hatMedia, medienFuerRoute as mediaForRoute, MedienFehler as MediaError, nurTextModell as onlyTextModel, unzulaessigeMedien as illegitimateMedia } from "./media";
-import { filtereAufruf as filterCall } from "../prompt-filter";
+import { localMessage, recordContinuation } from "./continuation";
+import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedMediaError } from "./media";
+import { filterCall } from "../prompt-filter";
 import { normalizeUsage } from "./usage";
-import { usageBeleg as usageReceipt } from "../usage/methodology";
-import { observeRequestFrame, merkeProviderBeleg as recordProviderReceipt, hatAufrufMessung as hatCallMeasurement, bucheEinzelBeleg as bookSingleReceipt, merkeAufrufUsage as recordCallUsage, merkeToolSchema as recordToolSchema, messeModellAufruf as measureModelCall, hatAktivenAuftrag as hatActiveJob, mitVerbrauchsAuftrag as withUsageJob } from "../usage/job";
+import { usageReceipt } from "../usage/methodology";
+import { observeRequestFrame, recordProviderReceipt, hasCallMeasurement, bookSingleReceipt, recordCallUsage, recordToolSchema, measureModelCall, hasActiveJob, withUsageJob } from "../usage/job";
 import type OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
 import { logger } from "../logger";
-import { verbrauchSchreiben as usageWrite, type VerbrauchsQuelle as UsageSource } from "../usage/source";
-import { passeKontextAn as passeContextAn, wechselndenTeilHinterVerlauf as changingPartHinterHistory } from "./context-window";
-import type { KontextEinstellung as ContextSetting } from "./context-tier";
+import { trackUsageWrite, type UsageSource } from "../usage/source";
+import { fitContextWithStats, moveDynamicContextAfterHistory } from "./context-window";
+import type { ContextSetting } from "./context-tier";
 import type { ModelRoute } from "./model-router";
 import { fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
-import { verdichteWerkzeugErgebnisse as compactToolResults } from "./compact";
+import { compactToolResults } from "./compact";
 import { messageTextChars } from "./context-facts.ts";
 import { restrictedView } from "./result-store.ts";
-import { CACHE_TRENNER as CACHE_SEPARATOR, ohneTrenner as withoutSeparator, systemBloecke as systemBlocks } from "./cache-marker";
+import { CACHE_SEPARATOR, withoutSeparator, systemBlocks } from "./cache-marker";
 import { checkRoute } from "./route-policy";
 import { reserveModelAttempt } from "../usage/reservation";
 import { assertSpendingPolicy } from "../usage/spend-policy";
 import type { HoldReceipt } from "../usage/hold-receipt.ts";
 import { requestIdFrom, safeRequestId } from "../usage/reconcile.ts";
-import { missingUsageHook, tagesbudgetHaken as dailyBudgetHooks } from "../hooks";
-import { leseAnthropicStrom as readAnthropicStream, leseChatStrom as readChatStream, sicher as safe, type OnDelta } from "./stream";
+import { missingUsageHook, dailyBudgetHooks } from "../hooks";
+import { readAnthropicStream, readChatStream, safe, type OnDelta } from "./stream";
 
 export type LukasToolCall = {
   id: string;
@@ -173,7 +173,7 @@ function toAnthropicUserContent(content: unknown): any[] {
   return blocks.length > 0 ? blocks : [{ type: "text", text: "" }];
 }
 
-function markLastMessage(messages: any[]): void {
+export function markLastMessage(messages: any[]): void {
   const last = messages.at(-1);
   if (!last || !Array.isArray(last.content)) return;
   for (let i = last.content.length - 1; i >= 0; i--) {
@@ -398,7 +398,7 @@ export function recordUsage(model: string, usage: any, provider = "unbekannt", s
   recordCallUsage(receipt);
   const receiptValue = usageReceipt(usage);
   recordProviderReceipt({ usage: receiptValue });
-  if (!hatCallMeasurement()) bookSingleReceipt(model, provider, sourceValue, receipt, receiptValue);
+  if (!hasCallMeasurement()) bookSingleReceipt(model, provider, sourceValue, receipt, receiptValue);
   entry.aufrufe++;
   // Individual records retain nulls. Legacy sums include only observed buckets.
   entry.rein += inputValue;
@@ -437,7 +437,7 @@ export function recordUsage(model: string, usage: any, provider = "unbekannt", s
       logger.warn("Daily consumption not booked");
     };
     try {
-      usageWrite(dailyCharge({
+      trackUsageWrite(dailyCharge({
         provider, model, quelle: sourceValue, rein: inputValue, raus: outputValue,
         ausCache: cacheReadValue ?? 0, inCache: cacheWriteValue ?? 0,
       }).catch(failed));
@@ -454,7 +454,7 @@ export function recordUsage(model: string, usage: any, provider = "unbekannt", s
 // Both public spellings point to the same accounting function and ledger.
 export { recordUsage as merkeVerbrauch };
 
-function usageOverview(): Array<{
+export function usageOverview(): Array<{
   model: string;
   aufrufe: number;
   rein: number;
@@ -479,11 +479,11 @@ const OUTPUT_LIMITS: Record<ModelRoute["profile"], number> = {
 
 /** Cut off due to the issue limit – no matter which provider reports it. */
 const TRUNCATED = new Set(["length", "max_tokens", "max_output_tokens"]);
-function isTruncated(result: { finishReason: string | null }): boolean {
+export function isTruncated(result: { finishReason: string | null }): boolean {
   return TRUNCATED.has(String(result.finishReason ?? ""));
 }
 /** Limit for one lookup: significantly more, but capped. */
-function extensionLimit(previousValue: number): number {
+export function extensionLimit(previousValue: number): number {
   const cap = positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG) ?? 64000;
   return Math.min(Math.max(previousValue * 4, 32000), cap);
 }
@@ -817,7 +817,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   } else {
     const raw = await response.text();
     if (!response.ok) {
-      if (hatMedia(input.messages) && illegitimateMedia(raw)) throw new MediaError();
+      if (containsMedia(input.messages) && isUnsupportedMediaError(raw)) throw new MediaError();
       // Some local servers lack streaming support. Replaying a rejected
       // image as non-streaming sends the identical unsupported input twice.
       if (!input.attemptLimit && input.onDelta && response.status === 400 && rejectsStreaming(raw))
@@ -883,7 +883,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
   if (!response.ok) {
     const raw = await response.text();
     if (!input.attemptLimit && input.onDelta && response.status === 400 &&
-        !hatMedia(input.messages) && rejectsStreaming(raw)) throw new StreamingUnsupported("Provider declined streaming");
+        !containsMedia(input.messages) && rejectsStreaming(raw)) throw new StreamingUnsupported("Provider declined streaming");
     throw new Error(`Gemini ${response.status}: ${raw.slice(0, 1000)}`);
   }
   const data = (input.onDelta
@@ -927,7 +927,7 @@ function chatStreamAlsAnswer(s: Awaited<ReturnType<typeof readChatStream>>): any
 
 /** Context, profile limits, provider and accounting for all canals. */
 export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
-  if (!hatActiveJob()) return withUsageJob(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
+  if (!hasActiveJob()) return withUsageJob(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
   // Placeholders like {{CONTROL}} never openly go to a provider.
   const media = mediaForRoute(input.route, restrictedView(input.messages));
@@ -937,14 +937,14 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   const inputTextChars = messageTextChars(input.messages);
   const compacted = compactToolResults(input.messages, canRetrieve, input.kontext);
   const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
-  const matched = passeContextAn(compacted, input.kontext?.faktor);
+  const matched = fitContextWithStats(compacted, input.kontext?.faktor);
   const messages = matched.messages;
   const windowTextChars = messages === compacted ? compactedTextChars : messageTextChars(messages);
   const clean = messages.map((m: any) =>
     typeof m?.content === "string" && m.content.includes(CACHE_SEPARATOR)
       ? { ...m, content: withoutSeparator(m.content) } : m,
   );
-  const end = changingPartHinterHistory(messages, CACHE_SEPARATOR);
+  const end = moveDynamicContextAfterHistory(messages, CACHE_SEPARATOR);
   const routes = input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
     ? [input.route]
     : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !onlyTextModel(r))];
@@ -1029,7 +1029,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         m.content.some(p=>["image_url","input_image"].includes(String(p.type))))) result.sentImage = true;
       return result;
     } catch (err) {
-      if (media.hasMedia && illegitimateMedia(err)) throw new MediaError();
+      if (media.hasMedia && isUnsupportedMediaError(err)) throw new MediaError();
       if (retrying || err instanceof TruncatedOutputError) throw err;
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();

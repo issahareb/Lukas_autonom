@@ -9,21 +9,21 @@
  * database is not reachable during the matching, the last known state remains, and an active
  * emergency stop is thus never cancelled by a database error.
  */
-import { db, notstoppTable as emergencyStopTable } from "@workspace/db";
+import { db, emergencyStopTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger";
-import { setzeNotstoppZustand as setEmergencyStopState, notstoppAktiv as emergencyStopActive, notstoppGrund as emergencyStopReason } from "./emergency-stop-state";
-import { sendeEreignis as sendEvent } from "./instance-bus";
+import { setEmergencyStopState, emergencyStopActive, emergencyStopReason } from "./emergency-stop-state";
+import { sendEvent } from "./instance-bus";
 
-type EmergencyStopStand = { aktiv: boolean; grund: string; geaendertAt: string | null };
+export type EmergencyStopState = { aktiv: boolean; grund: string; geaendertAt: string | null };
 
-async function loadEmergencyStop(): Promise<EmergencyStopStand> {
+export async function loadEmergencyStop(): Promise<EmergencyStopState> {
   const [row] = await db.select().from(emergencyStopTable).where(eq(emergencyStopTable.id, 1)).limit(1);
   setEmergencyStopState(row?.aktiv ?? false, row?.grund ?? "");
   return { aktiv: row?.aktiv ?? false, grund: row?.grund ?? "", geaendertAt: row?.geaendertAt?.toISOString() ?? null };
 }
 
-async function setEmergencyStop(active: boolean, reason = ""): Promise<EmergencyStopStand> {
+export async function setEmergencyStop(active: boolean, reason = ""): Promise<EmergencyStopState> {
   const text = active ? reason.trim().slice(0, 500) : "";
   const now = new Date();
   await db.insert(emergencyStopTable).values({ id: 1, aktiv: active, grund: text, geaendertAt: now })
@@ -35,12 +35,12 @@ async function setEmergencyStop(active: boolean, reason = ""): Promise<Emergency
   return { aktiv: active, grund: text, geaendertAt: now.toISOString() };
 }
 
-function emergencyStopStand(): Omit<EmergencyStopStand, "geaendertAt"> {
+export function emergencyStopState(): Omit<EmergencyStopState, "geaendertAt"> {
   return { aktiv: emergencyStopActive(), grund: emergencyStopReason() };
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
-function startEmergencyStopComparison(): void {
+export function startEmergencyStopSync(): void {
   if (timer) return;
   const comparison = () => loadEmergencyStop().catch(() => logger.warn("Not stop adjustment failed; last state remains"));
   void comparison();
@@ -49,8 +49,8 @@ function startEmergencyStopComparison(): void {
 }
 
 // Preserve the existing module API for consumers.
-export type { EmergencyStopStand as NotstoppStand };
+export type { EmergencyStopState as NotstoppStand };
 export { loadEmergencyStop as ladeNotstopp };
 export { setEmergencyStop as setzeNotstopp };
-export { emergencyStopStand as notstoppStand };
-export { startEmergencyStopComparison as starteNotstoppAbgleich };
+export { emergencyStopState as notstoppStand };
+export { startEmergencyStopSync as starteNotstoppAbgleich };

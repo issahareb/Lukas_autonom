@@ -12,10 +12,10 @@
  * value is deliberately a line that doesn't appear in a real prompt, and if it stops accidentally,
  * you'll see it immediately instead of never.
  */
-const CACHE_SEPARATOR = "<<<LUKAS_CACHE_TRENNER>>>";
+export const CACHE_SEPARATOR = "<<<LUKAS_CACHE_TRENNER>>>";
 
 /** Removes the brand — for any way that needs the prompt as ONE text. */
-function withoutSeparator(text: string): string {
+export function withoutSeparator(text: string): string {
   return text.includes(CACHE_SEPARATOR) ? text.split(CACHE_SEPARATOR).join("\n") : text;
 }
 
@@ -34,7 +34,7 @@ export type SystemBlock = {
  * arise — Anthropic rejects them, and a prompt that ends right on the brand is a completely normal
  * case.
  */
-function systemBlocks(system: string): SystemBlock[] {
+export function systemBlocks(system: string): SystemBlock[] {
   const marker = { type: "ephemeral" } as const;
   if (!system.includes(CACHE_SEPARATOR)) {
     return [{ type: "text", text: system, cache_control: marker }];

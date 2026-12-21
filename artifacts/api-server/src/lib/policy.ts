@@ -158,19 +158,19 @@ export const DEFAULT_RISK: RiskTier = "R2";
 const configuredMinutes = process.env.LUKAS_FREMDINHALT_MINUTEN?.trim();
 const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
 const FREMD_MINUTES = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
-const EXTERNAL_CONTENT_SOURCES = new Set([
+export const EXTERNAL_CONTENT_SOURCES = new Set([
   "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
   "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
   "github_read_path", "github_search_code", "github_list_repos", "read_code_proposal",
 ]);
-const EXTERNAL_CONTENT_GOALS = new Set([
+export const EXTERNAL_CONTENT_GOALS = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
   "plane_dauerauftrag", "skill_entwerfen", "skill_importieren", "firmenwissen_speichern",
 ]);
 const externalContentSince = new Map<string, number>();
 const zugKey = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);
 
-function isExternalContentSource(tool: string): boolean {
+export function isExternalContentSource(tool: string): boolean {
   return EXTERNAL_CONTENT_SOURCES.has(tool) || tool.startsWith("mcp__");
 }
 
@@ -189,7 +189,7 @@ function sourceMarkerScope(conversationId?: number | null, progressKey?: string)
 /** Await this before releasing untrusted contents, including on cache hits.
  * The application clock only drives the additional short-lived process cache.
  * The durable marker uses database time across workers. */
-async function markExternalContent(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
+export async function markExternalContent(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
   if (!FREMD_MINUTES || !isExternalContentSource(tool)) return;
   externalContentSince.set(zugKey(conversationId), Date.now());
   if (externalContentSince.size > 2000) {
@@ -214,7 +214,7 @@ async function requiresSourceApproval(tool: string, id?: number, progressKey?: s
 
 export async function hasRecentExternalSource(id?: number, progressKey?: string) {
   if (!FREMD_MINUTES) return false;
-  if (hatExternalContent(id)) return true;
+  if (hasExternalContent(id)) return true;
   const scope = sourceMarkerScope(id, progressKey);
   // Authorisation must never use a stale negative cache. Let storage errors
   // interrupt the action instead of silently assuming the context is clean.
@@ -225,7 +225,7 @@ export async function hasRecentExternalSource(id?: number, progressKey?: string)
   return marker.rows.length > 0;
 }
 
-function hatExternalContent(conversationId?: number | null): boolean {
+export function hasExternalContent(conversationId?: number | null): boolean {
   const t = externalContentSince.get(zugKey(conversationId));
   return t !== undefined && Date.now() - t < FREMD_MINUTES * 60_000;
 }
@@ -261,7 +261,7 @@ export function riskFor(tool: string, input: Record<string, unknown> = {}, conve
     if (embedded && !mcpRiskBySlug.has(embedded)) return DEFAULT_RISK;
     if (typeof input.server === "string" && input.server && !mcpRiskBySlug.has(input.server)) return DEFAULT_RISK;
   }
-  if (conversationId !== undefined && EXTERNAL_CONTENT_GOALS.has(tool) && basis === "R1" && hatExternalContent(conversationId)) {
+  if (conversationId !== undefined && EXTERNAL_CONTENT_GOALS.has(tool) && basis === "R1" && hasExternalContent(conversationId)) {
     // execute_command in the isolated container does not see secrets — there R1 is sufficient.
     if (tool !== "execute_command" || !isIsolatedBackend()) return "R2";
   }
@@ -319,7 +319,7 @@ function basisTier(tool: string): RiskTier {
 }
 
 // Recompute the hint from the same policy that will enforce approval.
-function policyHint(tool: string): string {
+export function policyHint(tool: string): string {
   return needsApproval(riskFor(tool))
     ? localizedCopy.policyHintActionNeedsBetreibersApprovalWill
     : "";
@@ -716,5 +716,5 @@ export { EXTERNAL_CONTENT_SOURCES as FREMDINHALT_QUELLEN };
 export { EXTERNAL_CONTENT_GOALS as FREMDINHALT_ZIELE };
 export { isExternalContentSource as istFremdinhaltQuelle };
 export { markExternalContent as markiereFremdinhalt };
-export { hatExternalContent as hatFremdinhalt };
+export { hasExternalContent as hatFremdinhalt };
 export { policyHint as policyHinweis };

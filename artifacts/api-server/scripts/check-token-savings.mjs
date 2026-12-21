@@ -15,7 +15,7 @@ const mock = join(dir, "attrappe.mjs");
 writeFileSync(mock, `
 export const pool = { query: async () => ({ rows: [], rowCount: 0 }), connect: async () => ({ query: async () => ({ rows: [] }), release() {} }) };
 export const db = {}; export default {}; export const openai = {};
-export const tageskostenTable = {}; export const goalsTable = {}; export const diaryTable = {}; export const approvals = {}; export const episodesTable = {};
+export const dailyCostsTable = {}; export const goalsTable = {}; export const diaryTable = {}; export const approvals = {}; export const episodesTable = {};
 export const logger = { info(){}, warn(){}, error(){}, debug(){} };
 `);
 const entry = join(dir, "e.ts");

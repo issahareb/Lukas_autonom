@@ -5,10 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { ExternalLink, HardDrive, KeyRound, LogIn, Plug, RefreshCw, Search, ShieldCheck, Unplug } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { KiLogo as AiLogo } from "@/components/ai-logo";
-import { MorphKnopf, type KnopfZustand as KnopfState } from "@/components/morph-button";
+import { AiLogo } from "@/components/ai-logo";
+import { MorphButton, type ButtonState } from "@/components/morph-button";
 import { api } from "@/lib/lukas-api";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 
 /*
  * Connect AI — three ways, as with Hermes Agent, only without terminal: login — OpenRouter account
@@ -17,7 +17,7 @@ import { useSprache as useLanguage } from "@/lib/i18n";
  * automatically searched for each key is checked before being saved with the provider. The server
  * never shows more than the last four characters.
  */
-type Access = {
+export type Access = {
   id: "openai" | "anthropic" | "google" | "openrouter" | "endpunkt";
   name: string; verbunden: boolean; quelle: "hoster" | "dashboard" | null;
   art?: "schluessel" | "anmeldung" | "lokal"; hinweis?: string; basisUrl?: string | null; schluesselUrl: string;
@@ -47,7 +47,7 @@ function returnPathUrl(): string {
   return `${location.origin}${basis}oauth-return.html`;
 }
 
-function AiConnect({ onVerbunden: onConnected, kompakt: compact = false }: { onVerbunden?: (count: number) => void; kompakt?: boolean }) {
+export function AiConnect({ onVerbunden: onConnected, kompakt: compact = false }: { onVerbunden?: (count: number) => void; kompakt?: boolean }) {
   const { t } = useLanguage();
   const [dataValue, setData] = useState<Overview | null>(null);
   const [away, setAway] = useState<Away>("anmelden");
@@ -69,7 +69,7 @@ function AiConnect({ onVerbunden: onConnected, kompakt: compact = false }: { onV
   };
 
   /* --- OpenRouter registration: popup, otherwise forwarding --- */
-  const [login, setLogin] = useState<KnopfState>("bereit");
+  const [login, setLogin] = useState<ButtonState>("bereit");
   const verifierRef = useRef<string | null>(null);
   const codeRedeem = useCallback(async (code: string, verifier: string) => {
     setLogin("laedt"); setError(null);
@@ -166,9 +166,9 @@ function AiConnect({ onVerbunden: onConnected, kompakt: compact = false }: { onV
             {away === "anmelden" && (
               <div className="kiv-anmelden">
                 <p className="kiv-text">{t("One account, all major models: GPT, Claude, Gemini, Grok, DeepSeek, Llama and more. You only pay for what you use and can revoke access any time in your OpenRouter account.")}</p>
-                <MorphKnopf gross zustand={login} onClick={() => void loginValue()} laedtText={t("Waiting for sign-in …")} okText={t("Signed in")} inhaltKey="or">
+                <MorphButton gross zustand={login} onClick={() => void loginValue()} laedtText={t("Waiting for sign-in …")} okText={t("Signed in")} inhaltKey="or">
                   <AiLogo id="openrouter" groesse={18} /> {t("Sign in with OpenRouter")}
-                </MorphKnopf>
+                </MorphButton>
                 {!compact && (
                   <p className="kiv-klein"><ShieldCheck size={13} aria-hidden="true" /> {t("Signing in with a ChatGPT or Claude subscription is deliberately not offered: those logins are only allowed in the providers' own apps and could put your account at risk. Use your own key instead.")}</p>
                 )}
@@ -195,7 +195,7 @@ function KeyInput({ vorlagen: templates, zugaenge: credentials, tresor: vault, o
   const { t } = useLanguage();
   const [choice, setChoice] = useState<string>("openai");
   const [keyValue, setKey] = useState("");
-  const [state, setState] = useState<KnopfState>("bereit");
+  const [state, setState] = useState<ButtonState>("bereit");
   function choose(id: string) {
     if (!id || id === choice) return;
     setKey("");
@@ -261,9 +261,9 @@ function KeyInput({ vorlagen: templates, zugaenge: credentials, tresor: vault, o
         <form className="kiv-feldzeile" onSubmit={(e) => { e.preventDefault(); if (keyValue.trim() && !confused && vault && state !== "laedt") void connect(); }}>
           <Input type="password" autoComplete="off" spellCheck={false} placeholder={t("Paste key")} value={keyValue}
             onChange={(e) => setKey(e.target.value)} aria-label={t("API key")} aria-invalid={!!confused || undefined} />
-          <MorphKnopf type="submit" zustand={state} disabled={!keyValue.trim() || !!confused || !vault} laedtText={t("Checking …")} okText={t("Connected")} inhaltKey="v">
+          <MorphButton type="submit" zustand={state} disabled={!keyValue.trim() || !!confused || !vault} laedtText={t("Checking …")} okText={t("Connected")} inhaltKey="v">
             {t("Check & connect")}
-          </MorphKnopf>
+          </MorphButton>
         </form>
       )}
       <AnimatePresence>
@@ -287,7 +287,7 @@ function LocalSearch({ onFertig: onDone, onFehler: onError }: { onFertig: (d: Ov
   const [found, setFound] = useState<Local[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [url, setUrl] = useState("");
-  const [state, setState] = useState<Record<string, KnopfState>>({});
+  const [state, setState] = useState<Record<string, ButtonState>>({});
 
   const search = useCallback(async () => {
     setSearching(true); onError(null);
@@ -339,7 +339,7 @@ function LocalSearch({ onFertig: onDone, onFehler: onError }: { onFertig: (d: Ov
                   <p className="font-semibold">{g.name}</p>
                   <p className="kiv-modelle">{g.modelle.slice(0, 6).join(" · ") || t("No model loaded. Load one and search again.")}{g.modelle.length > 6 ? " …" : ""}</p>
                 </div>
-                <MorphKnopf disabled={!g.modelle.length} zustand={state[g.id] ?? "bereit"} onClick={() => void connect(g.id, g.basisUrl, g.name)} laedtText="" okText={t("Connected")} inhaltKey={g.id}>{t("Connect")}</MorphKnopf>
+                <MorphButton disabled={!g.modelle.length} zustand={state[g.id] ?? "bereit"} onClick={() => void connect(g.id, g.basisUrl, g.name)} laedtText="" okText={t("Connected")} inhaltKey={g.id}>{t("Connect")}</MorphButton>
               </motion.li>
             ))}
           </motion.ul>
@@ -351,7 +351,7 @@ function LocalSearch({ onFertig: onDone, onFehler: onError }: { onFertig: (d: Ov
       </AnimatePresence>
       <form className="kiv-feldzeile" onSubmit={(e) => { e.preventDefault(); if (url.trim()) void connect("eigen", url.trim(), t("Custom endpoint")); }}>
         <Input placeholder="http://127.0.0.1:11434/v1" value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t("Endpoint address")} inputMode="url" />
-        <MorphKnopf variante="umriss" type="submit" zustand={state.eigen ?? "bereit"} disabled={!url.trim()} laedtText="" okText={t("Connected")} inhaltKey="e">{t("Connect")}</MorphKnopf>
+        <MorphButton variante="umriss" type="submit" zustand={state.eigen ?? "bereit"} disabled={!url.trim()} laedtText="" okText={t("Connected")} inhaltKey="e">{t("Connect")}</MorphButton>
       </form>
     </div>
   );

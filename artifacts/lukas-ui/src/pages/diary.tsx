@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { useState } from "react";
 import { useGetDiaryEntries } from "@workspace/api-client-react";
 import { BookOpen, Search } from "lucide-react";
 import { format } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
-import { stimmung as moodValue, energie as energyValue } from "@/lib/words";
+import { Page, Card, Chip, EmptyState, Loading, Error, stagger } from "@/components/page";
+import { mood as moodValue, energy as energyValue } from "@/lib/words";
 
 /*
  * The diary as a progression, not a list of boxes: a line runs through the entries, the points on it
@@ -91,7 +91,7 @@ export default function Diary() {
       </div>
 
       {!isLoading && !isError && visible.length === 0 && (
-        <Leer
+        <EmptyState
           icon={BookOpen}
           titel={search ? t("No matching entries") : t("No entries yet #2")}
           hinweis={t("Lukas writes an entry after each conversation. Talk to Lukas to see your first entry.")}

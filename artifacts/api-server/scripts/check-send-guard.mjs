@@ -20,7 +20,7 @@ writeFileSync(
   `globalThis.__zeilen = [];
 globalThis.__dbKaputt = false;
 const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
-export const versandTable = t("versand");
+export const deliveryTable = t("versand");
 export const eq = (f, w) => (z) => z[f] === w;
 export const gte = (f, w) => (z) => new Date(z[f]).getTime() >= new Date(w).getTime();
 export const and = (...b) => (z) => b.filter(Boolean).every((fn) => fn(z));

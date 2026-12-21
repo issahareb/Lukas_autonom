@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { GraduationCap, Sparkles, Download, AlertTriangle, ChevronDown, FlaskConical, Check, Archive, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Seite as Page, Karte as Card, Chip, Leer, Laedt as Loading, Fehler as Error, staffel as stagger } from "@/components/page";
+import { Page, Card, Chip, EmptyState, Loading, Error, stagger } from "@/components/page";
 
 type Status = "entwurf" | "probe" | "aktiv" | "archiviert";
 type Skill = {
@@ -147,7 +147,7 @@ export default function Skills() {
           </div>
         )}
         {!isLoading && !isError && skills.length === 0 && (
-          <Leer icon={GraduationCap} titel={t("No skills yet")}
+          <EmptyState icon={GraduationCap} titel={t("No skills yet")}
             hinweis={t("After completing a workflow successfully three times, Lukas suggests a skill here. You can also import a SKILL.md.")} />
         )}
 

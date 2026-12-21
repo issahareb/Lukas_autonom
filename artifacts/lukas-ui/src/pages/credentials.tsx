@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { useSprache as useLanguage } from "@/lib/i18n";
+import { useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Seite as Page, Leer, Laedt as Loading } from "@/components/page";
+import { Page, EmptyState, Loading } from "@/components/page";
 import { KeyRound, Trash2, AlertTriangle, Plus, Eye } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -203,7 +203,7 @@ export default function Credentials() {
         {loadError && <div role="alert"><p>{loadError}</p><button type="button" onClick={load} className="text-sm text-primary">{t("Reload")}</button></div>}
 
         {!loading && !loadError && rows.length === 0 && (
-          <Leer
+          <EmptyState
             icon={KeyRound}
             titel={t("No credentials stored yet")}
             hinweis={t("If credentials are missing, Lukas will ask you for them and avoid guessing.")}

@@ -12,7 +12,7 @@ const fixture = { memoryParts: [], memoryClosed: [], sockets: [], requests: [], 
 globalThis.__liveSessionTest = fixture;
 process.env.LUKAS_OWNER_NAME = "Anna Beispiel";
 const stubSources = {
-  "../daily-report": 'export const merkeFund = (channel, finding, replaced) => { (globalThis.__liveSessionTest.findings ??= []).push({ channel, numbers: finding.fehlend, replaced }); };',
+  "../daily-report": 'export const recordFactCheck = (channel, finding, replaced) => { (globalThis.__liveSessionTest.findings ??= []).push({ channel, numbers: finding.fehlend, replaced }); };',
   "./customer-knowledge": 'export const customerKnowledge = async () => "Standard 890 EUR.";',
   "../owner-phone-chat": `export async function createOwnerPhoneChat(contactId) {
     const f=globalThis.__liveSessionTest; if(f.ownerCreateError)throw Error("private conversation unavailable"); (f.ownerChats??=[]).push(contactId);
@@ -38,9 +38,9 @@ const stubSources = {
     'emit(data) { this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(data) })); }',
     '}',
   ].join("\n"),
-  "../live-usage": 'export async function speichereLiveVerbrauch(input) { globalThis.__liveSessionTest.usage.push(input); }',
+  "../live-usage": 'export async function saveLiveUsage(input) { globalThis.__liveSessionTest.usage.push(input); }',
   "../logger": 'const record = (data, message) => globalThis.__liveSessionTest.logs.push({data, message}); export const logger = { info: record, warn: record, error: record };',
-  "./voice-session": 'export const sprachModell = () => process.env.LUKAS_LIVE_MODEL || "gpt-live-1"; export const sprachStimme = () => process.env.LUKAS_LIVE_VOICE || "cedar"; export const telefonSprachStimme = () => process.env.LUKAS_TELEFON_LIVE_VOICE || sprachStimme();',
+  "./voice-session": 'export const voiceModel = () => process.env.LUKAS_LIVE_MODEL || "gpt-live-1"; export const liveVoice = () => process.env.LUKAS_LIVE_VOICE || "cedar"; export const phoneLiveVoice = () => process.env.LUKAS_TELEFON_LIVE_VOICE || liveVoice();',
   "../lukas-brain": 'export async function runLukasTurn(options) { const fixture = globalThis.__liveSessionTest; fixture.calls.push(options); return fixture.backend ? await fixture.backend(options) : fixture.answer; }',
 };
 await build({

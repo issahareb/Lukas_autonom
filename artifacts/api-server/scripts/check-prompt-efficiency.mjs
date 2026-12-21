@@ -11,7 +11,7 @@ const dir = mkdtempSync(join(tmpdir(), "lukas-prompt-pruefung-"));
 const stub = join(dir, "stubs.mjs");
 writeFileSync(stub, [
   'export const logger = { info(){}, warn(){}, error(){}, debug(){} };',
-  'export const BILD_MARKE = "LUKAS_TEST_BILD";',
+  'export const IMAGE_MARKER = "LUKAS_TEST_BILD";',
 ].join("\n"));
 
 let checks = 0;

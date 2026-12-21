@@ -4,7 +4,7 @@ import { libCodeSandboxMessages as localizedCopy } from "../locales/de";
 import { spawn } from "node:child_process";
 import { directSshBlocked, DIRECT_SSH_DENIAL } from "./host-command-policy";
 import { Client } from "ssh2";
-import { ausgefallen as unavailable, merkeAusfall as recordOutage, merkeErfolg as recordSuccess } from "./outage";
+import { unavailable, recordOutage, recordSuccess } from "./outage";
 import { logger } from "./logger";
 
 /**

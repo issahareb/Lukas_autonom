@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { mitFortsetzung } from "@workspace/lukas-core/model/continuation";
+import { withContinuation } from "@workspace/lukas-core/model/continuation";
 /*
  * LUKAS AS CODING AGENT FOR SWE-BENCHMARKS (Claw-SWE-Bench, own tasks). No second agent next to
  * Lukas, but Lukas' own building blocks: - Model choice, prompt cache, fallbacks: callLukasModel /
@@ -23,11 +23,11 @@ import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { taskMeter } from "./swe-meter";
 import { callLukasModel } from "../lib/ai/model-client";
 import { directRoute } from "../lib/ai/model-router";
-import { verdichteWerkzeugErgebnisse } from "../lib/ai/compact";
-import { liesAusschnitt, mitErgebnisAblage } from "../lib/ai/result-store";
-import { Arbeitsschleife } from "../lib/agent-loop";
-import { denktiefeFuerRunde, festeDenktiefeAusUmgebung } from "./reasoning-effort";
-import { KontextRegler, kontextSignaleDerRunde } from "@workspace/lukas-core/model/context-tier";
+import { compactToolResults } from "../lib/ai/compact";
+import { readResultSlice, withResultStore } from "../lib/ai/result-store";
+import { AgentLoop } from "../lib/agent-loop";
+import { reasoningEffortForRound, parseReasoningEffort } from "./reasoning-effort";
+import { ContextController, roundContextSignals } from "@workspace/lukas-core/model/context-tier";
 
 type ChatMessage = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 type ChatTool = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -90,7 +90,7 @@ export function truncateOutput(text: string, max = MAX_OUTPUT): string {
   return `${text.slice(0, kopf)}\n\n[... ${text.length - max} characters omitted ...]\n\n${text.slice(text.length - fuss)}`;
 }
 
-export function istTestpfad(pfad: string, workdir: string): boolean {
+export function isTestPath(pfad: string, workdir: string): boolean {
   const rel = pfad.startsWith(workdir + "/") ? pfad.slice(workdir.length + 1) : pfad.startsWith("/") ? null : pfad;
   return rel !== null && TESTPFAD.test(rel);
 }
@@ -122,7 +122,7 @@ function dockerAusfuehren(container: string, workdir: string) {
 }
 
 export async function solveTask(o: CoderOptions): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
-  return mitErgebnisAblage(() => loeseIsoliert(o));
+  return withResultStore(() => loeseIsoliert(o));
 }
 
 async function loeseIsoliert(o: CoderOptions) {
@@ -192,7 +192,7 @@ async function loeseIsoliert(o: CoderOptions) {
       }
       case "str_replace": {
         const p = pfad(a.path);
-        if (istTestpfad(p, workdir)) return { text: `Refused: ${p} is a test file. Do not modify tests; fix the source.`, ok: false };
+        if (isTestPath(p, workdir)) return { text: `Refused: ${p} is a test file. Do not modify tests; fix the source.`, ok: false };
         const alt = String(a.old_str ?? "");
         const neu = String(a.new_str ?? "");
         if (!alt) return { text: "old_str must not be empty.", ok: false };
@@ -214,13 +214,13 @@ async function loeseIsoliert(o: CoderOptions) {
       }
       case "create_file": {
         const p = pfad(a.path);
-        if (istTestpfad(p, workdir)) return { text: `Refused: ${p} is a test path. Put reproduction scripts under /tmp.`, ok: false };
+        if (isTestPath(p, workdir)) return { text: `Refused: ${p} is a test path. Put reproduction scripts under /tmp.`, ok: false };
         const w = await exec(`mkdir -p "$(dirname ${q(p)})" && cat > ${q(p)}`, String(a.content ?? ""));
         if (w.code === 0 && p.startsWith(workdir + "/")) letzteAenderung = actionIndex;
         return { text: w.code === 0 ? `Wrote ${p}.` : `write failed: ${w.out.slice(0, 300)}`, ok: w.code === 0 };
       }
       case "lies_ergebnis":
-        return { text: liesAusschnitt(a.ref, a.offset, a.laenge), ok: true };
+        return { text: readResultSlice(a.ref, a.offset, a.laenge), ok: true };
       case "finish": {
         const status = await exec("git status --porcelain --untracked-files=normal");
         if (status.code !== 0) return { text: "Cannot check repository status. Repair the checkout before finishing.", ok: false };
@@ -251,7 +251,7 @@ async function loeseIsoliert(o: CoderOptions) {
     { role: "system", content: SYSTEM.replace("{WORKDIR}", workdir) },
     { role: "user", content: o.aufgabe },
   ];
-  const schleife = new Arbeitsschleife();
+  const schleife = new AgentLoop();
   let fehlrunden = 0;
   let ende = "max_turns";
   let roundsWithoutTools = 0;
@@ -266,10 +266,10 @@ async function loeseIsoliert(o: CoderOptions) {
   const denkwegBehalten = process.env.LUKAS_SWE_DENKWEG !== "0";
   // Fixed mindset for each round instead of raising after missed rounds, for runs according to the
   // protocol of the rankings, whose agents ran with "xhigh".
-  const festeDenktiefe = festeDenktiefeAusUmgebung(process.env.LUKAS_SWE_REASONING_EFFORT);
+  const festeDenktiefe = parseReasoningEffort(process.env.LUKAS_SWE_REASONING_EFFORT);
   // Dynamic context window: rises at signs of a difficult task, starts small again at the next task.
   // LUKAS_SWE_KONTEXT=holds it at level 0 (comparison with the old behavior).
-  const kontext = new KontextRegler(process.env.LUKAS_SWE_KONTEXT === "fest");
+  const kontext = new ContextController(process.env.LUKAS_SWE_KONTEXT === "fest");
   let fensterVoll = false;
   /*
    * Time feeling: a thinking model often takes half a minute or more per move, and without a clue it
@@ -316,14 +316,14 @@ async function loeseIsoliert(o: CoderOptions) {
      * task: up to four attempts with a growing break, always on the same model (no change to an
      * unequipped replacement). Every mistake is in the Minutes.
      */
-    const effort = denktiefeFuerRunde(festeDenktiefe, fehlrunden, abgeschnitten);
+    const effort = reasoningEffortForRound(festeDenktiefe, fehlrunden, abgeschnitten);
     let r;
     for (let versuch = 1; ; versuch++) {
       try {
         r = await meter.call(runde, versuch, route.provider + ":" + route.model, effort, () => modell({
           signal: AbortSignal.timeout(Math.max(1, Math.min(2_147_483_647, deadline - Date.now()))),
           quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: TOOLS, allowFallback: false,
-          messages: verdichteWerkzeugErgebnisse(convo, true, kontext.einstellung), maxTokens: ausgabeGrenze,
+          messages: compactToolResults(convo, true, kontext.einstellung), maxTokens: ausgabeGrenze,
           kontext: kontext.einstellung,
           ...(effort ? { effort } : {}),
         }));
@@ -352,7 +352,7 @@ async function loeseIsoliert(o: CoderOptions) {
       continue;
     }
     // Thinking back into the course: the model thinks further instead of new.
-    const fortsetzen = (m: ChatMessage) => denkwegBehalten ? mitFortsetzung(m, r) : m;
+    const fortsetzen = (m: ChatMessage) => denkwegBehalten ? withContinuation(m, r) : m;
     if (r.toolCalls.length === 0) {
       convo.push(fortsetzen({ role: "assistant", content: r.content || "" }));
       if (++roundsWithoutTools >= 3) { ende = "no_tool_calls"; break; }
@@ -393,7 +393,7 @@ async function loeseIsoliert(o: CoderOptions) {
     for (const h of hinweise) convo.push({ role: "user", content: `[system] ${h.content}` });
     fehlrunden = alleGescheitert ? fehlrunden + 1 : 0;
     if (fertig !== undefined) { ende = "stop"; log({ runde, finish: fertig }); break; }
-    for (const signal of kontextSignaleDerRunde({ runde, werkzeuge: r.toolCalls.map((tc) => tc.name), fensterVoll, fehlrunden })) {
+    for (const signal of roundContextSignals({ runde, werkzeuge: r.toolCalls.map((tc) => tc.name), fensterVoll, fehlrunden })) {
       if (kontext.melde(signal, runde)) log({ runde, kontextStufe: kontext.einstellung.stufe, signal });
     }
   }
@@ -439,3 +439,6 @@ if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
 
 // Existing clients still import these public names.
 export { truncateOutput as kuerzeAusgabe, solveTask as loeseAufgabe, type CoderOptions as CoderOptionen, TOOLS as WERKZEUGE };
+
+// Preserve the existing module API for consumers.
+export { isTestPath as istTestpfad };

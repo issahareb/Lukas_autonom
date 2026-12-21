@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelCompactMessages as localizedCopy } from "../locales/de.ts";
 import type OpenAI from "openai";
-import { legeAb as createFrom, resultCapacity, restrictedView } from "./result-store.ts";
+import { storeResult as createFrom, resultCapacity, restrictedView } from "./result-store.ts";
 import { contextAnchors } from "./context-facts.ts";
 
 type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
@@ -17,7 +17,7 @@ const threshold = setting(process.env.LUKAS_VERDICHTEN_AB, 4000);
 const head = setting(process.env.LUKAS_VERDICHTEN_KOPF, 1200);
 const tail = setting(process.env.LUKAS_VERDICHTEN_FUSS, 400);
 const recent = setting(process.env.LUKAS_VERDICHTEN_GESCHONT, 2);
-const COMPACTED_MARKER = "[…gekürzt…]";
+export const COMPACTED_MARKER = "[…gekürzt…]";
 
 // Opt-in for long tool runs. A larger conversation window need not
 // re-send every old tool body. Original results remain in the task store.

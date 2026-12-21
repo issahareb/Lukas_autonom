@@ -24,7 +24,7 @@ function offsetMs(datum: Date, timezone: string): number {
 }
 
 /** Local wall clock time in a time zone as time. */
-function localToTimestamp(yearValue: number, monthValue: number, tag: number, hourValue: number, minute: number, timezone: string): Date {
+export function localToTimestamp(yearValue: number, monthValue: number, tag: number, hourValue: number, minute: number, timezone: string): Date {
   const naiv = Date.UTC(yearValue, monthValue - 1, tag, hourValue, minute);
   const v1 = offsetMs(new Date(naiv), timezone);
   let t = naiv - v1;
@@ -33,7 +33,7 @@ function localToTimestamp(yearValue: number, monthValue: number, tag: number, ho
   return new Date(t);
 }
 
-function checkPlan(plan: unknown, timezone: string): Plan {
+export function checkPlan(plan: unknown, timezone: string): Plan {
   try { new Intl.DateTimeFormat("de-DE", { timeZone: timezone }); } catch { throw new RangeError(`Unbekannte Zeitzone: ${timezone}`); }
   const p = plan as Plan;
   if (!p || typeof p !== "object") throw new RangeError(localizedCopy.checkPlanPlanMissing);
@@ -49,7 +49,7 @@ function checkPlan(plan: unknown, timezone: string): Plan {
   return { art: p.art, zeit: p.zeit, ...(p.art === "woechentlich" ? { tage: [...new Set(p.tage)].sort() } : {}) };
 }
 
-function nextRun(plan: Plan, timezone: string, sourceValue: Date = new Date()): Date {
+export function nextRun(plan: Plan, timezone: string, sourceValue: Date = new Date()): Date {
   if (plan.art === "intervall") return new Date(sourceValue.getTime() + Math.max(MIN_INTERVAL, plan.minuten ?? MIN_INTERVAL) * 60_000);
   const [h, m] = plan.zeit!.split(":").map(Number);
   const today = parts(sourceValue, timezone);

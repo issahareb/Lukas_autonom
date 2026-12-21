@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { db } from "@workspace/db";
 import { createHash } from "node:crypto";
-import { stabil as stable } from "@workspace/lukas-core/agent/action-ledger";
+import { stable } from "@workspace/lukas-core/agent/action-ledger";
 import { contractHash, purchaseContract, type OrderContract } from "@workspace/lukas-core/agent/order-proof";
 import { sql } from "drizzle-orm";
 import type { PolicyDecision } from "./policy";

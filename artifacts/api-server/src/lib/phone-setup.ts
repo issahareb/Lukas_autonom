@@ -16,7 +16,7 @@ function publicAddress(): string | null {
   try { return raw ? new URL(raw).origin : null; } catch { return null; }
 }
 
-function phoneSetupStand(): string {
+export function phoneSetupStatus(): string {
   const provider = (process.env.LUKAS_TELEFON_ANBIETER ?? "").trim() || null;
   const telnyx: Stand[] = [
     { name: "LUKAS_TELEFON_ANBIETER", gesetzt: provider === "telnyx", wozu: localizedCopy.wozuPutTelnyx },
@@ -72,4 +72,4 @@ function phoneSetupStand(): string {
 }
 
 // Preserve the existing module API for consumers.
-export { phoneSetupStand as telefonEinrichtungsStand };
+export { phoneSetupStatus as telefonEinrichtungsStand };

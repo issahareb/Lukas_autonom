@@ -10,12 +10,12 @@ import { libGoalSummaryMessages as localizedCopy } from "../locales/de";
  * (human or test run) and Lukas' own benefit indication are indicated next to it. The effort is
  * measured, the benefit an indication — so it is also in the text that Lukas sees.
  */
-import { db, zielArbeitTable as goalWorkTable, verbrauchAufrufe as usageCalls, verbrauchAbnahmen as usageReviews } from "@workspace/db";
+import { db, goalWorkTable, usageCalls, usageReviews } from "@workspace/db";
 import { eq, inArray, sql } from "drizzle-orm";
-import { aktuellerAuftragId as currentJobId } from "./usage-job";
+import { currentJobId } from "./usage-job";
 import { logger } from "./logger";
 
-type GoalSummary = {
+export type GoalSummary = {
   arbeitsgaenge: number;
   aufrufe: number;
   eingabe: number;
@@ -29,7 +29,7 @@ type GoalSummary = {
 const LEER: GoalSummary = { arbeitsgaenge: 0, aufrufe: 0, eingabe: 0, cacheLesen: 0, ausgabe: 0, modellSekunden: 0, abnahmenBestanden: 0, abnahmenAbgelehnt: 0 };
 
 /** Assigns the current operation to the target. Errors never slow down the tool. */
-async function recordGoalWork(goalId: number): Promise<void> {
+export async function recordGoalWork(goalId: number): Promise<void> {
   const rootId = currentJobId();
   if (!rootId || !Number.isInteger(goalId) || goalId <= 0) return;
   try {
@@ -40,7 +40,7 @@ async function recordGoalWork(goalId: number): Promise<void> {
 }
 
 /** Sums the measured calls and decreases of all the working ranges of a target. */
-async function goalSummary(goalId: number): Promise<GoalSummary> {
+export async function goalSummary(goalId: number): Promise<GoalSummary> {
   const roots = (await db.select({ rootId: goalWorkTable.rootId }).from(goalWorkTable).where(eq(goalWorkTable.goalId, goalId)))
     .map((r) => r.rootId);
   if (!roots.length) return { ...LEER };
@@ -52,11 +52,11 @@ async function goalSummary(goalId: number): Promise<GoalSummary> {
     dauerMs: sql<number>`coalesce(sum(${usageCalls.dauerMs}),0)::bigint`,
   }).from(usageCalls).where(inArray(usageCalls.rootId, roots));
   const reviews = await db.select({ ergebnis: usageReviews.ergebnis }).from(usageReviews).where(inArray(usageReviews.rootId, roots));
-  return summaryOff(roots.length, a, reviews.map((x) => x.ergebnis));
+  return buildGoalSummary(roots.length, a, reviews.map((x) => x.ergebnis));
 }
 
 /** Pure, so testable: Numbers from the database -> balance sheet. */
-function summaryOff(
+export function buildGoalSummary(
   jobs: number,
   a: { aufrufe?: unknown; eingabe?: unknown; cacheLesen?: unknown; ausgabe?: unknown; dauerMs?: unknown } | undefined,
   reviews: string[],
@@ -77,7 +77,7 @@ function summaryOff(
 const tsd = (x: number) => (x >= 1_000_000 ? `${(x / 1_000_000).toFixed(1)} Mio.` : x >= 1000 ? `${Math.round(x / 1000)} Tsd.` : String(x));
 
 /** A line for prompt and tool response. */
-function summaryLine(b: GoalSummary, since?: Date, now = new Date()): string {
+export function summaryLine(b: GoalSummary, since?: Date, now = new Date()): string {
   if (!b.arbeitsgaenge) return localizedCopy.summaryLineEffortNothingMeasuredYet;
   const days = since ? Math.max(0, Math.round((now.getTime() - since.getTime()) / 86_400_000)) : undefined;
   const parts = [
@@ -92,7 +92,7 @@ function summaryLine(b: GoalSummary, since?: Date, now = new Date()): string {
 }
 
 /** Balance sheets of several goals at once; errors result in an empty balance sheet instead of a cancellation. */
-async function goalSummaries(goalIds: number[]): Promise<Map<number, GoalSummary>> {
+export async function goalSummaries(goalIds: number[]): Promise<Map<number, GoalSummary>> {
   const out = new Map<number, GoalSummary>();
   await Promise.all(goalIds.map(async (id) => {
     try { out.set(id, await goalSummary(id)); } catch { out.set(id, { ...LEER }); }
@@ -104,6 +104,6 @@ async function goalSummaries(goalIds: number[]): Promise<Map<number, GoalSummary
 export type { GoalSummary as ZielBilanz };
 export { recordGoalWork as merkeZielArbeit };
 export { goalSummary as zielBilanz };
-export { summaryOff as bilanzAus };
+export { buildGoalSummary as bilanzAus };
 export { summaryLine as bilanzZeile };
 export { goalSummaries as zielBilanzen };

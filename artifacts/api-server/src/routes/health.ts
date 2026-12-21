@@ -13,8 +13,8 @@
 import { Router, type IRouter } from "express";
 import { HealthCheckResponse } from "@workspace/api-zod";
 import { pool } from "@workspace/db";
-import { istImAbschied as isShuttingDown } from "../lib/farewell";
-import { lukasRolle as lukasRole, instanzBusVerbunden as instanceBusConnected } from "../lib/instance-bus";
+import { isShuttingDown } from "../lib/farewell";
+import { lukasRole, instanceBusConnected } from "../lib/instance-bus";
 
 const router: IRouter = Router();
 

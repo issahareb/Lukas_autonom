@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libUsageAnalysisMessages as localizedCopy } from "../locales/de";
 import { createHash } from 'node:crypto';
-import { METHODIK as METHODOLOGY } from './usage-methodology';
-import { verbrauchsZeitraum as usagePeriod } from './usage-period';
+import { METHODOLOGY } from './usage-methodology';
+import { usagePeriod } from './usage-period';
 import { matchRequests, reconcileRequests, storedRequests } from "@workspace/lukas-core/usage/reconcile";
 type Measurement = { version: number; revision: string | null; aufgabenart: string; promptHash?: string; fallstudie?: { serie: string; fall: string; abnahme: string } };
-type Job = { id: string; rootId: string; parentId: string | null; quelle: string; status: string; gestartetAt: Date; beendetAt: Date | null; messung: Measurement | null };
-type Call = { id: string; rootId: string; auftragId: string; provider: string; model: string; quelle: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; dauerMs: number; gestartetAt: Date; nachweis: { version: number; profil?: string; nurBeleg?: boolean; requestId?: string; accountRef?: string; usage?: Record<string,unknown>; heldMicros?: number } | null; kontext?: unknown };
-type Review = { id: string; rootId: string; ergebnis: string; beleg: string; pruefer: string; erstelltAt: Date };
-function receiptSerialisation(value: unknown): string {
+export type Job = { id: string; rootId: string; parentId: string | null; quelle: string; status: string; gestartetAt: Date; beendetAt: Date | null; messung: Measurement | null };
+export type Call = { id: string; rootId: string; auftragId: string; provider: string; model: string; quelle: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; dauerMs: number; gestartetAt: Date; nachweis: { version: number; profil?: string; nurBeleg?: boolean; requestId?: string; accountRef?: string; usage?: Record<string,unknown>; heldMicros?: number } | null; kontext?: unknown };
+export type Review = { id: string; rootId: string; ergebnis: string; beleg: string; pruefer: string; erstelltAt: Date };
+export function receiptSerialisation(value: unknown): string {
   return JSON.stringify(value,(_key,v)=>v && typeof v==='object' && !Array.isArray(v)
     ? Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])) : v);
 }
-function receiptHash(value: unknown): string { return createHash('sha256').update(receiptSerialisation(value)).digest('hex'); }
-function callMeasured(c: Call): boolean {
+export function receiptHash(value: unknown): string { return createHash('sha256').update(receiptSerialisation(value)).digest('hex'); }
+export function callMeasured(c: Call): boolean {
   const known = (value: number | null) => value !== null && Number.isSafeInteger(value) && value >= 0;
   return known(c.eingabe) && known(c.ausgabe) && known(c.cacheLesen) &&
     (known(c.cacheSchreiben) || (c.provider === 'openai' && c.cacheSchreiben == null));
@@ -49,7 +49,7 @@ export function byRoot<T extends {rootId: string}>(rows: readonly T[]) {
   return index;
 }
 const median = (xs: number[]) => { const a = [...xs].sort((a,b)=>a-b); return a.length ? (a[Math.floor((a.length-1)/2)] + a[Math.floor(a.length/2)]) / 2 : null; };
-function valuesUsageOff(jobs: Job[], rawCalls: Call[], reviews: Review[], sourceValue: string, until: string, now = new Date()) {
+export function analyzeUsage(jobs: Job[], rawCalls: Call[], reviews: Review[], sourceValue: string, until: string, now = new Date()) {
   const z = usagePeriod({von: sourceValue,bis: until},now);
   const inWindow = rawCalls.filter(c => c.gestartetAt >= z.seit && c.gestartetAt < z.bisExklusiv);
   const reconciliation = reconcileRequests(storedRequests(inWindow));
@@ -112,7 +112,7 @@ function valuesUsageOff(jobs: Job[], rawCalls: Call[], reviews: Review[], source
       nurBeleg: calls.filter(c=>c.nachweis?.nurBeleg).length, auftraege: roots.length, abgenommen: details.filter(a=>a.abnahme).length,
       nichtAbgeschlossen: details.filter(a=>!a.abgeschlossen).length }, methodik: METHODOLOGY };
 }
-function compareUsage(current: ReturnType<typeof valuesUsageOff>, before: ReturnType<typeof valuesUsageOff>) {
+export function compareUsage(current: ReturnType<typeof analyzeUsage>, before: ReturnType<typeof analyzeUsage>) {
   const keys = [...new Set([...current.gruppen,...before.gruppen].map(g=>g.key))];
   return keys.map(key => {
     const newValue = current.gruppen.find(g=>g.key===key) ?? null, oldValue = before.gruppen.find(g=>g.key===key) ?? null;
@@ -142,5 +142,5 @@ export type { Review as Abnahme };
 export { receiptSerialisation as belegSerialisierung };
 export { receiptHash as belegHash };
 export { callMeasured as aufrufGemessen };
-export { valuesUsageOff as werteVerbrauchAus };
+export { analyzeUsage as werteVerbrauchAus };
 export { compareUsage as vergleicheVerbrauch };

@@ -14,10 +14,10 @@ const stub = join(dir, "db.mjs");
 try {
   await writeFile(stub, `
 export const db = {};
-export const tageskostenTable = {}, liveVerbrauchTable = {}, openaiGuthabenTable = {};
-export const verbrauchAuftraege = {}, verbrauchAufrufe = {};
+export const dailyCostsTable = {}, liveUsageTable = {}, openaiBalanceTable = {};
+export const usageJobs = {}, usageCalls = {};
 export const and = (...conditions) => row => conditions.every(fn => fn(row)), isNull = () => {}, desc = () => {};
-export const meldungen = {id: 'id'};
+export const notifications = {id: 'id'};
 export const gte = () => {};
 export const lt = () => {}; export const lte = () => {};
 export const asc = x => x;

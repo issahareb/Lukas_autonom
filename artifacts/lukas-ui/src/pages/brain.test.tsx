@@ -3,7 +3,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { lege as create, type Gehirn as Brain } from "@/components/brain/model";
+import { create, type Brain } from "@/components/brain/model";
 const scene = vi.hoisted(() => ({
   update: vi.fn(),
   fokus: vi.fn(),
@@ -12,7 +12,7 @@ const scene = vi.hoisted(() => ({
   dispose: vi.fn(),
 }));
 const createScene = vi.hoisted(() => vi.fn(() => scene));
-vi.mock("@/components/brain/scene", () => ({ erschaffeSzene: createScene }));
+vi.mock("@/components/brain/scene", () => ({ createScene: createScene }));
 import BrainPage from "./brain";
 
 const nodes = [

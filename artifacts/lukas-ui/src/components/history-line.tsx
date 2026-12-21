@@ -6,7 +6,7 @@ import { useId } from "react";
  * A little line for tiles. Consciously without axes: it shows the direction, not the values —
  * they're big off. Right on today.
  */
-function HistoryLine({ werte: values, hoehe: height = 44, className = "", label }: { werte: number[]; hoehe?: number; className?: string; label?: string }) {
+export function HistoryLine({ werte: values, hoehe: height = 44, className = "", label }: { werte: number[]; hoehe?: number; className?: string; label?: string }) {
   const id = useId().replace(/:/g, "");
   const width = 160;
   if (values.length < 2) return null;

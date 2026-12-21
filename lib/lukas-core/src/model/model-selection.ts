@@ -11,19 +11,19 @@
  * matching model from the connected provider's live catalogue (auto-selection.ts).
  */
 
-const CHOICE_SLOTS = ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"] as const;
-type ChoiceSlot = (typeof CHOICE_SLOTS)[number];
-type ModelChoice = Partial<Record<ChoiceSlot, string>>;
+export const CHOICE_SLOTS = ["haupt", "fast", "general", "reasoning", "code", "vision", "long_context", "voice"] as const;
+export type ChoiceSlot = (typeof CHOICE_SLOTS)[number];
+export type ModelChoice = Partial<Record<ChoiceSlot, string>>;
 
 const SPEC = /^(openai|anthropic|google|local):[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/;
 
 /** Checks a model specification "provider:modell-id". Empty means "not selected". */
-function isModelSpec(spec: unknown): spec is string {
+export function isModelSpec(spec: unknown): spec is string {
   return typeof spec === "string" && SPEC.test(spec.trim());
 }
 
 /** Only known places with gullible indication; everything else falls silently away. */
-function cleanModelChoice(raw: unknown): ModelChoice {
+export function cleanModelChoice(raw: unknown): ModelChoice {
   const choice: ModelChoice = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return choice;
   for (const slot of CHOICE_SLOTS) {
@@ -35,11 +35,11 @@ function cleanModelChoice(raw: unknown): ModelChoice {
 
 let current: ModelChoice = {};
 
-function setModelChoice(choice: unknown): void {
+export function setModelChoice(choice: unknown): void {
   current = Object.freeze(cleanModelChoice(choice)) as ModelChoice;
 }
 
-function modelChoiceNow(): ModelChoice {
+export function modelChoiceNow(): ModelChoice {
   return current;
 }
 

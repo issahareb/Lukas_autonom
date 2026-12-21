@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useT } from "@/lib/i18n";
 import { useEffect } from "react";
-import { useSprachsitzung as useVoiceSession, type SprachStatus as VoiceStatus } from "@/hooks/use-voice-session";
+import { useVoiceSession, type VoiceStatus } from "@/hooks/use-voice-session";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Mic, MicOff, Loader2, Volume2, Ear } from "lucide-react";

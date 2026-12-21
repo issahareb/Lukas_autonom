@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { currentLocale, t as translate, useSprache as useLanguage } from "@/lib/i18n";
+import { currentLocale, t as translate, useLanguage } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
-import { stimmung as moodValue, energie as energyValue } from "@/lib/words";
+import { mood as moodValue, energy as energyValue } from "@/lib/words";
 import { useLocation } from "wouter";
 import { useGetLukasDashboard } from "@workspace/api-client-react";
 import { formatDistanceToNow } from "date-fns";
@@ -23,16 +23,16 @@ import {
   X,
 } from "lucide-react";
 import { motion, type Variants } from "framer-motion";
-import { Zahl as NumberValue, kurz as short } from "@/components/number";
-import { Verlaufslinie as HistoryLine } from "@/components/history-line";
-import { useTelefonStand as usePhoneStand, useVerbrauchStand as useUsageStand, useWebsiteStand } from "@/hooks/use-cockpit";
-import { useEinrichtung as useSetup } from "@/components/setup-gate";
-import { offenGesamt as pendingTotal, useWartet as usePending } from "@/hooks/use-pending";
-import { morphQuelle as morphSource } from "@/lib/transition";
+import { AnimatedNumber as NumberValue, short } from "@/components/number";
+import { HistoryLine } from "@/components/history-line";
+import { usePhoneStatus, useUsageStatus, useWebsiteStatus } from "@/hooks/use-cockpit";
+import { useSetup } from "@/components/setup-gate";
+import { pendingTotal, usePending } from "@/hooks/use-pending";
+import { morphSource } from "@/lib/transition";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
-import { WartetAufDich as PendingOnYou } from "@/components/pending-actions";
-import { Notstopp as EmergencyStop } from "@/components/emergency-stop";
-import { useSprachsitzung as useVoiceSession } from "@/hooks/use-voice-session";
+import { NeedsAttention } from "@/components/pending-actions";
+import { EmergencyStop } from "@/components/emergency-stop";
+import { useVoiceSession } from "@/hooks/use-voice-session";
 import "./dashboard.css";
 import { queueChat, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
 
@@ -101,10 +101,10 @@ export default function Dashboard() {
   const input = useRef<HTMLTextAreaElement>(null);
   const language = useVoiceSession();
   const { data, isError, refetch } = useGetLukasDashboard();
-  const phone = usePhoneStand();
-  const website = useWebsiteStand();
+  const phone = usePhoneStatus();
+  const website = useWebsiteStatus();
   const setup = useSetup();
-  const usage = useUsageStand();
+  const usage = useUsageStatus();
   const pending = usePending();
   const pendingValue = pendingTotal(pending);
   const tip = text.trim().length > 0;
@@ -218,7 +218,7 @@ export default function Dashboard() {
             <button type="button" className="kachel-mehr" onClick={opening("/approvals")} aria-label={t("Open inbox")}><ArrowUpRight size={17} /></button>
           </header>
           <EmergencyStop />
-          <div className="home-pending"><PendingOnYou kompakt /></div>
+          <div className="home-pending"><NeedsAttention kompakt /></div>
           {pendingValue === 0 && <p className="kachel-ruhe">{t("All done. Lukas needs nothing from you right now.")}</p>}
         </motion.section>
 

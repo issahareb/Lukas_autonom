@@ -9,10 +9,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import Setup from "./setup-wizard";
-import { serverAttrappe as serverMock } from "@/test/mock-server";
-import type { EinrichtungsStand as SetupStand } from "@/lib/lukas-api";
+import { serverMock } from "@/test/mock-server";
+import type { SetupStatus } from "@/lib/lukas-api";
 
-const stand: SetupStand = {
+const stand: SetupStatus = {
   eingerichtet: false,
   profil: null,
   urheber: { name: "Issa Hareb", portfolio: "https://issahareb.me", portfolioKurz: "issahareb.me", zeile: "" },

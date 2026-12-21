@@ -20,7 +20,7 @@ export const conversations = tabelle("conversations");
 export const knownAgentsTable = tabelle("knownAgents");
 export const memActionsTable = tabelle("actions");
 export const strategiesTable = tabelle("strategies");
-export const erfahrungenTable = tabelle("erfahrungen");
+export const experiencesTable = tabelle("erfahrungen");
 export const eq = () => () => true;
 export const and = () => () => true;
 export const or = () => () => true;
@@ -78,9 +78,9 @@ export const logger = { info(){}, warn(){}, error(){}, debug(){} };
 /*
  * This fixture measures lexical ranking only. Graph traversal needs indexed edges and runs in the PostgreSQL integration test.
  */
-export const graphTreffer = async () => ({ einstieg: [], knoten: [], episodenIds: [], treffer: [] });
-export const erinnerungenZuKnoten = async () => [];
-export const episodenZuIds = async () => [];
+export const graphHits = async () => ({ einstieg: [], knoten: [], episodenIds: [], treffer: [] });
+export const memoriesToNodes = async () => [];
+export const episodesToIds = async () => [];
 export const formatClaim = (c) => c.subject + " " + c.predicate + " " + c.value;
 `;
 

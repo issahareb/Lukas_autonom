@@ -8,7 +8,7 @@ import { Check, FileUp, Globe, Loader2, Sparkles, Type } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api, leseDatei as readFile, BEREICH_NAMEN as AREA_NAMES, type WissensVorschlag as KnowledgeProposal } from "@/lib/lukas-api";
+import { api, readFile, AREA_NAMES, type KnowledgeProposal } from "@/lib/lukas-api";
 
 /*
  * Reading in company knowledge: website, file or pasted text. Lukas breaks it down into entries, you
@@ -16,7 +16,7 @@ import { api, leseDatei as readFile, BEREICH_NAMEN as AREA_NAMES, type WissensVo
  */
 type Art = "url" | "datei" | "text";
 
-function CompanyKnowledgeImport({ startUrl = "", onFertig: onDone }: { startUrl?: string; onFertig?: (count: number) => void }) {
+export function CompanyKnowledgeImport({ startUrl = "", onFertig: onDone }: { startUrl?: string; onFertig?: (count: number) => void }) {
   const t = useT();
   const [art, setArt] = useState<Art>(startUrl ? "url" : "text");
   const [url, setUrl] = useState(startUrl);

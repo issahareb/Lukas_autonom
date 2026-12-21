@@ -25,7 +25,7 @@ import type { Request, Response, NextFunction } from "express";
  * this is hard to do over the Internet — but it costs three lines to get it right, and this token
  * opens Daechtnis, GitHub and infrastructure.
  */
-function sameToken(a: string | undefined, b: string | undefined): boolean {
+export function sameToken(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
   const oneA = Buffer.from(a, "utf8");
   const oneB = Buffer.from(b, "utf8");
@@ -40,7 +40,7 @@ function sameToken(a: string | undefined, b: string | undefined): boolean {
 }
 
 /** The real address behind Railways Proxy – otherwise everything counts on an IP. */
-function clientIp(req: Request): string {
+export function clientIp(req: Request): string {
   const forwarded = req.headers["x-forwarded-for"];
   const first = Array.isArray(forwarded)
     ? forwarded[0]
@@ -90,7 +90,7 @@ function permittedList(): string[] {
  * Can this origin read the private API in the browser? No origin header means no browser
  * cross-origin — a server call, curl, or the same page. That's allowed; it's secured by the token.
  */
-function originAllowed(req: Request, originValue: string | undefined): boolean {
+export function originAllowed(req: Request, originValue: string | undefined): boolean {
   if (!isApi(req.path) || isPublic(req.path)) return true;
   if (!originValue) return true;
 
@@ -114,7 +114,7 @@ function originAllowed(req: Request, originValue: string | undefined): boolean {
  * Consciously, the library, and not its own headers: answering the pre-request (OPTIONS) correctly
  * has more pitfalls than it looks.
  */
-function korsRules(
+export function corsRules(
   req: Request,
   callback: (errorValue: Error | null, options: { origin: boolean; credentials: boolean }) => void,
 ): void {
@@ -154,7 +154,7 @@ const CSP = [
  */
 const withoutCsp = (pathValue: string) => pathValue === "/widget.js" || pathValue.startsWith("/embed-demo");
 
-function securityHeaders(req: Request, res: Response, next: NextFunction): void {
+export function securityHeaders(req: Request, res: Response, next: NextFunction): void {
   /*
    * LUKAS_CSP=off turns it off, LUKAS-CSP=report only reports instead of blocking. Report mode is
    * the honest way to introduce a CSP: if something breaks, you see it in the browser console,
@@ -197,7 +197,7 @@ type Buckets = { anzahl: number; zuruecksetzenUm: number };
 const buckets = new Map<string, Buckets>();
 
 /** Only for the test: empty the number. */
-function throttleReset(): void {
+export function throttleReset(): void {
   buckets.clear();
 }
 
@@ -208,7 +208,7 @@ function throttleReset(): void {
  * several lists every half minute, and a long chat response is ONE request that stays open for
  * minutes — so it counts only once.
  */
-function apiThrottle(req: Request, res: Response, next: NextFunction): void {
+export function apiThrottle(req: Request, res: Response, next: NextFunction): void {
   if (!isApi(req.path) || isPublic(req.path)) return void next();
 
   const ip = clientIp(req);
@@ -249,7 +249,7 @@ function apiThrottle(req: Request, res: Response, next: NextFunction): void {
 export { sameToken as gleicherToken };
 export { clientIp as klientIp };
 export { originAllowed as herkunftErlaubt };
-export { korsRules as korsRegeln };
+export { corsRules as korsRegeln };
 export { securityHeaders as sicherheitsKopfzeilen };
 export { throttleReset as drosselZuruecksetzen };
 export { apiThrottle as apiDrossel };

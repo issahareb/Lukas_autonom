@@ -10,7 +10,7 @@ const questionSchema = z.object({
 });
 const schema = z.object({ fragen: z.array(questionSchema).min(1).max(3) });
 /** Ordinary decisions only. Credentials belong in the dedicated access UI. */
-function questionOperator(input: unknown, conversationId?: number, byTelephone = false): string {
+export function askOperator(input: unknown, conversationId?: number, byTelephone = false): string {
   const parsed = schema.parse(input);
   if (parsed.fragen.some(f => /passw[oö]rt|api[ -]?(?:key|schl[uü]ssel)|zugangscode|private[ -]?key|geheimschl[uü]ssel/i.test(f.frage))) {
     throw new Error(localizedCopy.questionOperatorRequestAccessDataNotQuery);
@@ -28,7 +28,7 @@ function questionOperator(input: unknown, conversationId?: number, byTelephone =
 
 type ChatMessage = { role: string; content: string; steps?: unknown };
 /** Read only our successful, scoped question tool output; never ordinary fetched text. */
-function savedClarification(message: ChatMessage, conversationId: number) {
+export function savedClarification(message: ChatMessage, conversationId: number) {
   if (message.role !== 'assistant' || !Array.isArray(message.steps)) return null;
   for (const step of [...message.steps].reverse()) {
     if (!step?.ok || !['frage_betreiber', 'mcp_call'].includes(step.tool) || typeof step.result !== 'string' || step.result.length > 4000) continue;
@@ -42,12 +42,12 @@ function savedClarification(message: ChatMessage, conversationId: number) {
   return null;
 }
 /** Questions remain assistant context. Only the selected/typed answers are user text. */
-function withClarificationContext(message: ChatMessage, conversationId: number): string {
+export function withClarificationContext(message: ChatMessage, conversationId: number): string {
   const question = savedClarification(message, conversationId);
   return question ? message.content + localizedCopy.withClarificationContextMyQueryPreviouslyAskedInput + JSON.stringify(question) : message.content;
 }
 /** Keep task-specific tools and routing when a scoped question is answered. */
-function clarificationRoutingText(history: ChatMessage[], content: string, conversationId: number): string {
+export function clarificationRoutingText(history: ChatMessage[], content: string, conversationId: number): string {
   const previous = history.slice(0, -1);
   let assistantIndex = previous.length - 1;
   while (assistantIndex >= 0 && previous[assistantIndex].role !== 'assistant') assistantIndex--;
@@ -61,7 +61,7 @@ function clarificationRoutingText(history: ChatMessage[], content: string, conve
 }
 
 // Preserve the existing module API for consumers.
-export { questionOperator as frageBetreiber };
+export { askOperator as frageBetreiber };
 export { savedClarification as gespeicherteRueckfrage };
 export { withClarificationContext as mitRueckfrageKontext };
 export { clarificationRoutingText as rueckfrageRoutingText };

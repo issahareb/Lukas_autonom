@@ -8,8 +8,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { Modellwahl as ModelSelection } from "./model-selection";
-import { serverAttrappe as serverMock } from "@/test/mock-server";
+import { ModelSelection } from "./model-selection";
+import { serverMock } from "@/test/mock-server";
 
 const provider = [
   { id: "openai", name: "OpenAI", verbunden: true, schluessel: "AI_INTEGRATIONS_OPENAI_API_KEY", modelle: [{ id: "gpt-6.3-luna", name: "gpt-6.3-luna" }, { id: "gpt-6.3-astra", name: "gpt-6.3-astra" }] },

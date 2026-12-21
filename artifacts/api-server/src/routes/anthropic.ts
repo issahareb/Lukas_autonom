@@ -6,16 +6,16 @@ import { libSmsMessages as smsEn } from "../locales/en";
 import { parseSmsStatusQuestion } from "../lib/sms-status-question";
 import { saveSmsStatusReply } from "../lib/sms-status-read";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
-import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "../lib/final-history";
+import { completionMessages, stoppedAnswer, withoutPseudoCalls } from "../lib/final-history";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
 import { unsupportedClaims, checkFinalAnswer, correctionHint, receiptCorrection, selectFinalAnswer, createVerifiedStream, type ToolOutcome } from "../lib/action-receipts";
 import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot,latestInput} from "../lib/child-results";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
-import { istMisserfolg as isFailure } from "../lib/tool-result";
-import { eskalierteRoute as escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
-import { aktuellerAuftragId as currentJobId, markiereAuftrag as markJob, mitVerbrauchsAuftrag as withUsageJob, auftragsStatus as jobStatus } from "../lib/usage-job";
-import { zugangsFehler as accessError, werkzeugeNachFehler as toolsAfterError, gesperrteWerkzeugNamen as blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
+import { isFailure } from "../lib/tool-result";
+import { escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
+import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
+import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
 import { protectWorkspaceText } from "../lib/workspace-safety";
 import { Router } from "express";
 import type OpenAI from "openai";
@@ -24,11 +24,11 @@ import { conversations, messages, attachments as attachmentsTable } from "@works
 import { eq, desc, asc, and, isNull, inArray } from "drizzle-orm";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
-import { nimmBilder as takeImages, entwerteAlteBilder as invalidateOldImages } from "../lib/image-storage";
-import { withImageOmission, nurTextModell as onlyTextModel, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
-import { merkeErfahrung as recordExperience, merkeBewertung as recordRating } from "../lib/learning";
-import { abnahmeAusChatBewertung as reviewOffChatRating } from "../lib/usage-case-study";
-import { fuehleWerkzeug as feelTool } from "../lib/emotion-engine";
+import { takeImages, invalidateOldImages } from "../lib/image-storage";
+import { withImageOmission, onlyTextModel, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
+import { recordExperience, recordRating } from "../lib/learning";
+import { reviewFromChatRating } from "../lib/usage-case-study";
+import { feelTool } from "../lib/emotion-engine";
 import { maybeReflect } from "../lib/reflection";
 import { buildSystemPrompt } from "../lib/system-prompt";
 import { logger } from "../lib/logger";
@@ -36,25 +36,25 @@ import { recordDebugEvent } from "../lib/debug-log";
 import { attachmentKind } from "./attachments";
 import { extractVideoFrames } from "../lib/video-frames";
 import { markCurrentInput } from "../lib/memory-evidence";
-import { betreiberName as operatorName } from "../lib/operator";
+import { operatorName } from "../lib/operator";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
 import { routeLukasModel, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
 import { callLukasModel } from "../lib/ai/model-client";
-import type { StromDelta as StreamDelta } from "../../../../lib/lukas-core/src/model/stream";
-import { selbstbild as selfImage } from "../lib/self-image";
-import { MAX_WEITER_HINWEISE as MAX_NEXT_HINTS, WEITER_HINWEIS as NEXT_HINT, wirktUnfertig as worksUnfinished } from "../lib/resume-work";
+import type { StreamDelta } from "../../../../lib/lukas-core/src/model/stream";
+import { selfImage } from "../lib/self-image";
+import { MAX_NEXT_HINTS, NEXT_HINT, worksUnfinished } from "../lib/resume-work";
 import { renderLukasVoice } from "../lib/ai/voice-renderer";
 import type { ToolStep } from "@workspace/db";
 import type { Response } from "express";
 import { ensureResultReader } from "../lib/result-reader";
 import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
 import { revokeToolResults } from "../lib/ai/result-store";
-import { Arbeitsschleife as AgentLoop } from "../lib/agent-loop";
-import { withChatCancellation, stoppWuensche as stopWishes, laufendeZuege as runningTurns, stopConversationWork } from "../lib/chat-work-state";
-import { sendeEreignis as sendEvent } from "../lib/instance-bus";
+import { AgentLoop } from "../lib/agent-loop";
+import { withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
+import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
 
-import { mitRueckfrageKontext as withClarificationContext, rueckfrageRoutingText as clarificationRoutingText } from "../lib/ask-operator";
+import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
 
 const router = Router();
 
@@ -190,7 +190,7 @@ router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (
     }
     await recordRating({ conversationId: id, messageId, gut, notiz: note });
     // In addition, count as acceptance of the order; if this fails, the evaluation remains stored anyway.
-    await reviewOffChatRating(id, messageId, msg.createdAt, gut, note)
+    await reviewFromChatRating(id, messageId, msg.createdAt, gut, note)
       .catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Acceptance not booked"));
     res.status(204).end();
   } catch (err) {

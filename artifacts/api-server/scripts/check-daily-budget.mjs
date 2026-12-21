@@ -20,7 +20,7 @@ writeFileSync(
   mock,
   `globalThis.__zeilen = [];
 const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
-export const tageskostenTable = t("tageskosten");
+export const dailyCostsTable = t("tageskosten");
 export const eq = (f, w) => (z) => z[f] === w;
 export const and = (...b) => (z) => b.filter(Boolean).every((fn) => fn(z));
 export const sql = (teile, ...werte) => ({ __sql: true, teile, werte });

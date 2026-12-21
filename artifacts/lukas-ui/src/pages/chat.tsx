@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { currentLocale, t as translate, useSprache as useLanguage, useT } from "@/lib/i18n";
+import { currentLocale, t as translate, useLanguage, useT } from "@/lib/i18n";
 import { Fragment, useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import {
   useListAnthropicConversations,
@@ -19,17 +19,17 @@ import {
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
-import { warteSchritt as waitStep, GEDULD_MS as PATIENCE_MS } from "@/lib/patience";
+import { waitStep, PATIENCE_MS } from "@/lib/patience";
 import { type ToolStep } from "@/components/tool-steps";
-import { Arbeitsverlauf as WorkHistory, verlaufAusSchritten as historyOffSteps, type VerlaufEintrag as HistoryEntry } from "@/components/work-history";
+import { WorkHistory, historyFromSteps, type HistoryEntry } from "@/components/work-history";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
-import { useSprachsitzung as useVoiceSession } from "@/hooks/use-voice-session";
+import { useVoiceSession } from "@/hooks/use-voice-session";
 import { useAppNavigation } from "@/components/app-navigation";
-import { useMeldeLukasZustand as useReportLukasState } from "@/lib/lukas-state";
+import { useReportLukasState } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
-import { rueckfrageAus as clarificationOff, RueckfrageFenster as ClarificationWindow } from "@/components/clarification";
+import { clarificationFromSteps, ClarificationWindow } from "@/components/clarification";
 import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -672,7 +672,7 @@ export default function Chat() {
 
   const allMessages = activeConv?.messages ?? [];
   const last = allMessages.at(-1);
-  const candidate = last?.role === 'assistant' ? clarificationOff((last as { steps?: ToolStep[] }).steps ?? [], activeId) : null;
+  const candidate = last?.role === 'assistant' ? clarificationFromSteps((last as { steps?: ToolStep[] }).steps ?? [], activeId) : null;
   const question = candidate && !answeredQuestions.has(candidate.id) ? candidate : null;
   const face = faceOverride?.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
   const isMobile = useIsMobile();
@@ -757,7 +757,7 @@ export default function Chat() {
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
                         <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content} expression={expressionFromSteps(steps)}
                           onBewerten={!own && typeof m.id === "number" && activeId ? (gut, note) => scoreAnswer(m.id as number, gut, note) : undefined}>
-                          {!own && allSteps.length > 0 && <WorkHistory eintraege={historyOffSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} />}
+                          {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} />}
                           {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
                           {files.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">

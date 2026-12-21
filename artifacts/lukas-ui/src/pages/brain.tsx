@@ -24,17 +24,17 @@ import {
   X,
 } from "lucide-react";
 import {
-  ARTEN as KINDS,
-  BEREICHE as AREAS,
-  bereich as area,
-  normalisiere as normalize,
-  umfeld as environment,
-  type Gehirn as Brain,
-  type Knoten as Nodes,
-  type Raum as Room,
+  KINDS,
+  AREAS,
+  area,
+  normalize,
+  environment,
+  type Brain,
+  type Nodes,
+  type Room,
 } from "@/components/brain/model";
-import { erschaffeSzene as createScene, type Szene as Scene } from "@/components/brain/scene";
-import { GehirnEintrag as BrainEntry } from "@/components/brain/entry";
+import { createScene, type SceneValue as Scene } from "@/components/brain/scene";
+import { BrainEntry } from "@/components/brain/entry";
 import { PageHeader } from "@/components/page-header";
 import { useIsMobile } from "@/hooks/use-mobile";
 import * as Dialog from "@radix-ui/react-dialog";

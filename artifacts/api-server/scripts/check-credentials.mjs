@@ -23,7 +23,7 @@ const mock = join(dir, "attrappe.mjs");
 writeFileSync(
   mock,
   `const t = (n) => new Proxy({ __name: n }, { get: (o, k) => (k === "__name" ? n : String(k)) });
-export const zugaenge = t("zugaenge");
+export const credentials = t("zugaenge");
 export const eq = (f, w) => (z) => z[f] === w;
 export const and = (...b) => (z) => b.filter(Boolean).every((fn) => fn(z));
 export const asc = () => ({});

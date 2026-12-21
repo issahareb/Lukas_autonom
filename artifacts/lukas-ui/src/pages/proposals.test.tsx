@@ -3,7 +3,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { SprachProvider as LanguageProvider } from "@/lib/i18n";
+import { LanguageProvider } from "@/lib/i18n";
 import Proposals from "./proposals";
 
 const proposal = {

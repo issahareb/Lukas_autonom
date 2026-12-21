@@ -2,6 +2,7 @@
 // Read-only survey. Emit positions, counts and declaration names, never UI copy.
 // For sandboxes without child processes, pipe git ls-files -co --exclude-standard -z to --stdin.
 import ts from "typescript";
+import { checkModuleAliases } from "./module-exports.mjs";
 import { readLocalizedSource } from "../artifacts/api-server/scripts/localized-source.mjs";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -23,6 +24,7 @@ const production = {
 const ui = { dynamicCalls: 0, literalJSX: 0, candidateGermanJSX: 0, candidateGermanAttributes: 0 };
 const untranslated = [];
 const apiErrors = [], aliases = new Map();
+const moduleAliases = { count: 0, missing: [] };
 const visibleAttributes = /^(?:aria-label|aria-roledescription|title|placeholder|alt|heading|subtitle|unterzeile|label|titel|was|hinweis)$/;
 // These are deliberately displayed in their original language.
 const namesOfLanguages = new Set(["Deutsch", "English", "Sprache / Language"]);
@@ -49,6 +51,12 @@ for (const file of files) {
   const dashboard = file.startsWith("artifacts/lukas-ui/");
   if (source) production.files++;
   const ast = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  // Dedicated migration shims re-export the old surface by design.
+  if ((source || file.startsWith("services/enterprise/runtime/")) && !file.endsWith("-compat.ts")) {
+    const audit = checkModuleAliases(ast);
+    moduleAliases.count += audit.count;
+    for (const { local, alias } of audit.missing) moduleAliases.missing.push([file, local, alias]);
+  }
   function visit(n) {
     const line = () => ast.getLineAndCharacterOfPosition(n.getStart(ast)).line + 1;
     if (file.endsWith("/i18n-en.ts") && ts.isPropertyAssignment(n) && ts.isStringLiteral(n.name) && ts.isStringLiteral(n.initializer)) {
@@ -127,8 +135,12 @@ const summary = {
   distinctStaticKeys: new Set(calls.map(c => c[2])).size,
   distinctRouteErrors: new Set(apiErrors.map(c => c[2])).size, missing: missing.length,
 };
-console.log(JSON.stringify({ summary, production, ui, docs, comments, names, missing, untranslated, locations }, null, 1));
+console.log(JSON.stringify({ summary, production, ui, moduleAliases, docs, comments, names, missing, untranslated, locations }, null, 1));
 if (process.argv.includes("--check") && (missing.length || untranslated.length)) {
   console.error("Missing translations or untranslated interface text", [...missing, ...untranslated].slice(0, 30));
+  process.exitCode = 1;
+}
+if (process.argv.includes("--check") && moduleAliases.missing.length) {
+  console.error("Missing direct module exports", moduleAliases.missing.slice(0, 30));
   process.exitCode = 1;
 }

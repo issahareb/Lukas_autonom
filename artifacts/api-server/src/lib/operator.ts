@@ -11,9 +11,9 @@
  * it, even in checks without Postgres. The author is something else: it is permanently in
  * lukas-core/author.ts and does not depend on any profile.
  */
-import { istUrheber as isAuthor } from "../../../../lib/lukas-core/src/author";
+import { isAuthor } from "../../../../lib/lukas-core/src/author";
 
-type ProfileStand = {
+export type ProfileState = {
   name: string | null;
   art: "selbststaendig" | "privat" | null;
   firma: string | null;
@@ -29,7 +29,7 @@ type ProfileStand = {
 const NEUTRAL = "Betreiber";
 const NAME_MUSTER = /^\p{L}[\p{L} .'-]{0,60}$/u;
 
-let stand: ProfileStand | null = null;
+let stand: ProfileState | null = null;
 
 function validName(name: string | null | undefined): string | null {
   const n = name?.trim().replace(/\s+/g, " ");
@@ -41,27 +41,27 @@ function preferredName(name: string): string {
   return name.split(" ")[0] || name;
 }
 
-function profileNow(): ProfileStand | null {
+export function profileNow(): ProfileState | null {
   return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? null : stand;
 }
 
 /** For tests and after a writing process. */
-function setProfileStand(p: ProfileStand | null): void {
+export function setProfileState(p: ProfileState | null): void {
   stand = p;
 }
 
 /** Full name, as entered in the profile (for display and author matching). */
-function operatorFullName(): string | null {
+export function operatorFullName(): string | null {
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return null;
   return validName(stand?.name) ?? validName(process.env.LUKAS_OWNER_NAME);
 }
 
-function operatorName(): string {
+export function operatorName(): string {
   const full = operatorFullName();
   return full ? preferredName(full) : NEUTRAL;
 }
 
-function operatorIsAuthor(): boolean {
+export function operatorIsAuthor(): boolean {
   return isAuthor(operatorFullName());
 }
 
@@ -70,7 +70,7 @@ function genitive(name: string): string {
   return /[sßxz]$/i.test(name) ? `${name}'` : `${name}s`;
 }
 
-function withOperator(text: string, language: "de" | "en" = "de"): string {
+export function withOperator(text: string, language: "de" | "en" = "de"): string {
   if (!text.includes("{{BETREIBER")) return text;
   const name = language === "en" && !operatorFullName() ? "the operator" : operatorName();
   return text
@@ -80,9 +80,9 @@ function withOperator(text: string, language: "de" | "en" = "de"): string {
 }
 
 // Preserve the existing module API for consumers.
-export type { ProfileStand as ProfilStand };
+export type { ProfileState as ProfilStand };
 export { profileNow as profilJetzt };
-export { setProfileStand as setzeProfilStand };
+export { setProfileState as setzeProfilStand };
 export { operatorFullName as betreiberVollname };
 export { operatorName as betreiberName };
 export { operatorIsAuthor as betreiberIstUrheber };

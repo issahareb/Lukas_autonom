@@ -9,9 +9,9 @@ import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Seite as Page, Karte as Card, Leer, Laedt as Loading, Fehler as ErrorValue, Chip, staffel as stagger } from "@/components/page";
-import { FirmenwissenImport as CompanyKnowledgeImport } from "@/components/company-knowledge-import";
-import { api, BEREICH_NAMEN as AREA_NAMES, type WissensEintrag as KnowledgeEntry } from "@/lib/lukas-api";
+import { Page, Card, EmptyState, Loading, Error as ErrorValue, Chip, stagger } from "@/components/page";
+import { CompanyKnowledgeImport } from "@/components/company-knowledge-import";
+import { api, AREA_NAMES, type KnowledgeEntry } from "@/lib/lukas-api";
 import { queueChat } from "@/lib/chat-draft";
 import "./setup-wizard.css";
 import "./company-knowledge.css";
@@ -174,7 +174,7 @@ export default function CompanyKnowledge() {
       </AnimatePresence>
 
       {loadError ? <ErrorValue text={loadError} /> : !entries ? <Loading /> : visible.length === 0 ? (
-        <Leer icon={Building2} titel={t("No company knowledge yet")} hinweis={t("Import your website, a file or text, or tell Lukas in chat “Remember this about my company …”.")} />
+        <EmptyState icon={Building2} titel={t("No company knowledge yet")} hinweis={t("Import your website, a file or text, or tell Lukas in chat “Remember this about my company …”.")} />
       ) : (
         <div className="grid grid-cols-1 gap-3">
           {visible.map((e, i) => (
