@@ -123,7 +123,11 @@ phoneWebhookRouter.post("/sms/delivery", async (req, res) => {
   const reference: unknown = req.body?.message_id;
   if (!validSmsReference(reference)) return void res.sendStatus(400);
   try {
-    const result = await checkSmsDelivery({ reference });
+    const result = await checkSmsDelivery({
+      reference,
+      correlation: req.body?.custom_string,
+      recipient: req.body?.to,
+    });
     // The response contains no message identifiers, statuses or contacts.
     res.sendStatus(result === "unavailable" || result === "no-report" ? 503 : 204);
   } catch {
@@ -391,7 +395,7 @@ router.get("/lukas/sms", async (req, res) => {
     res.json({
       bereit: accessExisting(),
       deliveryWebhookConfigured: Boolean(receiptToken()),
-      nachrichten: lines.map((z) => ({ ...z, createdAt: z.createdAt.toISOString() })),
+      nachrichten: lines.map(({ deliverySignal: _privateSignal, ...z }) => ({ ...z, createdAt: z.createdAt.toISOString() })),
     });
   } catch (err) {
     logger.error("SMS list could not be read");
