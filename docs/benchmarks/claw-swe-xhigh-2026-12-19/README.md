@@ -46,11 +46,13 @@ There were 20 separate evaluation records for 16 tasks. Some technical failures 
 | Jekyll 8761, 8771 | 2 | Required scenarios did not match the available fixtures. Neither task received credit. |
 | Preact 2927, 4436 and Redis 9733 | 3 | Only the supplementary analysis counts these recoveries. |
 
-**Two parser discrepancies.** Each Lucene run reported a successful Gradle build with 12 passed tests, no failures and no skips. A JVM warning split the status line for `testPhraseWithStopword` in 11760 and appeared next to the status for `testStopWordSearching` in 12196. The independent check matched each required test name against the recorded output. The original grader missed one pass in each case.
+**Two parser discrepancies.** Each Lucene run reported a successful Gradle build with 12 passed tests, no failures and no skips. A JVM warning split the status line for `testPhraseWithStopword` in 11760 and appeared next to the status for `testStopWordSearching` in 12196. A separate project-side check matched each required test name against the recorded output. The original grader missed one pass in each case.
 
 **Three collection failures.** Git could not start during final patch collection. For Preact 2927 the last complete diff in the transcript was reproduced byte for byte against the base commit. For Preact 4436 and Redis 9733, the benchmark's patch collection was rerun on isolated copies of the final workspace snapshots. The recovered patches passed 64/64, 26/26 and 15/15 required tests respectively. These supplemental results do not replace the empty originals.
 
 ## Cost and comparison
+
+[Cost per pass with the seven published references](../../benchmark-costs.md)
 
 | Measurement | Previous adaptive run | Fixed xhigh |
 |---|---:|---:|

@@ -162,7 +162,7 @@ allow a recount. Patches, transcripts and logs remain private.
 
 OpenRouter reported **USD 16.07**. The common token formula gives **USD 24.37**
 for the same run. Both exclude infrastructure.
-[Review of the 7 passes and 5 separate cases excluded above](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
+[Cost per pass](docs/benchmark-costs.md) · [Review of the 7 passes and 5 separate cases excluded above](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
 
 **Earlier adaptive run.** A credit interruption led to 16 new agent attempts.
 Only [aggregate results](artifacts/api-server/bench/swe/claw/results/lukas-v3-350-1.md)

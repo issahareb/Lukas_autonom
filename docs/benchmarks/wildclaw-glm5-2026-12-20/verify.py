@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 # SPDX-License-Identifier: AGPL-3.0-only
 """Recompute the public summary offline. No grader execution or network access."""
 import csv
@@ -41,6 +42,8 @@ check(mean("run1_score") == D("33.0450"), "run 1 mean")
 check(mean("run2_score") == D("46.5080"), "run 2 mean")
 check(total("glm_usd") + total("grader_usd") == D("9.5019199110"), "reported charges")
 check(total("run2_calls") == 2494, "call count")
+
+
 def audio_control(key, translation, audio, visual):
     # Both observed transcript components are zero. Keep 59 tasks unchanged.
     task = rows[40]
@@ -71,4 +74,16 @@ summary = {
     "run2_usd": str(total("glm_usd") + total("grader_usd")),
     "scores": {r["task"]: r["run2_score"] for r in rows},
 }
+
+
+def unique_fields(pairs):
+    result = dict(pairs)
+    check(len(result) == len(pairs), "duplicate summary key")
+    return result
+
+
+published = json.loads(Path(__file__).with_name("summary.json").read_text(encoding="utf-8"),
+                       object_pairs_hook=unique_fields)
+check(json.dumps(summary, sort_keys=True) == json.dumps(published, sort_keys=True),
+      "summary.json differs from the original task records")
 print(json.dumps(summary, indent=2))

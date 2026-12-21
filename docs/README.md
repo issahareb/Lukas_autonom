@@ -3,6 +3,7 @@
 For setup, provider access, spending and recovery see the operating guides in
 [English](operations/README.md) and [Deutsch](operations/README.de.md).
 For results, start with [what you can verify offline](benchmarks/README.md).
+For a company evaluation, see [how to measure staff time, quality and total cost](engineering/BUSINESS-PILOT.md).
 
 Start with the operator and review guide in [English](engineering/OFFLINE-REVIEW.md)
 or [Deutsch](engineering/OFFLINE-REVIEW.de.md). The [glossary](GLOSSARY.md)

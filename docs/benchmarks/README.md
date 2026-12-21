@@ -9,7 +9,7 @@ is an invitation. The project has no independent result to report yet.
 ## Check the records offline
 
 From a clean checkout, with Python 3.11 or newer, run the following command.
-The four checks take their inputs from this repository. No dependency
+The five checks take their inputs from this repository. No dependency
 installation, account, model request, Docker service or benchmark run is needed.
 
 ```sh
@@ -24,6 +24,7 @@ single check or run it directly with `python3 -I -S -B path/to/verify.py`.
 | Evidence | What a reader can check |
 |---|---|
 | [Claw, fixed effort](claw-swe-xhigh-2026-12-19/README.md) · [CSV](claw-swe-xhigh-2026-12-19/results.csv) · [Check](claw-swe-xhigh-2026-12-19/verify.py) | Task IDs against both pinned lists, original and revised counts, usage and normalized price. Patches, raw responses and grader logs are private. |
+| [WildClawBench](wildclaw-glm5-2026-12-20/README.md) · [CSV](wildclaw-glm5-2026-12-20/results.csv) · [Check](wildclaw-glm5-2026-12-20/verify.py) | All 60 scores, five replacement attempts, both means, charges and sensitivity to the audio judge. Original responses and evaluator logs are private. |
 | [Grok, known records](grok-4.7/README.md) · [Data](grok-4.7/data/summary.json) · [Check](grok-4.7/verify.py) | File hashes, expected answers, scoring from retained responses, call counts and reported costs. |
 | [Grok, dynamic records](grok-4.7-dynamic/README.md) · [CSV](grok-4.7-dynamic/decisions.csv) · [Check](grok-4.7-dynamic/verify.py) | Costs per correct answer, paired differences and uncertainty from the supplied grades. Raw model responses cannot be regraded here. |
 | [Access and restart tests](../engineering/six-hour-checks/README.md) · [CSV](../engineering/six-hour-checks/observations.csv) · [Check](../engineering/six-hour-checks/verify.py) | Timing, cumulative counters, planned restarts and expected HTTP errors. No request-level traces or production availability data. |
@@ -107,6 +108,31 @@ A new reviewer should also use fresh cases to assess generalization. For access
 and recovery, use the [separate Enterprise procedure](../engineering/INDEPENDENT-REVIEW.md).
 
 ## Engineering checks
+
+### 21 December 2026
+
+These local checks used [source revision 57086bc](https://github.com/issahareb/Lukas_autonom/tree/57086bced83486aae7800cf4562602e3349057e6),
+Node 24.22.3, PostgreSQL 16.16 and Chromium with scripted external services.
+They do not change any historical model score.
+
+| Area | Observation |
+|---|---|
+| Server and agent core | [Coverage driver](../../artifacts/api-server/scripts/coverage-server.mjs) covered 73.19% of lines and 86.14% of functions. It did not exercise 59 of 296 files. Other test jobs can still exercise these files. |
+| Dashboard | 298/298 tests in 41 files passed. Line coverage was 3,299 of 5,347 (61.69%). The separate browser suite passed 97 scenarios. |
+| API routes | The static comparison found all 154 documented method and path pairs. Behavioral checks are separate. |
+| Agent | 181 checks against the earlier behavior contract and 70 PostgreSQL and browser integration cases passed. These checks do not measure reasoning quality with a live model. |
+| Memory | The small set returned 18/18 facts in the top five, with a mean reciprocal rank of 0.972. Held-out retrieval passed 10/10 and all 4 unknown queries returned no memories. |
+| Simulated year | The latest unmarked update ranked first in 6/6 cases, up from 5/6. Older facts remained at 11/12 and multi-note retrieval at 10/12. The weak result on unknown queries remained at 2/6. |
+
+The file count and tests changed between the two dates. A change in the
+coverage percentage alone does not establish a regression. The simulated
+year uses seeded timestamps. See the [independent review procedure](../engineering/INDEPENDENT-REVIEW.md)
+for physical elapsed time and the [recovery procedure](../engineering/OFFLINE-RECOVERY.md)
+for a separate database. A [security review brief](../engineering/SECURITY-REVIEW.md)
+is available. A qualified independent review and customer pilot outcomes
+remain open.
+
+### 20 December 2026
 
 These are dated checks of the [20 December 2026 source](https://github.com/issahareb/Lukas_autonom/tree/f64586a0fe43f16967d3020f296cc1611d37f820),
 separate from the model results above. [CI run 931](https://github.com/issahareb/Lukas_autonom/actions/runs/50562659695)

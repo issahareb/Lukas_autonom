@@ -6,6 +6,10 @@ reference](../regression/README.md) and the [Claw-SWE run guide](../swe/claw/GUA
 Keep the official grader, split and score on official tracks. A business simulation
 does not qualify as an official submission.
 
+For an opt-in comparison of a team's current process and assisted work, use the
+[separate company pilot procedure](../../../../docs/engineering/BUSINESS-PILOT.md).
+It accounts for staff time, supervision, corrections and setup costs.
+
 Run the fixture tests here with Python 3.11 or later.
 
 ```sh

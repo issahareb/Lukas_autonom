@@ -167,7 +167,7 @@ lassen sich nachzählen. Patches, Dialoge und Protokolle bleiben privat.
 
 OpenRouter meldete **16,07 USD**. Die gemeinsame Tokenformel ergibt **24,37 USD**
 für denselben Lauf. Beide Beträge schließen die Infrastruktur aus.
-[Prüfprotokoll der 7 Treffer und 5 hier ausgeschlossenen Sonderfälle](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
+[Kosten pro Lösung](docs/benchmark-costs.md) · [Prüfprotokoll der 7 Treffer und 5 hier ausgeschlossenen Sonderfälle](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md)
 
 **Früherer adaptiver Lauf.** Nach einer Unterbrechung durch fehlendes Guthaben
 gab es 16 neue Lösungsversuche. Nur die [Gesamtergebnisse](artifacts/api-server/bench/swe/claw/results/lukas-v3-350-1.md)
