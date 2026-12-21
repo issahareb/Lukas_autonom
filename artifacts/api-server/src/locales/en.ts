@@ -625,6 +625,10 @@ export const libImageStorageMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libImageStorageMessages]: typeof import("./de").libImageStorageMessages[K] extends string ? string : typeof import("./de").libImageStorageMessages[K] };
 
 export const libLearningMessages = {
+  readFailed: "Could not read corrections.",
+  invalidScope: "Invalid correction or scope.",
+  reloadCorrection: "Reload the current correction before changing it.",
+  writeFailed: "Could not save this setting.",
   operatorCorrectionsTextBetreiberGrossSCorrectionsLast: "{{BETREIBER_GROSS}} S CORRECTIONS TO YOUR LAST ANSWER (he marked them with thumbs down):\n",
   operatorCorrectionsTextTakeSeriouslyHisDirectJudgment: "\nTake this seriously: it is his direct judgment of your answers, not a guess.",
   woLines: (value0: string) => ` with ${value0}`,

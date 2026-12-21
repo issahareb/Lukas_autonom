@@ -26,7 +26,9 @@ export const approvals = t("approvals");
 export const notifications = t("meldungen");
 export const debugLogTable = t("debug");
 
-export const eq = (feld, wert) => (z) => z[feld] === wert;
+export const eq = (field, value) => (row) => row[field] === value;
+export const ne = (field, value) => (row) => row[field] !== value;
+export const and = (...conditions) => (row) => conditions.every(matches => matches(row));
 export const gte = (feld, wert) => (z) => {
   const a = z[feld], b = wert;
   if (a instanceof Date || b instanceof Date) return new Date(a).getTime() >= new Date(b).getTime();

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
+import { RATING } from "./experience-kind";
+import { prepareMemoryQuery } from "@workspace/lukas-core/agent/memory-relevance";
+import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { libLearningMessages as localizedCopy } from "../locales/de";
 /*
  * Learn from what actually happened. What was there before. A closed loop — but only for Moltbook:
@@ -24,7 +26,7 @@ import { libLearningMessages as localizedCopy } from "../locales/de";
  */
 import { db } from "@workspace/db";
 import { experiencesTable, type Experience } from "@workspace/db";
-import { and, desc, eq, gte, ne } from "drizzle-orm";
+import { and, desc, eq, gte, ne, sql } from "drizzle-orm";
 import { logger } from "./logger";
 
 /*
@@ -203,10 +205,10 @@ export async function badLessons(limitValue = 8): Promise<Lesson[]> {
  * conclude from this, disobey — a "you must not" would be a limit, and limits belong in policy.ts,
  * not in a learning note.
  */
-export async function lessonsText(): Promise<string> {
+export async function lessonsText(query = ""): Promise<string> {
   const [tools, corrections] = await Promise.all([
     toolLessonsText(),
-    operatorCorrectionsText().catch(() => ""),
+    operatorCorrectionsText(6, query).catch(() => ""),
   ]);
   return [corrections, tools].filter(Boolean).join("\n\n");
 }
@@ -218,7 +220,7 @@ export async function lessonsText(): Promise<string> {
  * is - and it was lost so far as the conversation ended. Filed in the same table as tool experiences
  * (tool "response") so that no migration is necessary.
  */
-export const RATING = "antwort";
+export { RATING };
 
 export async function recordRating(input: {
   conversationId: number;
@@ -231,24 +233,116 @@ export async function recordRating(input: {
     werkzeug: RATING,
     kontext: `nachricht:${input.messageId}`,
     gelungen: input.gut,
-    grund: (input.notiz ?? "").replace(/\s+/g, " ").trim().slice(0, 300),
+    grund: correctionNote(input.notiz ?? ""),
     conversationId: input.conversationId,
   });
 }
 
-export async function operatorCorrectionsText(limitValue = 6): Promise<string> {
-  if (!privateKnowledgeAllowed()) return "";
-  const since = new Date(Date.now() - 60 * 24 * 3600 * 1000);
-  const lines = await db
-    .select({ grund: experiencesTable.grund, createdAt: experiencesTable.createdAt })
+// An answer can be rated again after a reload. Decide which rating is current
+// before filtering positive votes, empty notes or paused corrections. Otherwise
+// an older negative note could come back when a user changes their mind.
+function currentCorrections() {
+  return and(
+    eq(experiencesTable.werkzeug, RATING),
+    eq(experiencesTable.gelungen, false),
+    ne(experiencesTable.grund, ""),
+    sql`${experiencesTable.createdAt} BETWEEN statement_timestamp() - interval '60 days' AND statement_timestamp()`,
+    sql`EXISTS (
+      SELECT 1 FROM lukas_messages AS reply
+      WHERE reply.conversation_id = ${experiencesTable.conversationId}
+        AND reply.role = 'assistant'
+        AND ${experiencesTable.kontext} = 'nachricht:' || reply.id::text
+    )`,
+    sql`NOT EXISTS (
+      SELECT 1 FROM lukas_erfahrungen AS later
+      WHERE later.werkzeug = ${RATING}
+        AND later.kontext = ${experiencesTable.kontext}
+        AND later.conversation_id = ${experiencesTable.conversationId}
+        AND later.id > ${experiencesTable.id}
+    )`,
+  );
+}
+
+// Normalize only the copy used for learning. Keep audit entries separate.
+function correctionNote(text: string): string {
+  return cleanKnowledge(text.normalize("NFC").replace(/\s+/gu, " ").trim())
+    .slice(0, 300).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+export type CorrectionMode = "recent" | "topic" | "paused";
+const CORRECTION_WINDOW = 96;
+function correctionFields() {
+  return {
+    id: experiencesTable.id,
+    grund: experiencesTable.grund,
+    mode: experiencesTable.recallMode,
+    revision: experiencesTable.recallRevision,
+    createdAt: experiencesTable.createdAt,
+  };
+}
+
+function publicCorrection(row: Pick<Experience, "id" | "grund" | "createdAt"> & {mode: CorrectionMode; revision: number}) {
+  return { id: row.id, note: correctionNote(row.grund), mode: row.mode, revision: row.revision, createdAt: row.createdAt.toISOString() };
+}
+
+export async function listReplyCorrections() {
+  if (!privateKnowledgeAllowed()) return { corrections: [], more: false };
+  const rows = await db.select(correctionFields())
     .from(experiencesTable)
-    .where(and(eq(experiencesTable.werkzeug, RATING), eq(experiencesTable.gelungen, false), ne(experiencesTable.grund, ""), gte(experiencesTable.createdAt, since)))
-    .orderBy(desc(experiencesTable.createdAt))
-    .limit(limitValue);
-  if (lines.length === 0) return "";
+    .where(currentCorrections())
+    .orderBy(desc(experiencesTable.createdAt), desc(experiencesTable.id))
+    .limit(CORRECTION_WINDOW + 1);
+  return { corrections: rows.slice(0, CORRECTION_WINDOW).map(publicCorrection), more: rows.length > CORRECTION_WINDOW };
+}
+
+export async function setCorrectionRecall(id: number, mode: CorrectionMode, revision: number) {
+  if (!privateKnowledgeAllowed()) return null;
+  const [row] = await db.update(experiencesTable)
+    .set({ recallMode: mode, recallRevision: sql`${experiencesTable.recallRevision} + 1` })
+    .where(and(
+      currentCorrections(),
+      eq(experiencesTable.id, id),
+      eq(experiencesTable.recallRevision, revision),
+      ne(experiencesTable.recallMode, mode),
+    ))
+    .returning(correctionFields());
+  if (!row || row.id !== id || row.mode !== mode || row.revision !== revision + 1) return null;
+  return publicCorrection(row);
+}
+
+export async function operatorCorrectionsText(limitValue = 6, query = ""): Promise<string> {
+  if (!privateKnowledgeAllowed() || !Number.isSafeInteger(limitValue) || limitValue <= 0) return "";
+  // Management and recall share one window. An older note outside the list
+  // cannot silently fill a slot when the operator pauses a recent note.
+  const { corrections } = await listReplyCorrections();
+  const terms = query.trim() ? prepareMemoryQuery(query.slice(0, 4000)) : null;
+  const seen = new Set<string>();
+  const unique = corrections.filter(({ note, mode }) => {
+    if (mode !== "recent" && (mode !== "topic" || !terms?.accepts(note))) return false;
+    if (!note || seen.has(note)) return false;
+    seen.add(note);
+    return true;
+  });
+  if (!unique.length) return "";
+
+  // Reserve at most two of the six slots for topical matches. With no
+  // match, preserve the normal most-recent-first order and prompt budget.
+  const limit = Math.min(6, limitValue);
+  let selected = unique.slice(0, limit);
+  if (terms && unique.length > limit) {
+    const weight = terms.rarity(unique.map(row => row.note));
+    const topical = unique
+      .filter(row => terms.accepts(row.note))
+      .map(row => ({ row, score: terms.score(row.note, weight) }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, Math.min(2, limit))
+      .map(({ row }) => row);
+    const keep = new Set([...new Set([...topical, ...unique])].slice(0, limit));
+    selected = unique.filter(row => keep.has(row));
+  }
   return (
     localizedCopy.operatorCorrectionsTextBetreiberGrossSCorrectionsLast +
-    lines.map((z) => `- ${z.createdAt.toISOString().slice(0, 10)}: ${z.grund}`).join("\n") +
+    selected.map(z => `- ${z.createdAt.slice(0, 10)}: ${z.note}`).join("\n") +
     localizedCopy.operatorCorrectionsTextTakeSeriouslyHisDirectJudgment
   );
 }

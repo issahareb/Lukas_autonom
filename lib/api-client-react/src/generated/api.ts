@@ -123,6 +123,7 @@ import type {
   ListBankrollHistoryParams,
   ListFirmenwissenParams,
   ListMcpServers200,
+  ListReplyCorrections200,
   ListSkills200Item,
   ListSms200,
   ListSmsParams,
@@ -152,6 +153,7 @@ import type {
   PublicTtsGetParams,
   RateAnthropicMessageBody,
   RejectProposalBody,
+  ReplyCorrection,
   ResetLukasPersoenlichBody,
   ReviewSmsHold200,
   ReviewSmsHoldBody,
@@ -164,6 +166,7 @@ import type {
   SetNotstoppBody,
   SetPersonalPhoneNumber200,
   SetPersonalPhoneNumberBody,
+  SetReplyCorrectionScopeBody,
   SetSkillStatusBody,
   SetupTwilio200,
   SetupTwilioBody,
@@ -7390,6 +7393,198 @@ export function useGetLukasStatus<TData = Awaited<ReturnType<typeof getLukasStat
 
 
 
+
+export const getListReplyCorrectionsUrl = () => {
+
+
+
+
+  return `/api/lukas/reply-corrections`
+}
+
+/**
+ * Returns at most 96 current notes from existing assistant replies in the last 60 days. Paused notes remain visible to the operator.
+ * @summary Read the personal corrections eligible for review
+ */
+export const listReplyCorrections = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListReplyCorrections200> => {
+
+  return customFetch<ListReplyCorrections200>(getListReplyCorrectionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListReplyCorrectionsQueryKey = () => {
+    return [
+    `/api/lukas/reply-corrections`
+    ] as const;
+    }
+
+
+export const getListReplyCorrectionsQueryOptions = <TData = Awaited<ReturnType<typeof listReplyCorrections>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReplyCorrections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListReplyCorrectionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listReplyCorrections>>> = ({ signal }) => listReplyCorrections({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listReplyCorrections>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListReplyCorrectionsQueryResult = NonNullable<Awaited<ReturnType<typeof listReplyCorrections>>>
+export type ListReplyCorrectionsQueryError = ErrorType<void>
+
+
+export function useListReplyCorrections<TData = Awaited<ReturnType<typeof listReplyCorrections>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReplyCorrections>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listReplyCorrections>>,
+          TError,
+          Awaited<ReturnType<typeof listReplyCorrections>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListReplyCorrections<TData = Awaited<ReturnType<typeof listReplyCorrections>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReplyCorrections>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listReplyCorrections>>,
+          TError,
+          Awaited<ReturnType<typeof listReplyCorrections>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListReplyCorrections<TData = Awaited<ReturnType<typeof listReplyCorrections>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReplyCorrections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read the personal corrections eligible for review
+ */
+
+export function useListReplyCorrections<TData = Awaited<ReturnType<typeof listReplyCorrections>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listReplyCorrections>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListReplyCorrectionsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSetReplyCorrectionScopeUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/reply-corrections/${id}`
+}
+
+/**
+ * Does not change the rating, evidence of completed work or the original 60-day window. Reload after a conflict.
+ * @summary Set future recall for one existing correction
+ */
+export const setReplyCorrectionScope = async (id: number,
+    setReplyCorrectionScopeBody: SetReplyCorrectionScopeBody, options?: Parameters<typeof customFetch>[1]): Promise<ReplyCorrection> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ReplyCorrection>(getSetReplyCorrectionScopeUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setReplyCorrectionScopeBody)
+  }
+);}
+
+
+
+
+
+export const getSetReplyCorrectionScopeMutationKey = () => ['setReplyCorrectionScope'] as const;
+
+export const getSetReplyCorrectionScopeMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setReplyCorrectionScope>>, TError,SetReplyCorrectionScopeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setReplyCorrectionScope>>, TError,SetReplyCorrectionScopeMutationVariables, TContext> => {
+
+const mutationKey = getSetReplyCorrectionScopeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setReplyCorrectionScope>>, SetReplyCorrectionScopeMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  setReplyCorrectionScope(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetReplyCorrectionScopeMutationResult = NonNullable<Awaited<ReturnType<typeof setReplyCorrectionScope>>>
+    export type SetReplyCorrectionScopeMutationBody = BodyType<SetReplyCorrectionScopeBody>
+    export type SetReplyCorrectionScopeMutationError = ErrorType<void>
+    export type SetReplyCorrectionScopeMutationVariables = {id: number;data: BodyType<SetReplyCorrectionScopeBody>}
+
+    /**
+ * @summary Set future recall for one existing correction
+ */
+export const useSetReplyCorrectionScope = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setReplyCorrectionScope>>, TError,SetReplyCorrectionScopeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setReplyCorrectionScope>>,
+        TError,
+        SetReplyCorrectionScopeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetReplyCorrectionScopeMutationOptions(options), queryClient);
+    }
 
 export const getGetMemoriesUrl = (params?: GetMemoriesParams,) => {
   const normalizedParams = new URLSearchParams();

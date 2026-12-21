@@ -20,6 +20,7 @@ import { Plus, Trash2, Search, Brain, Star } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 import { Page, Card, Chip, EmptyState, Loading, Error, stagger } from "@/components/page";
+import { ReplyCorrections } from "@/components/reply-corrections";
 import { useLanguage } from "@/lib/i18n";
 
 const CATEGORIES = ["personal", "preference", "goal", "project", "finance", "gaming", "health", "learning", "trading", "work", "other"];
@@ -247,6 +248,7 @@ export default function Memory() {
         </div>
       }
     >
+      <ReplyCorrections />
       {isLoading && <Loading was={t("Loading memories…")} />}
       {isError && <><Error text={t("Could not load all memories.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
       {!open && saveError && <Error text={saveError} />}

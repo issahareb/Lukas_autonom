@@ -96,7 +96,7 @@ export async function buildSystemPrompt(
      * and would bury the few lines that really change a little.
      */
     budgetHint().catch(() => ""),
-    lessonsText().catch((err) => {
+    lessonsText(userQuery).catch((err) => {
       logger.warn({ err }, "Teachings not loaded");
       return "";
     }),

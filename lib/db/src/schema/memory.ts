@@ -115,6 +115,8 @@ export const erfahrungenTable = pgTable(
     // If it fails, the first line of reason. From this comes the useful part of the teaching: not
     // THAT it fails but WORAN.
     grund: text("grund").notNull().default(""),
+    recallMode: text("recall_mode").$type<"recent" | "topic" | "paused">().notNull().default("recent"),
+    recallRevision: integer("recall_revision").notNull().default(0),
     conversationId: integer("conversation_id"),
     episodeId: integer("episode_id"),
     createdAt: timestamp("created_at").defaultNow().notNull(),

@@ -59,6 +59,51 @@ describe("Real chat site: navigation and input",()=>{
     expect(await screen.findByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Text zur Datei');
     expect(sent).toHaveLength(0);
   });
+  async function feedbackChat(reply: () => Promise<Response>, note: string | null = null) {
+    state.messages=[{id:8,role:"assistant",content:"Ab 990 Euro.",createdAt:new Date().toISOString()}];
+    const posts:string[]=[];
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(String(url).endsWith("/feedback")) {
+        posts.push(String(init?.body));
+        return reply();
+      }
+      return Response.json([]);
+    }));
+    vi.stubGlobal("prompt",vi.fn(()=>note));
+    const user=userEvent.setup();
+    render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    return {user,posts,good:screen.getByRole("button",{name:"Gute Antwort"}),poor:screen.getByRole("button",{name:"Schlechte Antwort"})};
+  }
+  it("cancelling the correction does not cast a negative vote",async()=>{
+    const {user,posts,poor,good}=await feedbackChat(async()=>new Response(null,{status:204}));
+    await user.click(poor);
+    expect(posts).toHaveLength(0);
+    expect(poor).toBeEnabled();
+    await user.click(good);
+    expect(posts.map(p=>JSON.parse(p))).toEqual([{gut:true,notiz:""}]);
+  });
+  it("an explicitly blank note still rates the answer, just once during a slow save",async()=>{
+    let release!: (v:Response)=>void;
+    const pending = new Promise<Response>(resolve=>{release=resolve;});
+    const {user,posts,poor,good}=await feedbackChat(()=>pending,"");
+    await user.dblClick(poor);
+    await user.click(good);
+    expect(posts.map(p=>JSON.parse(p))).toEqual([{gut:false,notiz:""}]);
+    expect(poor).toBeDisabled();
+    expect(good).toBeDisabled();
+    await act(async()=>{release(new Response(null,{status:204}));await pending;});
+    expect(await screen.findByText("Danke, ist notiert")).toBeInTheDocument();
+  });
+  it("a rejected vote can be retried and is not shown as saved",async()=>{
+    const {user,posts,poor,good}=await feedbackChat(async()=>new Response(null,{status:503}),"nicht aktuell");
+    await user.click(poor);
+    expect(await screen.findByText("Bewertung nicht gespeichert. Bitte erneut versuchen.")).toBeInTheDocument();
+    expect(screen.queryByText("Danke, ist notiert")).toBeNull();
+    expect(poor).toBeEnabled();
+    expect(good).toBeEnabled();
+    expect(posts).toHaveLength(1);
+  });
   it("send Anna's thumb down and note to this exact answer",async()=>{
     state.messages=[{id:7,role:'user',content:'Was kostet ein Shop?',createdAt:new Date().toISOString()},{id:8,role:'assistant',content:'Ab 990 Euro.',createdAt:new Date().toISOString()}];
     const posts:{url:string;body:string}[]=[];

@@ -1817,6 +1817,82 @@ paths:
                 $ref: "#/components/schemas/LukasStatus"
 
   # ── LUKAS MEMORY ─────────────────────────────────────────────────────────
+  /lukas/reply-corrections:
+    get:
+      operationId: listReplyCorrections
+      tags: [lukas]
+      summary: Read the personal corrections eligible for review
+      description: Returns at most 96 current notes from existing assistant replies in the last 60 days. Paused notes remain visible to the operator.
+      responses:
+        "200":
+          description: Recent corrections ordered by newest rating first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [corrections, more]
+                properties:
+                  corrections:
+                    type: array
+                    maxItems: 96
+                    items:
+                      $ref: "#/components/schemas/ReplyCorrection"
+                  more:
+                    type: boolean
+        "401":
+          description: Operator authentication required
+        "403":
+          description: Personal knowledge disabled
+        "503":
+          description: Correction list unavailable
+
+  /lukas/reply-corrections/{id}:
+    patch:
+      operationId: setReplyCorrectionScope
+      tags: [lukas]
+      summary: Set future recall for one existing correction
+      description: Does not change the rating, evidence of completed work or the original 60-day window. Reload after a conflict.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision, mode]
+              properties:
+                revision:
+                  type: integer
+                  minimum: 0
+                  maximum: 2147483646
+                mode:
+                  $ref: "#/components/schemas/CorrectionMode"
+      responses:
+        "200":
+          description: Saved correction with the next revision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReplyCorrection"
+        "400":
+          description: Invalid correction ID, revision or scope
+        "401":
+          description: Operator authentication required
+        "403":
+          description: Personal knowledge disabled
+        "409":
+          description: Correction has changed or is no longer available for this action
+        "503":
+          description: Change could not be confirmed
+
   /lukas/memories:
     get:
       operationId: getMemories
@@ -4487,6 +4563,29 @@ components:
         - note
         - activeGoalsCount
         - memoriesCount
+
+    CorrectionMode:
+      type: string
+      enum: [recent, topic, paused]
+      description: Allow recent suggestions, require a topic match, or exclude the note from recall.
+    ReplyCorrection:
+      type: object
+      required: [id, note, mode, revision, createdAt]
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        note:
+          type: string
+          maxLength: 300
+        mode:
+          $ref: "#/components/schemas/CorrectionMode"
+        revision:
+          type: integer
+          minimum: 0
+        createdAt:
+          type: string
+          format: date-time
 
     Memory:
       type: object

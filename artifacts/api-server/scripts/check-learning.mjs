@@ -32,6 +32,7 @@ writeFileSync(
   `globalThis.__zeilen = [];
 globalThis.__eingefuegt = [];
 export const experiencesTable = new Proxy({}, { get: (_t, k) => String(k) });
+export const sql = () => ({});
 export const and = () => ({}); export const eq = () => ({});
 export const gte = () => ({}); export const desc = () => ({}); export const ne = () => ({});
 export const db = {
@@ -229,7 +230,7 @@ const rating = globalThis.__eingefuegt[0];
 check("The evaluation is filed as a 'response'", rating?.werkzeug === "antwort" && rating.gelungen === false);
 check("The note is cleaned", rating?.grund === "Zu lang, und der Preis war falsch");
 check("No block without corrections", (await operatorCorrectionsText()) === "");
-globalThis.__korrekturen = [{ grund: "Zu lang, und der Preis war falsch", createdAt: new Date("2026-12-01") }];
+globalThis.__korrekturen = [{ id: 1, grund: "Zu lang, und der Preis war falsch", mode: "recent", revision: 0, createdAt: new Date("2026-12-01") }];
 const correction = await operatorCorrectionsText();
 check("The correction is in the prompt block.", correction.includes("Preis war falsch") && correction.includes("{{BETREIBER_GROSS}}S KORREKTUREN"));
 globalThis.__zeilen = [];
