@@ -121,6 +121,7 @@ try {
         ["wild", "InternLM/WildClawBench"],
         ["questions", "openai/grade-school-math"],
         ["project", "openai/grade-school-math"],
+        ["ifeval", "google/IFEval"],
         ["tau2", "sierra-research/tau2-bench"],
       ]) {
         await page.goto(base + "index.html#" + hash);
@@ -131,6 +132,61 @@ try {
         );
         await fits();
       }
+      const dataset = "https://huggingface.co/datasets/google/IFEval";
+      const file =
+        dataset +
+        "/blob/966cd89545d6b6acfd7638bc708b98261ca58e84/ifeval_input_data.jsonl";
+      await page.locator("#ifeval").click();
+      assert.equal(await page.evaluate(() => location.hash), "#ifeval");
+      assert.equal(await link.inputValue(), file);
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py --questions " + file,
+      );
+      assert.match(
+        await page.locator("#summary").textContent(),
+        /Hugging Face/,
+      );
+      await copy.click();
+      assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        await cmd.textContent(),
+      );
+      await fits();
+      if (process.env.LUKAS_PAGE_SCREENSHOTS)
+        await page.screenshot({
+          path: join(
+            process.env.LUKAS_PAGE_SCREENSHOTS,
+            "ifeval-" + width + ".png",
+          ),
+          fullPage: true,
+        });
+      await link.fill(dataset);
+      assert.equal(await page.evaluate(() => location.hash), "");
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py --inspect " + dataset,
+      );
+      await page.locator("#pick").click();
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py --pick-questions " + dataset,
+      );
+      await link.fill(dataset + "/blob/main/validation.json");
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py --questions " +
+          dataset +
+          "/blob/main/validation.json",
+      );
+      assert.equal(await page.locator("#options").isVisible(), false);
+      await link.fill(
+        "https://huggingface.co/datasets/internlm/WildClawBench-Harbor",
+      );
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py https://github.com/InternLM/WildClawBench",
+      );
       await page.locator("#project").click();
       assert.equal(await page.evaluate(() => location.hash), "#project");
       assert.equal(
@@ -229,6 +285,13 @@ try {
         await cmd.textContent(),
       );
       for (const invalid of [
+        file + "?access_token=SAMPLE",
+        file.replace("/blob/", "/resolve/"),
+        file.replace("huggingface.co", "huggingface.co.example.net"),
+        dataset + "/blob/master/input.json",
+        dataset + "/blob/main/data.parquet",
+        dataset.replace("datasets", "spaces"),
+        dataset.replace("google/", "a:b@google/"),
         "https://github.com/test/repo/blob/main/private.json?sig=NOT-PUBLIC",
         "https://github.com/test/repo/blob/main/f.py",
         "https://github.com/test/repo/blob/main/data/../file.json",

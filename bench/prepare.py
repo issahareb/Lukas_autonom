@@ -137,7 +137,7 @@ def resolve(link):
         if any(clean.lower() == url.lower() for url in accepted_links(entry)):
             return entry
     raise Hold(
-        "Unsupported link or revision. Use a listed repository URL, or inspect a public GitHub repository with --inspect."
+        "Unsupported link or revision. Use a listed repository URL, or inspect a public GitHub project or Hugging Face dataset with --inspect."
     )
 
 
@@ -173,9 +173,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def download(host, path, limit, *, accept="*/*"):
     """Fixed HTTPS hosts, public GET only. No cookies, netrc, redirects or proxy credentials."""
     deadline = time.monotonic() + 180
-    if host not in ("codeload.github.com", "api.github.com") or not path.startswith(
-        "/"
-    ):
+    if host not in (
+        "codeload.github.com",
+        "api.github.com",
+        "huggingface.co",
+    ) or not path.startswith("/"):
         raise Hold("Unapproved public source.")
     # Some evaluation hosts require a CONNECT proxy. Never copy proxy
     # credentials into a request. TLS still terminates at the approved host.
@@ -228,7 +230,7 @@ def download(host, path, limit, *, accept="*/*"):
     except urllib.error.HTTPError as error:
         error.close()
         raise Hold(
-            "GitHub did not accept the public request. Check the URL or try a reviewed local archive."
+            "The host did not accept the public request. Check the link, version and public access."
         ) from None
 
 
@@ -415,22 +417,29 @@ MAX_DATA = 8 * 1024 * 1024
 MAX_QUESTIONS = 10_000
 MAX_OUTPUT = 12 * 1024 * 1024
 MAX_PROMPT = 64 * 1024
-FILE_LINK = re.compile(
-    r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/"
-    r"([A-Za-z0-9][A-Za-z0-9._-]{0,99})/blob/(main|master|[a-f0-9]{40})/"
+DATASET_ROOT = "https://huggingface.co/datasets/"
+PROJECT = r"([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9][A-Za-z0-9._-]{0,99})"
+JSON_PATH = (
     r"((?:[A-Za-z0-9][A-Za-z0-9._-]*/){0,12}[A-Za-z0-9][A-Za-z0-9._-]*\.(jsonl?))"
+)
+DATASET_PROJECT = re.compile(re.escape(DATASET_ROOT) + PROJECT + "/?")
+FILE_LINK = re.compile(
+    r"https://github\.com/" + PROJECT + r"/blob/(main|master|[a-f0-9]{40})/" + JSON_PATH
+)
+DATASET_LINK = re.compile(
+    re.escape(DATASET_ROOT) + PROJECT + r"/blob/(main|[a-f0-9]{40})/" + JSON_PATH
 )
 
 
 def file_selector(link):
     match = (
-        FILE_LINK.fullmatch(link)
+        (FILE_LINK.fullmatch(link) or DATASET_LINK.fullmatch(link))
         if isinstance(link, str) and len(link) <= 250
         else None
     )
     if not match or ".." in link or match[2].lower().endswith(".git"):
         raise Hold(
-            "Use a public GitHub JSON or JSONL file link on main, master or a full commit."
+            "Use a public GitHub or Hugging Face dataset JSON or JSONL file link on main or a full commit. GitHub also supports master."
         )
     return match.groups()
 
@@ -543,8 +552,55 @@ def public_revision(owner, repo, ref):
     return ref
 
 
-def pick_questions(link):
-    """List a few likely text sets, never choose a split or follow a tree URL."""
+def dataset_listing(owner, repo, ref):
+    """Check visibility and pin a small public dataset before reading any file."""
+    raw = download(
+        "huggingface.co",
+        f"/api/datasets/{owner}/{repo}/revision/{ref}?blobs=true",
+        2_000_000,
+    )
+    info = strict_data(raw.decode("utf-8"))
+    if (
+        type(info) is not dict
+        or info.get("id") != f"{owner}/{repo}"
+        or any(info.get(k) is not False for k in ("private", "gated", "disabled"))
+        or type(info.get("sha")) is not str
+        or not re.fullmatch("[a-f0-9]{40}", info["sha"])
+        or ref not in ("main", info["sha"])
+        or type(info.get("siblings")) is not list
+        or len(info["siblings"]) > 10_000
+    ):
+        raise Hold("Cannot confirm this public dataset, file list and revision.")
+    seen = set()
+    plain = {}
+    for row in info["siblings"]:
+        path = row.get("rfilename") if type(row) is dict else None
+        if not isinstance(path, str) or not path or len(path) > 512 or path in seen:
+            raise Hold("Missing or ambiguous dataset metadata.")
+        seen.add(path)
+        # Never follow LFS or Xet storage URLs, even for small files.
+        if (
+            "lfs" not in row
+            and "xetHash" not in row
+            and type(row.get("size")) is int
+            and 1 <= row["size"] <= MAX_DATA
+        ):
+            plain[path] = row["size"]
+    return info["sha"], plain
+
+
+def dataset_project(link):
+    match = DATASET_PROJECT.fullmatch(link)
+    if not match or ".." in link or match[2].lower().endswith(".git"):
+        raise Hold("Use a plain public Hugging Face dataset link.")
+    return match.groups()
+
+
+def project_files(link):
+    if link.startswith(DATASET_ROOT):
+        owner, repo = dataset_project(link)
+        ref, plain = dataset_listing(owner, repo, "main")
+        return DATASET_ROOT + owner + "/" + repo, ref, plain
     match = re.fullmatch(
         r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/?",
         link,
@@ -567,8 +623,7 @@ def pick_questions(link):
     ):
         raise Hold("Incomplete GitHub listing. Use a direct file link.")
     seen = set()
-    candidates = []
-    prefix = f"https://github.com/{owner}/{repo}/blob/{ref}/"
+    plain = {}
     for row in index["tree"]:
         path = row.get("path") if type(row) is dict else None
         if not isinstance(path, str) or len(path) > 512 or path in seen:
@@ -583,6 +638,16 @@ def pick_questions(link):
             or not 1 <= row["size"] <= MAX_DATA
         ):
             continue
+        plain[path] = row["size"]
+    return f"https://github.com/{owner}/{repo}", ref, plain
+
+
+def pick_questions(link):
+    """List a few likely text sets, never choose a split or follow a tree URL."""
+    project, ref, plain = project_files(link)
+    prefix = f"{project}/blob/{ref}/"
+    candidates = []
+    for path, size in plain.items():
         try:
             file_selector(prefix + path)
         except Hold:
@@ -610,6 +675,8 @@ def pick_questions(link):
         if not terms & {
             "question",
             "questions",
+            "input",
+            "inputs",
             "prompt",
             "prompts",
             "tasks",
@@ -622,15 +689,15 @@ def pick_questions(link):
             "instructions",
         }:
             continue
-        candidates.append((path, row["size"]))
+        candidates.append((path, size))
         if len(candidates) > 64:
             raise Hold("Too many possible sets. Use a direct file link.")
     if not candidates:
         raise Hold(
-            "No likely question file found. Try a direct GitHub JSON or JSONL link."
+            "No likely question file found. Try a direct public JSON or JSONL link."
         )
     candidates.sort()
-    print(f"Public project {owner}/{repo} at {ref}")
+    print(f"Public project {project} at {ref}")
     print(
         "Possible question files by name only. Check the split and license before choosing."
     )
@@ -644,22 +711,40 @@ def pick_questions(link):
 
 def fetch_questions(link):
     owner, repo, ref, name, kind = file_selector(link)
-    host = "api.github.com"
-    base = f"/repos/{owner}/{repo}"
-    ref = public_revision(owner, repo, ref)
-    if len(f"https://github.com/{owner}/{repo}/blob/{ref}/{name}") > 250:
-        raise Hold("The pinned GitHub path is too long.")
-    raw = download(
-        host,
-        base + "/contents/" + name + "?ref=" + ref,
-        MAX_DATA,
-        accept="application/vnd.github.raw+json",
-    )
+    dataset = link.startswith(DATASET_ROOT)
+    if dataset:
+        ref, files = dataset_listing(owner, repo, ref)
+        if name not in files:
+            raise Hold(
+                "Choose a small plain public file stored directly in the dataset."
+            )
+        project = DATASET_ROOT + owner + "/" + repo
+    else:
+        ref = public_revision(owner, repo, ref)
+        project = f"https://github.com/{owner}/{repo}"
+    source = f"{project}/blob/{ref}/{name}"
+    # A branch may resolve to a longer path. A receipt must be replayable.
+    file_selector(source)
+    if dataset:
+        raw = download(
+            "huggingface.co",
+            f"/datasets/{owner}/{repo}/raw/{ref}/{name}",
+            files[name],
+        )
+        if len(raw) != files[name]:
+            raise Hold("Dataset length changed. Check the original revision.")
+    else:
+        raw = download(
+            "api.github.com",
+            f"/repos/{owner}/{repo}/contents/{name}?ref={ref}",
+            MAX_DATA,
+            accept="application/vnd.github.raw+json",
+        )
     rows = question_rows(raw, kind)
     data = encode_questions(rows)
     receipt = {
         "format": "lukas.untrusted-questions.v1",
-        "source": f"https://github.com/{owner}/{repo}/blob/{ref}/{name}",
+        "source": source,
         "commit": ref,
         "source_sha256": hashlib.sha256(raw).hexdigest(),
         "questions_sha256": hashlib.sha256(data).hexdigest(),
@@ -744,6 +829,16 @@ def check_questions(root, digest, row):
 
 
 def inspect(link):
+    if link.startswith(DATASET_ROOT):
+        owner, repo = dataset_project(link)
+        ref, plain = dataset_listing(owner, repo, "main")
+        count = sum(path.endswith((".json", ".jsonl")) for path in plain)
+        print(f"Public dataset revision {ref}.")
+        print(f"Small non-LFS files with JSON or JSONL extensions: {count}.")
+        print(
+            "Metadata only. No file downloaded. Review the split, schema and license."
+        )
+        return
     # Explicit, public GitHub metadata only. Never fetch a submitted URL,
     # archive, README text, script, package, dependency or model from this path.
     match = re.fullmatch(
@@ -815,17 +910,17 @@ def main(argv=None):
     modes.add_argument(
         "--inspect",
         action="store_true",
-        help="request a public GitHub file list only, without preparing or running anything",
+        help="request a public GitHub or Hugging Face dataset file list only, without preparing or running anything",
     )
     modes.add_argument(
         "--pick-questions",
         action="store_true",
-        help="choose a possible text question file after listing a public GitHub project",
+        help="choose a possible text question file from a public GitHub project or Hugging Face dataset",
     )
     modes.add_argument(
         "--questions",
         action="store_true",
-        help="extract text questions only from a public GitHub JSON or JSONL file",
+        help="extract text questions only from a public GitHub or Hugging Face dataset JSON or JSONL file",
     )
     modes.add_argument(
         "--check-questions",

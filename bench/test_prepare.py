@@ -757,10 +757,279 @@ class QuestionLinks(unittest.TestCase):
         self.assertNotIn("NOT_FOR_THE_MODEL", out + err)
         self.http.assert_not_called()
 
+    dataset = "https://huggingface.co/datasets/group/public-set"
+
+    def dataset_metadata(self, files=None, **changes):
+        doc = {
+            "id": "group/public-set",
+            "private": False,
+            "gated": False,
+            "disabled": False,
+            "sha": self.commit,
+            "siblings": files
+            if files is not None
+            else [{"rfilename": "data/input.jsonl", "size": len(self.lines)}],
+        }
+        doc.update(changes)
+        return json.dumps(doc).encode()
+
+    def test_dataset_link_pins_a_public_revision_before_reading_one_file(self):
+        self.http.side_effect = [self.dataset_metadata(), self.lines]
+        link = self.dataset + "/blob/main/data/input.jsonl"
+        with patch.dict(os.environ, {"HF_TOKEN": "NEVER_RETAIN"}):
+            result, _ = self.cli("--questions", link, "--out", str(self.folder))
+        self.assertEqual(self.http.call_count, 2)
+        paths = [call.args[:2] for call in self.http.call_args_list]
+        self.assertEqual(
+            paths,
+            [
+                (
+                    "huggingface.co",
+                    "/api/datasets/group/public-set/revision/main?blobs=true",
+                ),
+                (
+                    "huggingface.co",
+                    f"/datasets/group/public-set/raw/{self.commit}/data/input.jsonl",
+                ),
+            ],
+        )
+        self.assertLessEqual(self.http.call_args_list[1].args[2], app.MAX_DATA)
+        digest = self.imported_receipt_digest()
+        self.assertIn(digest, result)
+        meta = json.loads((self.folder / "receipt.json").read_bytes())
+        self.assertEqual(
+            meta["source"], link.replace("/main/", "/" + self.commit + "/")
+        )
+        self.assertEqual(meta["source_sha256"], hashlib.sha256(self.lines).hexdigest())
+        self.assertIs(meta["ready_to_score"], False)
+        self.assertNotIn(
+            b"NEVER_RETAIN", (self.folder / "questions.jsonl").read_bytes()
+        )
+        self.http.side_effect = AssertionError("offline recheck must not use a network")
+        out, _ = self.cli(
+            "--check-questions", str(self.folder), "--receipt", digest, "--row", "2"
+        )
+        a, b = map(json.loads, out.splitlines())
+        self.assertEqual(a["tools"], [])
+        self.assertEqual(b, {"role": "user", "content": "Second\nline"})
+
+    def imported_receipt_digest(self):
+        return hashlib.sha256((self.folder / "receipt.json").read_bytes()).hexdigest()
+
+    def test_dataset_inspection_and_selection_use_metadata_only_until_confirmed(self):
+        rows = [
+            {"rfilename": name, "size": len(self.lines), **other}
+            for name, other in (
+                ("data/input.jsonl", {}),
+                ("train/test.jsonl", {}),
+                ("other/test.jsonl", {"lfs": {}}),
+                ("zero/test.jsonl", {"xetHash": "abc"}),
+                ("hidden/test.jsonl", {"size": app.MAX_DATA + 1}),
+                ("answers.json", {}),
+                ("tests.py", {}),
+                ("Files.parquet", {}),
+                ("a\nb/test.jsonl", {}),
+            )
+        ]
+        info = self.dataset_metadata(rows)
+        self.http.side_effect = [info, info]
+        out, _ = self.cli("--inspect", self.dataset)
+        self.assertIn(self.commit, out)
+        self.assertNotIn("input.jsonl", out)
+        with patch("builtins.input", return_value=""):
+            out, _ = self.cli("--pick-questions", self.dataset, success=False)
+        self.assertIn("1. data/input.jsonl", out)
+        self.assertNotIn("2.", out)
+        self.assertEqual(self.http.call_count, 2)
+        self.assertEqual(list(self.root.iterdir()), [])
+        self.http.reset_mock()
+        self.http.side_effect = [info, info, self.lines]
+        with patch("builtins.input", return_value="1"):
+            self.cli("--pick-questions", self.dataset + "/", "--out", str(self.folder))
+        self.assertEqual(self.http.call_count, 3)
+        self.assertTrue(
+            self.http.call_args_list[1]
+            .args[1]
+            .endswith("/revision/" + self.commit + "?blobs=true")
+        )
+        self.assertIn("/raw/" + self.commit + "/", self.http.call_args_list[2].args[1])
+        direct = self.root / "direct"
+        self.http.side_effect = [info, self.lines]
+        self.cli(
+            "--questions",
+            self.dataset + "/blob/" + self.commit + "/data/input.jsonl",
+            "--out",
+            str(direct),
+        )
+        for filename in ("receipt.json", "questions.jsonl"):
+            self.assertEqual(
+                (direct / filename).read_bytes(), (self.folder / filename).read_bytes()
+            )
+
+    def test_dataset_account_or_revision_mismatch_stops_before_raw_content(self):
+        row = {"rfilename": "data/input.jsonl", "size": len(self.lines)}
+        for changes in [
+            {"private": True},
+            {"disabled": True},
+            {"gated": "manual"},
+            {"gated": None},
+            {"private": 0},
+            {"sha": "main"},
+            {"sha": "a" * 40},
+            {"id": "Group/public-set"},
+            {"id": "group/other"},
+            {"siblings": None},
+            {"siblings": [row, row]},
+            {"siblings": [None]},
+            {"siblings": []},
+            *(
+                {"siblings": [row | {k: v}]}
+                for k, v in (
+                    ("lfs", {}),
+                    ("xetHash", "a"),
+                    ("size", True),
+                    ("size", 0),
+                    ("size", app.MAX_DATA + 1),
+                )
+            ),
+        ]:
+            self.http.reset_mock()
+            self.http.side_effect = [self.dataset_metadata(**changes)]
+            link = self.dataset + "/blob/" + self.commit + "/data/input.jsonl"
+            self.cli("--questions", link, "--out", str(self.folder), success=False)
+            self.assertEqual(self.http.call_count, 1)
+            self.assertFalse(self.folder.exists())
+
+    def test_dataset_does_not_infer_hidden_or_oversize_content(self):
+        for raw in (
+            self.lines + b"\n",
+            self.lines[:-1],
+            b"version https://git-lfs.github.com/spec/v1\noid sha256:"
+            + b"c" * 64
+            + b"\nsize 12\n",
+        ):
+            size = len(raw) if raw.startswith(b"version") else len(self.lines)
+            self.http.side_effect = [
+                self.dataset_metadata(
+                    [{"rfilename": "data/input.jsonl", "size": size}]
+                ),
+                raw,
+            ]
+            self.cli(
+                "--questions",
+                self.dataset + "/blob/main/data/input.jsonl",
+                "--out",
+                str(self.folder),
+                success=False,
+            )
+            self.assertFalse(self.folder.exists())
+
+    def test_dataset_branch_cannot_move_between_choice_and_download(self):
+        self.http.side_effect = [
+            self.dataset_metadata(),
+            self.dataset_metadata(sha="0" * 40),
+        ]
+        with patch("builtins.input", return_value="1"):
+            self.cli(
+                "--pick-questions",
+                self.dataset,
+                "--out",
+                str(self.folder),
+                success=False,
+            )
+        self.assertEqual(self.http.call_count, 2)
+        self.assertFalse(self.folder.exists())
+
+    def test_dataset_requires_a_clean_public_link_before_network_or_output(self):
+        link = self.dataset + "/blob/main/data/input.jsonl"
+        for bad in (
+            link + "/extra",
+            link + "?access_token=NEVER_RETAIN",
+            link + "#L1",
+            link.replace("/blob/", "/resolve/"),
+            link.replace("/blob/", "/raw/"),
+            link.replace("/main/", "/master/"),
+            link.replace("/datasets/", "/spaces/"),
+            link.replace("group/", "%2e%2e/"),
+            link.replace(".co/", ".co.invalid/"),
+            link.replace("/data/", "/../"),
+            link.replace("huggingface", "NEVER_RETAIN@huggingface"),
+            link.replace("input.jsonl", "no.parquet"),
+            link.replace("input", "input;id"),
+            link.replace("https:", "http:"),
+        ):
+            self.cli("--questions", bad, success=False)
+        for flag in ("--inspect", "--pick-questions"):
+            for bad in (
+                self.dataset + "?token=NEVER_RETAIN",
+                self.dataset + "/tree/main",
+                self.dataset.replace("/datasets/", "/"),
+                self.dataset + ".git",
+            ):
+                self.cli(flag, bad, success=False)
+        self.http.assert_not_called()
+
 
 class PublicTransport(unittest.TestCase):
     def setUp(self):
         self.origin = app.download
+
+    def test_dataset_requests_do_not_use_the_reviewers_tokens_or_send_inputs(self):
+        class Response(io.BytesIO):
+            status = 200
+
+            def getheader(self, name, default=None):
+                return default
+
+        version = "7" * 40
+        raw = b'{"question":"does this reach any server?"}'
+        info = json.dumps(
+            {
+                "id": "a/b",
+                "sha": version,
+                "gated": False,
+                "private": False,
+                "disabled": False,
+                "siblings": [{"rfilename": "test.jsonl", "size": len(raw)}],
+            }
+        ).encode()
+        with (
+            patch("urllib.request.getproxies", return_value={}),
+            patch("urllib.request.build_opener") as factory,
+            patch.dict(
+                os.environ,
+                {
+                    k: "LOCAL_TEST_MARKER"
+                    for k in (
+                        "HF_TOKEN",
+                        "HUGGING_FACE_HUB_TOKEN",
+                        "GITHUB_TOKEN",
+                        "OPENROUTER_API_KEY",
+                    )
+                },
+            ),
+        ):
+            factory.return_value.open.side_effect = [Response(info), Response(raw)]
+            data, receipt = app.fetch_questions(
+                "https://huggingface.co/datasets/a/b/blob/main/test.jsonl"
+            )
+            sent = [args.args[0] for args in factory.return_value.open.call_args_list]
+        self.assertEqual(
+            [x.full_url for x in sent],
+            [
+                "https://huggingface.co/api/datasets/a/b/revision/main?blobs=true",
+                "https://huggingface.co/datasets/a/b/raw/" + version + "/test.jsonl",
+            ],
+        )
+        self.assertNotIn("LOCAL_TEST_MARKER", str((data, receipt)))
+        for req in sent:
+            self.assertEqual(req.get_method(), "GET")
+            self.assertIsNone(req.data)
+            self.assertEqual(
+                {name.lower() for name, _ in req.header_items()},
+                {"accept", "accept-encoding", "user-agent", "connection"},
+            )
+            self.assertNotIn("LOCAL_TEST_MARKER", str(req.header_items()))
 
     def test_reject_redirects_and_credentialed_proxies(self):
         with self.assertRaises(app.Hold):

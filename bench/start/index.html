@@ -38,8 +38,8 @@
       <p class="eyebrow">Independent review</p>
       <h1>Prepare a benchmark</h1>
       <p class="intro">
-        Choose a project or paste a public GitHub link. Prepare the sources or a
-        question file on your computer. No account or API key needed for setup.
+        Choose a benchmark or paste a public GitHub or Hugging Face dataset
+        link. Prepare it on your computer without an account or API key.
         <a href="#adapter">Already have the benchmark?</a>
       </p>
       <noscript
@@ -75,7 +75,7 @@
               inputmode="url"
               spellcheck="false"
               maxlength="260"
-              placeholder="https://github.com/…"
+              placeholder="Public project or file link"
               aria-describedby="hint"
             ></textarea>
             <button
@@ -99,6 +99,9 @@
             </button>
             <button type="button" class="file-example" id="project">
               GSM8K project
+            </button>
+            <button type="button" class="file-example" id="ifeval">
+              IFEval file
             </button>
           </div>
           <div id="options" hidden>
@@ -191,9 +194,9 @@
         <summary>What can leave my computer?</summary>
         <p>
           This page builds a command locally. It does not submit your link. The
-          Python starter contacts GitHub for a pinned project archive, a public
-          file listing or the public data file you selected. GitHub receives the
-          corresponding paths and may record your IP and request.
+          Python starter reads reviewed archives from GitHub. For text sets it
+          requests the public file list or selected file from GitHub or Hugging
+          Face. The source host sees the path and may log your IP and request.
         </p>
         <p>
           The starter never installs dependencies, runs task code, contacts a

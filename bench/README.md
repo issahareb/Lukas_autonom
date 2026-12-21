@@ -143,10 +143,46 @@ of a direct link. No installation, model call, solver, grader, environment or
 upstream script is started. Use **Inspect layout** to request only project
 metadata without showing any path names.
 
+## Public Hugging Face datasets
+
+[Try the IFEval example](https://issahareb.github.io/Lukas_autonom/prepare/#ifeval)
+or paste a public dataset homepage such as
+[google/IFEval](https://huggingface.co/datasets/google/IFEval) and choose
+**Find question files**. A file link takes the form
+`https://huggingface.co/datasets/OWNER/DATASET/blob/REF/path/test.jsonl`.
+Use `main` or a full 40-character lowercase commit for `REF`. Use the same
+`--questions`, `--check-questions` and `--receipt` options as for GitHub.
+
+The following commands show alternatives. Run them in a fresh directory
+with a copy of the starter. The first only inspects public metadata. The
+second offers a choice at the current revision. The last prepares the
+pinned example directly.
+
+```sh
+python3 -I -S -B prepare.py --inspect https://huggingface.co/datasets/google/IFEval
+python3 -I -S -B prepare.py --pick-questions https://huggingface.co/datasets/google/IFEval --out selected
+python3 -I -S -B prepare.py --questions https://huggingface.co/datasets/google/IFEval/blob/966cd89545d6b6acfd7638bc708b98261ca58e84/ifeval_input_data.jsonl --out pinned
+```
+
+At this revision the [original file](https://huggingface.co/datasets/google/IFEval/blob/966cd89545d6b6acfd7638bc708b98261ca58e84/ifeval_input_data.jsonl)
+has 541 rows and SHA-256
+`6a85310ca8ce15eff755aa08a3a4ff931c7e273e7515ebb3c492ea85fd8288f2`.
+Use the separate receipt hash printed by the command for offline checks.
+This is a **prompt preview**. IDs are local row numbers. The export excludes
+the original `key`, constraint IDs and checker arguments. Use the original
+records and evaluator for a scored run. Check the dataset's terms first.
+
+Only small public JSON or JSONL files stored directly on the Hub are
+supported. The starter checks the dataset identity, public access, revision,
+file metadata, byte count and row format. It refuses gated or disabled
+datasets, LFS, Xet, redirects, Parquet, archives and viewer URLs.
+It ignores Hugging Face tokens and never installs a dataset loader. The
+WildClawBench Harbor homepage still selects the reviewed WildClaw profile.
+
 ## Other links
 
-An unknown link by itself stops before any download. To check another **public GitHub**
-project, run `python3 -I -S -B prepare.py --inspect https://github.com/OWNER/REPOSITORY`.
+An unknown link by itself stops before any download. To inspect the layout of
+another public GitHub project, run `python3 -I -S -B prepare.py --inspect https://github.com/OWNER/REPOSITORY`.
 This requests its current public file list from GitHub. It can recognize clues
 for Harbor, Claw-SWE and τ². A familiar layout does not establish that the
 tasks, container or grader are safe. Unsupported projects require a reviewed
@@ -155,8 +191,9 @@ profile. No dependency or task code is executed.
 ### Network and trust
 
 - The three source profiles use `codeload.github.com` for their pinned public
-  archives. Inspection and question imports only use `api.github.com`. GitHub
-  can see the project, file path, IP and request. No GitHub token is needed.
+  archives. Inspection and question imports use `api.github.com` for GitHub
+  projects or `huggingface.co` for public datasets. The selected host sees
+  the project, file path and IP address. No access token is needed.
   If your network needs an authenticated proxy, download the ZIP for the exact
   commit separately and use `--archive /path/to/commit.zip` with the public
   project link. This workaround only covers reviewed projects.

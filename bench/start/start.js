@@ -10,6 +10,8 @@ const cards = document.querySelectorAll("[data-id]");
 const example =
   "https://github.com/openai/grade-school-math/blob/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/test.jsonl";
 const project = "https://github.com/openai/grade-school-math";
+const ifeval =
+  "https://huggingface.co/datasets/google/IFEval/blob/966cd89545d6b6acfd7638bc708b98261ca58e84/ifeval_input_data.jsonl";
 let picking = false;
 let windows = false;
 let generation = 0;
@@ -37,13 +39,20 @@ function update() {
     catalog.find((row) =>
       row.links.some((u) => normalized === u.toLowerCase()),
     );
+  const dataset = link.startsWith("https://huggingface.co/datasets/");
+  const hostName = dataset ? "Hugging Face" : "GitHub";
+  const prefix = dataset
+    ? "https://huggingface.co/datasets/"
+    : "https://github.com/";
+  const path =
+    valid && link.startsWith(prefix) && !link.includes("..")
+      ? link.slice(prefix.length)
+      : "";
   const repository =
-    valid &&
-    /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/?$/.test(
-      link,
-    ) &&
-    !link.includes("..");
-  const projectMode = repository && !match && !/\.git\/?$/i.test(link);
+    /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/?$/.test(
+      path,
+    ) && !/\.git\/?$/i.test(path);
+  const projectMode = repository && !match;
   byId("options").hidden = !projectMode;
   byId("project").setAttribute(
     "aria-pressed",
@@ -51,16 +60,17 @@ function update() {
   );
   byId("layout").setAttribute("aria-pressed", String(projectMode && !picking));
   byId("pick").setAttribute("aria-pressed", String(projectMode && picking));
+  const fileMatch =
+    /^([A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99})\/blob\/(main|master|[a-f0-9]{40})\/((?:[A-Za-z0-9][A-Za-z0-9._-]*\/){0,12}[A-Za-z0-9][A-Za-z0-9._-]*\.jsonl?)$/.exec(
+      path,
+    );
   const file =
-    valid &&
-    link.length <= 250 &&
-    /^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}\/blob\/(?:main|master|[a-f0-9]{40})\/(?:[A-Za-z0-9][A-Za-z0-9._-]*\/){0,12}[A-Za-z0-9][A-Za-z0-9._-]*\.jsonl?$/.test(
-      link,
-    ) &&
-    !link.includes("..") &&
-    !/\.git\/blob\//i.test(link) &&
-    link.replace(/\/blob\/(?:main|master)\//, "/blob/" + "0".repeat(40) + "/")
+    fileMatch &&
+    !/\.git$/i.test(fileMatch[1]) &&
+    (!dataset || fileMatch[2] !== "master") &&
+    (prefix + fileMatch[1] + "/blob/" + "0".repeat(40) + "/" + fileMatch[3])
       .length <= 250;
+  byId("ifeval").setAttribute("aria-pressed", String(link === ifeval));
   byId("example").setAttribute("aria-pressed", String(link === example));
   cards.forEach((card) =>
     card.setAttribute("aria-pressed", String(match?.id === card.dataset.id)),
@@ -89,12 +99,16 @@ function update() {
   } else if (file) {
     byId("title").textContent = "Prepare a question file";
     byId("summary").textContent =
-      "Extract question text and IDs from a public GitHub JSON or JSONL file. The starter pins the commit and checks every row.";
+      "Extract IDs and question text from a public " +
+      hostName +
+      " file. The starter pins the revision and checks every row.";
     byId("later").textContent =
       "Unreviewed text. Check the prompts before using them. No tools or scoring are included.";
     args = "--questions " + link;
     byId("next").textContent =
-      "Up to 8 MiB and 10,000 rows. Keep the receipt hash to recheck the file offline.";
+      "Up to 8 MiB and 10,000 rows. " +
+      (dataset ? "No gated datasets, LFS, Xet or Parquet. " : "") +
+      "Save the receipt hash to recheck offline.";
   } else if (projectMode && picking) {
     byId("title").textContent = "Choose a file on your computer";
     byId("summary").textContent =
@@ -107,7 +121,9 @@ function update() {
   } else if (projectMode) {
     byId("title").textContent = "Inspect the layout";
     byId("summary").textContent =
-      "The command only reads the public GitHub file list. Choose Find question files to select a text dataset.";
+      "Read only public metadata from " +
+      hostName +
+      ". Choose Find question files to select a JSON or JSONL file.";
     byId("later").textContent =
       "Check permissions, scoring rules and isolation before connecting an agent.";
     args = "--inspect " + link;
@@ -115,7 +131,7 @@ function update() {
   } else {
     byId("title").textContent = link ? "Check this link" : "Choose a project";
     byId("summary").textContent =
-      "Use a public repository or a GitHub JSON or JSONL file on main, master or a full commit. No credentials or URL parameters.";
+      "Use a public GitHub project or Hugging Face dataset, or a JSON or JSONL file from one of them. No credentials or URL parameters.";
     byId("later").textContent = "";
     byId("next").textContent = "";
   }
@@ -139,9 +155,11 @@ function choose(id, share = false) {
   picking = id === "project";
   input.value = picking
     ? project
-    : id === "questions"
-      ? example
-      : catalog.find((row) => row.id === id).links[0];
+    : id === "ifeval"
+      ? ifeval
+      : id === "questions"
+        ? example
+        : catalog.find((row) => row.id === id).links[0];
   if (share) history.replaceState(null, "", "#" + id);
   update();
 }
@@ -150,6 +168,7 @@ function selectedExample() {
   const id = location.hash.slice(1);
   return id === "project" ||
     id === "questions" ||
+    id === "ifeval" ||
     catalog.some((row) => row.id === id)
     ? id
     : null;
@@ -166,6 +185,7 @@ function edited() {
   if (selectedExample()) history.replaceState(null, "", location.pathname);
   update();
 }
+byId("ifeval").addEventListener("click", () => choose("ifeval", true));
 byId("example").addEventListener("click", () => choose("questions", true));
 byId("project").addEventListener("click", () => choose("project", true));
 byId("layout").addEventListener("click", edited);
