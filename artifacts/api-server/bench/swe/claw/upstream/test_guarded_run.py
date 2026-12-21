@@ -10,6 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import fixed
+import run_receipts
 from guarded_infer import MODEL
 from sealed_patch import Problem, encode, sha, safe_write
 from test_pilot import receipt
@@ -29,6 +30,8 @@ class Workflow(unittest.TestCase):
         self.task = self.root / iid
         self.work = base / "work"
         self.work.mkdir()
+        self.key = sha(b"synthetic plan")
+        run_receipts.bind(self.work, self.key)
         self.spec = self.work / (iid + ".json")
         safe_write(self.spec, b"frozen specification")
         self.report = self.work / "logs/run_evaluation/a" / MODEL.replace("/", "__") / iid
@@ -42,15 +45,18 @@ class Workflow(unittest.TestCase):
             self.addCleanup(stub.stop)
             stub.start()
 
-    def invoke(self, instance, run, image, multilingual, *, credential):
-        self.sent += 1
-        self.assertEqual(self.sent, 1)
+    def invoke(self, instance, run, image, multilingual, *, credential, reserve_dispatch):
         self.assertEqual(credential, "synthetic-only")
         self.task.mkdir()
         keys = dict(instance_id=self.iid, run_id=run, base_commit=REF)
         safe_write(self.task / "intent.json", encode(dict(keys, synthetic=False, model=MODEL, effort="xhigh", image=image)))
         safe_write(self.task / "prompt.txt", b"sample")
-        safe_write(self.task / "dispatch.json", encode(dict(keys, prompt_sha256=sha(b"sample"))))
+        safe_write(self.task / "container.json", encode(dict(id="0" * 64)))
+        data = encode(dict(keys, prompt_sha256=sha(b"sample")))
+        reserve_dispatch(data)
+        safe_write(self.task / "dispatch.json", data)
+        self.sent += 1
+        self.assertEqual(self.sent, 1)
         (self.task / "lukas").mkdir()
         row = receipt()
         safe_write(self.task / "lukas/usage.jsonl", encode(row))
@@ -71,6 +77,7 @@ class Workflow(unittest.TestCase):
             self.assertEqual(job["marker"], str(self.task / "grading.json"))
             if self.outage == "setup":
                 raise Problem("grader setup unavailable")
+            run_receipts.reserve(self.work, job["plan_sha256"], self.task, "grading", encode(job["expected"]))
             safe_write(Path(job["marker"]), encode(job["expected"]))
             self.graded += 1
             self.report.mkdir(parents=True)
@@ -88,10 +95,31 @@ class Workflow(unittest.TestCase):
 
     def advance(self, action):
         return fixed.execute_task(action=action, root=self.root, work=self.work,
-            python=None, run="a", specdir=self.work, selection=[self.iid],
+            python=None, run="a", specdir=self.work, selection=[self.iid], plan_sha256=self.key,
             instance=dict(instance_id=self.iid, base_commit=REF), task=self.contract,
             key="synthetic-only" if action=="continue" else None, invoke=self.invoke,
             collector=self.capture, call_grader=self.grade)
+
+    def test_partial_agent_restore_does_not_repeat_a_worker(self):
+        self.unknown = True
+        with self.assertRaises(OSError):
+            self.advance("continue")
+        self.task.rename(self.root / "private-original")
+        for action in ("continue", "recover"):
+            with self.assertRaises(Problem):
+                self.advance(action)
+        self.assertFalse(self.task.exists())
+        self.assertEqual((self.sent, self.graded), (1, 0))
+
+    def test_older_agent_and_log_snapshots_do_not_repeat_a_grade(self):
+        self.advance("continue")
+        (self.task / "grading.json").rename(self.root / "saved")
+        self.report.rename(self.root / "original")
+        for action in ("continue", "recover"):
+            with self.assertRaises(Problem):
+                self.advance(action)
+        self.assertFalse(self.report.exists())
+        self.assertEqual((self.sent, self.graded), (1, 1))
 
     def test_changed_spec_halts_before_request_or_grade(self):
         self.spec.write_bytes(b"unexpected change")

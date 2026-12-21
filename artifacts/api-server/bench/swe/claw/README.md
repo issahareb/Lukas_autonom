@@ -7,7 +7,8 @@
 Use the [TokenRhythm reference implementation](https://github.com/TokenRhythm/claw-swe-bench/tree/931b74f86bc3e087167672ddb63f85295025c251).
 No model key is needed for setup, recovery or the [offline rehearsal](GUARDED-RUN.md).
 Only the explicit `continue` command in step 4 can spend model credits. Never
-schedule it from a commit, pull request or deployment.
+schedule it from a commit, pull request or deployment. After a restore,
+[check both sets of receipts](GUARDED-RUN.md#incomplete-restores) before continuing.
 
 The [historical run](results/lukas-v3-350-1.md) was one adaptive pass.
 It went from 278/350 (79.4%) to 289/350 (82.6%) after 16 credit-related
@@ -76,6 +77,8 @@ predates the guard and must be documented separately.
 ```bash
 PYTHONPATH="$CLAW_BENCH" "$CLAW_PYTHON" -B "$CLAW_ADAPTER/upstream/test_lukas_adapter.py"
 python3 -B "$CLAW_ADAPTER/test_scoring.py"
+python3 -B "$CLAW_ADAPTER/test_cleanup.py"
+python3 -B "$CLAW_ADAPTER/test_paths.py"
 python3 -B "$CLAW_ADAPTER/test_evidence.py"
 export RUN_ID="lukas-fixed-mini-$(date -u +%Y%m%dT%H%M%SZ)"
 export TASKS="$CLAW_BENCH/config/verified_mini_50.txt"
@@ -148,12 +151,47 @@ Each completed row ties the upstream patch, test log, report, transcript,
 model and token receipts to one attempt. On a pause, inspect
 `pilot.py status`, then follow [recovery instructions](GUARDED-RUN.md).
 
-The raw folders are `$CLAW_BENCH/artifacts/$RUN_ID` and
-`$SWEBENCH_WORK_DIR/logs/run_evaluation/$RUN_ID`. Copy the private results
-folder and both raw folders to protected storage and verify `sha256sum -c SHA256SUMS`
-on the copy. Checksums detect file changes. They cannot establish authorship.
+After stopping all writers, copy the private results folder and these
+three directories to protected storage together.
+
+- `$CLAW_BENCH/artifacts/$RUN_ID`
+- `$SWEBENCH_WORK_DIR/logs/run_evaluation/$RUN_ID` once grading has started
+- `$SWEBENCH_WORK_DIR/.frozen-$RUN_ID` including hidden plan and attempt records
+
+Run `pilot.py verify` on the archive with its separately retained digest.
+Before recovery, compare the restored directories against the latest
+external snapshot. See [incomplete restores](GUARDED-RUN.md#incomplete-restores).
+Checksums detect file changes. They cannot establish authorship.
 
 Patches and traces can contain secrets, source and dataset material. Review
 permissions, redact sensitive content, record omissions and recompute hashes
 for a separate public copy before considering a release asset. Nothing here
 publishes the archive or submits a score.
+
+### Costs and historical runs
+
+The private manifest records known charges separately from complete provider
+costs. It divides total model cost, including failed tasks, by the number of
+verified passes only after the full selection is accounted for. A second
+figure uses the [common token prices](../../../../../docs/benchmark-costs.md).
+Missing cache data or separately metered writes leave this comparison
+unavailable. Missing prices never authorize another model attempt.
+
+For unguarded historical folders only, `scoring.py RUN LIST` reads existing
+reports and writes English summaries under `$CLAW_RESULTS` or
+`$SWEBENCH_WORK_DIR/lukas-results`. Use `--check-only --require-complete` to
+validate without writing. Use repeated `--part RUN LIST` pairs for disjoint
+splits. The older `--teil` option and serialized German fields remain readable.
+An incomplete selection has no overall rate. A retry directory suppresses
+the price comparison until all attempts can be reconciled.
+
+`run.sh` now reserves fresh single-pass IDs by default. It remains a
+historical tool with fewer checks than `fixed.py`. Neither shell entry point
+can resume a frozen run. Replaying a historical adaptive workflow requires
+an explicit `CLAW_LEGACY_RETRY=1` and `CLAW_SINGLE_PASS=0` for `run.sh`.
+`run-pass.sh` selects that second flag only when legacy retry is requested.
+Those modes can incur charges and cannot provide a first-pass comparison.
+They retain final failures and timeouts. They only consider an empty patch
+with a matching infrastructure error for a retry. A separate operator note
+cannot override a result. Versioned backups preserve the original predictions.
+Use dedicated Linux storage supporting exclusive locks and hard links.

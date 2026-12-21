@@ -169,6 +169,64 @@ No replacement timestamps, predictions ledger entries or upstream statuses
 are written. An inconsistent original stops validation. A checksum records
 integrity relative to a trusted copy. Retain the original digest off-host.
 
+### Incomplete restores
+
+Each newly prepared run has a distinct plan digest, even for the same
+split and machine. A second copy of the binding lives under
+`$SWEBENCH_WORK_DIR/.frozen-$RUN_ID/.lukas-plan`. Before the agent or
+official grader receives a task, the runner records a corresponding
+`.lukas-claim-*` file there. These files contain digests and task IDs.
+Keep this directory private. Back up the entire directory, including
+hidden files. Keep the agent artifacts, grading logs and frozen directory
+from the same point in time. Stop writers before copying.
+
+A missing or mismatched copy blocks continuation before another model
+request. The private status and archive report unmatched attempts as
+`invalid_evidence`. A claim means that a handoff **may** have occurred.
+It does not prove a provider charge. If the machine stopped between the
+two writes, preserve both sides, check existing provider and grading
+records and leave the attempt unresolved. Never delete or regenerate
+claims to get past a hold.
+
+This protects against one-sided restores. Rolling **both** directories
+back to the same older snapshot can also roll back both copies. Keep a
+separate, current off-machine history and reconcile it before resuming.
+If that comparison is impossible, stop. The runner cannot guarantee
+exactly-once execution across total storage loss.
+
+If you have the latest independently retained private archive and its
+separately recorded SHA-256, stop all writers and compare the restored
+evidence before resuming. Use the same software version that wrote the
+snapshot. This check is read-only and requires no API key.
+
+```bash
+python3 -B "$CLAW_ADAPTER/pilot.py" check-restore "$RUN_ID" \
+  --bench "$CLAW_BENCH" --work "$SWEBENCH_WORK_DIR" --split "$SPLIT" \
+  --plan-sha256 "$PLAN_SHA256" --archive "${OFFSITE_ZIP:?}" --digest "${OFFSITE_SHA256:?}"
+```
+
+A successful match covers the captured files and manifest. Even an
+interrupted run can match. It cannot prove the snapshot is current,
+verify unarchived files or reconcile provider charges. Check those
+separately. For the first authorized `recover` or `continue` after a
+restore, add `--restored-from "$OFFSITE_ZIP" "$OFFSITE_SHA256"` to
+repeat the comparison under the run lock before dispatch. The option
+is explicit because a runner cannot detect all joint rewinds on its
+own. After any progress the old snapshot no longer matches. Preserve
+it and make a new external copy. Never use a fresh archive of the
+restored files as the independent reference.
+
+The directory lock is shared with the historical shell scripts. Use a new
+ID for a new plan. Never install a different adapter in a checkout with a
+live or paused run. Finish or audit that run with its original pinned
+version, then prepare a fresh checkout for this version. Old runs cannot
+acquire independent receipts retroactively.
+
+Older plans remain pinned to their original runner. Do not copy new
+Python files into an existing installation or mix them with a running
+job. The new protection applies to fresh plans. For older jobs preserve
+the original artifacts and check for missing history manually.
+
 ## Resume without sending the task to the model
 
 ```bash

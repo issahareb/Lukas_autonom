@@ -69,7 +69,7 @@ def control(action, name, image, cid):
     require(running == (action != "stop"), "Unexpected container state")
 
 
-def run_once(instance, run_id, image, multilingual, *, toy=None, credential=None):
+def run_once(instance, run_id, image, multilingual, *, toy=None, credential=None, reserve_dispatch=None):
     from claw_swebench import orchestrator
     from claw_swebench.claws import get_adapter
     from claw_swebench.config import get_artifact_dir
@@ -87,6 +87,7 @@ def run_once(instance, run_id, image, multilingual, *, toy=None, credential=None
                 "Bad rehearsal marker")
     else:
         require(credential and re.fullmatch(r"sha256:[a-f0-9]{64}", image), "Missing credential or pinned image")
+        require(callable(reserve_dispatch), "Use the prepared run for agent dispatch")
         root.mkdir(mode=0o700, exist_ok=False)
     adapter = get_adapter("lukas", model=MODEL, max_turns=TURNS, timeout=TIMEOUT, reasoning_effort=EFFORT)
     require(adapter.container_run_args(iid) == ["--network", "none"] and
@@ -95,12 +96,16 @@ def run_once(instance, run_id, image, multilingual, *, toy=None, credential=None
     safe_write(root / "intent.json", encode(dict(source, run_id=run_id, image=image, container=name,
                model=MODEL, effort=EFFORT, synthetic=toy is not None)))
     adapter._host_credential = credential
+    adapter._guarded_task = root
     original_send = adapter.send_task
 
     def send(prompt, **kwargs):
         require(kwargs.get("container_name") == name and kwargs.get("instance_id") == iid and
                 kwargs.get("artifact_dir") == root, "Dispatch identity mismatch")
-        safe_write(root / "dispatch.json", encode(dict(source, run_id=run_id, prompt_sha256=sha(prompt.encode()))))
+        marker = encode(dict(source, run_id=run_id, prompt_sha256=sha(prompt.encode())))
+        if toy is None:
+            reserve_dispatch(marker)
+        safe_write(root / "dispatch.json", marker)
         result = original_send(prompt, **kwargs)
         safe_write(root / "worker.json", encode({"exit_code": result.exit_code, "timeout": result.timeout,
                    "success": result.success, "finish": result.finish_reason, "usage": result.usage}))

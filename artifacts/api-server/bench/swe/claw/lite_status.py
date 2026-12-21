@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 import sys
 
+from official_report import historical_only, verdict
+from sealed_patch import read_json
+
 RUNS = {"lukas-v2-lite80-multi": 70, "lukas-v2-lite80-verified": 10}
 
 
@@ -31,10 +34,9 @@ def status(root, bench=None, work=None):
                 continue
             ids.add(iid)
             try:
-                result = json.loads(file.read_bytes())[iid]["resolved"]
-                if type(result) is not bool:
-                    raise ValueError()
-                valid[iid] = result
+                historical_only(bench, work, run, iid, file.parent)
+                result, _, _ = verdict(read_json(file, reports), iid)
+                valid[iid] = result == "resolved"
             except (OSError, ValueError, KeyError, TypeError):
                 malformed += 1
         agent = {p.parents[1].name for p in results.glob("*/lukas/result.json")}

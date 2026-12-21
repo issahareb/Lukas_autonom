@@ -10,13 +10,8 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 
-def unique_json(raw):
-    def checked(pairs):
-        obj = dict(pairs)
-        if len(obj) != len(pairs):
-            raise ValueError("Duplicate JSON key")
-        return obj
-    return json.loads(raw, object_pairs_hook=checked)
+from official_report import historical_only, verdict as check_verdict
+from sealed_patch import parse as unique_json, read_bytes
 
 
 def valid_name(value):
@@ -26,7 +21,7 @@ def valid_name(value):
 def read_under(root, path):
     if not path.resolve().is_relative_to(root.resolve()) or path.is_symlink() or not path.is_file():
         raise ValueError(f"Missing or unsafe evidence file: {path.name}")
-    return path.read_bytes()
+    return read_bytes(path, root)
 
 
 def collect(run, instances, bench, work, dest, effort):
@@ -65,12 +60,11 @@ def collect(run, instances, bench, work, dest, effort):
                 matches = list(reports.glob(f"*/{iid}/report.json"))
                 if len(matches) != 1:
                     raise ValueError(f"{iid}: expected one official report")
+                historical_only(bench, work, run, iid, matches[0].parent)
                 report = read_under(reports, matches[0])
-                verdict = unique_json(report)[iid]
-                if verdict.get("synthetic", False) is not False or (artifacts / iid / ".synthetic").exists():
-                    raise ValueError(f"{iid}: cannot package a rehearsal as real evidence")
-                if type(verdict.get("resolved")) is not bool:
-                    raise ValueError(f"{iid}: invalid verdict")
+                parsed = unique_json(report)
+                check_verdict(parsed, iid)
+                verdict = parsed[iid]
                 patch = read_under(artifacts, artifacts / iid / "git.patch")
                 if verdict["resolved"] and (not patch.strip() or verdict.get("patch_successfully_applied") is False):
                     raise ValueError(f"{iid}: solved task lacks an applied patch")

@@ -3,7 +3,9 @@
 """A guarded, serial Claw-SWE run. No model is reachable from prepare, status or recover."""
 import argparse
 import fcntl
+from contextlib import contextmanager
 from functools import partial
+import secrets
 import os
 from pathlib import Path
 import re
@@ -14,10 +16,12 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from first_pass import bind_submission, verification
+import run_receipts
 from grader_probe import DATASETS, confirm_runtime, daemon_key
 from host_capacity import GIB, available, inspect_capacity, local_daemon
 from guarded_infer import MODEL, EFFORT, TIMEOUT, TURNS, container_state, control, require_idle, run_once
-from pilot import LOCK, SPLITS, account, audit, compare_totals, grade, inspect_task, ledger, lines, selected, verify_worker_usage
+from pilot import (LOCK, SPLITS, account, audit, compare_restored, compare_totals, grade,
+                   inspect_task, ledger, lines, selected, verify_worker_usage)
 from sealed_patch import Problem, capture, checkpoint, encode, parse, read_bytes, read_json, require, safe_write, sha
 
 HERE = Path(__file__).resolve().parent
@@ -292,8 +296,29 @@ def check_slot(root, work, plan, iid):
     return row["status"]
 
 
+@contextmanager
+def lock_run(root, work, preparing):
+    """Serialize fixed and historical entry points before either can select a task."""
+    directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(not run_receipts.exists(work / (".shell-pass-" + root.name)) and
+                not any(run_receipts.exists(root / name) for name in (".shell-pass", ".historical-run")),
+                "Shell run ID cannot be reused")
+        if preparing:
+            require(all(entry.name == ".guard.lock" for entry in root.iterdir()),
+                    "Existing artifacts. Keep the original run ID and evidence together.")
+        fd = os.open(root / ".guard.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "r+b"):
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+    finally:
+        os.close(directory)
+
+
 def prepare(bench, work, python, root, common, specdir, records):
     contract_path = root / "contract.json"
+    run_receipts.unused(specdir)
     require(not contract_path.exists() and not any((root / iid).exists() for iid in common["ids"]),
             "Existing plan or worker evidence. Use the same frozen plan for continuation.")
     capacity(bench, work)
@@ -310,18 +335,23 @@ def prepare(bench, work, python, root, common, specdir, records):
         from claw_swebench.prompt import build_prompt
         task["rendered_sha256"] = sha(build_prompt(records[iid]).encode())
     confirm_runtime(result, result["tasks"], result["runtime"])
-    plan = {**common, "tasks": result["tasks"], "runtime": result["runtime"]}
+    plan = {**common, "tasks": result["tasks"], "runtime": result["runtime"],
+            "preparation": secrets.token_hex(32)}
+    run_receipts.bind(specdir, sha(encode(plan)))
     safe_write(contract_path, encode(plan))
     print("Preflight passed. No model calls. Prepared", len(plan["ids"]), "tasks.")
     print("Frozen plan SHA-256", sha(encode(plan)))
 
 
 def execute_task(*, action, root, work, python, run, specdir, selection, instance, task, key,
-                 runtime=None, invoke=run_once, collector=collect_only, call_grader=grader):
+                 runtime=None, plan_sha256=None, invoke=run_once, collector=collect_only, call_grader=grader):
     iid = task["instance_id"]
     folder = root / iid
     report = work / "logs/run_evaluation" / run / MODEL.replace("/", "__") / iid
     require(report.resolve().is_relative_to(work.resolve()), "Unsafe report path")
+    if plan_sha256 is not None:
+        run_receipts.check_plan(specdir, plan_sha256)
+        run_receipts.check_task(specdir, plan_sha256, folder)
     started = False
 
     def begin():
@@ -332,14 +362,15 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
         # No worker after an existing state/prediction, even if an artifact folder was lost.
         for item in ("state.jsonl", "predictions.jsonl"):
             path = root / item
-            if path.exists():
+            if path.exists() or path.is_symlink():
                 require(iid not in ledger(read_bytes(path, root), selection), "Orphaned prior effort")
         if task.get("evidence_version") == 2:
             from claw_swebench.prompt import build_prompt
             require(sha(build_prompt(instance).encode()) == task["rendered_sha256"], "Rendered prompt drift")
         check_spec_bytes(specdir, task)
         started = True
-        invoke(instance, run, task["image_id"], task["split"] == "multilingual", credential=key)
+        invoke(instance, run, task["image_id"], task["split"] == "multilingual", credential=key,
+               reserve_dispatch=partial(run_receipts.reserve, specdir, plan_sha256, folder, "dispatch"))
 
     def verify():
         pred, empty = confirmed_prediction(folder, task, run, instance)
@@ -369,7 +400,7 @@ def execute_task(*, action, root, work, python, run, specdir, selection, instanc
         # while the agent was working. The sealed patch remains gradeable.
         capacity(root, work)
         require(check_image(iid, task, probe=False) == task["image_id"], "Changed grading image")
-        job.update(runtime=runtime, marker=str(folder / "grading.json"))
+        job.update(runtime=runtime, marker=str(folder / "grading.json"), plan_sha256=plan_sha256)
         try:
             call_grader(python, work, "grade", job)
         except (Problem, subprocess.TimeoutExpired):
@@ -423,10 +454,13 @@ def main():
     parser.add_argument("--split", choices=SPLITS, default="verified")
     parser.add_argument("--max-new", type=int, default=0, help="Positive bound for new paid tasks, continue only")
     parser.add_argument("--plan-sha256")
+    parser.add_argument("--restored-from", nargs=2, metavar=("ARCHIVE", "SHA256"),
+                        help="After a restore, require a byte-for-byte match to the latest external snapshot")
     parser.add_argument("--collect-idle", action="store_true",
                         help="Recover only. Also collect from confirmed idle keepers after a clean worker exit.")
     args = parser.parse_args()
     require(not args.collect_idle or args.action == "recover", "Idle collection requires recover")
+    require(not args.restored_from or args.action != "prepare", "Cannot prepare over a restored run")
     require(sys.flags.isolated and not sys.flags.optimize, "Use python -I -B")
     require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,80}", args.run) and args.run != "synthetic-pilot",
             "Invalid run identifier")
@@ -450,12 +484,10 @@ def main():
     require(not (bench / "artifacts").is_symlink() and not root.is_symlink() and not specdir.is_symlink(),
             "Invalid task or grading directory")
     if args.action == "prepare":
-        require(not (work / "logs/run_evaluation" / args.run).exists(), "Existing evaluations")
+        require(not run_receipts.exists(work / "logs/run_evaluation" / args.run), "Existing evaluations")
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
     require(root.is_dir(), "Prepare the selected run before use")
-    fd = os.open(root / ".guard.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "r+b"):
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with lock_run(root, work, args.action == "prepare"):
         if args.action == "prepare":
             prepare(bench, work, python, root, common, specdir, load_inputs(args.split, ids))
             return
@@ -464,6 +496,14 @@ def main():
         plan = parse(raw)
         require(all(plan.get(key) == value for key, value in common.items()) and
                 set(plan["tasks"]) == set(ids), "Runtime, task list, runner or adapter changed")
+        # A partial restore must stop the entire batch before any new work,
+        # even when the missing evidence belongs to a later slot.
+        run_receipts.check_plan(specdir, args.plan_sha256)
+        for iid in ids:
+            run_receipts.check_task(specdir, args.plan_sha256, root / iid)
+        if args.restored_from:
+            filename, checksum = args.restored_from
+            compare_restored(Path(filename), checksum, bench, work, args.run, args.split, False, args.plan_sha256)
         records = load_inputs(args.split, ids) if args.action == "continue" else {}
         if args.action == "continue":
             check_inputs(plan, records, specdir, python, work)
@@ -486,8 +526,9 @@ def main():
                     check_runtime(plan, {iid: plan["tasks"][iid]}, specdir, python, work)
             try:
                 new += int(execute_task(action=args.action, root=root, work=work, python=python, run=args.run,
-                    specdir=specdir, selection=ids, instance=record, task=task,
+                    specdir=specdir, selection=ids, instance=record, task=task, plan_sha256=args.plan_sha256,
                     key=worker.get("LUKAS_LOCAL_API_KEY"), runtime=plan["runtime"], collector=collector))
+                run_receipts.check_task(specdir, args.plan_sha256, root / iid)
                 check_slot(root, work, plan, iid)
             except (OSError, ValueError, subprocess.SubprocessError):
                 print("Paused at", iid, "without repeating the task.", file=sys.stderr)

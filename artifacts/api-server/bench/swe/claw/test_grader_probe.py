@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+import run_receipts
 from grader_probe import (confirm_output, confirm_runtime, daemon_key, evaluate_once,
                           recover_report, runtime_receipt)
 from guarded_infer import MODEL
@@ -220,10 +221,13 @@ class RuntimeChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             marker = Path(tmp).resolve() / "first" / "grading.json"
             marker.parent.mkdir()
+            specs = Path(tmp).resolve() / "specs"
+            specs.mkdir()
+            run_receipts.bind(specs, "a" * 64)
             task = dict(self.tasks["first"], instance_id="first", patch_sha256=sha(PATCH.encode()))
             prediction = dict(instance_id="first", model_name_or_path=MODEL, model_patch=PATCH)
             job = dict(self.job, expected=task, prediction=prediction, runtime=self.probe()["runtime"],
-                       marker=str(marker))
+                       marker=str(marker), specs=str(specs), plan_sha256="a" * 64)
             runner = Mock(side_effect=RuntimeError("Interrupted after handoff"))
             modules = {
                 "docker": SimpleNamespace(from_env=lambda: self.client),
@@ -234,11 +238,13 @@ class RuntimeChecks(unittest.TestCase):
                 with self.assertRaises(Problem):
                     evaluate_once(job, self.specs["first"])
                 self.assertFalse(marker.exists())
+                self.assertFalse(run_receipts.witness(specs, "first", "grading").exists())
                 runner.assert_not_called()
                 self.client.ping.return_value = True
                 with self.assertRaisesRegex(RuntimeError, "after handoff"):
                     evaluate_once(job, self.specs["first"])
                 self.assertEqual(read_json(marker, marker.parent), task)
+                marker.rename(marker.with_suffix(".preserved"))
                 with self.assertRaises(FileExistsError):
                     evaluate_once(job, self.specs["first"])
                 runner.assert_called_once()

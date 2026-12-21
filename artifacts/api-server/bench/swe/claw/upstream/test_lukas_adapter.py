@@ -112,6 +112,22 @@ class LukasAdapterTest(unittest.TestCase):
             stub.assert_not_called()
         self.assertEqual((root / "lukas/prompt.txt").read_text(), "first prompt")
 
+    def test_raw_upstream_entry_cannot_overwrite_a_guarded_attempt(self):
+        adapter = get_adapter("lukas")
+        run = Path(self.tmp.name) / "run"
+        task = run / "x__y-1"
+        (task / "lukas").mkdir(parents=True)
+        with patch.dict(os.environ, {"CLAW_SINGLE_PASS": "0", "CLAW_LEGACY_RETRY": "1"}), \
+                patch("claw_swebench.claws.lukas.subprocess.run") as stub:
+            for path in (run / ".guard.lock", run / "contract.json", run / ".shell-pass",
+                         task / "intent.json", task / "dispatch.json"):
+                path.touch()
+                with self.subTest(path=path.name), self.assertRaises(FileExistsError):
+                    adapter.send_task("another prompt", "a", "c", task, task.name)
+                path.unlink()
+            stub.assert_not_called()
+        self.assertEqual(list(task.glob("legacy-retry-*")), [])
+
     def test_missing_bundle_names_the_setup_step(self):
         os.environ["LUKAS_CODER"] = str(Path(self.tmp.name) / "missing.mjs")
         with self.assertRaisesRegex(FileNotFoundError, "lukas/setup.sh"):

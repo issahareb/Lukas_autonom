@@ -26,7 +26,8 @@ The container does not need Internet: the model is called from the host, the too
 | `claw/install.sh` | Register the adapter in a Claw-SWE-Bench-Checkout |
 | `claw/upstream/` | Package for a PR to Claw-SWE-Bench: `setup.sh` builds Lukas there from the source code, `pr.sh` enters adapter, registration and README lines, `PR.md` is the description text |
 | `claw/images.sh` | Downloads SWE-bench images (standard: `mirror.gcr.io`) and tags them appropriately |
-| `claw/run.sh` | Inference + official evaluation, on request in stacks ( `STAPEL=10` ) |
+| `claw/fixed.py` | Prepare, execute and recover the fixed task set with independent attempt records |
+| `claw/run.sh` | Historical shell runner with optional batches (`CLAW_BATCH_SIZE=10`) |
 | `claw/network-ca.sh` | Gives the evaluation images the certificate of a TLS proxy (otherwise tests that need the Internet will fail) |
 | `claw/scoring.py` | Summarizes a run from the official reports and identifies gaps |
 | `claw/pipeline-probe.mjs` | Check the chain with the gold patch (must be “resolved”) |
@@ -76,7 +77,7 @@ npm run bench:swe:tasks      # Live model calls may incur charges. Writes bench/
 
 ### Comparison with other agents
 
-The small comparison set `verified_mini_50` includes 50 Python tasks. Use the same official list for all agents and the mode `CLAW_SINGLE_PASS=1` with `--reasoning_effort xhigh` from the [guide](claw/README.md). Three separate, complete runs of 350 tasks each are required for comparison with the published means, and the historical adaptive run is to be treated separately.
+The small comparison set `verified_mini_50` includes 50 Python tasks. Use the same official list for all agents and the guarded `fixed.py` workflow with fixed `xhigh` reasoning from the [guide](claw/README.md). Three separate, complete runs of 350 tasks each are required for comparison with the published means, and the historical adaptive run is to be treated separately.
 
 Web: Lukas' working container runs with `--network none` (the model is called by the host), which is stricter than the ranking, whose agents were allowed to reach exactly openrouter.ai. The evaluation containers have Internet as with the official Harness; behind a TLS proxy, `network-ca.sh` supplements its certificate (counter-sample: the gold patches of the network-dependent Sphinx cases solve 3/3, without certificate 0/3).
 
@@ -103,11 +104,11 @@ For the combined report, use both **original** to-do lists from the official che
 ```sh
 python3 claw/test_scoring.py
 python3 claw/scoring.py lukas-v2-lite80 --lite80 \
-  --teil lukas-v2-lite80-multi "${MULTI_LIST:?}" \
-  --teil lukas-v2-lite80-verified "${VERIFIED_LIST:?}" \
+  --part lukas-v2-lite80-multi "${MULTI_LIST:?}" \
+  --part lukas-v2-lite80-verified "${VERIFIED_LIST:?}" \
   --bench "${CLAW_BENCH:?}" --work "${SWEBENCH_WORK_DIR:?}"
 ```
 
-The check requires ten distinct tasks per language across eight languages, one official verdict per task and the corresponding agent outputs. Use the original files for exact IDs and difficulty levels. If a report is missing, check whether only scoring remains. Record changes, interruptions and retries separately. The total includes only the amounts reported for the tasks. Reconcile it with the provider bill, including failed attempts.
+The check requires ten distinct tasks per language across eight languages, one official verdict per task and the corresponding agent outputs. Use the original files for exact IDs and difficulty levels. If a report is missing, check whether only scoring remains. Record changes, interruptions and retries separately. The report separates partial charges, complete provider totals and a common token tariff. Reconcile it with the provider bill, including failed attempts.
 
 The normal agent loop, Enterprise and the coder use the same continuation logic, and it only applies within a running train with the same model and endpoint, and the vendor blocks are omitted when serialized. Explicites effort is passed as reasoning.effort for the locally configured OpenRouter. LUKAS_SWE_DENKWEG =0 is deactivated for the coder. Save commit and bundle checksum for version comparisons before run start.

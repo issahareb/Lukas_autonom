@@ -45,6 +45,26 @@ class Evidence(unittest.TestCase):
             self.pack()
         self.assertFalse(self.output.exists())
 
+    def test_archiver_and_status_never_accept_contradictory_evidence(self):
+        from lite_status import status
+        from unittest.mock import patch
+        for data in ({self.task: {"resolved": True}, "other": {}},
+                     {self.task: {"resolved": True, "patch_successfully_applied": "false"}},
+                     {self.task: {"resolved": True, "tests_status": {"PASS_TO_PASS": {"failure": ["t"]}}}},
+                     {self.task: {"resolved": True, "synthetic": True}}):
+            self.report.write_text(json.dumps(data))
+            with self.subTest(data=data), patch("lite_status.RUNS", {"test": 1}):
+                self.assertEqual(status(self.root, self.root, self.root)["runs"]["test"]["valid_reports"], 0)
+                self.reject()
+
+    def test_rehearsed_or_guarded_runs_cannot_be_relabelled(self):
+        for path in (self.agent.parent / "dispatch.json", self.agent.parents[1] / "contract.json",
+                     self.root / ".frozen-test", self.report.parent / ".synthetic"):
+            path.touch()
+            with self.subTest(file=path.name):
+                self.reject()
+            path.unlink()
+
     def test_hashes_and_allowlist(self):
         self.assertEqual(self.pack()["solved"], 1)
         self.assertEqual(os.stat(self.output).st_mode & 0o077, 0)
