@@ -37,7 +37,13 @@ case "$1" in
     while [[ "$1" != "--instance_file" ]]; do shift; done
     cat "$2" >> "$LOG"
     ;;
-  run_eval.py) echo "verify ${!#}" >> "$LOG" ;;
+  run_eval.py)
+    echo "verify ${!#}" >> "$LOG"
+    if [[ "${MISSING_REPORT:-}" != 1 ]]; then
+      folder="$SWEBENCH_WORK_DIR/logs/run_evaluation/test/local/${!#}"
+      mkdir -p "$folder"
+      printf '{"%s":{"resolved":false}}' "${!#}" > "$folder/report.json"
+    fi ;;
   *) exit 99 ;;
 esac
 """)
@@ -59,9 +65,90 @@ esac
                     "--reasoning_effort", "xhigh", status=0)
         expected = ["test__first-1", "verify test__first-1", "test__second-2", "verify test__second-2"]
         self.assertEqual(self.calls.read_text().splitlines(), expected)
-        self.assertIsNone(json.loads((self.root / "test.json").read_text())["quote"])
+        self.assertEqual(json.loads((self.root / "test.json").read_text())["quote"], 0)
         self.invoke()
         self.assertEqual(self.calls.read_text().splitlines(), expected)
+
+    def test_fixed_plan_or_grader_reservation_blocks_all_shell_paths(self):
+        for marker in (self.bench / "artifacts/test/contract.json",
+                       self.bench / "artifacts/test/.guard.lock",
+                       self.work / ".frozen-test/.lukas-plan"):
+            for flag in ("0", "1"):
+                with self.subTest(path=marker.name, mode=flag):
+                    marker.parent.mkdir(parents=True, exist_ok=True)
+                    marker.write_bytes(b"reserved")
+                    self.env.update(CLAW_SINGLE_PASS=flag, CLAW_LEGACY_RETRY="1")
+                    self.invoke()
+                    self.assertFalse(self.calls.exists())
+                    self.assertEqual(marker.read_bytes(), b"reserved")
+                    marker.unlink()
+                    marker.parent.rmdir()
+
+    def test_existing_request_or_timeout_requires_explicit_historical_mode(self):
+        self.env.pop("CLAW_SINGLE_PASS")
+        for marker in ("state.jsonl", "predictions.jsonl", "one/dispatch.json"):
+            path = self.bench / "artifacts/test" / marker
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+            self.invoke()
+            self.assertFalse(self.calls.exists())
+
+    def test_run_pass_requires_explicit_resume_before_checking_for_work(self):
+        self.env.pop("CLAW_SINGLE_PASS")
+        self.env["DURCHGAENGE"] = "0"
+        for filename in ("verified_mini_50.txt", "multilingual_300_instances.txt"):
+            path = self.bench / "config" / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(filename + "\n")
+        result = subprocess.run(["bash", Path(__file__).with_name("run-pass.sh")], env=self.env,
+                                cwd=self.root, timeout=5, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("CLAW_LEGACY_RETRY", result.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_invalid_multilingual_and_new_english_switches(self):
+        self.env.update(CLAW_DATASET="bad")
+        self.invoke()
+        self.assertFalse(self.calls.exists())
+
+    def test_explicit_legacy_mode_cannot_reopen_a_single_pass(self):
+        self.env.pop("CLAW_SINGLE_PASS")
+        self.env.update(MISSING_REPORT="1")
+        self.invoke(status=1)
+        first = ["test__first-1", "verify test__first-1"]
+        self.assertEqual(self.calls.read_text().splitlines(), first)
+        self.env.update(CLAW_LEGACY_RETRY="1", CLAW_SINGLE_PASS="0")
+        self.invoke()
+        self.assertEqual(self.calls.read_text().splitlines(), first)
+        (self.bench / "artifacts/test").rename(self.root / "copy")
+        self.invoke()
+        self.assertEqual(self.calls.read_text().splitlines(), first)
+
+    def test_legacy_only_with_deliberate_choice_and_no_final_attempt(self):
+        self.env.update(CLAW_SINGLE_PASS="0")
+        self.invoke()
+        self.assertFalse(self.calls.exists())
+        self.env.update(CLAW_LEGACY_RETRY="1", CLAW_DATASET="multilingual", CLAW_BATCH_SIZE="1")
+        self.invoke(status=0)
+        expected = ["test__first-1", "verify test__first-1", "test__second-2", "verify test__second-2"]
+        self.assertEqual(self.calls.read_text().splitlines(), expected)
+        self.invoke(status=0)
+        self.assertEqual(self.calls.read_text().splitlines(), expected)
+
+    def test_held_lock_and_broken_symlink_are_not_free_slots(self):
+        import fcntl
+        path = self.bench / "artifacts/test"
+        path.mkdir(parents=True)
+        self.env.update(CLAW_SINGLE_PASS="0", CLAW_LEGACY_RETRY="1")
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.invoke()
+        finally:
+            os.close(fd)
+        (path / "contract.json").symlink_to(self.root / "absent")
+        self.invoke()
+        self.assertFalse(self.calls.exists())
 
     def test_fail_before_artifacts(self):
         self.invoke("--run_id", "replace")

@@ -7,8 +7,151 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from fixed import act, choose, use_inference, allowed_env, available, confirm_image
+import pilot
+import run_receipts
+from fixed import act, choose, use_inference, allowed_env, available, confirm_image, lock_run
 from sealed_patch import Problem, encode
+
+
+class RestoreChecks(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.work = self.root / "grader"
+        self.specs = self.work / ".frozen-probe"
+        self.specs.mkdir(parents=True)
+        self.run = self.root / "artifacts/probe"
+        self.task = self.run / "sample"
+        self.task.mkdir(parents=True)
+        spec = b'{"id":"sample"}\n'
+        (self.specs / "sample.json").write_bytes(spec)
+        plan = dict(run="probe", split="verified", ids=["sample"], model=pilot.MODEL, effort=pilot.EFFORT,
+                    upstream=pilot.LOCK["commit"], tasks={"sample": dict(spec_sha256=pilot.sha(spec))},
+                    preparation="a" * 64)
+        self.key = pilot.sha(encode(plan))
+        (self.run / "contract.json").write_bytes(encode(plan))
+        run_receipts.bind(self.specs, self.key)
+
+    def simulate(self, name):
+        if name == "dispatch":
+            (self.task / "container.json").write_bytes(b"first container")
+            (self.task / "intent.json").write_bytes(b"first attempt")
+        data = encode(dict(stage=name))
+        run_receipts.reserve(self.specs, self.key, self.task, name, data)
+        path = self.task / (name + ".json")
+        path.write_bytes(data)
+        return path
+
+    def audit(self):
+        archive = {}
+        with patch.object(pilot, "selected", return_value=(["sample"], b"sample\n")):
+            result = pilot.audit(self.root, self.work, "probe", "verified", False, archive.__setitem__, self.key)
+        return result, archive
+
+    def test_existing_grader_files_do_not_permit_new_preparation(self):
+        run_receipts.check_plan(self.specs, self.key)
+        with self.assertRaises(Problem):
+            run_receipts.bind(self.specs, self.key)
+        with self.assertRaises(Problem):
+            run_receipts.check_plan(self.specs, "2" * 64)
+        self.simulate("dispatch")
+        (self.specs / run_receipts.ANCHOR).rename(self.root / "plan.saved")
+        with self.assertRaises(Problem):
+            run_receipts.unused(self.specs)
+        with self.assertRaises(Problem):
+            self.simulate("grading")
+
+    def test_shell_and_fixed_entry_points_cannot_share_a_run(self):
+        root = self.run.parent / "other"
+        root.mkdir()
+        with lock_run(root, self.work, True):
+            with self.assertRaises(BlockingIOError):
+                with lock_run(root, self.work, True):
+                    self.fail("A concurrent run acquired the same directory")
+        for marker in (root / "state.jsonl", root / "predictions.jsonl", root / ".shell-pass",
+                       root / ".historical-run", self.work / ".shell-pass-other"):
+            marker.touch()
+            with self.subTest(path=marker.name), self.assertRaises(Problem):
+                with lock_run(root, self.work, True):
+                    self.fail("A fixed preparation opened a historical run")
+            marker.unlink()
+        with lock_run(root, self.work, True):
+            self.assertTrue((root / ".guard.lock").exists())
+
+    def test_restore_cannot_turn_an_attempt_into_an_unused_slot(self):
+        self.simulate("dispatch")
+        self.task.rename(self.root / "saved")
+        self.assertEqual(choose(self.task, self.root / "log"), "new")
+        with self.assertRaises(Problem):
+            run_receipts.check_task(self.specs, self.key, self.task)
+        result, _ = self.audit()
+        self.assertEqual(result["status"], {"invalid_evidence": 1})
+        self.assertIn("unmatched_attempt_sample", result["issues"])
+        self.assertFalse(result["costComplete"])
+        (self.run / "contract.json").rename(self.root / "plan.saved")
+        missing, _ = self.audit()
+        self.assertEqual(missing["status"], {"invalid_evidence": 1})
+        self.assertIn("missing_contract", missing["issues"])
+
+    def test_external_snapshot_detects_rewinding_both_workspaces(self):
+        self.simulate("dispatch")
+        archive = self.root / "independent.zip"
+        args = (self.root, self.work, "probe", "verified", False, self.key)
+        with patch.object(pilot, "selected", return_value=(["sample"], b"sample\n")):
+            saved, digest = pilot.snapshot(archive, *args)
+            self.assertFalse(saved["complete"])
+            self.assertEqual(pilot.compare_restored(archive, digest, *args), saved)
+            with self.assertRaises(Problem):
+                pilot.compare_restored(archive, "f" * 64, *args)
+            self.task.rename(self.root / "task.saved")
+            marker = run_receipts.witness(self.specs, "sample", "dispatch")
+            marker.rename(self.root / "claim.saved")
+            run_receipts.check_task(self.specs, self.key, self.task)
+            with self.assertRaisesRegex(Problem, "independent snapshot"):
+                pilot.compare_restored(archive, digest, *args)
+            self.assertEqual(pilot.check_archive(archive, digest), saved)
+
+    def test_matching_partial_receipts_survive_a_private_archive(self):
+        original = self.simulate("dispatch")
+        run_receipts.check_task(self.specs, self.key, self.task)
+        _, archive = self.audit()
+        self.assertIn("continuity/plan.json", archive)
+        self.assertIn("continuity/sample/dispatch.json", archive)
+        with self.assertRaises(FileExistsError):
+            run_receipts.reserve(self.specs, self.key, self.task, "dispatch", original.read_bytes())
+        original.write_bytes(b"another prompt")
+        with self.assertRaises(Problem):
+            run_receipts.check_task(self.specs, self.key, self.task)
+
+    def test_partial_restore_on_either_side_fails(self):
+        self.simulate("dispatch")
+        self.simulate("grading")
+        run_receipts.check_task(self.specs, self.key, self.task)
+        for file in ("container.json", "intent.json", "dispatch.json", "grading.json"):
+            with self.subTest(file=file):
+                current = self.task / file
+                saved = self.root / file
+                current.rename(saved)
+                with self.assertRaises(Problem):
+                    run_receipts.check_task(self.specs, self.key, self.task)
+                saved.rename(current)
+        for phase in ("dispatch", "grading"):
+            with self.subTest(phase=phase):
+                current = run_receipts.witness(self.specs, "sample", phase)
+                saved = self.root / current.name
+                current.rename(saved)
+                with self.assertRaises(Problem):
+                    run_receipts.check_task(self.specs, self.key, self.task)
+                saved.rename(current)
+
+    def test_another_workspace_or_commitment_is_not_the_same_dispatch(self):
+        self.simulate("dispatch")
+        with self.assertRaises(Problem):
+            run_receipts.check_task(self.specs, "f" * 64, self.task)
+        (self.task / "container.json").write_bytes(b"copied from a second workspace")
+        with self.assertRaises(Problem):
+            run_receipts.check_task(self.specs, self.key, self.task)
 
 
 class Control(unittest.TestCase):

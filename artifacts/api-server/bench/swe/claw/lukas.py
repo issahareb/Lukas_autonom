@@ -13,7 +13,7 @@ Environment:
   LUKAS_NODE_BIN     node binary (default: node)
   LUKAS_MODEL_CODE   model spec, e.g. openai:gpt-6.1-sol or local:deepseek/deepseek-v4.1-flash
                      (local: = any OpenAI-compatible endpoint via LUKAS_LOCAL_BASE_URL / LUKAS_LOCAL_API_KEY)
-  LUKAS_CONTAINER_NETZ  "1" gives the task container network access (default: none)
+  LUKAS_CONTAINER_NETWORK  "1" gives the task container network access (default: none)
 
 Reasoning effort: by default Lukas sends none and raises it to "high" only after
 failed rounds. Pass --reasoning_effort xhigh to run_infer.py (as the leaderboard
@@ -82,7 +82,8 @@ class LukasAdapter(BaseClawAdapter):
 
     def container_run_args(self, instance_id: str) -> list[str]:
         whitelist = os.environ.get("SWE_NETWORK_WHITELIST", "openrouter.ai").strip().lower()
-        if whitelist in ("", "off") and os.environ.get("LUKAS_CONTAINER_NETZ") != "1":
+        network = os.environ.get("LUKAS_CONTAINER_NETWORK", os.environ.get("LUKAS_CONTAINER_NETZ"))
+        if whitelist in ("", "off") and network != "1":
             return ["--network", "none"]
         return []
 
@@ -95,8 +96,19 @@ class LukasAdapter(BaseClawAdapter):
         instance_id: str | None = None,
     ) -> AgentResult:
         work = (artifact_dir or Path("/tmp") / agent_id) / "lukas"
-        if (work.exists() and os.environ.get("CLAW_LEGACY_RETRY") == "1"
-                and os.environ.get("CLAW_SINGLE_PASS", "0") == "0"):
+        task, root = work.parent, work.parent.parent
+        guarded = getattr(self, "_guarded_task", None) == task
+        historical = (os.environ.get("CLAW_LEGACY_RETRY") == "1" and
+                      os.environ.get("CLAW_SINGLE_PASS") == "0")
+        if not guarded:
+            markers = [root / ".guard.lock", root / "contract.json", task / "intent.json",
+                       task / "dispatch.json", task / "grading.json"]
+            if historical:
+                markers.append(root / ".shell-pass")
+            if any(path.exists() or path.is_symlink() for path in markers):
+                raise FileExistsError("Reserved task. Use the original guarded runner.")
+        if (work.exists() and not guarded and historical and not work.is_symlink()
+                and (root / ".historical-run").is_dir() and not (root / ".historical-run").is_symlink()):
             # Only the historical adaptive runner can dispatch another attempt.
             artifact_dir = Path(tempfile.mkdtemp(prefix="legacy-retry-", dir=work.parent))
             work = artifact_dir / "lukas"
@@ -111,10 +123,10 @@ class LukasAdapter(BaseClawAdapter):
             env["LUKAS_MODEL_CODE"] = self.model
         elif self.model and self.model != "lukas-code" and not env.get("LUKAS_MODEL_CODE"):
             env["LUKAS_MODEL_CODE"] = f"local:{self.model}"
-        for ziel, quelle in (("LUKAS_LOCAL_BASE_URL", "OPENROUTER_BASE_URL"),
-                             ("LUKAS_LOCAL_API_KEY", "OPENROUTER_API_KEY")):
-            if not env.get(ziel) and env.get(quelle):
-                env[ziel] = env[quelle]
+        for target, source in (("LUKAS_LOCAL_BASE_URL", "OPENROUTER_BASE_URL"),
+                               ("LUKAS_LOCAL_API_KEY", "OPENROUTER_API_KEY")):
+            if not env.get(target) and env.get(source):
+                env[target] = env[source]
         credential = getattr(self, "_host_credential", None)
         if credential:
             env["LUKAS_LOCAL_BASE_URL"] = "https://openrouter.ai/api/v1"

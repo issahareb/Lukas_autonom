@@ -1,94 +1,64 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 # SPDX-License-Identifier: AGPL-3.0-only
-# Historical, resumable workflow (50 verified_mini + 300
-# multilingual) to the end, without anyone having to restart it.
-# Uses adaptive effort and may retry. For a fixed, single pass see README.md.
-#
-# - Waits while a run.sh with the same run_id is still running.
-# - Calls run.sh again until every instance has an official report, at most
-#   DURCHGAENGE times per dataset (resume: evaluated batches are skipped,
-#   instances that failed on the infrastructure side get one more attempt).
-# - Checks free space before each pass. Leaves other Docker jobs and caches alone.
-# - At the end: overall evaluation of all 350 via scoring.py --teil.
-#
-# Environment (defaults in brackets):
-#   LAUF50 [lukas-ds-mini50-1]   LAUF300 [lukas-ds-ml300-1]   NAME [lukas-ds-350-1]
-#   STAPEL50 [10]  STAPEL300 [6]  CLAW_WORKERS [2]  EVAL_WORKERS [=CLAW_WORKERS]  DURCHGAENGE [3]
-#   MODELL [local:deepseek/deepseek-v4.1-flash]  MAX_TURNS [300]
-#   MIN_FREI_GB [12]
+# Historical adaptive runs only. Never use this for a fixed first pass.
 set -euo pipefail
 umask 077
-if [[ "${CLAW_SINGLE_PASS:-0}" != 0 ]]; then
-  echo 'This runner may retry tasks. Use run.sh for a single pass.' >&2
+if [[ "${CLAW_LEGACY_RETRY-0}" != 1 || "${CLAW_SINGLE_PASS-0}" != 0 ]]; then
+  echo 'This runner may retry tasks. Only use CLAW_LEGACY_RETRY=1 for historical adaptive runs. Use fixed.py for a comparison.' >&2
   exit 2
 fi
-HIER="$(cd "$(dirname "$0")" && pwd)"
-source "$HIER/paths.sh"
-WORK="$SWEBENCH_WORK_DIR"
-LAUF50="${LAUF50:-lukas-ds-mini50-1}"
-LAUF300="${LAUF300:-lukas-ds-ml300-1}"
-NAME="${NAME:-lukas-ds-350-1}"
-MODELL="${MODELL:-local:deepseek/deepseek-v4.1-flash}"
-DURCHGAENGE="${DURCHGAENGE:-3}"
+export CLAW_SINGLE_PASS=0
+HERE="$(cd "$(dirname "$0")" && pwd -P)"
+source "$HERE/paths.sh"
+VERIFIED_RUN="${CLAW_VERIFIED_RUN-${LAUF50:-lukas-ds-mini50-1}}"
+MULTILINGUAL_RUN="${CLAW_MULTILINGUAL_RUN-${LAUF300:-lukas-ds-ml300-1}}"
+SUMMARY="${CLAW_SUMMARY_NAME-${NAME:-lukas-ds-350-1}}"
+MODEL="${CLAW_MODEL-${MODELL:-local:deepseek/deepseek-v4.1-flash}}"
+PASSES="${CLAW_RETRY_PASSES-${DURCHGAENGE:-3}}"
+FREE_GB="${CLAW_MIN_FREE_GB-${MIN_FREI_GB:-12}}"
+VERIFIED_BATCH="${CLAW_VERIFIED_BATCH-${STAPEL50:-10}}"
+MULTILINGUAL_BATCH="${CLAW_MULTILINGUAL_BATCH-${STAPEL300:-6}}"
 export CLAW_WORKERS="${CLAW_WORKERS:-2}"
 export EVAL_WORKERS="${EVAL_WORKERS:-$CLAW_WORKERS}"
 export LUKAS_LOCAL_BASE_URL="${LUKAS_LOCAL_BASE_URL:-https://openrouter.ai/api/v1}"
 export LUKAS_LOCAL_API_KEY="${LUKAS_LOCAL_API_KEY:-proxy-injected}"
-L50="$CLAW_BENCH/config/verified_mini_50.txt"
-L300="$CLAW_BENCH/config/multilingual_300_instances.txt"
-
-for id in "$LAUF50" "$LAUF300" "$NAME"; do
-  [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "Invalid run ID" >&2; exit 2; }
+VERIFIED_LIST="$CLAW_BENCH/config/verified_mini_50.txt"
+MULTILINGUAL_LIST="$CLAW_BENCH/config/multilingual_300_instances.txt"
+for id in "$VERIFIED_RUN" "$MULTILINGUAL_RUN" "$SUMMARY"; do
+  require_unreserved_shell_run "$id"
 done
-[[ "$LAUF50" != "$LAUF300" && -s "$L50" && -s "$L300" ]] ||
-  { echo "Provide distinct run IDs and both upstream task lists." >&2; exit 2; }
+[[ "$VERIFIED_RUN" != "$MULTILINGUAL_RUN" && "$SUMMARY" != "$VERIFIED_RUN" && "$SUMMARY" != "$MULTILINGUAL_RUN" &&
+   -s "$VERIFIED_LIST" && -s "$MULTILINGUAL_LIST" ]] ||
+  stop_shell_run "Provide distinct run IDs and both upstream task lists."
+require_positive_count CLAW_RETRY_PASSES "$PASSES"
+require_positive_count CLAW_MIN_FREE_GB "$FREE_GB"
+require_positive_count CLAW_VERIFIED_BATCH "$VERIFIED_BATCH"
+require_positive_count CLAW_MULTILINGUAL_BATCH "$MULTILINGUAL_BATCH"
+parts=("$SUMMARY" --part "$VERIFIED_RUN" "$VERIFIED_LIST" --part "$MULTILINGUAL_RUN" "$MULTILINGUAL_LIST")
+# Validate both halves before the first potentially billable operation.
+python3 "$HERE/scoring.py" "${parts[@]}" --check-only
+for id in "$VERIFIED_RUN" "$MULTILINGUAL_RUN"; do
+  python3 "$HERE/cleanup.py" "$CLAW_BENCH/artifacts/$id" validate
+done
 
-zeit() { date -u +%H:%M:%S; }
-offen() { # instances of the list without an official report
-  local n=0 id found report
-  while read -r id || [[ -n "$id" ]]; do
-    [ -n "$id" ] || continue
-    found=0
-    for report in "$WORK/logs/run_evaluation/$1"/*/"$id/report.json"; do
-      if [[ -f "$report" ]]; then found=1; break; fi
-    done
-    if [[ "$found" = 0 ]]; then n=$((n + 1)); fi
-  done < "$2"
-  echo "$n"
-}
-warte() { while pgrep -f "run.sh $1 " >/dev/null; do sleep 60; done; }
-platz() {
-  local frei
-  frei=$(df -BG --output=avail "$CLAW_BENCH" | tail -1 | tr -dc 0-9)
-  if [ "$frei" -lt "${MIN_FREI_GB:-12}" ]; then
-    echo "Only $frei GB available. Free space on the dedicated runner before resuming." >&2
-    exit 1
-  fi
-}
-
-lauf() { # run_id list dataset batch_size
-  local id="$1" liste="$2" daten="$3" stapel="$4" d n
-  for d in $(seq 1 "$DURCHGAENGE"); do
-    warte "$id"
-    n=$(offen "$id" "$liste")
-    echo "[$(zeit)] $id: $n reports pending (pass $d/$DURCHGAENGE)"
-    [ "$n" -eq 0 ] && return 0
-    platz
-    DATENSATZ="$daten" STAPEL="$stapel" bash "$HIER/run.sh" "$id" "$liste" \
-      --model "$MODELL" --max_turns "${MAX_TURNS:-300}" || echo "[$(zeit)] run.sh failed. The next pass will resume."
+run_split() {
+  local id="$1" list="$2" dataset="$3" size="$4" pass available
+  for ((pass = 1; pass <= PASSES; pass++)); do
+    if python3 "$HERE/scoring.py" "$id" "$list" --check-only --require-complete; then return 0; fi
+    python3 "$HERE/scoring.py" "$id" "$list" --check-only
+    available=$(df -B1 --output=avail "$CLAW_BENCH" | tail -1 | tr -dc 0-9)
+    [[ -n "$available" ]] && (( available >= FREE_GB * 1073741824 )) ||
+      stop_shell_run "Insufficient free space on the dedicated runner."
+    echo "Historical pass $pass of $PASSES for $id"
+    CLAW_DATASET="$dataset" CLAW_BATCH_SIZE="$size" bash "$HERE/run.sh" "$id" "$list" \
+      --model "$MODEL" --max_turns "${MAX_TURNS:-300}"
   done
-  echo "[$(zeit)] $id: $(offen "$id" "$liste") reports missing after $DURCHGAENGE passes (overall score pending)"
+  python3 "$HERE/scoring.py" "$id" "$list" --check-only --require-complete
 }
 
-echo "[$(zeit)] Start: $LAUF50 (50) then $LAUF300 (300)"
-lauf "$LAUF50" "$L50" verified "${STAPEL50:-10}"
-python3 "$HIER/scoring.py" "$LAUF50" "$L50" --bench "$CLAW_BENCH" --work "$WORK" || true
-lauf "$LAUF300" "$L300" multilingual "${STAPEL300:-6}"
-python3 "$HIER/scoring.py" "$NAME" --teil "$LAUF50" "$L50" --teil "$LAUF300" "$L300" --bench "$CLAW_BENCH" --work "$WORK"
-remaining=$(( $(offen "$LAUF50" "$L50") + $(offen "$LAUF300" "$L300") ))
-if (( remaining )); then
-  echo "Missing $remaining official task reports. Keep all partial results." >&2
-  exit 1
-fi
-echo "[$(zeit)] Both parts have official reports. Disclose all retries."
+run_split "$VERIFIED_RUN" "$VERIFIED_LIST" verified "$VERIFIED_BATCH"
+python3 "$HERE/scoring.py" "$VERIFIED_RUN" "$VERIFIED_LIST" --require-complete
+run_split "$MULTILINGUAL_RUN" "$MULTILINGUAL_LIST" multilingual "$MULTILINGUAL_BATCH"
+python3 "$HERE/scoring.py" "${parts[@]}" --require-complete
+echo "Both parts have reports. Disclose all attempts and charges."

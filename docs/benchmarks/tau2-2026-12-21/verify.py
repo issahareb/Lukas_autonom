@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Recompute the aggregate tables from the two public CSVs. Python 3.11+, offline."""
 import csv
 import json

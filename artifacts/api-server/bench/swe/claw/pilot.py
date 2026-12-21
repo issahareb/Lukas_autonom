@@ -7,6 +7,7 @@ The archive includes prompts and source. Keep it private and retain its digest s
 """
 import argparse
 from collections import Counter
+import fcntl
 import hashlib
 import math
 import os
@@ -15,8 +16,11 @@ import re
 import tempfile
 from zipfile import ZIP_DEFLATED, ZipFile, BadZipFile
 
+from costs import summarize
+from official_report import verdict as reported_verdict
 from first_pass import INPUTS, submission, verification
 from guarded_infer import MODEL, EFFORT
+import run_receipts
 from sealed_patch import Problem, encode, parse, read_bytes, read_json, require, sha
 
 HERE = Path(__file__).resolve().parent
@@ -98,14 +102,11 @@ def compare_totals(observed, expected):
 
 
 def grade(report, iid, output, synthetic):
-    require(isinstance(report, dict) and list(report) == [iid] and isinstance(report[iid], dict),
-            "Foreign or invalid evaluation")
-    verdict = report[iid]
-    require(bool(output.strip()) and type(verdict.get("resolved")) is bool and
-            verdict.get("synthetic", False) is synthetic and
-            (output.startswith(b"SYNTHETIC ONLY\n") is synthetic), "Missing log or wrong evaluation type")
-    require(verdict.get("patch_successfully_applied") is True, "Missing patch application evidence")
-    return "resolved" if verdict["resolved"] else "unresolved"
+    outcome, _, _ = reported_verdict(report, iid, synthetic)
+    require(bool(output.strip()) and (output.startswith(b"SYNTHETIC ONLY\n") is synthetic),
+            "Missing log or wrong evaluation type")
+    require(report[iid].get("patch_successfully_applied") is True, "Missing patch application evidence")
+    return outcome
 
 
 def empty_status(iid):
@@ -269,14 +270,14 @@ def inspect_task(iid, run, task, reports, state, prediction, synthetic, add, pla
             row["incident"] = row["finish"]
     elif files or state or prediction or graded:
         row["status"] = "incomplete"
+        if files.get("lukas/usage.jsonl"):
+            row["usage"] = account(lines(files["lukas/usage.jsonl"]))
         if "worker.json" in files:
             worker = parse(files["worker.json"])
             if worker.get("finish") in INCIDENTS:
                 row["incident"] = worker["finish"]
-                if "lukas/usage.jsonl" in files:
-                    costs = account(lines(files["lukas/usage.jsonl"]))
-                    compare_totals(worker["usage"], costs)
-                    row["usage"] = costs
+            if "usage" in row:
+                compare_totals(worker["usage"], row["usage"])
     if row["status"] == "empty_patch":
         require(not graded and "grading.json" not in files, "Unexpected grading attempt for empty patch")
         return row
@@ -285,6 +286,12 @@ def inspect_task(iid, run, task, reports, state, prediction, synthetic, add, pla
     if not output:
         missing.append("test_output.txt")
     return row
+
+
+def cost_summary(records, expected, resolved, complete, synthetic):
+    # Rehearsals check the accounting code but never imply actual dollars spent.
+    return summarize(records, expected, resolved, complete and not synthetic,
+                     comparable=complete and not synthetic)
 
 
 def audit(bench, work, run, split, synthetic, add, plan_sha256=None):
@@ -316,6 +323,8 @@ def audit(bench, work, run, split, synthetic, add, plan_sha256=None):
     for p in reports.glob("*/*/report.json"):
         require(p.parent.name in ids, "Foreign report")
     plan = None
+    unmatched = set()
+    specs = work / (".frozen-" + run)
     if (root / "contract.json").is_file():
         raw = read_bytes(root / "contract.json", bench)
         add("contract.json", raw)
@@ -327,7 +336,17 @@ def audit(bench, work, run, split, synthetic, add, plan_sha256=None):
         require(not synthetic and plan["run"] == run and plan["split"] == split and plan["ids"] == ids
                 and plan["model"] == MODEL and plan["effort"] == EFFORT and plan["upstream"] == LOCK["commit"]
                 and set(plan["tasks"]) == set(ids), "Wrong experiment plan")
-        specs = work / (".frozen-" + run)
+        if "preparation" in plan:
+            stamp = sha(raw)
+            try:
+                run_receipts.check_plan(specs, stamp, add)
+            except (OSError, Problem):
+                issues.append("invalid_grader_binding")
+            for iid in ids:
+                try:
+                    run_receipts.check_task(specs, stamp, root / iid, add)
+                except (OSError, Problem):
+                    unmatched.add(iid)
         for iid in ids:
             spec = specs / (iid + ".json")
             if spec.is_file():
@@ -338,6 +357,11 @@ def audit(bench, work, run, split, synthetic, add, plan_sha256=None):
                 issues.append("missing_spec_" + iid)
     elif not synthetic:
         issues.append("missing_contract")
+        if not specs.is_symlink():
+            for iid in ids:
+                if any(run_receipts.exists(run_receipts.witness(specs, iid, phase)) for phase in run_receipts.PHASES):
+                    unmatched.add(iid)
+    issues.extend("unmatched_attempt_" + iid for iid in sorted(unmatched))
     tasks = []
     for iid in ids:
         try:
@@ -345,17 +369,21 @@ def audit(bench, work, run, split, synthetic, add, plan_sha256=None):
         except (Problem, KeyError, TypeError, UnicodeError, AttributeError, IndexError, OverflowError) as error:
             row = dict(instance_id=iid, status="invalid_evidence",
                        incident=str(error) if isinstance(error, Problem) else "malformed record")
+        if iid in unmatched:
+            row.update(status="invalid_evidence", incident="unmatched_attempt")
         tasks.append(row)
     summary = dict(Counter(row["status"] for row in tasks))
     finished = summary.get("resolved", 0) + summary.get("unresolved", 0)
     accounted = finished + summary.get("empty_patch", 0)
     all_costs = [r["usage"] for r in tasks if "usage" in r]
+    complete = not issues and accounted == len(ids) and all("incident" not in row for row in tasks)
+    costs = cost_summary(all_costs, len(ids), summary.get("resolved", 0), complete, synthetic)
     result = dict(version=2, purpose="synthetic" if synthetic else "private_run_diagnostics",
                   run=run, split=split, expected=len(ids), graded=finished, accounted=accounted, status=summary, issues=issues,
                   recoveredSubmissions=sum("recovered" in row for row in tasks),
-                  complete=not issues and accounted == len(ids) and all("incident" not in row for row in tasks),
-                  knownCostUsd=math.fsum(item["knownCostUsd"] for item in all_costs),
-                  costComplete=len(all_costs) == len(ids) and not any(u["unpriced"] or u["unmeasured"] for u in all_costs),
+                  complete=complete, **costs,
+                  costComplete=complete and len(all_costs) == len(ids) and not any(u["unpriced"] or u["unmeasured"] for u in all_costs),
+                  incompleteCacheAttempts=sum(item["incompleteCache"] for item in all_costs),
                   unpricedAttempts=sum(item["unpriced"] for item in all_costs),
                   recoveredCommands=sum(row.get("git_recoveries", 0) for row in tasks), tasks=tasks)
     return result
@@ -422,13 +450,36 @@ def snapshot(dest, bench, work, run, split, synthetic, plan_sha256=None):
     return manifest, digest
 
 
+def compare_restored(archive, digest, bench, work, run, split, synthetic, plan_sha256):
+    """Compare every captured byte to a separately retained, current snapshot while writers are stopped."""
+    try:
+        retained = check_archive(archive, digest)
+    except BadZipFile as error:
+        raise Problem("Damaged snapshot") from error
+    require(retained.get("run") == run and retained.get("split") == split and
+            retained.get("purpose") == ("synthetic" if synthetic else "private_run_diagnostics"),
+            "Snapshot is for a different run")
+    hashes = {}
+
+    def record(name, data):
+        require(name not in hashes, "Repeated evidence file")
+        hashes[name] = sha(data)
+
+    restored = audit(bench, work, run, split, synthetic, record, plan_sha256)
+    require(not restored["issues"] and not any(row["status"] == "invalid_evidence" for row in restored["tasks"]),
+            "Restored evidence has unresolved integrity issues")
+    restored["files"] = hashes
+    require(encode(restored) == encode(retained), "Restored evidence differs from the independent snapshot")
+    return restored
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     verify = commands.add_parser("verify")
     verify.add_argument("archive", type=Path)
     verify.add_argument("digest")
-    for mode in ("status", "snapshot"):
+    for mode in ("status", "snapshot", "check-restore"):
         command = commands.add_parser(mode)
         command.add_argument("run")
         command.add_argument("--bench", type=Path, required=True)
@@ -438,11 +489,25 @@ def main():
         command.add_argument("--plan-sha256")
         if mode == "snapshot":
             command.add_argument("--output", type=Path, required=True)
+        if mode == "check-restore":
+            command.add_argument("--archive", type=Path, required=True)
+            command.add_argument("--digest", required=True)
     opts = parser.parse_args()
     os.umask(0o077)
     try:
         if opts.action == "verify":
             result = check_archive(opts.archive, opts.digest)
+        elif opts.action == "check-restore":
+            require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", opts.run), "Invalid run identifier")
+            directory = os.open(opts.bench / "artifacts" / opts.run, os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                result = compare_restored(opts.archive, opts.digest, opts.bench, opts.work, opts.run,
+                                          opts.split, opts.synthetic, opts.plan_sha256)
+            finally:
+                os.close(directory)
+            print("Snapshot matches", len(result["files"]), "files. Comparison only.")
+            return
         elif opts.action == "snapshot":
             result, digest = snapshot(opts.output, opts.bench, opts.work, opts.run, opts.split, opts.synthetic, opts.plan_sha256)
             print("Archive SHA-256", digest)

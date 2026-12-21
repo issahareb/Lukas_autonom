@@ -19,6 +19,40 @@ def receipt(*, number=0, **changes):
 
 
 class Controls(unittest.TestCase):
+    def test_incomplete_worker_exposes_known_receipts_but_no_comparison(self):
+        from pilot import inspect_task
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            (root / "id/lukas").mkdir(parents=True)
+            (root / "id/lukas/usage.jsonl").write_bytes(encode(receipt()))
+            row = inspect_task("id", "run", root / "id", root / "reports", None, None, False, lambda *_: None)
+            self.assertEqual(row["status"], "incomplete")
+            self.assertEqual(row["usage"]["knownCostUsd"], 0.000012345)
+            self.assertIn("worker.json", row["missing"])
+
+    def test_matching_verdict_with_conflicting_test_logs_never_passes(self):
+        for category in ("FAIL_TO_PASS", "PASS_TO_PASS"):
+            verdict = dict(resolved=True, patch_successfully_applied=True,
+                           tests_status={category: dict(failure=["unresolved"])})
+            with self.subTest(category=category), self.assertRaises(Problem):
+                grade({"sample": verdict}, "sample", b"official test log", False)
+
+    def test_summary_separates_prices_attempts_and_synthetic_evidence(self):
+        from pilot import cost_summary
+        good = account([receipt()])
+        missing_cache = account([receipt(cacheRead=None)])
+        unknown = account([receipt(costUsd=None)])
+        selected = cost_summary([good, good], 2, 1, True, False)
+        self.assertEqual(selected["reportedPerResolvedUsd"], 0.00002469)
+        self.assertEqual(selected["referencePerResolvedUsd"], 0.00008424)
+        self.assertIsNone(cost_summary([good, missing_cache], 2, 1, True, False)["referencePerResolvedUsd"])
+        self.assertIsNone(cost_summary([good, unknown], 2, 1, True, False)["reportedPerResolvedUsd"])
+        for complete, synthetic in ((True, True), (False, False)):
+            held = cost_summary([good, good], 2, 1, complete, synthetic)
+            self.assertIsNone(held["reportedPerResolvedUsd"])
+            self.assertIsNone(held["referencePerResolvedUsd"])
+        self.assertIsNone(cost_summary([], 2, 0, False, False)["knownCostUsd"])
+
     def test_idle_collection_needs_the_first_worker_result_and_matching_usage(self):
         from fixed import completed_workspace
         with tempfile.TemporaryDirectory() as name:

@@ -14,6 +14,7 @@ import tempfile
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import run_receipts
 from sealed_patch import Problem, encode, parse, read_bytes, read_json, require, safe_write, sha
 
 HERE = Path(__file__).resolve().parent
@@ -217,6 +218,7 @@ def evaluate_once(job, spec):
                 "Unexpected first-grading marker")
         # A failed client handshake is not a first attempt. Seal only after
         # setup succeeds, immediately before handing off to the real grader.
+        run_receipts.reserve(Path(job["specs"]), job["plan_sha256"], marker.parent, "grading", encode(task))
         safe_write(marker, encode(task))
         run_instance(test_spec=spec, pred=prediction, rm_image=False, force_rebuild=False,
                      client=client, run_id=run, timeout=1800, rewrite_reports=False)
