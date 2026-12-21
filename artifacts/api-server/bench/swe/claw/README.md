@@ -27,9 +27,11 @@ model or endpoint.
 For a separate local integration, the upstream `LukasAdapter` accepts
 `model="local:MODEL_NAME"` and a host-side `LUKAS_LOCAL_BASE_URL` such as
 `http://127.0.0.1:11434/v1`. Run it in an isolated environment with no
-provider credentials. Verify the server runs locally and supports chat tool
-calls. The model endpoint runs on the host. A task container does not need
-access to it. An alternative is an OpenAI-compatible loopback gateway under
+provider credentials. Set `SWE_NETWORK_WHITELIST=off` and `LUKAS_CONTAINER_NETWORK=0`
+**before importing the upstream runner**. This switches off its special outbound
+proxy so the adapter can use `--network none`. Verify the container has no
+network or host mounts and the server supports chat tool calls. The model
+endpoint runs on the host. An alternative is an OpenAI-compatible loopback gateway under
 the reviewer's control. Put the key in that gateway and set a provider budget
 before enabling a remote model. Gateway requests may leave the machine and
 incur charges. Identify such a run separately in any report.

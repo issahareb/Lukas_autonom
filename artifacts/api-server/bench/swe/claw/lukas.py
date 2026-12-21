@@ -146,7 +146,10 @@ class LukasAdapter(BaseClawAdapter):
         self.node = os.environ.get("LUKAS_NODE_BIN", "node")
 
     def container_run_args(self, instance_id: str) -> list[str]:
-        whitelist = os.environ.get("SWE_NETWORK_WHITELIST", "off").strip().lower()
+        # The upstream workspace sets its own --network option unless its
+        # whitelist was disabled at import time. Never append a conflicting one.
+        from claw_swebench.config import NETWORK_WHITELIST
+        whitelist = NETWORK_WHITELIST.strip().lower()
         network = os.environ.get("LUKAS_CONTAINER_NETWORK", os.environ.get("LUKAS_CONTAINER_NETZ"))
         if whitelist in ("", "off") and network != "1":
             return ["--network", "none"]

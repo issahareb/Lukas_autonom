@@ -89,7 +89,10 @@ class LukasAdapterTest(unittest.TestCase):
             self.assertNotIn("LUKAS_LOCAL_API_KEY", env)
             self.assertEqual(env["LUKAS_LOCAL_BASE_URL"], "http://127.0.0.1:11434/v1")
             self.assertEqual(env["LUKAS_SWE_MAX_OUTPUT"], "8192")
-            self.assertEqual(adapter.container_run_args("fake"), ["--network", "none"])
+            with patch("claw_swebench.config.NETWORK_WHITELIST", "off"):
+                self.assertEqual(adapter.container_run_args("fake"), ["--network", "none"])
+            with patch("claw_swebench.config.NETWORK_WHITELIST", "openrouter.ai"):
+                self.assertEqual(adapter.container_run_args("fake"), [])
 
     def test_shared_provider_credential_is_never_rebound_to_another_url(self):
         with patch.dict(os.environ, {
