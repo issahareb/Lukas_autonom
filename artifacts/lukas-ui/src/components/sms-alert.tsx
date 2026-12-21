@@ -11,7 +11,7 @@ export function SmsAlert({ smsId, smsStatus }: { smsId: number; smsStatus?: stri
       case "incoming":
         return t("Incoming SMS");
       case "pending":
-        return t("Delivery pending · No final report from ClickSend yet");
+        return t("Delivery pending");
       case "failed":
         return t("Delivery failed");
       case "rejected":

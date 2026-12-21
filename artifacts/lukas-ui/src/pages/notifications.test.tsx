@@ -171,8 +171,8 @@ describe("Meldungen", () => {
 });
 
 it.each([
-  ["de", "Zustellung noch offen · Kein abschließender Bericht von ClickSend", "SMS prüfen", "Als gelesen markieren"],
-  ["en", "Delivery pending · No final report from ClickSend yet", "Review SMS", "Mark as read"],
+  ["de", "Zustellung noch offen", "SMS prüfen", "Als gelesen markieren"],
+  ["en", "Delivery pending", "Review SMS", "Mark as read"],
 ] as const)("shows a missing receipt without claiming a failure in %s", async (language, copy, label, acknowledge) => {
   const item = { ...pending, betreff: "SMS #45", dringend: false, smsId: 45, smsStatus: "pending" };
   const calls = withNotifications([item]);
