@@ -1,0 +1,140 @@
+{
+  "accounting": {
+    "agent_calls": 1588,
+    "agent_input": 37596876,
+    "agent_micro_usd": 7059245,
+    "agent_output": 806466,
+    "audio_calls": 1,
+    "audio_micro_usd": 761,
+    "declined_before_transport": 1,
+    "image_calls": 16,
+    "image_micro_usd": 364358,
+    "including_search_micro_usd": 9482183,
+    "judge_calls": 63,
+    "judge_micro_usd": 389846,
+    "missing_cache_calls": 0,
+    "reported_cached_input": 35368320,
+    "search_calls": 197,
+    "search_micro_usd": 985000,
+    "settled_micro_usd": 8497183,
+    "unresolved_cap_micro_usd": 180240,
+    "upper_micro_usd": 9662423,
+    "vision_calls": 1225,
+    "vision_micro_usd": 682973
+  },
+  "groups": {
+    "01": {
+      "count": 10,
+      "higher": 4,
+      "lower": 1,
+      "ones": 0,
+      "percent": "46.323",
+      "points": "4.6323",
+      "previous_percent": "37.192",
+      "previous_points": "3.7192",
+      "same": 5,
+      "zeros": 1
+    },
+    "02": {
+      "count": 12,
+      "higher": 3,
+      "lower": 7,
+      "ones": 1,
+      "percent": "44.898",
+      "points": "5.3877",
+      "previous_percent": "46.943",
+      "previous_points": "5.6332",
+      "same": 2,
+      "zeros": 2
+    },
+    "03": {
+      "count": 6,
+      "higher": 1,
+      "lower": 5,
+      "ones": 0,
+      "percent": "59.680",
+      "points": "3.5808",
+      "previous_percent": "66.520",
+      "previous_points": "3.9912",
+      "same": 0,
+      "zeros": 0
+    },
+    "04": {
+      "count": 11,
+      "higher": 3,
+      "lower": 2,
+      "ones": 4,
+      "percent": "47.727",
+      "points": "5.2500",
+      "previous_percent": "48.182",
+      "previous_points": "5.3000",
+      "same": 6,
+      "zeros": 4
+    },
+    "05": {
+      "count": 11,
+      "higher": 4,
+      "lower": 7,
+      "ones": 0,
+      "percent": "42.844",
+      "points": "4.7128",
+      "previous_percent": "52.943",
+      "previous_points": "5.8237",
+      "same": 0,
+      "zeros": 2
+    },
+    "06": {
+      "count": 10,
+      "higher": 4,
+      "lower": 1,
+      "ones": 2,
+      "percent": "54.975",
+      "points": "5.4975",
+      "previous_percent": "34.375",
+      "previous_points": "3.4375",
+      "same": 5,
+      "zeros": 3
+    },
+    "all": {
+      "count": 60,
+      "higher": 19,
+      "lower": 23,
+      "ones": 7,
+      "percent": "48.435",
+      "points": "29.0611",
+      "previous_percent": "46.508",
+      "previous_points": "27.9048",
+      "same": 18,
+      "zeros": 12
+    },
+    "multimodal": {
+      "count": 26,
+      "higher": 9,
+      "lower": 14,
+      "ones": 2,
+      "percent": "45.287",
+      "points": "11.7745",
+      "previous_percent": "45.696",
+      "previous_points": "11.8809",
+      "same": 3,
+      "zeros": 4
+    },
+    "pure-text": {
+      "count": 34,
+      "higher": 10,
+      "lower": 9,
+      "ones": 5,
+      "percent": "50.843",
+      "points": "17.2866",
+      "previous_percent": "47.129",
+      "previous_points": "16.0239",
+      "same": 15,
+      "zeros": 8
+    }
+  },
+  "timeouts": [
+    15,
+    19,
+    46
+  ]
+}

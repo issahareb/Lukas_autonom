@@ -17,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BENCH = ROOT / "docs/benchmarks"
 CLAW = BENCH / "claw-swe-xhigh-2026-12-19"
 WILD = BENCH / "wildclaw-glm5-2026-12-20"
+WILD3 = BENCH / "wildclaw-glm5-2026-12-21"
+TAU = BENCH / "tau2-2026-12-21"
 KNOWN = BENCH / "grok-4.7"
 DYNAMIC = BENCH / "grok-4.7-dynamic"
 SOAK = ROOT / "docs/engineering/six-hour-checks"
@@ -32,7 +34,7 @@ GUIDES = (
     ROOT / "artifacts/api-server/bench/swe/claw/README.md",
     BENCH / "README.md", BENCH / "REVIEW-RECORD.md", ROOT / "docs/benchmark-costs.md",
     CLAW / "README.md", WILD / "README.md", KNOWN / "README.md", KNOWN / "README.de.md",
-    DYNAMIC / "README.md", SOAK / "README.md",
+    DYNAMIC / "README.md", SOAK / "README.md", WILD3 / "README.md", TAU / "README.md",
 )
 
 
@@ -322,6 +324,8 @@ def verify_disclosures(text, german, wild):
             "16 neue Lösungsversuche", "3 Läufe mit festem `xhigh`",
         )),
     ]
+    latest = json.loads((WILD3 / "summary.json").read_text(encoding="utf-8"))
+    tau = json.loads((TAU / "summary.json").read_text(encoding="utf-8"))
     expected = wild["simulated_audio_failure_percent"]["run2"]
     restarts = int(wild["run2_all_attempts"]["run2_attempts"]) - wild["tasks"]
     for document, de, phrases in variants:
@@ -332,8 +336,20 @@ def verify_disclosures(text, german, wild):
         section = plain.split("### WildClawBench ", 1)[-1].split("### ", 1)[0]
         scores = [x for x in numbers(section, german=de) if x.endswith("%")]
         require(scores == [f"{Decimal(n):.3f}%" for n in
-                           (wild["run2_percent"], wild["run1_percent"], expected)],
-                "Check both published means and the audio sensitivity calculation")
+                           (latest["groups"]["all"]["percent"], wild["run2_percent"], wild["run1_percent"], expected)],
+                "Check all published means and the audio sensitivity calculation")
+        cost = latest["accounting"]
+        for key, digits in (("including_search_micro_usd", 2), ("upper_micro_usd", 6)):
+            amount = Decimal(cost[key]) / 1_000_000
+            require(f"{amount:.{digits}f}" in numbers(section, german=de), "Check third run costs")
+        tau_section = plain.split("### τ²-Bench ", 1)[-1].split("### ", 1)[0]
+        figures = numbers(tau_section, german=de)
+        for simulator in ("deepseek-v4.1-flash", "gpt-4.1"):
+            run = tau[simulator]["all"]
+            amount = Decimal(run["agent_nano_usd"] + run["sim_nano_usd"]) / 1_000_000_000
+            for value in (f"{run['passes']}/{run['attempts']}", f"{run['passes'] / run['attempts']:.2%}",
+                          f"{amount:.2f}"):
+                require(value in figures, f"Check τ²-Bench result for {simulator}")
         require(str(wild["tasks"]) in numbers(section, german=de), "Check the WildClawBench population")
         label = "Fünf Aufgaben wurden nach einer technischen Unterbrechung neu gestartet" if de else "five technical restarts"
         require(restarts == 5 and label in section, "Check the replacement attempts")
@@ -428,7 +444,7 @@ def main():
         for _, href in LINK.findall(guide.read_text(encoding="utf-8")):
             link_key(guide, href)
     print("PASS  EN/DE structure, numbers, commands, local targets and source links")
-    for folder in (CLAW, WILD, KNOWN, DYNAMIC, SOAK):
+    for folder in (CLAW, WILD, KNOWN, DYNAMIC, SOAK, WILD3, TAU):
         subprocess.run([sys.executable, "-I", "-S", "-B", str(folder / "verify.py")],
                        check=True, stdout=subprocess.DEVNULL, cwd=folder)
         print(f"PASS  {folder.name} offline check")

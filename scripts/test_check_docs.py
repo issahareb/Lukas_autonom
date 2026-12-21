@@ -29,12 +29,13 @@ class EvidenceTest(unittest.TestCase):
     def substitute(self, fn, **overrides):
         return patch.dict(CHECKS[fn].__globals__, overrides)
 
-    def test_driver_includes_all_five_sources(self):
+    def test_driver_includes_all_seven_sources(self):
         with patch.object(sys, "argv", ["check_docs.py"]), patch.object(subprocess, "run") as call:
             with contextlib.redirect_stdout(io.StringIO()):
                 CHECKS["main"]()
         self.assertEqual([x.kwargs["cwd"] for x in call.call_args_list],
-                         [CLAW, WILD, CHECKS["KNOWN"], CHECKS["DYNAMIC"], CHECKS["SOAK"]])
+                         [CLAW, WILD, CHECKS["KNOWN"], CHECKS["DYNAMIC"], CHECKS["SOAK"],
+                          CHECKS["WILD3"], CHECKS["TAU"]])
         self.assertTrue(all(x.kwargs["check"] for x in call.call_args_list))
 
     def test_changed_task_and_summary(self):
@@ -67,6 +68,9 @@ class EvidenceTest(unittest.TestCase):
                             (ROOT / "README.md", ROOT / "README.de.md"))
         wild = json.loads((WILD / "summary.json").read_text(encoding="utf-8"))
         for left, right, altered in (
+            ("48.435%", "48,435 %", "50.000%"),
+            ("242/278", "242/278", "243/278"),
+            ("1.97", "1,97", "2.00"),
             ("45.922%", "45,922 %", "53.111%"),
             ("20 grading checks on 16", "20 Nachprüfungen für 16", "20"),
             ("16 new agent attempts", "16 neue Lösungsversuche", "0"),

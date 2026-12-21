@@ -173,7 +173,24 @@ The [published comparison](https://claw-swe-bench.github.io/) averages 3 fixed
 [7/7 in-repository Python tasks](artifacts/api-server/bench/swe/smoke/result.md)
 are a smoke test with visible tests and solutions.
 
+### τ²-Bench
+
+L.U.K.A.S. used DeepSeek V4.1 Flash as the agent in Retail, Airline and Telecom.
+With DeepSeek V4.1 Flash simulating the customer it solved **242/278 (87.05%)**
+for **USD 1.97**. With GPT-4.1 as customer it solved **180/278 (64.75%)** for
+**USD 9.73**. The totals include 1 and 2 ungraded cases respectively.
+The agent's output limit also changed. The comparison with Stampim and the
+public Exgentic results is unofficial.
+[Report and comparison](docs/benchmarks/tau2-2026-12-21/README.md) · [Both runs by case](docs/benchmarks/tau2-2026-12-21/cases.csv)
+
 ### WildClawBench
+
+**Third run with GLM-5.** L.U.K.A.S. averaged **48.435% across 60 tasks** with
+Brave search and additional media tools. All 12 zeros count, including 3
+timeouts. Recorded model costs plus search at list price came to **USD 9.48**.
+One unsettled request brings the upper bound to **USD 9.662423**. The report
+documents technical recoveries and the replacement audio judge.
+[Report and accounting](docs/benchmarks/wildclaw-glm5-2026-12-21/README.md) · [Paired scores](docs/benchmarks/wildclaw-glm5-2026-12-21/results.csv)
 
 **WildClawBench with GLM-5.** L.U.K.A.S. averaged **46.508% across 60 tasks**
 in our second run, up from 33.045%. Provider charges were **USD 9.50** including
