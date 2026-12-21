@@ -265,12 +265,44 @@ try {
   assert.equal((await client.query("SELECT count(*)::int n FROM lukas_telefon_anrufe")).rows[0].n,4);
   console.log("PASS Phone inbox: exclusion, normalization, history, atomic completion and deletion, report acknowledgement.");
 
-  // Recording from ongoing operations.
-  m.zaehleAntwort("web"); m.zaehleAntwort("web");
-  m.merkeFund("web", { satz: "Nur heute 20 % günstiger.", fehlend: ["20"] }, true);
-  await new Promise((r) => setTimeout(r, 300));
-  const today = (await client.query("SELECT antworten FROM lukas_kanal_antworten WHERE tag=(now() AT TIME ZONE 'Europe/Berlin')::date AND kanal='web'")).rows[0];
-  assert.equal(today.antworten, 2);
+  // Recording from ongoing operations. These helpers deliberately return
+  // immediately. Capture the actual pg promises without changing their SQL.
+  const snapshot = async () => {
+    const { rows } = await client.query(`
+      SELECT (statement_timestamp() AT TIME ZONE 'Europe/Berlin')::date::text AS day,
+             coalesce(json_object_agg(tag::text,antworten),'{}') AS counts
+      FROM lukas_kanal_antworten WHERE kanal='web'`);
+    return rows[0];
+  };
+  const initial = await snapshot();
+  const writes = [];
+  const originalQuery = m.pool.query;
+  try {
+    m.pool.query = function (...args) {
+      const result = originalQuery.apply(this,args);
+      writes.push(result);
+      return result;
+    };
+    m.zaehleAntwort("web");
+    m.zaehleAntwort("web");
+    m.merkeFund("web", { satz: "Nur heute 20 % günstiger.", fehlend: ["20"] }, true);
+  } finally {
+    m.pool.query = originalQuery;
+  }
+  const done = await Promise.all(writes);
+  assert.deepEqual(done.map(row => row.rowCount),[1,1,1],"Two counter writes and one finding must commit");
+  const final = await snapshot();
+  // Count increments even if a fixture uses today's date or midnight falls
+  // between the two commits. No other Berlin calendar day may change.
+  let increment = 0;
+  for (const day of new Set([...Object.keys(initial.counts),...Object.keys(final.counts)])) {
+    const delta = (final.counts[day] ?? 0) - (initial.counts[day] ?? 0);
+    if (day === initial.day || day === final.day) {
+      assert.ok(delta >= 0);
+      increment += delta;
+    } else assert.equal(delta,0,"Unexpected web response date");
+  }
+  assert.equal(increment,2,"Missing committed web response");
   assert.equal((await client.query("SELECT count(*)::int n FROM lukas_faktenpruefung WHERE satz LIKE 'Nur heute%' AND ersetzt")).rows[0].n, 1);
 
   console.log("PASS Daily Report (PostgreSQL): Daily Border Berlin, Actions/Approvals/Canals/Funds/Consumption, Hour, exactly one report at two instances, Message and Mail, Capture");
