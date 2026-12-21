@@ -68,6 +68,10 @@ class Workflow(unittest.TestCase):
     def grade(self, python, work, mode, job):
         self.assertEqual(job["prediction"]["model_patch"], PATCH)
         if mode == "grade":
+            self.assertEqual(job["marker"], str(self.task / "grading.json"))
+            if self.outage == "setup":
+                raise Problem("grader setup unavailable")
+            safe_write(Path(job["marker"]), encode(job["expected"]))
             self.graded += 1
             self.report.mkdir(parents=True)
             safe_write(self.report / "patch.diff", PATCH.encode())
@@ -95,6 +99,17 @@ class Workflow(unittest.TestCase):
             self.advance("continue")
         self.assertEqual((self.sent, self.graded, self.restored), (0, 0, 0))
         self.assertFalse(self.task.exists())
+
+    def test_setup_failure_leaves_original_patch_ready_for_its_first_grade(self):
+        self.outage = "setup"
+        with self.assertRaisesRegex(Problem, "grader setup unavailable"):
+            self.advance("continue")
+        self.assertEqual((self.sent, self.graded, self.restored), (1, 0, 0))
+        self.assertFalse((self.task / "grading.json").exists())
+        self.outage = False
+        self.assertFalse(self.advance("recover"))
+        self.assertFalse(self.advance("recover"))
+        self.assertEqual((self.sent, self.graded, self.restored), (1, 1, 0))
 
     def test_no_second_attempt_even_for_unresolved(self):
         self.assertTrue(self.advance("continue"))

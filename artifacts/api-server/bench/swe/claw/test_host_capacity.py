@@ -163,6 +163,56 @@ class Resources(unittest.TestCase):
 
 
 class Inventory(unittest.TestCase):
+    def test_operator_inventory_checks_the_graders_view_without_running_an_image(self):
+        import sys
+        from unittest.mock import Mock
+        import host_check as check
+        from sealed_patch import encode, sha
+
+        iid = "repo__fix-1"
+        image = "sha256:" + "a" * 64
+        aliases = check.image_names(iid)
+        info = dict(ID="one", ServerVersion="example", OSType="linux",
+                    Architecture="x86_64", DockerRootDir="/private/root")
+        sdk = Mock()
+        sdk.ping.return_value = True
+        sdk.info.return_value = info
+        sdk.containers.list.return_value = []
+        sdk.images.get.return_value.id = image
+        def cli(*cmd):
+            if cmd == ("info", "--format", "{{json .}}"):
+                return encode(info)
+            self.assertEqual(cmd[:2], ("image", "ls"))
+            return "".join(tag + " " + image + "\n" for tag in aliases).encode()
+        def report():
+            return check.inspect(Path("a"), Path("b"), ["verified"], cli,
+                                 lambda *_: {"cpus": 4}, verify_grader=True)
+        lock = {**check.LOCK, "sha256": {"claw_swebench/config.py": sha(b"config")}}
+        with patch.object(check, "selected", return_value=([iid], None)), \
+             patch.object(check, "read_bytes", return_value=b"config"), patch.object(check, "LOCK", lock), \
+             patch("grader_probe.importlib.metadata.version", return_value="1.0"), \
+             patch("host_check.grader_digest", return_value=lock["graderHarnessTree"]), \
+             patch.dict(sys.modules, {"docker": SimpleNamespace(from_env=lambda: sdk)}):
+            original = report()
+            self.assertEqual(original["status"], "PREPARE_ONLY")
+            self.assertEqual(original["grader"]["bindings"]["verified"],
+                             original["images"]["verified"]["bindings_sha256"])
+            self.assertNotIn("/private/", str(original))
+            self.assertNotIn(iid, str(original))
+            sdk.images.get.assert_called_once_with(aliases[1])
+            sdk.images.get.return_value.id = "sha256:" + "f" * 64
+            self.assertEqual(report()["status"], "HOLD")
+            sdk.images.get.return_value.id = image
+            sdk.info.return_value = dict(info, ID="foreign")
+            self.assertEqual(report()["status"], "HOLD")
+            sdk.ping.side_effect = RuntimeError("sensitive details")
+            held = report()
+            self.assertEqual(held["status"], "HOLD")
+            self.assertNotIn("sensitive", str(held))
+            self.assertEqual(sdk.close.call_count, 4)
+            sdk.images.pull.assert_not_called()
+            sdk.containers.run.assert_not_called()
+
     def test_partial_and_complete_identities_redact_unrelated_names(self):
         from host_check import image_names, inventory
         a,b = "sha256:"+"a"*64,"sha256:"+"b"*64
