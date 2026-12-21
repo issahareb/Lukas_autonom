@@ -12,7 +12,23 @@ shows actions, costs and decisions that need your attention.
 
 Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented servers.
 
-[Install](#running-it) · [Capabilities](#what-it-can-do) · [Results](#how-it-is-tested) · [Independent review](#independent-review) · [Limits](#current-limits)
+[Install](#running-it) · [Capabilities](#what-it-can-do) · [Results](#benchmark-results) · [Independent review](#independent-review) · [Limits](#current-limits)
+
+## Benchmark results
+
+**21 December 2026 · Self-reported.** Select a benchmark to open its report.
+
+<!-- benchmark-index -->
+| Benchmark | Result | USD |
+|---|---:|---:|
+| [WildClawBench · GLM-5](docs/benchmarks/wildclaw-glm5-2026-12-21/README.md) | 48.435% · 60 tasks | ≈9.48 |
+| [τ²-Bench · DeepSeek](docs/benchmarks/tau2-2026-12-21/README.md) | 242/278 · 87.05% | 1.97 |
+| [τ²-Bench · GPT-4.1](docs/benchmarks/tau2-2026-12-21/README.md) | 180/278 · 64.75% | 9.73 |
+| [Claw-SWE-Bench · xhigh](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md) | 277/350 · 79.1% | 16.07 |
+
+WildClawBench awards partial credit. For τ²-Bench (Tau2-Bench, Exgentic) the rows name the simulated customer. The agent used DeepSeek V4.1 Flash in both runs and its output limit changed. Claw-SWE-Bench includes technical rechecks of unchanged patches. Costs exclude hosting.
+
+[All results](https://issahareb.github.io/Lukas_autonom/) · [Data (JSON)](benchmarks.json) · [Verify offline](docs/benchmarks/README.md)
 
 ## Running it
 
@@ -192,7 +208,7 @@ One unsettled request brings the upper bound to **USD 9.662423**. The report
 documents technical recoveries and the replacement audio judge.
 [Report and accounting](docs/benchmarks/wildclaw-glm5-2026-12-21/README.md) · [Paired scores](docs/benchmarks/wildclaw-glm5-2026-12-21/results.csv)
 
-**WildClawBench with GLM-5.** L.U.K.A.S. averaged **46.508% across 60 tasks**
+**Previous run with GLM-5.** L.U.K.A.S. averaged **46.508% across 60 tasks**
 in our second run, up from 33.045%. Provider charges were **USD 9.50** including
 graders and interrupted attempts. This self-reported result uses a replacement
 audio judge on one task and five technical restarts. Simulating the reported

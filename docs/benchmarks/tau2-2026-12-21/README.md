@@ -1,4 +1,4 @@
-# L.U.K.A.S. on τ²-Bench
+# L.U.K.A.S. on τ²-Bench (Tau2-Bench) with Exgentic
 
 **21 December 2026 · Two first-party runs · 278 scheduled tasks each · No official rank**
 
