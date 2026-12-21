@@ -31,8 +31,10 @@ after an expired report, or a new conflict, raises a fresh notice if the earlier
 one was closed. A duplicate of the same outcome remains acknowledged. Review the
 current SMS status when an older notice is still open. A later report may have clarified it.
 
-The existing optional `LUKAS_ALARM_EMAIL` worker can forward urgent notices if email and
-background work are configured. The SMS alert itself contains the local record number and
+The [optional email worker](../operations/README.md#background-work) can forward urgent
+notices when mail credentials, a background worker and `LUKAS_ALARM_EMAIL` are configured.
+Each database can claim one batch of up to ten notifications every 30 minutes.
+A claim means the worker reserved an attempt. A failed or uncertain send stays claimed. The SMS alert itself contains the local record number and
 a generic instruction. The phone number, message text, gateway ID and raw error stay out
 of the alert. Email delivery and immediate alert arrival are not guaranteed. Without a
 receipt, L.U.K.A.S. cannot detect a downstream failure automatically.
