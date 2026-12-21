@@ -1,5 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { smsClockToleranceMs as skew } from "@workspace/lukas-core/sms";
+export { validSmsReference } from "@workspace/lukas-core/sms";
+
 /** ClickSend's HTTP status and submission acknowledgement do not prove delivery.
  * Only parse responses from our own authenticated, message-specific GET. */
 export type DeliveryState = "pending" | "delivered" | "failed" | "unconfirmed" | "conflict";
@@ -15,12 +18,6 @@ export type SentMessage = {
   delivery_code: number | null;
   delivery_notice_id: number | null;
 };
-
-const skew = 300_000;
-
-export function validSmsReference(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(value);
-}
 
 function asInteger(value: unknown) {
   if (typeof value === "number" && Number.isSafeInteger(value)) return value;

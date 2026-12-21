@@ -73,6 +73,7 @@ if (!process.argv[2]) {
       reads = [],
       badRequests = [];
     const submissions = new Map();
+    const prices = new Map();
     const row = async (text) => (await q("SELECT * FROM lukas_sms WHERE text=$1", [text])).rows[0];
     const alerts = async () => (await q("SELECT * FROM lukas_meldungen ORDER BY id")).rows;
     const now = Math.floor(Date.now() / 1000);
@@ -116,7 +117,7 @@ if (!process.argv[2]) {
             return Response.json({ response_code: "INVALID_RECIPIENT" }, { status: 400 });
           return Response.json({
             response_code: "SUCCESS",
-            data: { messages: [{ to, status: "SUCCESS", message_id }] },
+            data: { messages: [{ to, status: "SUCCESS", message_id, message_price: prices.get(body) }] },
           });
         }
         const id = target.slice((base + "receipts/").length);
@@ -984,6 +985,84 @@ if (!process.argv[2]) {
           assert.equal((await post("/lukas/meldungen/" + alias(notificationId) + "/read")).status, 400);
           assert.equal((await alerts()).find(alert => alert.id === notificationId).status, "offen");
           assert.equal((await post("/lukas/meldungen/" + notificationId + "/read")).status, 200);
+        });
+      }
+      for (const [label, value, expected] of [
+        ["decimal", "0.03600", "0.03600"],
+        ["number", 0.045, "0.045"],
+        ["zero", 0, "0"],
+        ["missing", undefined, null],
+        ["negative", -1, null],
+        ["invalid", "not a price", null],
+      ]) {
+        await check("keep an optional price separate from delivery: " + label, async () => {
+          const text = "price " + label;
+          prices.set(text, value);
+          const result = await send(text);
+          assert.equal(result.ok, true);
+          assert.equal(result.preis ?? null, expected);
+          const saved = await row(text);
+          assert.equal(saved.preis, expected);
+          assert.equal(saved.delivery_state, null);
+          assert.equal((await send(text, "lukas")).wiederholung, true);
+          assert.equal(calls.filter((c) => c === text).length, 1);
+        });
+      }
+      // Keep every case visible within the overview's open-notice limit.
+      await q("UPDATE lukas_meldungen SET status='erledigt', gelesen=true, erledigt_at=now() WHERE status='offen'");
+      const inspect = async (path) =>
+        (await http(url + "/lukas/" + path, { headers: { Authorization: "Bearer " + operator } })).json();
+      const observed = async (id) => {
+        const [item] = (await inspect("sms?id=" + id)).nachrichten;
+        const inbox = (await inspect("meldungen")).find((m) => m.smsId === id);
+        const dashboard = (await inspect("wartet")).meldungen.find((m) => m.smsId === id);
+        return [item.deliveryState, inbox?.smsStatus, dashboard?.smsStatus];
+      };
+      for (const [label, change] of [
+        ["complete", null],
+        ["missing delivery time", "delivery_at=NULL"],
+        ["missing check time", "delivery_checked_at=NULL"],
+        ["missing provider ID", "anbieter_id=NULL"],
+        ["invalid provider ID", "anbieter_id='not an id'"],
+        ["mismatched carrier code", "delivery_code=301"],
+        ["delivery before submission", "delivery_at=created_at-interval '12 minutes'"],
+        ["delivery after check", "delivery_at=delivery_checked_at+interval '12 minutes'"],
+        ["contradictory failure", "delivery_state='failed'"],
+        ["duplicate reference", "duplicate"],
+      ]) {
+        await check("an SMS alert and its detail agree with stored evidence: " + label, async () => {
+          const text = "receipt evidence " + label;
+          await send(text);
+          const { id } = await row(text);
+          setReceipt(text, 301, { status_text: "Delivery report expired", timestamp: now - 1 });
+          assert.equal((await checkManual(id)).status, 200);
+          setReceipt(text, 201);
+          assert.equal((await checkManual(id)).status, 200);
+          if (change === "duplicate") {
+            await q(`INSERT INTO lukas_sms (nummer, text, richtung, status, anbieter_id)
+              SELECT nummer, 'another record', richtung, status, anbieter_id FROM lukas_sms WHERE id=$1`, [id]);
+          } else if (change) {
+            await q("UPDATE lukas_sms SET " + change + " WHERE id=$1", [id]);
+          }
+          const before = [calls.length, reads.length];
+          const expected = change ? "unconfirmed" : "delivered";
+          const states = await observed(id);
+          const alert = (await row(text)).delivery_notice_id;
+          assert.equal((await post("/lukas/meldungen/" + alert + "/read")).status, 200);
+          assert.deepEqual(states, [expected, expected, expected]);
+          assert.deepEqual([calls.length, reads.length], before);
+          if (label === "duplicate reference") {
+            assert.equal((await checkManual(id)).status, 409);
+            assert.deepEqual([calls.length, reads.length], before);
+          }
+          if (label === "missing check time" || label === "missing delivery time") {
+            assert.equal((await checkManual(id)).status, 200);
+            const saved = await row(text);
+            assert.equal(saved.delivery_state, "delivered");
+            assert.ok(saved.delivery_at && saved.delivery_checked_at);
+            assert.equal(calls.length, before[0]);
+            assert.equal(reads.length, before[1] + 1);
+          }
         });
       }
       assert.deepEqual(badRequests, []);

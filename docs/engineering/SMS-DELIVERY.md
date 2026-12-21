@@ -29,6 +29,15 @@ A missing or expired delivery receipt leaves the outcome open. A 301 response cl
 successful delivery in another field is inconsistent and cannot replace a saved result.
 Silence alone never proves delivery or failure.
 
+The SMS list, inbox and overview check the saved report each time they read it.
+For a confirmed delivery or failure, the submission must have a unique provider ID,
+the matching carrier code and plausible submission, report and verification times.
+An incomplete record after a restore is inconclusive. The dashboard cannot repair
+it by refreshing the page. A new **Check delivery** request can restore missing
+timestamps from a matching provider report. If an ID is missing or shared by two
+messages, the server refuses the lookup. Review the provider history separately.
+An optional price on a submission provides no evidence of delivery.
+
 An immediate rejection or uncertain submission creates an urgent notice when the
 database is available. A failed, expired or conflicting delivery report creates a
 notice with the saved status in the same transaction. The notification links to the

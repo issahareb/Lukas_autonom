@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useState, useCallback, useEffect, useRef } from "react";
 import { CheckCheck, MessageSquare, RefreshCw, Send, TriangleAlert } from "lucide-react";
-import { smsSize } from "@workspace/lukas-core/sms";
+import { displaySmsReceipt, smsSize, validSmsReference } from "@workspace/lukas-core/sms";
 import { useSprache as useLanguage, useT } from "@/lib/i18n";
 import { apiMessage } from "@/lib/api-message";
 import { BASE, authHeaders } from "@/lib/lukas-api";
@@ -20,6 +20,7 @@ type SmsLine = {
   deliveryState?: string | null;
   deliveryCode?: number | null;
   deliveryAt?: string | null;
+  deliveryCheckedAt?: string | null;
 };
 
 const endpoint = `${BASE}/api/lukas/sms`;
@@ -31,13 +32,9 @@ function statusOf(line: SmsLine, t: ReturnType<typeof useT>) {
   if (line.richtung === "rein") return { label: t("Incoming SMS") };
   if (line.status === "uncertain" || line.status === "offen") return { label: t(uncertainty), warning: true };
   if (line.status !== "SUCCESS") return { label: t("Submission rejected"), warning: true };
-  if (!line.anbieterId) return { label: t("Submission accepted · Delivery unconfirmed") };
-  switch (line.deliveryState) {
+  switch (displaySmsReceipt(line.anbieterId, line)) {
     case "delivered":
-      if (line.deliveryCode === 201 && line.deliveryAt && Number.isFinite(Date.parse(line.deliveryAt))) {
-        return { label: t("Delivery to handset confirmed"), delivered: true };
-      }
-      break;
+      return { label: t("Delivery to handset confirmed"), delivered: true };
     case "failed":
       return { label: t("Delivery failed"), warning: true };
     case "unconfirmed":
@@ -48,7 +45,7 @@ function statusOf(line: SmsLine, t: ReturnType<typeof useT>) {
       if (line.deliveryCode === 300)
         return { label: t("Temporary network issue · ClickSend may retry"), warning: true };
   }
-  return { label: t(pending) };
+  return { label: validSmsReference(line.anbieterId) ? t(pending) : t("Submission accepted · Delivery unconfirmed") };
 }
 
 type Props = {
@@ -279,7 +276,7 @@ export function SmsArea({ nummern: contacts, selectedId, onShowRecent }: Props) 
         {selectedId && ready !== undefined && !lines.length && !refreshError && <p>{t("SMS not found.")}</p>}
         {(expanded ? lines : lines.slice(0, 8)).map((line) => {
           const status = statusOf(line, t);
-          const canCheck = ready && line.richtung === "raus" && line.status === "SUCCESS" && line.anbieterId;
+          const canCheck = ready && line.richtung === "raus" && line.status === "SUCCESS" && validSmsReference(line.anbieterId);
           return (
             <article
               key={line.id}
