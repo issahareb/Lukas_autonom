@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { pgTable, serial, integer, text, timestamp, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { aktionenTable as actions } from "./emergency-stop";
 
 /** Preserve the historical column names, fingerprints and send acknowledgements.
  * A provider delivery report is a separate observation, never a read receipt. */
@@ -25,11 +26,13 @@ export const smsNachrichten = pgTable(
     deliveryNoticeId: integer("delivery_notice_id"),
     // Temporary, private wake-up only. Never derive an SMS outcome from this value.
     deliverySignal: text("delivery_signal"),
+    actionId: integer("action_id").references(() => actions.id, { onDelete: "set null" }),
   },
   (t) => [
     index("lukas_sms_nummer_idx").on(t.nummer),
     index("lukas_sms_fingerabdruck_idx").on(t.fingerabdruck, t.createdAt),
     index("lukas_sms_provider_idx").on(t.anbieterId),
+    uniqueIndex("lukas_sms_action_idx").on(t.actionId),
   ],
 );
 

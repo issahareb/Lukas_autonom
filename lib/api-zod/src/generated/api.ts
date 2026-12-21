@@ -902,6 +902,10 @@ export const ListAktionenQueryParams = zod.object({
   "limit": zod.coerce.number().int().min(1).max(listAktionenQueryLimitMax).default(listAktionenQueryLimitDefault)
 })
 
+export const listAktionenResponseSmsIdMax = 2147483647;
+
+
+
 export const ListAktionenResponseItem = zod.object({
   "id": zod.int(),
   "werkzeug": zod.string(),
@@ -911,7 +915,8 @@ export const ListAktionenResponseItem = zod.object({
   "unterhaltung": zod.int().nullish(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date(),
-  "canCheckOrder": zod.boolean().optional().describe('A read-only check is available for this unresolved order.')
+  "canCheckOrder": zod.boolean().optional().describe('A read-only check is available for this unresolved order.'),
+  "smsId": zod.int().min(1).max(listAktionenResponseSmsIdMax).nullish().describe('An uncertain send_sms action has a linked local SMS ID or an explicit null for an unlinked hold. Its raw result is omitted from ergebnis.')
 })
 export const ListAktionenResponse = zod.array(ListAktionenResponseItem)
 
@@ -933,14 +938,43 @@ export const CheckOrderOutcomeResponse = zod.object({
 
 
 /**
- * The same action can run again only after reconciliation.
- * @summary Mark an uncertain action as resolved after review
+ * For SMS only, use review-sms with the linked local record after reconciliation.
+ * @summary Mark an uncertain non-SMS action as resolved after review
  */
+export const klaereAktionPathIdMax = 2147483647;
+
+
+
 export const KlaereAktionParams = zod.object({
-  "id": zod.coerce.number().int()
+  "id": zod.coerce.number().int().min(1).max(klaereAktionPathIdMax)
 })
 
 export const KlaereAktionResponse = zod.unknown()
+
+
+/**
+ * Releases only this hold. It does not send anything, confirm delivery or override the duplicate window. Uncertain SMS submissions require the reviewedSmsId field from the operator, including explicit null for a reviewed action without a linked SMS.
+ * @summary Release one uncertain SMS submission after explicit review
+ */
+export const reviewSmsHoldPathIdMax = 2147483647;
+
+
+
+export const ReviewSmsHoldParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(reviewSmsHoldPathIdMax)
+})
+
+export const reviewSmsHoldBodyReviewedSmsIdMax = 2147483647;
+
+
+
+export const ReviewSmsHoldBody = zod.object({
+  "reviewedSmsId": zod.int().min(1).max(reviewSmsHoldBodyReviewedSmsIdMax).nullable().describe('Required for SMS only. Copy the exact smsId value from the reviewed ledger record.')
+})
+
+export const ReviewSmsHoldResponse = zod.object({
+  "ok": zod.literal(true)
+})
 
 
 /**

@@ -47,8 +47,9 @@ if (!process.argv[2]) {
     const { lukasAuth } = await import("../../src/middlewares/auth.ts");
     const { sendeSms: submit } = await import("../../src/lib/sms.ts");
     const { klaereAktion: review } = await import("../../src/lib/action-ledger.ts");
+    const { default: actions } = await import("../../src/routes/emergency-stop.ts");
     const app = express();
-    app.use(express.json(), express.urlencoded({ extended: false }), hook, lukasAuth, phone, inbox);
+    app.use(express.json(), express.urlencoded({ extended: false }), hook, lukasAuth, phone, inbox, actions);
     const server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
     const url = "http://127.0.0.1:" + server.address().port;
@@ -96,7 +97,7 @@ if (!process.argv[2]) {
             await duringPost({ message_id, custom_string, to });
             if (body === "early-timeout") throw new DOMException("uncertain", "TimeoutError");
           }
-          if (body === "review-now") throw new DOMException("uncertain", "TimeoutError");
+          if (body === "review-now" || body.startsWith("review-timeout-")) throw new DOMException("uncertain", "TimeoutError");
           const ack = { to, message_id, status: "SUCCESS" };
           if (body === "array-recipient")
             return Response.json({ data: { messages: [{ ...ack, to: [to] }] } });
@@ -188,8 +189,9 @@ if (!process.argv[2]) {
           assert.equal((await acknowledge()).status, 409);
           assert.equal((await send("timeout")).status, "uncertain");
           assert.equal((await alerts())[0].antwort, null);
-          assert.equal(await review(held.rows[0].id), true);
           assert.equal(await review(held.rows[0].id), false);
+          assert.equal(await review(held.rows[0].id, current.id), true);
+          assert.equal(await review(held.rows[0].id, current.id), false);
           assert.equal(calls.filter((x) => x === "timeout").length, 1);
         },
       );
@@ -464,7 +466,7 @@ if (!process.argv[2]) {
           assert.equal(pending.status, "uncertain");
           const held = await q("SELECT id FROM lukas_aktionen WHERE werkzeug='send_sms' AND status='unklar'");
           assert.equal(held.rowCount, 1);
-          assert.equal(await review(held.rows[0].id), true);
+          assert.equal(await review(held.rows[0].id, (await row("review-now")).id), true);
           const duplicate = await send("review-now", "lukas");
           assert.equal(duplicate.wiederholung, true);
           assert.equal(calls.filter((x) => x === "review-now").length, 1);
@@ -725,6 +727,107 @@ if (!process.argv[2]) {
         assert.equal(repeated.status, "uncertain");
         assert.equal(unsaved.status, "uncertain");
         assert.ok(unsaved.delivery_notice_id);
+      });
+      const pendingActions = async () => {
+        const res = await http(url + "/lukas/aktionen?status=unklar", {
+          headers: { Authorization: "Bearer " + operator },
+        });
+        assert.equal(res.status, 200);
+        return res.json();
+      };
+      const resolve = (id, body, auth) => post("/lukas/aktionen/" + id + "/review-sms", body, auth);
+      const regularReview = (id) => post("/lukas/aktionen/" + id + "/geklaert");
+      const old = async (tool = "send_sms") => (await q(
+        "INSERT INTO lukas_aktionen (werkzeug,fingerabdruck,status,ergebnis) VALUES ($1,md5(random()::text),'unklar','lost') RETURNING id",
+        [tool],
+      )).rows[0].id;
+
+      await check("SMS review identifies both concurrent sends without guessing from recipient or time", async () => {
+        const before = calls.length;
+        await Promise.all([send("review-timeout-a"), send("review-timeout-b", "lukas")]);
+        const [a,b] = await Promise.all([row("review-timeout-a"),row("review-timeout-b")]);
+        const actions = await pendingActions();
+        assert.equal(calls.length, before + 2);
+        for (const sms of [a,b]) {
+          const record = actions.find((candidate) => candidate.smsId === sms.id);
+          assert.ok(record);
+          assert.equal(record.id, sms.action_id);
+          assert.equal(record.werkzeug, "send_sms");
+          assert.equal(record.status, "unklar");
+          assert.equal(record.ergebnis.includes(number), false, "omit the phone number from the review list");
+        }
+        assert.notEqual(a.action_id,b.action_id);
+        await assert.rejects(q("UPDATE lukas_sms SET action_id=$1 WHERE id=$2", [a.action_id,b.id]),{code:"23505"});
+        await assert.rejects(q("UPDATE lukas_sms SET action_id=-1 WHERE id=$1", [a.id]),{code:"23503"});
+        for (const body of [{},{reviewedSmsId:null},{reviewedSmsId:b.id},{reviewedSmsId:String(a.id)},
+               {reviewedSmsId:a.id,send:true},{reviewedSmsId:[a.id]}]) {
+          assert.ok([400,409].includes((await resolve(a.action_id,body)).status));
+        }
+        const body = {reviewedSmsId:a.id};
+        assert.equal((await regularReview(a.action_id)).status,409);
+        assert.equal((await post("/lukas/aktionen/" + a.action_id + "/geklaert",body)).status,409);
+        assert.equal((await resolve(a.action_id,body,"")).status,401);
+        assert.equal((await pendingActions()).filter((r)=>[a.action_id,b.action_id].includes(r.id)).length,2);
+        const outcomes = await Promise.all(Array.from({length:5},async()=> (await resolve(a.action_id,body)).status));
+        assert.deepEqual(outcomes.sort(),[200,404,404,404,404]);
+        const after = await pendingActions();
+        assert.equal(after.some((r)=>r.id===a.action_id),false);
+        assert.equal(after.find((r)=>r.id===b.action_id)?.smsId,b.id);
+        assert.equal((await row("review-timeout-a")).status,"uncertain");
+        assert.equal(calls.length,before+2);
+        const list=(await (await get()).json()).nachrichten;
+        assert.ok(list.every((r)=>!("actionId" in r) && !("deliverySignal" in r)));
+      });
+
+      await check("the review endpoint rejects action aliases before any state change", async () => {
+        const id = await old("ruf_an");
+        const odd = [id+".0",id+"e0","0"+id,"0x"+id.toString(16),"+"+id,"%20"+id,"2147483648"];
+        const results=[];
+        for (const alias of odd) {
+          results.push((await regularReview(alias)).status);
+          assert.equal((await resolve(alias,{reviewedSmsId:null})).status,400);
+        }
+        assert.deepEqual(results, Array(odd.length).fill(400));
+        assert.equal((await resolve(id,{reviewedSmsId:null})).status,409);
+        assert.equal((await regularReview(id)).status,200);
+      });
+
+      await check("older unlinked SMS holds require explicit manual review and stay unlinked", async () => {
+        const id=await old();
+        const item=(await pendingActions()).find((r)=>r.id===id);
+        assert.equal(item.smsId,null);
+        assert.equal((await resolve(id,{})).status,400);
+        assert.equal((await regularReview(id)).status,409);
+        assert.equal((await resolve(id,{reviewedSmsId:1})).status,409);
+        assert.equal((await resolve(id,{reviewedSmsId:null})).status,200);
+      });
+
+      await check("an unrecorded review does not report success",async()=>{
+        const id=await old();
+        await q(`CREATE FUNCTION no_review() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN NEW.status='unklar'; RETURN NEW; END; $$;
+          CREATE TRIGGER no_review BEFORE UPDATE ON lukas_aktionen FOR EACH ROW EXECUTE FUNCTION no_review()`);
+        try {
+          assert.notEqual((await resolve(id,{reviewedSmsId:null})).status,200);
+          assert.ok((await pendingActions()).some((r)=>r.id===id));
+        } finally {
+          await q("DROP TRIGGER no_review ON lukas_aktionen; DROP FUNCTION no_review()");
+        }
+      });
+
+      await check("an unbound SMS reservation cannot reach the gateway",async()=>{
+        await q(`CREATE FUNCTION remove_link() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN NEW=jsonb_populate_record(NEW,'{"action_id":null}'); RETURN NEW; END; $$;
+          CREATE TRIGGER remove_link BEFORE INSERT ON lukas_sms FOR EACH ROW EXECUTE FUNCTION remove_link()`);
+        try {
+          const before=calls.length;
+          const result=await post("/lukas/sms",{an:number,text:"missing-binding"});
+          assert.equal(calls.length,before);
+          assert.notEqual(result.status,200);
+          assert.equal(await row("missing-binding"),undefined);
+        } finally {
+          await q("DROP TRIGGER remove_link ON lukas_sms; DROP FUNCTION remove_link()");
+        }
       });
       assert.deepEqual(badRequests, []);
     } finally {

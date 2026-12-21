@@ -6,7 +6,7 @@ import { db } from "@workspace/db";
 import { smsNachrichten as smsMessages, telefonNummern as phoneNumbers } from "@workspace/db";
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { logger } from "./logger";
-import { mitAktionsbuch as withActionLedger } from "./action-ledger";
+import { mitAktionsbuch as withActionLedger, type DispatchRef } from "./action-ledger";
 
 import { smsSize } from "@workspace/lukas-core/sms";
 import { alertSmsProblem, processEarlySignal } from "./sms-delivery";
@@ -87,8 +87,8 @@ async function sendSms(opts: {
   // Both entry points use the same normalized hold. An unconfirmed SMS
   // cannot be retried by changing the source or waiting out the UX window.
   let pendingReceipt: { id: number; reference: string; digest: string } | undefined;
-  const raw = await withActionLedger("send_sms", { an: number, text }, opts.conversationId, async () => {
-    const result = await sendOnce(number, text, sourceValue, (signal) => {
+  const raw = await withActionLedger("send_sms", { an: number, text }, opts.conversationId, async (dispatch) => {
+    const result = await sendOnce(number, text, sourceValue, dispatch, (signal) => {
       pendingReceipt = signal;
     });
     return JSON.stringify({
@@ -122,6 +122,7 @@ async function sendOnce(
   number: string,
   text: string,
   sourceValue: "dashboard" | "lukas",
+  dispatch: DispatchRef,
   defer: (signal: { id: number; reference: string; digest: string }) => void,
 ): Promise<SmsResult> {
   const fingerprint = fingerprintFor(number, text, sourceValue);
@@ -166,20 +167,29 @@ async function sendOnce(
     `${process.env.CLICKSEND_USERNAME!.trim()}:${process.env.CLICKSEND_API_KEY!.trim()}`,
   ).toString("base64");
 
-  const [line] = await db
-    .insert(smsMessages)
-    // Reserve the fingerprint before sending so concurrent attempts can see the pending row.
-    .values({
+  // Bind the new SMS to this single action before any gateway traffic.
+  // Never rely on a timestamp or a matching number for a later review.
+  const line = await db.transaction(async (tx) => {
+    dispatch.assertLive();
+    const [saved] = await tx.insert(smsMessages).values({
       richtung: "raus",
       nummer: number,
       text,
       quelle: sourceValue,
       status: "offen",
       fingerabdruck: fingerprint,
-    })
-    .returning();
+      actionId: dispatch.actionId,
+    }).returning();
+    if (!saved || saved.actionId !== dispatch.actionId || saved.richtung !== "raus" ||
+        saved.status !== "offen" || saved.fingerabdruck !== fingerprint || saved.nummer !== number ||
+        saved.quelle !== sourceValue || saved.text !== text || saved.anbieterId !== null) {
+      throw new Error("SMS reservation could not be verified");
+    }
+    return saved;
+  });
 
   try {
+    dispatch.assertLive();
     const answer = await fetch(`${API_BASE}/sms/send`, {
       method: "POST",
       redirect: "error",
@@ -247,17 +257,18 @@ async function sendOnce(
         preis: price ?? null,
         fehler: ok ? null : status,
       })
-      .where(eq(smsMessages.id, line.id))
+      .where(and(eq(smsMessages.id, line.id), eq(smsMessages.actionId, dispatch.actionId)))
       .returning({
         id: smsMessages.id,
         status: smsMessages.status,
         anbieterId: smsMessages.anbieterId,
         deliverySignal: smsMessages.deliverySignal,
+        actionId: smsMessages.actionId,
       });
 
     // A matched UPDATE can still be suppressed by a trigger. Never release
     // the action if the local record cannot substantiate the returned status.
-    if (!saved || saved.id !== line.id || saved.status !== status || saved.anbieterId !== (ok ? reference : null)) {
+    if (!saved || saved.id !== line.id || saved.actionId !== dispatch.actionId || saved.status !== status || saved.anbieterId !== (ok ? reference : null)) {
       throw new Error("Missing or inconsistent SMS submission record");
     }
     if (ok && saved.deliverySignal) defer({ id: line.id, reference, digest: saved.deliverySignal });
@@ -279,7 +290,7 @@ async function sendOnce(
     await db
       .update(smsMessages)
       .set({ status: "uncertain", fehler: "No confirmed SMS acknowledgement", deliverySignal: null })
-      .where(eq(smsMessages.id, line.id))
+      .where(and(eq(smsMessages.id, line.id), eq(smsMessages.actionId, dispatch.actionId)))
       .catch(() => {});
     logger.warn({ id: line.id }, "SMS acknowledgement uncertain");
     await warnAboutSms(line.id);

@@ -1192,6 +1192,12 @@ paths:
                     createdAt: { type: string, format: date-time }
                     updatedAt: { type: string, format: date-time }
                     canCheckOrder: { type: boolean, description: "A read-only check is available for this unresolved order." }
+                    smsId:
+                      type: integer
+                      nullable: true
+                      minimum: 1
+                      maximum: 2147483647
+                      description: "An uncertain send_sms action has a linked local SMS ID or an explicit null for an unlinked hold. Its raw result is omitted from ergebnis."
         "400": { description: "Invalid filter" }
   /lukas/aktionen/{id}/check-status:
     post:
@@ -1219,15 +1225,55 @@ paths:
     post:
       operationId: klaereAktion
       tags: [lukas]
-      summary: "Mark an uncertain action as resolved after review"
-      description: "The same action can run again only after reconciliation."
+      summary: "Mark an uncertain non-SMS action as resolved after review"
+      description: "For SMS only, use review-sms with the linked local record after reconciliation."
       security:
         - LukasBearer: []
       parameters:
-        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
       responses:
         "200": { description: "Resolved" }
+        "400": { description: "Invalid action ID" }
         "404": { description: "No unresolved action with this ID" }
+        "409": { description: "An SMS requires its own review or the review could not be recorded" }
+  /lukas/aktionen/{id}/review-sms:
+    post:
+      operationId: reviewSmsHold
+      tags: [lukas]
+      summary: "Release one uncertain SMS submission after explicit review"
+      description: "Releases only this hold. It does not send anything, confirm delivery or override the duplicate window. Uncertain SMS submissions require the reviewedSmsId field from the operator, including explicit null for a reviewed action without a linked SMS."
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reviewedSmsId]
+              additionalProperties: false
+              properties:
+                reviewedSmsId:
+                  type: integer
+                  nullable: true
+                  minimum: 1
+                  maximum: 2147483647
+                  description: "Required for SMS only. Copy the exact smsId value from the reviewed ledger record."
+      responses:
+        "200":
+          description: "Review recorded"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean, enum: [true] }
+        "400": { description: "Invalid action ID or request body" }
+        "404": { description: "No unresolved action with this ID" }
+        "409": { description: "Review conflicts with the current hold or could not be recorded" }
   /lukas/verbrauch/fallstudie:
     get:
       operationId: getVerbrauchFallstudie

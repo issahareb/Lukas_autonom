@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-only
 """Generate the public benchmark index from the versioned evidence, entirely offline."""
 import argparse
 import csv

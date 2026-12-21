@@ -148,6 +148,8 @@ import type {
   RateAnthropicMessageBody,
   RejectProposalBody,
   ResetLukasPersoenlichBody,
+  ReviewSmsHold200,
+  ReviewSmsHoldBody,
   ReviseProposalBody,
   SendSms200,
   SendSmsBody,
@@ -5045,8 +5047,8 @@ export const getKlaereAktionUrl = (id: number,) => {
 }
 
 /**
- * The same action can run again only after reconciliation.
- * @summary Mark an uncertain action as resolved after review
+ * For SMS only, use review-sms with the linked local record after reconciliation.
+ * @summary Mark an uncertain non-SMS action as resolved after review
  */
 export const klaereAktion = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -5098,7 +5100,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type KlaereAktionMutationVariables = {id: number}
 
     /**
- * @summary Mark an uncertain action as resolved after review
+ * @summary Mark an uncertain non-SMS action as resolved after review
  */
 export const useKlaereAktion = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof klaereAktion>>, TError,KlaereAktionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -5109,6 +5111,96 @@ export const useKlaereAktion = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getKlaereAktionMutationOptions(options));
+    }
+
+export const getReviewSmsHoldUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/aktionen/${id}/review-sms`
+}
+
+/**
+ * Releases only this hold. It does not send anything, confirm delivery or override the duplicate window. Uncertain SMS submissions require the reviewedSmsId field from the operator, including explicit null for a reviewed action without a linked SMS.
+ * @summary Release one uncertain SMS submission after explicit review
+ */
+export const reviewSmsHold = async (id: number,
+    reviewSmsHoldBody: ReviewSmsHoldBody, options?: Parameters<typeof customFetch>[1]): Promise<ReviewSmsHold200> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ReviewSmsHold200>(getReviewSmsHoldUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(reviewSmsHoldBody)
+  }
+);}
+
+
+
+
+
+export const getReviewSmsHoldMutationKey = () => ['reviewSmsHold'] as const;
+
+export const getReviewSmsHoldMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewSmsHold>>, TError,ReviewSmsHoldMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reviewSmsHold>>, TError,ReviewSmsHoldMutationVariables, TContext> => {
+
+const mutationKey = getReviewSmsHoldMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reviewSmsHold>>, ReviewSmsHoldMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  reviewSmsHold(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReviewSmsHoldMutationResult = NonNullable<Awaited<ReturnType<typeof reviewSmsHold>>>
+    export type ReviewSmsHoldMutationBody = BodyType<ReviewSmsHoldBody>
+    export type ReviewSmsHoldMutationError = ErrorType<void>
+    export type ReviewSmsHoldMutationVariables = {id: number;data: BodyType<ReviewSmsHoldBody>}
+
+    /**
+ * @summary Release one uncertain SMS submission after explicit review
+ */
+export const useReviewSmsHold = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewSmsHold>>, TError,ReviewSmsHoldMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reviewSmsHold>>,
+        TError,
+        ReviewSmsHoldMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReviewSmsHoldMutationOptions(options));
     }
 
 export const getGetVerbrauchFallstudieUrl = (params?: GetVerbrauchFallstudieParams,) => {

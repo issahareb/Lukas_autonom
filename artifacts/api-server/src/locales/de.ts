@@ -2628,6 +2628,8 @@ export const routesCallbacksMessages = {
 } as const;
 
 export const routesEmergencyStopMessages = {
+  badReview: "Ungültige Bestätigung.",
+  reviewConflict: "Prüfe vor dem Aufheben der Sperre die aktuelle Aktion und die zugeordnete SMS.",
   notReadableEmergencyStopStatus: "Not-Stopp-Status nicht lesbar.",
   notStopCouldNotSaved: "Not-Stopp konnte nicht gespeichert werden.",
   invalidFilter: "Ungültiger Filter.",

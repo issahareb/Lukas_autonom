@@ -395,7 +395,7 @@ router.get("/lukas/sms", async (req, res) => {
     res.json({
       bereit: accessExisting(),
       deliveryWebhookConfigured: Boolean(receiptToken()),
-      nachrichten: lines.map(({ deliverySignal: _privateSignal, ...z }) => ({ ...z, createdAt: z.createdAt.toISOString() })),
+      nachrichten: lines.map(({ deliverySignal: _privateSignal, actionId: _privateAction, ...z }) => ({ ...z, createdAt: z.createdAt.toISOString() })),
     });
   } catch (err) {
     logger.error("SMS list could not be read");
