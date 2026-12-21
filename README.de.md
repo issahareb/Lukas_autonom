@@ -24,7 +24,7 @@ und führe die Befehle unten im angegebenen Terminal aus.
 - **macOS** · Installiere [Docker Desktop für Mac](https://docs.docker.com/desktop/setup/install/mac-install/), starte die App und öffne Terminal.
 - **Linux oder VPS** · Öffne eine Bash-Shell. Das [Installationsskript](install.sh) kann Docker bei Bedarf installieren.
 
-Alle Varianten benötigen Bash, `curl` und Docker Compose v2.
+Alle Varianten benötigen Bash, `curl` und Docker Compose ab Version 2.24.
 [Enterprise wird separat eingerichtet](services/enterprise/README.de.md).
 
 ### Herunterladen und installieren
@@ -81,8 +81,9 @@ LUKAS_DOMAIN=app.example.org \
   `npm run build` und anschließend `npm run start:local` aus. Der lokale Standardport ist `5000`. [Lokale Daten und Updates](docs/operations/README.de.md#lokaler-test)
 - **[Updates und Wiederherstellung](docs/operations/README.de.md#updates-und-wiederherstellung).**
   Sichere zuerst Datenbank, Datenordner und Zugangsdaten. Führe das geprüfte Skript
-  mit demselben Benutzerkonto und denselben Optionen erneut aus. Beim Zurücksetzen
-  wird auch der frühere Datenbankstand wiederhergestellt.
+  mit demselben Benutzerkonto und denselben Optionen erneut aus. Das Skript prüft den
+  alten Datenbankstand separat. Bei offenen oder abweichenden Aktionen bleibt
+  der Wechsel gesperrt.
 
 [Betriebsanleitung](docs/operations/README.de.md) · [Konfiguration](.env.example) · [Offline entwickeln](docs/engineering/OFFLINE-REVIEW.de.md) · [Ergebnisse ohne Installation prüfen](#wie-hier-geprüft-wird)
 

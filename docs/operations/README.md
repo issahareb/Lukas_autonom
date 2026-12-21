@@ -15,7 +15,7 @@ After startup open `http://127.0.0.1:8080` in a browser on the same machine.
 Keep the host and Docker running for continuous operation.
 
 The [quick start](../../README.md#running-it) uses the [installer](../../install.sh).
-It requires Docker Compose v2. The default installation folder is `$HOME/lukas`
+It requires Docker Compose 2.24 or newer. The default installation folder is `$HOME/lukas`
 or `/opt/lukas` for root. The installer uses your locale. To force a language,
 set `LUKAS_INSTALL_LANG=en` or `LUKAS_INSTALL_LANG=de` when running it.
 
@@ -162,12 +162,42 @@ The shared model client does not grant access to all Personal tools.
 
 ## Updates and recovery
 
-The installer resolves a branch or `LUKAS_REF` to a commit and records the image
-digest. With `cosign` installed it also checks the signature. Running the installer
-again normally saves the database and data directory under `./sicherungen`,
-keeping 5 backups. Keep separate protected copies off the host. A rollback with
-`LUKAS_ZURUECK=1 bash install.sh` restores the previous version and database state.
-Check recent writes first. For Enterprise follow the [backup and recovery procedure](../engineering/INDEPENDENT-REVIEW.md#recovery).
+Use a maintenance window. Pause new jobs, drain writers and check external
+actions. Protect separate off-host copies of the database, `/daten`, `.env` and
+`lukas.env`. The archives contain private data and are unencrypted. Leave enough
+space for a second database and a safety copy. Use the same user, directory,
+Docker context and Compose project throughout.
+
+1. Review the current installer, then run `bash install.sh` again. It resolves
+   `LUKAS_REF` to a commit, checks the downloaded image revision, pins its digest
+   and verifies the signature if `cosign` is installed. It keeps existing network
+   settings. `LUKAS_BUILD=1` builds locally and uses a local tag.
+2. On an image change the database must be running. The installer saves SQL,
+   data files, the previous Compose file and a checksum manifest in `./sicherungen`.
+   It retains the latest 5 complete sets and protects the active restore pair.
+   `LUKAS_SKIP_BACKUP=1` (also `LUKAS_OHNE_SICHERUNG=1`) explicitly gives up
+   automatic rollback for that change. A repeated installation of the same
+   image keeps its restore pair. A startup failure can leave the new release
+   selected. Inspect `docker compose logs lukas` before proceeding.
+3. For an installer-managed Personal deployment only, review newer writes and
+   ensure the previous image is still available locally. Run
+   `LUKAS_ROLLBACK=1 bash install.sh` (also `LUKAS_ZURUECK=1 bash install.sh`)
+   only when ready to return to the paired database snapshot. Earlier archives
+   without a verified pairing require manual review.
+4. The installer takes a safety copy, loads a separate PostgreSQL database,
+   checks pending work and compares protected records including actions,
+   credentials, spending and the emergency stop. It rechecks after stopping
+   Lukas and exchanges the database names in one transaction. Other clients
+   can block the switch. Newer writes stay in a database named `lukas_archive_…`
+   with connections disabled. They are absent from the active snapshot.
+   The data volume and secrets stay in place. Reconcile files, external
+   effects and anything outside the checked tables separately.
+5. On failure, inspect the database names, active configuration and logs before
+   restarting. A late failure can leave Lukas stopped. After an interruption,
+   check the private `.lukas-install.lock` directory and confirm no installer
+   is active before moving it aside. Retain the archive until independent
+   recovery has been verified. See the [rollback review](../engineering/ROLLBACK.md)
+   and the separate [Enterprise procedure](../engineering/INDEPENDENT-REVIEW.md#recovery).
 
 Personal stores the full preview for new individual approvals. Requests
 over 64 KiB are denied. After updating, request individual approvals again.

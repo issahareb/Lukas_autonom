@@ -120,6 +120,10 @@ jobs:
           node --test lib/db/disposable.test.mjs
           node lib/db/check-migrations.mjs
           node lib/db/parallel-deploy.test.mjs
+          # Local Unix socket only. The Compose client validates the real file without starting services.
+          pg_init="$(find /usr/lib/postgresql -path '*/bin/initdb' -type f | sort -V | tail -1)"
+          test -x "$pg_init"
+          PATH="$(dirname "$pg_init"):$PATH" python3 -B scripts/test_installer_storage.py -v
 
       - name: Linked decision contracts and offline business checks
         run: |

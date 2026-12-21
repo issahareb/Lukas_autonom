@@ -15,7 +15,7 @@ Prüfe in der gewählten Shell `docker info` und `docker compose version`.
 Für den dauerhaften Betrieb müssen Rechner und Docker aktiv bleiben.
 
 Der [Schnellstart](../../README.de.md#betrieb) verwendet das [Installationsskript](../../install.sh).
-Es benötigt Docker Compose v2. Das Installationsverzeichnis ist standardmäßig
+Es benötigt Docker Compose ab Version 2.24. Das Installationsverzeichnis ist standardmäßig
 `$HOME/lukas` oder für root `/opt/lukas`. Die Sprache folgt deinem System.
 Mit `LUKAS_INSTALL_LANG=en` oder `LUKAS_INSTALL_LANG=de` legst du sie beim Start fest.
 
@@ -169,13 +169,43 @@ Der gemeinsame Modellclient verleiht keinen pauschalen Zugriff auf Personal-Werk
 
 ## Updates und Wiederherstellung
 
-Das Installationsskript löst den Branch oder `LUKAS_REF` zu einem Commit auf
-und speichert den Image-Prüfwert. Mit installiertem `cosign` prüft es auch die
-Signatur. Beim erneuten Start sichert das Skript normalerweise Datenbank und
-Datenordner unter `./sicherungen` und behält 5 Sicherungen. Verwahre zusätzlich
-geschützte Kopien außerhalb des Servers. `LUKAS_ZURUECK=1 bash install.sh` stellt
-die vorherige Version und den damaligen Datenbankstand wieder her. Prüfe zuvor
-neuere Änderungen. Für Enterprise gilt die [Anleitung zur Wiederherstellung](../engineering/INDEPENDENT-REVIEW.md#recovery).
+Nutze ein Wartungsfenster. Pausiere neue Aufträge, beende laufende Schreibvorgänge
+und prüfe externe Aktionen. Sichere Datenbank, `/daten`, `.env` und `lukas.env`
+geschützt außerhalb des Servers. Die lokalen Archive enthalten private Daten und
+sind unverschlüsselt. Halte Platz für eine zweite Datenbank und eine zusätzliche
+Sicherung frei. Nutze dasselbe Benutzerkonto, Verzeichnis, Docker-Ziel und Compose-Projekt.
+
+1. Prüfe das aktuelle Installationsskript und starte `bash install.sh` erneut.
+   Es ermittelt den Commit zu `LUKAS_REF`, prüft die Version des geladenen
+   Images, speichert dessen Prüfsumme und prüft mit installiertem `cosign` die
+   Signatur. Netzwerkeinstellungen bleiben erhalten. `LUKAS_BUILD=1` baut
+   das Image lokal und verwendet einen lokalen Tag.
+2. Beim Imagewechsel muss die Datenbank laufen. Das Skript sichert SQL,
+   Datenordner, bisherige Compose-Datei und Prüfsummen unter `./sicherungen`.
+   Es behält die letzten 5 vollständigen Sätze und schützt die zugeordnete
+   Sicherung. `LUKAS_SKIP_BACKUP=1` (auch `LUKAS_OHNE_SICHERUNG=1`) deaktiviert
+   für diesen Wechsel die automatische Rückkehr. Beim erneuten Installieren
+   desselben Images bleibt die Zuordnung erhalten. Scheitert der Start, kann
+   die neue Version ausgewählt bleiben. Prüfe zuerst `docker compose logs lukas`.
+3. Nur bei einer vom Skript eingerichteten Personal-Installation kannst du
+   nach Prüfung neuerer Einträge zum zugeordneten Datenbankstand zurückkehren.
+   Das frühere Image muss lokal vorliegen. Verwende dann
+   `LUKAS_ROLLBACK=1 bash install.sh` (auch `LUKAS_ZURUECK=1 bash install.sh`).
+   Ältere Archive ohne geprüfte Zuordnung brauchen eine manuelle Prüfung.
+4. Das Skript sichert den aktuellen Stand und lädt die frühere Sicherung in eine
+   eigene PostgreSQL-Datenbank. Es prüft offene Arbeit und vergleicht geschützte
+   Einträge wie Aktionen, Zugänge, Ausgaben und Not-Stopp. Nach dem Anhalten von
+   Lukas prüft es erneut und tauscht die Datenbanknamen in einer Transaktion.
+   Andere Verbindungen können den Wechsel blockieren. Neuere Änderungen verbleiben
+   in `lukas_archive_…` mit gesperrten Verbindungen. Im aktiven Stand fehlen sie.
+   Datenordner und Zugangsdaten bleiben bestehen. Gleiche Dateien, externe
+   Aktionen und Daten außerhalb der geprüften Tabellen separat ab.
+5. Prüfe bei Fehlern vor dem Neustart Datenbanknamen, aktuelle Konfiguration und
+   Protokolle. Lukas kann gestoppt bleiben. Prüfe nach einem Abbruch das geschützte
+   Verzeichnis `.lukas-install.lock`. Verschiebe es erst, wenn kein Installer mehr
+   läuft. Bewahre das Archiv auf, bis du die Wiederherstellung unabhängig geprüft
+   hast. Siehe die [Prüfung vor dem Versionswechsel](../engineering/ROLLBACK.md)
+   und die separate [Anleitung für Enterprise](../engineering/INDEPENDENT-REVIEW.md#recovery).
 
 Personal zeigt für neue Einzelfreigaben die vollständige Vorschau. Über
 64 KiB lehnt das System die Anfrage ab. Vor dem Update erteilte Einzelfreigaben
