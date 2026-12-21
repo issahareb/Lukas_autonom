@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { agentMemoryRelevanceMessages as localizedCopy } from "../locales/de.ts";
-import { hasWorkReference, workReferences, type WorkReference } from "./work-references";
+import { hasWorkReference, workReferences, type WorkReference } from "./work-references.ts";
 
 type Identities = (text: string) => { id: string; titel: string; aliases: string[] }[];
 
