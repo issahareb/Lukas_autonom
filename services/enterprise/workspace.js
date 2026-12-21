@@ -624,7 +624,7 @@ function renderChat() {
     $("model"),
     [
       ["auto", uiText("Automatic by task")],
-      ...(state.settings[agent]?.startsWith("own:") &&
+      ...(state.settings[agent] && state.settings[agent] !== "auto" &&
       !state.models.includes(state.settings[agent])
         ? [[state.settings[agent], uiText("Model unavailable · choose another")]]
         : []),

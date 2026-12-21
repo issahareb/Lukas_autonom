@@ -54,14 +54,15 @@ export async function isolatedFixture() {
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
     try { await exited; } finally { clearTimeout(timer); child = undefined; }
   }
-  async function start({ limit, invite, development = false, demo = false, panelOrigins, panelPort } = {}) {
-    if (panelPort !== undefined)
-      assert(Number.isInteger(panelPort) && panelPort > 0 && panelPort < 65536 && !development);
+  async function start({ limit, invite, development = false, demo = false,
+    panelOrigins, deploymentModels = "local:fixture", modelPort, checkMarker } = {}) {
+    if (modelPort !== undefined)
+      assert(Number.isInteger(modelPort) && modelPort > 0 && modelPort < 65536 && !development);
     await stop();
     const port = await freePort();
     base = "http://127.0.0.1:" + port;
     const entry = development ? "../../scripts/development/enterprise-fixture.mjs" : "./server.mjs";
-    const imports = panelPort === undefined ? [] : ["--import", new URL("./provider-fixture.mjs", import.meta.url).href];
+    const imports = modelPort === undefined ? [] : ["--import", new URL("./provider-fixture.mjs", import.meta.url).href];
     child = spawn(process.execPath, [...imports, fileURLToPath(new URL(entry, import.meta.url))], {
       env: {
         PATH: process.env.PATH, NODE_ENV: "production", PORT: String(port), DATABASE_URL: url.href,
@@ -69,13 +70,13 @@ export async function isolatedFixture() {
         ENTERPRISE_MODE: demo ? "demo" : "standard",
         ENTERPRISE_QA_CHILD: "true", ENTERPRISE_QA_SCHEMA: ns,
         ENTERPRISE_BOOTSTRAP_TOKEN: owner, ENTERPRISE_PLUGIN_KEY: key,
-        ENTERPRISE_ALLOWED_MODELS: "local:fixture", LUKAS_LOCAL_BASE_URL: "http://127.0.0.1:1/v1",
+        ENTERPRISE_ALLOWED_MODELS: deploymentModels, LUKAS_LOCAL_BASE_URL: "http://127.0.0.1:1/v1",
         ...(panelOrigins === undefined ? {} : { ENTERPRISE_PANEL_ORIGINS: panelOrigins }),
-        ...(panelPort === undefined ? {} : {
-          ENTERPRISE_ALLOWED_MODELS: "openai:gpt-6-luna",
+        ...(modelPort === undefined ? {} : {
           AI_INTEGRATIONS_OPENAI_API_KEY: "fixture",
-          AI_INTEGRATIONS_OPENAI_BASE_URL: "http://127.0.0.1:" + panelPort + "/v1",
+          AI_INTEGRATIONS_OPENAI_BASE_URL: "http://127.0.0.1:" + modelPort + "/v1",
         }),
+        ...(checkMarker === undefined ? {} : { ENTERPRISE_MODEL_CHECK: checkMarker }),
         ...(limit === undefined ? {} : { ENTERPRISE_ACCOUNT_LIMIT: String(limit) }),
         ...(invite === undefined ? {} : { ENTERPRISE_TRIAL_SHA256: invite }),
       }, stdio: "ignore",

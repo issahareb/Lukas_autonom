@@ -20,8 +20,47 @@ Register an Azure bot for exactly one tenant using the route / api/teams/message
 
 ## Model change and testing
 
-The demo starts with the included models. Under Plugins → AI providers & models, each account can optionally store its own key for OpenAI, Anthropic or Google. The encryption is tied to the account and provider. Management checks new model identifiers, sees no keys and can change the three levels of automatics separately. The service queries the catalogues on a daily basis, provided that the provider allows it to be retrieved, it does not compare prices, and before switching, it checks current prices, data releases and suitability for tools.
+Set both `ENTERPRISE_ALLOWED_MODELS` and `ENTERPRISE_ADDITIONAL_MODELS`
+deliberately. Stop intake, finish pending jobs, restart every replica and
+verify the choices as an employee before resuming. Keep the installation on
+one approved deployment and database. Do not mix workers with different model
+lists. The daily limits still apply. The model catalog cannot check current
+prices, provider credit or whether a particular data transfer is acceptable.
 
-If the provider is separate, the affected agents are set to automatic, the key is also revoked by the provider, and their own keys are removed on the next hourly pass after the access has expired. For your own agents, the selection also applies in group chats and connected channels. history and shared sources can be accessed by the selected provider.
+**Included models.** The current boot list takes precedence over historic
+startup defaults. When an included OpenAI model and its server credential are
+configured, the catalog can offer compatible additional models. These require
+an owner decision under **Plugins → AI providers & models** and a successful
+hosted test on the selected model. The probe may incur a charge. An automatic
+catalog refresh never starts that test. A simultaneous second approval is
+held during the three-minute reservation. If a probe loses its reply, review
+the provider activity and the ledger before explicitly trying again. A
+failed deployment check overrides prior approval for that deployment marker.
+A model that disappears from a refreshed catalog loses its catalog route.
+An eligible model can become available again when it returns and the
+original decision and completed test are still present.
+
+**Updating old installations.** Earlier builds seeded the first deployment
+list into the table of approved models. That row alone cannot authorize an
+additional model. A matching completed owner test must still exist in
+`enterprise_runs`. Missing evidence leaves the route disabled. Recheck
+outstanding decisions and any custom automatic tiers. Restarting never spends
+money to recreate missing evidence. The three automatic tiers use only active
+choices. Include the exact model in the deployment list if you need to make
+it a current base model.
+
+**Personal keys.** If the operator permits them, account holders can store
+their own keys for OpenAI, Anthropic or Google. Encryption is tied to account
+and provider. The owner reviews model identifiers without seeing keys.
+Personal keys use separate controls. For local models only, disable key
+providers, clear external model settings and remove unused external keys.
+Disconnecting a personal account removes its saved key and resets its
+associated preferences to automatic. Revoke the key with its provider
+separately. Changing configuration does not revoke credentials.
+
+**Saved choices.** When a selected model disappears after an upgrade,
+the agent waits for a new selection. Choose a permitted model or explicitly
+return to automatic routing. Check group chats, saved workflows and connected
+channels too. A selected provider can receive relevant history and sources.
 
 Saved workflows use a PostgreSQL queue with one checkpoint per result, one job is consumed per step, and the independent verification by an included OpenAI model consumes another. An unclear running step is stopped after five minutes. Check the progression before restarting. Results are available for up to 24 hours and are blocked if access rights are changed. The learning statistics contain fixed check steps, no response texts.

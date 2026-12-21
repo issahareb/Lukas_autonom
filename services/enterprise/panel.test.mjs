@@ -46,7 +46,7 @@ let browser;
 try {
   provider.listen(0, "127.0.0.1");
   await once(provider, "listening");
-  const config = { panelOrigins: host, panelPort: provider.address().port };
+  const config = { panelOrigins: host, modelPort: provider.address().port, deploymentModels: "openai:gpt-6-luna" };
   await db.start();
   for (const resource of ["/panel", "/panel/review", "/panel/client.js", "/panel/panel.css", "/api/panel/access"])
     assert.notEqual((await get(resource)).status, 200);
