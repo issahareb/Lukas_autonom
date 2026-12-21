@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#f7f8fb" />
+    <meta
+      name="description"
+      content="Prepare an independent benchmark of L.U.K.A.S. from a public project link. Review the pinned source before running anything."
+    />
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="start.css" />
+    <title>Prepare a benchmark · L.U.K.A.S.</title>
+    <script src="catalog.js" defer></script>
+    <script src="start.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="https://issahareb.github.io/Lukas_autonom/">
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="8" fill="#2848cb" />
+          <path
+            d="M7 22h18M9 18v-4m7 4V7m7 11v-8"
+            stroke="#fff"
+            stroke-width="3"
+          />
+        </svg>
+        L.U.K.A.S.
+      </a>
+      <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/README.md">Reviewer guide</a>
+    </header>
+    <main>
+      <p class="eyebrow">Independent review</p>
+      <h1>Prepare a benchmark</h1>
+      <p class="intro">
+        Choose a project or paste a public link. Get a command to download the
+        reviewed source on your own computer.
+      </p>
+      <noscript
+        >JavaScript is off.
+        <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/README.md"
+          >Follow the command-line guide.</a
+        ></noscript
+      >
+      <section class="layout" aria-label="Source and command" id="app" hidden>
+        <div class="select">
+          <label for="link">Benchmark link</label>
+          <div class="entry">
+            <svg
+              width="22"
+              height="22"
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path
+                d="M10 14l4-4M7 11l-2 2a4 4 0 0 0 6 6l2-2m4-4 2-2a4 4 0 0 0-6-6l-2 2"
+              />
+            </svg>
+            <textarea
+              id="link"
+              rows="2"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
+              inputmode="url"
+              spellcheck="false"
+              maxlength="260"
+              placeholder="https://github.com/…"
+              aria-describedby="hint"
+            ></textarea>
+            <button
+              type="button"
+              class="clear"
+              id="clear"
+              aria-label="Clear link"
+            >
+              ×
+            </button>
+          </div>
+          <div class="projects" aria-label="Supported benchmarks" role="group">
+            <button type="button" data-id="swe">Claw-SWE</button>
+            <button type="button" data-id="tau2">τ²-Bench</button>
+            <button type="button" data-id="wild">WildClaw</button>
+          </div>
+          <p id="hint">The link stays in this tab. Never paste an API key.</p>
+          <div class="review" aria-live="polite">
+            <h2 id="title"></h2>
+            <p id="summary"></p>
+            <p id="later"></p>
+            <a id="version"></a>
+          </div>
+        </div>
+        <div class="run">
+          <h2><span>1</span>Save the starter</h2>
+          <p>
+            Use a new private folder. Python 3.11 or later is the only
+            requirement for this step.
+          </p>
+          <div class="actions">
+            <a class="primary" href="prepare.py" download="prepare.py">
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M10 2v10m-4-4 4 4 4-4M3 13v4h14v-4" />
+              </svg>
+              Save prepare.py
+            </a>
+            <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/prepare.py">Read source</a>
+          </div>
+          <h2><span>2</span>Run from that folder</h2>
+          <div class="platform" role="group" aria-label="Operating system">
+            <button type="button" id="unix" aria-pressed="true">
+              macOS / Linux
+            </button>
+            <button type="button" id="windows" aria-pressed="false">
+              Windows
+            </button>
+          </div>
+          <div class="terminal">
+            <code id="command"></code>
+            <button type="button" id="copy" disabled>Copy command</button>
+            <span id="feedback" role="status"></span>
+          </div>
+          <p class="note" id="next"></p>
+        </div>
+      </section>
+      <details>
+        <summary>What can leave my computer?</summary>
+        <p>
+          This page builds a command locally. It does not submit your link. The
+          downloaded Python file requests a fixed public archive from GitHub. If
+          you choose inspection, GitHub receives the repository name for a
+          public file listing. GitHub may record your IP and request.
+        </p>
+        <p>
+          The starter never installs dependencies, runs task code, contacts a
+          model or reports results. A separate evaluation can incur provider
+          costs and send prompts to your chosen model. Check the
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/README.md">reviewer guide</a> first.
+        </p>
+      </details>
+      <details>
+        <summary>Verify the downloaded file</summary>
+        <p>
+          Compare the SHA-256 digest of <code>prepare.py</code> with the value
+          below and confirm the source in
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/prepare.py">commit 6b1827c916fd</a>. A checksum
+          from this page only confirms you downloaded the same file.
+        </p>
+        <code class="digest">4b2544655a80e3c5962a558623fe700845abf140746497ed4e807d448a5e154c</code>
+      </details>
+    </main>
+    <footer>
+      <span>L.U.K.A.S. · Issa Hareb</span>
+      <a href="https://issahareb.github.io/Lukas_autonom/">Benchmark results</a>
+    </footer>
+  </body>
+</html>
