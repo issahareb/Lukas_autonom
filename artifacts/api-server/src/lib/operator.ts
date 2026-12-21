@@ -29,7 +29,7 @@ export type ProfileState = {
 const NEUTRAL = "Betreiber";
 const NAME_MUSTER = /^\p{L}[\p{L} .'-]{0,60}$/u;
 
-let stand: ProfileState | null = null;
+let cachedProfile: ProfileState | null = null;
 
 function validName(name: string | null | undefined): string | null {
   const n = name?.trim().replace(/\s+/g, " ");
@@ -42,18 +42,18 @@ function preferredName(name: string): string {
 }
 
 export function profileNow(): ProfileState | null {
-  return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? null : stand;
+  return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? null : cachedProfile;
 }
 
 /** For tests and after a writing process. */
 export function setProfileState(p: ProfileState | null): void {
-  stand = p;
+  cachedProfile = p;
 }
 
 /** Full name, as entered in the profile (for display and author matching). */
 export function operatorFullName(): string | null {
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return null;
-  return validName(stand?.name) ?? validName(process.env.LUKAS_OWNER_NAME);
+  return validName(cachedProfile?.name) ?? validName(process.env.LUKAS_OWNER_NAME);
 }
 
 export function operatorName(): string {

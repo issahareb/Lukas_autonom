@@ -10,14 +10,14 @@ import type { LukasMood } from "@/components/lukas-avatar";
  */
 const sources = new Map<string, LukasMood>();
 const listener = new Set<() => void>();
-let stand: LukasMood = "idle";
+let currentMood: LukasMood = "idle";
 
 const RANG: Record<LukasMood, number> = { idle: 0, thinking: 1, listening: 2, speaking: 3 };
 
 function newValue() {
   let best: LukasMood = "idle";
   for (const m of sources.values()) if (RANG[m] > RANG[best]) best = m;
-  if (best !== stand) { stand = best; listener.forEach((h) => h()); }
+  if (best !== currentMood) { currentMood = best; listener.forEach((h) => h()); }
 }
 
 export function setLukasState(source: string, state: LukasMood | null) {
@@ -27,7 +27,7 @@ export function setLukasState(source: string, state: LukasMood | null) {
 }
 
 export function useLukasState() {
-  return useSyncExternalStore((h) => { listener.add(h); return () => listener.delete(h); }, () => stand, () => stand);
+  return useSyncExternalStore((h) => { listener.add(h); return () => listener.delete(h); }, () => currentMood, () => currentMood);
 }
 
 /** Reports a condition as long as the component holds it, and cleans up afterwards. */

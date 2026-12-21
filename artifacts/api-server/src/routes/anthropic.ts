@@ -179,18 +179,18 @@ router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (
   try {
     const id = Number(req.params.id);
     const messageId = Number(req.params.messageId);
-    const gut = req.body?.gut;
+    const positive = req.body?.gut;
     const note = typeof req.body?.notiz === "string" ? req.body.notiz : "";
-    if (!Number.isInteger(id) || !Number.isInteger(messageId) || typeof gut !== "boolean") {
+    if (!Number.isInteger(id) || !Number.isInteger(messageId) || typeof positive !== "boolean") {
       return void res.status(400).json({ error: "gut (boolean) erforderlich" });
     }
     const [msg] = await db.select().from(messages).where(eq(messages.id, messageId));
     if (!msg || msg.conversationId !== id || msg.role !== "assistant") {
       return void res.status(404).json({ error: localizedCopy.answerNotFound });
     }
-    await recordRating({ conversationId: id, messageId, gut, notiz: note });
+    await recordRating({ conversationId: id, messageId, gut: positive, notiz: note });
     // In addition, count as acceptance of the order; if this fails, the evaluation remains stored anyway.
-    await reviewFromChatRating(id, messageId, msg.createdAt, gut, note)
+    await reviewFromChatRating(id, messageId, msg.createdAt, positive, note)
       .catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Acceptance not booked"));
     res.status(204).end();
   } catch (err) {
@@ -476,7 +476,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let roundsThoughts: string[] = [];
     const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
     const answerStream=createVerifiedStream(receiptBook,delta=>send({delta}));
-    const reasoningStream=createVerifiedStream(receiptBook,denken=>send({denken}));
+    const reasoningStream=createVerifiedStream(receiptBook,reasoning=>send({denken: reasoning}));
     const streamDeltas = (d: StreamDelta) => {
       // A secret may span arbitrary delta boundaries. Only emit the masked
       // complete answer in isolated mode. Progress and done events remain.

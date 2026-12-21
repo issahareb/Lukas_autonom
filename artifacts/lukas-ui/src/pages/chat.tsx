@@ -101,16 +101,16 @@ function Bubble({
   wartet?: boolean;
   copyText?: string;
   expression?: Expression;
-  onBewerten?: (gut: boolean, note: string) => Promise<boolean>;
+  onBewerten?: (positive: boolean, note: string) => Promise<boolean>;
   children: React.ReactNode;
 }) {
   const t = useT();
   const [assessed, setAssessed] = useState<"gut" | "schlecht" | null>(null);
-  async function score(gut: boolean) {
+  async function score(positive: boolean) {
     if (!onEvaluate || assessed) return;
     // When "down" a sentence, which was not true - that is exactly what lands as a correction in Lukas' prompt.
-    const note = gut ? "" : window.prompt(t("What could be better? (Optional, one sentence is enough)")) ?? "";
-    if (await onEvaluate(gut, note)) setAssessed(gut ? "gut" : "schlecht");
+    const note = positive ? "" : window.prompt(t("What could be better? (Optional, one sentence is enough)")) ?? "";
+    if (await onEvaluate(positive, note)) setAssessed(positive ? "gut" : "schlecht");
   }
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
@@ -334,8 +334,8 @@ export default function Chat() {
 
   // When a new answer arrives, the wait is over.
   useEffect(() => {
-    const letzte = activeConv?.messages?.[activeConv.messages.length - 1];
-    if (pendingOnLateArrival && letzte?.role === "assistant") setPendingOnLateArrival(false);
+    const lastMessage = activeConv?.messages?.[activeConv.messages.length - 1];
+    if (pendingOnLateArrival && lastMessage?.role === "assistant") setPendingOnLateArrival(false);
   }, [activeConv?.messages, pendingOnLateArrival]);
 
   const selectConversation = (id: number | null) => {
@@ -375,13 +375,13 @@ export default function Chat() {
     return token ? { Authorization: `Bearer ${token}` } : {};
   };
 
-  const scoreAnswer = async (messageId: number, gut: boolean, note: string): Promise<boolean> => {
+  const scoreAnswer = async (messageId: number, positive: boolean, note: string): Promise<boolean> => {
     if (!activeId) return false;
     try {
       const res = await fetch(`${BASE}/api/anthropic/conversations/${activeId}/messages/${messageId}/feedback`, {
         method: "POST",
         headers: { ...authHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ gut, notiz: note }),
+        body: JSON.stringify({ gut: positive, notiz: note }),
       });
       return res.ok;
     } catch {
@@ -756,7 +756,7 @@ export default function Chat() {
                         <Fragment key={m.id}>
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
                         <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content} expression={expressionFromSteps(steps)}
-                          onBewerten={!own && typeof m.id === "number" && activeId ? (gut, note) => scoreAnswer(m.id as number, gut, note) : undefined}>
+                          onBewerten={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
                           {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} />}
                           {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
                           {files.length > 0 && (

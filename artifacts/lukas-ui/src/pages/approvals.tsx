@@ -244,10 +244,10 @@ export default function Approvals() {
       {shownRest.length > 0 && <section>
         <div className="workspace-subhead"><h2>{t("Decision history")}</h2><p>{shownRest.length === 1 ? t("1 entry") : t("{n} entries", { n: shownRest.length })}</p></div>
         <div className="approval-history">{shownRest.slice(0, limit).map(r => {
-          const stand = r.expired && r.status === "pending" ? "expired" : r.status;
+          const reviewStatus = r.expired && r.status === "pending" ? "expired" : r.status;
           return <div key={r.id} className="approval-history-row">
             <div><span className="font-mono text-[13px] break-all">{r.tool}</span><time dateTime={r.decidedAt ?? r.createdAt}>{new Date(r.decidedAt ?? r.createdAt).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time></div>
-            <div className="flex flex-wrap gap-2"><Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>{riskLabel(r.riskTier, t)}</Chip><Chip ton={STATUS_TON[stand]}>{approvalLabel(stand, t)}</Chip></div>
+            <div className="flex flex-wrap gap-2"><Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>{riskLabel(r.riskTier, t)}</Chip><Chip ton={STATUS_TON[reviewStatus]}>{approvalLabel(reviewStatus, t)}</Chip></div>
           </div>;
         })}</div>
         {shownRest.length > limit && <button type="button" className="mt-4 min-h-11 w-full rounded-xl bg-muted/60 text-sm" onClick={() => setLimit(n => n + 20)}>{t("Show more decisions")}</button>}

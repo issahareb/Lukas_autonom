@@ -282,11 +282,11 @@ router.get("/lukas/sicherung/export", async (req: Request, res: Response) => {
   let aborted = false;
   req.on("close", () => { aborted = true; });
   try {
-    const stand = await writeExport(async (part) => {
+    const exportSummary = await writeExport(async (part) => {
       if (aborted) throw new Error("Download abgebrochen");
       if (!res.write(part)) await new Promise<void>((ok) => res.once("drain", () => ok()));
     });
-    logger.info(stand, "Lukas export created");
+    logger.info(exportSummary, "Lukas export created");
     res.end();
   } catch (err) {
     logger.error({ err }, "Lukas export failed");

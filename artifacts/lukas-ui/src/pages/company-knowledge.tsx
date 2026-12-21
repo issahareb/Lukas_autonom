@@ -46,10 +46,10 @@ export default function CompanyKnowledge() {
   }, []);
   useEffect(load, [load]);
 
-  const edit = ({ id, titel, inhalt, bereich, oeffentlich }: KnowledgeEntry) => {
+  const edit = ({ id, titel: title, inhalt: content, bereich: section, oeffentlich: isPublic }: KnowledgeEntry) => {
     setImportPending(false);
     setError(null);
-    setDraft({ id, titel, inhalt, bereich, oeffentlich });
+    setDraft({ id, titel: title, inhalt: content, bereich: section, oeffentlich: isPublic });
     // The app shell scrolls independently of the window, including on iOS.
     requestAnimationFrame(() => {
       const field = titleField.current;

@@ -234,7 +234,7 @@ export type OperationResult = {
   schritte?: Array<{ nummer: number; art: string; ok: boolean; info: string }>;
   felder?: string[];
   text?: string;
-  /** A JPEG of visible area, base64 — so Luke SEEs the side. */
+  /** Base64-encoded JPEG of the viewport shown to L.U.K.A.S. */
   bild?: string | null;
 };
 

@@ -18,7 +18,7 @@ export function setEmergencyStopState(active: boolean, reason = ""): void { emer
 export function lockAutoStart(reason: string): void { startupLock = reason; }
 export function startupLockReason(): string | null { return startupLock; }
 
-/** Can Luke start something on his own? */
+/** Can L.U.K.A.S. start work autonomously? */
 export function autoStartBlocked(): boolean { return emergencyStop.aktiv || startupLock !== null; }
 
 export function emergencyStopNotice(tool: string): string {

@@ -1,19 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { withContinuation } from "@workspace/lukas-core/model/continuation";
-/*
- * LUKAS AS CODING AGENT FOR SWE-BENCHMARKS (Claw-SWE-Bench, own tasks). No second agent next to
- * Lukas, but Lukas' own building blocks: - Model choice, prompt cache, fallbacks: callLukasModel /
- * directRoute("code") - shorts of old results with reference: verdichteWerkzeugErgebnisse +
- * lies_ergebnis - Repeat and circle detection: working loop.Notes - lift the depth of thought only
- * after missed rounds: effort "high" after two missed round (or fixed, with
- * LUKAS_SWE_REASONING_EFFORT, e.g. "xhigh" as in the protocol of the Claw-SWE-Bench rankings) -
- * context window wavers with the difficulty: context controller (level 0-2), raised by reading,
- * full window, missed rounds, long work - proof of success before "finish": finish only with patch
- * and checking after the last change New are only the tools for a repository. They run on `docker
- * exec` The container does not need a network — the model speaks only the host. Call: node
- * lukas-coder.mjs --container NAME --prompt-file DATEI --out ORDNER [--workdir /testbed]
- * [--timeout SEKUNDEN] [- -max-turns N]
+/**
+ * L.U.K.A.S. uses its usual model route, tool result store, loop hints and
+ * adaptive context for SWE tasks. Repository tools run inside the task
+ * container. Only the host needs access to a model provider.
+ *
+ * The adapter can pin reasoning effort for every round. A finish request
+ * needs a patch and a check that ran after the last edit.
+ *
+ * node lukas-coder.mjs --container NAME --prompt-file FILE --out DIR
+ *   [--workdir /testbed] [--timeout SECONDS] [--max-turns N]
  */
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
@@ -40,17 +37,17 @@ export type CoderOptions = {
   timeoutSek?: number;
   maxRunden?: number;
   /** For tests: execute commands without Docker. */
-  ausfuehren?: (befehl: string, eingabe?: string, timeoutMs?: number) => Promise<{ code: number; out: string }>;
-  /** For tests: Replace model. */
+  ausfuehren?: (command: string, input?: string, timeoutMs?: number) => Promise<{ code: number; out: string }>;
+  /** Override the model in offline tests. */
   modell?: typeof callLukasModel;
-  /** Pause before the first repetition after a model error (tests: 0). */
+  /** Initial retry delay after a model error. Tests use zero. */
   wiederholPauseMs?: number;
 };
 
 const MAX_OUTPUT = 12_000;
-// Calling a test point (module tests), not just a script.
-const TESTLAEUFER = /\b(pytest|py\.test|runtests\.py|tox|nox|unittest|go\s+test|cargo\s+(test|nextest)|npm\s+(run\s+)?test|npx\s+(jest|vitest|mocha)|yarn\s+(run\s+)?test|pnpm\s+(run\s+)?test|jest|vitest|mocha|mvn\b|gradlew?\b|rspec|rake\s+test|bundle\s+exec|phpunit|composer\s+test|ctest|make\s+(test|check)|meson\s+test|dotnet\s+test|sbt\s+test)/;
-const TESTPFAD = /(^|\/)(tests?|testing|__tests__|spec)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go|rs|rb|js|ts)$|\.(spec|test)\.[jt]sx?$|Test\.java$/;
+// Identify test runners separately from ordinary shell commands.
+const TEST_RUNNER = /\b(pytest|py\.test|runtests\.py|tox|nox|unittest|go\s+test|cargo\s+(test|nextest)|npm\s+(run\s+)?test|npx\s+(jest|vitest|mocha)|yarn\s+(run\s+)?test|pnpm\s+(run\s+)?test|jest|vitest|mocha|mvn\b|gradlew?\b|rspec|rake\s+test|bundle\s+exec|phpunit|composer\s+test|ctest|make\s+(test|check)|meson\s+test|dotnet\s+test|sbt\s+test)/;
+const TEST_PATH = /(^|\/)(tests?|testing|__tests__|spec)\/|(^|\/)test_[^/]*\.py$|_test\.(py|go|rs|rb|js|ts)$|\.(spec|test)\.[jt]sx?$|Test\.java$/;
 
 export const SYSTEM = `You are Lukas, an autonomous software engineer. You fix a real issue in the repository at {WORKDIR} inside a sandbox without network access.
 
@@ -85,70 +82,70 @@ const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 export function truncateOutput(text: string, max = MAX_OUTPUT): string {
   if (text.length <= max) return text;
-  const kopf = Math.floor(max * 0.4);
-  const fuss = max - kopf;
-  return `${text.slice(0, kopf)}\n\n[... ${text.length - max} characters omitted ...]\n\n${text.slice(text.length - fuss)}`;
+  const headLength = Math.floor(max * 0.4);
+  const tailLength = max - headLength;
+  return `${text.slice(0, headLength)}\n\n[... ${text.length - max} characters omitted ...]\n\n${text.slice(text.length - tailLength)}`;
 }
 
-export function isTestPath(pfad: string, workdir: string): boolean {
-  const rel = pfad.startsWith(workdir + "/") ? pfad.slice(workdir.length + 1) : pfad.startsWith("/") ? null : pfad;
-  return rel !== null && TESTPFAD.test(rel);
+export function isTestPath(path: string, workdir: string): boolean {
+  const rel = path.startsWith(workdir + "/") ? path.slice(workdir.length + 1) : path.startsWith("/") ? null : path;
+  return rel !== null && TEST_PATH.test(rel);
 }
 
-function dockerAusfuehren(container: string, workdir: string) {
-  return (befehl: string, eingabe?: string, timeoutMs = 180_000) => new Promise<{ code: number; out: string }>((resolve) => {
+function dockerExecutor(container: string, workdir: string) {
+  return (command: string, input?: string, timeoutMs = 180_000) => new Promise<{ code: number; out: string }>((resolve) => {
     // Conda environment of the SWE bench images, if any; otherwise harmless.
-    const vorspann = "source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || true; ";
+    const activateEnvironment = "source /opt/miniconda3/bin/activate testbed >/dev/null 2>&1 || true; ";
     // Killing just the Docker client can leave a test running in /testbed.
     // The pinned runner checks GNU timeout in every image during preparation.
     const limit = process.env.CLAW_SINGLE_PASS === "1"
       ? ["timeout", "-k", "5s", Math.max(0.1, timeoutMs / 1000) + "s"] : [];
-    const p = spawn("docker", ["exec", "-i", "-w", workdir, container, ...limit, "bash", "-c", vorspann + befehl], { stdio: ["pipe", "pipe", "pipe"] });
-    const teile: Buffer[] = [];
-    let groesse = 0;
-    const sammle = (b: Buffer) => { if (groesse < 4_000_000) { teile.push(b); groesse += b.length; } };
-    p.stdout.on("data", sammle);
-    p.stderr.on("data", sammle);
+    const p = spawn("docker", ["exec", "-i", "-w", workdir, container, ...limit, "bash", "-c", activateEnvironment + command], { stdio: ["pipe", "pipe", "pipe"] });
+    const chunks: Buffer[] = [];
+    let byteCount = 0;
+    const collect = (b: Buffer) => { if (byteCount < 4_000_000) { chunks.push(b); byteCount += b.length; } };
+    p.stdout.on("data", collect);
+    p.stderr.on("data", collect);
     const t = setTimeout(() => { p.kill("SIGKILL"); }, timeoutMs + (limit.length ? 7_000 : 0));
     p.on("error", () => { clearTimeout(t); resolve({ code: 127, out: "Container command could not start." }); });
     p.stdin.on("error", () => { /* An early container exit closes the input pipe. */ });
     p.on("close", (code, signal) => {
       clearTimeout(t);
-      const out = Buffer.concat(teile).toString("utf8");
+      const out = Buffer.concat(chunks).toString("utf8");
       resolve({ code: signal === "SIGKILL" ? 124 : code ?? 1, out: signal === "SIGKILL" ? `${out}\n[timeout after ${Math.round(timeoutMs / 1000)}s]` : out });
     });
-    if (eingabe !== undefined) p.stdin.end(eingabe); else p.stdin.end();
+    if (input !== undefined) p.stdin.end(input); else p.stdin.end();
   });
 }
 
 export async function solveTask(o: CoderOptions): Promise<{ finish: string; runden: number; patch: string; usage: Record<string, number>; dauerSek: number }> {
-  return withResultStore(() => loeseIsoliert(o));
+  return withResultStore(() => solveIsolatedTask(o));
 }
 
-async function loeseIsoliert(o: CoderOptions) {
+async function solveIsolatedTask(o: CoderOptions) {
   const workdir = o.workdir ?? "/testbed";
-  const dispatch = o.ausfuehren ?? dockerAusfuehren(o.container, workdir);
-  const modell = o.modell ?? callLukasModel;
+  const dispatch = o.ausfuehren ?? dockerExecutor(o.container, workdir);
+  const model = o.modell ?? callLukasModel;
   const deadline = Date.now() + (o.timeoutSek ?? 3000) * 1000;
   const exec = (command: string, input?: string, timeout = 180_000) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) return Promise.resolve({code: 124, out: "Task time limit reached."});
     return dispatch(command, input, Math.min(remaining, timeout));
   };
-  const maxRunden = o.maxRunden ?? 150;
+  const maxRounds = o.maxRunden ?? 150;
   mkdirSync(o.out, { recursive: true });
-  const protokoll = join(o.out, "transcript.jsonl");
+  const transcriptPath = join(o.out, "transcript.jsonl");
   const meter = taskMeter(o.out);
-  writeFileSync(protokoll, "", { mode: 0o600, flag: "wx" });
-  const log = (e: unknown) => appendFileSync(protokoll, JSON.stringify(e) + "\n");
+  writeFileSync(transcriptPath, "", { mode: 0o600, flag: "wx" });
+  const log = (e: unknown) => appendFileSync(transcriptPath, JSON.stringify(e) + "\n");
 
-  const pfad = (p: unknown) => {
+  const resolvePath = (p: unknown) => {
     const s = String(p ?? "").trim() || ".";
     return s.startsWith("/") ? s : `${workdir}/${s.replace(/^\.\//, "")}`;
   };
-  let letzteAenderung = -1;
-  let letztePruefung = -1;
-  let letzterTestlauf = -1;
+  let lastEdit = -1;
+  let lastCheck = -1;
+  let lastTestRun = -1;
   let lastCheckPrompt = -1;
   let lastSuitePrompt = -1;
   let lastFailedTest = -1;
@@ -156,67 +153,72 @@ async function loeseIsoliert(o: CoderOptions) {
   let actionIndex = 0;
   let onlyNewFiles = false;
   let verification = "unknown";
-  let runde = 0;
+  let round = 0;
 
-  async function werkzeug(name: string, a: Record<string, unknown>): Promise<{ text: string; ok: boolean; ende?: string }> {
+  async function runTool(name: string, a: Record<string, unknown>): Promise<{ text: string; ok: boolean; ende?: string }> {
     switch (name) {
       case "bash": {
-        const sek = Math.min(900, Math.max(5, Number(a.timeout) || 180));
-        const r = await exec(String(a.command ?? ""), undefined, sek * 1000);
+        const seconds = Math.min(900, Math.max(5, Number(a.timeout) || 180));
+        const r = await exec(String(a.command ?? ""), undefined, seconds * 1000);
         const command = String(a.command);
         if (/\b(?:git\s+(?:apply|restore|reset|checkout)|apply_patch|patch|sed\s+-\w*i|gofmt\s+-w)\b/.test(command)) {
-          letzteAenderung = actionIndex;
+          lastEdit = actionIndex;
         }
-        if (r.code === 0) letztePruefung = actionIndex;
-        if (TESTLAEUFER.test(command)) {
-          if (r.code === 0) letzterTestlauf = actionIndex;
+        if (r.code === 0) lastCheck = actionIndex;
+        if (TEST_RUNNER.test(command)) {
+          if (r.code === 0) lastTestRun = actionIndex;
           else lastFailedTest = actionIndex;
         }
         return { text: truncateOutput(`exit code: ${r.code}\n${r.out}`), ok: r.code === 0 };
       }
       case "read_file": {
         const start = Math.max(1, Number(a.start_line) || 1);
-        const ende = Math.min(start + 399, Number(a.end_line) || start + 399);
-        const r = await exec(`f=${q(pfad(a.path))}; [ -f "$f" ] || { echo "no such file: $f"; exit 2; }; n=$(wc -l < "$f"); echo "[$f: lines ${start}-${ende} of $n]"; awk 'NR>=${start} && NR<=${ende} { printf "%6d\\t%s\\n", NR, $0 }' "$f"`);
+        const endLine = Math.min(start + 399, Number(a.end_line) || start + 399);
+        const r = await exec(`f=${q(resolvePath(a.path))}; [ -f "$f" ] || { echo "no such file: $f"; exit 2; }; n=$(wc -l < "$f"); echo "[$f: lines ${start}-${endLine} of $n]"; awk 'NR>=${start} && NR<=${endLine} { printf "%6d\\t%s\\n", NR, $0 }' "$f"`);
         return { text: truncateOutput(r.out, 24_000), ok: r.code === 0 };
       }
       case "search": {
         const glob = a.glob ? `--include=${q(String(a.glob))}` : "";
-        const r = await exec(`grep -rnEI ${glob} --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=target --exclude-dir=__pycache__ -e ${q(String(a.pattern ?? ""))} ${q(pfad(a.path ?? "."))} | head -200; true`);
+        const r = await exec(`grep -rnEI ${glob} --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=target --exclude-dir=__pycache__ -e ${q(String(a.pattern ?? ""))} ${q(resolvePath(a.path ?? "."))} | head -200; true`);
         return { text: truncateOutput(r.out.trim() || "no matches", 16_000), ok: true };
       }
       case "list_dir": {
-        const tiefe = Math.min(4, Math.max(1, Number(a.depth) || 2));
-        const r = await exec(`find ${q(pfad(a.path ?? "."))} -maxdepth ${tiefe} \\( -name .git -o -name node_modules -o -name __pycache__ -o -name target -o -name '.*' \\) -prune -o -print | head -400`);
+        const depth = Math.min(4, Math.max(1, Number(a.depth) || 2));
+        const r = await exec(`find ${q(resolvePath(a.path ?? "."))} -maxdepth ${depth} \\( -name .git -o -name node_modules -o -name __pycache__ -o -name target -o -name '.*' \\) -prune -o -print | head -400`);
         return { text: truncateOutput(r.out, 16_000), ok: r.code === 0 };
       }
       case "str_replace": {
-        const p = pfad(a.path);
+        const p = resolvePath(a.path);
         if (isTestPath(p, workdir)) return { text: `Refused: ${p} is a test file. Do not modify tests; fix the source.`, ok: false };
-        const alt = String(a.old_str ?? "");
-        const neu = String(a.new_str ?? "");
-        if (!alt) return { text: "old_str must not be empty.", ok: false };
+        const oldText = String(a.old_str ?? "");
+        const newText = String(a.new_str ?? "");
+        if (!oldText) return { text: "old_str must not be empty.", ok: false };
         const r = await exec(`cat ${q(p)}`);
         if (r.code !== 0) return { text: `cannot read ${p}: ${r.out.slice(0, 300)}`, ok: false };
         if (Buffer.byteLength(r.out) >= 4_000_000) {
           return { text: "File exceeds the safe editor limit. Use a scoped in-container edit and inspect the diff.", ok: false };
         }
-        const n = r.out.split(alt).length - 1;
-        if (n !== 1) return { text: n === 0 ? `old_str not found in ${p}. Re-read the exact lines (whitespace matters).` : `old_str occurs ${n} times in ${p}; include more context to make it unique.`, ok: false };
-        const inhalt = r.out.replace(alt, () => neu);
-        const w = await exec(`cat > ${q(p)}`, inhalt);
+        const offset = r.out.indexOf(oldText);
+        if (offset < 0) return { text: `old_str not found in ${p}. Re-read the exact lines (whitespace matters).`, ok: false };
+        // Start one character later so overlapping matches also block the edit.
+        if (r.out.indexOf(oldText, offset + 1) !== -1) {
+          return { text: `old_str occurs more than once in ${p}; include more context to make it unique.`, ok: false };
+        }
+        const updatedText = r.out.slice(0, offset) + newText + r.out.slice(offset + oldText.length);
+        const w = await exec(`cat > ${q(p)}`, updatedText);
         if (w.code !== 0) return { text: `write failed: ${w.out.slice(0, 300)}`, ok: false };
-        letzteAenderung = actionIndex;
-        const zeile = inhalt.slice(0, inhalt.indexOf(neu)).split("\n").length;
-        const zeilen = inhalt.split("\n");
-        const von = Math.max(0, zeile - 4), bis = Math.min(zeilen.length, zeile + neu.split("\n").length + 3);
-        return { text: `Edited ${p}. Lines ${von + 1}-${bis} now:\n${zeilen.slice(von, bis).map((l, i) => `${String(von + i + 1).padStart(6)}\t${l}`).join("\n")}`, ok: true };
+        lastEdit = actionIndex;
+        // The replacement can be empty or already present elsewhere in the file.
+        const line = r.out.slice(0, offset).split("\n").length;
+        const lines = updatedText.split("\n");
+        const from = Math.max(0, line - 4), to = Math.min(lines.length, line + newText.split("\n").length + 3);
+        return { text: `Edited ${p}. Lines ${from + 1}-${to} now:\n${lines.slice(from, to).map((l, i) => `${String(from + i + 1).padStart(6)}\t${l}`).join("\n")}`, ok: true };
       }
       case "create_file": {
-        const p = pfad(a.path);
+        const p = resolvePath(a.path);
         if (isTestPath(p, workdir)) return { text: `Refused: ${p} is a test path. Put reproduction scripts under /tmp.`, ok: false };
         const w = await exec(`mkdir -p "$(dirname ${q(p)})" && cat > ${q(p)}`, String(a.content ?? ""));
-        if (w.code === 0 && p.startsWith(workdir + "/")) letzteAenderung = actionIndex;
+        if (w.code === 0 && p.startsWith(workdir + "/")) lastEdit = actionIndex;
         return { text: w.code === 0 ? `Wrote ${p}.` : `write failed: ${w.out.slice(0, 300)}`, ok: w.code === 0 };
       }
       case "lies_ergebnis":
@@ -226,19 +228,19 @@ async function loeseIsoliert(o: CoderOptions) {
         if (status.code !== 0) return { text: "Cannot check repository status. Repair the checkout before finishing.", ok: false };
         if (!status.out.trim()) return { text: "Not accepted: the repository has no changes. The issue is not resolved yet — make the fix first.", ok: false };
         onlyNewFiles = status.out.trimEnd().split("\n").every(line => line.startsWith("?? "));
-        if (lastFailedTest > Math.max(acknowledgedFailure, letzterTestlauf, letzteAenderung)) {
+        if (lastFailedTest > Math.max(acknowledgedFailure, lastTestRun, lastEdit)) {
           acknowledgedFailure = lastFailedTest;
           return { text: "Not accepted yet: the last test command failed. Inspect its output, fix the regression and rerun. If blocked by the environment, verify with an isolated reproduction and document the limitation.", ok: false };
         }
-        if (letzteAenderung >= 0 && letztePruefung < letzteAenderung && lastCheckPrompt !== letzteAenderung) {
-          lastCheckPrompt = letzteAenderung;
+        if (lastEdit >= 0 && lastCheck < lastEdit && lastCheckPrompt !== lastEdit) {
+          lastCheckPrompt = lastEdit;
           return { text: "Not accepted yet: you edited code after your last verification run. Run the reproduction and the closest tests once more, then finish.", ok: false };
         }
-        if (letzteAenderung >= 0 && letzterTestlauf < letzteAenderung && lastSuitePrompt !== letzteAenderung) {
-          lastSuitePrompt = letzteAenderung;
+        if (lastEdit >= 0 && lastTestRun < lastEdit && lastSuitePrompt !== lastEdit) {
+          lastSuitePrompt = lastEdit;
           return { text: "Not accepted yet: no existing tests were run after your last edit. Run the closest existing tests and fix any regression. Confirm your reproduction passes.", ok: false };
         }
-        verification = letzterTestlauf > Math.max(lastFailedTest, letzteAenderung) ? "test_command_passed" : "unverified";
+        verification = lastTestRun > Math.max(lastFailedTest, lastEdit) ? "test_command_passed" : "unverified";
         return { text: "Accepted.", ok: true, ende: String(a.summary ?? "") };
       }
       default:
@@ -251,161 +253,145 @@ async function loeseIsoliert(o: CoderOptions) {
     { role: "system", content: SYSTEM.replace("{WORKDIR}", workdir) },
     { role: "user", content: o.aufgabe },
   ];
-  const schleife = new AgentLoop();
-  let fehlrunden = 0;
-  let ende = "max_turns";
+  const loop = new AgentLoop();
+  let failedRounds = 0;
+  let finishReason = "max_turns";
   let roundsWithoutTools = 0;
-  /*
-   * Output limit: Thinking models sometimes consume them completely with thinking and then deliver
-   * neither text nor tool call. It therefore does not count as "without a tool"; the limit is
-   * doubled (up to 65536) and the model is asked to think and act narrowly.
-   */
-  let ausgabeGrenze = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
-  let abgeschnitten = 0;
+  // Some models spend the entire output allowance on reasoning. A truncated
+  // turn has its own recovery path and does not count as a tool-free reply.
+  let outputLimit = Number(process.env.LUKAS_SWE_MAX_OUTPUT ?? 32768);
+  let truncatedTurns = 0;
   // Turn off for comparison with the old behavior (LUKAS_SWE_DENKWEG=0).
-  const denkwegBehalten = process.env.LUKAS_SWE_DENKWEG !== "0";
-  // Fixed mindset for each round instead of raising after missed rounds, for runs according to the
-  // protocol of the rankings, whose agents ran with "xhigh".
-  const festeDenktiefe = parseReasoningEffort(process.env.LUKAS_SWE_REASONING_EFFORT);
-  // Dynamic context window: rises at signs of a difficult task, starts small again at the next task.
-  // LUKAS_SWE_KONTEXT=holds it at level 0 (comparison with the old behavior).
-  const kontext = new ContextController(process.env.LUKAS_SWE_KONTEXT === "fest");
-  let fensterVoll = false;
-  /*
-   * Time feeling: a thinking model often takes half a minute or more per move, and without a clue it
-   * explores to the point of hard breaking and never gives a patch, so it knows its budget from the
-   * start, and a clue comes to fixed brands (50%, 75%, 90% of the time). The first two only, as long
-   * as there is no change to the code base.
-   */
+  const retainReasoning = process.env.LUKAS_SWE_DENKWEG !== "0";
+  // A fixed level keeps the reasoning effort comparable across rounds.
+  const fixedEffort = parseReasoningEffort(process.env.LUKAS_SWE_REASONING_EFFORT);
+  // Each task starts with a fresh window. The legacy value "fest" pins tier zero.
+  const context = new ContextController(process.env.LUKAS_SWE_KONTEXT === "fest");
+  let windowFull = false;
+  // Check elapsed time at 50%, 75% and 90%. The first two reminders only
+  // apply if the tracked files are still unchanged.
   const budgetMs = Math.max(1, deadline - start);
-  const zeitMarken = [
+  const timeChecks = [
     { anteil: 0.5, nurOhneAenderung: true, text: (m: number) => `[system] Half of your time is used (~${m} min left) and no change is applied yet. Stop exploring: decide on the most likely root cause now and implement the fix within the next few turns, then verify it.` },
     { anteil: 0.75, nurOhneAenderung: true, text: (m: number) => `[system] Only ~${m} min left and still no change applied. Apply your best fix now, even if not fully verified: an unapplied fix counts as no solution.` },
     { anteil: 0.9, nurOhneAenderung: false, text: (m: number) => `[system] ~${m} min left. Make sure your fix is applied, run the most relevant test once, then call finish.` },
   ];
-  let naechsteMarke = 0;
-  /*
-   * Change of course: Ungeloeste tasks ran in the median 100+ laps along a false assumption. At
-   * fixed laps (standard 40 and 80) stop once: reformulate expectations, check documents, name
-   * alternative.
-   */
-  const reflexionsRunden = new Set((process.env.LUKAS_SWE_REFLEXION_RUNDEN ?? "40,80").split(",").map((x) => Number(x.trim())).filter((x) => x > 0));
+  let nextTimeCheck = 0;
+  // Periodically invite the model to reconsider an unproductive hypothesis.
+  const reflectionRounds = new Set((process.env.LUKAS_SWE_REFLEXION_RUNDEN ?? "40,80").split(",").map((x) => Number(x.trim())).filter((x) => x > 0));
   convo.push({ role: "user", content: `[system] Time budget: about ${Math.round(budgetMs / 60000)} minutes wall clock in total; each turn takes time. Aim to have a fix applied by the halfway point.` });
 
-  for (runde = 0; runde < maxRunden; runde++) {
-    if (Date.now() > deadline) { ende = "timeout"; break; }
-    const restMin = Math.round((deadline - Date.now()) / 60000);
-    while (naechsteMarke < zeitMarken.length && (Date.now() - start) / budgetMs >= zeitMarken[naechsteMarke].anteil) {
-      const marke = zeitMarken[naechsteMarke++];
-      const geaendert = marke.nurOhneAenderung ? (await exec("git diff --stat")).out.trim().length > 0 : false;
-      if (!geaendert) {
-        convo.push({ role: "user", content: marke.text(restMin) });
-        log({ runde, zeitmarke: marke.anteil, restMin });
+  for (round = 0; round < maxRounds; round++) {
+    if (Date.now() > deadline) { finishReason = "timeout"; break; }
+    const remainingMinutes = Math.round((deadline - Date.now()) / 60000);
+    while (nextTimeCheck < timeChecks.length && (Date.now() - start) / budgetMs >= timeChecks[nextTimeCheck].anteil) {
+      const checkpoint = timeChecks[nextTimeCheck++];
+      const hasChanges = checkpoint.nurOhneAenderung ? (await exec("git diff --stat")).out.trim().length > 0 : false;
+      if (!hasChanges) {
+        convo.push({ role: "user", content: checkpoint.text(remainingMinutes) });
+        log({ runde: round, zeitmarke: checkpoint.anteil, restMin: remainingMinutes });
       }
     }
-    if (reflexionsRunden.has(runde)) {
-      convo.push({ role: "user", content: `[system] ${runde} turns used and the issue is not resolved yet. Step back before the next action: (1) restate in one sentence the exact behavior the issue expects; (2) does your reproduction script check exactly that, and does it pass? (3) list the evidence for your current root-cause hypothesis and name one alternative cause. If the evidence is weak or the reproduction still fails, change course now instead of adding workarounds.` });
-      log({ runde, reflexion: runde });
+    if (reflectionRounds.has(round)) {
+      convo.push({ role: "user", content: `[system] ${round} turns used and the issue is not resolved yet. Step back before the next action: (1) restate in one sentence the exact behavior the issue expects; (2) does your reproduction script check exactly that, and does it pass? (3) list the evidence for your current root-cause hypothesis and name one alternative cause. If the evidence is weak or the reproduction still fails, change course now instead of adding workarounds.` });
+      log({ runde: round, reflexion: round });
     }
-    if (runde === maxRunden - 5 || (restMin <= 5 && restMin > 0 && runde % 5 === 0)) {
-      convo.push({ role: "user", content: `[system] Little budget left (${maxRunden - runde} turns, ~${restMin} min). Converge: make sure your fix is applied and verified, then call finish.` });
+    if (round === maxRounds - 5 || (remainingMinutes <= 5 && remainingMinutes > 0 && round % 5 === 0)) {
+      convo.push({ role: "user", content: `[system] Little budget left (${maxRounds - round} turns, ~${remainingMinutes} min). Converge: make sure your fix is applied and verified, then call finish.` });
     }
     const route = directRoute("code");
-    /*
-     * A single provider error (overload, timeout, disconnected connection) must not end the entire
-     * task: up to four attempts with a growing break, always on the same model (no change to an
-     * unequipped replacement). Every mistake is in the Minutes.
-     */
-    const effort = reasoningEffortForRound(festeDenktiefe, fehlrunden, abgeschnitten);
+    // Retry transient model errors on the same route. Log every attempt.
+    // Access, billing, accounting and deadline failures stop further calls.
+    const effort = reasoningEffortForRound(fixedEffort, failedRounds, truncatedTurns);
     let r;
-    for (let versuch = 1; ; versuch++) {
+    for (let attempt = 1; ; attempt++) {
       try {
-        r = await meter.call(runde, versuch, route.provider + ":" + route.model, effort, () => modell({
+        r = await meter.call(round, attempt, route.provider + ":" + route.model, effort, () => model({
           signal: AbortSignal.timeout(Math.max(1, Math.min(2_147_483_647, deadline - Date.now()))),
           quelle: "sonstige", cacheKey: `lukas-swe-${o.container}`, route, tools: TOOLS, allowFallback: false,
-          messages: compactToolResults(convo, true, kontext.einstellung), maxTokens: ausgabeGrenze,
-          kontext: kontext.einstellung,
+          messages: compactToolResults(convo, true, context.einstellung), maxTokens: outputLimit,
+          kontext: context.einstellung,
           ...(effort ? { effort } : {}),
         }));
         break;
       } catch (err) {
-        const fehler = err instanceof Error ? err.message : String(err);
-        log({ runde, versuch, fehler, model: `${route.provider}:${route.model}`, requestedEffort: effort ?? null });
-        const status = /^(?:Lokales Modell |Local model |HTTP )(401|402|403)(?:\D|$)/i.exec(fehler)?.[1];
-        if (status) { ende = status === "402" ? "billing_blocked" : "access_blocked"; break; }
-        const pause = (o.wiederholPauseMs ?? Number(process.env.LUKAS_SWE_WIEDERHOL_MS ?? 5000)) * 4 ** (versuch - 1);
-        if (meter.writeFailed || versuch >= 4 || Date.now() + pause > deadline) break;
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        log({ runde: round, versuch: attempt, fehler: errorMessage, model: `${route.provider}:${route.model}`, requestedEffort: effort ?? null });
+        const status = /^(?:Lokales Modell |Local model |HTTP )(401|402|403)(?:\D|$)/i.exec(errorMessage)?.[1];
+        if (status) { finishReason = status === "402" ? "billing_blocked" : "access_blocked"; break; }
+        const pause = (o.wiederholPauseMs ?? Number(process.env.LUKAS_SWE_WIEDERHOL_MS ?? 5000)) * 4 ** (attempt - 1);
+        if (meter.writeFailed || attempt >= 4 || Date.now() + pause > deadline) break;
         await new Promise((ok) => setTimeout(ok, pause));
       }
     }
-    if (!r) { if (ende === "max_turns") ende = Date.now() >= deadline ? "timeout" : "model_error"; break; }
-    schleife.verbucht(r.usage);
-    if (meter.writeFailed) { ende = "evidence_error"; break; }
-    fensterVoll = r.kontextVoll === true;
-    log({ runde, model: `${r.route.provider}:${r.route.model}`, requestedEffort: effort ?? null, text: r.content, calls: r.toolCalls, usage: r.usage });
+    if (!r) { if (finishReason === "max_turns") finishReason = Date.now() >= deadline ? "timeout" : "model_error"; break; }
+    loop.verbucht(r.usage);
+    if (meter.writeFailed) { finishReason = "evidence_error"; break; }
+    windowFull = r.kontextVoll === true;
+    log({ runde: round, model: `${r.route.provider}:${r.route.model}`, requestedEffort: effort ?? null, text: r.content, calls: r.toolCalls, usage: r.usage });
 
-    if (r.toolCalls.length === 0 && !r.content && (r.usage?.raus ?? 0) >= ausgabeGrenze && abgeschnitten < 4) {
-      abgeschnitten++;
-      ausgabeGrenze = Math.min(65536, ausgabeGrenze * 2);
-      log({ runde, abgeschnitten, neueGrenze: ausgabeGrenze });
+    if (r.toolCalls.length === 0 && !r.content && (r.usage?.raus ?? 0) >= outputLimit && truncatedTurns < 4) {
+      truncatedTurns++;
+      outputLimit = Math.min(65536, outputLimit * 2);
+      log({ runde: round, abgeschnitten: truncatedTurns, neueGrenze: outputLimit });
       convo.push({ role: "user", content: "[system] Your previous reply hit the output limit while still reasoning, so nothing was sent. Keep your reasoning short and make one concrete tool call now." });
       continue;
     }
-    // Thinking back into the course: the model thinks further instead of new.
-    const fortsetzen = (m: ChatMessage) => denkwegBehalten ? withContinuation(m, r) : m;
+    // Preserve the provider’s continuation state when reasoning is retained.
+    const continueReasoning = (m: ChatMessage) => retainReasoning ? withContinuation(m, r) : m;
     if (r.toolCalls.length === 0) {
-      convo.push(fortsetzen({ role: "assistant", content: r.content || "" }));
-      if (++roundsWithoutTools >= 3) { ende = "no_tool_calls"; break; }
+      convo.push(continueReasoning({ role: "assistant", content: r.content || "" }));
+      if (++roundsWithoutTools >= 3) { finishReason = "no_tool_calls"; break; }
       convo.push({ role: "user", content: "[system] Continue autonomously with the tools. When the fix is applied and verified, call finish." });
       continue;
     }
     roundsWithoutTools = 0;
-    abgeschnitten = 0;
-    convo.push(fortsetzen({
+    truncatedTurns = 0;
+    convo.push(continueReasoning({
       role: "assistant", content: r.content || null,
       tool_calls: r.toolCalls.map((tc) => ({ id: tc.id, type: "function" as const, function: { name: tc.name, arguments: tc.arguments } })),
     }));
-    const hinweise = schleife.hinweise(r.toolCalls);
-    let alleGescheitert = true;
-    let fertig: string | undefined;
+    const hints = loop.hinweise(r.toolCalls);
+    let allFailed = true;
+    let summary: string | undefined;
     for (const tc of r.toolCalls) {
       actionIndex++;
-      let ergebnis: { text: string; ok: boolean; ende?: string };
+      let toolResult: { text: string; ok: boolean; ende?: string };
       try {
         const a = toolArguments(tc.arguments || "{}");
         const tool = TOOLS.find(t => t.type === "function" && t.function.name === tc.name);
         const required = tool?.type === "function" ? tool.function.parameters?.required : undefined;
         if (!a || (Array.isArray(required) && required.some(key =>
           typeof a[key] !== "string" || (!["content", "new_str"].includes(key) && !(a[key] as string).trim())))) {
-          ergebnis = { text: "Invalid or ambiguous tool arguments. Provide all required fields exactly once.", ok: false };
+          toolResult = { text: "Invalid or ambiguous tool arguments. Provide all required fields exactly once.", ok: false };
         } else if (tc.name === "finish" && tc !== r.toolCalls.at(-1)) {
-          ergebnis = { text: "Finish must follow all other actions.", ok: false };
+          toolResult = { text: "Finish must follow all other actions.", ok: false };
         } else {
-          ergebnis = await werkzeug(tc.name, a);
+          toolResult = await runTool(tc.name, a);
         }
       }
-      catch (err) { ergebnis = { text: `Error: ${err instanceof Error ? err.message : String(err)}`, ok: false }; }
-      if (ergebnis.ok) alleGescheitert = false;
-      if (ergebnis.ende !== undefined) fertig = ergebnis.ende;
-      convo.push({ role: "tool", tool_call_id: tc.id, content: ergebnis.text });
-      log({ runde, tool: tc.name, ok: ergebnis.ok, ergebnis: ergebnis.text.slice(0, 2000) });
+      catch (err) { toolResult = { text: `Error: ${err instanceof Error ? err.message : String(err)}`, ok: false }; }
+      if (toolResult.ok) allFailed = false;
+      if (toolResult.ende !== undefined) summary = toolResult.ende;
+      convo.push({ role: "tool", tool_call_id: tc.id, content: toolResult.text });
+      log({ runde: round, tool: tc.name, ok: toolResult.ok, ergebnis: toolResult.text.slice(0, 2000) });
     }
-    for (const h of hinweise) convo.push({ role: "user", content: `[system] ${h.content}` });
-    fehlrunden = alleGescheitert ? fehlrunden + 1 : 0;
-    if (fertig !== undefined) { ende = "stop"; log({ runde, finish: fertig }); break; }
-    for (const signal of roundContextSignals({ runde, werkzeuge: r.toolCalls.map((tc) => tc.name), fensterVoll, fehlrunden })) {
-      if (kontext.melde(signal, runde)) log({ runde, kontextStufe: kontext.einstellung.stufe, signal });
+    for (const h of hints) convo.push({ role: "user", content: `[system] ${h.content}` });
+    failedRounds = allFailed ? failedRounds + 1 : 0;
+    if (summary !== undefined) { finishReason = "stop"; log({ runde: round, finish: summary }); break; }
+    for (const signal of roundContextSignals({ runde: round, werkzeuge: r.toolCalls.map((tc) => tc.name), fensterVoll: windowFull, fehlrunden: failedRounds })) {
+      if (context.melde(signal, round)) log({ runde: round, kontextStufe: context.einstellung.stufe, signal });
     }
   }
 
   const diff = await dispatch("git diff HEAD", undefined, 20_000);
   const patch = diff.code === 0 ? diff.out : "";
-  if (diff.code !== 0 || (ende === "stop" && !patch.trim() && !onlyNewFiles)) ende = "patch_error";
-  if (meter.writeFailed) ende = "evidence_error";
+  if (diff.code !== 0 || (finishReason === "stop" && !patch.trim() && !onlyNewFiles)) finishReason = "patch_error";
+  if (meter.writeFailed) finishReason = "evidence_error";
   const usage = meter.totals();
-  const ergebnis = { verification, reasoningEffort: festeDenktiefe ?? "adaptive", finish: ende, runden: runde + (ende === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: kontext.bericht() };
-  writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...ergebnis, patch: undefined, patchBytes: Buffer.byteLength(patch) }, null, 2));
-  return ergebnis;
+  const result = { verification, reasoningEffort: fixedEffort ?? "adaptive", finish: finishReason, runden: round + (finishReason === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: context.bericht() };
+  writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...result, patch: undefined, patchBytes: Buffer.byteLength(patch) }, null, 2));
+  return result;
 }
 
 function argument(name: string): string | undefined {
@@ -413,23 +399,23 @@ function argument(name: string): string | undefined {
   return i > 0 ? process.argv[i + 1] : undefined;
 }
 
-// Directly started (built as lukas-coder.mjs): CLI.
+// CLI entry point for the standalone bundle.
 if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
-  // A benchmark train is a long train: no chat limits.
+  // The benchmark supplies a task deadline in place of the interactive chat limits.
   process.env.LUKAS_CONTEXT_MAX_CHARS ??= "400000";
-  // Highest context level: 4 x 400,000 characters, within the framework of a 1 million token model.
+  // Cap the largest tier at four times the base character limit.
   process.env.LUKAS_CONTEXT_OBERGRENZE ??= "1600000";
   process.env.LUKAS_TURN_TOKEN_BUDGET ??= "0";
   process.env.LUKAS_TURN_MAX_MINUTEN ??= "0";
   const container = argument("container");
-  const promptDatei = argument("prompt-file");
+  const promptFile = argument("prompt-file");
   const out = argument("out");
-  if (!container || !promptDatei || !out) {
+  if (!container || !promptFile || !out) {
     console.error("usage: lukas-coder.mjs --container NAME --prompt-file FILE --out DIR [--workdir /testbed] [--timeout SEC] [--max-turns N]");
     process.exit(2);
   }
   solveTask({
-    container, out, aufgabe: readFileSync(promptDatei, "utf8"), workdir: argument("workdir"),
+    container, out, aufgabe: readFileSync(promptFile, "utf8"), workdir: argument("workdir"),
     timeoutSek: Number(argument("timeout")) || undefined, maxRunden: Number(argument("max-turns")) || undefined,
   }).then((e) => {
     console.log(`[LUKAS RESULT] ${JSON.stringify({ finish: e.finish, turns: e.runden, usage: e.usage, duration: e.dauerSek, patchBytes: Buffer.byteLength(e.patch) })}`);

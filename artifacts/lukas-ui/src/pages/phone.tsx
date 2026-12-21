@@ -47,7 +47,7 @@ type Call = {
   createdAt: string;
 };
 
-type TwilioStand = {
+type TwilioStatus = {
   nummern: Array<{ nummer: string; name: string }>;
   trunk: string | null;
   origination: string[];
@@ -284,14 +284,14 @@ function NumberLine({ eintrag: entry, onChange }: { eintrag: Number; onChange: (
  */
 function Setup({ onChange }: { onChange: () => void }) {
   const t = useT();
-  const [stand, setStand] = useState<TwilioStand | null>(null);
+  const [providerStatus, setProviderStatus] = useState<TwilioStatus | null>(null);
   const [errorValue, setErrorValue] = useState<string | null>(null);
   const [steps, setSteps] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const loadValue = useCallback(async () => {
     try {
-      setStand(await api("/twilio"));
+      setProviderStatus(await api("/twilio"));
       setErrorValue(null);
     } catch (err) {
       setErrorValue(err instanceof Error ? apiMessage(err.message, t) : t("Twilio unavailable"));
@@ -320,7 +320,7 @@ function Setup({ onChange }: { onChange: () => void }) {
     }
   };
 
-  if (errorValue && !stand) {
+  if (errorValue && !providerStatus) {
     return (
       <div className="card-soft rounded-3xl p-5 text-sm">
         <p className="font-medium">Twilio</p>
@@ -328,9 +328,9 @@ function Setup({ onChange }: { onChange: () => void }) {
       </div>
     );
   }
-  if (!stand) return null;
+  if (!providerStatus) return null;
 
-  const done = stand.ziel !== null && stand.origination.includes(stand.ziel) && stand.amTrunk.length > 0;
+  const done = providerStatus.ziel !== null && providerStatus.origination.includes(providerStatus.ziel) && providerStatus.amTrunk.length > 0;
 
   return (
     <div className="card-soft rounded-3xl p-5">
@@ -340,7 +340,7 @@ function Setup({ onChange }: { onChange: () => void }) {
 
       {done ? (
         <p className="mt-2 text-sm text-[color:var(--ok)]">
-          {t("Configured. Calls to")} {stand.amTrunk.join(", ")} {t("reach Lukas.")}
+          {t("Configured. Calls to")} {providerStatus.amTrunk.join(", ")} {t("reach Lukas.")}
         </p>
       ) : (
         <p className="mt-2 text-sm text-muted-foreground">
@@ -349,13 +349,13 @@ function Setup({ onChange }: { onChange: () => void }) {
       )}
 
       <div className="mt-4 space-y-2">
-        {stand.nummern.length === 0 && (
+        {providerStatus.nummern.length === 0 && (
           <p className="text-sm text-muted-foreground">
             {t("Your Twilio account has no number yet. You need one for incoming calls. Lukas can call you once TWILIO_NUMMER is set.")}
           </p>
         )}
-        {stand.nummern.map((n) => {
-          const on = stand.amTrunk.includes(n.nummer);
+        {providerStatus.nummern.map((n) => {
+          const on = providerStatus.amTrunk.includes(n.nummer);
           return (
             <div key={n.nummer} className="flex items-center gap-3 rounded-2xl bg-muted/60 px-3.5 py-2.5">
               <span className="font-mono text-sm">{n.nummer}</span>
@@ -382,8 +382,8 @@ function Setup({ onChange }: { onChange: () => void }) {
         </ul>
       )}
       {errorValue && <p className="mt-3 text-sm text-[color:var(--bad)]">{errorValue}</p>}
-      {stand.ziel && (
-        <p className="mt-3 font-mono text-xs break-all text-muted-foreground">{t("Destination")} {stand.ziel}</p>
+      {providerStatus.ziel && (
+        <p className="mt-3 font-mono text-xs break-all text-muted-foreground">{t("Destination")} {providerStatus.ziel}</p>
       )}
     </div>
   );
@@ -397,12 +397,12 @@ type TelnyxStatus = {
 
 function TelnyxSetup() {
   const t = useT();
-  const [stand, setStand] = useState<TelnyxStatus | null>(null);
+  const [providerStatus, setProviderStatus] = useState<TelnyxStatus | null>(null);
   const [errorValue, setErrorValue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const loadValue = useCallback(async () => {
     setBusy(true);
-    try { setStand(await api("/telnyx")); setErrorValue(null); }
+    try { setProviderStatus(await api("/telnyx")); setErrorValue(null); }
     catch (err) { setErrorValue(err instanceof Error ? apiMessage(err.message, t) : t("Telnyx unavailable")); }
     finally { setBusy(false); }
   }, []);
@@ -412,11 +412,11 @@ function TelnyxSetup() {
       <h2 className="flex items-center gap-2 font-medium"><Phone className="size-4" /> {t("Telnyx · Incoming and outgoing calls")}</h2>
       <Button size="sm" variant="outline" disabled={busy} onClick={loadValue}>{busy ? t("Checking… #2") : t("Check status")}</Button>
     </div>
-    {stand && <>
-      <p className="font-mono text-sm">{stand.nummer}</p>
-      <p className={stand.bereit ? "text-sm text-[color:var(--ok)]" : "text-sm text-[color:var(--warn)]"}>{stand.hinweis}</p>
-      <p className="text-sm text-muted-foreground">{t("Configuration")} {stand.konfiguriert ? t("configured") : t("incomplete")} {t("· Number")} {stand.freigeschaltet ? t("active") : t("Activation pending")}</p>
-      {!stand.freigeschaltet && <a className="inline-block text-sm underline" href="https://portal.telnyx.com/" target="_blank" rel="noreferrer">{t("Activate number in Telnyx")}</a>}
+    {providerStatus && <>
+      <p className="font-mono text-sm">{providerStatus.nummer}</p>
+      <p className={providerStatus.bereit ? "text-sm text-[color:var(--ok)]" : "text-sm text-[color:var(--warn)]"}>{providerStatus.hinweis}</p>
+      <p className="text-sm text-muted-foreground">{t("Configuration")} {providerStatus.konfiguriert ? t("configured") : t("incomplete")} {t("· Number")} {providerStatus.freigeschaltet ? t("active") : t("Activation pending")}</p>
+      {!providerStatus.freigeschaltet && <a className="inline-block text-sm underline" href="https://portal.telnyx.com/" target="_blank" rel="noreferrer">{t("Activate number in Telnyx")}</a>}
     </>}
     {errorValue && <p role="alert" className="text-sm text-[color:var(--bad)]">{errorValue}</p>}
   </div>;

@@ -1,24 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * The Claw-SWE-Bench-ranking agents used to run each round with "xhigh". If you want to compare
- * Lukas exactly, you can use LUKAS_SWE_REASONING_EFFORT.
- */
+// Published Claw-SWE-Bench runs used xhigh. Pin that level explicitly for comparisons.
 export const REASONING_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
 export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
 
-/** Empty means adaptive. An unknown value is an operating error and breaks off loudly. */
-export function parseReasoningEffort(wert: string | undefined): ReasoningEffort | undefined {
-  const w = wert?.trim().toLowerCase();
-  if (!w) return undefined;
-  if ((REASONING_EFFORTS as readonly string[]).includes(w)) return w as ReasoningEffort;
-  throw new Error(`LUKAS_SWE_REASONING_EFFORT="${wert}" unbekannt (erlaubt: ${REASONING_EFFORTS.join(", ")})`);
+/** Blank values enable adaptive effort. Reject invalid levels before the first request. */
+export function parseReasoningEffort(value: string | undefined): ReasoningEffort | undefined {
+  const normalized = value?.trim().toLowerCase();
+  if (!normalized) return undefined;
+  if ((REASONING_EFFORTS as readonly string[]).includes(normalized)) return normalized as ReasoningEffort;
+  throw new Error(`LUKAS_SWE_REASONING_EFFORT="${value}" is unknown. Allowed values are ${REASONING_EFFORTS.join(", ")}`);
 }
 
-/** Fixed level, otherwise "high" from two wrong rounds (not after cut-off trains). */
-export function reasoningEffortForRound(fest: ReasoningEffort | undefined, fehlrunden: number, abgeschnitten: number): ReasoningEffort | undefined {
-  if (fest) return fest;
-  return fehlrunden >= 2 && abgeschnitten === 0 ? "high" : undefined;
+/** A fixed level always wins. Otherwise escalate after two failed rounds without truncation. */
+export function reasoningEffortForRound(fixedEffort: ReasoningEffort | undefined, failedRounds: number, truncatedTurns: number): ReasoningEffort | undefined {
+  if (fixedEffort) return fixedEffort;
+  return failedRounds >= 2 && truncatedTurns === 0 ? "high" : undefined;
 }
 
 // Preserve the existing module API for consumers.

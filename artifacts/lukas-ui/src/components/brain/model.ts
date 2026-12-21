@@ -123,7 +123,7 @@ export function create(g: Brain): Room {
     neighbors[a].push(b);
     neighbors[b].push(a);
   }
-  const anz = AREAS.map(
+  const areaCounts = AREAS.map(
     (_, r) =>
       g.knoten.filter((k) => k.art !== "identitaet" && area(k.art) === r)
         .length,
@@ -139,7 +139,7 @@ export function create(g: Brain): Room {
     const theta = u * Math.PI * 2,
       z = 2 * v - 1;
     const radius =
-      (24 + Math.min(34, Math.cbrt(anz[r]) * 5)) * Math.cbrt(0.1 + w * 0.9);
+      (24 + Math.min(34, Math.cbrt(areaCounts[r]) * 5)) * Math.cbrt(0.1 + w * 0.9);
     const xy = Math.sqrt(1 - z * z);
     const c = AREAS[r].mitte;
     positions.set(

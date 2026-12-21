@@ -12,17 +12,15 @@ import { attemptKey } from "./attempt-key";
 /** Emergency brake against real endless loops. No work limit. */
 export const EMERGENCY_BRAKE = Number(process.env.LUKAS_MAX_TOOL_ROUNDS ?? 200);
 
-/*
- * Tokens add up input and output, all round — that's the number that goes on the bill. Both are
- * generous: a long work train isn't supposed to see them, a mass shooting is.
- */
+// Count both input and output tokens across the turn. These limits guard
+// against runaway loops. They are separate from monetary spending limits.
 const TOKEN_BUDGET = () => Number(process.env.LUKAS_TURN_TOKEN_BUDGET ?? 300_000);
 const MAX_MINUTES = () => Number(process.env.LUKAS_TURN_MAX_MINUTEN ?? 25);
 
-/** Like many identical calls, it is pointed out. */
+/** Warn after this many identical calls. */
 const REPEATS = 3;
 
-/** Every number of rounds a location determination comes. */
+/** Number of rounds between progress reminders. */
 const LOCATION_ALL = 25;
 
 export type Hint = { role: "system"; content: string };
@@ -47,8 +45,8 @@ function wordQuantity(text: string): Set<string> {
  * it was filtered away. Conversely, search("foo") / search("fuo latest") / search ("latest foo") is
  * three times the same question in other words — nothing distinguishes there but full words.
  */
-function distinctive(wort: string): boolean {
-  return /\d/.test(wort) || wort.length > 12;
+function distinctive(word: string): boolean {
+  return /\d/.test(word) || word.length > 12;
 }
 
 /**
@@ -115,12 +113,12 @@ export class AgentLoop {
     return Math.max(perTokens, perTime);
   }
 
-  /** Only emergency brake and budget – otherwise he will run as long as he works. */
+  /** Check the deadline, round limit and budget before continuing. */
   darfWeiter(): boolean {
     return this.remainingMs() > 0 && this.runde < EMERGENCY_BRAKE && this.budgetAnteil() < 1.5;
   }
 
-  /** Why was it over, if it was over. For protocol and answer. */
+  /** Explain why processing stopped, or return null if it can continue. */
   abbruchGrund(): string | null {
     if (!this.remainingMs()) return "Aufgabenfrist erreicht";
     if (this.runde >= EMERGENCY_BRAKE) return localizedCopy.abbruchGrundArbeitsschleifeEmergencyBrakeAfterLaps(`${this.runde}`);
@@ -241,7 +239,7 @@ export class AgentLoop {
     return [...new Map(out.map(item => [item.content, item])).values()];
   }
 
-  /** In case the emergency brake has really gripped. */
+  /** Check whether the hard round limit was reached. */
   notbremseGriff(): boolean {
     return this.runde >= EMERGENCY_BRAKE;
   }

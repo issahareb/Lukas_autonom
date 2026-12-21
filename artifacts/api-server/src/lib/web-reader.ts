@@ -149,7 +149,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
 
   const end = start + slice.length;
   const header = localizedCopy.headerFetchUrlCharacterTotal(`${start}`, `${end}`, `${full.length}`);
-  const fuss =
+  const footer =
     end < full.length
       ? localizedCopy.fussFetchUrlContinuesFetchUrlUrlOffset(`${end}`, `${full.length - end}`)
       : "";
@@ -163,7 +163,7 @@ export async function fetchUrl(url: string, offset = 0, query = ""): Promise<str
       try { const target = new URL(match[1], res.url || url); if (/^https?:$/.test(target.protocol)) links.push(`${label.slice(0, 90)}: ${target.href}`); } catch {}
     }
   }
-  return hint + header + slice + fuss + (links.length ? localizedCopy.fetchUrlLinksPageGoalsTargetedReading + [...new Set(links)].slice(0, 60).join("\n").slice(0, 6000) : "");
+  return hint + header + slice + footer + (links.length ? localizedCopy.fetchUrlLinksPageGoalsTargetedReading + [...new Set(links)].slice(0, 60).join("\n").slice(0, 6000) : "");
 }
 
 /*
@@ -174,11 +174,11 @@ function inSections(fullValue: string, offset: number, nextWith: string): string
   const {start, value: part} = pageAt(fullValue, offset);
   if (!part) return localizedCopy.inSectionsPositionNothingComesAnymoreTotal(`${start}`, `${fullValue.length}`);
   const endValue = start + part.length;
-  const fuss =
+  const footer =
     endValue < fullValue.length
       ? localizedCopy.fussInSectionsContinuesThereAreStillCharacters(`${nextWith.replace("{offset}", String(endValue))}`, `${fullValue.length - endValue}`)
       : "";
-  return localizedCopy.inSectionsCharacter(`${start}`, `${endValue}`, `${fullValue.length}`, `${part}`, `${fuss}`);
+  return localizedCopy.inSectionsCharacter(`${start}`, `${endValue}`, `${fullValue.length}`, `${part}`, `${footer}`);
 }
 
 export async function browsePage(url: string, offset = 0, scrolls = 12): Promise<string> {

@@ -95,19 +95,19 @@ export function idleInterval(): { minuten: number; quelle: "variable" | "dashboa
  * (the brain, tools and phone into every building API building block).
  */
 type HeartbeatStand = { naechster: string | null; letzter: string | null };
-let standSource: () => HeartbeatStand = () => ({ naechster: null, letzter: null });
-export function reportHeartbeatSource(f: () => HeartbeatStand): void { standSource = f; }
+let readHeartbeat: () => HeartbeatStand = () => ({ naechster: null, letzter: null });
+export function reportHeartbeatSource(f: () => HeartbeatStand): void { readHeartbeat = f; }
 
 export function runtimeOverview() {
-  const stand = standSource();
+  const snapshot = readHeartbeat();
   return {
     betrieb: current,
     herzschlag: heartbeat(),
     ruhetakt: idleInterval(),
     premiumKandidaten: premiumCandidatesNow(),
     modellWechsel: modelSwitchLog().slice(0, 20),
-    naechsterHerzschlag: stand.naechster,
-    letzterLauf: stand.letzter,
+    naechsterHerzschlag: snapshot.naechster,
+    letzterLauf: snapshot.letzter,
   };
 }
 

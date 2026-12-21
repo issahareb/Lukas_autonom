@@ -17,7 +17,7 @@ export const useSetup = () => useContext(Context);
  */
 export function SetupGate({ children }: { children: ReactNode }) {
   const t = useT();
-  const [stand, setStand] = useState<SetupStatus | null>(null);
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [checked, setChecked] = useState(false);
   const [pending, setPending] = useState(false);
   // After completion: Dashboard already renders (loads in the background), the handover is above it.
@@ -26,7 +26,7 @@ export function SetupGate({ children }: { children: ReactNode }) {
   const newLoad = useCallback(async () => {
     try {
       const s = await api<SetupStatus>("/lukas/einrichtung");
-      setStand(s);
+      setSetupStatus(s);
       setPending(s?.eingerichtet === false);
     } catch {
       setPending(false);
@@ -40,10 +40,10 @@ export function SetupGate({ children }: { children: ReactNode }) {
   if (!checked) return <div className="seite-laedt" aria-label={t("Loading")} />;
 
   return (
-    <Context.Provider value={{ stand, neuLaden: newLoad, oeffnen: () => setPending(true) }}>
-      {pending && stand ? (
+    <Context.Provider value={{ stand: setupStatus, neuLaden: newLoad, oeffnen: () => setPending(true) }}>
+      {pending && setupStatus ? (
         <Suspense fallback={<div className="seite-laedt" aria-label={t("Loading")} />}>
-          <Setup stand={stand} onFertig={(info) => { setHandover({ vorname: info?.vorname ?? "" }); setPending(false); void newLoad(); }} />
+          <Setup stand={setupStatus} onFertig={(info) => { setHandover({ vorname: info?.vorname ?? "" }); setPending(false); void newLoad(); }} />
         </Suspense>
       ) : (
         <>

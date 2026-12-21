@@ -29,9 +29,9 @@ type Step = "willkommen" | "name" | "art" | "ki" | "erinnerungen" | "firmenwisse
 
 const SPRING = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as const;
 
-export default function Setup({ stand, onFertig: onDone }: { stand: SetupStatus; onFertig: (info?: { vorname: string }) => void }) {
+export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand: SetupStatus; onFertig: (info?: { vorname: string }) => void }) {
   const { t, wahl: choice, setzeWahl: setPreference, sprache: language } = useLanguage();
-  const p = stand.profil;
+  const p = setupStatus.profil;
   const [step, setStep] = useState<Step>(() => (sessionStorage.getItem("lukas_einrichtung_weiter") === "ki" ? "ki" : "willkommen"));
   const [direction, setDirection] = useState(1);
   const [profile, setProfile] = useState<Partial<Profile>>({
@@ -39,7 +39,7 @@ export default function Setup({ stand, onFertig: onDone }: { stand: SetupStatus;
     website: p?.website ?? "", ort: p?.ort ?? "", kontaktEmail: p?.kontaktEmail ?? "",
   });
   const [supplied, setSupplied] = useState(0);
-  const [knowledge, setKnowledge] = useState(stand.firmenwissen);
+  const [knowledge, setKnowledge] = useState(setupStatus.firmenwissen);
   const [aiConnected, setAiConnected] = useState(0);
   const [knopf, setKnopf] = useState<ButtonState>("bereit");
   const [error, setError] = useState<string | null>(null);
@@ -311,23 +311,23 @@ function VoiceChoiceChip({ wahl: choice, sprache: language, onWahl: onChoice }: 
 /*
  * Which AI Lukas uses: connected provider and the automatically selected model.
  */
-type ModelStand = {
+type ModelStatus = {
   anbieter: Array<{ id: string; name: string; verbunden: boolean }>;
   plaetze: Array<{ platz: string; gilt?: string; quelle?: string; aktiv?: string }>;
 };
 function AiLine() {
   const { t } = useLanguage();
-  const [stand, setStand] = useState<ModelStand | null>(null);
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   useEffect(() => {
     let active = true;
-    api<ModelStand>("/lukas/modelle").then((d) => { if (active) setStand(d); }).catch(() => {});
+    api<ModelStatus>("/lukas/modelle").then((d) => { if (active) setModelStatus(d); }).catch(() => {});
     return () => { active = false; };
   }, []);
-  const general = stand?.plaetze?.find((p) => p.platz === "general");
+  const general = modelStatus?.plaetze?.find((p) => p.platz === "general");
   const spec = general?.aktiv ?? general?.gilt;
   if (!spec) return null;
   const [id, ...rest] = spec.split(":");
-  const name = stand?.anbieter?.find((a) => a.id === id)?.name ?? id;
+  const name = modelStatus?.anbieter?.find((a) => a.id === id)?.name ?? id;
   return (
     <motion.li initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }}>
       <AiLogo id={id === "local" ? "openrouter" : id} groesse={14} className="mr-1 inline align-[-2px]" />

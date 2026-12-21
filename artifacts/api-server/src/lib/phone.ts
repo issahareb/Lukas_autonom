@@ -69,7 +69,7 @@ function getTrigger(number: string): string | null {
   return entry.anlass;
 }
 
-/** Which Luke gets this number? Unknown = public. */
+/** Choose the L.U.K.A.S. access level for this number. Unknown callers get public access. */
 export async function tierFor(number: string): Promise<{ stufe: Tier; name: string; id?: number; createdAt?: Date }> {
   const key = normalize(number);
   if (!key) return { stufe: "oeffentlich", name: "" };
@@ -207,7 +207,7 @@ export function actualTier(
   if (strict) {
     logger.info(
       { nummer: number },
-      "Incoming call with private number — strict: public Luke, because the number display is not an ID",
+      "L.U.K.A.S. is using public access for this private number. Caller ID alone cannot authenticate a caller.",
     );
     return "oeffentlich";
   }

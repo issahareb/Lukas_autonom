@@ -65,7 +65,7 @@ export async function recordJobReview(rootId: string, input: unknown) {
  * the order from which the response came: the most recent chat order of that conversation that
  * started before the response.
  */
-export async function reviewFromChatRating(conversationId: number, messageId: number, messageAt: Date, gut: boolean, note: string) {
+export async function reviewFromChatRating(conversationId: number, messageId: number, messageAt: Date, positive: boolean, note: string) {
   const [a] = await db.select({ id: usageJobs.id }).from(usageJobs)
     .where(and(eq(usageJobs.conversationId, conversationId), isNull(usageJobs.parentId), lte(usageJobs.gestartetAt, messageAt)))
     .orderBy(desc(usageJobs.gestartetAt)).limit(1);
@@ -73,7 +73,7 @@ export async function reviewFromChatRating(conversationId: number, messageId: nu
   const existing = await db.select({ id: usageReviews.id }).from(usageReviews)
     .where(and(eq(usageReviews.rootId, a.id), like(usageReviews.pruefer, '% (Chat-Bewertung)'))).limit(1);
   if (existing.length) return null;
-  return recordJobReview(a.id, { ergebnis: gut ? 'erfolgreich' : 'fehlgeschlagen', pruefer: `${operatorName()} (Chat-Bewertung)`,
+  return recordJobReview(a.id, { ergebnis: positive ? 'erfolgreich' : 'fehlgeschlagen', pruefer: `${operatorName()} (Chat-Bewertung)`,
     beleg: localizedCopy.belegReviewOffChatRatingAnswer(`${messageId}`, `${note.trim() ? ': ' + note.trim().slice(0, 1000) : ''}`) });
 }
 export function formatCaseStudy(b: Awaited<ReturnType<typeof caseStudiesReport>>) {

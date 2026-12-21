@@ -33,9 +33,9 @@ function random(bytes: number): string {
 
 export function loadOrCreateSecrets(env: NodeJS.ProcessEnv = process.env): SecretStatus {
   const directory = env.LUKAS_DATEN_DIR?.trim() || null;
-  const stand: SecretStatus = { verzeichnis: directory, erzeugt: [], geladen: [] };
+  const status: SecretStatus = { verzeichnis: directory, erzeugt: [], geladen: [] };
   const missing = (["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL"] as const).filter((k) => !env[k]?.trim());
-  if (!directory || missing.length === 0) return stand;
+  if (!directory || missing.length === 0) return status;
 
   const file = path.join(directory, SECRET_FILE);
   try {
@@ -48,12 +48,12 @@ export function loadOrCreateSecrets(env: NodeJS.ProcessEnv = process.env): Secre
     for (const k of missing) {
       const existing = typeof saved[k] === "string" && saved[k]!.length >= 16;
       if (existing) {
-        stand.geladen.push(k);
+        status.geladen.push(k);
       } else {
         // 32 bytes base64url: the safe takes this as a passphrase (scrypt), the token is long enough
         // not to be advised.
         saved[k] = random(32);
-        stand.erzeugt.push(k);
+        status.erzeugt.push(k);
         changed = true;
       }
       env[k] = saved[k];
@@ -64,9 +64,9 @@ export function loadOrCreateSecrets(env: NodeJS.ProcessEnv = process.env): Secre
       fs.renameSync(tmp, file);
     }
   } catch (e) {
-    stand.fehler = e instanceof Error ? e.message : String(e);
+    status.fehler = e instanceof Error ? e.message : String(e);
   }
-  return stand;
+  return status;
 }
 
 export const secretStatus: SecretStatus = loadOrCreateSecrets();

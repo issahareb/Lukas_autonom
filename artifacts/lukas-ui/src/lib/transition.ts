@@ -16,11 +16,11 @@ import { indexInArea } from "./navigation";
 type Direction = "vor" | "zurueck" | "seitlich-vor" | "seitlich-zurueck";
 
 const listener = new Set<() => void>();
-const ort = () => (typeof location === "undefined" ? "/" : location.pathname);
-let stand = ort();
+const getCurrentPath = () => (typeof location === "undefined" ? "/" : location.pathname);
+let currentPath = getCurrentPath();
 
 function notify() {
-  stand = ort();
+  currentPath = getCurrentPath();
   listener.forEach((h) => h());
 }
 
@@ -42,7 +42,7 @@ function directionFor(sourceValue: string, after: string, back: boolean): Direct
   return back ? "zurueck" : "vor";
 }
 
-export function withTransition(change: () => void, goal = ort(), back = false) {
+export function withTransition(change: () => void, goal = getCurrentPath(), back = false) {
   const doc = typeof document === "undefined" ? null : (document as Document & {
     startViewTransition?: (cb: () => void) => { finished: Promise<void> };
   });
@@ -50,7 +50,7 @@ export function withTransition(change: () => void, goal = ort(), back = false) {
     change();
     return;
   }
-  doc.documentElement.dataset.richtung = directionFor(stand, goal, back);
+  doc.documentElement.dataset.richtung = directionFor(currentPath, goal, back);
   const t = doc.startViewTransition(() => flushSync(change));
   t.finished.finally(() => {
     delete doc.documentElement.dataset.richtung;
@@ -76,9 +76,9 @@ function ready(path: string): Promise<unknown> | null {
 
 if (typeof window !== "undefined") {
   window.addEventListener("popstate", () => {
-    const wait = ready(ort());
-    if (wait) void wait.then(() => withTransition(notify, ort(), true));
-    else withTransition(notify, ort(), true);
+    const wait = ready(getCurrentPath());
+    if (wait) void wait.then(() => withTransition(notify, getCurrentPath(), true));
+    else withTransition(notify, getCurrentPath(), true);
   });
 }
 
@@ -96,7 +96,7 @@ export function navigate(after: string, opts: { replace?: boolean; state?: unkno
 
 /** Location hook for <Router hook={...}>. */
 export function useTransitionLocation(): [string, typeof navigate] {
-  return [useSyncExternalStore(subscribe, () => stand, () => stand), navigate];
+  return [useSyncExternalStore(subscribe, () => currentPath, () => currentPath), navigate];
 }
 
 /**
