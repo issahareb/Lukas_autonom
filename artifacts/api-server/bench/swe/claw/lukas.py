@@ -63,7 +63,7 @@ PROVIDER_KEYS = {
 }
 
 
-def coder_environment(source, requested, effort, credential):
+def coder_environment(source, requested, credential):
     """Start from an empty child environment. Pair a credential with one selected route."""
     env = {name: source[name] for name in RUNTIME if name in source}
     spec = source.get("LUKAS_MODEL_CODE", "")
@@ -73,8 +73,6 @@ def coder_environment(source, requested, effort, credential):
         spec = f"local:{requested}"
     if spec:
         env["LUKAS_MODEL_CODE"] = spec
-    if effort:
-        env["LUKAS_SWE_REASONING_EFFORT"] = effort
     if credential:
         if not spec.startswith("local:"):
             raise ValueError("The fixed credential requires a local-protocol model.")
@@ -186,8 +184,9 @@ class LukasAdapter(BaseClawAdapter):
         stdout_path = artifact_dir / "agent_stdout.log" if artifact_dir else None
         stderr_path = artifact_dir / "agent_stderr.log" if artifact_dir else None
 
-        env = coder_environment(os.environ, self.model, self.reasoning_effort,
-                                getattr(self, "_host_credential", None))
+        env = coder_environment(os.environ, self.model, getattr(self, "_host_credential", None))
+        if self.reasoning_effort:
+            env["LUKAS_SWE_REASONING_EFFORT"] = self.reasoning_effort
         # Leave the agent a minute to converge before the hard kill.
         agent_timeout = max(60, int(self.timeout) - 60)
         cmd = [

@@ -36,7 +36,7 @@ class CredentialBoundary(unittest.TestCase):
 
     def test_loopback_starts_keyless_even_with_other_providers_present(self):
         for base in ["http://127.0.0.1:8080/v1", "http://localhost:11434/v1", "http://[::1]:4000/v1"]:
-            env = self.module.coder_environment(self.source | {"LUKAS_LOCAL_BASE_URL":base}, "local:review", None, None)
+            env = self.module.coder_environment(self.source | {"LUKAS_LOCAL_BASE_URL":base}, "local:review", None)
             self.assertEqual(env, {"PATH":"/usr/bin", "LUKAS_MODEL_CODE":"local:review", "LUKAS_LOCAL_BASE_URL":base})
 
     def test_one_explicit_key_for_one_host(self):
@@ -45,24 +45,24 @@ class CredentialBoundary(unittest.TestCase):
             source = self.source.copy()
             if address:
                 source["OPENROUTER_BASE_URL"] = address
-            env = self.module.coder_environment(source, "local:review", None, None)
+            env = self.module.coder_environment(source, "local:review", None)
             keys = [v for k,v in env.items() if k.endswith("_API_KEY")]
             self.assertEqual(keys, ["router-only"] if address in (api, api+"/") else [])
         self.source["LUKAS_LOCAL_API_KEY"] = "unused-local"
-        env = self.module.coder_environment(self.source, "local:review", "xhigh", "host-test")
+        env = self.module.coder_environment(self.source | {"LUKAS_SWE_REASONING_EFFORT":"xhigh"}, "local:review", "host-test")
         self.assertEqual(env,{"PATH":"/usr/bin","LUKAS_MODEL_CODE":"local:review",
                               "LUKAS_LOCAL_BASE_URL":api,"LUKAS_LOCAL_API_KEY":"host-test",
                               "LUKAS_SWE_REASONING_EFFORT":"xhigh","CLAW_SINGLE_PASS":"1"})
         with self.assertRaises(ValueError):
-            self.module.coder_environment(self.source,"openai:test",None,"host-test")
+            self.module.coder_environment(self.source,"openai:test","host-test")
         self.assertNotIn("host-test", self.module.filter_output("bad request host-test",env))
 
     def test_an_explicit_provider_does_not_inherit_the_other_keys(self):
         self.source.update(LUKAS_LOCAL_BASE_URL="http://127.0.0.1:8080/v1",
                            LUKAS_LOCAL_API_KEY="dedicated-key")
-        env = self.module.coder_environment(self.source, "openai:review", None, None)
+        env = self.module.coder_environment(self.source, "openai:review", None)
         self.assertEqual([k for k in env if k.endswith("_API_KEY")],["OPENAI_API_KEY"])
-        local = self.module.coder_environment(self.source, "local:review", None, None)
+        local = self.module.coder_environment(self.source, "local:review", None)
         self.assertEqual(local["LUKAS_LOCAL_API_KEY"],"dedicated-key")
         self.assertEqual([k for k in local if k.endswith("_API_KEY")],["LUKAS_LOCAL_API_KEY"])
 
