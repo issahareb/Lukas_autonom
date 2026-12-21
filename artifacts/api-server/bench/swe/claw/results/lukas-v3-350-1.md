@@ -1,5 +1,7 @@
 # Claw-SWE-Bench · L.U.K.A.S. v3, all 350 tasks
 
+> [Later fixed-effort run with task records](../../../../../../docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md) · 270/350 initially and 277/350 after regrading unchanged patches. This earlier adaptive run used a different protocol.
+
 **278/350 (79.4%) before retries. 289/350 (82.6%) after 16 agent retries.**
 These are two counts of the same adaptive run on 16 December 2026.
 The project used the Claw-SWE-Bench harness with DeepSeek V4.1 Flash via

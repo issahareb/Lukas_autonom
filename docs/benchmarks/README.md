@@ -1,4 +1,14 @@
-# How to check the published results
+# L.U.K.A.S. benchmark reports
+
+[Results and costs](https://issahareb.github.io/Lukas_autonom/) · [Machine-readable results](../../benchmarks.json)
+
+| Latest report | What was measured |
+|---|---|
+| [WildClawBench · GLM-5](wildclaw-glm5-2026-12-21/README.md) | 48.435% mean across 60 tasks. The [previous run](wildclaw-glm5-2026-12-20/README.md) averaged 46.508%. |
+| [τ²-Bench (Tau2-Bench) · Exgentic](tau2-2026-12-21/README.md) | Retail, Airline and Telecom. DeepSeek V4.1 Flash as agent. It solved 242/278 with DeepSeek as customer and 180/278 with GPT-4.1. The output cap also changed. |
+| [Claw-SWE-Bench · fixed xhigh](claw-swe-xhigh-2026-12-19/README.md) | 270/350 initially and 277/350 after technical rechecks of the same patches. |
+
+## How to check the published results
 
 [English introduction](../../README.md#how-it-is-tested) · [Deutscher Einstieg](../../README.de.md#wie-hier-geprüft-wird) · [Independent run](#independent-run)
 
@@ -26,7 +36,7 @@ single check or run it directly with `python3 -I -S -B path/to/verify.py`.
 | [τ²-Bench](tau2-2026-12-21/README.md) · [CSV](tau2-2026-12-21/cases.csv) · [Check](tau2-2026-12-21/verify.py) | Two sets of 278 cases, missing grades, agent and customer costs, and an unofficial comparison with published results. |
 | [WildClawBench, third run](wildclaw-glm5-2026-12-21/README.md) · [CSV](wildclaw-glm5-2026-12-21/results.csv) · [Check](wildclaw-glm5-2026-12-21/verify.py) | All 60 paired scores, task checksums, deadlines, tokens, search charges and the cost bound for one unsettled request. |
 | [Claw, fixed effort](claw-swe-xhigh-2026-12-19/README.md) · [CSV](claw-swe-xhigh-2026-12-19/results.csv) · [Check](claw-swe-xhigh-2026-12-19/verify.py) | Task IDs against both pinned lists, original and revised counts, usage and normalized price. Patches, raw responses and grader logs are private. |
-| [WildClawBench](wildclaw-glm5-2026-12-20/README.md) · [CSV](wildclaw-glm5-2026-12-20/results.csv) · [Check](wildclaw-glm5-2026-12-20/verify.py) | All 60 scores, five replacement attempts, both means, charges and sensitivity to the audio judge. Original responses and evaluator logs are private. |
+| [WildClawBench, earlier runs](wildclaw-glm5-2026-12-20/README.md) · [CSV](wildclaw-glm5-2026-12-20/results.csv) · [Check](wildclaw-glm5-2026-12-20/verify.py) | All 60 scores, five replacement attempts, both means, charges and sensitivity to the audio judge. Original responses and evaluator logs are private. |
 | [Grok, known records](grok-4.7/README.md) · [Data](grok-4.7/data/summary.json) · [Check](grok-4.7/verify.py) | File hashes, expected answers, scoring from retained responses, call counts and reported costs. |
 | [Grok, dynamic records](grok-4.7-dynamic/README.md) · [CSV](grok-4.7-dynamic/decisions.csv) · [Check](grok-4.7-dynamic/verify.py) | Costs per correct answer, paired differences and uncertainty from the supplied grades. Raw model responses cannot be regraded here. |
 | [Access and restart tests](../engineering/six-hour-checks/README.md) · [CSV](../engineering/six-hour-checks/observations.csv) · [Check](../engineering/six-hour-checks/verify.py) | Timing, cumulative counters, planned restarts and expected HTTP errors. No request-level traces or production availability data. |
@@ -62,6 +72,20 @@ per reviewed pass. The measured provider charge of USD 16.07 excludes hardware.
 The reference price is a way to compare token use. Different grading rules,
 network settings, inference budgets and repeat counts still affect comparisons.
 See the [three-run reference](https://claw-swe-bench.github.io/) for the other agents.
+
+## Maintaining the public index
+
+The [JSON index](../../benchmarks.json) lists six configurations. It gives the metric, cost scope and links to the underlying data for each. Fields named `percent` use a 0–100 scale. The WildClawBench mean includes partial scores. The τ²-Bench rate counts passes across all scheduled cases. Neither rate describes the other benchmark.
+
+After updating the evidence and the run definitions in [benchmark_index.py](../../scripts/benchmark_index.py), refresh both introductions and the JSON. Review the rendered pages in both languages before publishing the static files. The build directory must be new.
+
+```sh
+python3 -I -S -B scripts/benchmark_index.py --write
+python3 -I -S -B scripts/check_docs.py
+python3 -I -S -B docs/benchmarks/site/build.py ../lukas-pages
+```
+
+The [public website](https://issahareb.github.io/Lukas_autonom/) serves the root of the separate `gh-pages` branch. Its six generated files include the English and German pages, stylesheet, data, sitemap and an empty `.nojekyll` marker. Updates to `main` do not automatically refresh that branch.
 
 ## Independent run
 

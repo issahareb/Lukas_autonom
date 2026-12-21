@@ -448,6 +448,8 @@ def main():
         subprocess.run([sys.executable, "-I", "-S", "-B", str(folder / "verify.py")],
                        check=True, stdout=subprocess.DEVNULL, cwd=folder)
         print(f"PASS  {folder.name} offline check")
+    subprocess.run([sys.executable, "-I", "-S", "-B", str(ROOT / "scripts/benchmark_index.py")],
+                   check=True, cwd=ROOT)
     check_costs(options.reference_page)
     print("PASS  Cost per pass and references" + (" against downloaded HTML" if options.reference_page else ""))
     check_figures(*root)
