@@ -38,8 +38,8 @@
       <p class="eyebrow">Independent review</p>
       <h1>Prepare a benchmark</h1>
       <p class="intro">
-        Choose a project or paste a public link. Get a command to download the
-        reviewed source on your own computer.
+        Choose a project or paste a public GitHub link. Prepare the sources or a
+        question file on your computer.
         <a href="#adapter">Already have the benchmark?</a>
       </p>
       <noscript
@@ -93,6 +93,9 @@
             <button type="button" data-id="wild">WildClaw</button>
           </div>
           <p id="hint">The link stays in this tab. Never paste an API key.</p>
+          <button type="button" class="file-example" id="example">
+            Try a JSONL file · GSM8K
+          </button>
           <div class="review" aria-live="polite">
             <h2 id="title"></h2>
             <p id="summary"></p>
@@ -172,9 +175,9 @@
         <summary>What can leave my computer?</summary>
         <p>
           This page builds a command locally. It does not submit your link. The
-          downloaded Python file requests a fixed public archive from GitHub. If
-          you choose inspection, GitHub receives the repository name for a
-          public file listing. GitHub may record your IP and request.
+          Python starter contacts GitHub for a pinned project archive, a public
+          file listing or the public data file you selected. GitHub receives the
+          corresponding paths and may record your IP and request.
         </p>
         <p>
           The starter never installs dependencies, runs task code, contacts a

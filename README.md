@@ -273,6 +273,8 @@ python3 scripts/check_docs.py
 Download and verify the source for Claw-SWE, τ² or WildClaw without an account,
 API key or model call. Read the [source preparation guide](bench/README.md) or
 [connect a model you control](bench/REVIEW.md). Running and grading are separate steps.
+You can also [prepare a public JSON or JSONL question file](https://issahareb.github.io/Lukas_autonom/prepare/#questions)
+without running code from its repository.
 
 I’m [Issa Hareb](https://issahareb.me). I develop and maintain L.U.K.A.S. independently,
 entirely from my iPhone 13 Pro Max. I have no computer or server of my own.

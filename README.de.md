@@ -284,6 +284,8 @@ python3 scripts/check_docs.py
 Der Starter lädt und prüft die Quelldateien für Claw-SWE, τ² oder WildClaw ohne
 Konto, API-Schlüssel oder Modellaufruf. Hier findest du die [Anleitung](bench/README.md)
 und kannst [dein eigenes Modell anbinden](bench/REVIEW.md). Ausführung und Bewertung folgen separat.
+Du kannst auch [öffentliche Fragen im JSON- oder JSONL-Format vorbereiten](https://issahareb.github.io/Lukas_autonom/prepare/#questions),
+ohne Code aus dem fremden Repository auszuführen.
 
 Ich bin [Issa Hareb](https://issahareb.me). Ich entwickle und betreue L.U.K.A.S.
 eigenständig und ausschließlich über mein iPhone 13 Pro Max. Ich habe keinen

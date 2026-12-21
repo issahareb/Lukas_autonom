@@ -170,7 +170,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise Hold("Unexpected redirect. Stop and review the public source.")
 
 
-def download(host, path, limit):
+def download(host, path, limit, *, accept="*/*"):
     """Fixed HTTPS hosts, public GET only. No cookies, netrc, redirects or proxy credentials."""
     deadline = time.monotonic() + 180
     if host not in ("codeload.github.com", "api.github.com") or not path.startswith(
@@ -194,6 +194,7 @@ def download(host, path, limit):
         headers={
             "User-Agent": "LUKAS-public-source-review/1",
             "Accept-Encoding": "identity",
+            "Accept": accept,
             "Connection": "close",
         },
     )
@@ -407,6 +408,233 @@ def prepare(item, target, archive=None):
     return "Prepared"
 
 
+# Unknown projects are never treated as reviewed execution profiles. This path
+# accepts one small public text file only. It never imports upstream code or
+# forwards dataset policies, answer keys, commands or tool declarations.
+MAX_DATA = 8 * 1024 * 1024
+MAX_QUESTIONS = 10_000
+MAX_OUTPUT = 12 * 1024 * 1024
+MAX_PROMPT = 64 * 1024
+FILE_LINK = re.compile(
+    r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/"
+    r"([A-Za-z0-9][A-Za-z0-9._-]{0,99})/blob/(main|master|[a-f0-9]{40})/"
+    r"((?:[A-Za-z0-9][A-Za-z0-9._-]*/){0,12}[A-Za-z0-9][A-Za-z0-9._-]*\.(jsonl?))"
+)
+
+
+def file_selector(link):
+    match = (
+        FILE_LINK.fullmatch(link)
+        if isinstance(link, str) and len(link) <= 250
+        else None
+    )
+    if not match or ".." in link or match[2].lower().endswith(".git"):
+        raise Hold(
+            "Use a public GitHub JSON or JSONL file link on main, master or a full commit."
+        )
+    return match.groups()
+
+
+def strict_data(text):
+    def unique(items):
+        result = dict(items)
+        if len(result) != len(items):
+            raise Hold("Duplicate JSON field. No ambiguous records accepted.")
+        return result
+
+    def reject(_):
+        raise Hold("Non-finite JSON number.")
+
+    try:
+        return json.loads(text, object_pairs_hook=unique, parse_constant=reject)
+    except Hold:
+        raise
+    except (ValueError, RecursionError, OverflowError):
+        raise Hold("Malformed JSON. Check the data format.") from None
+
+
+def question_rows(raw, kind, *, limit=MAX_DATA):
+    if len(raw) > limit or kind not in ("json", "jsonl"):
+        raise Hold("Expected a JSON or JSONL file up to 8 MiB.")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeError:
+        raise Hold("The question file must use UTF-8.") from None
+    if kind == "jsonl":
+        # U+2028 is valid inside JSON strings. Only LF separates records.
+        if text.count("\n") > MAX_QUESTIONS:
+            raise Hold("Too many lines.")
+        rows = [strict_data(line) for line in text.removesuffix("\n").split("\n")]
+    else:
+        rows = strict_data(text)
+        if type(rows) is dict:
+            arrays = [rows[k] for k in ("tasks", "questions") if k in rows]
+            rows = arrays[0] if len(arrays) == 1 else None
+    if type(rows) is not list or not 1 <= len(rows) <= MAX_QUESTIONS:
+        raise Hold("Expected 1 to 10,000 question records.")
+    seen = set()
+    result = []
+    for pos, row in enumerate(rows, 1):
+        if type(row) is not dict:
+            raise Hold("Each question must be one JSON object.")
+        prompts = [row[k] for k in ("prompt", "instruction", "question") if k in row]
+        ids = [row[k] for k in ("id", "task_id", "instance_id") if k in row]
+        if len(prompts) != 1 or len(ids) > 1:
+            raise Hold(
+                "Expected exactly one text field and at most one identifier per record."
+            )
+        label = ids[0] if ids else "row-" + str(pos)
+        if type(label) is int and 0 <= label < 2**53:
+            label = str(label)
+        if (
+            type(label) is not str
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.:_/-]{0,95}", label)
+            or ".." in label
+            or label in seen
+        ):
+            raise Hold("Each identifier must be short, distinct and unambiguous.")
+        seen.add(label)
+        prompt = prompts[0]
+        if (
+            type(prompt) is not str
+            or not prompt.strip()
+            or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff]", prompt)
+            or len(prompt.encode("utf-8")) > MAX_PROMPT
+        ):
+            raise Hold("Invalid or oversized question text.")
+        result.append({"id": label, "prompt": prompt})
+    return result
+
+
+def encode_questions(rows):
+    # ASCII escaping keeps line breaks, controls and Unicode directional marks
+    # inside JSON strings rather than displaying them as terminal commands.
+    data = b"".join(
+        (json.dumps(row, ensure_ascii=True, sort_keys=True) + "\n").encode("ascii")
+        for row in rows
+    )
+    if len(data) > MAX_OUTPUT:
+        raise Hold("The extracted text exceeds 12 MiB.")
+    return data
+
+
+def fetch_questions(link):
+    owner, repo, ref, name, kind = file_selector(link)
+    base = f"/repos/{owner}/{repo}"
+    host = "api.github.com"
+    info = strict_data(download(host, base, 128 * 1024).decode("utf-8"))
+    if (
+        type(info) is not dict
+        or info.get("private") is not False
+        or info.get("visibility") != "public"
+        or type(info.get("full_name")) is not str
+        or info["full_name"].lower() != f"{owner}/{repo}".lower()
+    ):
+        raise Hold("The selected repository is not confirmed public at this location.")
+    if ref in ("main", "master"):
+        ref = (
+            download(
+                host, base + "/commits/" + ref, 128, accept="application/vnd.github.sha"
+            )
+            .decode("ascii")
+            .strip()
+        )
+        if not re.fullmatch("[a-f0-9]{40}", ref):
+            raise Hold("Could not pin a public commit.")
+    if len(f"https://github.com/{owner}/{repo}/blob/{ref}/{name}") > 250:
+        raise Hold("The pinned GitHub path is too long.")
+    raw = download(
+        host,
+        base + "/contents/" + name + "?ref=" + ref,
+        MAX_DATA,
+        accept="application/vnd.github.raw+json",
+    )
+    rows = question_rows(raw, kind)
+    data = encode_questions(rows)
+    receipt = {
+        "format": "lukas.untrusted-questions.v1",
+        "source": f"https://github.com/{owner}/{repo}/blob/{ref}/{name}",
+        "commit": ref,
+        "source_sha256": hashlib.sha256(raw).hexdigest(),
+        "questions_sha256": hashlib.sha256(data).hexdigest(),
+        "rows": len(rows),
+        "ready_to_score": False,
+        "model_calls": 0,
+    }
+    return data, receipt
+
+
+def verify_questions(root, digest):
+    if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
+        raise Hold(
+            "Provide the original receipt SHA-256 from outside the downloaded directory."
+        )
+    require_plain(root, folder=True)
+    if {entry.name for entry in root.iterdir()} != {"receipt.json", "questions.jsonl"}:
+        raise Hold("Expected only the receipt and questions.")
+    record = read_limited(root / "receipt.json", 2048)
+    if hashlib.sha256(record).hexdigest() != digest:
+        raise Hold("The receipt has changed.")
+    manifest = strict_data(record.decode("ascii"))
+    if (
+        type(manifest) is not dict
+        or manifest.get("format") != "lukas.untrusted-questions.v1"
+        or manifest.get("ready_to_score") is not False
+        or manifest.get("model_calls") != 0
+    ):
+        raise Hold("Not a question preview.")
+    _, _, commit, _, _ = file_selector(manifest.get("source"))
+    if len(commit) != 40 or commit != manifest.get("commit"):
+        raise Hold("Missing or inconsistent revision.")
+    data = read_limited(root / "questions.jsonl", MAX_OUTPUT)
+    if hashlib.sha256(data).hexdigest() != manifest.get("questions_sha256"):
+        raise Hold("The questions have changed.")
+    rows = question_rows(data, "jsonl", limit=MAX_OUTPUT)
+    if len(rows) != manifest.get("rows") or encode_questions(rows) != data:
+        raise Hold("The question set is not canonical.")
+    return rows
+
+
+def prepare_questions(link, target):
+    if target is not None:
+        require_plain(target.parent, folder=True)
+        if target.exists() or target.is_symlink():
+            raise Hold("Choose a fresh output directory.")
+    data, receipt = fetch_questions(link)
+    encoded = (json.dumps(receipt, sort_keys=True, indent=2) + "\n").encode("ascii")
+    digest = hashlib.sha256(encoded).hexdigest()
+    target = target or Path("lukas-questions-" + digest[:12])
+    require_plain(target.parent, folder=True)
+    target.mkdir(mode=0o700)
+    for name, blob in (("questions.jsonl", data), ("receipt.json", encoded)):
+        with (target / name).open("xb") as file:
+            file.write(blob)
+    rows = verify_questions(target, digest)
+    print(f"Prepared {len(rows)} untrusted questions in {str(target)!a}.")
+    print("Pinned commit", receipt["commit"])
+    print("Source SHA-256", receipt["source_sha256"])
+    print("Keep this receipt SHA-256 separately", digest)
+    print("Text only. Inspect it offline. No model, tools, installation or scoring.")
+
+
+def check_questions(root, digest, row):
+    rows = verify_questions(root, digest)
+    if row is None:
+        print("Verified untrusted questions", len(rows))
+        return
+    if not re.fullmatch(r"[1-9][0-9]{0,4}", row) or int(row) > len(rows):
+        raise Hold("Choose a valid one-based row.")
+    # Only the selected question becomes user input. Neither the system
+    # policy nor the tool list ever comes from the downloaded file.
+    policy = "Answer the single question as text. No external actions or tools are available."
+    print(json.dumps({"policy": policy, "tools": []}, ensure_ascii=True))
+    print(
+        json.dumps(
+            {"role": "user", "content": rows[int(row) - 1]["prompt"]}, ensure_ascii=True
+        )
+    )
+
+
 def inspect(link):
     # Explicit, public GitHub metadata only. Never fetch a submitted URL,
     # archive, README text, script, package, dependency or model from this path.
@@ -481,10 +709,38 @@ def main(argv=None):
         action="store_true",
         help="request a public GitHub file list only, without preparing or running anything",
     )
+    modes.add_argument(
+        "--questions",
+        action="store_true",
+        help="extract text questions only from a public GitHub JSON or JSONL file",
+    )
+    modes.add_argument(
+        "--check-questions",
+        type=Path,
+        metavar="DIR",
+        help="verify a question preview offline using --receipt",
+    )
+    parser.add_argument(
+        "--receipt",
+        metavar="SHA256",
+        help="independently saved receipt hash for --check-questions",
+    )
+    parser.add_argument(
+        "--row",
+        metavar="N",
+        help="with --check-questions emit one record as tool-free input for review.py",
+    )
     try:
         options = parser.parse_args(argv)
         if sys.version_info < (3, 11):  # noqa: UP036 - standalone download, no package manager
             raise Hold("Use Python 3.11 or later.")
+        if options.check_questions:
+            if options.link is not None or options.out is not None:
+                raise Hold("Do not mix question verification and preparation.")
+            check_questions(options.check_questions, options.receipt, options.row)
+            return 0
+        if options.row is not None or options.receipt is not None:
+            raise Hold("Only use --row and --receipt with --check-questions.")
         if options.verify:
             if options.link or options.out:
                 raise Hold("Use --verify DIR on its own.")
@@ -496,6 +752,9 @@ def main(argv=None):
             if options.link is not None
             else input("Public benchmark link (never a key): ")
         )
+        if options.questions:
+            prepare_questions(link, options.out)
+            return 0
         if options.inspect:
             if options.out:
                 raise Hold("No directory is needed for --inspect.")
