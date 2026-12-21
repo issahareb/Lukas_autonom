@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libPublicPromptMessages as localizedCopy } from "../locales/de";
+import { libPublicPromptMessages as english } from "../locales/en";
 import { db } from "@workspace/db";
 import { memoriesTable } from "@workspace/db";
 import { and, desc, eq, isNull } from "drizzle-orm";
@@ -11,42 +12,64 @@ import { mitBetreiber as withOperator, profilJetzt as profileNow } from "./opera
 import { customerKnowledge } from "./customer-knowledge";
 import { urheberHinweis as authorHint } from "../../../../lib/lukas-core/src/author";
 
-/*
- * The public Lukas. It's deliberately peculiar because it needs several canals: the widget on the
- * operator's website, WhatsApp conversations with other people's numbers, and outgoing phone calls.
- * Two copies of the same prompt would be dangerous — you would only ever have one of them and forget
- * the other. The key difference with buildSystemPrompt(): nothing private flows in here. No goals,
- * no diary, no conversation memories — only memories that are marked expressly as "public".
- */
-export async function buildPublicSystemPrompt(channel: "web" | "whatsapp" | "telefon" = "web"): Promise<string> {
-  // External phone calls need the task, not the portfolio or owner's biography.
-  // Return before fetching memories/status or interpolating the shared soul.
-  if (channel === "telefon") {
-    return withOperator(localizedCopy.buildPublicSystemReLukasAiAssistantRe(`${authorHint()}`));
-  }
-  // Visitors get ONLY curated facts: memories with category "public".
-  const [publicMemories, status] = await Promise.all([
-    privateKnowledgeAllowed() ? db.select().from(memoriesTable)
-      .where(and(eq(memoriesTable.category, "public"),isNull(memoriesTable.gueltigBis),isNull(memoriesTable.ersetztDurch)))
-      .orderBy(desc(memoriesTable.importance)).limit(30) : [],
-    getLukasStatus().catch(() => null),
-  ]);
-  const facts = publicMemories.map((m) => `- ${cleanKnowledge(m.content)}`).join("\n");
-  const moodLine = status
-    ? localizedCopy.moodLineBuildCurrentVoiceEnergyLetShine(`${status.mood}`, `${status.energy}`)
-    : "";
+export type WebsiteLanguage = "en" | "de";
 
-  const web = profileNow()?.website?.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const ort =
+/** Generate the model input and the evidence for the number filter from
+ * one snapshot. Style, attribution, mood and tool examples are never
+ * customer terms. A fresh request resolves current visibility again. */
+async function publicContext(channel: "web" | "whatsapp", language: WebsiteLanguage) {
+  const copy = language === "en" ? english : localizedCopy;
+  const [publicMemories, status, knowledge] = await Promise.all([
+    privateKnowledgeAllowed()
+      ? db
+          .select()
+          .from(memoriesTable)
+          .where(
+            and(
+              eq(memoriesTable.category, "public"),
+              isNull(memoriesTable.gueltigBis),
+              isNull(memoriesTable.ersetztDurch),
+            ),
+          )
+          .orderBy(desc(memoriesTable.importance))
+          .limit(30)
+      : [],
+    getLukasStatus().catch(() => null),
+    customerKnowledge(channel, language),
+  ]);
+  const facts = publicMemories.map((item) => cleanKnowledge(item.content));
+  const mood = status ? copy.moodLineBuildCurrentVoiceEnergyLetShine(status.mood, status.energy) : "";
+  const website = profileNow()
+    ?.website?.replace(/^https?:\/\//, "")
+    .replace(/\/$/, "");
+  const location =
     channel === "whatsapp"
       ? localizedCopy.ortBuildPublicAreWritingWhatsAppSomeone
-      : localizedCopy.ortBuildPublicAreEmbeddedWebsiteBetreiber(`${web ? ` (${web})` : ""}`);
-  const companyKnowledge = await customerKnowledge(channel);
+      : copy.ortBuildPublicAreEmbeddedWebsiteBetreiber(website ? ` (${website})` : "");
+  const prompt = copy.buildPublicSystemAreLukasBetreibersPersonalAi(
+    location,
+    mood,
+    authorHint({ language }),
+    channel === "web" ? copy.visitorProfile : lukasSoul(),
+    facts.map((fact) => `- ${fact}`).join("\n") || copy.noFacts,
+    knowledge ? `\n${knowledge}\n` : "",
+    channel === "whatsapp" ? localizedCopy.channelRulesBuildConversationAboutWhatsappForeignNumber : "",
+  );
+  return { prompt: withOperator(prompt, language), sources: [...facts, knowledge] };
+}
 
-  const channelRules =
-    channel === "whatsapp"
-      ? localizedCopy.channelRulesBuildConversationAboutWhatsappForeignNumber
-      : "";
+export function currentWebsitePrompt(language: WebsiteLanguage = "de") {
+  return publicContext("web", language);
+}
 
-  return withOperator(localizedCopy.buildPublicSystemAreLukasBetreibersPersonalAi(`${ort}`, `${moodLine}`, `${authorHint()}`, `${lukasSoul()}`, `${facts || localizedCopy.noFacts}`, `${companyKnowledge ? `\n${companyKnowledge}\n` : ""}`, `${channelRules}`));
+/** Keep telephone and WhatsApp on their existing profiles. External calls
+ * return before reading any memories, status or other customer context. */
+export async function buildPublicSystemPrompt(
+  channel: "web" | "whatsapp" | "telefon" = "web",
+  language: WebsiteLanguage = "de",
+): Promise<string> {
+  if (channel === "telefon") {
+    return withOperator(localizedCopy.buildPublicSystemReLukasAiAssistantRe(authorHint()));
+  }
+  return (await publicContext(channel, channel === "web" ? language : "de")).prompt;
 }

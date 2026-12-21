@@ -27,12 +27,12 @@ writeFileSync(fixture, [
  'export const merkeVerbrauch = () => {};',
  'export const desc = () => ({}); export const eq = () => ({});',
  'export const openai = { chat: { completions: { async create(options, config) { state.chatCalls.push(options); state.lastChatOptions = config; return options.stream ? state.frames ?? [{ choices: [{ delta: { content: "Demo" }, finish_reason: "stop" }] }] : state.nonStream ?? { choices: [{ message: { content: "Weiter?" }, finish_reason: "stop" }] }; } } } };',
- 'export async function buildPublicSystemPrompt() { state.promptCalls++; return "CURATED_PUBLIC_CONTEXT"; }',
+ 'export async function buildPublicSystemPrompt(channel, language) { state.promptCalls++; state.language = language; return "CURATED_PUBLIC_CONTEXT"; } export async function currentWebsitePrompt(lang) { return { prompt: await buildPublicSystemPrompt("web",lang), sources: [] }; }',
  'export const anfrageVonWebsite = async () => ({});',
  'export const logger = { info() {}, warn() {}, error(data) { if (data?.err?.message?.includes("SYNTHETIC_TICKET")) state.legacyError = true; } };',
  'export const gleicherToken = (a,b) => !!a && a === b; export function recordDebugEvent(tag, error) { if (/SYNTHETIC_TICKET|VISITOR_NOTE/.test(error?.message ?? error)) state.legacyError = true; }',
  'export const erstelleRateLimiter = () => { const m = new Map(); return (req, limit, _w, bereich) => { const k = bereich + req.ip, n = (m.get(k) ?? 0) + 1; m.set(k, n); return n <= limit; }; };',
- 'export const currentSalesPrompt = async () => ({prompt:"VERTRIEB_SALES KI-Telefonassistenz",offer:""}); export const KONTAKTKARTE_TOOL = { type: "function", function: { name: "kontaktkarte" } }; export const bereinigeKontaktkarte = () => null; export const angebotAbschnitt = () => "";',
+ 'export const currentSalesPrompt = async () => ({prompt:"VERTRIEB_SALES KI-Telefonassistenz",offer:"",sources:[]}); export const contactCardTool = () => ({ type: "function", function: { name: "kontaktkarte" } }); export const bereinigeKontaktkarte = () => null; export const angebotAbschnitt = () => "";',
  'export const faktenFilter = () => ({ push: (t) => t, ende: () => "" }); export const merkeFund = () => {}; export const zaehleAntwort = () => {};',
  'export async function createLiveWebRtcSession(options) { state.calls.push(options); state.onConnect?.(); if (state.fail) throw new Error("PRIVATE_UPSTREAM_SECRET"); return state.session; }',
  'export async function closeLiveSession(sessionId, closeToken) { state.closes.push({ sessionId, closeToken }); return sessionId === state.session.sessionId && closeToken === state.session.closeToken; }',
@@ -42,7 +42,7 @@ process.env.LUKAS_WIDGET_HOSTS = "portfolio.example";
 try {
   await build({ entryPoints: ["src/routes/public.ts"], bundle: true, format: "esm", platform: "node", outfile: output,
     plugins: [{ name: "public-live-fixtures", setup(b) {
-      b.onResolve({ filter: /.*/ }, args => !args.path.endsWith("/locales/de") && args.importer.endsWith("public.ts") ? { path: fixture } : undefined);
+      b.onResolve({ filter: /.*/ }, args => !args.path.match(/\/locales\/(de|en)$/) && args.importer.endsWith("public.ts") ? { path: fixture } : undefined);
     }}],
   });
   await import(pathToFileURL(output).href);
@@ -125,6 +125,13 @@ try {
   state.fail = true; res = await invoke("/public/live-session", { body: { sdp } });
   check(res.statusCode === 502 && !JSON.stringify(res.body).includes("PRIVATE_UPSTREAM_SECRET"), "Provider errors sanitized");
   state.fail = false;
+  for (const [locale, english] of [["en", true], ["de", false], ["en OVERRIDE", false]]) {
+    const headers = { origin: "https://portfolio.example", "accept-language": locale };
+    const badOffer = await invoke("/public/live-session", { body: {}, headers });
+    const badHistory = await invoke("/public/chat", { body: {}, headers });
+    check((english ? /Valid/ : /Gültig/).test(badOffer.body.error), "Voice errors follow the explicit language");
+    check((english ? /at least one message/i : /Nachrichten/).test(badHistory.body.error), "Chat errors follow the explicit language");
+  }
   const beforeLegacy = state.calls.length;
   res = await invoke("/public/realtime-session");
   check(res.statusCode === 410 && state.calls.length === beforeLegacy, "Legacy cannot mint credentials");
@@ -139,6 +146,7 @@ try {
     const options = state.calls.at(-1);
     check(options.instructions.includes("CURATED_PUBLIC_CONTEXT") && !options.allowTools &&
       !options.instructions.includes("OVERRIDE"), "Locale cannot select any other context");
+    check(state.language === (english ? "en" : "de"), "Voice context and instructions use the same selected language");
     check(options.instructions.includes("Speak natural English") === english, "Select a fixed voice language for " + locale);
   }
 
@@ -178,6 +186,13 @@ try {
     "The stream announces its completion protocol before any partial text");
   delete state.frames;
 
+  for (const reason of ["length", "content_filter", null]) {
+    state.nonStream = { choices: [{ message: { content: "HALF_QUESTION" }, finish_reason: reason }] };
+    const response = await invoke("/public/chat", { body: chatBody });
+    check(response.events.some(event => event.includes("answerComplete")) &&
+      !response.events.some(event => event.includes("HALF_QUESTION")), "An incomplete suggestion stays hidden");
+  }
+  delete state.nonStream;
   function disconnectOnHold(units) {
     return res => {
       state.onHold = current => {

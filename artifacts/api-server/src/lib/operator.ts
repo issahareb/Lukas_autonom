@@ -70,12 +70,12 @@ function genitive(name: string): string {
   return /[sßxz]$/i.test(name) ? `${name}'` : `${name}s`;
 }
 
-function withOperator(text: string): string {
+function withOperator(text: string, language: "de" | "en" = "de"): string {
   if (!text.includes("{{BETREIBER")) return text;
-  const name = operatorName();
+  const name = language === "en" && !operatorFullName() ? "the operator" : operatorName();
   return text
     .replace(/\{\{BETREIBER_GROSS\}\}/g, name.toUpperCase())
-    .replace(/\{\{BETREIBERS\}\}/g, genitive(name))
+    .replace(/\{\{BETREIBERS\}\}/g, language === "en" ? name + "'s" : genitive(name))
     .replace(/\{\{BETREIBER\}\}/g, name);
 }
 

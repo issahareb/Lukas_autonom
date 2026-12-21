@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesPublicMessages as localizedCopy } from "../locales/de";
+import { routesPublicMessages as english } from "../locales/en";
 import { merkeVerbrauch as recordUsage } from "../lib/ai/model-client";
 import { Router } from "express";
 import type { Request, Response } from "express";
@@ -10,14 +11,14 @@ import { memoriesTable } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai";
 import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
-import { buildPublicSystemPrompt } from "../lib/public-prompt";
+import { buildPublicSystemPrompt, currentWebsitePrompt, type WebsiteLanguage } from "../lib/public-prompt";
 import { anfrageVonWebsite as enquiryFromWebsite } from "../lib/notify";
 import { logger } from "../lib/logger";
 import { gleicherToken as sameToken } from "../middlewares/safeguards";
 import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
 import { erstelleRateLimiter as createRateLimiter } from "../lib/client-ip";
-import { currentSalesPrompt, KONTAKTKARTE_TOOL as CONTACT_CARD_TOOL, bereinigeKontaktkarte as cleanContactCard } from "../lib/sales";
+import { currentSalesPrompt, contactCardTool, bereinigeKontaktkarte as cleanContactCard } from "../lib/sales";
 import { faktenFilter as factsFilter } from "../lib/fact-check";
 import { merkeFund as recordFund, zaehleAntwort as countAnswer } from "../lib/daily-report";
 
@@ -54,6 +55,20 @@ const SALES_CHAT_ORIGINS = new Set(
   (process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS ?? "").split(",").map((o) => o.trim().replace(/\/$/, "")).filter((o) => /^https:\/\/[a-z0-9.-]+$/i.test(o)),
 );
 
+// Header content never enters a prompt. Existing clients default to German.
+function websiteLanguage(req: Request): WebsiteLanguage {
+  const preferred = req.headers["accept-language"]?.split(",")[0]?.trim() ?? "";
+  return /^en(?:-[a-z]{2})?$/i.test(preferred) ? "en" : "de";
+}
+
+function visitorMessages(language: WebsiteLanguage) {
+  return language === "en" ? english : localizedCopy;
+}
+
+function websiteCopy(req: Request) {
+  return visitorMessages(websiteLanguage(req));
+}
+
 function isAllowedWidgetOrigin(req: Request): boolean {
   const originHeader = req.headers.origin;
   const refererHeader = req.headers.referer;
@@ -69,7 +84,7 @@ function isAllowedWidgetOrigin(req: Request): boolean {
 
 function requireWidgetOrigin(req: Request, res: Response): boolean {
   if (isAllowedWidgetOrigin(req)) return true;
-  res.status(403).json({ error: localizedCopy.requireWidgetOriginOriginNotAllowed });
+  res.status(403).json({ error: websiteCopy(req).requireWidgetOriginOriginNotAllowed });
   return false;
 }
 
@@ -116,7 +131,9 @@ async function suggestFollowUp(
   convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   answer: string,
   res: Response,
+  language: WebsiteLanguage,
 ): Promise<string | null> {
+  const copy = visitorMessages(language);
   const lastUser = convo[convo.length - 1];
   await reserveDirectAttempt("openai", PUBLIC_MODEL, 40, "portfolio");
   const resp = await openai.chat.completions.create({
@@ -126,16 +143,17 @@ async function suggestFollowUp(
       {
         role: "system",
         content:
-          localizedCopy.messagesProposeShortNaturalFollowUp +
-          localizedCopy.messagesNextCouldAskLukasAppropriate +
-          localizedCopy.messagesAnswerOnlyQuestionItselfNo +
-          localizedCopy.messagesLikeConversationGermanEnglish,
+          copy.messagesProposeShortNaturalFollowUp +
+          copy.messagesNextCouldAskLukasAppropriate +
+          copy.messagesAnswerOnlyQuestionItselfNo +
+          copy.messagesLikeConversationGermanEnglish,
       },
-      { role: "user", content: `Besucher fragte: "${lastUser?.content ?? ""}"` },
+      { role: "user", content: `${language === "en" ? "Visitor asked" : "Besucher fragte"}: "${lastUser?.content ?? ""}"` },
       { role: "assistant", content: answer.slice(0, 800) },
     ],
   }, { maxRetries: 0, signal: visitorSignal(res) });
   recordUsage(PUBLIC_MODEL, resp.usage, "openai", "portfolio");
+  if (resp.choices[0]?.finish_reason !== "stop") return null;
   const suggestion = resp.choices[0]?.message?.content?.trim() ?? "";
   return suggestion.length > 0 && suggestion.length < 160 ? suggestion : null;
 }
@@ -146,12 +164,12 @@ router.post("/public/chat", async (req, res) => {
   try {
     if (res.destroyed || (!salesChat && !requireWidgetOrigin(req, res))) return;
     if (!rateLimit(req, 20, 5 * 60 * 1000, "chat")) {
-      return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
+      return void res.status(429).json({ error: websiteCopy(req).tooManyRequestsWaitMinute });
     }
 
     const raw = Array.isArray(req.body?.messages) ? req.body.messages : null;
     if (!raw || raw.length === 0) {
-      return void res.status(400).json({ error: "messages required" });
+      return void res.status(400).json({ error: websiteCopy(req).messagesRequired });
     }
 
     const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = raw
@@ -169,11 +187,15 @@ router.post("/public/chat", async (req, res) => {
         content: m.content.slice(0, 2000),
       }));
     if (convo.length === 0 || convo[convo.length - 1].role !== "user") {
-      return void res.status(400).json({ error: "last message must be from user" });
+      return void res.status(400).json({ error: websiteCopy(req).visitorTurnRequired });
     }
 
-    const offer = salesChat ? await currentSalesPrompt() : undefined;
-    const systemPrompt = offer?.prompt ?? await buildPublicSystemPrompt();
+    const language = websiteLanguage(req);
+    const { prompt: systemPrompt, sources } = salesChat
+      ? await currentSalesPrompt(language)
+      : await currentWebsitePrompt(language);
+    const cardTool = salesChat ? contactCardTool(language) : undefined;
+    const visitorTurns = convo.filter(turn => turn.role === "user").map(turn => String(turn.content));
     if (res.destroyed) return;
     const model = salesChat ? SALES_CHAT_MODEL : PUBLIC_MODEL;
     const sourceValue = "portfolio" as const;
@@ -198,8 +220,8 @@ router.post("/public/chat", async (req, res) => {
       model: m,
       max_completion_tokens: 400,
       messages: [{ role: "system", content: systemPrompt }, ...convo],
-      ...(salesChat ? { tools: [CONTACT_CARD_TOOL], tool_choice: "auto" as const, parallel_tool_calls: false } : {}),
-      prompt_cache_key: salesChat ? "lukas-vertriebs-chat" : "lukas-widget-chat",
+      ...(cardTool ? { tools: [cardTool], tool_choice: "auto" as const, parallel_tool_calls: false } : {}),
+      prompt_cache_key: (salesChat ? "lukas-vertriebs-chat" : "lukas-widget-chat") + (language === "en" ? "-en" : ""),
       stream: true,
       stream_options: { include_usage: true },
       }, { maxRetries: 0, signal: visitorSignal(res) });
@@ -210,21 +232,18 @@ router.post("/public/chat", async (req, res) => {
       stream = await enquiry(model);
     } catch (err) {
       if (res.destroyed || err instanceof SpendingDenied || PUBLIC_FALLBACK_MODEL === model) throw err;
-      logger.warn({ err, model }, "Public Chat: Replacement model");
-      recordDebugEvent("public/chat", err);
+      logger.warn("Public chat is switching to the configured fallback");
+      recordDebugEvent("public/chat", "Primary model unavailable");
       used = PUBLIC_FALLBACK_MODEL;
       stream = await enquiry(PUBLIC_FALLBACK_MODEL);
     }
 
-    /*
-     * Fact checking: satisfiers only go out when they are complete and each number with price,
-     * percentage or deadline reference has a source (shared knowledge or the words of the visitor).
-     */
-    // In the sales chat, only the company knowledge counts as a source, not the guide: its example
-    // numbers ("5 minutes") are no promises.
+    // Only the shared data and visitor turns may supply numbers. Persona,
+    // sales examples and model instructions cannot substantiate a quote.
     const filter = factsFilter(
-      [offer?.offer ?? systemPrompt, ...convo.filter((m) => m.role === "user").map((m) => String(m.content))],
+      [...sources, ...visitorTurns],
       (fund) => recordFund("web", fund, true),
+      language,
     );
     let full = "";
     let toolArguments = "";
@@ -250,11 +269,11 @@ router.post("/public/chat", async (req, res) => {
     }
     // The SDK can reach EOF without a terminal choice. Never confirm or
     // spend on a follow-up for partial, filtered or length-limited replies.
-    const cardRequested = salesChat && finishReason === "tool_calls" && toolName === CONTACT_CARD_TOOL.function.name;
+    const cardRequested = cardTool && finishReason === "tool_calls" && toolName === cardTool.function.name;
     if (!cardRequested && (finishReason !== "stop" || toolName || toolArguments)) {
       throw new Error("Incomplete public reply");
     }
-    const card = cardRequested ? cleanContactCard(JSON.parse(toolArguments || "{}")) : null;
+    const card = cardRequested ? cleanContactCard(JSON.parse(toolArguments || "{}"), language, visitorTurns) : null;
     if (cardRequested && !card) throw new Error("Incomplete contact card");
     send(filter.ende());
     if (full.trim()) countAnswer("web");
@@ -262,7 +281,7 @@ router.post("/public/chat", async (req, res) => {
     // A card is a draft. The sales site asks the visitor to review and submit it.
     if (card) {
       if (!full.trim()) {
-        full = cardsSentence(convo[convo.length - 1].content as string);
+        full = cardsSentence(visitorTurns.at(-1) ?? "", language);
         res.write(`data: ${JSON.stringify({ content: full })}\n\n`);
       }
       res.write(`data: ${JSON.stringify({ kontaktkarte: card })}\n\n`);
@@ -272,7 +291,7 @@ router.post("/public/chat", async (req, res) => {
       res.write(`data: ${JSON.stringify({ answerComplete: true })}\n\n`);
       const suggestions = !/^(?:off|false|0|no)$/i.test(process.env.LUKAS_WIDGET_SUGGESTIONS?.trim() ?? "");
       if (!salesChat && !res.destroyed && suggestions && req.body?.suggestions !== false) {
-        const suggestion = await suggestFollowUp(convo, full, res).catch(() => null);
+        const suggestion = await suggestFollowUp(convo, full, res, language).catch(() => null);
         if (suggestion && !res.destroyed) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
       }
     }
@@ -282,32 +301,32 @@ router.post("/public/chat", async (req, res) => {
     res.end();
   } catch (err) {
     if (res.destroyed) return;
-    logger.error({ err }, "Public chat error");
-    recordDebugEvent("public/chat", err);
+    logger.warn({ streaming: res.headersSent }, "Public chat interrupted");
+    recordDebugEvent("public/chat", err instanceof SpendingDenied ? "Budget unavailable" : "Chat interrupted");
     // The reason is the diagnosis. Visitors do not receive internal error texts (model names,
     // provider answers, paths).
     if (!res.headersSent) {
-      res.status(500).json({ error: "Chat failed" });
+      res.status(500).json({ error: websiteCopy(req).chatUnavailable });
     } else {
-      res.write(`data: ${JSON.stringify({ error: "Stream failed" })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: "Stream failed", message: websiteCopy(req).replyInterrupted })}\n\n`);
       res.end();
     }
   }
 });
 
-/** Set to the map if the model has only called the tool. */
-function cardsSentence(lastMessage: string): string {
-  if (/\b(the|and|please|website|price|call)\b/i.test(lastMessage)) return "I've put your details together — check them and send them off.";
-  if (/\b(el|la|que|por favor|precio|llamada)\b/i.test(lastMessage)) return "He preparado tus datos: revísalos y envíalos.";
-  return localizedCopy.cardsSentenceVePutDetailsTogetherCheck;
+/** The draft still needs the visitor's review and submission. */
+function cardsSentence(lastMessage: string, language: WebsiteLanguage): string {
+  if (/\b(el|la|que|por favor|precio|llamada)\b/i.test(lastMessage)) return "He preparado tus datos. Revísalos antes de enviarlos.";
+  const preferEnglish = /\b(the|and|please|price|call)\b/i.test(lastMessage);
+  return visitorMessages(preferEnglish ? "en" : language).cardsSentenceVePutDetailsTogetherCheck;
 }
 
 // Keep provider keys server-side. The widget uses POST so that replies do
 // not enter access logs as query parameters. GET serves older embeds.
-async function streamTts(text: string, res: Response): Promise<void> {
+async function streamTts(text: string, res: Response, req: Request): Promise<void> {
   const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
-  if (!apiKey) return void res.status(503).json({ error: "TTS failed" });
-  if (!text.trim()) return void res.status(400).json({ error: "text required" });
+  if (!apiKey) return void res.status(503).json({ error: websiteCopy(req).speechUnavailable });
+  if (!text.trim()) return void res.status(400).json({ error: websiteCopy(req).speechTextRequired });
 
   const voiceId = process.env.ELEVENLABS_VOICE_ID ?? "JBFqnCBsd6RMkjVDRZzb";
   const speechModel = process.env.ELEVENLABS_MODEL_ID ?? "eleven_flash_v2_5";
@@ -354,16 +373,16 @@ async function publicSpeech(req: Request, res: Response, input: unknown): Promis
   res.setHeader("Cache-Control", "no-store");
   if (!requireWidgetOrigin(req, res)) return;
   if (!rateLimit(req, 40, 5 * 60 * 1000, "tts")) {
-    return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
+    return void res.status(429).json({ error: websiteCopy(req).tooManyRequestsWaitMinute });
   }
   try {
-    await streamTts(typeof input === "string" ? input.slice(0, 1000) : "", res);
+    await streamTts(typeof input === "string" ? input.slice(0, 1000) : "", res, req);
   } catch (error) {
     if (res.destroyed || res.writableEnded) return;
     const denied = error instanceof SpendingDenied;
     recordDebugEvent("public/tts", denied ? "Budget unavailable" : "Speech unavailable");
     if (res.headersSent) res.destroy(); // A partial audio file cannot indicate success.
-    else res.status(denied ? 503 : 502).json({ error: "TTS failed" });
+    else res.status(denied ? 503 : 502).json({ error: websiteCopy(req).speechUnavailable });
   }
 }
 
@@ -391,13 +410,13 @@ router.get("/public/voice-session", async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (!requireWidgetOrigin(req, res)) return;
   if (!rateLimit(req, 20, 5 * 60 * 1000, "voice")) {
-    return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
+    return void res.status(429).json({ error: websiteCopy(req).tooManyRequestsWaitMinute });
   }
   const apiKey = process.env.ELEVENLABS_API_KEY?.trim();
   const agentId = process.env.ELEVENLABS_AGENT_ID?.trim();
   const requested = req.query.agent_id;
   if (!apiKey || !agentId || (requested !== undefined && requested !== agentId)) {
-    return void res.status(404).json({ error: localizedCopy.voiceSessionNotConfigured });
+    return void res.status(404).json({ error: websiteCopy(req).voiceSessionNotConfigured });
   }
   try {
     const signal = AbortSignal.any([visitorSignal(res), AbortSignal.timeout(15000)]);
@@ -420,7 +439,7 @@ router.get("/public/voice-session", async (req, res) => {
     if (res.destroyed || res.writableEnded || res.headersSent) return;
     const denied = error instanceof SpendingDenied;
     if (!denied) logger.warn("Legacy voice ticket unavailable");
-    res.status(denied ? 503 : 502).json({ error: localizedCopy.voiceConnectionNotCurrentlyAvailable });
+    res.status(denied ? 503 : 502).json({ error: websiteCopy(req).voiceConnectionNotCurrentlyAvailable });
   }
 });
 
@@ -431,19 +450,19 @@ router.post("/public/live-session", async (req, res) => {
   const sdp = req.body?.sdp;
   if (typeof sdp !== "string" || sdp.length > 64_000 ||
       !/^v=0\r?\n/.test(sdp) || !/(?:^|\r?\n)m=audio /.test(sdp) || sdp.includes("\0")) {
-    return void res.status(400).json({ error: localizedCopy.validAudioSdpRequired });
+    return void res.status(400).json({ error: websiteCopy(req).validAudioSdpRequired });
   }
   if (!rateLimit(req, 15, 5 * 60 * 1000, "live")) {
-    return void res.status(429).json({ error: localizedCopy.tooManyRequestsWaitMinute });
+    return void res.status(429).json({ error: websiteCopy(req).tooManyRequestsWaitMinute });
   }
   res.setHeader("Cache-Control", "no-store");
   try {
     const connectionSignal = visitorSignal(res);
-    const basePrompt = await buildPublicSystemPrompt();
+    const language = websiteLanguage(req);
+    const basePrompt = await buildPublicSystemPrompt("web", language);
     if (connectionSignal.aborted || res.destroyed) return;
     // Select fixed prompts only. Never copy a request header into model instructions.
-    const preferred = req.headers["accept-language"]?.split(",")[0]?.trim() ?? "";
-    const instructions = /^en(?:-[a-z]{2})?$/i.test(preferred)
+    const instructions = language === "en"
       ? "Speak natural English in short, easy-to-understand sentences.\n\n" + basePrompt
       : localizedCopy.instructionsSpeakNaturalGermanShortEasy(basePrompt);
     const session = await createLiveWebRtcSession({
@@ -462,7 +481,7 @@ router.post("/public/live-session", async (req, res) => {
     logger.warn("Public WebRTC setup failed");
     recordDebugEvent("public/live-session", "WebRTC setup failed");
     if (!res.headersSent && !res.destroyed) {
-      res.status(502).json({ error: localizedCopy.voiceConnectionNotCurrentlyAvailable });
+      res.status(502).json({ error: websiteCopy(req).voiceConnectionNotCurrentlyAvailable });
     }
   }
 });
@@ -473,20 +492,20 @@ router.post("/public/live-session/:sessionId/close", async (req, res) => {
   const closeToken = req.body?.closeToken;
   if (typeof sessionId !== "string" || !sessionId || sessionId.length > 256 ||
       typeof closeToken !== "string" || closeToken.length < 32 || closeToken.length > 128) {
-    return void res.status(400).json({ error: localizedCopy.invalidSitting });
+    return void res.status(400).json({ error: websiteCopy(req).invalidSitting });
   }
   res.setHeader("Cache-Control", "no-store");
   try {
     const closed = await closeLiveSession(sessionId, closeToken);
     res.sendStatus(closed ? 204 : 404);
   } catch (err) {
-    logger.error({ err }, "Public Live Session close error");
-    res.status(502).json({ error: localizedCopy.voiceConnectionCouldNotTerminated });
+    logger.warn("Public WebRTC close request failed");
+    res.status(502).json({ error: websiteCopy(req).voiceConnectionCouldNotTerminated });
   }
 });
 
-router.post("/public/realtime-session", (_req, res) => {
-  res.status(410).json({ error: localizedCopy.languageFunctionUpdatedPleaseReload });
+router.post("/public/realtime-session", (req, res) => {
+  res.status(410).json({ error: websiteCopy(req).languageFunctionUpdatedPleaseReload });
 });
 
 // QUESTIONS FROM THE WEBSITE — – — the operator’s website (e.g. /request) sends the filled-in form

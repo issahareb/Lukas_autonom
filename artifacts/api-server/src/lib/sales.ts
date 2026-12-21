@@ -1,95 +1,126 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libSalesMessages as localizedCopy } from "../locales/de";
-/*
- * DISTRIBUTION — a source for website chat and phone. Both canals share the same methodology (how to
- * sell) and the same company knowledge (what to sell, at what price, with what receipts). The
- * company knowledge is NOT in the code: the operator creates it in the dashboard under "Company
- * knowledge" (table lukas_company knowledge, see profile.ts). Without company knowledge, Lukas
- * generalizes and promises no prices. consciously NOT here: tools, private data, discount power.
- * Lukas is allowed to convince in sales, but not to promise anything that the operator has not
- * released, and to thrash anyone. Pressure with invented scarcity would be a competition violation
- * (UWG) and in the end cost more customers than he brings.
- */
-import { profilJetzt as profileNow, mitBetreiber as withOperator, betreiberVollname as operatorFullName } from "./operator";
+import { libSalesMessages as english } from "../locales/en";
+import type { WebsiteLanguage } from "./public-prompt";
+import {
+  profilJetzt as profileNow,
+  mitBetreiber as withOperator,
+  betreiberVollname as operatorFullName,
+} from "./operator";
 import { urheberHinweis as authorHint } from "../../../../lib/lukas-core/src/author";
 import { oeffentlichesWissen as publicKnowledge } from "./profile-status";
 
-/** As Lukas calls the client: company, otherwise the name, otherwise neutral. */
-function requesterName(): string {
-  const p = profileNow();
-  return p?.firma?.trim() || p?.name?.trim() || operatorFullName() || localizedCopy.requesterNameClient;
+function salesCopy(language: WebsiteLanguage) {
+  return language === "en" ? english : localizedCopy;
 }
 
-/** Company knowledge for visitors and callers, or an honest indication that it is missing. */
-function offerSection(channel: "web" | "telefon",knowledge=publicKnowledge(channel)): string {
-  if (knowledge) return localizedCopy.offerSectionFreefiedKnowledgeOnlyThatApplies(`${requesterName().toUpperCase()}`, `${knowledge}`);
-  return localizedCopy.offerSectionNoCompanyKnowledgeHasBeen;
+function requesterName(language: WebsiteLanguage = "de"): string {
+  const profile = profileNow();
+  return (
+    profile?.firma?.trim() ||
+    profile?.name?.trim() ||
+    operatorFullName() ||
+    salesCopy(language).requesterNameClient
+  );
 }
 
-/*
- * The methodology. Deliberately written as a work instruction, not a textbook: the model is to apply
- * it, not to refer.
- */
+/** Company terms come from the operator. Example numbers in the playbook
+ * cannot supply a missing price or delivery date. */
+function offerSection(
+  channel: "web" | "telefon",
+  knowledge = publicKnowledge(channel),
+  language: WebsiteLanguage = "de",
+): string {
+  const copy = salesCopy(language);
+  return knowledge
+    ? copy.offerSectionFreefiedKnowledgeOnlyThatApplies(requesterName(language).toUpperCase(), knowledge)
+    : copy.offerSectionNoCompanyKnowledgeHasBeen;
+}
+
 const SALES_METHODOLOGY = localizedCopy.areDistributorProfessionalAdvisoryDurable;
 
-/** Channel rules for text chat on the operator’s website. */
-function chatRules(): string {
-  const who = requesterName();
-  const web = profileNow()?.website?.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  const tel = profileNow()?.telefonOeffentlich;
-  return localizedCopy.chatRulesQuanalWebsiteChatReL(`${web ? localizedCopy.location(`${web}`) : ""}`, `${who}`, `${tel ? localizedCopy.callbackOption(`${tel}`) : ""}`, `${who}`);
+function chatRules(language: WebsiteLanguage): string {
+  const copy = salesCopy(language);
+  const who = requesterName(language);
+  const website = profileNow()
+    ?.website?.replace(/^https?:\/\//, "")
+    .replace(/\/$/, "");
+  const phone = profileNow()?.telefonOeffentlich;
+  return copy.chatRulesQuanalWebsiteChatReL(
+    website ? copy.location(website) : "",
+    who,
+    phone ? copy.callbackOption(phone) : "",
+    who,
+  );
 }
 
-/** Systemprompt of website chat. Stable as long as profile and company knowledge remain the same (prompt cache). */
-export function websiteChatPrompt(offer=offerSection("web")): string {
-  return withOperator(`${chatRules()}\n\n${authorHint()}\n\n${SALES_METHODOLOGY}\n\n${offer}`);
+/** Synchronous preview for a trusted local profile. Public requests always
+ * use currentSalesPrompt so a stale cache cannot undo revocation. */
+export function websiteChatPrompt(offer?: string, language: WebsiteLanguage = "de"): string {
+  const terms = offer ?? offerSection("web", publicKnowledge("web", undefined, language), language);
+  const sections = [
+    chatRules(language),
+    authorHint({ language }),
+    salesCopy(language).areDistributorProfessionalAdvisoryDurable,
+    terms,
+  ];
+  return withOperator(sections.join("\n\n"), language);
 }
 
-/** Use one immutable snapshot for both generation and the facts filter. */
-export async function currentSalesPrompt(){
-  const {customerKnowledge}=await import("./customer-knowledge");
-  const offer=offerSection("web",await customerKnowledge("web"));
-  return {prompt:websiteChatPrompt(offer),offer};
+export async function currentSalesPrompt(language: WebsiteLanguage = "de") {
+  const { customerKnowledge } = await import("./customer-knowledge");
+  const knowledge = await customerKnowledge("web", language);
+  const offer = offerSection("web", knowledge, language);
+  return { prompt: websiteChatPrompt(offer, language), offer, sources: [knowledge] };
 }
 
-/** Distribution part for incoming business calls (attended to the telephone business prompt). */
-function phoneSales(knowledge?:string): string {
-  return withOperator(localizedCopy.phoneSalesDistributionTelefonPhoneSameSales(`${SALES_METHODOLOGY}`, `${offerSection("telefon",knowledge)}`));
+/** Incoming business calls retain their phone-specific instructions. */
+function phoneSales(knowledge?: string): string {
+  return withOperator(
+    localizedCopy.phoneSalesDistributionTelefonPhoneSameSales(
+      `${SALES_METHODOLOGY}`,
+      `${offerSection("telefon", knowledge)}`,
+    ),
+  );
 }
 
-/*
- * The website chat tool has NO effect on the server: the server only passes the fields to the widget
- * as a map, and the visitor only sends them via the normal website contact form by clicking. This
- * maintains the principle of "foreigners do not get tools with effect" — see docs/SAFERHEITmodel.md.
- */
-const CONTACT_CARD_TOOL = {
-  type: "function" as const,
-  function: {
-    name: "kontaktkarte",
-    description:
-      localizedCopy.kontaktkarteShowVisitorPreFilledRequest,
-    parameters: {
-      type: "object",
-      additionalProperties: false,
-      properties: {
-        name: { type: "string", description: localizedCopy.nameNameVisitorIfMentioned },
-        email: { type: "string", description: "E-Mail-Adresse, falls genannt" },
-        telefon: { type: "string", description: localizedCopy.telefonCallBackNumberIfAny },
-        leistung: {
-          type: "string",
-          description: localizedCopy.leistungDesiredPerformanceNameCompanyKnowledge,
+/** Preserve the contact form's existing field names and wire enum in both
+ * languages. This tool only prepares a draft for the visitor to review. */
+export function contactCardTool(language: WebsiteLanguage = "de") {
+  const copy = salesCopy(language);
+  return {
+    type: "function" as const,
+    function: {
+      name: "kontaktkarte",
+      description: copy.kontaktkarteShowVisitorPreFilledRequest,
+      parameters: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          name: { type: "string", description: copy.nameNameVisitorIfMentioned },
+          email: {
+            type: "string",
+            description:
+              language === "en" ? "Email address supplied by the visitor" : "E-Mail-Adresse, falls genannt",
+          },
+          telefon: { type: "string", description: copy.telefonCallBackNumberIfAny },
+          leistung: {
+            type: "string",
+            description: copy.leistungDesiredPerformanceNameCompanyKnowledge,
+          },
+          zusammenfassung: {
+            type: "string",
+            description: copy.zusammenfassungSentencesLanguageVisitorOperationProblem,
+          },
+          naechster_schritt: { type: "string", enum: ["Angebot", "Rückruf", "Erstgespräch"] },
         },
-        zusammenfassung: {
-          type: "string",
-          description: localizedCopy.zusammenfassungSentencesLanguageVisitorOperationProblem,
-        },
-        naechster_schritt: { type: "string", enum: ["Angebot", "Rückruf", "Erstgespräch"] },
+        required: ["leistung", "zusammenfassung", "naechster_schritt"],
       },
-      required: ["leistung", "zusammenfassung", "naechster_schritt"],
     },
-  },
-};
+  };
+}
+const CONTACT_CARD_TOOL = contactCardTool();
 
 type ContactCard = {
   name: string;
@@ -100,23 +131,61 @@ type ContactCard = {
   naechster_schritt: string;
 };
 
-/** Translate model output into a secure, limited map. */
-function cleanContactCard(raw: unknown): ContactCard | null {
+/** Contact fields are suggestions until the visitor reviews the draft.
+ * An assistant turn or an unrelated substring cannot supply an address. */
+function visitorSupplied(card: ContactCard, visitorTurns: readonly string[]): ContactCard {
+  const clean = (text: string) => text.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+  const messages = visitorTurns.map(clean);
+  const addresses = messages.flatMap((turn) =>
+    (turn.match(/[^\s,;:<>()"@]+@[^\s,;:<>()"@]+/gu) ?? []).map((address) => address.replace(/[.!?]+$/, "")),
+  );
+  const phone = (text: string) => text.replace(/[\s/()-]/g, "");
+  const phones = messages.flatMap((turn) => (turn.match(/\+?\d[\d\s/()-]{4,}\d/g) ?? []).map(phone));
+  const words = (value: string) =>
+    clean(value)
+      .split(/[^\p{L}\p{N}'-]+/u)
+      .filter(Boolean)
+      .join(" ");
+  const name = words(card.name);
+  return {
+    ...card,
+    name:
+      name && messages.some((turn) => (" " + words(turn) + " ").includes(" " + name + " ")) ? card.name : "",
+    email: addresses.includes(clean(card.email)) ? card.email : "",
+    telefon: phones.includes(phone(card.telefon)) ? card.telefon : "",
+  };
+}
+
+/** Parse an untrusted contact draft. */
+function cleanContactCard(
+  raw: unknown,
+  language: WebsiteLanguage = "de",
+  visitorTurns?: readonly string[],
+): ContactCard | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const text = (v: unknown, max: number) =>
-    typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+    typeof v === "string"
+      ? v
+          .replace(/[\u0000-\u001f\u007f]/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, max)
+      : "";
   const summary = text(r.zusammenfassung, 1200);
   if (summary.length < 10) return null;
   const email = text(r.email, 254);
-  return {
+  const step = text(r.naechster_schritt, 30) || "Angebot";
+  if (!CONTACT_CARD_TOOL.function.parameters.properties.naechster_schritt.enum.includes(step)) return null;
+  const card = {
     name: text(r.name, 120),
     email: /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email) ? email : "",
     telefon: /^[+\d][\d\s/()-]{5,24}$/.test(text(r.telefon, 30)) ? text(r.telefon, 30) : "",
-    leistung: text(r.leistung, 60) || localizedCopy.leistungCleanContactStillOpen,
+    leistung: text(r.leistung, 60) || salesCopy(language).leistungCleanContactStillOpen,
     zusammenfassung: summary,
-    naechster_schritt: text(r.naechster_schritt, 30) || "Angebot",
+    naechster_schritt: step,
   };
+  return visitorTurns ? visitorSupplied(card, visitorTurns) : card;
 }
 
 // Preserve the existing module API for consumers.

@@ -45,6 +45,25 @@ change the generated code. No API key, audio or model request is needed.
    Sending a real message can incur a charge. To check interactions for
    free, use the local preview or the tests below.
 
+## Public conversation and evidence
+
+The language setting selects a reviewed English or German profile for
+chat, live voice, optional follow-up questions and the sales contact
+draft. Visitors can ask in a different language. Shared records stay in
+their original language. A short public description of Lukas replaces
+private operating instructions in website requests. Visitors can ask
+about typical capabilities, but the chat cannot use the operator's tools.
+
+Each request takes a fresh snapshot of public facts and shared company
+entries. The website's number filter checks the snapshot and the
+visitor's words. It excludes the sales playbook, model instructions and
+assistant messages. A matching number alone cannot prove that the
+offered service, scope or terms are correct. Verify a quote before
+making any commitment. A draft can suggest a name, phone number or
+email address only when found in visitor turns. These fields do not
+establish identity or permission to contact someone. The person using
+the form must review and submit it.
+
 ## Configure the embed
 
 | Script attribute | Behavior |

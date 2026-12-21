@@ -350,7 +350,7 @@
     }
     fetch(API + "/api/public/tts", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Accept-Language": lang },
       credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "strict-origin",
       signal: clip.controller.signal,
       body: JSON.stringify({ text: audioQueue.shift() }),
@@ -495,7 +495,7 @@
     function closeRemoteSession(session) {
       if (!session || !session.sessionId || !session.closeToken) return;
       fetch(API + "/api/public/live-session/" + encodeURIComponent(session.sessionId) + "/close", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", "Accept-Language": lang },
         body: JSON.stringify({ closeToken: session.closeToken }), keepalive: true,
         credentials: "omit", redirect: "error", referrerPolicy: "strict-origin",
       }).catch(function () {});

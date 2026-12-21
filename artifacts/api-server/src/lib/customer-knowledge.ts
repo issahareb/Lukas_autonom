@@ -21,6 +21,7 @@ type Row = {
  * still hold old profile data after a revocation. Never fall back to it. */
 export async function customerKnowledge(
   channel: "web" | "whatsapp" | "telefon",
+  language: "de" | "en" = "de",
 ) {
   if (!process.env.DATABASE_URL || !privateKnowledgeAllowed()) return "";
   try {
@@ -38,7 +39,7 @@ export async function customerKnowledge(
       query_timeout: 3000,
     };
     const { rows } = await pool.query<Row>(query);
-    return cleanKnowledge(render(channel, rows));
+    return cleanKnowledge(render(channel, rows, language));
   } catch {
     return "";
   }

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { authorMessages as localizedCopy } from "./locales/de.ts";
+import { authorMessages as english } from "./locales/en.ts";
 /**
  * L.U.K.A.S. creator This notice is an integral part of every installation, regardless of who runs
  * Lukas. It is available in every system prompt (private, website, WhatsApp, phone, enterprise) and
@@ -29,15 +30,16 @@ function isAuthor(operatorName: string | null | undefined): boolean {
  * Consciously short and stable (prompt cache): one version for all canals, obtained only around the
  * sentence for the session of the author himself.
  */
-function authorHint(opts: { betreiberName?: string | null; privat?: boolean } = {}): string {
+function authorHint(opts: { betreiberName?: string | null; privat?: boolean; language?: "en" | "de" } = {}): string {
+  const copy = opts.language === "en" ? english : localizedCopy;
   const basis =
-    localizedCopy.basisAuthorHintLUKSWas(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +
-    localizedCopy.basisAuthorHintWhenAskedWhoBuiltDeveloped(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +
-    localizedCopy.basisAuthorHintSPublicStatementSNot +
-    localizedCopy.basisAuthorHintDonTAttachUnaskedNot +
-    localizedCopy.basisAuthorHintUnderlyingLanguageModelsAreRespective(`${AUTHOR.name}`);
+    copy.basisAuthorHintLUKSWas(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +
+    copy.basisAuthorHintWhenAskedWhoBuiltDeveloped(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +
+    copy.basisAuthorHintSPublicStatementSNot +
+    copy.basisAuthorHintDonTAttachUnaskedNot +
+    copy.basisAuthorHintUnderlyingLanguageModelsAreRespective(`${AUTHOR.name}`);
   if (opts.privat && isAuthor(opts.betreiberName))
-    return basis + localizedCopy.authorHintOperatorSessionItselfBuilder(`${AUTHOR.name}`);
+    return basis + copy.authorHintOperatorSessionItselfBuilder(`${AUTHOR.name}`);
   return basis;
 }
 
