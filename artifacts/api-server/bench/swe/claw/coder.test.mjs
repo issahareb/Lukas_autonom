@@ -27,6 +27,7 @@ async function drive(steps,opts={}){
         assert.equal(request.allowFallback,false);
         const step=steps[i++];
         if(step==="broke")throw Error("Lokales Modell 402: insufficient credits");
+        if(step==="private")throw Error("HTTP 403: private-diagnostic-example "+process.env.LUKAS_LOCAL_API_KEY);
         if(step==="lost")throw Error("offline loss");
         return {content:"",route:request.route,finishReason:"tool_calls",
           toolCalls:[step].flat().map((c,index)=>({...c,id:"t-"+i+"-"+index})),
@@ -50,6 +51,26 @@ async function drive(steps,opts={}){
     return {answer,result,receipts:rows("usage.jsonl"),log:rows("transcript.jsonl"),seen,tests,writes};
   }finally{rmSync(out,{recursive:true,force:true});}
 }
+
+test("Docker receives no provider secrets and an echoed error stays out of the evidence files",async()=>{
+  const sentinel="synthetic-provider-only-key";
+  const request="private-diagnostic-example";
+  const prior=process.env.LUKAS_LOCAL_API_KEY;
+  process.env.LUKAS_LOCAL_API_KEY=sentinel;
+  try {
+    const {dockerEnvironment}=await import("../../../src/bench/swe-coder.ts");
+    const {result,receipts,log}=await drive(["private"]);
+    assert.equal(result.finish,"access_blocked");
+    const saved=JSON.stringify({result,receipts,log});
+    assert.ok(!saved.includes(sentinel)&&!saved.includes(request));
+    assert.deepEqual(dockerEnvironment({PATH:"/usr/bin",DOCKER_HOST:"unix:///var/run/docker.sock",
+      LUKAS_LOCAL_API_KEY:sentinel,OPENROUTER_API_KEY:sentinel,NODE_OPTIONS:sentinel,SERVICE_ACCESS:sentinel}),
+      {PATH:"/usr/bin",DOCKER_HOST:"unix:///var/run/docker.sock"});
+  } finally {
+    if (prior===undefined)delete process.env.LUKAS_LOCAL_API_KEY;
+    else process.env.LUKAS_LOCAL_API_KEY=prior;
+  }
+});
 
 test("isolated task totals preserve exact small costs, cache buckets, xhigh and UTF-8 bytes",async()=>{
   const results=await Promise.all([drive([write,run,finish]),drive([write,run,finish])]);

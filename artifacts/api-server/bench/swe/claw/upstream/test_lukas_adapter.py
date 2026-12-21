@@ -71,6 +71,62 @@ class LukasAdapterTest(unittest.TestCase):
         self.assertEqual(env["LUKAS_LOCAL_BASE_URL"], "https://openrouter.ai/api/v1")
         self.assertEqual(env["LUKAS_LOCAL_API_KEY"], "k")
 
+    def test_local_route_drops_ambient_credentials_and_network_configuration(self):
+        with patch.dict(os.environ, {
+            "LUKAS_LOCAL_BASE_URL": "http://127.0.0.1:11434/v1",
+            "OPENROUTER_API_KEY": "unrelated",
+            "OPENAI_API_KEY": "unrelated",
+            "ANTHROPIC_API_KEY": "unrelated",
+            "DATABASE_URL": "unrelated",
+            "EXAMPLE_UNACCOUNTED": "unrelated",
+            "NODE_OPTIONS": "unrelated",
+            "HTTPS_PROXY": "unrelated",
+            "LUKAS_SWE_MAX_OUTPUT": "8192",
+        }):
+            adapter = get_adapter("lukas", model="local:test")
+            env = self.run_task(adapter)
+            self.assertNotIn("unrelated", env.values())
+            self.assertNotIn("LUKAS_LOCAL_API_KEY", env)
+            self.assertEqual(env["LUKAS_LOCAL_BASE_URL"], "http://127.0.0.1:11434/v1")
+            self.assertEqual(env["LUKAS_SWE_MAX_OUTPUT"], "8192")
+            self.assertEqual(adapter.container_run_args("fake"), ["--network", "none"])
+
+    def test_shared_provider_credential_is_never_rebound_to_another_url(self):
+        with patch.dict(os.environ, {
+            "OPENROUTER_BASE_URL":"https://example.test/v1",
+            "OPENROUTER_API_KEY": "unrelated",
+        }):
+            env = self.run_task(get_adapter("lukas",model="local:test"))
+            self.assertNotIn("unrelated", env.values())
+
+    def test_only_the_requested_credential_is_present_and_process_output_is_filtered(self):
+        adapter = get_adapter("lukas", model="local:test")
+        sentinel = "fake-coder-formal-credential"
+        root = Path(self.tmp.name)
+        def run(cmd, capture_output, env, timeout):
+            self.assertNotIn("other-provider", env.values())
+            self.assertEqual(env["LUKAS_LOCAL_API_KEY"], sentinel)
+            self.assertNotIn(sentinel, " ".join(cmd))
+            stdout = (sentinel + '\n[LUKAS RESULT] {"finish":"stop","usage":{}}\n').encode()
+            return subprocess.CompletedProcess(cmd, 0, stdout, sentinel.encode())
+        with patch.dict(os.environ, {"LUKAS_LOCAL_BASE_URL": "http://127.0.0.1:11434/v1",
+                                     "LUKAS_LOCAL_API_KEY": sentinel, "OPENROUTER_API_KEY":"other-provider"}), \
+                patch("claw_swebench.claws.lukas.subprocess.run",run):
+            self.assertTrue(adapter.send_task("fix","a","c",root,"x__y-1").success)
+            for log in root.glob("*.log"):
+                self.assertNotIn(sentinel, log.read_text())
+
+    def test_guarded_credential_does_not_inherit_the_model_or_url_from_another_provider(self):
+        adapter = get_adapter("lukas", model="local:test")
+        adapter._host_credential = "guarded-secret"
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "spare", "LUKAS_LOCAL_API_KEY": "spare",
+                                     "LUKAS_LOCAL_BASE_URL": "https://example.test/v1"}):
+            env=self.run_task(adapter)
+            self.assertEqual(env["LUKAS_LOCAL_API_KEY"], "guarded-secret")
+            self.assertEqual(env["LUKAS_LOCAL_BASE_URL"], "https://openrouter.ai/api/v1")
+            self.assertEqual(env["CLAW_SINGLE_PASS"], "1")
+            self.assertNotIn("spare", env.values())
+
     def test_explicit_settings_win(self):
         with patch.dict(os.environ, {"LUKAS_MODEL_CODE": "openai:m",
                                      "LUKAS_LOCAL_BASE_URL": "https://example.test/v1",

@@ -58,7 +58,7 @@ jobs:
           python3 -B artifacts/api-server/bench/swe/claw/test_evidence.py
           python3 -B artifacts/api-server/bench/swe/claw/test_paths.py
           python3 -B artifacts/api-server/bench/swe/claw/test_cleanup.py
-          for suite in test_fixed test_host_capacity test_images test_pilot test_sealed_patch test_grader_probe; do
+          for suite in test_provider_boundary test_fixed test_host_capacity test_images test_pilot test_sealed_patch test_grader_probe; do
             python3 -B "artifacts/api-server/bench/swe/claw/$suite.py"
           done
           python3 -I -B artifacts/api-server/bench/swe/claw/controls/test_controls.py

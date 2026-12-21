@@ -21,8 +21,8 @@ claws were configured) and every model call uses that fixed effort instead.
 Model: --model with a provider prefix (openai:..., local:...) is used as is. A
 plain OpenRouter slug such as deepseek/deepseek-v4.1-flash - the form the other
 claws take - becomes local:<slug> unless LUKAS_MODEL_CODE is set. The shared
-OPENROUTER_BASE_URL / OPENROUTER_API_KEY serve as LUKAS_LOCAL_BASE_URL /
-LUKAS_LOCAL_API_KEY when those are not set.
+OPENROUTER_API_KEY is only selected for the exact official API URL. Use
+an explicit LUKAS_LOCAL_BASE_URL for a keyless local server.
 
 Network: the model is called from the host, so the task container needs no
 network at all. With the bench's netlock off (SWE_NETWORK_WHITELIST=off) the
@@ -31,6 +31,7 @@ runs, whose agents could reach exactly one host (openrouter.ai).
 """
 import json
 import logging
+import re
 import os
 import subprocess
 import time
@@ -44,6 +45,70 @@ logger = logging.getLogger(__name__)
 
 RESULT_PREFIX = "[LUKAS RESULT] "
 DEFAULT_CODER = Path(__file__).resolve().parents[2] / "lukas" / "lukas-coder.mjs"
+
+
+MODEL_GATEWAY = "https://openrouter.ai/api/v1"
+RUNTIME = (
+    "PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TZ", "XDG_RUNTIME_DIR", "DOCKER_HOST",
+    "DOCKER_CONFIG", "CLAW_SINGLE_PASS", "LUKAS_SWE_MAX_OUTPUT", "LUKAS_SWE_DENKWEG",
+    "LUKAS_SWE_KONTEXT", "LUKAS_SWE_REFLEXION_RUNDEN", "LUKAS_SWE_WIEDERHOL_MS",
+    "LUKAS_CONTEXT_MAX_CHARS", "LUKAS_CONTEXT_OBERGRENZE", "LUKAS_TURN_TOKEN_BUDGET",
+    "LUKAS_TURN_MAX_MINUTEN", "LUKAS_LOCAL_TIMEOUT_MS", "LUKAS_SWE_REASONING_EFFORT",
+    "LUKAS_SPEND_ACCOUNT", "LUKAS_FREE_LOCAL_ROUTE", "LUKAS_MAX_TOOL_ROUNDS",
+)
+PROVIDER_KEYS = {
+    "openai": ("AI_INTEGRATIONS_OPENAI_API_KEY", "OPENAI_API_KEY"),
+    "google": ("GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY"),
+    "anthropic": ("ANTHROPIC_API_KEY",),
+}
+
+
+def coder_environment(source, requested, effort, credential):
+    """Start from an empty child environment. Pair a credential with one selected route."""
+    env = {name: source[name] for name in RUNTIME if name in source}
+    spec = source.get("LUKAS_MODEL_CODE", "")
+    if requested and ":" in requested:
+        spec = requested
+    elif requested and requested != "lukas-code" and not spec:
+        spec = f"local:{requested}"
+    if spec:
+        env["LUKAS_MODEL_CODE"] = spec
+    if effort:
+        env["LUKAS_SWE_REASONING_EFFORT"] = effort
+    if credential:
+        if not spec.startswith("local:"):
+            raise ValueError("The fixed credential requires a local-protocol model.")
+        env.update(LUKAS_LOCAL_API_KEY=credential, LUKAS_LOCAL_BASE_URL=MODEL_GATEWAY,
+                   CLAW_SINGLE_PASS="1")
+        return env
+    # The historical CLI can still use a directly configured provider. An
+    # unrelated key must never be rebound to a custom or loopback endpoint.
+    base = source.get("LUKAS_LOCAL_BASE_URL") or source.get("OPENROUTER_BASE_URL", "")
+    if base:
+        env["LUKAS_LOCAL_BASE_URL"] = base
+    provider = spec.partition(":")[0]
+    if provider == "local":
+        key = source.get("LUKAS_LOCAL_API_KEY") if source.get("LUKAS_LOCAL_BASE_URL") else None
+        if not key and base.rstrip("/") == MODEL_GATEWAY:
+            key = source.get("OPENROUTER_API_KEY")
+        if key:
+            env["LUKAS_LOCAL_API_KEY"] = key
+    else:
+        for name in PROVIDER_KEYS.get(provider, ()):
+            if source.get(name):
+                env[name] = source[name]
+                break
+    return env
+
+
+def filter_output(text, env):
+    for name, value in env.items():
+        if name.endswith("_API_KEY") and value:
+            if len(value) >= 8:
+                text = text.replace(value, "[redacted]")
+            else:
+                text = re.sub(r"(?<!\w)" + re.escape(value) + r"(?!\w)", "[redacted]", text)
+    return text
 
 
 def unique_pairs(items):
@@ -81,7 +146,7 @@ class LukasAdapter(BaseClawAdapter):
         self.node = os.environ.get("LUKAS_NODE_BIN", "node")
 
     def container_run_args(self, instance_id: str) -> list[str]:
-        whitelist = os.environ.get("SWE_NETWORK_WHITELIST", "openrouter.ai").strip().lower()
+        whitelist = os.environ.get("SWE_NETWORK_WHITELIST", "off").strip().lower()
         network = os.environ.get("LUKAS_CONTAINER_NETWORK", os.environ.get("LUKAS_CONTAINER_NETZ"))
         if whitelist in ("", "off") and network != "1":
             return ["--network", "none"]
@@ -118,22 +183,8 @@ class LukasAdapter(BaseClawAdapter):
         stdout_path = artifact_dir / "agent_stdout.log" if artifact_dir else None
         stderr_path = artifact_dir / "agent_stderr.log" if artifact_dir else None
 
-        env = dict(os.environ)
-        if self.model and ":" in self.model:
-            env["LUKAS_MODEL_CODE"] = self.model
-        elif self.model and self.model != "lukas-code" and not env.get("LUKAS_MODEL_CODE"):
-            env["LUKAS_MODEL_CODE"] = f"local:{self.model}"
-        for target, source in (("LUKAS_LOCAL_BASE_URL", "OPENROUTER_BASE_URL"),
-                               ("LUKAS_LOCAL_API_KEY", "OPENROUTER_API_KEY")):
-            if not env.get(target) and env.get(source):
-                env[target] = env[source]
-        credential = getattr(self, "_host_credential", None)
-        if credential:
-            env["LUKAS_LOCAL_BASE_URL"] = "https://openrouter.ai/api/v1"
-            env["LUKAS_LOCAL_API_KEY"] = credential
-            env["CLAW_SINGLE_PASS"] = "1"
-        if self.reasoning_effort:
-            env["LUKAS_SWE_REASONING_EFFORT"] = self.reasoning_effort
+        env = coder_environment(os.environ, self.model, self.reasoning_effort,
+                                getattr(self, "_host_credential", None))
         # Leave the agent a minute to converge before the hard kill.
         agent_timeout = max(60, int(self.timeout) - 60)
         cmd = [
@@ -156,6 +207,8 @@ class LukasAdapter(BaseClawAdapter):
             timed_out = True
             stdout, stderr, code = decode_output(e.stdout), decode_output(e.stderr), -1
         duration = time.time() - start
+        stdout = filter_output(stdout or "", env)
+        stderr = filter_output(stderr or "", env)
         if stdout_path:
             stdout_path.write_text(stdout or "")
         if stderr_path:

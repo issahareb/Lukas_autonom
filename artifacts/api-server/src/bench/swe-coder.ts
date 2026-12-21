@@ -92,6 +92,25 @@ export function isTestPath(path: string, workdir: string): boolean {
   return rel !== null && TEST_PATH.test(rel);
 }
 
+/** Model access stays in the coder. The Docker client receives runtime options only. */
+export function dockerEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = {};
+  for (const name of ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "TZ", "DOCKER_HOST", "DOCKER_CONFIG", "XDG_RUNTIME_DIR"]) {
+    if (source[name] !== undefined) clean[name] = source[name];
+  }
+  return clean;
+}
+
+function evidenceString(value: unknown, indent?: number): string {
+  const keys = Object.entries(process.env)
+    .filter(([name, secret]) => name.endsWith("_API_KEY") && secret && secret.length >= 8)
+    .map(([, secret]) => secret!);
+  return JSON.stringify(value, (_field, item) => {
+    if (typeof item !== "string") return item;
+    return keys.reduce((text, key) => text.replaceAll(key, "[redacted]"), item);
+  }, indent);
+}
+
 function dockerExecutor(container: string, workdir: string) {
   return (command: string, input?: string, timeoutMs = 180_000) => new Promise<{ code: number; out: string }>((resolve) => {
     // Conda environment of the SWE bench images, if any; otherwise harmless.
@@ -100,7 +119,7 @@ function dockerExecutor(container: string, workdir: string) {
     // The pinned runner checks GNU timeout in every image during preparation.
     const limit = process.env.CLAW_SINGLE_PASS === "1"
       ? ["timeout", "-k", "5s", Math.max(0.1, timeoutMs / 1000) + "s"] : [];
-    const p = spawn("docker", ["exec", "-i", "-w", workdir, container, ...limit, "bash", "-c", activateEnvironment + command], { stdio: ["pipe", "pipe", "pipe"] });
+    const p = spawn("docker", ["exec", "-i", "-w", workdir, container, ...limit, "bash", "-c", activateEnvironment + command], { stdio: ["pipe", "pipe", "pipe"], env: dockerEnvironment() });
     const chunks: Buffer[] = [];
     let byteCount = 0;
     const collect = (b: Buffer) => { if (byteCount < 4_000_000) { chunks.push(b); byteCount += b.length; } };
@@ -137,7 +156,7 @@ async function solveIsolatedTask(o: CoderOptions) {
   const transcriptPath = join(o.out, "transcript.jsonl");
   const meter = taskMeter(o.out);
   writeFileSync(transcriptPath, "", { mode: 0o600, flag: "wx" });
-  const log = (e: unknown) => appendFileSync(transcriptPath, JSON.stringify(e) + "\n");
+  const log = (e: unknown) => appendFileSync(transcriptPath, evidenceString(e) + "\n");
 
   const resolvePath = (p: unknown) => {
     const s = String(p ?? "").trim() || ".";
@@ -316,8 +335,9 @@ async function solveIsolatedTask(o: CoderOptions) {
         break;
       } catch (err) {
         const errorMessage = err instanceof Error ? err.message : String(err);
-        log({ runde: round, versuch: attempt, fehler: errorMessage, model: `${route.provider}:${route.model}`, requestedEffort: effort ?? null });
         const status = /^(?:Lokales Modell |Local model |HTTP )(401|402|403)(?:\D|$)/i.exec(errorMessage)?.[1];
+        // Provider errors can contain echoed requests or credentials.
+        log({ runde: round, versuch: attempt, fehler: status ? "HTTP " + status : "request_failed", model: `${route.provider}:${route.model}`, requestedEffort: effort ?? null });
         if (status) { finishReason = status === "402" ? "billing_blocked" : "access_blocked"; break; }
         const pause = (o.wiederholPauseMs ?? Number(process.env.LUKAS_SWE_WIEDERHOL_MS ?? 5000)) * 4 ** (attempt - 1);
         if (meter.writeFailed || attempt >= 4 || Date.now() + pause > deadline) break;
@@ -390,7 +410,7 @@ async function solveIsolatedTask(o: CoderOptions) {
   if (meter.writeFailed) finishReason = "evidence_error";
   const usage = meter.totals();
   const result = { verification, reasoningEffort: fixedEffort ?? "adaptive", finish: finishReason, runden: round + (finishReason === "stop" ? 1 : 0), patch, usage, dauerSek: Math.round((Date.now() - start) / 1000), kontext: context.bericht() };
-  writeFileSync(join(o.out, "result.json"), JSON.stringify({ ...result, patch: undefined, patchBytes: Buffer.byteLength(patch) }, null, 2));
+  writeFileSync(join(o.out, "result.json"), evidenceString({ ...result, patch: undefined, patchBytes: Buffer.byteLength(patch) }, 2));
   return result;
 }
 
@@ -420,7 +440,7 @@ if (process.argv[1] && /lukas-coder\.mjs$/.test(process.argv[1])) {
   }).then((e) => {
     console.log(`[LUKAS RESULT] ${JSON.stringify({ finish: e.finish, turns: e.runden, usage: e.usage, duration: e.dauerSek, patchBytes: Buffer.byteLength(e.patch) })}`);
     process.exit(0);
-  }).catch((err) => { console.error(err); process.exit(1); });
+  }).catch(() => { console.error("Coder failed. Review the local task evidence."); process.exit(1); });
 }
 
 // Existing clients still import these public names.

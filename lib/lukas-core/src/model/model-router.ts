@@ -76,9 +76,13 @@ export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 export function localBaseUrl(): string | undefined {
   return nonEmpty(process.env.LUKAS_LOCAL_BASE_URL) ?? (nonEmpty(process.env.OPENROUTER_API_KEY) ? OPENROUTER_BASE_URL : undefined);
 }
+/** Only the canonical HTTPS API can inherit the shared OpenRouter credential. */
+export function isOpenRouterApi(base: string | undefined): boolean {
+  return base?.replace(/\/+$/, "") === OPENROUTER_BASE_URL;
+}
 export function localApiKey(): string | undefined {
   return nonEmpty(process.env.LUKAS_LOCAL_API_KEY) ??
-    (localBaseUrl() === OPENROUTER_BASE_URL || /openrouter\.ai/i.test(localBaseUrl() ?? "") ? nonEmpty(process.env.OPENROUTER_API_KEY) : undefined);
+    (isOpenRouterApi(localBaseUrl()) ? nonEmpty(process.env.OPENROUTER_API_KEY) : undefined);
 }
 export function providerAvailable(provider: LukasProvider): boolean {
   if (provider === "openai") return true;
