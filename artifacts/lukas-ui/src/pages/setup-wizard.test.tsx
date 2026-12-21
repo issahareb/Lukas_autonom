@@ -26,6 +26,7 @@ const next = () => userEvent.click(screen.getByRole("button", { name: /^Weiter/ 
 
 describe("Einrichtung", () => {
   it("guides self-employed people through all steps and saves the profile on the go", async () => {
+    const user = userEvent.setup();
     const calls = serverMock((r) => {
       if (r.pfad === "/lukas/firmenwissen/import/vorschau") return { body: { vorschlaege: [{ titel: "Preise", inhalt: "990 €", bereich: "angebot" }] } };
       if (r.pfad === "/lukas/firmenwissen/import") return { body: { gespeichert: 1, fehler: [] } };
@@ -40,37 +41,40 @@ describe("Einrichtung", () => {
 
     expect(await screen.findByText("Wie heißt du?")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Weiter/ })).toBeDisabled();
-    await userEvent.type(screen.getByPlaceholderText("Dein Name"), "Anna Berg");
+    await user.type(screen.getByPlaceholderText("Dein Name"), "Anna Berg");
     expect(screen.getByText(/Freut mich, Anna/)).toBeInTheDocument();
     await next();
 
     expect(await screen.findByText("Wie bist du unterwegs?")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Weiter/ })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: /Selbstständig/ }));
-    await userEvent.type(screen.getByPlaceholderText("Firma (optional)"), "Berg Design");
-    await userEvent.type(screen.getByPlaceholderText("Website (optional)"), "https://berg.de");
+    await user.click(screen.getByRole("button", { name: /Selbstständig/ }));
+    // Exercise both typing and pasting. Keep checking the exact persisted values.
+    await user.click(screen.getByPlaceholderText("Firma (optional)"));
+    await user.paste("Berg Design");
+    await user.click(screen.getByPlaceholderText("Website (optional)"));
+    await user.paste("https://berg.de");
     await next();
 
     expect(await screen.findByText("Womit soll ich denken?")).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: /Später verbinden/ }));
+    await user.click(await screen.findByRole("button", { name: /Später verbinden/ }));
 
     await screen.findByText("Erinnerungen mitbringen?");
     const put = calls.find((r) => r.methode === "PUT")!;
     expect(put.pfad).toBe("/lukas/profil");
     expect(put.body).toMatchObject({ name: "Anna Berg", art: "selbststaendig", firma: "Berg Design", website: "https://berg.de" });
-    await userEvent.click(screen.getByRole("button", { name: /Überspringen/ }));
+    await user.click(screen.getByRole("button", { name: /Überspringen/ }));
 
     expect(await screen.findByText("Was soll ich über Berg Design wissen?")).toBeInTheDocument();
     expect(screen.getByLabelText("Adresse der Webseite")).toHaveValue("https://berg.de");
-    await userEvent.click(screen.getByRole("button", { name: /Einlesen/ }));
-    await userEvent.click(await screen.findByRole("button", { name: /1 speichern/ }));
+    await user.click(screen.getByRole("button", { name: /Einlesen/ }));
+    await user.click(await screen.findByRole("button", { name: /1 speichern/ }));
     await screen.findByRole("status");
     await next();
 
     expect(await screen.findByText("Alles bereit, Anna.")).toBeInTheDocument();
     expect(screen.getByText("Selbstständig · Berg Design")).toBeInTheDocument();
     expect(screen.getByText("1 Einträge Firmenwissen")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Zu Lukas/ }));
+    await user.click(screen.getByRole("button", { name: /Zu Lukas/ }));
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(calls.find((r) => r.pfad === "/lukas/einrichtung/abschliessen")).toMatchObject({ methode: "POST", body: { name: "Anna Berg" } });
   });
