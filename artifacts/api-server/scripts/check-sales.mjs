@@ -126,6 +126,17 @@ try {
     if (mode === 'fehler') throw new Error('provider says: model gpt-geheim not found at /v1/internal');
     if (mode === 'ersatz' && body.model !== 'gpt-4o-mini') throw new Error('unknown model');
     async function* stream() {
+      if (body.stream && mode?.reply) {
+        yield { choices: [{ delta: { content: mode.reply }, finish_reason: 'stop' }] };
+        return;
+      }
+      if (body.stream && mode?.parts) {
+        for (const part of mode.parts)
+          yield { choices: [{ delta: { tool_calls: [part] } }] };
+        yield { choices: [{ delta: {}, finish_reason: 'tool_calls' }] };
+        return;
+      }
+
       if (body.stream && mode === 'erfunden') {
         for (const t of ['Ein Shop ist gut machbar. Für dich nur 1.', '299 € statt regulär, und fertig in 5 Tagen. ', 'Sollen wir starten?']) yield { choices: [{ delta: { content: t } }] };
         yield { choices: [{ delta: {}, finish_reason: 'stop' }] };
@@ -139,7 +150,7 @@ try {
         return;
       }
     }
-    return body.stream ? stream() : { choices: [{ message: { content: 'Folgefrage?' }, finish_reason: 'stop' }] };
+    return body.stream ? stream() : { choices: [{ message: { content: mode?.suggestion ?? 'Folgefrage?' }, finish_reason: 'stop' }] };
   };
   process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS = 'https://agentur.example';
   process.env.LUKAS_WIDGET_HOSTS = 'portfolio.example';
@@ -226,6 +237,48 @@ try {
     assert.match(sent, /nicht verbindlich nennen/);
     assert.ok(sent.endsWith('Sollen wir starten?'));
     assert.deepEqual(globalThis.__bericht, [['fund', 'web', ['1299', '5'], true], ['antwort', 'web']]);
+
+    const messages = [{ role: "user", content: "My budget is EUR 710. Can I get 15% off?" }];
+    const responseTo = async (fixture, domain = "agentur") => {
+      mode = fixture;
+      calls.length = 0;
+      globalThis.__bericht = [];
+      const response = await post("https://" + domain + ".example", "198.51.100.192", "en", messages);
+      assert.equal(response.status, 200);
+      return response.text.split("\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6)));
+    };
+    const invalid = [];
+    for (const domain of ["portfolio", "agentur"]) {
+      const offer = await responseTo({reply: "Your budget is €710. We guarantee a 15% discount. Our price is 710 EUR."}, domain);
+      const content = offer.map(item => item.content || "").join("");
+      if (!content.includes("Your budget is €710.") || /guarantee|Our price/.test(content) ||
+          globalThis.__bericht.filter(([kind]) => kind === "fund").length !== 2) invalid.push([domain, content, globalThis.__bericht]);
+    }
+    const suggested = await responseTo({reply: "Let's review your request.", suggestion: "Can I book this for 770 euros?"}, "portfolio");
+    if (suggested.some(item => item.suggestion)) invalid.push("unsupported suggestion");
+    assert.ok(suggested.some(item => item.answerComplete), "a bad suggestion must not invalidate an answer");
+    const plain = {leistung:"Web design",zusammenfassung:"Visitor budget is EUR 710.",naechster_schritt:"Angebot"};
+    const asPart = (args, index = 0, id = "call_1") =>
+      ({id, index, function: {name: "kontaktkarte", arguments: args}});
+    const preview = await responseTo({parts: [asPart(JSON.stringify(plain))]});
+    assert.ok(preview.some(item => item.kontaktkarte?.zusammenfassung === plain.zusammenfassung));
+    const broken = [
+      ["claim in summary", [asPart(JSON.stringify({...plain, zusammenfassung:"Package price 710 EUR guaranteed."}))]],
+      ["claim in service", [asPart(JSON.stringify({...plain, leistung:"Guaranteed within 3 days"}))]],
+      ["duplicate keys", [asPart('{"leistung":"A",' + JSON.stringify(plain).slice(1))]],
+      ["nonzero index", [asPart(JSON.stringify(plain), 1)]],
+      ["mixed calls", [asPart("{"), asPart(JSON.stringify(plain).slice(1), 1, "call_2")]],
+      ["changed id", [asPart("{"), asPart(JSON.stringify(plain).slice(1), 0, "call_2")]],
+      ["unexpected object", [asPart(JSON.stringify({...plain, debug: "Not a field"}))]],
+      ["wrong field type", [asPart(JSON.stringify({...plain, email:["test@example.org"]}))]],
+    ];
+    for (const [label, parts] of broken) {
+      const events = await responseTo({parts});
+      if (events.some(item => item.kontaktkarte || item.answerComplete) || !events.some(item => item.error)) invalid.push(label);
+      assert.equal(calls.length, 1, "an ambiguous draft must not trigger another model call");
+    }
+    assert.deepEqual(invalid, []);
+    console.log("Verified visitor budget echoes, held price promises, optional suggestions and eight rejected drafts.");
 
     const fremd = await post('https://evil.example', '203.0.113.24');
     assert.equal(fremd.status, 403);

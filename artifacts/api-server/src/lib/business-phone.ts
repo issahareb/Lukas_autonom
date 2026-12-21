@@ -12,14 +12,19 @@ import { urheberHinweis as authorHint } from "../../../../lib/lukas-core/src/aut
  * references, pronunciation of the company name, special telephone briefings — is in the company
  * knowledge (area "telephone" and the others), not here.
  */
-async function phoneBusinessPrompt(): Promise<string> {
+export async function phoneBusinessContext() {
   const { customerKnowledge } = await import("./customer-knowledge");
   const knowledge = await customerKnowledge("telefon");
   const p = profileNow();
   const who = requesterName();
   const contact = p?.kontaktEmail?.trim();
   const ersatz = contact ? localizedCopy.ersatzPhoneBusinessNameReplacement(`${contact}`) : localizedCopy.ersatzPhoneBusinessOfferThatSomeoneWillReport;
-  return withOperator(localizedCopy.phoneBusinessPromptCustomsCallLanguageWarmCalm(`${who.toUpperCase()}`, `${who}`, `${who}`, `${authorHint()}`, `${ersatz}`, `${contact ? localizedCopy.alternative(`${contact}`) : ""}`, `${phoneSales(knowledge)}`));
+  const prompt = withOperator(localizedCopy.phoneBusinessPromptCustomsCallLanguageWarmCalm(`${who.toUpperCase()}`, `${who}`, `${who}`, `${authorHint()}`, `${ersatz}`, `${contact ? localizedCopy.alternative(`${contact}`) : ""}`, `${phoneSales(knowledge)}`));
+  return { prompt, sources: [knowledge] };
+}
+
+async function phoneBusinessPrompt(): Promise<string> {
+  return (await phoneBusinessContext()).prompt;
 }
 
 /** Note when the request memory is not reachable. */

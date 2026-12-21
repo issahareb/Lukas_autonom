@@ -54,15 +54,33 @@ their original language. A short public description of Lukas replaces
 private operating instructions in website requests. Visitors can ask
 about typical capabilities, but the chat cannot use the operator's tools.
 
-Each request takes a fresh snapshot of public facts and shared company
-entries. The website's number filter checks the snapshot and the
-visitor's words. It excludes the sales playbook, model instructions and
-assistant messages. A matching number alone cannot prove that the
-offered service, scope or terms are correct. Verify a quote before
-making any commitment. A draft can suggest a name, phone number or
-email address only when found in visitor turns. These fields do not
-establish identity or permission to contact someone. The person using
-the form must review and submit it.
+## How the chat handles prices and deadlines
+
+Each request takes a fresh snapshot of shared facts. The website checks
+numeric amounts against their units, including EUR, USD, GBP, CHF,
+percentages and durations. For example, a price of USD 885 and delivery
+within 14 days support neither EUR 885 nor a 14% discount. Business days
+and calendar days are distinct. Sales examples, assistant turns and model
+instructions cannot substantiate a quote.
+
+The chat can repeat a visitor's budget as a request. It checks a proposed
+price against the shared facts. In the text stream it substitutes a
+clarification for a sentence that fails this check. It drops unsupported
+follow-up suggestions and rejects ambiguous or unsupported contact drafts.
+A draft can suggest a name, phone number or email address only when found
+in visitor turns. These fields do not establish identity or permission to
+contact someone. The visitor reviews and submits the form.
+
+The [filter](../../artifacts/api-server/src/lib/fact-check.ts) recognizes
+specific English and German wording. It can miss paraphrases or numbers
+written out in words. A match does not establish that the service,
+currency behind a bare dollar sign, scope, date or terms are correct.
+Check a quote before making a commitment.
+
+On incoming business calls with live transcripts, a separate observer
+uses the shared telephone knowledge and earlier caller speech. It flags
+suspect statements for review after speech. It cannot retract audio.
+The website's text checks do not cover every voice provider.
 
 ## Configure the embed
 
@@ -153,4 +171,5 @@ cd artifacts/api-server
 node scripts/check-live-public.mjs
 node scripts/check-live-session.mjs
 node scripts/check-sales.mjs
+node scripts/check-fact-check.mjs
 ```

@@ -12,6 +12,8 @@ const fixture = { memoryParts: [], memoryClosed: [], sockets: [], requests: [], 
 globalThis.__liveSessionTest = fixture;
 process.env.LUKAS_OWNER_NAME = "Anna Beispiel";
 const stubSources = {
+  "../daily-report": 'export const merkeFund = (channel, finding, replaced) => { (globalThis.__liveSessionTest.findings ??= []).push({ channel, numbers: finding.fehlend, replaced }); };',
+  "./customer-knowledge": 'export const customerKnowledge = async () => "Standard 890 EUR.";',
   "../owner-phone-chat": `export async function createOwnerPhoneChat(contactId) {
     const f=globalThis.__liveSessionTest; if(f.ownerCreateError)throw Error("private conversation unavailable"); (f.ownerChats??=[]).push(contactId);
     const id=10000+f.ownerChats.length;
@@ -45,7 +47,7 @@ await build({
   stdin: { contents: 'export * from "./src/lib/ai/live-session.ts"; export { aktuellerAnruf } from "./src/lib/current-call.ts";', resolveDir: resolve(dirname(fileURLToPath(import.meta.url)), ".."), loader: "ts" },
   outfile: output, bundle: true, platform: "node", target: "node22", format: "esm", logLevel: "silent",
   plugins: [{ name: "live-isolation", setup(builder) {
-    builder.onResolve({ filter: /^(undici|\.\.\/live-usage|\.\.\/logger|\.\/voice-session|\.\.\/lukas-brain|\.\/phone-memory|\.\.\/phone-enquiries|\.\.\/owner-phone-chat)$/ },
+    builder.onResolve({ filter: /^(undici|\.\.\/daily-report|\.\/customer-knowledge|\.\.\/live-usage|\.\.\/logger|\.\/voice-session|\.\.\/lukas-brain|\.\/phone-memory|\.\.\/phone-enquiries|\.\.\/owner-phone-chat)$/ },
       (args) => ({ path: args.path, namespace: "live-stub" }));
     builder.onLoad({ filter: /.*/, namespace: "live-stub" }, (args) => ({ contents: stubSources[args.path], loader: "js" }));
   } }],
@@ -554,6 +556,23 @@ try {
   const noteEvents=businessSocket.sent.filter(e=>e.type==="session.thinking.append" && String(e.content).includes("Interner Speicherstatus"));
   assert.equal(noteEvents.length,1,"identical reception status is not injected repeatedly");
   assert.match(noteEvents[0].content,/Nicht unaufgefordert vorlesen/);
+  // A sales example in the instructions, a time value and a caller
+  // number cannot substantiate a quote. Only the approved price can.
+  assert.match(business, /400 €/);
+  assert.match(business, /890 EUR/);
+  const claims = [
+    ["Standard 890 EUR. ", []],
+    ["Das Paket kostet 400 €. ", ["400"]],
+    ["Die Lieferzeit beträgt 890 Tage. ", ["890"]],
+    ["Standard 890 USD. ", ["890"]],
+  ];
+  for (const [phrase] of claims) {
+    businessSocket.emit({ type: "session.output_transcript.delta", event_id: "reply_" + ++serial,
+      delta: phrase, start_ms: serial * 10, end_ms: serial * 10 + 9 });
+  }
+  await settle();
+  assert.deepEqual((fixture.findings ?? []).map(({channel, numbers, replaced}) => [channel, numbers, replaced]),
+    claims.filter(([,missing]) => missing.length).map(([,missing]) => ["telefon", missing, false]));
   businessSocket.emit({ type: "session.closed", reason: "remote_hangup" });
   assert.equal(fixture.enquiry.closed, 1);
   // Other SIP peers get notes, independently of reception mode and direction.
