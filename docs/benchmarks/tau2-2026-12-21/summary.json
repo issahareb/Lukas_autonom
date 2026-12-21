@@ -1,0 +1,376 @@
+{
+  "deepseek-v4.1-flash": {
+    "all": {
+      "agent_calls": 3952,
+      "agent_nano_usd": 1569790261,
+      "attempts": 278,
+      "graded": 277,
+      "passes": 242,
+      "sim_calls": 3555,
+      "sim_nano_usd": 399593537
+    },
+    "domains": {
+      "airline": {
+        "agent_calls": 619,
+        "agent_nano_usd": 276181399,
+        "attempts": 50,
+        "graded": 50,
+        "passes": 34,
+        "sim_calls": 328,
+        "sim_nano_usd": 11683048
+      },
+      "retail": {
+        "agent_calls": 1516,
+        "agent_nano_usd": 556484019,
+        "attempts": 114,
+        "graded": 113,
+        "passes": 99,
+        "sim_calls": 750,
+        "sim_nano_usd": 27563188
+      },
+      "telecom": {
+        "agent_calls": 1817,
+        "agent_nano_usd": 737124843,
+        "attempts": 114,
+        "graded": 114,
+        "passes": 109,
+        "sim_calls": 2477,
+        "sim_nano_usd": 360347301
+      }
+    },
+    "planned": {
+      "airline": {
+        "peers_tied": 1,
+        "percent": 68.0,
+        "position": 6
+      },
+      "macro": {
+        "peers_tied": 0,
+        "percent": 83.333333,
+        "position": 1
+      },
+      "retail": {
+        "peers_tied": 0,
+        "percent": 87.0,
+        "position": 1
+      },
+      "telecom": {
+        "peers_tied": 0,
+        "percent": 95.0,
+        "position": 1
+      }
+    },
+    "reported": {
+      "airline": {
+        "peers_tied": 1,
+        "percent": 68.0,
+        "position": 6
+      },
+      "macro": {
+        "peers_tied": 0,
+        "percent": 83.626263,
+        "position": 1
+      },
+      "retail": {
+        "peers_tied": 0,
+        "percent": 87.878788,
+        "position": 1
+      },
+      "telecom": {
+        "peers_tied": 0,
+        "percent": 95.0,
+        "position": 1
+      }
+    },
+    "sample": {
+      "airline": {
+        "agent_calls": 619,
+        "agent_nano_usd": 276181399,
+        "attempts": 50,
+        "graded": 50,
+        "passes": 34,
+        "sim_calls": 328,
+        "sim_nano_usd": 11683048
+      },
+      "retail": {
+        "agent_calls": 1307,
+        "agent_nano_usd": 470620249,
+        "attempts": 100,
+        "graded": 99,
+        "passes": 87,
+        "sim_calls": 657,
+        "sim_nano_usd": 24055737
+      },
+      "telecom": {
+        "agent_calls": 1622,
+        "agent_nano_usd": 653979625,
+        "attempts": 100,
+        "graded": 100,
+        "passes": 95,
+        "sim_calls": 2214,
+        "sim_nano_usd": 323407645
+      }
+    }
+  },
+  "gpt-4.1": {
+    "all": {
+      "agent_calls": 3736,
+      "agent_nano_usd": 1474640500,
+      "attempts": 278,
+      "graded": 276,
+      "passes": 180,
+      "sim_calls": 3578,
+      "sim_nano_usd": 8256897000
+    },
+    "domains": {
+      "airline": {
+        "agent_calls": 613,
+        "agent_nano_usd": 266775349,
+        "attempts": 50,
+        "graded": 50,
+        "passes": 32,
+        "sim_calls": 315,
+        "sim_nano_usd": 497734380
+      },
+      "retail": {
+        "agent_calls": 1359,
+        "agent_nano_usd": 469932057,
+        "attempts": 114,
+        "graded": 114,
+        "passes": 71,
+        "sim_calls": 693,
+        "sim_nano_usd": 1092609540
+      },
+      "telecom": {
+        "agent_calls": 1764,
+        "agent_nano_usd": 737933094,
+        "attempts": 114,
+        "graded": 112,
+        "passes": 77,
+        "sim_calls": 2570,
+        "sim_nano_usd": 6666553080
+      }
+    },
+    "planned": {
+      "airline": {
+        "peers_tied": 0,
+        "percent": 64.0,
+        "position": 10
+      },
+      "macro": {
+        "peers_tied": 0,
+        "percent": 64.333333,
+        "position": 18
+      },
+      "retail": {
+        "peers_tied": 0,
+        "percent": 61.0,
+        "position": 22
+      },
+      "telecom": {
+        "peers_tied": 0,
+        "percent": 68.0,
+        "position": 17
+      }
+    },
+    "reported": {
+      "airline": {
+        "peers_tied": 0,
+        "percent": 64.0,
+        "position": 10
+      },
+      "macro": {
+        "peers_tied": 0,
+        "percent": 64.795918,
+        "position": 18
+      },
+      "retail": {
+        "peers_tied": 0,
+        "percent": 61.0,
+        "position": 22
+      },
+      "telecom": {
+        "peers_tied": 0,
+        "percent": 69.387755,
+        "position": 17
+      }
+    },
+    "sample": {
+      "airline": {
+        "agent_calls": 613,
+        "agent_nano_usd": 266775349,
+        "attempts": 50,
+        "graded": 50,
+        "passes": 32,
+        "sim_calls": 315,
+        "sim_nano_usd": 497734380
+      },
+      "retail": {
+        "agent_calls": 1178,
+        "agent_nano_usd": 401455025,
+        "attempts": 100,
+        "graded": 100,
+        "passes": 61,
+        "sim_calls": 606,
+        "sim_nano_usd": 949910940
+      },
+      "telecom": {
+        "agent_calls": 1550,
+        "agent_nano_usd": 647152893,
+        "attempts": 100,
+        "graded": 98,
+        "passes": 68,
+        "sim_calls": 2209,
+        "sim_nano_usd": 5595129540
+      }
+    }
+  },
+  "paired": {
+    "00": 32,
+    "01": 63,
+    "10": 3,
+    "11": 177
+  },
+  "reference_macros": [
+    {
+      "agent": "OpenAI Solo",
+      "model": "openai_aws_claude-opus-4-5",
+      "percent": 81.0
+    },
+    {
+      "agent": "SmolAgents Code",
+      "model": "openai_gcp_gemini-3-pro-preview",
+      "percent": 77.0
+    },
+    {
+      "agent": "Claude Code CLI",
+      "model": "openai_aws_claude-opus-4-5",
+      "percent": 75.0
+    },
+    {
+      "agent": "LiteLLM Tool Calling",
+      "model": "openai_gcp_gemini-3-pro-preview",
+      "percent": 75.0
+    },
+    {
+      "agent": "LiteLLM Tool Calling with Shortlisting",
+      "model": "openai_gcp_gemini-3-pro-preview",
+      "percent": 75.0
+    },
+    {
+      "agent": "SmolAgents Code",
+      "model": "openai_Azure_DeepSeek-V3.2",
+      "percent": 73.666667
+    },
+    {
+      "agent": "LiteLLM Tool Calling",
+      "model": "openai_aws_claude-opus-4-5",
+      "percent": 73.333333
+    },
+    {
+      "agent": "LiteLLM Tool Calling with Shortlisting",
+      "model": "openai_aws_claude-opus-4-5",
+      "percent": 73.333333
+    },
+    {
+      "agent": "OpenAI Solo",
+      "model": "openai_gcp_gemini-3-pro-preview",
+      "percent": 71.333333
+    },
+    {
+      "agent": "Claude Code CLI",
+      "model": "openai_gcp_gemini-3-pro-preview",
+      "percent": 70.666667
+    },
+    {
+      "agent": "LiteLLM Tool Calling",
+      "model": "openai_Azure_DeepSeek-V3.2",
+      "percent": 69.666667
+    },
+    {
+      "agent": "LiteLLM Tool Calling",
+      "model": "openai_Azure_Kimi-K2.5",
+      "percent": 69.666667
+    },
+    {
+      "agent": "LiteLLM Tool Calling with Shortlisting",
+      "model": "openai_Azure_DeepSeek-V3.2",
+      "percent": 69.666667
+    },
+    {
+      "agent": "LiteLLM Tool Calling with Shortlisting",
+      "model": "openai_Azure_Kimi-K2.5",
+      "percent": 69.666667
+    },
+    {
+      "agent": "SmolAgents Code",
+      "model": "openai_aws_claude-opus-4-5",
+      "percent": 69.333333
+    },
+    {
+      "agent": "SmolAgents Code",
+      "model": "openai_Azure_gpt-5.2-2025-12-11",
+      "percent": 66.333333
+    },
+    {
+      "agent": "SmolAgents Code",
+      "model": "openai_Azure_Kimi-K2.5",
+      "percent": 65.666667
+    },
+    {
+      "agent": "LiteLLM Tool Calling",
+      "model": "openai_Azure_gpt-5.2-2025-12-11",
+      "percent": 60.0
+    },
+    {
+      "agent": "LiteLLM Tool Calling with Shortlisting",
+      "model": "openai_Azure_gpt-5.2-2025-12-11",
+      "percent": 60.0
+    },
+    {
+      "agent": "Claude Code CLI",
+      "model": "openai_Azure_gpt-5.2-2025-12-11",
+      "percent": 55.666667
+    },
+    {
+      "agent": "OpenAI Solo",
+      "model": "openai_Azure_gpt-5.2-2025-12-11",
+      "percent": 52.0
+    },
+    {
+      "agent": "Claude Code CLI",
+      "model": "openai_Azure_DeepSeek-V3.2",
+      "percent": 51.333333
+    },
+    {
+      "agent": "OpenAI Solo",
+      "model": "openai_Azure_DeepSeek-V3.2",
+      "percent": 19.0
+    },
+    {
+      "agent": "Claude Code CLI",
+      "model": "openai_Azure_Kimi-K2.5",
+      "percent": 5.0
+    },
+    {
+      "agent": "OpenAI Solo",
+      "model": "openai_Azure_Kimi-K2.5",
+      "percent": 0.333333
+    }
+  ],
+  "same_limit_retail": {
+    "pairs": 32,
+    "passes": [
+      19,
+      29
+    ],
+    "stop_flags_on_failures": [
+      9,
+      0
+    ]
+  },
+  "stampim_pr2": {
+    "passed": 208,
+    "reported_usd": "2.290057563"
+  }
+}

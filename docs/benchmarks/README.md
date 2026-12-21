@@ -9,7 +9,7 @@ is an invitation. The project has no independent result to report yet.
 ## Check the records offline
 
 From a clean checkout, with Python 3.11 or newer, run the following command.
-The five checks take their inputs from this repository. No dependency
+The seven checks take their inputs from this repository. No dependency
 installation, account, model request, Docker service or benchmark run is needed.
 
 ```sh
@@ -23,6 +23,8 @@ single check or run it directly with `python3 -I -S -B path/to/verify.py`.
 
 | Evidence | What a reader can check |
 |---|---|
+| [τ²-Bench](tau2-2026-12-21/README.md) · [CSV](tau2-2026-12-21/cases.csv) · [Check](tau2-2026-12-21/verify.py) | Two sets of 278 cases, missing grades, agent and customer costs, and an unofficial comparison with published results. |
+| [WildClawBench, third run](wildclaw-glm5-2026-12-21/README.md) · [CSV](wildclaw-glm5-2026-12-21/results.csv) · [Check](wildclaw-glm5-2026-12-21/verify.py) | All 60 paired scores, task checksums, deadlines, tokens, search charges and the cost bound for one unsettled request. |
 | [Claw, fixed effort](claw-swe-xhigh-2026-12-19/README.md) · [CSV](claw-swe-xhigh-2026-12-19/results.csv) · [Check](claw-swe-xhigh-2026-12-19/verify.py) | Task IDs against both pinned lists, original and revised counts, usage and normalized price. Patches, raw responses and grader logs are private. |
 | [WildClawBench](wildclaw-glm5-2026-12-20/README.md) · [CSV](wildclaw-glm5-2026-12-20/results.csv) · [Check](wildclaw-glm5-2026-12-20/verify.py) | All 60 scores, five replacement attempts, both means, charges and sensitivity to the audio judge. Original responses and evaluator logs are private. |
 | [Grok, known records](grok-4.7/README.md) · [Data](grok-4.7/data/summary.json) · [Check](grok-4.7/verify.py) | File hashes, expected answers, scoring from retained responses, call counts and reported costs. |
