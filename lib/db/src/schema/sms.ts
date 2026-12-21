@@ -23,6 +23,8 @@ export const smsNachrichten = pgTable(
     deliveryAt: timestamp("delivery_at", { withTimezone: true }),
     deliveryCheckedAt: timestamp("delivery_checked_at", { withTimezone: true }),
     deliveryNoticeId: integer("delivery_notice_id"),
+    // Temporary, private wake-up only. Never derive an SMS outcome from this value.
+    deliverySignal: text("delivery_signal"),
   },
   (t) => [
     index("lukas_sms_nummer_idx").on(t.nummer),

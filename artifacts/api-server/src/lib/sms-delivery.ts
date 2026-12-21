@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
 import { libSmsMessages as en } from "../locales/en";
@@ -7,7 +8,12 @@ import { libSmsMessages as de } from "../locales/de";
 import { deliveryTransition, parseSmsReport, validSmsReference, type SentMessage } from "./sms-report";
 
 type Lookup = "recorded" | "unchanged" | "no-report" | "ineligible" | "unavailable";
-const active = new Map<string, Promise<Lookup>>();
+type Notification = { reference: string; correlation?: unknown; recipient?: unknown };
+type Work = { current: Promise<Lookup>; queued?: Promise<Lookup>; following: boolean };
+const active = new Map<string, Work>();
+function signalOf(reference: string) {
+  return createHash("sha256").update(reference).digest("hex");
+}
 const columns = `id, nummer, quelle, anbieter_id, created_at, delivery_state, delivery_code,
   delivery_at, delivery_notice_id, richtung, status`;
 type Row = SentMessage & { richtung: string; status: string };
@@ -43,8 +49,18 @@ async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise
 
 /** Call with the SMS row locked. Do not copy private text, addresses, IDs
  * from the provider or raw errors into dashboard and optional alarm emails. */
-async function alert(client: PoolClient, row: Row) {
-  if (row.delivery_notice_id != null) return;
+async function alert(client: PoolClient, row: Row, changed = false) {
+  if (row.delivery_notice_id != null) {
+    if (!changed) return;
+    // Keep an open notice linked to the latest state. An acknowledgement
+    // applies to the earlier issue only. Never erase that decision.
+    const existing = await client.query(
+      `SELECT id FROM lukas_meldungen WHERE id=$1 AND status='offen' AND dringend
+       AND betreff=$2 AND text IN ($3,$4) FOR UPDATE`,
+      [row.delivery_notice_id, `SMS #${row.id}`, de.deliveryReview, en.deliveryReview],
+    );
+    if (existing.rowCount) return;
+  }
   const copy = process.env.LUKAS_DAILY_REPORT_LANGUAGE?.trim().toLowerCase() === "en" ? en : de;
   const inserted = await client.query<{ id: number }>(
     "INSERT INTO lukas_meldungen (betreff, text, dringend) VALUES ($1,$2,true) RETURNING id",
@@ -185,12 +201,87 @@ async function refresh(sent: Row): Promise<Lookup> {
       SET delivery_state=$2, delivery_code=$3, delivery_at=$4, delivery_checked_at=now() WHERE id=$1`,
       [sent.id, next, report.code, report.at],
     );
-    if (next === "failed" || next === "unconfirmed" || next === "conflict") await alert(client, current);
+    if (next === "failed" || next === "unconfirmed" || next === "conflict")
+      await alert(client, current, next !== current.delivery_state);
     return "recorded";
   });
 }
 
-export async function checkSmsDelivery(target: { id: number } | { reference: string }): Promise<Lookup> {
+/** The URL job may run on another process while the sender still waits for
+ * ClickSend. Retain one digest per open submission. Do not copy any report
+ * data or guess a submission when the signal is ambiguous. */
+async function deferEarly(hint: Notification): Promise<boolean> {
+  const { reference, correlation, recipient } = hint;
+  if (
+    correlation != null &&
+    (typeof correlation !== "string" || !/^(?:dashboard|lukas)-[1-9]\d{0,9}$/.test(correlation))
+  )
+    return false;
+  if (recipient != null && (typeof recipient !== "string" || !/^\+?[1-9]\d{7,14}$/.test(recipient)))
+    return false;
+  const to = typeof recipient === "string" ? "+" + recipient.replace(/^\+/, "") : null;
+  const reply = await pool.query<{ deferred: boolean }>(
+    `WITH pending AS MATERIALIZED (
+       SELECT id FROM lukas_sms WHERE richtung='raus' AND status='offen' AND anbieter_id IS NULL
+       AND created_at BETWEEN now()-interval '1 minute' AND now()
+       AND ($1::text IS NULL OR quelle || '-' || id::text = $1)
+       AND ($2::text IS NULL OR nummer=$2)
+       AND NOT EXISTS (SELECT 1 FROM lukas_sms WHERE anbieter_id=$3)
+       LIMIT 2
+     ), recorded AS (
+       UPDATE lukas_sms SET delivery_signal=$4
+       WHERE id=(SELECT min(id) FROM pending HAVING count(*)=1)
+       AND status='offen' AND anbieter_id IS NULL AND delivery_signal IS NULL
+       RETURNING id
+     ) SELECT EXISTS (SELECT FROM pending) AS deferred`,
+    [correlation ?? null, to, reference, signalOf(reference)],
+  );
+  return reply.rows[0].deferred;
+}
+
+/** Run only after the send acknowledgement has been saved. A report lookup
+ * is secondary and cannot change the dispatch receipt or its ledger hold. */
+export async function processEarlySignal(id: number, reference: string, digest: string) {
+  try {
+    if (digest === signalOf(reference) && receiptToken()) await checkSmsDelivery({ id });
+  } finally {
+    await pool.query("UPDATE lukas_sms SET delivery_signal=NULL WHERE id=$1 AND delivery_signal=$2", [
+      id,
+      digest,
+    ]);
+  }
+}
+
+function lookup(sent: Row, notification: boolean): Promise<Lookup> {
+  const tag = `${sent.id}:${sent.anbieter_id}`;
+  const running = active.get(tag);
+  if (running) {
+    // A GET may have captured the previous report. One more read covers
+    // callbacks that arrived since it started, including ID-only callbacks.
+    if (!notification) return running.queued ?? running.current;
+    if (running.following) return Promise.resolve("unavailable");
+    if (!running.queued) {
+      const follow = async (): Promise<Lookup> => {
+        running.following = true;
+        const latest = await findAccepted(sent.anbieter_id);
+        if (!latest || latest.id !== sent.id) return "ineligible";
+        return refresh(latest);
+      };
+      running.queued = running.current.then(follow, follow).finally(() => active.delete(tag));
+    }
+    return running.queued;
+  }
+  const work: Work = {
+    following: false,
+    current: refresh(sent).finally(() => {
+      if (!work.queued) active.delete(tag);
+    }),
+  };
+  active.set(tag, work);
+  return work.current;
+}
+
+export async function checkSmsDelivery(target: { id: number } | Notification): Promise<Lookup> {
   const id = "id" in target ? target.id : undefined;
   const reference =
     "reference" in target
@@ -201,12 +292,13 @@ export async function checkSmsDelivery(target: { id: number } | { reference: str
           ])
         ).rows[0]?.anbieter_id;
   if (!validSmsReference(reference)) return "ineligible";
-  const sent = await findAccepted(reference);
+  let sent = await findAccepted(reference);
+  if (!sent && "reference" in target) {
+    const pending = await deferEarly(target);
+    // The local acknowledgement may have committed between the two statements.
+    sent = await findAccepted(reference);
+    if (!sent && pending) return "unavailable";
+  }
   if (!sent || (id != null && id !== sent.id)) return "ineligible";
-  const tag = `${sent.id}:${reference}`;
-  const running = active.get(tag);
-  if (running) return running;
-  const request = refresh(sent).finally(() => active.delete(tag));
-  active.set(tag, request);
-  return request;
+  return lookup(sent, "reference" in target);
 }

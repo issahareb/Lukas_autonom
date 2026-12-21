@@ -26,8 +26,10 @@ An immediate rejection or uncertain submission creates an urgent notice when the
 database is available. A failed, expired or conflicting delivery report creates a
 notice with the saved status in the same transaction. The notification links to the
 message even after it leaves the 50 newest entries. Repeated reports reuse the
-existing notice. **Mark as read** closes only that notice. Review the current SMS
-status when an older notice is still open. A later report may have clarified it.
+existing notice. **Mark as read** closes only that notice. A newly verified failure
+after an expired report, or a new conflict, raises a fresh notice if the earlier
+one was closed. A duplicate of the same outcome remains acknowledged. Review the
+current SMS status when an older notice is still open. A later report may have clarified it.
 
 The existing optional `LUKAS_ALARM_EMAIL` worker can forward urgent notices if email and
 background work are configured. The SMS alert itself contains the local record number and
@@ -52,7 +54,8 @@ no evidence that the recipient opened or read the SMS.
 1. Apply the [database migrations](../../lib/db/migrations/README.md) using the normal release procedure.
    Migration `0033_sms_delivery` adds nullable fields and an index to `lukas_sms`.
    Existing SMS history, ambiguous submissions and duplicate provider IDs are retained.
-   Historical submissions get no inferred delivery status.
+   Historical submissions get no inferred delivery status. Migration `0035_sms_signal`
+   adds a nullable, private hint for notifications that race the send response.
 2. Set `CLICKSEND_USERNAME` and `CLICKSEND_API_KEY` through the server's secret manager.
    Use the same ClickSend account that sent the messages. Keep keys out of browser code,
    chat, logs, screenshots and Git. Optional `CLICKSEND_SENDER` and
@@ -68,7 +71,8 @@ no evidence that the recipient opened or read the SMS.
    contain 32–128 URL-safe letters, digits, underscores or hyphens. Keep it separate
    from the inbound token, dashboard token and provider key. Restart after changing it.
    Configure a **URL** rule for all delivery reports using HTTPS POST with `message_id`
-   in a form or JSON body. Substitute the host and secret privately.
+   in a form or JSON body. Retain the original `custom_string` and `to` if available.
+   They help identify in-flight submissions. Substitute the host and secret privately.
 
    ```text
    https://your-host.example/api/sms/delivery?token=<dedicated-receipt-token>
@@ -90,6 +94,16 @@ no evidence that the recipient opened or read the SMS.
   `rest.clicksend.com`, checks the ID, outcome, timestamps and any supplied destination,
   message type and correlation string, then rechecks the local binding under a row lock.
   Late pending reports cannot erase a final state. A failed lookup can be checked manually.
+- A report can arrive before the send acknowledgement. During the first minute,
+  the service can retain a digest of the notification ID on one matching open
+  submission. It verifies the report only after the accepted provider ID matches.
+  If several sends could match, it leaves them alone. A callback arriving during
+  a lookup can trigger one additional read per overlapping group in that process.
+  No notification or receipt can authorize a send.
+- A temporary HTTP 503 can mean the submission is still open, another read is
+  finishing or the receipt is not yet available. Provider retries depend on its
+  configuration. A crash or delayed report can still require a manual check.
+  There is no background replay of early signals.
 - The gateway's HTTP 200 indicates a successful HTTP request. The status inside the
   receipt carries the delivery evidence. A carrier report is not an independent audit or
   proof of reading. Provider support, account configuration, retention and carrier reporting vary.

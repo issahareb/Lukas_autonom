@@ -3358,8 +3358,8 @@ paths:
     post:
       operationId: notifySmsReceipt
       tags: [webhooks]
-      summary: Signal a possible receipt for a previously accepted ClickSend message
-      description: Requires a separate configured token. Only the server's own authenticated provider lookup can establish delivery.
+      summary: Signal a possible receipt for an outbound ClickSend message
+      description: Requires a separate configured token. An early signal may be held until acceptance. Only the server's own authenticated provider lookup can establish delivery.
       security: [{ ClickSendReceiptToken: [] }]
       requestBody:
         required: true
@@ -3370,18 +3370,22 @@ paths:
               required: [message_id]
               properties:
                 message_id: { type: string, maxLength: 160 }
+                custom_string: { type: string, description: Optional correlation echoed from the original submission }
+                to: { type: string, description: Optional original destination }
           application/json:
             schema:
               type: object
               required: [message_id]
               properties:
                 message_id: { type: string, maxLength: 160 }
+                custom_string: { type: string, description: Optional correlation echoed from the original submission }
+                to: { type: string, description: Optional original destination }
       responses:
         "204": { description: Notification handled or ignored }
         "400": { description: Invalid message identifier }
         "401": { description: Invalid token }
         "404": { description: Webhook disabled }
-        "503": { description: Report temporarily unavailable }
+        "503": { description: Waiting for acceptance or report verification }
   /sms/eingehend:
     post:
       operationId: receiveInboundSms

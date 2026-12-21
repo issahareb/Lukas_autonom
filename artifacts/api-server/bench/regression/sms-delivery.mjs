@@ -75,6 +75,7 @@ if (!process.argv[2]) {
     const row = async (text) => (await q("SELECT * FROM lukas_sms WHERE text=$1", [text])).rows[0];
     const alerts = async () => (await q("SELECT * FROM lukas_meldungen ORDER BY id")).rows;
     const now = Math.floor(Date.now() / 1000);
+    let duringPost = async () => {};
     let response = () => new Response(null, { status: 404 });
     globalThis.fetch = async (target, options) => {
       try {
@@ -91,6 +92,10 @@ if (!process.argv[2]) {
           const message_id = "demo-ref-" + (calls.length + 1);
           calls.push(body);
           submissions.set(body, { to, message_id, custom_string });
+          if (body.startsWith("early-")) {
+            await duringPost({ message_id, custom_string, to });
+            if (body === "early-timeout") throw new DOMException("uncertain", "TimeoutError");
+          }
           if (body === "review-now") throw new DOMException("uncertain", "TimeoutError");
           const ack = { to, message_id, status: "SUCCESS" };
           if (body === "array-recipient")
@@ -502,6 +507,225 @@ if (!process.argv[2]) {
           assert.equal(calls.length, initialWrites);
         },
       );
+      await check("an early callback is checked once after acceptance without another send", async () => {
+        const before = reads.length;
+        const writes = calls.length;
+        let callbackStatus;
+        duringPost = async (hint) => {
+          assert.equal((await row("early-accepted")).status, "offen");
+          setReceipt("early-accepted", 301, { status_text: "Failed" });
+          callbackStatus = (await webhook({ ...hint, status_code: 201 }, token, true)).status;
+          assert.equal(reads.length, before, "no provider GET before local acceptance");
+        };
+        const value = await send("early-accepted", "lukas");
+        assert.ok(value.ok);
+        assert.equal(calls.length, writes + 1);
+        assert.ok([204, 503].includes(callbackStatus));
+        const failed = await row("early-accepted");
+        assert.equal(reads.length, before + 1, "an early report was lost");
+        assert.equal(failed.delivery_state, "failed");
+        assert.equal(failed.status, "SUCCESS");
+        assert.ok(failed.delivery_notice_id);
+        assert.equal((await send("early-accepted", "dashboard")).wiederholung, true);
+        assert.equal(calls.length, writes + 1);
+      });
+      await check("an early hint cannot confirm a timed out send or release the hold", async () => {
+        const before = reads.length;
+        const writes = calls.length;
+        duringPost = async (hint) => {
+          setReceipt("early-timeout", 201);
+          await webhook(hint);
+        };
+        assert.equal((await send("early-timeout")).status, "uncertain");
+        assert.equal((await row("early-timeout")).delivery_state, null);
+        assert.equal((await send("early-timeout", "lukas")).status, "uncertain");
+        assert.equal(reads.length, before);
+        assert.equal(calls.length, writes + 1);
+      });
+      await check("an early hint must match the eventual provider reference and correlation", async () => {
+        const before = reads.length;
+        const outcomes = [];
+        for (const [body, key, incorrect] of [
+          ["early-other", "message_id", "demo-ref-999999"],
+          ["early-source", "custom_string", "other-1"],
+          ["early-recipient", "to", "+49123456782"],
+          ["early-mistyped", "custom_string", ["dashboard-1"]],
+        ]) {
+          duringPost = async (hint) => {
+            setReceipt(body, 201);
+            outcomes.push((await webhook({ ...hint, [key]: incorrect })).status);
+          };
+          const value = await send(body);
+          assert.equal(value.ok, true);
+          assert.equal((await row(body)).delivery_state, null);
+        }
+        assert.equal(reads.length, before);
+        assert.equal(outcomes.length, 4);
+      });
+      await check("receipt lookup failure after an early hint never changes a successful send", async () => {
+        const before = reads.length;
+        const writes = calls.length;
+        duringPost = async (hint) => {
+          response = () => Promise.reject(new Error("synthetic delivery service outage"));
+          await webhook(hint);
+        };
+        assert.equal((await send("early-outage")).ok, true);
+        const sent = await row("early-outage");
+        assert.equal(sent.status, "SUCCESS");
+        assert.equal(sent.delivery_state, null);
+        assert.equal(sent.delivery_signal, null, "stale wake-up after lookup outage");
+        assert.equal(reads.length, before + 1);
+        setReceipt("early-outage", 201);
+        assert.equal((await checkManual(sent.id)).status, 200);
+        assert.equal((await row("early-outage")).delivery_state, "delivered");
+        assert.equal(calls.length, writes + 1);
+      });
+      await check("a terminal report arriving during a pending read gets a fresh lookup", async () => {
+        await send("late-event");
+        const sms = await row("late-event");
+        const before = reads.length;
+        const writes = calls.length;
+        const hold = Promise.withResolvers();
+        const started = Promise.withResolvers();
+        response = async () => {
+          started.resolve();
+          await hold.promise;
+          return envelope(receipt("late-event", 200, { timestamp: now - 1 }));
+        };
+        const first = checkManual(sms.id);
+        await Promise.race([
+          started.promise,
+          first.then(() => {
+            throw Error("GET did not start");
+          }),
+        ]);
+        setReceipt("late-event", 301, { status_text: "Failed" });
+        const notifications = Promise.all(
+          Array.from({ length: 10 }, () => webhook({ message_id: sms.anbieter_id })),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 110));
+        hold.resolve();
+        assert.equal((await first).status, 200);
+        assert.ok((await notifications).every((result) => result.status === 204));
+        assert.equal((await row("late-event")).delivery_state, "failed", "later report lost");
+        assert.equal(reads.length, before + 2, "one original read and one trailing request for the burst");
+        assert.equal(calls.length, writes);
+      });
+      for (const [name, first, last] of [
+        ["escalate", 301, 201],
+        ["expired-escalate", 301, 301],
+      ]) {
+        await check(
+          "a new adverse status after acknowledgement raises one fresh alert for " + name,
+          async () => {
+            await send(name);
+            const sms = await row(name);
+            const initial = (await alerts()).length;
+            setReceipt(name, first, { error_text: last === 201 ? "Hard failure" : "Receipt expired" });
+            await checkManual(sms.id);
+            const original = (await row(name)).delivery_notice_id;
+            assert.equal((await post("/lukas/meldungen/" + original + "/read")).status, 200);
+            setReceipt(name, last, { timestamp: now + 1 });
+            await checkManual(sms.id);
+            await checkManual(sms.id);
+            const saved = await row(name);
+            assert.equal(saved.delivery_state, last === 201 ? "conflict" : "failed");
+            const history = (await alerts()).slice(initial);
+            assert.equal(
+              history.filter((item) => item.status === "offen").length,
+              1,
+              "new issue hidden by prior acknowledgement",
+            );
+            assert.equal(history.find((item) => item.status === "offen").id, saved.delivery_notice_id);
+            assert.equal((await post("/lukas/meldungen/" + saved.delivery_notice_id + "/read")).status, 200);
+            setReceipt(name, last, { timestamp: now + 2 });
+            await checkManual(sms.id);
+            assert.equal((await alerts()).slice(initial).filter((item) => item.status === "offen").length, 0);
+          },
+        );
+      }
+      await check(
+        "an ID-only notification is private, bounded and held until the provider confirms",
+        async () => {
+          const before = reads.length;
+          const writes = calls.length;
+          const statuses = [];
+          duringPost = async (hint) => {
+            const pending = await row("early-id-only");
+            setReceipt("early-id-only", 201);
+            const signals = await Promise.all(
+              Array.from({ length: 5 }, () => webhook({ message_id: hint.message_id, status_code: 301 })),
+            );
+            statuses.push(...signals.map((item) => item.status));
+            assert.equal(reads.length, before);
+            const held = await row("early-id-only");
+            assert.match(held.delivery_signal, /^[0-9a-f]{64}$/);
+            assert.equal(held.id, pending.id);
+            assert.equal(held.anbieter_id, null);
+            const body = await (await get()).json();
+            assert.ok(!JSON.stringify(body).includes(held.delivery_signal));
+            assert.ok(!JSON.stringify(body).includes("deliverySignal"));
+          };
+          assert.ok((await send("early-id-only")).ok);
+          assert.deepEqual(statuses, Array(5).fill(503));
+          const sent = await row("early-id-only");
+          assert.equal(sent.delivery_signal, null);
+          assert.equal(sent.delivery_state, "delivered");
+          assert.equal(reads.length, before + 1);
+          assert.equal(calls.length, writes + 1);
+        },
+      );
+      await check("ambiguous pending submissions wait for an unambiguous callback", async () => {
+        const both = Promise.withResolvers();
+        const before = reads.length;
+        let inside = 0;
+        let inspected = 0;
+        const results = [];
+        duringPost = async (hint) => {
+          if (++inside === 2) both.resolve();
+          await both.promise;
+          results.push((await webhook({ message_id: hint.message_id })).status);
+          assert.equal((await row("early-simultaneous-a")).delivery_signal, null);
+          assert.equal((await row("early-simultaneous-b")).delivery_signal, null);
+          const { rows } = await q(
+            "SELECT count(*)::int AS n FROM lukas_sms WHERE status='offen' AND text LIKE 'early-simultaneous-%'",
+          );
+          assert.equal(rows[0].n, 2);
+          if (++inspected === 2) resume.resolve();
+          await resume.promise;
+        };
+        const resume = Promise.withResolvers();
+        const sent = await Promise.all([send("early-simultaneous-a"), send("early-simultaneous-b", "lukas")]);
+        assert.ok(sent.every((result) => result.ok));
+        assert.deepEqual(results, [503, 503]);
+        assert.equal(reads.length, before);
+        setReceipt("early-simultaneous-b", 201);
+        const b = await row("early-simultaneous-b");
+        assert.equal((await webhook({ message_id: b.anbieter_id })).status, 204);
+        assert.equal((await row("early-simultaneous-b")).delivery_state, "delivered");
+        assert.equal((await row("early-simultaneous-a")).delivery_state, null);
+        assert.equal(reads.length, before + 1);
+      });
+      await check("a lost acknowledgement write holds the action even if the gateway accepted", async () => {
+        const writes = calls.length;
+        await q(`CREATE FUNCTION skip_sms_update() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN IF NEW.status='SUCCESS' THEN RETURN NULL; END IF; RETURN NEW; END; $$;
+          CREATE TRIGGER skip_ack BEFORE UPDATE ON lukas_sms FOR EACH ROW EXECUTE FUNCTION skip_sms_update()`);
+        let sent;
+        try {
+          sent = await send("lost-write");
+        } finally {
+          await q("DROP TRIGGER skip_ack ON lukas_sms; DROP FUNCTION skip_sms_update()");
+        }
+        const unsaved = await row("lost-write");
+        await q("UPDATE lukas_sms SET created_at=now()-interval '1 hour' WHERE id=$1", [unsaved.id]);
+        const repeated = await send("lost-write", "lukas");
+        assert.equal(calls.length, writes + 1, "a missing write allowed a new submission");
+        assert.equal(sent.status, "uncertain");
+        assert.equal(repeated.status, "uncertain");
+        assert.equal(unsaved.status, "uncertain");
+        assert.ok(unsaved.delivery_notice_id);
+      });
       assert.deepEqual(badRequests, []);
     } finally {
       globalThis.fetch = http;

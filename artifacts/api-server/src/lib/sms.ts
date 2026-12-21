@@ -9,7 +9,7 @@ import { logger } from "./logger";
 import { mitAktionsbuch as withActionLedger } from "./action-ledger";
 
 import { smsSize } from "@workspace/lukas-core/sms";
-import { alertSmsProblem } from "./sms-delivery";
+import { alertSmsProblem, processEarlySignal } from "./sms-delivery";
 import { validSmsReference } from "./sms-report";
 
 export class SmsInputError extends Error {}
@@ -86,14 +86,23 @@ async function sendSms(opts: {
 
   // Both entry points use the same normalized hold. An unconfirmed SMS
   // cannot be retried by changing the source or waiting out the UX window.
+  let pendingReceipt: { id: number; reference: string; digest: string } | undefined;
   const raw = await withActionLedger("send_sms", { an: number, text }, opts.conversationId, async () => {
-    const result = await sendOnce(number, text, sourceValue);
+    const result = await sendOnce(number, text, sourceValue, (signal) => {
+      pendingReceipt = signal;
+    });
     return JSON.stringify({
       status:
         result.wiederholung ? "blocked" : result.status === "uncertain" ? "uncertain" : result.ok ? "accepted" : "blocked",
       result,
     });
   }, undefined, undefined, opts.workStep);
+  if (pendingReceipt) {
+    const { id, reference, digest } = pendingReceipt;
+    await processEarlySignal(id, reference, digest).catch(() =>
+      logger.warn({ id }, "Early SMS delivery report could not be verified"),
+    );
+  }
   try {
     const envelope = JSON.parse(raw);
     if (envelope.result && typeof envelope.result.ok === "boolean") return envelope.result;
@@ -109,7 +118,12 @@ async function sendSms(opts: {
   };
 }
 
-async function sendOnce(number: string, text: string, sourceValue: "dashboard" | "lukas"): Promise<SmsResult> {
+async function sendOnce(
+  number: string,
+  text: string,
+  sourceValue: "dashboard" | "lukas",
+  defer: (signal: { id: number; reference: string; digest: string }) => void,
+): Promise<SmsResult> {
   const fingerprint = fingerprintFor(number, text, sourceValue);
   const alternate = fingerprintFor(number, text, sourceValue === "dashboard" ? "lukas" : "dashboard");
   const windowStart = new Date(Date.now() - IDEMPOTENCY_WINDOW_MS);
@@ -224,15 +238,29 @@ async function sendOnce(number: string, text: string, sourceValue: "dashboard" |
         ? String(notice.message_price)
         : undefined;
 
-    await db
+    const [saved] = await db
       .update(smsMessages)
       .set({
         status,
+        deliverySignal: ok ? undefined : null,
         anbieterId: ok ? reference : null,
         preis: price ?? null,
         fehler: ok ? null : status,
       })
-      .where(eq(smsMessages.id, line.id));
+      .where(eq(smsMessages.id, line.id))
+      .returning({
+        id: smsMessages.id,
+        status: smsMessages.status,
+        anbieterId: smsMessages.anbieterId,
+        deliverySignal: smsMessages.deliverySignal,
+      });
+
+    // A matched UPDATE can still be suppressed by a trigger. Never release
+    // the action if the local record cannot substantiate the returned status.
+    if (!saved || saved.id !== line.id || saved.status !== status || saved.anbieterId !== (ok ? reference : null)) {
+      throw new Error("Missing or inconsistent SMS submission record");
+    }
+    if (ok && saved.deliverySignal) defer({ id: line.id, reference, digest: saved.deliverySignal });
 
     // Intentionally without text and without access data in the protocol.
     logger.info({ status, source: sourceValue, segments: segments(text) }, "SMS gateway result");
@@ -250,7 +278,7 @@ async function sendOnce(number: string, text: string, sourceValue: "dashboard" |
   } catch {
     await db
       .update(smsMessages)
-      .set({ status: "uncertain", fehler: "No confirmed SMS acknowledgement" })
+      .set({ status: "uncertain", fehler: "No confirmed SMS acknowledgement", deliverySignal: null })
       .where(eq(smsMessages.id, line.id))
       .catch(() => {});
     logger.warn({ id: line.id }, "SMS acknowledgement uncertain");

@@ -71,7 +71,7 @@ export const db = {
       where: (bed) => {
         const treffer = globalThis.__sms.filter((z) => (bed ? bed(z) : true));
         for (const z of treffer) Object.assign(z, werte);
-        return Promise.resolve(treffer);
+        return Object.assign(Promise.resolve(treffer), { returning: async () => treffer });
       },
     }),
   }),
