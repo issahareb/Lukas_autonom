@@ -1,3 +1,6 @@
+# Keep shell entry points executable from WSL and Linux containers.
+*.sh text eol=lf
+
 # Drizzle records a checksum of the SQL bytes. Preserve it across operating systems.
 lib/db/migrations/*.sql text eol=lf
 lib/db/migrations/meta/_journal.json text eol=lf

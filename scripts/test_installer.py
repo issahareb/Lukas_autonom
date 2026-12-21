@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Test the one-line installer without a network, daemon or real credentials."""
 from pathlib import Path
+import gzip
 import shutil
 import stat
 import subprocess
@@ -17,29 +18,72 @@ class Installer(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.home = self.root / "install directory"
-        for name in "bash grep cut tail head sed mkdir mv cp rm chmod tr touch whoami".split():
+        for name in "bash grep cut tail head sed awk mkdir rmdir mv cp rm chmod tr touch whoami ls gzip gunzip tar cat date".split():
             (self.root / name).symlink_to(shutil.which(name))
+        self.hash_program = "sha256sum" if shutil.which("sha256sum") else "shasum"
+        (self.root / self.hash_program).symlink_to(shutil.which(self.hash_program))
         self.stub("id", "echo 1000")
         self.stub("uname", 'echo "$SYSTEM"')
         self.stub("sleep", "exit 0")
-        self.stub("openssl", "echo synthetic-token")
+        self.stub("openssl", 'if [ "$FAIL" = random ]; then exit 1; fi; echo synthetic-token-abcdefghijklmnopqrstuvwxyz')
         self.stub("curl", """
 case "$*" in
-  *api.github.com*) echo 0123456789abcdef0123456789abcdef01234567 ;;
-  *docker-compose.yml.neu*) echo fake > docker-compose.yml.neu ;;
+  *api.github.com*) echo "$REVISION" ;;
+  *docker-compose.yml*)
+    [ "$FAIL" != download ] || exit 1
+    while [ "$1" != -o ]; do shift; done
+    echo "fixture $REVISION" > "$2" ;;
   */api/healthz*) [ "$FAIL" != health ] ;;
   *) exit 99 ;;
 esac
 """)
+        (self.root / "volume").mkdir()
+        (self.root / "volume" / "example").write_text("private fixture")
         self.stub("docker", """
+echo "$*" >> "$HOME/trace"
 case "$*" in
   info) [ "$FAIL" != daemon ] ;;
   'compose version') [ "$FAIL" != compose ] ;;
-  'image inspect'*) [ "$FAIL" != digest ] && echo ghcr.io/issahareb/lukas_autonom@sha256:12345 ;;
-  'compose up'*) [ "$FAIL" != startup ] ;;
-  'compose ps'*) exit 0 ;;
+  'image inspect'*revision*)
+    if [ "$FAIL" = wrong-revision ]; then echo stale; else echo "$REVISION"; fi ;;
+  'image inspect --format'*)
+    [ "$FAIL" != digest ] || exit 1
+    if [ "$FAIL" = short ]; then suffix=12345; else suffix=$DIGEST; fi
+    echo "ghcr.io/issahareb/lukas_autonom@sha256:$suffix" ;;
+  'image inspect'*) [ "$FAIL" != no-previous ] ;;
+  'compose '*config*) [ "$FAIL" != config ] ;;
+  'compose '*up*) [ "$FAIL" != startup ] ;;
+  'compose '*stop*)
+    [ "$FAIL" != stop ] || exit 1
+    touch "$HOME/stopped"
+    exit 0 ;;
+  'compose '*'ps -q '*)
+    [ "$FAIL" != ambiguous ] || exit 1
+    if [ "$APP_STOPPED" = 1 ] && [ "$*" != "compose ps -q datenbank" ]; then exit 0; fi
+    [ "$LIVE" = 1 ] && echo fixture
+    exit 0 ;;
+  'compose '*pg_dump*)
+    [ "$FAIL" != dump ] || exit 1
+    [ "$FAIL" != empty ] || exit 0
+    echo "-- fixture $REVISION"; echo "-- PostgreSQL database dump complete" ;;
+  'compose '*tar*)
+    case "$*" in *'exec -T lukas tar'*) [ "$APP_STOPPED" != 1 ] || exit 1 ;; esac
+    [ "$FAIL" != files ] || exit 1
+    if [ "$FAIL" = invalid-files ]; then echo broken; else tar czf - -C "$HOME/volume" .; fi ;;
+  'compose '*psql*)
+    case "$*" in
+      *' -f -') [ "$FAIL" != restore ] || exit 1; cat > "$HOME/restored" ;;
+      *'SELECT oid FROM pg_database'*) echo 12870 ;;
+      *'CREATE DATABASE '*) [ "$FAIL" != no-db ] ;;
+      *'ALTER DATABASE lukas RENAME'*) [ "$FAIL" != switch ] ;;
+      *' -d postgres '*) exit 0 ;;
+      *) cat >/dev/null
+         [ "$FAIL" != state ] || exit 1
+         echo lukas_notstopp
+         if [ "$FAIL" = changed-at-stop ] && [ -f "$HOME/stopped" ]; then echo changed; fi ;;
+    esac ;;
   'pull '*) [ "$FAIL" != unavailable ] ;;
-  'compose pull '*) exit 0 ;;
+  'compose '*pull*) exit 0 ;;
   *) exit 98 ;;
 esac
 """)
@@ -49,11 +93,12 @@ esac
         path.write_text("#!/bin/sh\n" + content + "\n")
         path.chmod(0o700)
 
-    def invoke(self, fail="", system="Linux", ok=False, **env):
+    def invoke(self, fail="", system="Linux", ok=False, revision="a", live=False, **env):
         result = subprocess.run([shutil.which("bash")], input=INSTALLER.read_text(),
                                 cwd=self.root, capture_output=True, timeout=15, text=True,
                                 env={"PATH": str(self.root), "HOME": str(self.root), "LUKAS_DIR": str(self.home),
-                                     "SYSTEM": system, "FAIL": fail, **env})
+                                     "SYSTEM": system, "FAIL": fail, "REVISION": revision * 40,
+                                     "DIGEST": revision * 64, "LIVE": "1" if live else "0", **env})
         self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
         output = result.stdout + result.stderr
         if not ok:
@@ -120,6 +165,216 @@ esac
         self.assertIn("No installation found", self.invoke(LUKAS_ZURUECK="1"))
         (self.root / "docker").unlink()
         self.assertIn("Install and start Docker Desktop", self.invoke(system="Darwin"))
+
+
+    def snapshot(self):
+        return {p.name: p.read_bytes() for p in self.home.iterdir() if p.is_file()}
+
+    def settings(self):
+        return dict(line.split("=", 1) for line in (self.home / ".env").read_text().splitlines()
+                    if line and not line.startswith("#"))
+
+    def test_existing_settings_and_both_shell_families(self):
+        for system in ("Darwin", "Linux"):
+            self.invoke(ok=True, system=system, LUKAS_PORT="8077", LUKAS_BIND="0.0.0.0")
+            output = self.invoke(ok=True, system=system, BASH_COMPAT="3.2")
+            self.assertIn("8077", output)
+            self.assertEqual(self.settings()["LUKAS_BIND"], "0.0.0.0")
+            self.assertEqual(self.settings()["LUKAS_PORT"], "8077")
+
+    def test_failed_release_and_settings_validation_leave_no_configuration(self):
+        for failure in ("random", "short", "wrong-revision", "config", "download"):
+            with self.subTest(failure=failure):
+                self.invoke(failure)
+                self.assertEqual(list(self.home.iterdir()), [])
+        for settings in (dict(LUKAS_PORT="65536"), dict(LUKAS_PORT="0"),
+                         dict(LUKAS_DOMAIN="https://shop.example"), dict(LUKAS_BIND="invalid-address")):
+            with self.subTest(settings=settings):
+                self.invoke(**settings)
+                self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_update_failure_preserves_working_configuration_and_prior_release(self):
+        self.invoke(ok=True, LUKAS_PORT="8077")
+        (self.home / "docker-compose.yml.vorher").write_text("prior")
+        before = self.snapshot()
+        for failure in ("download", "config", "ambiguous", "dump", "empty", "files", "invalid-files"):
+            with self.subTest(failure=failure):
+                self.invoke(failure, revision="b", live=True, LUKAS_PORT="8079")
+                self.assertEqual(self.snapshot(), before)
+                self.assertFalse(list(self.home.glob("sicherungen/*-update.sql.gz")))
+
+    def test_concurrent_installer_keeps_the_other_owner(self):
+        self.invoke(ok=True)
+        guard = self.home / ".lukas-install.lock"
+        guard.mkdir()
+        (guard / "owner").write_text("another session")
+        before = self.snapshot()
+        self.invoke(revision="b", live=True)
+        self.assertEqual(self.snapshot(), before)
+        self.assertTrue((guard / "owner").is_file())
+
+    def test_rollback_uses_one_bound_set_and_a_single_database_transaction(self):
+        self.invoke(ok=True)
+        original = self.snapshot()
+        self.invoke(ok=True, revision="b", live=True)
+        updated = self.settings()
+        self.assertIn("a" * 64, updated["LUKAS_IMAGE_VORHER"])
+        self.assertIn("b" * 64, updated["LUKAS_IMAGE"])
+        backups = self.home / "sicherungen"
+        self.assertEqual(len(list(backups.glob("*-update.sql.gz"))), 1)
+        for file in backups.iterdir():
+            self.assertEqual(stat.S_IMODE(file.stat().st_mode), 0o600)
+        # Reinstalling the same version cannot replace the last rollback pair.
+        self.invoke(ok=True, revision="b", live=True)
+        self.assertEqual(self.settings()["LUKAS_RESTORE_ID"], updated["LUKAS_RESTORE_ID"])
+        newer = backups / "99999999-999999-9-update.sql.gz"
+        newer.write_bytes(gzip.compress(b"foreign backup"))
+        self.invoke(ok=True, live=True, revision="c", LUKAS_ZURUECK="1")
+        self.assertEqual((self.home / "docker-compose.yml").read_bytes(), original["docker-compose.yml"])
+        self.assertEqual(self.settings()["LUKAS_VERSION"], "a" * 7)
+        self.assertIn("a" * 64, self.settings()["LUKAS_IMAGE"])
+        self.assertNotIn("foreign", (self.root / "restored").read_text())
+        self.assertIn("--single-transaction", (self.root / "trace").read_text())
+        self.assertFalse(self.settings().get("LUKAS_RESTORE_ID"))
+
+    def test_rollback_rejects_mixed_sets_and_failed_safety_copy(self):
+        self.invoke(ok=True)
+        self.invoke(ok=True, revision="b", live=True)
+        current = self.snapshot()
+        backups = self.home / "sicherungen"
+        for pattern in ("*-update.sql.gz", "*-update.daten.tar.gz", "*-update.compose.yml", "*-update.meta"):
+            with self.subTest(pattern=pattern):
+                path = next(backups.glob(pattern))
+                old = path.read_bytes()
+                path.write_bytes(gzip.compress(b"wrong file"))
+                self.invoke(live=True, LUKAS_ZURUECK="1")
+                self.assertEqual(current, self.snapshot())
+                self.assertFalse((self.root / "restored").exists())
+                path.write_bytes(old)
+        self.invoke("dump", live=True, LUKAS_ROLLBACK="1")
+        self.assertEqual(current, self.snapshot())
+        self.assertFalse((self.root / "restored").exists())
+        self.invoke("restore", live=True, LUKAS_ROLLBACK="1")
+        self.assertEqual(current, self.snapshot())
+
+    def test_a_skipped_backup_never_points_to_an_older_database(self):
+        self.invoke(ok=True)
+        self.invoke(ok=True, revision="b", live=True)
+        self.invoke(ok=True, revision="c", live=True, LUKAS_OHNE_SICHERUNG="1")
+        self.assertFalse(self.settings().get("LUKAS_RESTORE_ID"))
+        self.assertFalse(self.settings().get("LUKAS_IMAGE_VORHER"))
+        self.invoke(live=True, LUKAS_ZURUECK="1")
+        self.assertFalse((self.root / "restored").exists())
+
+
+    def test_existing_crlf_and_unterminated_values_survive(self):
+        self.invoke(ok=True, LUKAS_PORT="8078")
+        env = self.home / ".env"
+        env.write_bytes(env.read_bytes().replace(b"\n", b"\r\n") + b"APP_OWNER=Sample Team")
+        before = self.settings()
+        self.invoke(ok=True, revision="b", live=True)
+        for key in ["APP_OWNER", "LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL", "POSTGRES_PASSWORD", "LUKAS_PORT"]:
+            self.assertEqual(self.settings()[key], before[key])
+
+    def test_tls_and_nondefault_port_are_kept_during_recovery(self):
+        self.invoke(ok=True, LUKAS_PORT="8079", LUKAS_DOMAIN="shop.example")
+        self.invoke(ok=True, live=True, revision="b")
+        self.invoke(ok=True, live=True, LUKAS_ROLLBACK="1")
+        self.assertEqual(self.settings()["LUKAS_PORT"], "8079")
+        self.assertEqual(self.settings()["LUKAS_PUBLIC_URL"], "https://shop.example")
+        self.assertIn("compose --profile https up", (self.root / "trace").read_text())
+
+    def test_downgrade_remains_available_when_the_new_application_cannot_boot(self):
+        self.invoke(ok=True)
+        self.invoke("startup", live=True, revision="b")
+        self.invoke(ok=True, live=True, APP_STOPPED="1", LUKAS_ROLLBACK="1")
+        trace = (self.root / "trace").read_text()
+        self.assertIn("--entrypoint tar", trace)
+        self.assertIn("--no-deps", trace)
+        self.assertIn("a" * 64, self.settings()["LUKAS_IMAGE"])
+
+    def test_incomplete_login_material_is_never_used(self):
+        self.stub("openssl", "echo short")
+        self.invoke()
+        self.assertFalse((self.home / ".env").exists())
+
+    def test_darwin_can_hash_with_shasum(self):
+        if not shutil.which("shasum"):
+            self.skipTest("No platform shasum installed")
+        if self.hash_program == "sha256sum":
+            (self.root / self.hash_program).unlink()
+            (self.root / "shasum").symlink_to(shutil.which("shasum"))
+        self.invoke(ok=True, system="Darwin")
+        self.invoke(ok=True, revision="b", live=True, system="Darwin")
+        self.invoke(ok=True, system="Darwin", LUKAS_ROLLBACK="1", live=True)
+        self.assertIn("a" * 64, self.settings()["LUKAS_IMAGE"])
+
+    def test_old_sets_expire_together_and_unrelated_archives_survive(self):
+        self.invoke(ok=True)
+        folder = self.home / "sicherungen"
+        folder.mkdir()
+        foreign = folder / "old-manual.sql.gz"
+        foreign.write_bytes(b"private")
+        for rev in "bcdef0":
+            self.invoke(ok=True, revision=rev, live=True)
+        self.assertEqual(foreign.read_bytes(), b"private")
+        protected = self.settings()["LUKAS_RESTORE_ID"]
+        for extension in ("meta", "sql.gz", "compose.yml", "daten.tar.gz"):
+            self.assertEqual(len(list(folder.glob("*-update." + extension))), 5)
+            self.assertTrue((folder / (protected + "." + extension)).is_file())
+
+    def test_partial_or_ambiguous_installs_never_replace_local_files(self):
+        self.home.mkdir()
+        config = self.home / "docker-compose.yml"
+        config.write_text("existing project\n")
+        self.invoke()
+        self.assertEqual(self.snapshot(), {"docker-compose.yml": b"existing project\n"})
+        config.unlink()
+        self.invoke(ok=True)
+        env = self.home / ".env"
+        original = env.read_text()
+        for key in ["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL", "POSTGRES_PASSWORD"]:
+            for damaged in (original.replace(key + "=", "MISSING="), original + "\n" + key + "=other\n"):
+                with self.subTest(key=key):
+                    env.write_text(damaged)
+                    before = self.snapshot()
+                    self.invoke(ok=False, live=True, revision="b")
+                    self.assertEqual(self.snapshot(), before)
+
+    def test_ambient_compose_settings_cannot_override_the_installer(self):
+        self.invoke(ok=True)
+        before = self.settings()
+        self.stub("docker", """
+case "$*" in
+  'compose '*)
+    if [ -n "$POSTGRES_PASSWORD$LUKAS_API_TOKEN$LUKAS_TRESOR_SCHLUESSEL$COMPOSE_FILE$COMPOSE_ENV_FILES" ]; then
+      exit 1
+    fi ;;
+esac
+""" + (self.root / "docker").read_text())
+        self.invoke(ok=True, live=True, revision="b", POSTGRES_PASSWORD="wrong",
+                    LUKAS_API_TOKEN="ambient", LUKAS_TRESOR_SCHLUESSEL="ambient",
+                    COMPOSE_FILE="wrong.yml", COMPOSE_ENV_FILES="sibling.env")
+        for key in ["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL", "POSTGRES_PASSWORD"]:
+            self.assertEqual(self.settings()[key], before[key])
+        self.assertNotIn("--remove-orphans", (self.root / "trace").read_text())
+
+    def test_failed_or_racing_switch_cannot_consume_the_pair(self):
+        self.invoke(ok=True)
+        self.invoke(ok=True, live=True, revision="b")
+        before = self.snapshot()
+        for fail in ("state", "changed-at-stop", "no-db", "stop", "switch"):
+            with self.subTest(fail=fail):
+                self.invoke(fail, live=True, LUKAS_ROLLBACK="1")
+                self.assertEqual(self.snapshot(), before)
+                self.assertNotIn("'DROP DATABASE lukas'", (self.root / "trace").read_text())
+
+    def test_invalid_activation_rejects_unmanaged_settings(self):
+        self.home.mkdir()
+        (self.home / ".env").write_text("APP_OWNER=Another project\n")
+        before = self.snapshot()
+        self.invoke(live=True, LUKAS_SKIP_BACKUP="1")
+        self.assertEqual(self.snapshot(), before)
 
 
 if __name__ == "__main__":

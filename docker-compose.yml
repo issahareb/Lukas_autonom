@@ -1,20 +1,16 @@
-# Lukas with his own database.
+# Personal with PostgreSQL. Requires Docker Compose 2.24 or newer.
+# For a manual installation, set a private random alphanumeric POSTGRES_PASSWORD
+# in .env before the first "docker compose up -d". The database has no host port.
+# Access the dashboard on this computer at http://127.0.0.1:8080.
 #
-#   docker compose up -d
-#
-# Available at http://127.0.0.1:8080 (only this computer).
-# external: LUKAS_BIND =0.0.0.0 in .env — better: a domain with HTTPS over
-# the profile "https" (Caddy gets the certificate himself):
-#
+# For HTTPS, point a domain at this host and open ports 80 and 443.
 #   LUKAS_DOMAIN=lukas.example.com docker compose --profile https up -d
 #
-# The installer sets LUKAS_IMAGE in .env to a fixed image (checksum).
-# Without installer, :latest – better for productive operation a fixed
-# Set version (LUKAS_IMAGE = ghcr.io/issahareb/lukas_autonom :sha- <commit> ).
-#
-# The login token is available after the first launch
-#   docker compose exec lukas cat /daten/geheimnisse.json
-# (or in .env if the installer has put it there).
+# install.sh pins LUKAS_IMAGE by digest. For a manual installation, set
+# LUKAS_IMAGE=ghcr.io/issahareb/lukas_autonom:sha-<short-commit> for a
+# specific release. Without a pin, Compose uses the latest image.
+# Find the login token in the installer's .env or, for a manual installation,
+# inspect /daten/geheimnisse.json inside the lukas container privately.
 
 services:
   lukas:
