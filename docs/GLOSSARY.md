@@ -33,6 +33,21 @@ across upgrades. For example, `lies_ergebnis` is a tool name and `cacheLesen`
 and `cacheSchreiben` are receipt fields. A character count alone cannot show
 token or currency savings.
 
+## Loop and context controls
+
+`new AgentLoop("en")` selects English loop hints and stop reasons. Omit the
+argument to preserve the original German messages. Existing subclasses can
+still override the older methods. Use `canContinue()`, `nextRound()` and
+`recordUsage({ inputTokens, outputTokens })` when driving a loop directly.
+The shared [round generator](../lib/lukas-core/src/agent/rounds.ts) already
+counts rounds and tokens. Calling those methods again would double count.
+
+`roundContextSignals({ round, tools, failedRounds, windowFull })` accepts
+English field names. Call `raiseTier(signal, round)` on the task's
+`ContextController` for each returned signal. Read the current `tier` and
+pass `setting` to the model client. The serialized `report()` and the
+identifiers in saved benchmark results retain their original format.
+
 ## Concepts
 
 | German | English | Where |

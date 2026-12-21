@@ -265,7 +265,7 @@ export async function enterpriseTurn(input: {
               signal.throwIfAborted();
               queries.add(query);
               if (i + 1 === toolRounds && toolRounds < cap - 1 &&
-                  usage && budget.budgetAnteil() < 1 && Date.now() - budget.begonnen < 45000 &&
+                  usage && budget.budgetFraction() < 1 && Date.now() - budget.startedAt < 45000 &&
                   !evidence.has(content) && hasRecords(content)) {
                 toolRounds++;
               }

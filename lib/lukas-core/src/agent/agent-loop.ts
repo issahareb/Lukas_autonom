@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { agentAgentLoopMessages as localizedCopy } from "../locales/de.ts";
+import { loopMessages as german } from "../locales/de.ts";
+import { loopMessages as english } from "../locales/en.ts";
 import { attemptKey } from "./attempt-key.ts";
 
 /*
@@ -9,24 +10,25 @@ import { attemptKey } from "./attempt-key.ts";
  * failure from wording or tool counts. Time and tokens are accounted per turn.
  */
 
-/** Emergency brake against real endless loops. No work limit. */
+/** Absolute limit on tool rounds in one turn. */
 export const EMERGENCY_BRAKE = Number(process.env.LUKAS_MAX_TOOL_ROUNDS ?? 200);
 
 // Count both input and output tokens across the turn. These limits guard
 // against runaway loops. They are separate from monetary spending limits.
-const TOKEN_BUDGET = () => Number(process.env.LUKAS_TURN_TOKEN_BUDGET ?? 300_000);
+const TOKEN_BUDGET = () =>
+  Number(process.env.LUKAS_TURN_TOKEN_BUDGET ?? 300_000);
 const MAX_MINUTES = () => Number(process.env.LUKAS_TURN_MAX_MINUTEN ?? 25);
 
 /** Warn after this many identical calls. */
 const REPEATS = 3;
 
 /** Number of rounds between progress reminders. */
-const LOCATION_ALL = 25;
+const PROGRESS_INTERVAL = 25;
 
 export type Hint = { role: "system"; content: string };
 
-/** Arguments as a set of words — for the comparison "similar enough". */
-function wordQuantity(text: string): Set<string> {
+/** Tokenize arguments for the similarity check. */
+function argumentWords(text: string): Set<string> {
   return new Set(
     text
       .toLowerCase()
@@ -36,29 +38,21 @@ function wordQuantity(text: string): Set<string> {
   );
 }
 
-/*
- * A word that really distinguishes an invocation: a number, an ID, a long identifier. This is
- * exactly where the difference between work and in-circle running is, and a first attempt without
- * this distinction is promptly tipped in the wrong direction: 40 views from .../page/0 to
- * .../page-39 all share the same words (url, https, page) and looked like a repetition — yet this is
- * the most straightforward work ever. The page number was the only thing that distinguished it, and
- * it was filtered away. Conversely, search("foo") / search("fuo latest") / search ("latest foo") is
- * three times the same question in other words — nothing distinguishes there but full words.
- */
+// A new page number or identifier is evidence of a distinct request,
+// even if the remaining arguments match earlier calls.
 function distinctive(word: string): boolean {
   return /\d/.test(word) || word.length > 12;
 }
 
-/**
- * Are two calls "the same question in other words"? Two conditions, and the second is the more
- * important: enough overlap, AND no distinguishing word in difference. Once two views differ in a
- * number or an ID, it’s two different things.
- */
+/** Require both sufficient word overlap and no distinct numbers or identifiers. */
 function similar(a: Set<string>, b: Set<string>): boolean {
   if (a.size === 0 && b.size === 0) return true;
-  let average = 0;
-  for (const w of a) if (b.has(w)) average++;
-  const jaccard = a.size + b.size - average > 0 ? average / (a.size + b.size - average) : 0;
+  let intersection = 0;
+  for (const w of a) if (b.has(w)) intersection++;
+  const jaccard =
+    a.size + b.size - intersection > 0
+      ? intersection / (a.size + b.size - intersection)
+      : 0;
   if (jaccard < 0.4) return false;
 
   for (const w of a) if (!b.has(w) && distinctive(w)) return false;
@@ -67,94 +61,159 @@ function similar(a: Set<string>, b: Set<string>): boolean {
 }
 
 export class AgentLoop {
-  private gesehen = new Map<string, number>();
-  private gemeldet = new Set<string>();
-  private aufrufeJeWerkzeug = new Map<string, Set<string>[]>();
+  private seenCounts = new Map<string, number>();
+  private warned = new Set<string>();
+  private callsByTool = new Map<string, Set<string>[]>();
   private tokens = 0;
-  private budgetGemeldet = false;
-  private runde = 0;
+  private budgetWarningSent = false;
+  private roundIndex = 0;
+  /** @deprecated Use startedAt. */
   readonly begonnen = Date.now();
   // Optional external task duration. Normal interactive sessions are unaffected.
   private readonly duration = Number(process.env.LUKAS_TASK_SECONDS) * 1000;
   private checkpoint = 0;
   private lastContinuation?: string;
 
+  // Dispatch through the old hooks so existing subclasses retain their own
+  // budgets, round checks and recording logic when used by agentRounds.
+  readonly #messages: typeof german | typeof english;
+
+  constructor(language: "de" | "en" = "de") {
+    this.#messages = language === "en" ? english : german;
+  }
+
+  get startedAt(): number {
+    return this.begonnen;
+  }
+  get usedTokens(): number {
+    return this.verbrauchteTokens;
+  }
+  get roundCount(): number {
+    return this.rundenZahl;
+  }
+
+  /** Record input and output tokens once after each model response. */
+  recordUsage(
+    usage?:
+      | { inputTokens: number; outputTokens: number }
+      | { rein: number; raus: number },
+  ): void {
+    this.verbucht(
+      usage && !("rein" in usage) && "inputTokens" in usage
+        ? { rein: usage.inputTokens, raus: usage.outputTokens }
+        : usage,
+    );
+  }
+
+  /** The higher of the elapsed-time and token fractions. A value of 1 triggers a warning. */
+  budgetFraction(): number {
+    return this.budgetAnteil();
+  }
+  canContinue(): boolean {
+    return this.darfWeiter();
+  }
+  stopReason(): string | null {
+    return this.abbruchGrund();
+  }
+  nextRound(): number {
+    return this.naechsteRunde();
+  }
+  hitRoundLimit(): boolean {
+    return this.notbremseGriff();
+  }
+
+  /** Emit advisory hints only when a threshold is crossed. */
+  hints(calls: Array<{ name: string; arguments: string }>): Hint[] {
+    return this.hinweise(calls);
+  }
+
   remainingMs(): number {
     return Number.isFinite(this.duration) && this.duration > 0
-      ? Math.max(0, this.duration - (Date.now() - this.begonnen)) : Infinity;
+      ? Math.max(0, this.duration - (Date.now() - this.startedAt))
+      : Infinity;
   }
 
   allowContinuation(text: string): boolean {
     const normalized = text.trim().replace(/\s+/g, " ");
-    if (this.lastContinuation === normalized || this.remainingMs() < 15000) return false;
+    if (this.lastContinuation === normalized || this.remainingMs() < 15000)
+      return false;
     this.lastContinuation = normalized;
     return true;
   }
 
-
-  /** What this train has consumed so far. Fuettered after every model call. */
+  /** @deprecated Use recordUsage. */
   verbucht(usage?: { rein: number; raus: number }): void {
     if (!usage) return;
     this.tokens += (usage.rein ?? 0) + (usage.raus ?? 0);
   }
 
+  /** @deprecated Use usedTokens. */
   get verbrauchteTokens(): number {
     return this.tokens;
   }
 
-  /**
-   * How much of the budget is used up — the larger of the two values counts. 1 means "exhausted up,"
-   * over it runs into the end.
-   */
+  /** @deprecated Use budgetFraction. */
   budgetAnteil(): number {
     const perTokens = TOKEN_BUDGET() > 0 ? this.tokens / TOKEN_BUDGET() : 0;
     const perTime =
-      MAX_MINUTES() > 0 ? (Date.now() - this.begonnen) / (MAX_MINUTES() * 60_000) : 0;
+      MAX_MINUTES() > 0
+        ? (Date.now() - this.startedAt) / (MAX_MINUTES() * 60_000)
+        : 0;
     return Math.max(perTokens, perTime);
   }
 
-  /** Check the deadline, round limit and budget before continuing. */
+  /** @deprecated Use canContinue. */
   darfWeiter(): boolean {
-    return this.remainingMs() > 0 && this.runde < EMERGENCY_BRAKE && this.budgetAnteil() < 1.5;
+    return (
+      this.remainingMs() > 0 &&
+      this.roundIndex < EMERGENCY_BRAKE &&
+      this.budgetFraction() < 1.5
+    );
   }
 
-  /** Explain why processing stopped, or return null if it can continue. */
+  /** @deprecated Use stopReason. */
   abbruchGrund(): string | null {
-    if (!this.remainingMs()) return "Aufgabenfrist erreicht";
-    if (this.runde >= EMERGENCY_BRAKE) return localizedCopy.abbruchGrundArbeitsschleifeEmergencyBrakeAfterLaps(`${this.runde}`);
-    if (this.budgetAnteil() >= 1.5) {
-      const minutes = Math.round((Date.now() - this.begonnen) / 60000);
-      return `Budget aufgebraucht (${this.tokens.toLocaleString("de-DE")} Tokens, ${minutes} min)`;
+    if (!this.remainingMs()) return this.#messages.deadline;
+    if (this.roundIndex >= EMERGENCY_BRAKE)
+      return this.#messages.roundLimit(this.roundIndex);
+    if (this.budgetFraction() >= 1.5) {
+      const minutes = Math.round((Date.now() - this.startedAt) / 60000);
+      return this.#messages.budgetStop(this.tokens, minutes);
     }
     return null;
   }
 
+  /** @deprecated Use nextRound. */
   naechsteRunde(): number {
-    return this.runde++;
+    return this.roundIndex++;
   }
 
+  /** @deprecated Use roundCount. */
   get rundenZahl(): number {
-    return this.runde;
+    return this.roundIndex;
   }
 
-  /**
-   * Hints for the next round: Repetition detected, location determination rotten. Empty, as long as
-   * everything goes its course.
-   */
+  /** @deprecated Use hints. */
   hinweise(calls: Array<{ name: string; arguments: string }>): Hint[] {
     const out: Hint[] = [];
     this.lastContinuation = undefined; // A tool round may have changed the state.
     const left = this.remainingMs();
     // For longer, externally timed tasks, reserve time to correct a first
     // draft. Keep the two-notice limit and never shorten the actual deadline.
-    const first = this.duration >= 180_000 ? .65 : .5;
-    const stage = !Number.isFinite(left) ? 0 : left <= this.duration * .15 ? 2 : left <= this.duration * first ? 1 : 0;
+    const first = this.duration >= 180_000 ? 0.65 : 0.5;
+    const stage = !Number.isFinite(left)
+      ? 0
+      : left <= this.duration * 0.15
+        ? 2
+        : left <= this.duration * first
+          ? 1
+          : 0;
     if (stage > this.checkpoint && left > 0) {
       this.checkpoint = stage;
-      const instruction = stage === 1
-        ? localizedCopy.instructionHinweiseSecureUsableIntermediateRequiredLocation
-        : localizedCopy.instructionHinweiseNowMakeSureValidateResult;
-      out.push({ role: "system", content: localizedCopy.hinweiseNotMoreThan + Math.floor(left / 1000) + " Sekunden. " + instruction });
+      out.push({
+        role: "system",
+        content: this.#messages.timeLeft(Math.floor(left / 1000), stage === 2),
+      });
     }
 
     const inRound = new Set<string>();
@@ -163,85 +222,70 @@ export class AgentLoop {
       const key = attemptKey(a);
       if (inRound.has(key)) continue;
       inRound.add(key);
-      if (!this.gesehen.has(key)) novel.push(a);
-      const count = (this.gesehen.get(key) ?? 0) + 1;
-      this.gesehen.set(key, count);
+      if (!this.seenCounts.has(key)) novel.push(a);
+      const count = (this.seenCounts.get(key) ?? 0) + 1;
+      this.seenCounts.set(key, count);
 
-      if (count >= REPEATS && !this.gemeldet.has(key)) {
-        this.gemeldet.add(key);
+      if (count >= REPEATS && !this.warned.has(key)) {
+        this.warned.add(key);
         out.push({
           role: "system",
-          content:
-            localizedCopy.hinweiseToolWasCalledSeveralTimes +
-            localizedCopy.hinweiseIfReStuckUseAnother,
+          content: this.#messages.repeated,
         });
       }
     }
 
-    /*
-     * Similar calls. Three variants of the same search are formally three different calls and still
-     * bring back the same — that's exactly how a model runs in a circle without ever releasing the
-     * repetition lock at the top.
-     */
+    // Count distinct but nearly identical calls separately from exact repeats.
     for (const a of novel) {
-      const key = "aehnlich:" + a.name;
-      if (this.gemeldet.has(key)) continue;
-      const amount = wordQuantity(a.arguments);
-      const before = this.aufrufeJeWerkzeug.get(a.name) ?? [];
+      const key = "similar:" + a.name;
+      if (this.warned.has(key)) continue;
+      const amount = argumentWords(a.arguments);
+      const before = this.callsByTool.get(a.name) ?? [];
       let near = 0;
       for (const m of before) if (similar(m, amount) && ++near === 3) break;
       before.push(amount);
-      this.aufrufeJeWerkzeug.set(a.name, before);
+      this.callsByTool.set(a.name, before);
 
       if (near >= 3) {
-        this.aufrufeJeWerkzeug.delete(a.name);
-        this.gemeldet.add(key);
+        this.callsByTool.delete(a.name);
+        this.warned.add(key);
         out.push({
           role: "system",
-          content:
-            localizedCopy.hinweiseHaveCalledToolSeveralTimes,
+          content: this.#messages.similar,
         });
       }
     }
 
-    /*
-     * Budget. One hint, not a cut: it's supposed to sum up what it has, instead of being cut off in
-     * the middle.
-     */
-    const share = this.budgetAnteil();
-    if (share >= 1 && !this.budgetGemeldet) {
-      this.budgetGemeldet = true;
-      const minutes = Math.round((Date.now() - this.begonnen) / 60000);
+    // The first budget warning still leaves time to finish the turn.
+    const share = this.budgetFraction();
+    if (share >= 1 && !this.budgetWarningSent) {
+      this.budgetWarningSent = true;
+      const minutes = Math.round((Date.now() - this.startedAt) / 60000);
       out.push({
         role: "system",
-        content:
-          localizedCopy.hinweiseBudgetTrainExhausted(`${this.tokens.toLocaleString("de-DE")}`) +
-          localizedCopy.hinweiseTokensMinutesRounds(`${minutes}`, `${this.runde}`) +
-          localizedCopy.hinweiseVeFiguredOutWhatS +
-          localizedCopy.hinweiseLargerThanTurnSetDestination +
-          `weiterzulaufen.`,
+        content: this.#messages.budgetWarning(
+          this.tokens,
+          minutes,
+          this.roundIndex,
+        ),
       });
     }
 
-    if (this.runde > 0 && this.runde % LOCATION_ALL === 0) {
-      const minutes = Math.round((Date.now() - this.begonnen) / 60000);
+    if (this.roundIndex > 0 && this.roundIndex % PROGRESS_INTERVAL === 0) {
+      const minutes = Math.round((Date.now() - this.startedAt) / 60000);
       out.push({
         role: "system",
-        content:
-          localizedCopy.hinweiseLocationAreRoundSinceAbout(`${this.runde}`, `${minutes}`) +
-          localizedCopy.hinweiseThatSPerfectlyFineLong +
-          localizedCopy.hinweiseIfReGoingTurnCircles +
-          localizedCopy.hinweiseBreakUpHereSayWhat,
+        content: this.#messages.progress(this.roundIndex, minutes),
       });
     }
 
     // No repeated system strings even if several tools trip the same rule.
-    return [...new Map(out.map(item => [item.content, item])).values()];
+    return [...new Map(out.map((item) => [item.content, item])).values()];
   }
 
-  /** Check whether the hard round limit was reached. */
+  /** @deprecated Use hitRoundLimit. */
   notbremseGriff(): boolean {
-    return this.runde >= EMERGENCY_BRAKE;
+    return this.roundIndex >= EMERGENCY_BRAKE;
   }
 }
 

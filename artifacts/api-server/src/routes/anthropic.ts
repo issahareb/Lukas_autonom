@@ -535,8 +535,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let sentImage = false;
     const failedAttempts = new FailedAttempts();
     let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}`, publicResearch: guided });
-    while (loop.darfWeiter() && !stoppedValue()) {
-      const iteration = loop.naechsteRunde();
+    while (loop.canContinue() && !stoppedValue()) {
+      const iteration = loop.nextRound();
       const route = routeLukasModel({
         userText: routingInput,
         previousUserText: routingTask,
@@ -594,7 +594,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (result.sentImage) sentImage = true;
       send({ modell: `${used.provider}:${used.model}` });
 
-      loop.verbucht(result.usage);
+      loop.recordUsage(result.usage);
       // The correction request exists solely to fix wording. Even a provider
       // returning unsolicited calls cannot dispatch another effect here.
       if(receiptChecked && result.toolCalls.length) {
@@ -611,7 +611,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         if (receiptChecked || unsupported.length) {
           const extraFunded=receiptChecked && process.env.LUKAS_EXTRA_CORRECTION==="true" &&
             !!process.env.LUKAS_SPEND_ACCOUNT && loop.remainingMs()>=15000;
-          const decision=correction.observe(result.content,loop.darfWeiter() && !stopTools(),extraFunded);
+          const decision=correction.observe(result.content,loop.canContinue() && !stopTools(),extraFunded);
           if(decision.status==="correct"){
             receiptChecked = true;
             lastRound=result.content;
@@ -634,7 +634,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         if (!result.content?.trim()) break;
         // Sounds like "not finished yet, as next ...": on the same train (lib/continue working.ts).
-        if (nextHints < MAX_NEXT_HINTS && loop.darfWeiter() && !stoppedValue() && worksUnfinished(result.content) && loop.allowContinuation(result.content ?? "")) {
+        if (nextHints < MAX_NEXT_HINTS && loop.canContinue() && !stoppedValue() && worksUnfinished(result.content) && loop.allowContinuation(result.content ?? "")) {
           nextHints++;
           logger.info({ conversationId: convId, weiterHinweise: nextHints }, "Answer sounds unfinished – continue working");
           send({ zwischen: true });
@@ -787,7 +787,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const answers = toolMessages.map(message => String(message.content ?? ""));
       const failures = answers.map(text => isFailure(text));
       // Measure time after tool execution so a slow tool cannot leave a stale deadline hint.
-      hints.push(...loop.hinweise(result.toolCalls), ...failedAttempts.record(result.toolCalls, failures, answers));
+      hints.push(...loop.hints(result.toolCalls), ...failedAttempts.record(result.toolCalls, failures, answers));
       failedRounds = failures.length > 0 && failures.every(Boolean) && !answers.every(skippedForCooldown) ? failedRounds + 1 : 0;
       if (!guided && result.toolCalls.some(call => call.name === "mcp_find_tool")) {
         const ids = new Set(result.toolCalls.filter(call => call.name === "mcp_find_tool").map(call => call.id));
@@ -861,7 +861,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (stillWorking && !interrupted) {
       workProgressStatus("interrupted");
       logger.info(
-        { conversationId: convId, usedTools, runden: loop.rundenZahl },
+        { conversationId: convId, usedTools, runden: loop.roundCount },
         "Train ended in the middle of work — graduation without tools",
       );
       try {
@@ -875,7 +875,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             hasAttachments: pendingAttachments.length > 0 || imagesSeen,
             attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
             usedTools,
-            iteration: loop.rundenZahl,
+            iteration: loop.roundCount,
           }),
           messages: completionMessages(convo),
         }), loop.remainingMs());
@@ -883,7 +883,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         if (!last || outOfTime()) {
           interrupted = deadlineNotice;
         } else {
-          loop.verbucht(last.usage);
+          loop.recordUsage(last.usage);
           if (last.ausgelasseneWerkzeugbilder) imageMissing = true;
           if (last.sentImage) sentImage = true;
           interrupted = stoppedAnswer(last);

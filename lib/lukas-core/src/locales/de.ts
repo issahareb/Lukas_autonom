@@ -31,6 +31,32 @@ export const agentAgentLoopMessages = {
   hinweiseBreakUpHereSayWhat: "ist, brich hier ab und sag, was du hast und was fehlt.",
 } as const;
 
+// The existing German turn text stays byte-compatible with prior runs.
+export const loopMessages = {
+  deadline: "Aufgabenfrist erreicht",
+  roundLimit: (rounds: number) => agentAgentLoopMessages.abbruchGrundArbeitsschleifeEmergencyBrakeAfterLaps(String(rounds)),
+  budgetStop: (tokens: number, minutes: number) =>
+    `Budget aufgebraucht (${tokens.toLocaleString("de-DE")} Tokens, ${minutes} min)`,
+  timeLeft: (seconds: number, final: boolean) =>
+    agentAgentLoopMessages.hinweiseNotMoreThan + seconds + " Sekunden. " +
+    (final ? agentAgentLoopMessages.instructionHinweiseNowMakeSureValidateResult
+      : agentAgentLoopMessages.instructionHinweiseSecureUsableIntermediateRequiredLocation),
+  repeated: agentAgentLoopMessages.hinweiseToolWasCalledSeveralTimes +
+    agentAgentLoopMessages.hinweiseIfReStuckUseAnother,
+  similar: agentAgentLoopMessages.hinweiseHaveCalledToolSeveralTimes,
+  budgetWarning: (tokens: number, minutes: number, rounds: number) =>
+    agentAgentLoopMessages.hinweiseBudgetTrainExhausted(tokens.toLocaleString("de-DE")) +
+    agentAgentLoopMessages.hinweiseTokensMinutesRounds(String(minutes), String(rounds)) +
+    agentAgentLoopMessages.hinweiseVeFiguredOutWhatS +
+    agentAgentLoopMessages.hinweiseLargerThanTurnSetDestination +
+    "weiterzulaufen.",
+  progress: (rounds: number, minutes: number) =>
+    agentAgentLoopMessages.hinweiseLocationAreRoundSinceAbout(String(rounds), String(minutes)) +
+    agentAgentLoopMessages.hinweiseThatSPerfectlyFineLong +
+    agentAgentLoopMessages.hinweiseIfReGoingTurnCircles +
+    agentAgentLoopMessages.hinweiseBreakUpHereSayWhat,
+} as const;
+
 export const agentArgumentSchemaMessages = {
   checkValue: " oder ",
   checkValueOnlyAllowedValues: (value0: string, value1: string) => `${value0}: nur erlaubte Werte (${value1})`,
