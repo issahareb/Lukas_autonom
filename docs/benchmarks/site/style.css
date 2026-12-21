@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
 *{box-sizing:border-box}
 :root{--ink:#17243c;--soft:#516077;--rule:#d8e0ec;--blue:#2346c6;--panel:#edf2fc}
 body{margin:0 auto;padding:0 6%;max-width:1220px;background:#f7f8fb;color:var(--ink);font:17px/1.53 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}

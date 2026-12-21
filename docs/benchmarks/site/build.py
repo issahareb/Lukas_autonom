@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-only
 """Build only the public static pages. No network, dependencies or model calls."""
 import argparse
 import json
