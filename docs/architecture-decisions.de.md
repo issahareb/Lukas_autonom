@@ -50,29 +50,19 @@ Risikostufen:
 | Stufe | Bedeutung | Tools |
 |---|---|---|
 | R0 | nur lesen | `query_memory`, `fetch_url`, `web_search`, `github_*`, `email_search`, `email_read`, `get_trading_stats`, `get_moltbook_activity` |
-| R1 | interner, umkehrbarer Schreibzugriff | `save_memory`, `create_goal`, `update_goal`, `write_diary`, `feel`, `set_status`, `execute_command`, `reset_sandbox`, `execute_on_host`\* |
-| R2 | Wirkung nach außen | `email_send`\*, unbekannte Tools (fail closed) |
-| R3 | Geld, Credentials, unumkehrbar, Host-Ebene | `execute_on_host` bei `LUKAS_HOST_APPROVAL=true`; `execute_command`, sobald die Container-Isolation aus ist |
+| R1 | interne Arbeit | `save_memory`, `create_goal`, `update_goal`, `write_diary`, `feel`, `set_status`, `execute_command` im isolierten Container und `reset_sandbox` |
+| R2 | Außenwirkung oder ungeklärtes Risiko | `email_send`, `send_sms`, unbekannte Werkzeuge |
+| R3 | besonders kritische Vorgänge | `execute_on_host` und `execute_command` ohne Container bei `LUKAS_HOST_APPROVAL=true` |
 
-\* **Stand heute, und das ist eine Entscheidung von Anna, keine Nachlässigkeit.**
-`execute_on_host` stand ursprünglich auf R3. Sein Einwand: der Droplet gehört
-ihm, Lukas hat dort ohnehin root, und ein Assistent, der für jedes `apt install`
-fragt, ist keiner. Dieselbe Linie gilt für `email_send`, das über
-`LUKAS_EMAIL_APPROVAL` zurückgeholt werden kann. Beide Schalter stehen in
-`.env.example` auf `false`.
-
-Die Wahrheit über die Stufe steht **ausschließlich** in `lib/policy.ts`. Was
-Lukas darüber erfährt, erzeugt `policyHinweis()` daraus zur Laufzeit — genau
-weil diese Tabelle hier schon einmal etwas anderes behauptet hat als der Code.
-`scripts/check-policy-consistency.mjs` hält das fest.
-
-Zwei Entscheidungen, die Erklärung verdienen:
-
-- **`execute_command` ist R1, nicht R3.** Die Sandbox ist ein isolierter
-  Wegwerf-Container ohne Produktions-Secrets und jederzeit zurücksetzbar. Bekäme
-  Lukas eine Shell auf dem Host, wäre es zwingend R3.
-- **Unbekannte Tools sind R2, nicht R0.** Wer künftig ein Tool ergänzt und die
-  Einstufung vergisst, bekommt Freigabepflicht statt versehentlich freie Fahrt.
+Die [Werkzeugrichtlinie](../artifacts/api-server/src/lib/policy.ts) bestimmt
+die Stufe zur Laufzeit. E-Mails brauchen eine gültige Freigabe. Die
+[Konfigurationsvorlage](../.env.example) und Docker Compose setzen für direkte
+Hostbefehle `LUKAS_HOST_APPROVAL=true`. Fehlt die Einstellung in einer eigenen
+Installation oder ist sie deaktiviert, können direkte Befehle mit R1 laufen.
+Lesezugriffe auf fremde Inhalte können die Stufe auf R2 erhöhen. Prüfe deshalb
+die tatsächliche Umgebung jeder Instanz. `LUKAS_DIRECT_SSH_COMMANDS=false`
+sperrt direkte SSH-Befehle. Die isolierte Docker-Sandbox bleibt für die übliche
+Arbeit ohne Einzelfreigabe verfügbar.
 
 Freigaben sind an einen SHA-256-Hash der normalisierten Argumente gebunden und
 gelten **einmal**. Ändert Lukas ein Argument, passt der Hash nicht mehr.
@@ -156,13 +146,9 @@ Entschieden wurde: **absichern statt abschalten.**
   Fremde beeinflussen können (Reddit-Posts im Watcher, Logs im Bug-Reasoner) —
   ein manipulierter Input konnte bis in den Code durchschlagen und die Spur
   gleich mitüberschreiben.
-- Der Dashboard-Lukas bekommt `execute_on_host` und kann damit Hermes selbst
-  installieren. Als das hier geschrieben wurde, war das R3 mit Freigabe für
-  jeden einzelnen Befehl; heute ist es R1 (siehe Tabelle oben). Falls es wieder
-  eng werden soll, holt `LUKAS_HOST_APPROVAL=true` die Freigabepflicht zurück —
-  dann bewusst ohne Ausnahme für "harmlos aussehende" Befehle: ob ein
-  `curl … | bash` harmlos ist, hängt allein davon ab, was gerade unter der URL
-  liegt.
+- Hostbefehle hängen vom eingerichteten Zugang und der wirksamen Richtlinie ab.
+  Behalte `LUKAS_HOST_APPROVAL=true` bei. Prüfe jeden Befehl und die Quelle
+  heruntergeladener Skripte vor der Freigabe.
 - Was bei R1 offen bleibt und man wissen sollte: Lukas liest fremde Mails und
   Webseiten. Eine dort untergeschobene Anweisung landet ohne Menschen dazwischen
   auf dem Host. Für Links aus Mails gibt es eine eigene Sperre

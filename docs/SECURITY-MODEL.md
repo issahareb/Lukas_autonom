@@ -47,7 +47,7 @@ The table gives examples. Check `riskFor`, `checkPolicy` and the service-specifi
 - Calls and callbacks have additional target checks. An R1 classification does not authorize arbitrary destinations.
 - Proposing a code change and applying it are separate operations.
 - An MCP server may have effects beyond its description. Review its credentials and configured tier. An unknown target cannot inherit a known low-risk server's permissions.
-- Keep `LUKAS_EXECUTION_BACKEND=docker`, `LUKAS_HOST_EXECUTOR_ENABLED=false` and `LUKAS_HOST_APPROVAL=true` unless the deployment has a documented reason to change them. Enabling host execution can expose files, credentials and databases outside the sandbox. Without the approval setting, the base host tier in code is R1. The supplied Compose configuration and example environment explicitly select stricter behavior.
+- Keep `LUKAS_EXECUTION_BACKEND=docker`, `LUKAS_DIRECT_SSH_COMMANDS=false`, `LUKAS_HOST_EXECUTOR_ENABLED=false` and `LUKAS_HOST_APPROVAL=true` unless the deployment has a documented reason to change them. Enabling host execution can expose files, credentials and databases outside the sandbox. Without the approval setting, the base host tier in code is R1. Compose selects R3 approval. New installer-managed settings also disable direct SSH commands. Check [existing installations](operations/README.md#before-connecting-a-provider) explicitly.
 
 ## Approval records and external content
 

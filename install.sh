@@ -464,7 +464,16 @@ fi
 # All release, Compose and backup checks have passed.
 mv "$lock/compose" docker-compose.yml
 mv "$lock/env" .env
-[ -f lukas.env ] || { touch lukas.env; chmod 600 lukas.env; }
+if [ ! -e lukas.env ] && [ ! -L lukas.env ]; then
+  (
+    set -C
+    if [ "$FIRST_INSTALL" = 1 ]; then
+      printf '%s\n' LUKAS_DIRECT_SSH_COMMANDS=false LUKAS_TELEFON_STRENG=true > lukas.env
+    else
+      : > lukas.env
+    fi
+  )
+fi
 compose pull --quiet datenbank >/dev/null 2>&1 || true
 
 # 5. Start

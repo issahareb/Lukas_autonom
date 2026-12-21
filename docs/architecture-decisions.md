@@ -13,7 +13,7 @@ Personal can display trading information without managing the trading process. K
 The model can propose a tool request. The executor checks it against [policy.ts](../artifacts/api-server/src/lib/policy.ts) before the tool uses credentials. Read operations generally start at R0 and internal operations at R1. External or critical actions at R2 and R3 require authorization. These are starting points. The tool, target, backend and recent external content can change the decision.
 
 - `execute_command` uses the selected backend. Docker can isolate an ephemeral workspace. Direct SSH or local execution gives the command access to its host.
-- `execute_on_host` has a separate enable switch. `LUKAS_HOST_APPROVAL=true` raises the base host tier to R3. Keep the executor disabled until a specific workload needs it.
+- `LUKAS_DIRECT_SSH_COMMANDS=false` disables the built-in direct SSH command tools while keeping Docker management available. `LUKAS_HOST_EXECUTOR_ENABLED` controls local host access through `nsenter`. Keep `LUKAS_HOST_APPROVAL=true` to require R3 approval for allowed host commands. Existing deployments that omit the approval switch retain their R1 base tier.
 - A public visitor receives a restricted context. Public entry points must enforce tool and memory boundaries in code. The policy cannot rely on the model recognizing the owner by name.
 
 ## Prefer an isolated execution environment

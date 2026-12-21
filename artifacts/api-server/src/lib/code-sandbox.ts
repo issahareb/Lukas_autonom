@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libCodeSandboxMessages as localizedCopy } from "../locales/de";
 import { spawn } from "node:child_process";
+import { directSshBlocked, DIRECT_SSH_DENIAL } from "./host-command-policy";
 import { Client } from "ssh2";
 import { ausgefallen as unavailable, merkeAusfall as recordOutage, merkeErfolg as recordSuccess } from "./outage";
 import { logger } from "./logger";
@@ -367,6 +368,7 @@ export async function executeCommand(
     return formatResult(await nsenterExec(command, timeout * 1000), timeout);
   }
   if (backend === "ssh") {
+    if (directSshBlocked("execute_command")) throw new Error(DIRECT_SSH_DENIAL);
     return formatResult(
       await sshExec(`timeout ${timeout} sh -lc ${shQuote(command)}`, timeout * 1000),
       timeout,
@@ -384,19 +386,10 @@ export async function executeCommand(
   return formatResult(result, timeout);
 }
 
-/*
- * Run command DIRECTLY on the droplet — not in the container — to allow Lukas to do things that
- * affect the host: install Hermes, set up services, re-engage system packages. This is real host
- * power: from here the trading credentials, the database and the running bots are accessible. How
- * strictly this is handled does NOT decide this file, but lib/policy.ts. Formerly it was fixed on R3
- * (permission for each command); today it is R1 — Operators decision: the droplet belongs to him,
- * Lukas has root there anyway, and an assistant who asks for each `apt install` is none. With
- * LUKAS_HOST_APPROVAL=true, the approval requirement comes back.This function only performs what the
- * policy has previously allowed through in both cases. The sentence here is deliberately not a
- * second truth about the stage—which is in policy.ts, and what Lukas learns about it generates
- * policyhint() from it.
- */
+// The tool dispatcher handles approval. Check transport permissions again
+// just before contacting the remote host, including on the Docker backend.
 export async function executeOnHost(command: string, timeoutSeconds = 120): Promise<string> {
+  if (directSshBlocked("execute_on_host")) throw new Error(DIRECT_SSH_DENIAL);
   if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 600);
   const runner =

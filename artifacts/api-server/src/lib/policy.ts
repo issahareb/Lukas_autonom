@@ -8,6 +8,7 @@ import { and, eq, gt, desc, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import type { ConnectorReview } from "./mcp-contract";
 import { isIsolatedBackend } from "./code-sandbox";
+import { directSshBlocked, DIRECT_SSH_DENIAL } from "./host-command-policy";
 import { isLinkFromEmail } from "./email";
 import { purchaseEffect } from "@workspace/lukas-core/agent/action-ledger";
 import { authorizePurchase, boundContract, orderReview, orderReviewHash, type PurchaseAuthorization } from "./purchase-policy";
@@ -137,20 +138,19 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   send_sms: "R2",
 
   // The host tier is evaluated on every call in riskFor(). Caching it here would make
-  // execute_on_host and non-isolated execute_command respond differently to a change
-  // in LUKAS_HOST_APPROVAL. Set it to true to require approval for every host command.
+  // execute_on_host and non-isolated execute_command respond differently to a change.
+  // Keep LUKAS_HOST_APPROVAL=true for explicit approval on every host command.
 };
 
-// Personal treats host commands as R1 unless host approval is enabled.
-// The installer and Compose enable explicit R3 approval by default.
+// Preserve the established Personal setting for an omitted switch. With a
+// configured value only an explicit false can relax approval. Compose and
+// the installer use true. Typos and empty overrides must not lower the tier.
 function hostTier(): RiskTier {
-  return (process.env.LUKAS_HOST_APPROVAL ?? "").trim().toLowerCase() === "true" ? "R3" : "R1";
+  const value = process.env.LUKAS_HOST_APPROVAL?.trim().toLowerCase();
+  return value === undefined || value === "false" ? "R1" : "R3";
 }
 
-/*
- * Unknown tools are intentionally R2, not R0: anyone who adds a tool in the future and forgets the
- * classification gets an approval requirement instead of accidentally free travel.
- */
+// Unknown tools require approval until classified.
 export const DEFAULT_RISK: RiskTier = "R2";
 
 // A recent read of untrusted data raises selected R1 actions to R2.
@@ -311,31 +311,14 @@ function basisTier(tool: string): RiskTier {
     return DEFAULT_RISK;
   }
 
-  /*
-   * execute_command is R1 only because the command ends up in a container that cannot see the
-   * production secrets, and this reason is omitted when LUKAS_EXECUTION_BACKEND is on ssh or host:
-   * then it is in fact the same as execute_on_host, i.e. R3. The classification depends on the
-   * operating mode, not on a promise in the prompt — exactly as it has to be; anyone who switches
-   * off the insulation does not accidentally switch off the approval requirement.
-   */
+  // Non-isolated commands follow the same host policy as execute_on_host.
   if (tool === "execute_on_host") return hostTier();
 
-  if (tool === "execute_command" && !isIsolatedBackend()) {
-    // It was previously automatically on R3; since Operator deliberately released the host, it
-    // follows the same line as execute_on_host — including the same switch if he wants it to be
-    // tighter again.
-    return hostTier();
-  }
+  if (tool === "execute_command" && !isIsolatedBackend()) return hostTier();
   return TOOL_RISK[tool] ?? DEFAULT_RISK;
 }
 
-/*
- * The sentence that says Lukas, which is REALLY true for this tool. This is worse than an outdated
- * documentary: Lukas then calculates with a net that is not there, and therefore this note is no
- * longer written by hand, but generated from the classification. If the level changes — even at
- * runtime via LUKAS_HOST_APPROVAL — the sentence changes with it. This can only happen when someone
- * writes it again by hand, and exactly in front of it is check-policy-truth.mjs.
- */
+// Recompute the hint from the same policy that will enforce approval.
 function policyHint(tool: string): string {
   return needsApproval(riskFor(tool))
     ? localizedCopy.policyHintActionNeedsBetreibersApprovalWill
@@ -506,6 +489,7 @@ export async function checkPolicy(
   turnStartedAt?: number,
   connector?: ConnectorReview,
 ): Promise<PolicyDecision> {
+  if (directSshBlocked(tool)) return { allow: false, message: DIRECT_SSH_DENIAL };
   const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
   const purchase = purchaseEffect(tool, input);
   if (purchase && !purchase.server)
