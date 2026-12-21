@@ -114,6 +114,7 @@ jobs:
         run: |
           node --test lib/db/disposable.test.mjs
           node lib/db/check-migrations.mjs
+          node lib/db/parallel-deploy.test.mjs
 
       - name: Linked decision contracts and offline business checks
         run: |
