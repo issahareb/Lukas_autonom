@@ -34,8 +34,7 @@ export default defineConfig({
       override: {
         transformer: titleTransformer,
       },
-      // Provider calls (WhatsApp, OAuth routing line) are documented, but no dashboard calls them:
-      // no client code for it.
+      // Document provider callbacks without generating dashboard requests for them.
       filters: { mode: "exclude", tags: ["webhooks"], includeUnreferencedSchemas: true },
     },
     output: {
@@ -48,6 +47,9 @@ export default defineConfig({
       prettier: true,
       override: {
         header,
+        // The dashboard uses TanStack Query 5. Monorepo autodetection
+        // can fall back to v4 and silently omit an explicit QueryClient.
+        query: { version: 5 },
         fetch: {
           includeHttpResponseReturnType: false,
         },
@@ -64,8 +66,7 @@ export default defineConfig({
       override: {
         transformer: titleTransformer,
       },
-      // Provider calls (WhatsApp, OAuth routing line) are documented, but no dashboard calls them:
-      // no client code for it.
+      // Document provider callbacks without generating dashboard requests for them.
       filters: { mode: "exclude", tags: ["webhooks"], includeUnreferencedSchemas: true },
     },
     output: {
