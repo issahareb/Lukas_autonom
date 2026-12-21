@@ -135,6 +135,7 @@ export const mithoerenAntwort = async (_req, res) => res.status(409).json({ erro
 export const ladeTelefonAufnahme = async () => { globalThis.mediaAccess++; return new Response('test-audio', { headers: { 'content-type': 'audio/mpeg' } }); };
 export const twilioZugang = () => null, twilioStand = async () => ({}), twilioEinrichten = async () => [], starteAnruf = async () => '';
 export class SmsInputError extends Error {}
+export const recordInboundSms = async () => { throw new Error("Voice callbacks cannot record SMS"); };
 export const receiptToken = () => null, validSmsReference = () => false, checkSmsDelivery = async () => 'ineligible';
 export const sendeSms = async () => ({}), letzteSms = async () => [], zugangVorhanden = () => false, nimmSmsEntgegen = async () => ({}), meldeDichBeimBetreiber = async () => {}, recordDebugEvent = () => {};
 `);

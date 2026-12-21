@@ -23,6 +23,7 @@ export const smsNachrichten = pgTable(
     deliveryCode: integer("delivery_code"),
     deliveryAt: timestamp("delivery_at", { withTimezone: true }),
     deliveryCheckedAt: timestamp("delivery_checked_at", { withTimezone: true }),
+    // Owner notification for an outgoing alert or a separately identified incoming reply.
     deliveryNoticeId: integer("delivery_notice_id"),
     // Temporary, private wake-up only. Never derive an SMS outcome from this value.
     deliverySignal: text("delivery_signal"),

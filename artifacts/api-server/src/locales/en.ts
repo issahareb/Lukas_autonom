@@ -2293,6 +2293,7 @@ export const libSkillsMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libSkillsMessages]: typeof import("./de").libSkillsMessages[K] extends string ? string : typeof import("./de").libSkillsMessages[K] };
 
 export const libSmsMessages = {
+  inboundReview: "An SMS arrived. Check the sender before replying.",
   deliveryReview: "Check the SMS status under Phone. Wait until the outcome is clear before sending again.",
   sendSmsWithoutTextNoTextMessage: "Without text, no text message.",
   sendSmsMessageCharactersLongAboutBecomes: (value0: string) => `The message is ${value0} characters long. From about 1200, it becomes an expensive `,

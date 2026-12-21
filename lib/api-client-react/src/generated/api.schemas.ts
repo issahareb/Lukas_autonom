@@ -418,10 +418,10 @@ export interface MeldungAntwort {
  * Requests for operator input and automatic notices
  */
 export interface Meldung {
-  /** Local SMS linked to an automatic delivery warning */
+  /** Local SMS linked to a delivery warning or an incoming reply */
   smsId?: number;
   /**
-     * Current outcome of the linked SMS
+     * Current outcome of the linked SMS or incoming for a received reply
      * @nullable
      */
   smsStatus?: string | null;
@@ -446,7 +446,10 @@ export type WartendesMeldungenItem = {
   text: string;
   dringend: boolean;
   smsId?: number;
-  /** @nullable */
+  /**
+     * Current outcome of the linked SMS or incoming for a received reply
+     * @nullable
+     */
   smsStatus?: string | null;
   createdAt: string;
 };

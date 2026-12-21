@@ -1,16 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Check the path of a READING SMS — through the real webhook, not just the library underneath it.
- * Why that's the more interesting way: the endpoint is publicly hanging on the net. It is mounted
- * BEFORE lukasAuth, so no one carries a token, and unlike the phone, there is no signature — an SMS
- * is not authenticated, the sender number claims the network alone. So the most important thing here
- * is a negative: the message is dropped and reported, and nothing else happens. No tool, no
- * approval, no job — even if it seems to come from Anna's number. If you could solve something here,
- * you would have a way to control Lukas from the outside, and only a fake sender identifier was
- * created. The second property is more inconspicuous and expensive in operation: the answer is
- * ALWAYS 200. An error on our part must not cause ClickSend to endlessly re-deliver the same
- * message.
+ * Exercise the legacy branch without a verified message ID. It replies
+ * before writing. Sender ID and message content never authorize actions.
+ * See bench/regression/sms-inbound.mjs for the transactional callback path.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -182,6 +175,7 @@ async function call(pathValue, bodyValue, query = {}) {
     query,
   };
   const res = {
+    setHeader(name, value) { answer[name] = value; },
     status(c) { answer.code = c; return res; },
     send(t) { answer.rumpf = String(t ?? ""); done(); return res; },
     json(o) { answer.rumpf = JSON.stringify(o); done(); return res; },
@@ -220,6 +214,7 @@ globalThis.__nummern = [];
     body: "Hallo, seid ihr morgen erreichbar?",
   });
   check("The webhook responds with 200", a.code === 200);
+  check("The webhook disallows caching", a["Cache-Control"] === "no-store");
 
   const line = globalThis.__sms.at(-1);
   check("The message is sent", line?.text === "Hallo, seid ihr morgen erreichbar?");

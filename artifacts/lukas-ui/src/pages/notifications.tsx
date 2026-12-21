@@ -169,7 +169,7 @@ export default function Notifications() {
                 </div>
 
                 {(isDailyReport(m) || m.smsId) ? <div className="space-y-3">
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap">{m.text}</p>
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
                   {m.smsId ? <SmsAlert smsId={m.smsId} smsStatus={m.smsStatus}/> : <span className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</span>}
                   <button disabled={sending === m.id} className="rounded-full border px-3 py-2" onClick={() => answers(m.id, false, true)}>{t("Mark as read")}</button>
                 </div> : <>
@@ -177,7 +177,7 @@ export default function Notifications() {
                 {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you #2")} {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
                 <div className="flex flex-wrap gap-3 text-sm"><button disabled={sending === m.id} onClick={() => confirm(m.id)} className="rounded-full border px-3 py-2">{t("Still relevant")}</button><button disabled={sending === m.id} onClick={() => answers(m.id, true)} className="rounded-full border px-3 py-2">{t("Mark resolved")}</button></div>
                 {pending.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Link duplicate notification")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("The content will be added to the selected notification, which will stay open.")}</p><select aria-label={t("Merge into {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeGoals[m.id] ?? ""} onChange={e => setMergeGoals(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Choose an open notification")}</option>{pending.filter(z => z.id !== m.id && !z.smsId && !isDailyReport(z)).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeGoals[m.id] || sending === m.id} onClick={() => summarize(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("Merge into selected notification")}</button></div></details>}
-                <p className="text-sm leading-relaxed whitespace-pre-wrap text-pretty">{m.text}</p>
+                <p className="text-sm leading-relaxed whitespace-pre-wrap text-pretty [overflow-wrap:anywhere]">{m.text}</p>
 
                 <div className="space-y-2 pt-1">
                   <Textarea
@@ -225,7 +225,7 @@ export default function Notifications() {
                       : ""}
                   </span>
                 </div>
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap">{m.text}</p>
+                <p className="text-sm text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
                 {m.antwort && (
                   <div className="rounded-2xl bg-primary/10 px-3.5 py-2.5 text-sm whitespace-pre-wrap">
                     <span className="text-xs text-muted-foreground block mb-0.5">{m.antwort.startsWith("Zusammengeführt in Meldung #") ? t("Merge") : t("Your reply")}</span>

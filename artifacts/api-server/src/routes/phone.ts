@@ -28,6 +28,7 @@ import { logger } from "../lib/logger";
 import { LiveSessionError } from "../lib/ai/live-error";
 import { gleicherToken as sameToken } from "../middlewares/safeguards";
 import { validSmsReference } from "../lib/sms-report";
+import { recordInboundSms } from "../lib/sms-inbound";
 import { checkSmsDelivery, receiptToken } from "../lib/sms-delivery";
 import { SmsInputError, sendeSms as sendSms, letzteSms as lastSms, zugangVorhanden as accessExisting, nimmSmsEntgegen as takeSmsOpposite } from "../lib/sms";
 import { meldeDichBeimBetreiber as reportYouDuringOperator } from "../lib/notify";
@@ -136,23 +137,28 @@ phoneWebhookRouter.post("/sms/delivery", async (req, res) => {
   }
 });
 
-/*
- * Incoming SMS from ClickSend. Publicly available like the other webhooks — and therefore
- * consciously LOSE: the message is dropped and operator reported, it does not release any tool and
- * does not release anything. A text message is not authenticated, the sender number claims the
- * network. If you could solve something here, you would have a way to control Lukas from the
- * outside. If LUKAS_CLICKSEND_WEBHOOK_TOKEN is set, it must be in the address as ?token=... —
- * ClickSend cannot send headers. This is not a substitute for a signature, but it keeps out requests
- * that are incorrect.
- */
+// A configured token and a stable inbound ID let us acknowledge only
+// after storing the reply and its notice together. A token authenticates
+// the channel. The displayed sender and contents remain untrusted.
 phoneWebhookRouter.post("/sms/eingehend", async (req, res) => {
   const expected = process.env.LUKAS_CLICKSEND_WEBHOOK_TOKEN?.trim();
-  if (expected && String(req.query.token ?? "") !== expected) {
-    return void res.status(401).send("nein");
+  res.setHeader("Cache-Control", "no-store");
+  if (expected && (typeof req.query.token !== "string" || !sameToken(req.query.token, expected))) {
+    return void res.status(401).send("Unauthorized");
+  }
+  if (expected && validSmsReference(req.body?.message_id)) {
+    try {
+      await recordInboundSms(req.body);
+      res.status(200).send("ok");
+    } catch {
+      logger.warn("Inbound SMS could not be committed");
+      res.status(503).send("Temporary storage failure");
+    }
+    return;
   }
 
-  // Always 200: an error on our part should not lead ClickSend to endless repetitions of the same
-  // message.
+  // Without a verified channel and an ID we cannot safely distinguish
+  // a retry from a new reply. Preserve the legacy acknowledgement.
   res.status(200).send("ok");
 
   try {
