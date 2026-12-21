@@ -32,19 +32,19 @@
         </svg>
         L.U.K.A.S.
       </a>
-      <a href="https://github.com/issahareb/Lukas_autonom/blob/03a46b1422d71a4aa332f05ae265240ae80e23ef/bench/README.md">Reviewer guide</a>
+      <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/README.md">Reviewer guide</a>
     </header>
     <main>
       <p class="eyebrow">Independent review</p>
       <h1>Prepare a benchmark</h1>
       <p class="intro">
-        Choose a project or paste a public GitHub link. Prepare the sources or a
-        question file on your computer. No account or API key needed for setup.
+        Choose a benchmark or paste a public GitHub or Hugging Face dataset
+        link. Prepare it on your computer without an account or API key.
         <a href="#adapter">Already have the benchmark?</a>
       </p>
       <noscript
         >JavaScript is off.
-        <a href="https://github.com/issahareb/Lukas_autonom/blob/03a46b1422d71a4aa332f05ae265240ae80e23ef/bench/README.md"
+        <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/README.md"
           >Follow the command-line guide.</a
         ></noscript
       >
@@ -75,7 +75,7 @@
               inputmode="url"
               spellcheck="false"
               maxlength="260"
-              placeholder="https://github.com/…"
+              placeholder="Public project or file link"
               aria-describedby="hint"
             ></textarea>
             <button
@@ -99,6 +99,9 @@
             </button>
             <button type="button" class="file-example" id="project">
               GSM8K project
+            </button>
+            <button type="button" class="file-example" id="ifeval">
+              IFEval file
             </button>
           </div>
           <div id="options" hidden>
@@ -142,7 +145,7 @@
               </svg>
               Save prepare.py
             </a>
-            <a href="https://github.com/issahareb/Lukas_autonom/blob/03a46b1422d71a4aa332f05ae265240ae80e23ef/bench/prepare.py">Read source</a>
+            <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/prepare.py">Read source</a>
           </div>
           <h2><span>2</span>Run from that folder</h2>
           <div class="platform" role="group" aria-label="Operating system">
@@ -172,17 +175,17 @@
           <p>
             Includes the tool-call interface, τ² and restricted Harbor file
             checks.
-            <a href="https://github.com/issahareb/Lukas_autonom/blob/03a46b1422d71a4aa332f05ae265240ae80e23ef/artifacts/api-server/bench/swe/claw/README.md"
+            <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/artifacts/api-server/bench/swe/claw/README.md"
               >Claw-SWE setup</a
             >
             uses the full repository.
           </p>
         </div>
         <div class="kit-links">
-          <a id="kit" class="primary" href="lukas-review-03a46b1422d7.zip" download="lukas-review-03a46b1422d7.zip"
-            >Get adapter ZIP · 390 KB</a
+          <a id="kit" class="primary" href="lukas-review-4a40563bee26.zip" download="lukas-review-4a40563bee26.zip"
+            >Get adapter ZIP · 408 KB</a
           >
-          <a id="kit-guide" href="https://github.com/issahareb/Lukas_autonom/blob/03a46b1422d71a4aa332f05ae265240ae80e23ef/bench/REVIEW.md"
+          <a id="kit-guide" href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/REVIEW.md"
             >Review source and setup</a
           >
         </div>
@@ -191,15 +194,15 @@
         <summary>What can leave my computer?</summary>
         <p>
           This page builds a command locally. It does not submit your link. The
-          Python starter contacts GitHub for a pinned project archive, a public
-          file listing or the public data file you selected. GitHub receives the
-          corresponding paths and may record your IP and request.
+          Python starter reads reviewed archives from GitHub. For text sets it
+          requests the public file list or selected file from GitHub or Hugging
+          Face. The source host sees the path and may log your IP and request.
         </p>
         <p>
           The starter never installs dependencies, runs task code, contacts a
           model or reports results. A separate evaluation can incur provider
           costs and send prompts to your chosen model. Check the
-          <a href="https://github.com/issahareb/Lukas_autonom/blob/03a46b1422d71a4aa332f05ae265240ae80e23ef/bench/README.md">reviewer guide</a> first.
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/README.md">reviewer guide</a> first.
         </p>
       </details>
       <details>
@@ -207,17 +210,17 @@
         <p>
           Compare the SHA-256 digest of <code>prepare.py</code> with the value
           below and confirm the source in
-          <a href="https://github.com/issahareb/Lukas_autonom/blob/03a46b1422d71a4aa332f05ae265240ae80e23ef/bench/prepare.py">commit 03a46b1422d7</a>. A checksum
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/prepare.py">commit 4a40563bee26</a>. A checksum
           from this page only confirms you downloaded the same file.
         </p>
-        <code class="digest" id="script-hash">2ce5bdddfa5dc942424c04699fcc96928d8ed19e5cb3e6b55dfdd3119f5ec755</code>
+        <code class="digest" id="script-hash">d98411f7ed2f2813a70ca88103c2714e5314609f4061bad442ab86d87c08a2fc</code>
         <p>
           Adapter ZIP · SHA-256 ·
-          <a href="https://github.com/issahareb/Lukas_autonom/blob/03a46b1422d71a4aa332f05ae265240ae80e23ef/bench/build_review.py"
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/build_review.py"
             >Rebuild from the same commit</a
           >
         </p>
-        <code class="digest" id="kit-hash">9760db92cdd0de14444a281a9648e24dbd036d45f48939bf36537da02a1d2c5e</code>
+        <code class="digest" id="kit-hash">cd05e96d9398369d9fde52ff33fec42ff05ff1553234322d052a6a28965b291d</code>
       </details>
     </main>
     <footer>
