@@ -16,6 +16,33 @@ retries. The original task patches, transcripts and evaluation reports were
 lost. This guide prepares a new fixed-effort comparison. It cannot reconstruct
 the lost files or reproduce that historical agent version automatically.
 
+## Keep model access on the evaluation host
+
+Use [the link starter](../../../../../bench/README.md) to review the runner and
+task lists before provisioning a test host. It cannot run any task. Leave
+the review copy unchanged. The fixed comparison below uses an upstream Git
+checkout and a dedicated OpenRouter route. It deliberately refuses another
+model or endpoint.
+
+For a separate local integration, the upstream `LukasAdapter` accepts
+`model="local:MODEL_NAME"` and a host-side `LUKAS_LOCAL_BASE_URL` such as
+`http://127.0.0.1:11434/v1`. Run it in an isolated environment with no
+provider credentials. Set `SWE_NETWORK_WHITELIST=off` and `LUKAS_CONTAINER_NETWORK=0`
+**before importing the upstream runner**. This switches off its special outbound
+proxy so the adapter can use `--network none`. Verify the container has no
+network or host mounts and the server supports chat tool calls. The model
+endpoint runs on the host. An alternative is an OpenAI-compatible loopback gateway under
+the reviewer's control. Put the key in that gateway and set a provider budget
+before enabling a remote model. Gateway requests may leave the machine and
+incur charges. Identify such a run separately in any report.
+
+The adapter constructs a new environment for the coder and the Docker client.
+A shared OpenRouter credential is eligible only with the canonical HTTPS API.
+For direct legacy integrations, an explicit local credential must be paired
+with its local endpoint. The signed-in desktop, production database, unrelated
+provider keys and cloud administrator credentials are unnecessary. Use a
+dedicated OS account. Keep traces private even after credential filtering.
+
 ## 1. Pick a workspace and pin the upstream revision
 
 Start in a clean L.U.K.A.S. checkout on a dedicated Linux x86-64 machine.

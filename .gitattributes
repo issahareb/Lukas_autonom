@@ -1,3 +1,7 @@
+# The public preparation script is also offered as a byte-identical download.
+bench/*.py text eol=lf
+bench/start/* text eol=lf
+
 # Keep shell entry points executable from WSL and Linux containers.
 *.sh text eol=lf
 

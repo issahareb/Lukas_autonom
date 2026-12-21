@@ -9,7 +9,7 @@ import { libModelCatalogMessages as localizedCopy } from "../locales/de";
  * sees if one is set and what the variable is called.
  */
 import {
-  OPENROUTER_BASE_URL, directRoute, localApiKey, localBaseUrl, profileField, voiceField,
+  isOpenRouterApi, directRoute, localApiKey, localBaseUrl, profileField, voiceField,
   type LukasProvider, type ModelProfile, type ModelSource,
 } from "./ai/model-router";
 import { modelChoiceNow, type ModelChoice, type ChoiceSlot } from "../../../../lib/lukas-core/src/model/model-selection";
@@ -99,7 +99,7 @@ async function loadModels(providerValue: LukasProvider): Promise<CatalogModel[]>
 
 function providerList(): Array<Omit<CatalogProvider, "modelle">> {
   const local = localBaseUrl();
-  const openrouter = local === OPENROUTER_BASE_URL || /openrouter\.ai/i.test(local ?? "");
+  const openrouter = isOpenRouterApi(local);
   return [
     { id: "openai", name: "OpenAI", verbunden: !!env("AI_INTEGRATIONS_OPENAI_API_KEY"), schluessel: "AI_INTEGRATIONS_OPENAI_API_KEY" },
     { id: "anthropic", name: "Anthropic (Claude)", verbunden: !!env("ANTHROPIC_API_KEY"), schluessel: "ANTHROPIC_API_KEY" },

@@ -96,6 +96,19 @@ try {
   process.env.LUKAS_LOCAL_BASE_URL = "http://127.0.0.1:11434/v1";
   equal("Eigener Endpunkt schlaegt OpenRouter", m.localBaseUrl(), "http://127.0.0.1:11434/v1");
   equal("OpenRouter-Schluessel nicht an fremden Endpunkt", m.localApiKey(), undefined);
+  for (const other of ["http://openrouter.ai/api/v1", "https://openrouter.ai.example.test/api/v1",
+    "https://example.test/api/openrouter.ai/v1", "https://example.test/v1?label=openrouter.ai",
+    "https://openrouter.ai:9443/api/v1", "https://openrouter.ai@elsewhere.test/v1",
+    "https://openrouter.ai/api/v1/other", "https://openrouter.ai/api/v1#fragment"]) {
+    process.env.LUKAS_LOCAL_BASE_URL = other;
+    equal("The automatic OpenRouter key is scoped to its exact HTTPS API", m.localApiKey(), undefined);
+  }
+  process.env.LUKAS_LOCAL_BASE_URL = m.OPENROUTER_BASE_URL + "/";
+  equal("The canonical route allows a trailing slash", m.localApiKey(), "sk-or-GEHEIM");
+  process.env.LUKAS_LOCAL_BASE_URL = "http://127.0.0.1:11434/v1";
+  process.env.LUKAS_LOCAL_API_KEY = "local-credential";
+  equal("An explicit local key stays available", m.localApiKey(), "local-credential");
+  delete process.env.LUKAS_LOCAL_API_KEY;
   delete process.env.LUKAS_LOCAL_BASE_URL;
 
   // Catalog: live queried, filtered, without key in the answer.

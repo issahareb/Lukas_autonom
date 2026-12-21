@@ -89,6 +89,9 @@ The [public website](https://issahareb.github.io/Lukas_autonom/) serves the root
 
 ## Independent run
 
+[Prepare the benchmark source from its public link](../../bench/README.md).
+The starter requires no keys, does not execute upstream code and records the selected revision.
+
 **This is a proposal for a separate, funded evaluation.** Checking the files
 above starts no paid work. A reviewer should control the machine, credentials,
 logs, grading and publication. A volunteer rechecking an existing CSV can
