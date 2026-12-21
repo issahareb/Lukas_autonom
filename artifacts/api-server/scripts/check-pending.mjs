@@ -50,6 +50,7 @@ export const db = {
       orderBy: (...o) => bau(bed, o),
       then: (r, e) => bau(bed, ordnung).limit(Infinity).then(r, e),
       limit: async (n) => {
+        if (tab.__name !== "approvals") globalThis.__noticeReads++;
         let r = alle().filter((z) => (bed ? bed(z) : true));
         if (ordnung?.length) r = [...r].sort(vergleiche(ordnung));
         return r.slice(0, n);
@@ -167,7 +168,9 @@ globalThis.__freigaben = Array.from({ length: 9 }, (_, i) => approval(i + 1, 30)
 
 globalThis.__meldungen = Array.from({ length: 9 }, (_, i) => notice(i + 1, false, i));
 {
+  globalThis.__noticeReads = 0;
   const w = await pending(NOW);
+  check("Notification count and rows come from the same read", globalThis.__noticeReads === 1);
   check("Also reports are counted honestly", w.meldungen.length === 5 && w.gesamt.meldungen === 9);
 }
 globalThis.__meldungen = [notice(1, true, 20_000), notice(2, false, 5)];

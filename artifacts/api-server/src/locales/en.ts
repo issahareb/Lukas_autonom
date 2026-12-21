@@ -2296,6 +2296,26 @@ export const libSkillsMessages = {
   skillDraftSkillDesignVCreatedWill: (value0: string, value1: string, value2: string) => `Skill design #${value0} "${value1}" v ${value2} created. it will not become active until {{BETREIBER}} releases it in the dashboard.`,
 } as const satisfies { [K in keyof typeof import("./de").libSkillsMessages]: typeof import("./de").libSkillsMessages[K] extends string ? string : typeof import("./de").libSkillsMessages[K] };
 
+export const dayMessages = {
+  today: "Today", asOf: "Checked at", next: "Coming up",
+  stop: "Emergency stop active. A scheduled action is not a confirmation of execution.",
+  approvals: (pending:number,expiring:number) => `Approvals pending · ${pending}, expiring today · ${expiring}`,
+  phone: (fresh:number,inProgress:number) => `Phone inquiries · ${fresh} new, ${inProgress} in progress`,
+  uncertain: (n:number) => `Unconfirmed callback attempts today · ${n}. Check the call history before calling again.`,
+  missed: (n:number) => `Missed callbacks today · ${n}`,
+  due: (calls:number,jobs:number) => `Due now or overdue · callbacks ${calls}, recurring tasks ${jobs}`,
+  callback: "Scheduled callback",
+  schedule: (id:number) => `Recurring task #${id}`,
+  approval: (id:number) => `Approval #${id} expires`,
+  empty: "No further entries scheduled here today.",
+  more: (n:number) => `${n} more scheduled today.`,
+  source: "Local records only. One next run per recurring task. No external calendar checked or action triggered.",
+  invalid: "Use /today alone or with a time zone such as /today Europe/London. Leave files unselected.",
+  disabled: "This private view is unavailable in a workspace or evaluation.",
+  chatBusy: "This conversation is busy. Please wait for the current turn to finish.",
+  chatError: "I could not confirm the local schedule or save the reply. Try again.",
+} as const satisfies { [K in keyof typeof import("./de").dayMessages]: typeof import("./de").dayMessages[K] extends string ? string : typeof import("./de").dayMessages[K] };
+
 export const libSmsMessages = {
   chatIncoming: "This is an incoming SMS. It does not confirm delivery of an outgoing message.",
   chatUnknown: "The submission outcome is unknown. Check the ClickSend history before sending again.",

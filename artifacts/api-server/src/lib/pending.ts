@@ -12,7 +12,7 @@ import { noticeIsStale } from "./notification-status";
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
-import { pendingNotifications, pendingCount } from "./notify";
+import { pendingNoticePage } from "./notify";
 
 export type PendingNotice = {
   id: number;
@@ -43,14 +43,13 @@ export type Pending = {
 const SHOW = 5;
 
 export async function pending(nowValue = Date.now()): Promise<Pending> {
-  const [notifications, rawApprovals, countNotifications] = await Promise.all([
-    pendingNotifications(SHOW),
+  const [notifications, rawApprovals] = await Promise.all([
+    pendingNoticePage(SHOW, nowValue),
     db
       .select()
       .from(approvals)
       .where(eq(approvals.status, "pending"))
       .orderBy(desc(approvals.createdAt)),
-    pendingCount(),
   ]);
 
   /*
@@ -63,7 +62,7 @@ export async function pending(nowValue = Date.now()): Promise<Pending> {
   const pendingValue = rawApprovals.filter((a) => a.expiresAt.getTime() > nowValue);
 
   return {
-    meldungen: notifications.map((m) => ({
+    meldungen: notifications.items.map((m) => ({
       id: m.id,
       betreff: m.betreff,
       text: m.text,
@@ -84,7 +83,7 @@ export async function pending(nowValue = Date.now()): Promise<Pending> {
      * list that ends tacitly - otherwise you keep five for everything and permanently overlook the
      * rest.
      */
-    gesamt: { meldungen: countNotifications, freigaben: pendingValue.length },
+    gesamt: { meldungen: notifications.total, freigaben: pendingValue.length },
   };
 }
 

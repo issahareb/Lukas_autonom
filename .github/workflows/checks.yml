@@ -179,6 +179,7 @@ jobs:
           node artifacts/api-server/bench/regression/personal-feedback.mjs
           node artifacts/api-server/bench/regression/sms-inbound.mjs
           node artifacts/api-server/bench/regression/sms-chat.mjs
+          node artifacts/api-server/bench/regression/today-briefing.mjs
           node artifacts/api-server/bench/regression/automatic-notices.mjs
           node artifacts/api-server/bench/regression/alert-batches.mjs
           node artifacts/api-server/bench/regression/log-privacy.mjs

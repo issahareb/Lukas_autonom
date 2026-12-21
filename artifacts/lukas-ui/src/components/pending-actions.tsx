@@ -20,7 +20,7 @@ import { de, enUS } from "date-fns/locale";
 import { useLanguage } from "@/lib/i18n";
 import { approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
 
-import { updatePending } from "@/hooks/use-pending";
+import { updatePending, validInboxPage } from "@/hooks/use-pending";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -63,7 +63,10 @@ const TIER_STYLE: Record<string, string> = {
 };
 
 // Both entry points show the same risk words and preserve original arguments.
-export function NeedsAttention({ kompakt: compact = false }: { kompakt?: boolean } = {}) {
+export function NeedsAttention({ kompakt: compact = false, onCount }: {
+  kompakt?: boolean;
+  onCount?: (total: number | null) => void;
+} = {}) {
   const { t, locale, sprache: language } = useLanguage();
   const [failed, setFailed] = useState<"reply" | "report" | "decision" | null>(null);
   const [stale, setStale] = useState(false);
@@ -78,20 +81,24 @@ export function NeedsAttention({ kompakt: compact = false }: { kompakt?: boolean
       const res = await fetch(`${BASE}/api/lukas/wartet`, { headers: authHeaders() });
       if (!res.ok) throw new Error();
       const data = await res.json();
-      if (!Array.isArray(data?.freigaben) || !Array.isArray(data?.meldungen)) throw new Error();
+      if (!validInboxPage(data)) throw new Error();
       if (request !== latest.current) return;
       setData(data);
       setStale(false);
+      onCount?.(data.gesamt.meldungen + data.gesamt.freigaben);
     } catch {
       // Keep locally edited replies visible if the next refresh fails.
-      if (request === latest.current) setStale(true);
+      if (request === latest.current) {
+        setStale(true);
+        onCount?.(null);
+      }
     }
-  }, []);
+  }, [onCount]);
 
   useEffect(() => {
     void load();
     const timer = setInterval(load, 10_000);
-    return () => clearInterval(timer);
+    return () => { latest.current++; clearInterval(timer); };
   }, [load]);
 
   const answers = async (id: number, report = false) => {
@@ -154,7 +161,9 @@ export function NeedsAttention({ kompakt: compact = false }: { kompakt?: boolean
   const messageCount = dataValue.gesamt?.meldungen ?? notifications.length;
   const approvalCount = dataValue.gesamt?.freigaben ?? approvals.length;
 
-  if (nothingPending && compact) return null;
+  if (nothingPending && compact) {
+    return <p className="kachel-ruhe">{t("All done. Lukas needs nothing from you right now.")}</p>;
+  }
 
   if (nothingPending) {
     return (

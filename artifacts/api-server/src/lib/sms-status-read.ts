@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 import { displaySmsReceipt, isSmsRefusal, smsClockToleranceMs, validSmsReference } from "@workspace/lukas-core/sms";
 import { libSmsMessages as de } from "../locales/de";
 import { libSmsMessages as en } from "../locales/en";
-import { notificationTransaction as transaction } from "./notification-transaction";
+import { saveLocalReply } from "./owner-local-reply";
 import type { SmsStatusQuestion } from "./sms-status-question";
 
 type Snapshot = {
@@ -84,32 +84,5 @@ export async function saveSmsStatusReply(
   question: SmsStatusQuestion,
   fallback: "de" | "en",
 ) {
-  return transaction(async (client) => {
-    const lock = await client.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS ok", [
-      "lukas-work:conversation:" + conversationId,
-    ]);
-    if (lock.rows[0]?.ok !== true) return null;
-    const answer = await localReply(client, question, fallback);
-    const save = async (role: string, text: string) => {
-      const result = await client.query(
-        `INSERT INTO lukas_messages(conversation_id,role,content,created_at)
-        VALUES ($1,$2,$3,clock_timestamp()) RETURNING id`,
-        [conversationId, role, text],
-      );
-      const id = result.rows[0]?.id;
-      if (!Number.isSafeInteger(id) || id < 1) throw Error("Chat row missing");
-      return id as number;
-    };
-    const user = await save("user", content);
-    const assistant = await save("assistant", answer);
-    const check = await client.query(
-      `SELECT id FROM lukas_messages WHERE conversation_id=$1
-      AND ((id=$2 AND role='user' AND content=$3) OR (id=$4 AND role='assistant' AND content=$5))
-      ORDER BY created_at,id`,
-      [conversationId, user, content, assistant, answer],
-    );
-    if (check.rowCount !== 2 || check.rows[0].id !== user || check.rows[1].id !== assistant)
-      throw Error("Unconfirmed chat reply");
-    return { user, answer };
-  });
+  return saveLocalReply(conversationId, content, (client) => localReply(client, question, fallback));
 }

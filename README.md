@@ -111,6 +111,9 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal in practice
 
+- **[Show my day](docs/engineering/PERSONAL-DAY.md).** See due callbacks, pending approvals and scheduled tasks
+  in your device’s time zone. Tap the home shortcut or type `/today` (English) or `/heute` (German)
+  in chat. The commands default to Berlin. This read uses no model.
 - **Coordinate specialists.** Personal can draw on [more than 40 tools](artifacts/api-server/src/lib/lukas-tool-catalog.ts)
   and [9 built-in roles](artifacts/api-server/src/lib/subagent-profiles.ts), from
   research to code review. [MCP](artifacts/api-server/src/lib/mcp.ts) can connect additional tools.

@@ -13,6 +13,7 @@ import {
   AudioLines,
   BookOpen,
   Brain,
+  CalendarClock,
   Coins,
   Globe,
   Inbox,
@@ -27,14 +28,13 @@ import { AnimatedNumber as NumberValue, short } from "@/components/number";
 import { HistoryLine } from "@/components/history-line";
 import { usePhoneStatus, useUsageStatus, useWebsiteStatus } from "@/hooks/use-cockpit";
 import { useSetup } from "@/components/setup-gate";
-import { pendingTotal, usePending } from "@/hooks/use-pending";
 import { morphSource } from "@/lib/transition";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
 import { NeedsAttention } from "@/components/pending-actions";
 import { EmergencyStop } from "@/components/emergency-stop";
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import "./dashboard.css";
-import { queueChat, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
+import { queueChat, readHandoff, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
 
 const idleFaces = [
   { expression: "happy", duration: 1500 },
@@ -97,6 +97,7 @@ export default function Dashboard() {
   const { t, locale } = useLanguage();
   const [, navigate] = useLocation();
   const [text, setText] = useState(readHomeDraft);
+  const [dayBlocked, setDayBlocked] = useState(false);
   useEffect(() => saveHomeDraft(text), [text]);
   const input = useRef<HTMLTextAreaElement>(null);
   const language = useVoiceSession();
@@ -105,8 +106,9 @@ export default function Dashboard() {
   const website = useWebsiteStatus();
   const setup = useSetup();
   const usage = useUsageStatus();
-  const pending = usePending();
-  const pendingValue = pendingTotal(pending);
+  // The card and its count must refer to the same successful inbox response.
+  const [pendingCount, setPendingCount] = useState<number | null>(null);
+  const pendingValue = pendingCount ?? 0;
   const tip = text.trim().length > 0;
   const mood: LukasMood = language.status === "spricht" ? "speaking" : language.aktiv ? "listening" : language.status === "verbindet" ? "thinking" : "idle";
   useEffect(() => {
@@ -121,6 +123,13 @@ export default function Dashboard() {
     if (!question) return;
     queueChat(question, 'send');
     setText("");
+    navigate("/chat");
+  }
+  function showDay() {
+    // A previous handoff may have been sent already. Never replace or replay it.
+    if (readHandoff()) { setDayBlocked(true); return; }
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    queueChat((locale === "de-DE" ? "/heute " : "/today ") + zone, 'send');
     navigate("/chat");
   }
   /* The clicked tile passes its icon to the head of the target page. */
@@ -193,6 +202,16 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+        {!text && !language.aktiv && language.status !== "verbindet" && (
+          <div className="home-day">
+            <button type="button" onClick={showDay}>
+              <CalendarClock size={17} aria-hidden="true" />
+              {t("Show my day")}
+              <ArrowUpRight size={15} aria-hidden="true" />
+            </button>
+            {dayBlocked && <p role="alert">{t("Open the unfinished chat first.")}</p>}
+          </div>
+        )}
         {language.aktiv && lastLine && (
           <p className="home-transcript">
             <span>{lastLine.role === "user" ? t("You") : "Lukas"}</span>
@@ -210,7 +229,7 @@ export default function Dashboard() {
       )}
 
       <motion.div className="cockpit-raster home-shortcuts" variants={raster} initial="zu" animate="auf">
-        <motion.section variants={cocket} className="kachel kachel--wartet" data-leer={pendingValue === 0 || undefined} aria-labelledby="k-wartet">
+        <motion.section variants={cocket} className="kachel kachel--wartet" data-leer={pendingCount === 0 || undefined} aria-labelledby="k-wartet">
           <header className="kachel-kopf">
             <span className="kachel-symbol"><Inbox size={18} aria-hidden="true" /></span>
             <h2 id="k-wartet">{pendingValue > 0 ? t("Waiting for you") : t("Inbox")}</h2>
@@ -218,8 +237,7 @@ export default function Dashboard() {
             <button type="button" className="kachel-mehr" onClick={opening("/approvals")} aria-label={t("Open inbox")}><ArrowUpRight size={17} /></button>
           </header>
           <EmergencyStop />
-          <div className="home-pending"><NeedsAttention kompakt /></div>
-          {pendingValue === 0 && <p className="kachel-ruhe">{t("All done. Lukas needs nothing from you right now.")}</p>}
+          <div className="home-pending"><NeedsAttention kompakt onCount={setPendingCount} /></div>
         </motion.section>
 
         <motion.button variants={cocket} type="button" className="kachel kachel--fokus home-focus" onClick={opening("/goals")}>

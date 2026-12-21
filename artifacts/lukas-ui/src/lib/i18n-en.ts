@@ -1088,6 +1088,8 @@ export const EN: Record<string, string> = {
   "Lukas verbindet": "Lukas is connecting",
   "Ich bin ganz Ohr.": "I’m all ears.",
   "Was bewegen wir heute": "What shall we work on today",
+  "Meinen Tag anzeigen": "Show my day",
+  "Öffne zuerst den noch nicht abgeschlossenen Chat.": "Open the unfinished chat first.",
   " · zuletzt aktiv {v1}": " · last active {v1}",
   "Oder schreib mir …": "Or write to me …",
   "Frage an Lukas": "Question for Lukas",
