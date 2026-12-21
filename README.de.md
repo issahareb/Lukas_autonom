@@ -126,6 +126,7 @@ LUKAS_DOMAIN=app.example.org \
 - **Aus Rückmeldungen lernen.** Ein Wissensgraph verknüpft Fakten. Bei Änderungen
   bleiben frühere Versionen erhalten. Wiederkehrende Abläufe können zu [Skill-Entwürfen](docs/engineering/SKILL-EVIDENCE.md)
   werden. Der Betreiber startet die Prüfung. Neu gelernte Abläufe bleiben dabei aus dem Modellkontext.
+  In Personal kannst du [eine Korrektur auf ein Thema beschränken oder pausieren](docs/engineering/PERSONAL-CORRECTIONS.md).
   [Prüfe die Belege](docs/engineering/VERIFIED-ANSWERS.md) oder stelle unter Skills die vorherige Version wieder her.
   Die [Emotions-Engine](artifacts/api-server/src/lib/emotion-engine.ts) leitet aus Ereignissen wie wiederholten Fehlschlägen Hinweise für den nächsten Schritt ab.
 - **Kundenzusagen prüfen.** Binde WhatsApp, E-Mail, [SMS mit Zustellberichten](docs/engineering/SMS-DELIVERY.md), [Website-Chat](docs/engineering/VISITOR-WIDGET.md) oder

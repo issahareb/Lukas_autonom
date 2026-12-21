@@ -625,6 +625,10 @@ export const libImageStorageMessages = {
 } as const;
 
 export const libLearningMessages = {
+  readFailed: "Korrekturen konnten nicht geladen werden.",
+  invalidScope: "Korrektur oder Einstellung ungültig.",
+  reloadCorrection: "Lade die aktuelle Korrektur neu, bevor du sie änderst.",
+  writeFailed: "Diese Einstellung konnte nicht gespeichert werden.",
   operatorCorrectionsTextBetreiberGrossSCorrectionsLast: "{{BETREIBER_GROSS}}S KORREKTUREN AN DEINEN LETZTEN ANTWORTEN (er hat sie mit Daumen runter markiert):\n",
   operatorCorrectionsTextTakeSeriouslyHisDirectJudgment: "\nNimm das ernst: es ist sein direktes Urteil über deine Antworten, nicht eine Vermutung.",
   woLines: (value0: string) => ` bei ${value0}`,

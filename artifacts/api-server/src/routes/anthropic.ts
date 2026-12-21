@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
 import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe } from "../locales/de";
 import { libSmsMessages as smsEn } from "../locales/en";
@@ -180,8 +181,11 @@ router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (
     const id = Number(req.params.id);
     const messageId = Number(req.params.messageId);
     const positive = req.body?.gut;
-    const note = typeof req.body?.notiz === "string" ? req.body.notiz : "";
-    if (!Number.isInteger(id) || !Number.isInteger(messageId) || typeof positive !== "boolean") {
+    if (!privateKnowledgeAllowed()) return void res.sendStatus(403);
+    // Both recall and the separate job review consume the same sanitized copy.
+    const note = typeof req.body?.notiz === "string" ? cleanKnowledge(req.body.notiz) : "";
+    if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647 ||
+        !Number.isSafeInteger(messageId) || messageId < 1 || messageId > 2147483647 || typeof positive !== "boolean") {
       return void res.status(400).json({ error: "gut (boolean) erforderlich" });
     }
     const [msg] = await db.select().from(messages).where(eq(messages.id, messageId));
@@ -191,10 +195,10 @@ router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (
     await recordRating({ conversationId: id, messageId, gut: positive, notiz: note });
     // In addition, count as acceptance of the order; if this fails, the evaluation remains stored anyway.
     await reviewFromChatRating(id, messageId, msg.createdAt, positive, note)
-      .catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Acceptance not booked"));
+      .catch(err => logger.warn({ kind: err instanceof Error ? err.name : "unknown" }, "Acceptance not booked"));
     res.status(204).end();
   } catch (err) {
-    logger.warn({ err }, "Assessment not stored");
+    logger.warn({ kind: err instanceof Error ? err.name : "unknown" }, "Assessment not stored");
     res.status(500).json({ error: localizedCopy.assessmentNotStored });
   }
 });

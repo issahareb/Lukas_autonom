@@ -1284,6 +1284,69 @@ export const GetLukasStatusResponse = zod.object({
 
 
 /**
+ * Returns at most 96 current notes from existing assistant replies in the last 60 days. Paused notes remain visible to the operator.
+ * @summary Read the personal corrections eligible for review
+ */
+
+export const listReplyCorrectionsResponseCorrectionsItemNoteMax = 300;
+
+export const listReplyCorrectionsResponseCorrectionsItemRevisionMin = 0;
+
+export const listReplyCorrectionsResponseCorrectionsMax = 96;
+
+
+
+export const ListReplyCorrectionsResponse = zod.object({
+  "corrections": zod.array(zod.object({
+  "id": zod.int().min(1),
+  "note": zod.string().max(listReplyCorrectionsResponseCorrectionsItemNoteMax),
+  "mode": zod.enum(['recent', 'topic', 'paused']).describe('Allow recent suggestions, require a topic match, or exclude the note from recall.'),
+  "revision": zod.int().min(listReplyCorrectionsResponseCorrectionsItemRevisionMin),
+  "createdAt": zod.coerce.date()
+})).max(listReplyCorrectionsResponseCorrectionsMax),
+  "more": zod.boolean()
+})
+
+
+/**
+ * Does not change the rating, evidence of completed work or the original 60-day window. Reload after a conflict.
+ * @summary Set future recall for one existing correction
+ */
+export const setReplyCorrectionScopePathIdMax = 2147483647;
+
+
+
+export const SetReplyCorrectionScopeParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(setReplyCorrectionScopePathIdMax)
+})
+
+export const setReplyCorrectionScopeBodyRevisionMin = 0;
+export const setReplyCorrectionScopeBodyRevisionMax = 2147483646;
+
+
+
+export const SetReplyCorrectionScopeBody = zod.object({
+  "revision": zod.int().min(setReplyCorrectionScopeBodyRevisionMin).max(setReplyCorrectionScopeBodyRevisionMax),
+  "mode": zod.enum(['recent', 'topic', 'paused']).describe('Allow recent suggestions, require a topic match, or exclude the note from recall.')
+})
+
+
+export const setReplyCorrectionScopeResponseNoteMax = 300;
+
+export const setReplyCorrectionScopeResponseRevisionMin = 0;
+
+
+
+export const SetReplyCorrectionScopeResponse = zod.object({
+  "id": zod.int().min(1),
+  "note": zod.string().max(setReplyCorrectionScopeResponseNoteMax),
+  "mode": zod.enum(['recent', 'topic', 'paused']).describe('Allow recent suggestions, require a topic match, or exclude the note from recall.'),
+  "revision": zod.int().min(setReplyCorrectionScopeResponseRevisionMin),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Get all memories
  */
 export const GetMemoriesQueryParams = zod.object({

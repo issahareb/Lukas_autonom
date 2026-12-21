@@ -106,11 +106,26 @@ function Bubble({
 }) {
   const t = useT();
   const [assessed, setAssessed] = useState<"gut" | "schlecht" | null>(null);
+  const [savingRating, setSavingRating] = useState(false);
+  const ratingInFlight = useRef(false);
+  const [ratingFailed, setRatingFailed] = useState(false);
   async function score(positive: boolean) {
-    if (!onEvaluate || assessed) return;
-    // When "down" a sentence, which was not true - that is exactly what lands as a correction in Lukas' prompt.
-    const note = positive ? "" : window.prompt(t("What could be better? (Optional, one sentence is enough)")) ?? "";
-    if (await onEvaluate(positive, note)) setAssessed(positive ? "gut" : "schlecht");
+    if (!onEvaluate || assessed || ratingInFlight.current) return;
+    const note = positive ? "" : window.prompt(t("What could be better? (Optional, one sentence is enough)"));
+    // Cancelling and deliberately leaving the optional note blank mean different things.
+    if (note === null) return;
+    ratingInFlight.current = true;
+    setSavingRating(true);
+    setRatingFailed(false);
+    try {
+      if (await onEvaluate(positive, note)) setAssessed(positive ? "gut" : "schlecht");
+      else setRatingFailed(true);
+    } catch {
+      setRatingFailed(true);
+    } finally {
+      ratingInFlight.current = false;
+      setSavingRating(false);
+    }
   }
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
@@ -146,11 +161,11 @@ function Bubble({
           {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? t("Copied") : t("Copy message")}>{copied ? <Check size={13} /> : <Copy size={13} />}<span>{copied ? t("Copied") : t("Copy")}</span></button>}
           {onEvaluate && (
             <span className="chat-feedback">
-              <button type="button" className="chat-copy" onClick={() => score(true)} disabled={assessed !== null} aria-pressed={assessed === "gut"} aria-label={t("Good reply")}><ThumbsUp size={13} /></button>
-              <button type="button" className="chat-copy" onClick={() => score(false)} disabled={assessed !== null} aria-pressed={assessed === "schlecht"} aria-label={t("Poor reply")}><ThumbsDown size={13} /></button>
+              <button type="button" className="chat-copy" onClick={() => score(true)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "gut"} aria-label={t("Good reply")}><ThumbsUp size={13} /></button>
+              <button type="button" className="chat-copy" onClick={() => score(false)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "schlecht"} aria-label={t("Poor reply")}><ThumbsDown size={13} /></button>
             </span>
           )}
-          <span role="status">{copyError ? t("Could not copy") : assessed ? t("Thanks for your feedback") : ""}</span>
+          <span role="status">{copyError ? t("Could not copy") : ratingFailed ? t("Rating was not saved. Please try again.") : assessed ? t("Thanks for your feedback") : ""}</span>
         </div>
       )}
     </div>

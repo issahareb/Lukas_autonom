@@ -591,6 +591,29 @@ export interface LukasStatus {
   memoriesCount: number;
 }
 
+/**
+ * Allow recent suggestions, require a topic match, or exclude the note from recall.
+ */
+export type CorrectionMode = typeof CorrectionMode[keyof typeof CorrectionMode];
+
+
+export const CorrectionMode = {
+  recent: 'recent',
+  topic: 'topic',
+  paused: 'paused',
+} as const;
+
+export interface ReplyCorrection {
+  /** @minimum 1 */
+  id: number;
+  /** @maxLength 300 */
+  note: string;
+  mode: CorrectionMode;
+  /** @minimum 0 */
+  revision: number;
+  createdAt: string;
+}
+
 export interface Memory {
   id: number;
   content: string;
@@ -1532,6 +1555,21 @@ export type GetTelnyxStatus200 = {
 
 export type GetTelnyxStatus502 = {
   error: string;
+};
+
+export type ListReplyCorrections200 = {
+  /** @maxItems 96 */
+  corrections: ReplyCorrection[];
+  more: boolean;
+};
+
+export type SetReplyCorrectionScopeBody = {
+  /**
+     * @minimum 0
+     * @maximum 2147483646
+     */
+  revision: number;
+  mode: CorrectionMode;
 };
 
 export type GetMemoriesParams = {

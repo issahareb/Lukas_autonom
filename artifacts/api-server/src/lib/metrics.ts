@@ -21,7 +21,8 @@ import {
   notifications,
   dailyCostsTable,
 } from "@workspace/db";
-import { eq, gte } from "drizzle-orm";
+import { and, eq, gte, ne } from "drizzle-orm";
+import { RATING } from "./experience-kind";
 import { logger } from "./logger";
 
 const TAG_MS = 24 * 3600 * 1000;
@@ -127,7 +128,7 @@ export async function timeSeries(days = 14): Promise<DailyValue[]> {
   const getValue = (tag: string): DailyValue | undefined => after.get(tag);
 
   const [experiences, cost, approvalsValue, reported, disruptions] = await Promise.all([
-    db.select().from(experiencesTable).where(gte(experiencesTable.createdAt, since)),
+    db.select().from(experiencesTable).where(and(gte(experiencesTable.createdAt, since), ne(experiencesTable.werkzeug, RATING))),
     db.select().from(dailyCostsTable).where(gte(dailyCostsTable.tag, sinceTag)),
     db.select().from(approvals).where(gte(approvals.createdAt, since)),
     db.select().from(notifications).where(gte(notifications.createdAt, since)),
@@ -311,7 +312,7 @@ async function worstTools(): Promise<Metrics["schlechtesteWerkzeuge"]> {
   const rows = await db
     .select()
     .from(experiencesTable)
-    .where(gte(experiencesTable.createdAt, midnight));
+    .where(and(gte(experiencesTable.createdAt, midnight), ne(experiencesTable.werkzeug, RATING)));
 
   const after = new Map<string, { fehler: number; gruende: Map<string, number> }>();
   for (const r of rows) {
