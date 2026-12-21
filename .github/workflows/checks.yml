@@ -165,6 +165,7 @@ jobs:
           node artifacts/api-server/bench/regression/delivery-proof-sql.mjs
           node --import tsx artifacts/api-server/bench/regression/receipt-claims.mjs
           node --import tsx artifacts/api-server/bench/regression/typed-receipts.mjs
+          node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
           node artifacts/api-server/bench/regression/message-channel.mjs
           node artifacts/api-server/bench/regression/sms-delivery.mjs
           node artifacts/api-server/bench/regression/proposal-decisions.mjs

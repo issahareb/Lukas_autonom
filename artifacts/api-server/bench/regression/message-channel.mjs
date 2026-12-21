@@ -85,6 +85,15 @@ if (!process.argv[2]) {
     assert.equal(book.current()[0].destination, phone);
     assert.deepEqual(unsupportedClaims("I sent the SMS.", [], book), []);
     assert.ok(unsupportedClaims("The SMS was delivered.", [], book).length);
+    assert.deepEqual(unsupportedClaims("ClickSend accepted the SMS.", [], book), []);
+    assert.deepEqual(unsupportedClaims("ClickSend hat die SMS an " + phone + " angenommen.", [], book), []);
+    for (const claim of [
+      "Die SMS ist beim Kunden angekommen.",
+      "ClickSend hat die SMS angenommen. Sie wurde zugestellt.",
+      "I sent the SMS. The recipient read it.",
+      "Der Kunde hat die SMS gelesen.",
+    ]) assert.ok(unsupportedClaims(claim, [], book).length, claim);
+    assert.equal(sends.filter((value) => value === "another message").length, 1);
     nodemailer.createTransport = () => ({
       async sendMail({ to, subject }) {
         if (subject === "partial")
