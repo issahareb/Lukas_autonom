@@ -37,7 +37,7 @@ function withAnswer(dataValue: unknown): Call[] {
   const callsValue: Call[] = [];
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
     callsValue.push({ url: String(url), init });
-    const body = init?.method === "POST" ? {} : dataValue;
+    const body = init?.method === "POST" ? (url.endsWith("/read") ? { ok: true } : {}) : dataValue;
     return Promise.resolve(
       new Response(JSON.stringify(body), {
         status: 200,
@@ -296,4 +296,16 @@ it.each([
   const post = calls.find(call=>call.init?.method==="POST");
   expect(post?.url).toMatch(/meldungen\/7\/read$/);
   expect(post?.init?.body).toBeUndefined();
+});
+
+it.each([{}, { ok: false }, { ok: "true" }])("leaves an SMS alert visible after an unconfirmed read %o", async (body) => {
+  const item = { ...notice, betreff: "SMS #88", dringend: true, smsId: 88, text: "Check the SMS." };
+  const current = { ...leer, meldungen: [item], gesamt: { meldungen: 1, freigaben: 0 } };
+  vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) =>
+    init?.method === "POST" ? Response.json(body) : Response.json(current));
+  render(<PendingOnYou />);
+  await userEvent.click(await screen.findByRole("button", { name: "Als gelesen markieren" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Bericht konnte nicht als gelesen markiert werden.");
+  expect(screen.getByRole("link", { name: "SMS prüfen" })).toHaveAttribute("href", "/telefon?sms=88");
+  expect(screen.getByRole("button", { name: "Als gelesen markieren" })).toBeEnabled();
 });

@@ -86,7 +86,7 @@ describe("SMS delivery versus provider acceptance", () => {
     for (const label of [
       /Temporary network/,
       /Delivery failed/,
-      /Receipt expired/,
+      /Delivery report inconclusive/,
       /Conflicting reports/,
       /Submission uncertain/,
       /Incoming SMS/,

@@ -31,6 +31,11 @@ export const smsNachrichten = t("sms");
 export const inArray = (field, values) => (row) => values.includes(row[field]);
 export const telefonNummern = t("nummern");
 export const eq = (feld, wert) => (z) => z[feld] === wert;
+export const sql = (parts, ...values) => {
+  if (parts.length !== 1 || parts[0] !== "statement_timestamp() - interval '5 minutes'" || values.length)
+    throw new Error("Unrecognized SMS interval");
+  return new Date(Date.now() - 300000);
+};
 export const gte = (feld, wert) => (z) => z[feld] >= wert;
 export const and = (...bed) => (z) => bed.filter(Boolean).every((b) => b(z));
 export const desc = () => ({});
@@ -364,5 +369,5 @@ reset();
 
 if (errorValue > 0) process.exit(1);
 console.log(
-  "OK — Incoming SMS: filed and reported, does not trigger anything, locked people remain silent, always 200.",
+  "PASS Incoming SMS recording, notification, blocked senders and acknowledgement.",
 );

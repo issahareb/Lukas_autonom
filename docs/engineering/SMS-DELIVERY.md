@@ -11,8 +11,8 @@ report. The agent's original tool result still describes the initial submission.
 | Accepted / pending | ClickSend acknowledged this single submission and supplied a message ID, or returned receipt code 200 | Wait for a later report. |
 | Temporary network issue | Receipt code 300 | The carrier may retry the same SMS. Wait. |
 | Delivery to handset confirmed | Verified receipt code 201 with no conflicting fields | The operator has delivery evidence. Reading remains unknown. |
-| Delivery failed | Verified terminal report 301 | Review the recipient and the provider account before considering a new message. |
-| Receipt expired | The 301 report describes an expired or missing receipt | The phone may have received the message. Check with the recipient independently. |
+| Delivery failed | Verified terminal report 301, including an unknown subscriber, unspecified failure or network timeout while delivering the message | Review the recipient and the provider account before considering a new message. |
+| Delivery report inconclusive | The report describes an expired or missing receipt, or an unknown outcome | The phone may have received the message. Check with the recipient independently. |
 | Conflicting reports | Contradictory terminal reports for the same accepted message | Resolve with the provider. The dashboard retains the conflict. |
 | Submission rejected | The gateway rejected the send request | Check the number, sender settings and account. |
 | Submission uncertain | An acknowledgement was missing or ambiguous | Check the action ledger and provider history. Do not retry on a timeout. |
@@ -22,6 +22,13 @@ marks a provider receipt as read or resolves an action hold. The ordinary refres
 reads the local database. A missing, unsupported or invalid response leaves the last
 verified result intact. There is no periodic provider poll.
 
+The stage of a timeout matters. A timeout during submission leaves the action on hold.
+A timeout when checking a receipt preserves the previous result. A verified 301 carrier
+report describing a network timeout while delivering a message is a delivery failure.
+A missing or expired delivery receipt leaves the outcome open. A 301 response claiming
+successful delivery in another field is inconsistent and cannot replace a saved result.
+Silence alone never proves delivery or failure.
+
 An immediate rejection or uncertain submission creates an urgent notice when the
 database is available. A failed, expired or conflicting delivery report creates a
 notice with the saved status in the same transaction. The notification links to the
@@ -30,6 +37,19 @@ existing notice. **Mark as read** closes only that notice. A newly verified fail
 after an expired report, or a new conflict, raises a fresh notice if the earlier
 one was closed. A duplicate of the same outcome remains acknowledged. Review the
 current SMS status when an older notice is still open. A later report may have clarified it.
+
+Before committing a report, the server checks the stored message reference,
+status code, delivery time, lookup time and notice link. It also checks the
+contents of any newly created notice. If a database write is suppressed or
+changed, the transaction rolls back and the lookup returns HTTP 503. Check the
+same message again after the fault clears. This repeats only a receipt lookup.
+The dashboard waits for an explicit acknowledgement before clearing an alert.
+
+The server checks the stored links even for requests from older dashboards.
+An SMS alert or an archived daily report can only be marked as read.
+Sending an answer, confirming relevance or merging it with another notice
+returns HTTP 409. Concurrent replies to an ordinary question preserve the first
+accepted answer. The agent ignores legacy replies attached to system notices.
 
 The [optional email worker](../operations/README.md#background-work) can forward urgent
 notices when mail credentials, a background worker and `LUKAS_ALARM_EMAIL` are configured.
@@ -138,7 +158,7 @@ no evidence that the recipient opened or read the SMS.
   proof of reading. Provider support, account configuration, retention and carrier reporting vary.
 - The five-minute guard compares the normalized number and trimmed message across
   dashboard and agent submissions, including historical source-specific fingerprints.
-  The window begins with the local attempt. A separate unresolved action hold survives
+  The window begins with the local attempt and uses the database clock across workers. A separate unresolved action hold survives
   that window and a restart. Clearing it authorizes no send. Different text or another
   destination represents a different action. A missing database write or an older backup
   can leave incomplete evidence. Reconcile with the provider before resuming after data loss.

@@ -28,6 +28,9 @@ globalThis.__id ??= 0;
 export const meldungen = { betreff: "betreff", status: "status", id: "id", gelesen: "gelesen", erledigtAt: "erledigtAt", createdAt: "createdAt" };
 
 // Represent each condition as a row predicate.
+// This table contains ordinary questions only. The PostgreSQL fixture
+// automatic-notices.mjs exercises actual SMS and daily report bindings.
+export const sql = { raw: () => (row) => row.automatic !== true };
 export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const and = (...fns) => (z) => fns.every((f) => f(z));
 export const desc = () => ({});

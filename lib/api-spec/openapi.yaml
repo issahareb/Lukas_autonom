@@ -2235,6 +2235,7 @@ paths:
       tags: [lukas]
       summary: "Reply to a notification"
       description: "The next autonomous run receives this response so work can resume."
+      security: [{ LukasBearer: [] }]
       parameters:
         - name: id
           in: path
@@ -2254,8 +2255,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Meldung"
-        "400":
-          description: "Invalid number"
+        "400": { description: Invalid notification ID or reply }
+        "401": { description: Access required }
+        "409": { description: "Already closed, missing, or a system notice that only accepts a read acknowledgement" }
+        "500": { description: Update failed }
 
   # ── PENDING DECISIONS ──────────────────────────────────────────────────────
   /lukas/wartet:

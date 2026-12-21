@@ -13,7 +13,7 @@ export function SmsAlert({ smsId, smsStatus }: { smsId: number; smsStatus?: stri
       case "rejected":
         return t("Submission rejected");
       case "unconfirmed":
-        return t("Receipt expired · Outcome unknown");
+        return t("Delivery report inconclusive · Check with ClickSend");
       case "uncertain":
         return t("Submission uncertain · Check the action ledger before sending again");
       case "conflict":

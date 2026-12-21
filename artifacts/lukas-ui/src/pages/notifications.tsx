@@ -76,7 +76,7 @@ export default function Notifications() {
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: report ? undefined : JSON.stringify({ antwort: answer }),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok || (report && (await response.json())?.ok !== true)) throw new Error();
       setDrafts((v) => ({ ...v, [id]: "" }));
       load();
       void updatePending();

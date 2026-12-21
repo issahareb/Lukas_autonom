@@ -1,14 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Check the text message. A text message is gone once it's gone — no picking up, no trash, and it
- * ends up on a foreign phone in Anna's name. Therefore, the cases are recorded here in which an
- * error does not occur, but arrives at the recipient: 1. A number without a country code. "0171
- * 1234" is not an address, but a guess - and the SMS would go to someone. 2. A blocked number. It
- * would be absurd to turn someone down on the phone and then text them. 3. The credentials. They're
- * allowed to appear in the log and not in any error message — not even if the provider throws
- * something back. And the opposite direction, which is just as important: a normal message to a
- * normal number must go through, without requests.
+ * Use a simulated gateway to verify number validation, contact restrictions,
+ * repeat suppression and submission outcomes. Credentials and message text
+ * must stay out of logs even if the gateway echoes them in an error.
  */
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -28,6 +23,11 @@ export const smsNachrichten = t("sms");
 export const inArray = (field, values) => (row) => values.includes(row[field]);
 export const telefonNummern = t("nummern");
 export const eq = (feld, wert) => (z) => z[feld] === wert;
+export const sql = (parts, ...values) => {
+  if (parts.length !== 1 || parts[0] !== "statement_timestamp() - interval '5 minutes'" || values.length)
+    throw new Error("Unrecognized SMS interval");
+  return new Date(Date.now() - 300000);
+};
 export const gte = (feld, wert) => (z) => z[feld] >= wert;
 export const and = (...bed) => (z) => bed.filter(Boolean).every((b) => b(z));
 export const desc = () => ({});
@@ -230,7 +230,7 @@ await throws(
 await throws(() => sendSms({ an: "+4915100000042", text: "   " }), "ohne Text auch nicht");
 await throws(
   () => sendSms({ an: "+4915100000042", text: "a".repeat(1300) }),
-  "und ein Roman wird abgelehnt statt in zehn Teile zerlegt",
+  "An oversized message must be rejected before submission",
   /kürzer|Mail/i,
 );
 
@@ -256,23 +256,23 @@ globalThis.fetch = async () =>
   );
 }
 check(
-  "Neither in the Minutes",
+  "The API key is absent from logs",
   !(globalThis.__protokoll ?? []).join(" ").includes("GEHEIMER-SCHLUESSEL"),
 );
 check(
-  "There is no message text in the protocol.",
+  "Message text stays out of logs",
   !(globalThis.__protokoll ?? []).join(" ").includes("Bin um 15 Uhr da"),
 );
 
 // Without access data, he says it clearly, instead of silently failing.
 delete process.env.CLICKSEND_USERNAME;
 delete process.env.CLICKSEND_API_KEY;
-check("Without access data, he is not ready", !accessExisting());
+check("The gateway is unavailable without credentials", !accessExisting());
 await throws(
   () => sendSms({ an: "+4915100000042", text: "Test" }),
-  "und sagt, was fehlt",
+  "The error identifies the missing setting",
   /CLICKSEND_USERNAME/,
 );
 
 if (errorValue > 0) process.exit(1);
-console.log("OK — SMS: only real numbers, blocked remain blocked, access data remain in it.");
+console.log("PASS SMS submission, recipient validation, repeat protection and log privacy.");

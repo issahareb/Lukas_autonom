@@ -4,6 +4,7 @@ import { libNotifyMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { meldungen as notifications, type Meldung as Notice } from "@workspace/db";
 import { and, asc, desc, eq } from "drizzle-orm";
+import { NoticeUnavailable, ordinaryNotice } from "./notification-policy";
 import { logger } from "./logger";
 import { normalisiereBetreff as normalizeSubject, meldungIstVeraltet as noticeIsStale } from "./notification-status";
 
@@ -142,7 +143,7 @@ async function pendingNotifications(limit = 5): Promise<Notice[]> {
 
 async function confirmNotice(id: number): Promise<Notice> {
   const [row] = await db.update(notifications).set({ geprueftAt: new Date() })
-    .where(and(eq(notifications.id, id), eq(notifications.status, "offen"))).returning();
+    .where(and(eq(notifications.id, id), eq(notifications.status, "offen"), ordinaryNotice())).returning();
   if (!row) throw new Error(localizedCopy.confirmNoticeOpenMessageNotFound);
   return row;
 }
@@ -163,13 +164,13 @@ async function answerNotice(id: number, answer: string): Promise<Notice> {
     .set({
       status: "erledigt",
       antwort: answer.trim() || null,
-      // The answer is false: Lukas has not yet seen the answer.
+      // An unanswered system notice cannot be queued as operator feedback.
       gelesen: false,
       erledigtAt: new Date(),
     })
-    .where(eq(notifications.id, id))
+    .where(and(eq(notifications.id, id), eq(notifications.status, "offen"), ordinaryNotice()))
     .returning();
-  if (!row) throw new Error(localizedCopy.answerNoticeMessageDoesNotExist(`${id}`));
+  if (!row) throw new NoticeUnavailable(localizedCopy.answerNoticeMessageDoesNotExist(`${id}`));
   logger.info({ id }, "Message answered");
   return row;
 }
@@ -183,7 +184,7 @@ async function newAnswers(): Promise<string> {
   const rows = await db
     .select()
     .from(notifications)
-    .where(and(eq(notifications.status, "erledigt"), eq(notifications.gelesen, false)))
+    .where(and(eq(notifications.status, "erledigt"), eq(notifications.gelesen, false), ordinaryNotice()))
     .orderBy(desc(notifications.erledigtAt))
     .limit(10);
 

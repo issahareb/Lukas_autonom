@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesLukasMessages as localizedCopy } from "../locales/de";
+import { routesLukasMessages as english } from "../locales/en";
 import { fallstudienBericht as caseStudiesReport, nehmeAuftragAb as takeJobFrom } from "../lib/usage-case-study";
 import { fuehreMeldungenZusammen as executeNotificationsTogether } from "../lib/merge-notifications";
+import { NoticeUnavailable } from "../lib/notification-policy";
 import { meldungIstVeraltet as noticeIsStale } from "../lib/notification-status";
 import { verbrauchsbericht as usageReport, bestaetigeGuthaben as confirmBalance } from "../lib/usage-report";
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { db, verbrauchBerichte as usageReports } from "@workspace/db";
 import {
   memoriesTable,
@@ -523,50 +525,60 @@ router.get("/lukas/meldungen", async (_req, res) => {
   }
 });
 
+function notificationCopy(req: Request) {
+  return req.acceptsLanguages("de", "en") === "en" ? english : localizedCopy;
+}
+
+function noticeId(value: string) {
+  const id = Number(value);
+  return /^[1-9]\d{0,9}$/.test(value) && id <= 2147483647 ? id : null;
+}
+
 router.post("/lukas/meldungen/:id/zusammenfassen", async (req, res) => {
-  const id = Number(req.params.id), goalId = req.body?.zielId;
-  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(goalId) || goalId <= 0 || id === goalId) {
-    return void res.status(400).json({ error: localizedCopy.twoDifferentMessageIdsAre });
+  const id = noticeId(req.params.id), goalId = req.body?.zielId;
+  if (!id || !Number.isSafeInteger(goalId) || goalId <= 0 || goalId > 2147483647 || id === goalId) {
+    return void res.status(400).json({ error: notificationCopy(req).twoDifferentMessageIdsAre });
   }
   try { await executeNotificationsTogether(id, goalId); res.json({ ok: true }); }
-  catch (err) { logger.warn({ err }, "Not reported in aggregated form"); res.status(409).json({ error: localizedCopy.notificationsCouldNotSummarised }); }
+  catch (err) { logger.warn({ err }, "Not reported in aggregated form"); res.status(409).json({ error: notificationCopy(req).notificationsCouldNotSummarised }); }
 });
 
 router.post("/lukas/meldungen/:id/bestaetigen", async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isSafeInteger(id) || id <= 0) return void res.status(400).json({ error: localizedCopy.idInvalid });
+  const id = noticeId(req.params.id);
+  if (!id) return void res.status(400).json({ error: notificationCopy(req).idInvalid });
   try { res.json(await confirmNotice(id)); }
-  catch (err) { logger.warn({ err }, "Notification not confirmed"); res.status(409).json({ error: localizedCopy.openNotificationCouldNotConfirmed }); }
+  catch (err) { logger.warn({ err }, "Notification not confirmed"); res.status(409).json({ error: notificationCopy(req).openNotificationCouldNotConfirmed }); }
 });
 
 // Reading a report must never inject a synthetic operator reply into the agent.
 router.post("/lukas/meldungen/:id/read", async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id < 1 || id > 2147483647) return void res.status(400).json({ error: "Invalid ID." });
+  const id = noticeId(req.params.id);
+  if (!id) return void res.status(400).json({ error: notificationCopy(req).idInvalid });
   try {
     const { markReportRead } = await import("../lib/daily-report");
     const { markSmsAlertRead } = await import("../lib/sms-delivery");
     if (!await markReportRead(id) && !await markSmsAlertRead(id)) {
-      return void res.status(409).json({ error: "No matching open notification." });
+      return void res.status(409).json({ error: notificationCopy(req).missingOpenNotice });
     }
     res.json({ ok: true });
-  } catch { res.status(500).json({ error: "Could not mark report as read." }); }
+  } catch { res.status(500).json({ error: notificationCopy(req).noticeReadFailed }); }
 });
 
 router.post("/lukas/meldungen/:id/antwort", async (req, res) => {
   try {
-    const id = parseInt(req.params.id);
-    if (!Number.isFinite(id)) return void res.status(400).json({ error: localizedCopy.idInvalid });
-    const row = await answerNotice(id, String(req.body?.antwort ?? ""));
+    const id = noticeId(req.params.id);
+    if (!id) return void res.status(400).json({ error: notificationCopy(req).idInvalid });
+    if (typeof req.body?.antwort !== "string") return void res.status(400).json({ error: notificationCopy(req).invalidNoticeReply });
+    const row = await answerNotice(id, req.body.antwort);
     res.json({
       ...row,
       createdAt: row.createdAt.toISOString(),
       erledigtAt: row.erledigtAt?.toISOString() ?? null,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    if (err instanceof NoticeUnavailable) return void res.status(409).json({ error: notificationCopy(req).noticeReplyUnavailable });
     logger.error({ err }, "Notification could not be answered");
-    res.status(500).json({ error: message });
+    res.status(500).json({ error: notificationCopy(req).noticeWriteFailed });
   }
 });
 

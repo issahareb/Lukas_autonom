@@ -133,6 +133,48 @@ try {
     "SELECT count(*)::int AS n FROM lukas_tagesberichte WHERE tag = $1::date", [day])).rows[0].n;
   if (await countDay("2026-12-17") !== 0 || mails.length !== 1) defects.push("orphaned report after insertion failed");
   await client.query("DROP TRIGGER reject_notice ON lukas_meldungen");
+  // A trigger can silently suppress a write or change a value without raising.
+  // Neither an email nor tomorrow's duplicate check may rely on a partial pair.
+  const unconfirmed = [];
+  let faultIndex = 0;
+  for (const [phase, impact] of [
+    ["report", "RETURN NULL;"],
+    ["report", "NEW.text='changed';"],
+    ["report", "NEW.tag=NEW.tag+1;"],
+    ["notice", "RETURN NULL;"],
+    ["notice", "NEW.text='unrelated';"],
+    ["notice", "NEW.betreff='unrelated';"],
+    ["notice", "NEW.status='erledigt';"],
+    ["notice", "NEW.antwort='invented';"],
+    ["notice", "NEW.dringend=true;"],
+  ]) {
+    const day = 1 + faultIndex++;
+    const instant = new Date(Date.UTC(2027, 4, day * 2, 10));
+    const iso = m.tagInDeutschland(instant, -1);
+    const table = phase === "report" ? "lukas_tagesberichte" : "lukas_meldungen";
+    await client.query(`CREATE FUNCTION alter_pair() RETURNS trigger AS $$
+      BEGIN ${impact} RETURN NEW; END;
+      $$ LANGUAGE plpgsql;
+      CREATE TRIGGER alter_pair BEFORE INSERT ON ${table} FOR EACH ROW EXECUTE FUNCTION alter_pair()`);
+    let rejected = false;
+    const sent = [];
+    const snapshots = async () => (await client.query(`SELECT
+      (SELECT count(*) FROM lukas_tagesberichte) AS reports,
+      (SELECT count(*) FROM lukas_meldungen) AS notices`)).rows[0];
+    const before = await snapshots();
+    try {
+      await m.tagesberichtFaellig(instant, m.pool, async (...v) => sent.push(v));
+    } catch { rejected = true; }
+    finally {
+      await client.query("DROP TRIGGER alter_pair ON " + table + "; DROP FUNCTION alter_pair()");
+    }
+    const after = await snapshots();
+    if (!rejected || sent.length || await countDay(iso) || before.reports !== after.reports || before.notices !== after.notices) {
+      unconfirmed.push([phase, impact]);
+    }
+  }
+  assert.deepEqual(unconfirmed, [], "unconfirmed reports or notices were retained");
+  console.log("Verified nine silent write failures without orphaned reports, phantom replies or emails.");
   // Five independent Node processes, each with a separate pool, all pass
   // the existing-report read before any is allowed to insert.
   const worker = String.raw`
@@ -149,7 +191,7 @@ try {
     };
     try {
       const text = await reports.tagesberichtFaellig(new Date(process.argv[2]),
-        { query }, async (...args) => { messages.push(args); });
+        { query, connect: () => reports.pool.connect() }, async (...args) => { messages.push(args); });
       process.send({ written: !!text, messages });
     } finally {
       await reports.pool.end();

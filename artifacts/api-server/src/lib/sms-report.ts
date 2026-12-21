@@ -73,21 +73,34 @@ export function parseSmsReport(payload: unknown, sent: SentMessage, now = Date.n
   const error = String(report.error_text ?? "").trim();
   // 300 is temporary. The carrier may still retry the original SMS.
   if (code === 200 || code === 300) return { state: "pending", code, at };
+  const positive =
+    /^(?:ok|sent|delivered|success|no error|(?:message )?delivered to (?:the )?handset)\.?$/i;
   if (code === 201) {
     if (report.error_code != null && asInteger(report.error_code) !== 0) return null;
-    const positive =
-      /^(?:ok|sent|delivered|success|no error|(?:message )?delivered to (?:the )?handset)\.?$/i;
     if ((status && !positive.test(status)) || (error && !positive.test(error))) return null;
     return { state: "delivered", code, at };
   }
   if (code !== 301) return null;
   const explanation = `${status} ${error}`;
-  if (/\bdelivered to (?:the )?handset\b/i.test(explanation) || /^delivered$/i.test(status)) return null;
-  // A missing delivery report proves neither success nor failure.
-  const expired = /\b(?:expire[ds]?|expiry|timeout|timed out|no receipt|unknown|unconfirmed)\b/i.test(
-    explanation,
+  if (
+    positive.test(status) ||
+    positive.test(error) ||
+    /\bdelivered to (?:the )?handset\b/i.test(explanation)
+  )
+    return null;
+
+  // ClickSend lists an unknown subscriber, an unspecified failure and a
+  // network delivery timeout as terminal failures. Only the cause is unknown.
+  // Never confuse these with an absent receipt or an HTTP request timeout.
+  const remaining = explanation.replace(
+    /\b(?:unknown (?:subscriber|failure)|network timeout when delivering (?:the )?message)\b/gi,
+    " ",
   );
-  return { state: expired ? "unconfirmed" : "failed", code, at };
+  const uncertain =
+    /\b(?:expire[ds]?|expiry|timeout|timed out|unknown|unconfirmed)\b/i.test(remaining) ||
+    /\b(?:no|missing|absent|unavailable) (?:delivery )?(?:receipt|report)\b/i.test(remaining) ||
+    /\b(?:receipt|report) (?:(?:is|was) )?(?:not (?:found|available|received|returned)|never (?:received|returned)|missing|absent|unavailable)\b/i.test(remaining);
+  return { state: uncertain ? "unconfirmed" : "failed", code, at };
 }
 
 /** Receipts can arrive out of order or more than once. Two contradictory
