@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { libDailyReportMessages as localizedCopy } from "../locales/de";
+import { libDailyReportMessages as de } from "../locales/de";
+import { libDailyReportMessages as en } from "../locales/en";
 /** One report per Berlin calendar day, built from database records without
  * model calls. The dashboard receives a copy. Optional email delivery uses
  * the fixed LUKAS_TAGESBERICHT_EMAIL address.
@@ -11,19 +12,38 @@ import type { Fund } from "./fact-check";
 
 const ZONE = "Europe/Berlin";
 
-/** Date (YYYY-MM-DD) in German time, relative to now. */
-export function tagInDeutschland(now = new Date(), offsetDays = 0): string {
-  const d = new Date(now.getTime() + offsetDays * 86_400_000);
-  return d.toLocaleDateString("sv-SE", { timeZone: ZONE });
+type Language = "de" | "en";
+function reportLanguage(): Language {
+  return process.env.LUKAS_DAILY_REPORT_LANGUAGE?.trim().toLowerCase() === "en" ? "en" : "de";
 }
 
-function hourInDeutschland(now = new Date()): number {
+function enabled(): boolean {
+  return !/^(?:off|false|0|no|nein|aus)$/i.test(process.env.LUKAS_TAGESBERICHT?.trim() ?? "");
+}
+
+function startHour(): number | undefined {
+  const hour = process.env.LUKAS_TAGESBERICHT_STUNDE?.trim() ?? "7";
+  return /^(?:[01]?\d|2[0-3])$/.test(hour) ? Number(hour) : undefined;
+}
+
+// Work in calendar dates. Adding 24 hours to an instant in Berlin can
+// cross two local dates in March or stay on the same date in October.
+function berlinDate(now = new Date(), offsetDays = 0): string {
+  const day = now.toLocaleDateString("sv-SE", { timeZone: ZONE });
+  if (!offsetDays) return day;
+  const calendar = new Date(day + "T00:00:00Z");
+  calendar.setUTCDate(calendar.getUTCDate() + offsetDays);
+  return calendar.toISOString().slice(0, 10);
+}
+
+function formatDate(day: string, language: Language) {
+  return language === "en" ? day : day.split("-").reverse().join(".");
+}
+
+function berlinHour(now = new Date()): number {
   return Number(now.toLocaleString("en-GB", { timeZone: ZONE, hour: "2-digit", hour12: false }));
 }
 
-/* ── Erfassen ─────────────────────────────────────────────────────────── */
-
-/** A response to customers without permission. Just the counter, no content. Errors never interfere with the conversation. */
 function countAnswer(channel: "web"): void {
   void pool.query(
     `INSERT INTO lukas_kanal_antworten (tag, kanal, antworten) VALUES ((now() AT TIME ZONE '${ZONE}')::date, $1, 1)
@@ -33,14 +53,12 @@ function countAnswer(channel: "web"): void {
 }
 
 function recordFund(channel: "web" | "telefon", fund: Fund, replaced: boolean): void {
-  logger.warn({ kanal: channel, fehlend: fund.fehlend, ersetzt: replaced }, "Fact check: Number without source");
+  logger.warn({ channel, count: fund.fehlend.length, replaced }, "Numeric claim requires review");
   void pool.query(
     "INSERT INTO lukas_faktenpruefung (kanal, satz, fehlend, ersetzt) VALUES ($1, $2, $3, $4)",
     [channel, fund.satz.slice(0, 600), fund.fehlend.join(", ").slice(0, 200), replaced],
-  ).catch((err) => logger.warn({ err }, "Fund of fact check not saved"));
+  ).catch((err) => logger.warn({ err }, "Could not save flagged statement"));
 }
-
-/* ── Bericht ──────────────────────────────────────────────────────────── */
 
 type Q = { query: (sql: string, args?: unknown[]) => Promise<{ rows: any[] }> };
 
@@ -50,97 +68,117 @@ const short = (s: string, n: number) => {
 };
 
 /** Period of a German calendar day as an SQL condition on a column. */
-const amTag = (column: string) => `(${column} AT TIME ZONE '${ZONE}')::date = $1::date`;
+const onReportDay = (column: string) => `(${column} AT TIME ZONE '${ZONE}')::date = $1::date`;
 
-async function createDailyReport(tag: string, q: Q = pool): Promise<string> {
+async function createDailyReport(tag: string, q: Q = pool, language: Language = reportLanguage()): Promise<string> {
+  const copy = language === "en" ? en : de;
   const [actions, approvals, pending, web, calls, enquiries, findings, callsValue] = await Promise.all([
-    q.query(`SELECT werkzeug, status, ergebnis FROM lukas_aktionen WHERE ${amTag("created_at AT TIME ZONE 'UTC'")} ORDER BY id`, [tag]),
-    q.query(`SELECT tool, status, arguments_preview FROM lukas_approvals WHERE ${amTag("created_at")} ORDER BY id`, [tag]),
+    q.query(`SELECT werkzeug, status, ergebnis FROM lukas_aktionen WHERE ${onReportDay("created_at AT TIME ZONE 'UTC'")} ORDER BY id`, [tag]),
+    q.query(`SELECT tool, status, arguments_preview FROM lukas_approvals WHERE ${onReportDay("created_at")} ORDER BY id`, [tag]),
     q.query(`SELECT count(*)::int n FROM lukas_approvals WHERE status='pending' AND expires_at > now()`),
     q.query(`SELECT coalesce(sum(antworten),0)::int n FROM lukas_kanal_antworten WHERE tag=$1::date AND kanal='web'`, [tag]),
-    q.query(`SELECT richtung, count(*)::int n FROM lukas_telefon_anrufe WHERE ${amTag("created_at")} GROUP BY richtung`, [tag]),
-    q.query(`SELECT count(*)::int n FROM lukas_telefon_anfragen WHERE NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=nummer) AND ${amTag("created_at")}`, [tag]),
-    q.query(`SELECT kanal, satz, fehlend, ersetzt FROM lukas_faktenpruefung WHERE ${amTag("created_at")} ORDER BY id`, [tag]),
+    q.query(`SELECT richtung, count(*)::int n FROM lukas_telefon_anrufe WHERE ${onReportDay("created_at")} GROUP BY richtung`, [tag]),
+    q.query(`SELECT count(*)::int n FROM lukas_telefon_anfragen WHERE NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=nummer) AND ${onReportDay("created_at")}`, [tag]),
+    q.query(`SELECT kanal, satz, fehlend, ersetzt FROM lukas_faktenpruefung WHERE ${onReportDay("created_at")} ORDER BY id`, [tag]),
     q.query(`SELECT count(*)::int n, coalesce(sum(eingabe),0)::bigint ein, coalesce(sum(ausgabe),0)::bigint aus
-             FROM lukas_verbrauch_aufrufe WHERE ${amTag("gestartet_at")}`, [tag]),
+             FROM lukas_verbrauch_aufrufe WHERE ${onReportDay("gestartet_at")}`, [tag]),
   ]);
 
-  const lines: string[] = [];
-  const afterStatus = (rows: { status: string }[]) => {
-    const z = new Map<string, number>();
-    for (const r of rows) z.set(r.status, (z.get(r.status) ?? 0) + 1);
-    return [...z].map(([s, n]) => `${n} ${s}`).join(", ");
+  // Keep the original text of statements and tool results. Translate only
+  // the status and totals, never the evidence being reviewed.
+  const english = new Map([
+    ["reserviert", "reserved"], ["erfolgreich", "successful"], ["fehlgeschlagen", "failed"],
+    ["unklar", "uncertain"], ["geklaert", "resolved"], ["geklärt", "resolved"],
+  ]);
+  const german = new Map([
+    ["pending", "offen"], ["approved", "genehmigt"], ["denied", "abgelehnt"],
+    ["used", "genutzt"], ["expired", "abgelaufen"], ["revoked", "widerrufen"],
+  ]);
+  const status = (value: string) => (language === "en" ? english : german).get(value) ?? value;
+  const counts = (rows: { status: string }[]) => {
+    const totals = new Map<string, number>();
+    for (const row of rows) totals.set(row.status, (totals.get(row.status) ?? 0) + 1);
+    return [...totals].map(([key, n]) => `${n} ${status(key)}`).join(", ");
   };
+  const lines = [
+    copy.actions(String(actions.rows.length || copy.none), actions.rows.length ? ` (${counts(actions.rows)})` : ""),
+  ];
+  for (const row of actions.rows.slice(0, 15)) {
+    const details = row.ergebnis ? " — " + short(row.ergebnis, 120) : "";
+    lines.push(`  - ${row.werkzeug} · ${status(row.status)}${details}`);
+  }
+  if (actions.rows.length > 15) lines.push(copy.more(String(actions.rows.length - 15)));
+  const uncertain = actions.rows.filter(row => row.status === "unklar").length;
+  if (uncertain) lines.push(copy.uncertain(String(uncertain)));
 
-  // What went or should go outside.
-  lines.push(localizedCopy.createDailyReportExternalActions(`${actions.rows.length || "keine"}`, `${actions.rows.length ? " (" + afterStatus(actions.rows) + ")" : ""}`));
-  for (const a of actions.rows.slice(0, 15)) lines.push(`  - ${a.werkzeug}: ${a.status}${a.ergebnis ? " — " + short(a.ergebnis, 120) : ""}`);
-  if (actions.rows.length > 15) lines.push(localizedCopy.createDailyReportMore(`${actions.rows.length - 15}`));
-  const uncertain = actions.rows.filter((a) => a.status === "unklar").length;
-  if (uncertain) lines.push(localizedCopy.createDailyReportUnclearOutcomePleaseClarifyDashboard(`${uncertain}`));
+  lines.push("", copy.approvals(counts(approvals.rows) || copy.noneRequested, String(pending.rows[0].n)));
+  for (const item of approvals.rows.slice(0, 10)) {
+    lines.push(`  - ${item.tool} (${status(item.status)}) · ${short(item.arguments_preview, 100)}`);
+  }
+  if (approvals.rows.length > 10) lines.push(copy.more(String(approvals.rows.length - 10)));
 
-  lines.push("");
-  lines.push(localizedCopy.createDailyReportFreelingNowOpen(`${approvals.rows.length ? afterStatus(approvals.rows) : localizedCopy.noneRequested}`, `${pending.rows[0].n}`));
-  for (const f of approvals.rows.slice(0, 10)) lines.push(`  - ${f.tool} (${f.status}): ${short(f.arguments_preview, 100)}`);
-
-  // What was talked to customers without permission.
-  lines.push("");
-  const callNumber = (r: string) => calls.rows.find((x) => x.richtung === r)?.n ?? 0;
-  lines.push(localizedCopy.createDailyReportWithoutAbandonmentCustomersResponsesWebsite(`${web.rows[0].n}`) +
-    localizedCopy.createDailyReportIncomingOutgoingCallsRecordedPhone(`${callNumber("eingehend")}`, `${callNumber("ausgehend")}`, `${enquiries.rows[0].n}`));
-  const replaced = findings.rows.filter((f) => f.ersetzt);
-  const spoken = findings.rows.filter((f) => !f.ersetzt);
-  lines.push(localizedCopy.createDailyReportFactTest(`${findings.rows.length ? localizedCopy.factCheckCount(`${replaced.length}`, `${spoken.length}`) : localizedCopy.allFiguresSourced}`));
-  for (const f of spoken.slice(0, 8)) lines.push(localizedCopy.createDailyReportPhonePleaseCheckWithoutSource(`${short(f.satz, 160)}`, `${f.fehlend}`));
-  for (const f of replaced.slice(0, 5)) lines.push(localizedCopy.createDailyReportChatNotSentWithoutSource(`${short(f.satz, 160)}`, `${f.fehlend}`));
-
-  lines.push("");
-  const a = callsValue.rows[0];
-  lines.push(`MODELLAUFRUFE: ${a.n} (${Number(a.ein).toLocaleString("de-DE")} Token rein, ${Number(a.aus).toLocaleString("de-DE")} raus)`);
-
-  const [j, m, d] = tag.split("-");
-  return localizedCopy.createDailyReportDailyReportGeneratedDatabaseWithout(`${d}`, `${m}`, `${j}`, `${lines.join("\n")}`);
+  const callCount = (direction: string) => String(calls.rows.find(row => row.richtung === direction)?.n ?? 0);
+  lines.push("", copy.activity(String(web.rows[0].n), callCount("eingehend"), callCount("ausgehend"), String(enquiries.rows[0].n)));
+  const held = findings.rows.filter(row => row.ersetzt);
+  const spoken = findings.rows.filter(row => !row.ersetzt);
+  lines.push(copy.check(findings.rows.length ? copy.flagged(String(held.length), String(spoken.length)) : copy.noFlags));
+  for (const item of spoken.slice(0, 8)) lines.push(copy.phone(short(item.satz, 160), item.fehlend));
+  for (const item of held.slice(0, 5)) lines.push(copy.chat(short(item.satz, 160), item.fehlend));
+  const usage = callsValue.rows[0];
+  const tokens = (n: string) => BigInt(n).toLocaleString(language === "en" ? "en-US" : "de-DE");
+  lines.push("", copy.usage(String(usage.n), tokens(usage.ein), tokens(usage.aus)));
+  return copy.report(formatDate(tag, language), lines.join("\n"));
 }
 
-/*
- * Once a day. The primary key on the tag is the lock: run two instances, win exactly one INSERT, and
- * only report and email.
- */
+// A single SQL statement commits the report and its dashboard notification.
+// Only the winner of the unique date can attempt optional email delivery.
 async function dailyReportDue(now = new Date(), q: Q = pool,
   mail?: (to: string, subject: string, body: string) => Promise<unknown>): Promise<string | null> {
-  if (hourInDeutschland(now) < Number(process.env.LUKAS_TAGESBERICHT_STUNDE ?? 7)) return null;
-  const tag = tagInDeutschland(now, -1);
-  const existing = await q.query("SELECT 1 FROM lukas_tagesberichte WHERE tag=$1::date", [tag]);
+  const hour = startHour();
+  if (!enabled() || hour === undefined || berlinHour(now) < hour) return null;
+  const day = berlinDate(now, -1);
+  const existing = await q.query("SELECT 1 FROM lukas_tagesberichte WHERE tag=$1::date", [day]);
   if (existing.rows.length) return null;
-  const text = await createDailyReport(tag, q);
-  const newValue = await q.query(
-    "INSERT INTO lukas_tagesberichte (tag, text) VALUES ($1::date, $2) ON CONFLICT (tag) DO NOTHING RETURNING tag",
-    [tag, text],
-  );
-  if (!newValue.rows.length) return null;
-  const [j, m, d] = tag.split("-");
-  await q.query("INSERT INTO lukas_meldungen (betreff, text, dringend) VALUES ($1, $2, false)", [`Tagesbericht ${d}.${m}.${j}`, text]);
-  const an = process.env.LUKAS_TAGESBERICHT_EMAIL?.trim();
-  if (an && mail) {
-    await mail(an, `Lukas: Tagesbericht ${d}.${m}.${j}`, text).catch((err) => logger.warn({ err }, "Daily report mail failed"));
+  const language = reportLanguage();
+  const title = (language === "en" ? en : de).title(formatDate(day, language));
+  const text = await createDailyReport(day, q, language);
+  const saved = await q.query(`WITH saved AS (
+      INSERT INTO lukas_tagesberichte (tag, text) VALUES ($1::date, $2)
+      ON CONFLICT (tag) DO NOTHING RETURNING text
+    ) INSERT INTO lukas_meldungen (betreff, text, dringend)
+    SELECT $3, text, false FROM saved RETURNING id`, [day, text, title]);
+  if (!saved.rows.length) return null;
+  const recipient = process.env.LUKAS_TAGESBERICHT_EMAIL?.trim();
+  if (recipient && mail) {
+    // Delivery might have succeeded despite a lost response. Retrying
+    // automatically would risk sending another copy with private details.
+    try { await mail(recipient, "Lukas: " + title, text); }
+    catch { logger.warn({ day }, "Daily report email outcome is unknown"); }
   }
-  logger.info({ tag }, "Daily report prepared");
+  logger.info({ day }, "Daily report prepared");
   return text;
 }
 
 let timer: NodeJS.Timeout | undefined;
+let initial: NodeJS.Timeout | undefined;
 function startDailyReport(): void {
-  if (timer || (process.env.LUKAS_TAGESBERICHT ?? "").trim().toLowerCase() === "aus") return;
+  if (timer || !enabled()) return;
+  if (startHour() === undefined) {
+    logger.warn("Daily reports paused. Set LUKAS_TAGESBERICHT_STUNDE to a Berlin hour from 0 to 23.");
+    return;
+  }
   const tick = () => void import("./email")
     .then(({ sendEmail }) => dailyReportDue(new Date(), pool, sendEmail))
-    .catch((err) => logger.warn({ err }, "Daily report failed"));
+    .catch(() => logger.warn("Daily report failed"));
   timer = setInterval(tick, 15 * 60_000);
   timer.unref();
-  setTimeout(tick, 30_000).unref();
+  initial = setTimeout(tick, 30_000);
+  initial.unref();
 }
 function stopDailyReport(): void {
+  if (initial) clearTimeout(initial);
   if (timer) clearInterval(timer);
-  timer = undefined;
+  initial = timer = undefined;
 }
 
 /** Match the exact report before closing a notification. No agent reply is queued. */
@@ -149,12 +187,16 @@ export async function markReportRead(id: number, q: Q = pool): Promise<boolean> 
       SET status='erledigt', gelesen=true, antwort=NULL, erledigt_at=now()
       FROM lukas_tagesberichte AS r
       WHERE m.id=$1 AND m.status='offen' AND m.text=r.text
-        AND m.betreff='Tagesbericht ' || to_char(r.tag,'DD.MM.YYYY') RETURNING m.id`, [id]);
+        AND ((m.betreff='Tagesbericht ' || to_char(r.tag,'DD.MM.YYYY')
+            AND split_part(m.text, chr(10), 1)='Tagesbericht für ' || to_char(r.tag,'DD.MM.YYYY'))
+          OR (m.betreff='Daily report ' || to_char(r.tag,'YYYY-MM-DD')
+            AND split_part(m.text, chr(10), 1)='Daily report for ' || to_char(r.tag,'YYYY-MM-DD')))
+      RETURNING m.id`, [id]);
   return result.rows.length === 1;
 }
 
 // Preserve the existing module API for consumers.
-export { hourInDeutschland as stundeInDeutschland };
+export { berlinDate as tagInDeutschland, berlinHour as stundeInDeutschland };
 export { countAnswer as zaehleAntwort };
 export { recordFund as merkeFund };
 export { createDailyReport as erstelleTagesbericht };

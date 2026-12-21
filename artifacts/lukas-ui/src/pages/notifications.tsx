@@ -77,7 +77,7 @@ export default function Notifications() {
       setDrafts((v) => ({ ...v, [id]: "" }));
       load();
       void updatePending();
-    } catch { setError(t("Could not save your reply. Your draft is still here.")); } finally {
+    } catch { setError(report ? t("Could not mark report as read.") : t("Could not save your reply. Your draft is still here.")); } finally {
       setSending(null);
     }
   };

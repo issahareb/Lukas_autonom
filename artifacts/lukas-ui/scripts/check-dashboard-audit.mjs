@@ -100,6 +100,47 @@ const routes=[
 try{
   browser=await chromium.launch({headless:true,executablePath:process.env.AUDIT_CHROMIUM||undefined,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   for (const [width, height, locale] of [[390,844,"de-DE"],[1440,1000,"en-US"]]) {
+    for (const screen of ["/", "/meldungen"]) await check(`Daily report ${screen} ${locale} ${width}px`, async () => {
+      const f = await fixture({width,height},[],locale);
+      try {
+        const {page} = f;
+        const de = locale === "de-DE";
+        page.setDefaultTimeout(5000);
+        const title = de ? "Tagesbericht 17.12.2026" : "Daily report 2026-12-17";
+        const text = de ? "Tagesbericht für 17.12.2026\n\nKUNDENKONTAKT\nWebsite-Antworten 12 · Anrufe eingehend 2 · ausgehend 1 · Telefonanfragen 1\n\nZAHLENPRÜFUNG\nKeine Zahlen zur Prüfung markiert\n\nMODELLAUFRUFE: 2 (1.500 Token rein, 300 raus)\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard."
+          : "Daily report for 2026-12-17\n\nCustomer contact\n12 website replies · incoming calls 2 · outgoing calls 1 · phone requests 1\n\nNumeric claims\nNo numeric claims flagged\n\nModel calls · 2 (1,500 input tokens, 300 output tokens)\n\nGenerated from database records without a model call. See the dashboard for details.";
+        const notice = {id: 42,betreff:title,text,dringend:false,status:"offen",createdAt:stamp,antwort:null,erledigtAt:null};
+        const requests=[];
+        await page.route(/\/api\/lukas\/(meldungen|wartet)(?:\/.*|\?.*)?$/, async route => {
+          const req = route.request();
+          const path = new URL(req.url()).pathname;
+          if(req.method() !== "GET") {
+            requests.push([path,req.method(),req.postData()]);
+            if(requests.length === 1) return route.fulfill({status:503,json:{error:"unavailable"}});
+            return route.fulfill({json:{ok:true}});
+          }
+          const rows = requests.length > 1 ? [] : [notice];
+          return route.fulfill({json:path.endsWith("/wartet") ? {meldungen:rows,freigaben:[],gesamt:{meldungen:rows.length,freigaben:0}} : rows});
+        });
+        await page.goto(base+screen);
+        const button = page.getByRole("button",{name:de ? "Als gelesen markieren" : "Mark as read",exact:true});
+        await button.waitFor();
+        await button.scrollIntoViewIfNeeded();
+        const rect = await button.boundingBox();
+        assert(rect && rect.x >= 0 && rect.x + rect.width <= width);
+        assert.equal(await page.getByPlaceholder(de ? "Deine Antwort — ein Satz reicht meistens." : "Your reply. One sentence is usually enough.").count(),0);
+        await page.getByText(de ? "Automatischer Bericht. Keine Antwort nötig." : "Automatic report. No reply needed.",{exact:true}).waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+        if(process.env.REPORT_SCREENSHOT && screen === "/meldungen")
+          await page.screenshot({path:process.env.REPORT_SCREENSHOT+"-"+width+".png"});
+        await button.click();
+        await page.getByText(de ? "Bericht konnte nicht als gelesen markiert werden." : "Could not mark report as read.",{exact:true}).waitFor();
+        await button.click();
+        await button.waitFor({state:"detached"});
+        assert.deepEqual(requests,[1,2].map(()=>["/api/lukas/meldungen/42/read","POST",null]));
+        assert.deepEqual(f.errors,[]);
+      } finally { await f.context.close(); }
+    });
     await check(`Phone inbox ${locale} ${width}px`, async () => {
       const f = await fixture({width,height},[],locale);
       try {

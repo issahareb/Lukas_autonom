@@ -169,8 +169,11 @@ describe("Meldungen", () => {
   });
 });
 
-it("acknowledges daily reports without submitting a reply", async () => {
-  const report = { ...pending, betreff: "Tagesbericht 17.12.2026", text: "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard." };
+it.each([
+  ["Tagesbericht 17.12.2026", "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard."],
+  ["Daily report 2026-12-17", "Daily report for 2026-12-17\n\nGenerated from database records without a model call. See the dashboard for details."],
+])("acknowledges %s without submitting a reply", async (betreff, text) => {
+  const report = { ...pending, betreff, text };
   const calls = withNotifications([report]);
   render(<Notifications />);
   await userEvent.click(await screen.findByRole("button",{name:"Als gelesen markieren"}));
