@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readSmsResponse } from "./sms-gateway";
 import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
+import { displaySmsReceipt } from "@workspace/lukas-core/sms";
 import { closeAutomaticNotice, notificationTransaction as transaction } from "./notification-transaction";
 import { libSmsMessages as en } from "../locales/en";
 import { libSmsMessages as de } from "../locales/de";
@@ -17,9 +18,19 @@ function signalOf(reference: string) {
   return createHash("sha256").update(reference).digest("hex");
 }
 const columns = `id, nummer, quelle, anbieter_id, created_at, delivery_state, delivery_code,
-  delivery_at, delivery_notice_id, richtung, status`;
-type Row = SentMessage & { richtung: string; status: string };
+  delivery_at, delivery_checked_at, delivery_notice_id, richtung, status`;
+type Row = SentMessage & { richtung: string; status: string; delivery_checked_at: Date | null };
 type NoticeSource = Pick<Row, "id" | "status" | "delivery_notice_id">;
+
+function storedStatus(row: Row, shared = false) {
+  return displaySmsReceipt(shared ? null : row.anbieter_id, {
+    createdAt: row.created_at,
+    deliveryAt: row.delivery_at,
+    deliveryCheckedAt: row.delivery_checked_at,
+    deliveryState: row.delivery_state,
+    deliveryCode: row.delivery_code,
+  });
+}
 
 export function receiptToken(): string | null {
   const token = process.env.LUKAS_CLICKSEND_RECEIPT_TOKEN?.trim();
@@ -142,10 +153,10 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
       (m.text === de.deliveryReview || m.text === en.deliveryReview),
   );
   if (!candidates.length) return notices;
-  const { rows } = await pool.query<
-    Pick<Row, "id" | "status" | "delivery_notice_id" | "delivery_state" | "delivery_code">
-  >(
-    "SELECT id,status,delivery_notice_id,delivery_state,delivery_code FROM lukas_sms WHERE delivery_notice_id=ANY($1::int[]) AND richtung='raus'",
+  const { rows } = await pool.query<Row & { shared: boolean }>(
+    `SELECT ${columns}, EXISTS (
+       SELECT 1 FROM lukas_sms other WHERE other.anbieter_id=s.anbieter_id AND other.id<>s.id
+     ) AS shared FROM lukas_sms s WHERE delivery_notice_id=ANY($1::int[]) AND richtung='raus'`,
     [candidates.map((m) => m.id)],
   );
   return notices.map((m) => {
@@ -158,9 +169,7 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
         ? sms.status === "uncertain" || sms.status === "offen"
           ? "uncertain"
           : "rejected"
-        : sms.delivery_state === "delivered" && sms.delivery_code !== 201
-          ? null
-          : sms.delivery_state;
+        : storedStatus(sms, sms.shared);
     return { ...m, smsId: sms.id, smsStatus };
   });
 }
@@ -237,7 +246,12 @@ async function refresh(sent: Row): Promise<Lookup> {
       current.created_at.getTime() !== sent.created_at.getTime()
     )
       return "ineligible";
-    const next = deliveryTransition(current, report);
+    // A verified, identical receipt can repair missing timestamps. A stale
+    // callback or an opposite terminal receipt still follows the transition rules.
+    const repair = (report.state === "delivered" || report.state === "failed") &&
+      current.delivery_state === report.state && current.delivery_code === report.code &&
+      current.delivery_at?.getTime() === report.at.getTime() && storedStatus(current) === "unconfirmed";
+    const next = repair ? report.state : deliveryTransition(current, report);
     if (!next) return "unchanged";
     const update = await client.query(
       `UPDATE lukas_sms SET delivery_state=$2, delivery_code=$3, delivery_at=$4, delivery_checked_at=now()

@@ -29,7 +29,7 @@ function show(start: "de" | "en" = "en", items: unknown[] = [line], result: unkn
       }
       return Response.json(result, { status });
     }
-    const done = { ...line, deliveryState: "delivered", deliveryCode: 201, deliveryAt: line.createdAt };
+    const done = { ...line, deliveryState: "delivered", deliveryCode: 201, deliveryAt: line.createdAt, deliveryCheckedAt: line.createdAt };
     return Response.json({ bereit: true, nachrichten: checked ? [done] : items });
   });
   render(
@@ -64,6 +64,35 @@ describe("SMS delivery versus provider acceptance", () => {
     expect(calls).toEqual(["/api/lukas/sms/8/delivery"]);
   });
 
+  it.each([
+    { deliveryCode: 200 },
+    { deliveryAt: null },
+    { deliveryCheckedAt: null },
+    { deliveryCheckedAt: "yesterday" },
+    { createdAt: "2026-12-01T10:00:00Z", deliveryAt: "2026-11-31T10:00:01Z", deliveryCheckedAt: "2026-12-01T10:00:02Z" },
+    { deliveryAt: "2026-12-19T13:34:59Z" },
+    { deliveryAt: "2026-12-19T13:45:01Z" },
+    { anbieterId: null },
+    { anbieterId: "bad id" },
+    { deliveryState: "failed" },
+  ])("holds incomplete or inconsistent saved reports for review %#", async (fields) => {
+    const calls = show("en", [{
+      ...line,
+      deliveryState: "delivered",
+      deliveryCode: 201,
+      deliveryAt: line.createdAt,
+      deliveryCheckedAt: line.createdAt,
+      ...fields,
+    }]);
+    expect(await screen.findByText(/Delivery report inconclusive/)).toBeInTheDocument();
+    expect(screen.queryByText("Delivery to handset confirmed")).toBeNull();
+    expect(screen.queryByText("Delivery failed")).toBeNull();
+    if ("anbieterId" in fields) {
+      expect(screen.queryByRole("button", { name: "Check delivery" })).toBeNull();
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it("keeps an existing status visible on receipt lookup failure", async () => {
     const calls = show("en", [line], {}, 503);
     await userEvent.click(await screen.findByRole("button", { name: "Check delivery" }));
@@ -74,14 +103,14 @@ describe("SMS delivery versus provider acceptance", () => {
 
   it("separates temporary, terminal, expired, conflicting, uncertain and inbound messages", async () => {
     show("en", [
-      { ...line, id: 1, deliveryState: "pending", deliveryCode: 300 },
-      { ...line, id: 2, deliveryState: "failed", deliveryCode: 301 },
+      { ...line, id: 1, deliveryState: "pending", deliveryCode: 300, deliveryAt: line.createdAt, deliveryCheckedAt: line.createdAt },
+      { ...line, id: 2, deliveryState: "failed", deliveryCode: 301, deliveryAt: line.createdAt, deliveryCheckedAt: line.createdAt },
       { ...line, id: 3, deliveryState: "unconfirmed", deliveryCode: 301 },
       { ...line, id: 4, deliveryState: "conflict", deliveryCode: 201 },
       { ...line, id: 5, status: "uncertain", anbieterId: null },
       { ...line, id: 6, status: "empfangen", richtung: "rein", anbieterId: null },
       { ...line, id: 7, status: "INVALID_RECIPIENT", anbieterId: null },
-      { ...line, id: 8, deliveryState: "delivered", deliveryCode: 200 },
+      { ...line, id: 8, deliveryState: "pending", deliveryCode: 200, deliveryAt: line.createdAt, deliveryCheckedAt: line.createdAt },
     ]);
     for (const label of [
       /Temporary network/,

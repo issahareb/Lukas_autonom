@@ -180,7 +180,7 @@ try{
           if(path.endsWith("/sms")) {
             const row={id:41,richtung:"raus",status:"SUCCESS",anbieterId:"demo-41",nummer:"+493023125041",
               text:de ? "Der Termin am Freitag um 10 Uhr ist für Sie reserviert." : "We reserved your appointment on Friday at 10 am.",
-              createdAt:stamp,quelle:"dashboard",deliveryAt:stamp,deliveryState:"failed",deliveryCode:301};
+              createdAt:stamp,quelle:"dashboard",deliveryAt:stamp,deliveryCheckedAt:stamp,deliveryState:"failed",deliveryCode:301};
             return route.fulfill({json:{bereit:true, deliveryWebhookConfigured:true, nachrichten:address.searchParams.get("id")==="41"
               ? [row] : [{...row,id:42,deliveryState:"delivered",deliveryCode:201, text:"a".repeat(155)}]}});
           }

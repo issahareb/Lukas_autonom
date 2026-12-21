@@ -8,7 +8,7 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { mitAktionsbuch as withActionLedger, type DispatchRef } from "./action-ledger";
 
-import { smsSize } from "@workspace/lukas-core/sms";
+import { displaySmsReceipt, smsSize } from "@workspace/lukas-core/sms";
 import { alertSmsProblem, processEarlySignal } from "./sms-delivery";
 import { parseSmsSubmission, readSmsResponse } from "./sms-gateway";
 
@@ -280,9 +280,22 @@ async function warnAboutSms(id: number) {
 }
 
 async function lastSms(limitValue = 50, id?: number) {
-  return db.select().from(smsMessages)
+  // Match the ambiguity check in the provider lookup in the same read.
+  const entries = await db.select({
+    row: smsMessages,
+    shared: sql<boolean>`EXISTS (
+      SELECT 1 FROM lukas_sms other
+      WHERE other.anbieter_id=lukas_sms.anbieter_id AND other.id<>lukas_sms.id
+    )`,
+  }).from(smsMessages)
     .where(id == null ? undefined : eq(smsMessages.id, id))
     .orderBy(desc(smsMessages.createdAt), desc(smsMessages.id)).limit(limitValue);
+  return entries.map(({ row, shared }) => ({
+    ...row,
+    deliveryState: row.richtung === "raus" && row.status === "SUCCESS"
+      ? displaySmsReceipt(shared ? null : row.anbieterId, row)
+      : null,
+  }));
 }
 
 /*
