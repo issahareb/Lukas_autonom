@@ -518,8 +518,7 @@ def encode_questions(rows):
     return data
 
 
-def fetch_questions(link):
-    owner, repo, ref, name, kind = file_selector(link)
+def public_revision(owner, repo, ref):
     base = f"/repos/{owner}/{repo}"
     host = "api.github.com"
     info = strict_data(download(host, base, 128 * 1024).decode("utf-8"))
@@ -531,7 +530,7 @@ def fetch_questions(link):
         or info["full_name"].lower() != f"{owner}/{repo}".lower()
     ):
         raise Hold("The selected repository is not confirmed public at this location.")
-    if ref in ("main", "master"):
+    if ref in ("main", "master", "HEAD"):
         ref = (
             download(
                 host, base + "/commits/" + ref, 128, accept="application/vnd.github.sha"
@@ -541,6 +540,113 @@ def fetch_questions(link):
         )
         if not re.fullmatch("[a-f0-9]{40}", ref):
             raise Hold("Could not pin a public commit.")
+    return ref
+
+
+def pick_questions(link):
+    """List a few likely text sets, never choose a split or follow a tree URL."""
+    match = re.fullmatch(
+        r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/?",
+        link,
+    )
+    if not match or ".." in link or match[2].lower().endswith(".git"):
+        raise Hold("Choose a plain public GitHub project link.")
+    owner, repo = match.groups()
+    ref = public_revision(owner, repo, "HEAD")
+    raw = download(
+        "api.github.com",
+        f"/repos/{owner}/{repo}/git/trees/{ref}?recursive=1",
+        2_000_000,
+    )
+    index = strict_data(raw.decode("utf-8"))
+    if (
+        type(index) is not dict
+        or index.get("truncated") is not False
+        or type(index.get("tree")) is not list
+        or len(index["tree"]) > 10_000
+    ):
+        raise Hold("Incomplete GitHub listing. Use a direct file link.")
+    seen = set()
+    candidates = []
+    prefix = f"https://github.com/{owner}/{repo}/blob/{ref}/"
+    for row in index["tree"]:
+        path = row.get("path") if type(row) is dict else None
+        if not isinstance(path, str) or len(path) > 512 or path in seen:
+            raise Hold("Unexpected GitHub metadata. No file selected.")
+        seen.add(path)
+        # Ignore symlinks, submodules, code, likely answer keys and metadata.
+        # Only display paths accepted by the same strict parser as direct links.
+        if (
+            row.get("type") != "blob"
+            or row.get("mode") != "100644"
+            or type(row.get("size")) is not int
+            or not 1 <= row["size"] <= MAX_DATA
+        ):
+            continue
+        try:
+            file_selector(prefix + path)
+        except Hold:
+            continue
+        terms = set(re.split(r"[./_-]+", path.lower()))
+        if terms & {
+            "answers",
+            "answer",
+            "solutions",
+            "solution",
+            "gold",
+            "results",
+            "secrets",
+            "keys",
+            "train",
+            "training",
+            "private",
+            "predictions",
+            "labels",
+            "config",
+            "package",
+            "metadata",
+        }:
+            continue
+        if not terms & {
+            "question",
+            "questions",
+            "prompt",
+            "prompts",
+            "tasks",
+            "test",
+            "eval",
+            "evaluation",
+            "validation",
+            "dev",
+            "problems",
+            "instructions",
+        }:
+            continue
+        candidates.append((path, row["size"]))
+        if len(candidates) > 64:
+            raise Hold("Too many possible sets. Use a direct file link.")
+    if not candidates:
+        raise Hold(
+            "No likely question file found. Try a direct GitHub JSON or JSONL link."
+        )
+    candidates.sort()
+    print(f"Public project {owner}/{repo} at {ref}")
+    print(
+        "Possible question files by name only. Check the split and license before choosing."
+    )
+    for number, (path, size) in enumerate(candidates, 1):
+        print(f"{number}. {path}  ({size:,} bytes)")
+    choice = input("Type one file number to download text, or press Enter to cancel: ")
+    if not re.fullmatch(r"[1-9][0-9]?", choice) or int(choice) > len(candidates):
+        raise Hold("No file selected. Nothing downloaded beyond metadata.")
+    return prefix + candidates[int(choice) - 1][0]
+
+
+def fetch_questions(link):
+    owner, repo, ref, name, kind = file_selector(link)
+    host = "api.github.com"
+    base = f"/repos/{owner}/{repo}"
+    ref = public_revision(owner, repo, ref)
     if len(f"https://github.com/{owner}/{repo}/blob/{ref}/{name}") > 250:
         raise Hold("The pinned GitHub path is too long.")
     raw = download(
@@ -595,11 +701,13 @@ def verify_questions(root, digest):
     return rows
 
 
-def prepare_questions(link, target):
+def prepare_questions(link, target, *, pick=False):
     if target is not None:
         require_plain(target.parent, folder=True)
         if target.exists() or target.is_symlink():
             raise Hold("Choose a fresh output directory.")
+    if pick:
+        link = pick_questions(link)
     data, receipt = fetch_questions(link)
     encoded = (json.dumps(receipt, sort_keys=True, indent=2) + "\n").encode("ascii")
     digest = hashlib.sha256(encoded).hexdigest()
@@ -710,6 +818,11 @@ def main(argv=None):
         help="request a public GitHub file list only, without preparing or running anything",
     )
     modes.add_argument(
+        "--pick-questions",
+        action="store_true",
+        help="choose a possible text question file after listing a public GitHub project",
+    )
+    modes.add_argument(
         "--questions",
         action="store_true",
         help="extract text questions only from a public GitHub JSON or JSONL file",
@@ -752,8 +865,8 @@ def main(argv=None):
             if options.link is not None
             else input("Public benchmark link (never a key): ")
         )
-        if options.questions:
-            prepare_questions(link, options.out)
+        if options.questions or options.pick_questions:
+            prepare_questions(link, options.out, pick=options.pick_questions)
             return 0
         if options.inspect:
             if options.out:

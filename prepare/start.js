@@ -9,6 +9,8 @@ const copy = byId("copy");
 const cards = document.querySelectorAll("[data-id]");
 const example =
   "https://github.com/openai/grade-school-math/blob/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/test.jsonl";
+const project = "https://github.com/openai/grade-school-math";
+let picking = false;
 let windows = false;
 let generation = 0;
 
@@ -41,6 +43,14 @@ function update() {
       link,
     ) &&
     !link.includes("..");
+  const projectMode = repository && !match && !/\.git\/?$/i.test(link);
+  byId("options").hidden = !projectMode;
+  byId("project").setAttribute(
+    "aria-pressed",
+    String(link === project && picking),
+  );
+  byId("layout").setAttribute("aria-pressed", String(projectMode && !picking));
+  byId("pick").setAttribute("aria-pressed", String(projectMode && picking));
   const file =
     valid &&
     link.length <= 250 &&
@@ -85,10 +95,19 @@ function update() {
     args = "--questions " + link;
     byId("next").textContent =
       "Up to 8 MiB and 10,000 rows. Keep the receipt hash to recheck the file offline.";
-  } else if (repository) {
+  } else if (projectMode && picking) {
+    byId("title").textContent = "Choose a file on your computer";
+    byId("summary").textContent =
+      "The starter pins the latest public commit. It lists likely JSON and JSONL files on your computer.";
+    byId("later").textContent =
+      "Check the split and license. Type one number to download that file, or press Enter to cancel.";
+    args = "--pick-questions " + link;
+    byId("next").textContent =
+      "No code runs from this project. A file name cannot confirm its format or scoring rules.";
+  } else if (projectMode) {
     byId("title").textContent = "Inspect the layout";
     byId("summary").textContent =
-      "This project has no reviewed profile. The command only reads the public GitHub file list.";
+      "The command only reads the public GitHub file list. Choose Find question files to select a text dataset.";
     byId("later").textContent =
       "Check permissions, scoring rules and isolation before connecting an agent.";
     args = "--inspect " + link;
@@ -103,14 +122,24 @@ function update() {
   input.setAttribute("aria-invalid", String(Boolean(link && !args)));
   copy.disabled = !args;
   byId("feedback").textContent = "";
-  byId("command").textContent = args
-    ? (windows ? "py -3" : "python3") + " -I -S -B prepare.py " + args
+  const command = byId("command");
+  command.textContent = args
+    ? (windows ? "py -3" : "python3") + " -I -S -B prepare.py "
     : "A valid link is required.";
+  if (args.startsWith("--")) {
+    const [option, url] = args.split(" ");
+    const flag = document.createElement("span");
+    flag.className = "option";
+    flag.textContent = option;
+    command.append(flag, " ", url);
+  } else if (args) command.append(args);
 }
 
 function choose(id, share = false) {
-  input.value =
-    id === "questions"
+  picking = id === "project";
+  input.value = picking
+    ? project
+    : id === "questions"
       ? example
       : catalog.find((row) => row.id === id).links[0];
   if (share) history.replaceState(null, "", "#" + id);
@@ -119,7 +148,11 @@ function choose(id, share = false) {
 // Only fixed example IDs can be shared. Pasted links never enter browser history.
 function selectedExample() {
   const id = location.hash.slice(1);
-  return id === "questions" || catalog.some((row) => row.id === id) ? id : null;
+  return id === "project" ||
+    id === "questions" ||
+    catalog.some((row) => row.id === id)
+    ? id
+    : null;
 }
 window.addEventListener("hashchange", () => {
   const id = selectedExample();
@@ -129,10 +162,17 @@ cards.forEach((card) =>
   card.addEventListener("click", () => choose(card.dataset.id, true)),
 );
 function edited() {
+  picking = false;
   if (selectedExample()) history.replaceState(null, "", location.pathname);
   update();
 }
 byId("example").addEventListener("click", () => choose("questions", true));
+byId("project").addEventListener("click", () => choose("project", true));
+byId("layout").addEventListener("click", edited);
+byId("pick").addEventListener("click", () => {
+  picking = true;
+  update();
+});
 input.addEventListener("input", edited);
 byId("clear").addEventListener("click", () => {
   input.value = "";
