@@ -15,7 +15,11 @@ const mock = join(dir, "db.mjs");
 writeFileSync(mock, `
 globalThis.__abfragen = [];
 globalThis.__zeilen = [];
-export const pool = { query: async (sql, werte) => { globalThis.__abfragen.push({ sql, werte }); return { rows: /^\\s*SELECT/.test(sql) ? globalThis.__zeilen : [] }; } };
+const query = async (sql, values) => {
+  globalThis.__abfragen.push({sql, values});
+  return {rows: sql.includes("RETURNING m.id") ? globalThis.__zeilen.map(item => ({...item,confirmed:true})) : []};
+};
+export const pool = {query, connect:async () => ({ query, release(){} })};
 export const logger = { info(){}, warn(){}, error(){}, debug(){} };
 `);
 const entry = join(dir, "alles.ts");
@@ -94,8 +98,9 @@ const B = "Europe/Berlin";
 // ── Alarm ────────────────────────────────────────────────────────────────
 {
   const sent = [];
-  const send = async (an, subject, text) => { sent.push({ an, betreff: subject, text }); };
+  const send = async (an, subject, text) => { sent.push({ an, betreff: subject, text, committed: globalThis.__abfragen.at(-1)?.sql === "COMMIT" }); };
   delete process.env.LUKAS_ALARM_EMAIL;
+  process.env.LUKAS_DAILY_REPORT_LANGUAGE = "de";
   globalThis.__zeilen = [{ id: 1, betreff: "Server down", text: "503 seit 10 Min" }];
   check("without a fixed address no mail", (await m.pruefeAlarme(send, 10_000_000)) === 0 && sent.length === 0);
   process.env.LUKAS_ALARM_EMAIL = "alarm@example.invalid";
@@ -103,9 +108,10 @@ const B = "Europe/Berlin";
   const n = await m.pruefeAlarme(send, 10_000_000);
   check("Urgent message triggers a mail", n === 1 && sent.length === 1);
   check("to the fixed address", sent[0]?.an === "alarm@example.invalid");
-  const idxUpdate = globalThis.__abfragen.findIndex((a) => /UPDATE lukas_meldungen SET alarmiert_at/.test(a.sql));
-  check("Marked before sending", idxUpdate > 0);
-  check("Query takes only open, urgent, unalarmed of the last 24 h", /dringend AND status='offen' AND alarmiert_at IS NULL AND created_at > now\(\) - interval '24 hours'/.test(globalThis.__abfragen[0].sql));
+  const claim = globalThis.__abfragen.find(a => a.sql.includes("UPDATE lukas_meldungen AS m SET alarmiert_at"));
+  check("Claim committed before sending", !!claim && sent[0]?.committed);
+  check("Only open urgent messages from the last day are included", /dringend AND status='offen' AND alarmiert_at IS NULL/.test(claim?.sql) && claim?.sql.includes("interval '24 hours'"));
+  check("The database also enforces a 30-minute pause", claim?.sql.includes("interval '30 minutes'") && globalThis.__abfragen.some(a => a.sql.includes("pg_advisory_xact_lock")));
   const second = await m.pruefeAlarme(send, 10_000_000 + 10 * 60_000);
   check("No second mail within 30 minutes", second === 0 && sent.length === 1);
   const third = await m.pruefeAlarme(send, 10_000_000 + 31 * 60_000);

@@ -148,8 +148,9 @@ export const libAiVoiceSessionMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libAiVoiceSessionMessages]: typeof import("./de").libAiVoiceSessionMessages[K] extends string ? string : typeof import("./de").libAiVoiceSessionMessages[K] };
 
 export const libAlarmMessages = {
-  alarmTextDashboardInboxMailAutomaticBundled: "\n\nDashboard: Inbox. This mail is automatic and bundled.",
-  checkAlertsLukasUrgentMessage: (value0: string, value1: string) => `Lukas: ${value0} urgent message ${value1}`,
+  alarmTextDashboardInboxMailAutomaticBundled: "\n\nReview these notifications in your dashboard inbox. This is an automated email.",
+  alertSubject: (count: string, single: boolean) => `Lukas · ${count} urgent notification${single ? "" : "s"}`,
+  alertIntroduction: (count: string, single: boolean) => `You have ${count} urgent notification${single ? "" : "s"}.`,
 } as const satisfies { [K in keyof typeof import("./de").libAlarmMessages]: typeof import("./de").libAlarmMessages[K] extends string ? string : typeof import("./de").libAlarmMessages[K] };
 
 export const libAskOperatorMessages = {

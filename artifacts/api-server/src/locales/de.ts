@@ -149,7 +149,8 @@ export const libAiVoiceSessionMessages = {
 
 export const libAlarmMessages = {
   alarmTextDashboardInboxMailAutomaticBundled: "\n\nDashboard: Posteingang. Diese Mail ist automatisch und gebündelt.",
-  checkAlertsLukasUrgentMessage: (value0: string, value1: string) => `Lukas: ${value0} dringende Meldung${value1}`,
+  alertSubject: (count: string, single: boolean) => `Lukas · ${count} dringende Meldung${single ? "" : "en"}`,
+  alertIntroduction: (count: string, single: boolean) => `Lukas meldet ${count} dringende Sache${single ? "" : "n"}:`,
 } as const;
 
 export const libAskOperatorMessages = {
