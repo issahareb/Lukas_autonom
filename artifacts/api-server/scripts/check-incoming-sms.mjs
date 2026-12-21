@@ -28,6 +28,7 @@ writeFileSync(
   mock,
   `const t = (name) => new Proxy({ __name: name }, { get: (o, k) => (k === "__name" ? name : String(k)) });
 export const smsNachrichten = t("sms");
+export const inArray = (field, values) => (row) => values.includes(row[field]);
 export const telefonNummern = t("nummern");
 export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const gte = (feld, wert) => (z) => z[feld] >= wert;
@@ -49,6 +50,7 @@ export const logger = {
   debug() {},
 };
 
+export const pool = {connect: async () => { throw new Error('No database in this fixture'); }};
 export const db = {
   select: () => ({
     from: (tab) => {
@@ -355,8 +357,8 @@ reset();
     !globalThis.__protokoll.join(" ").includes("IBAN"),
   );
   check(
-    "the length already - it is necessary to look",
-    /laenge/.test(globalThis.__protokoll.join(" ")),
+    "Logs record the message length without storing its contents",
+    globalThis.__protokoll.some((line) => JSON.parse(line).length === "Meine IBAN ist DE00 1234.".length),
   );
 }
 

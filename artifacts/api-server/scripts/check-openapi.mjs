@@ -91,7 +91,7 @@ function serverOperations() {
   const operations = new Set();
   for (const file of readdirSync(ROUTES_DIR).filter((d) => d.endsWith(".ts"))) {
     const source = readFileSync(join(ROUTES_DIR, file), "utf8").replace(/^\s*\/\/.*$/gm, "");
-    const muster = new RegExp(`router\\.(${METHODS.join("|")})\\(\\s*"([^"]+)"`, "g");
+    const muster = new RegExp(`(?:router|phoneWebhookRouter)\\.(${METHODS.join("|")})\\(\\s*"([^"]+)"`, "g");
     for (const hits of source.matchAll(muster)) {
       operations.add(`${hits[1]} ${normalize(hits[2])}`);
     }

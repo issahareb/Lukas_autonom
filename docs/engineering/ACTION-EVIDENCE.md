@@ -45,14 +45,14 @@ The Personal dispatcher creates a new receipt book per turn. The server selects 
 | --- | --- | --- |
 | Owner-approved order | Final structured provider response with order reference, merchant, amount, unit, quantity and SKU | Never implies shipment or payment settlement. Unbound MCP text goes to manual review. |
 | SMTP | All intended mailboxes accepted and message ID recorded | A partial response records counts and requires review. No automatic resend. |
-| ClickSend | Positive single-message acknowledgement with a provider reference | No final delivery assertion. The dashboard and agent share the same hold for ambiguous sends. |
+| ClickSend | Positive single-message acknowledgement with a provider reference | The initial receipt confirms acceptance only. A separate [dashboard check](SMS-DELIVERY.md) can confirm handset delivery. Dashboard and agent share the same hold for ambiguous sends. |
 | Twilio or Telnyx call | Dial acknowledgement with a provider call reference | No implication of connection, answer or conversation. |
 | Callback | Committed schedule ID, target and date or committed cancellation | A scheduled callback has not yet been dialed. |
 | Enterprise ClickUp | An authenticated decision and provider ID committed alongside the original intent, user, attempt, list and payload digest | A model can only submit a proposal. Review history in the installation where the proposal was made. |
 | General MCP, browser input, host commands, phone notices | Ledger reservation and tool-specific output | No general claim of a completed transaction. Check the target service. |
 | Internal goals, skills, memories and code proposals | Local state, version or proposal ID | Creating a proposal cannot certify a merge, publication or deployment. |
 
-The English and German wording checks cover common claims. They are a secondary guard with known language and ambiguity limits. A sentence may say something outside the patterns. A delivery event is a separate state and no current mail or SMS adapter asserts it. Turn receipts do not substitute for the persistent action ledger. A later status lookup is visible in the ledger and cannot retroactively credit an old turn. An answer correction cannot request another tool effect.
+The English and German wording checks cover common claims. They are a secondary guard with known language and ambiguity limits. A sentence may say something outside the patterns. A delivery event is a separate state. The original SMS or mail tool receipt cannot assert it. Turn receipts do not substitute for the persistent action ledger. A later SMS lookup is stored separately in the message history. It cannot retroactively credit an old turn. An answer correction cannot request another tool effect.
 
 ## Offline verification
 

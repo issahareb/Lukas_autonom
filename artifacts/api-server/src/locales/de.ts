@@ -1523,7 +1523,7 @@ ${value0}`,
 
 `,
   runToolImplementationNoScreenshotModelTurnedOff: "\n\n(Kein Bildschirmfoto an das Modell: vom Betreiber für diese Seite abgeschaltet.)",
-  runToolImplementationSmsOutSegment: (value0: string, value1: string, value2: string, value3: string) => `SMS an ${value0} ist raus (${value1} Segment${value2}${value3}).`,
+  runToolImplementationSmsOutSegment: (value0: string, value1: string, value2: string) => `ClickSend hat die SMS an ${value0} angenommen (${value1} Segment${value1 === "1" ? "" : "e"}${value2}). Die Zustellung ist noch nicht bestätigt.`,
   runToolImplementationSmsNotDelivered: (value0: string, value1: string) => `SMS an ${value0} nicht zugestellt: ${value1}`,
   splitMcpToolInvalidMcpToolname: (value0: string) => `Ungültiger MCP-Werkzeugname: ${value0}`,
   runMcpToolNoConnectedMcpServerAbbreviation: (value0: string) => `Kein verbundener MCP-Server mit dem Kürzel "${value0}". Er wurde entfernt, ist deaktiviert oder die Anmeldung ist abgelaufen — {{BETREIBER}} kann das im Dashboard unter "MCP" prüfen.`,
@@ -2240,6 +2240,7 @@ export const libSkillsMessages = {
 } as const;
 
 export const libSmsMessages = {
+  deliveryReview: "Bitte prüfe den SMS-Status unter Telefon. Sende die Nachricht erst erneut, wenn der Ausgang geklärt ist.",
   sendSmsWithoutTextNoTextMessage: "Ohne Text keine SMS.",
   sendSmsMessageCharactersLongAboutBecomes: (value0: string) => `Die Nachricht ist ${value0} Zeichen lang. Ab etwa 1200 wird daraus eine teure `,
   sendSmsChainDozenIndividualTextMessages: "Kette aus einem Dutzend Einzel-SMS — schreib es kürzer oder schick eine Mail.",

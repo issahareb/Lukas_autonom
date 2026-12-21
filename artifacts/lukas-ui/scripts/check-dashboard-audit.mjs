@@ -141,6 +141,66 @@ try{
         assert.deepEqual(f.errors,[]);
       } finally { await f.context.close(); }
     });
+    for (const screen of ["/", "/meldungen"]) await check(`SMS alert ${screen} ${locale} ${width}px`, async () => {
+      const f = await fixture({width,height},[],locale);
+      try {
+        const {page} = f;
+        const de = locale === "de-DE";
+        page.setDefaultTimeout(6000);
+        const notice = {id:93,betreff:"SMS #41",smsId:41,smsStatus:"failed",dringend:true,status:"offen",createdAt:stamp,antwort:null,erledigtAt:null,
+          text: de ? "Bitte prüfe den SMS-Status unter Telefon. Sende die Nachricht erst erneut, wenn der Ausgang geklärt ist."
+            : "Check the SMS status under Phone. Wait until the outcome is clear before sending again."};
+        const requests=[];
+        await page.route(/\/api\/lukas\/(meldungen|wartet|sms)(?:\/.*|\?.*)?$/, async route => {
+          const req = route.request(), address = new URL(req.url()), path = address.pathname;
+          if(req.method() !== "GET") {
+            requests.push([path, req.method(), req.postData()]);
+            return route.fulfill({json:{result:"unchanged"}});
+          }
+          if(path.endsWith("/sms")) {
+            const row={id:41,richtung:"raus",status:"SUCCESS",anbieterId:"demo-41",nummer:"+493023125041",
+              text:de ? "Der Termin am Freitag um 10 Uhr ist für Sie reserviert." : "We reserved your appointment on Friday at 10 am.",
+              createdAt:stamp,quelle:"dashboard",deliveryAt:stamp,deliveryState:"failed",deliveryCode:301};
+            return route.fulfill({json:{bereit:true, deliveryWebhookConfigured:true, nachrichten:address.searchParams.get("id")==="41"
+              ? [row] : [{...row,id:42,deliveryState:"delivered",deliveryCode:201, text:"a".repeat(155)}]}});
+          }
+          return route.fulfill({json:path.endsWith("/wartet") ? {meldungen:[notice],freigaben:[],gesamt:{meldungen:1,freigaben:0}} : [notice]});
+        });
+        await page.goto(base+screen);
+        const link=page.getByRole("link",{name:de ? "SMS prüfen" : "Review SMS", exact:true});
+        await link.waitFor();
+        await page.getByText(de ? "Zustellung fehlgeschlagen" : "Delivery failed", {exact:true}).waitFor();
+        await link.click();
+        await page.waitForURL(base+"/telefon?sms=41");
+        const dialog=page.getByRole("dialog");
+        await dialog.getByText(de ? "Zustellung fehlgeschlagen" : "Delivery failed", {exact:true}).waitFor();
+        assert.equal(await dialog.getByRole("textbox").count(),0);
+        const button=dialog.getByRole("button",{name:de ? "Zustellung prüfen" : "Check delivery",exact:true});
+        const within=async()=>{
+          await button.scrollIntoViewIfNeeded();
+          const rect=await button.boundingBox();
+          assert(rect && rect.x>=0 && rect.x+rect.width<=width);
+          assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+        };
+        await within();
+        await button.click();
+        await dialog.getByText(de ? /Status unverändert/ : /Status unchanged/).waitFor();
+        await within();
+        assert.deepEqual(requests,[["/api/lukas/sms/41/delivery","POST",null]]);
+        if(process.env.SMS_SCREENSHOT && screen==="/meldungen")
+          await page.screenshot({path:process.env.SMS_SCREENSHOT+"-"+width+".png",animations:"disabled"});
+        await dialog.getByRole("button",{name:de ? "Neueste Nachrichten anzeigen" : "Show recent messages"}).click();
+        await dialog.getByText(de ? "Zustellung ans Gerät bestätigt" : "Delivery to handset confirmed",{exact:true}).waitFor();
+        assert.ok(!page.url().includes("sms="));
+        await dialog.getByRole("textbox",{name:de ? "SMS-Text" : "SMS text",exact:true}).fill("a".repeat(159)+"€");
+        await dialog.getByText("2 SMS",{exact:true}).waitFor();
+        assert.equal(await dialog.getByText("SUCCESS",{exact:true}).count(),0);
+        assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert.deepEqual(requests,[["/api/lukas/sms/41/delivery","POST",null]]);
+        assert.deepEqual(f.errors,[]);
+      } finally { await f.context.close(); }
+    });
     await check(`Phone inbox ${locale} ${width}px`, async () => {
       const f = await fixture({width,height},[],locale);
       try {

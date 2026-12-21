@@ -107,7 +107,7 @@ LUKAS_DOMAIN=app.example.org \
   The operator starts a trial. New learned procedures stay out of prompts during evaluation.
   [Review the evidence](docs/engineering/VERIFIED-ANSWERS.md) or restore the previous release from Skills.
   The [emotion engine](artifacts/api-server/src/lib/emotion-engine.ts) turns events such as repeated failures into guidance for the next step.
-- **Check customer commitments.** Connect WhatsApp, email, SMS, [website chat](docs/engineering/VISITOR-WIDGET.md) or
+- **Check customer commitments.** Connect WhatsApp, email, [SMS with delivery reports](docs/engineering/SMS-DELIVERY.md), [website chat](docs/engineering/VISITOR-WIDGET.md) or
   [telephony](docs/TELNYX.md). The [number check](artifacts/api-server/src/lib/fact-check.ts)
   can replace unsupported prices, percentages or deadlines in website chat.
   On a call it flags them for review after they have been spoken.

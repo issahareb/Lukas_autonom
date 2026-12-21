@@ -400,7 +400,9 @@ router.get("/lukas/debug-log", async (req, res) => {
  */
 router.get("/lukas/wartet", async (_req, res) => {
   try {
-    res.json(await pending());
+    const items = await pending();
+    const { smsLinks } = await import("../lib/sms-delivery");
+    res.json({ ...items, meldungen:await smsLinks(items.meldungen) });
   } catch (err) {
     logger.error({ err }, "Waiting could not be read");
     res.status(500).json({ error: "Failed to load pending items" });
@@ -504,7 +506,8 @@ router.get("/lukas/kennzahlen", async (_req, res) => {
  */
 router.get("/lukas/meldungen", async (_req, res) => {
   try {
-    const rows = await listNotifications();
+    const { smsLinks } = await import("../lib/sms-delivery");
+    const rows = await smsLinks(await listNotifications());
     res.json(
       rows.map((m) => ({
         ...m,
@@ -542,7 +545,10 @@ router.post("/lukas/meldungen/:id/read", async (req, res) => {
   if (!Number.isInteger(id) || id < 1 || id > 2147483647) return void res.status(400).json({ error: "Invalid ID." });
   try {
     const { markReportRead } = await import("../lib/daily-report");
-    if (!await markReportRead(id)) return void res.status(409).json({ error: "No matching open daily report." });
+    const { markSmsAlertRead } = await import("../lib/sms-delivery");
+    if (!await markReportRead(id) && !await markSmsAlertRead(id)) {
+      return void res.status(409).json({ error: "No matching open notification." });
+    }
     res.json({ ok: true });
   } catch { res.status(500).json({ error: "Could not mark report as read." }); }
 });

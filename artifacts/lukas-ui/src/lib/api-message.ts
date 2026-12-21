@@ -13,6 +13,8 @@ export const apiErrorKeys = new Map<string, string>([
   ["Some files are no longer available. Review your selection before sending.","Einige Dateien sind nicht mehr verfügbar. Prüfe deine Auswahl vor dem Senden."],
   ["Invalid or incomplete file. Check its name, type and content.","Die Datei ist ungültig oder unvollständig. Prüfe Name, Format und Inhalt."],
   ["Invalid attachment ID.","Die Anhangs-ID ist ungültig."],
+  ["Invalid SMS ID.", "Ungültige SMS-ID."],
+  ["No matching open notification.", "Kein passender offener Hinweis."],
   ["No matching open daily report.", "Kein passender offener Tagesbericht."],
   ["Could not mark report as read.", "Bericht konnte nicht als gelesen markiert werden."],
   ["Cannot load phone settings.", "Telefoneinstellungen konnten nicht geladen werden."],

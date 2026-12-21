@@ -31,6 +31,7 @@ flowchart LR
 | Public chat | Keep private context and privileged tools out of the visitor session. Origin checks and rate limits do not identify an operator. |
 | Phone | Caller ID may be spoofed. A personal number used to filter enquiries does not authorize private access. See [phone access](phone-owner-access.md). |
 | Incoming SMS | Treat a claimed sender number as untrusted. Do not authorize work from an unsigned message. |
+| Outgoing SMS | A [delivery alert](engineering/SMS-DELIVERY.md) requires a verified provider lookup for a known accepted message. Acknowledging an alert cannot release an action hold. |
 | Scheduled work | Reuse only grants valid for the specific scope. Without a current user reply the agent cannot infer fresh consent. |
 
 ## Which actions can run

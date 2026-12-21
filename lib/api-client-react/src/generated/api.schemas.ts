@@ -415,9 +415,16 @@ export interface MeldungAntwort {
 }
 
 /**
- * Information Lukas needs from the operator to continue
+ * Requests for operator input and automatic notices
  */
 export interface Meldung {
+  /** Local SMS linked to an automatic delivery warning */
+  smsId?: number;
+  /**
+     * Current outcome of the linked SMS
+     * @nullable
+     */
+  smsStatus?: string | null;
   id: number;
   betreff: string;
   text: string;
@@ -438,6 +445,9 @@ export type WartendesMeldungenItem = {
   betreff: string;
   text: string;
   dringend: boolean;
+  smsId?: number;
+  /** @nullable */
+  smsStatus?: string | null;
   createdAt: string;
 };
 
@@ -1718,10 +1728,65 @@ export type StartTestCall200 = {
   meldung: string;
 };
 
-export type ListSms200NachrichtenItem = { [key: string]: unknown };
+export type CheckSmsDelivery200Result = typeof CheckSmsDelivery200Result[keyof typeof CheckSmsDelivery200Result];
+
+
+export const CheckSmsDelivery200Result = {
+  recorded: 'recorded',
+  unchanged: 'unchanged',
+  'no-report': 'no-report',
+} as const;
+
+export type CheckSmsDelivery200 = {
+  result: CheckSmsDelivery200Result;
+};
+
+export type ListSmsParams = {
+/**
+ * @minimum 1
+ * @maximum 2147483647
+ */
+id?: number;
+};
+
+/**
+ * @nullable
+ */
+export type ListSms200NachrichtenItemDeliveryState = typeof ListSms200NachrichtenItemDeliveryState[keyof typeof ListSms200NachrichtenItemDeliveryState] | null;
+
+
+export const ListSms200NachrichtenItemDeliveryState = {
+  pending: 'pending',
+  delivered: 'delivered',
+  failed: 'failed',
+  unconfirmed: 'unconfirmed',
+  conflict: 'conflict',
+} as const;
+
+export type ListSms200NachrichtenItem = {
+  id?: number;
+  richtung?: string;
+  /** Submission status */
+  status?: string;
+  /** @nullable */
+  anbieterId?: string | null;
+  /** @nullable */
+  deliveryState?: ListSms200NachrichtenItemDeliveryState;
+  /** @nullable */
+  deliveryCode?: number | null;
+  /** @nullable */
+  deliveryAt?: string | null;
+  /** @nullable */
+  deliveryCheckedAt?: string | null;
+  /** @nullable */
+  deliveryNoticeId?: number | null;
+  [key: string]: unknown;
+ };
 
 export type ListSms200 = {
   bereit: boolean;
+  /** Local token readiness only */
+  deliveryWebhookConfigured?: boolean;
   nachrichten: ListSms200NachrichtenItem[];
 };
 
@@ -1732,6 +1797,11 @@ export type SendSmsBody = {
 
 export type SendSms200 = {
   ok: boolean;
+  status?: string;
+  /** Duplicate prevented */
+  wiederholung?: boolean;
+  /** Reference for a new submission */
+  reference?: string;
   [key: string]: unknown;
  };
 

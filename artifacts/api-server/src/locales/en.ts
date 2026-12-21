@@ -1523,7 +1523,7 @@ ${value0}`,
 
 `,
   runToolImplementationNoScreenshotModelTurnedOff: "\n\n(No screenshot to the model: turned off by the operator for this page.)",
-  runToolImplementationSmsOutSegment: (value0: string, value1: string, value2: string, value3: string) => `SMS to ${value0} is out ( ${value1} segment ${value2} ${value3} ).`,
+  runToolImplementationSmsOutSegment: (value0: string, value1: string, value2: string) => `ClickSend accepted the SMS to ${value0} (${value1} segment${value1 === "1" ? "" : "s"}${value2}). Delivery is not yet confirmed.`,
   runToolImplementationSmsNotDelivered: (value0: string, value1: string) => `SMS to ${value0} not delivered: ${value1}`,
   splitMcpToolInvalidMcpToolname: (value0: string) => `Invalid MCP toolname: ${value0}`,
   runMcpToolNoConnectedMcpServerAbbreviation: (value0: string) => `No connected MCP server with the abbreviation "${value0}" has been removed, disabled or login has expired — {{BETREIBER}} can check this in the "MCP" dashboard.`,
@@ -2288,6 +2288,7 @@ export const libSkillsMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libSkillsMessages]: typeof import("./de").libSkillsMessages[K] extends string ? string : typeof import("./de").libSkillsMessages[K] };
 
 export const libSmsMessages = {
+  deliveryReview: "Check the SMS status under Phone. Wait until the outcome is clear before sending again.",
   sendSmsWithoutTextNoTextMessage: "Without text, no text message.",
   sendSmsMessageCharactersLongAboutBecomes: (value0: string) => `The message is ${value0} characters long. From about 1200, it becomes an expensive `,
   sendSmsChainDozenIndividualTextMessages: "Chain of a dozen individual text messages — write it shorter or send an email.",
