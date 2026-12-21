@@ -38,6 +38,7 @@ import { notstoppAktiv as emergencyStopActive, notstoppMeldung as emergencyStopN
 import { brauchtAktionsbuch as needsActionLedger, mitAktionsbuch as withActionLedger } from "./action-ledger";
 import { istCachebar, readOnce, leseCacheLeeren } from "./read-cache";
 import { sendeSms as sendSms } from "./sms";
+import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { completedBrowserPlan } from "./browser-receipt";
 import { bedienePage as operatePage, type Schritt as Step } from "./browser";
 import { merkeBild as recordImage, bildschirmfotoErlaubt as screenshotAllowed } from "./image-storage";
@@ -855,7 +856,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       if(e.ok && e.reference) record?.({kind:"sms",status:"accepted",destination:e.nummer,reference:e.reference});
       return e.ok
         ? localizedCopy.runToolImplementationSmsOutSegment(`${e.nummer}`, `${e.segmente}`, `${e.preis ? `, ${e.preis}` : ""}`)
-        : localizedCopy.runToolImplementationSmsNotDelivered(`${e.nummer}`, `${e.fehler ?? e.status}`);
+        : JSON.stringify({ status: "failed", code: e.status, reason: localizedCopy.runToolImplementationSmsRefused });
     }
     case "execute_on_host": {
       return await executeOnHost(
@@ -1023,14 +1024,15 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
   // Do not reintroduce tools from a previous turn or discovery for an
   // explicit, self-contained chat draft. Keep the workspace contract separate.
-  if (!isolated && inputOnlyDraft(task)) return [];
+  if (!isolated && (inputOnlyDraft(task) || parseSmsStatusQuestion(task))) return [];
+  const noSms = !isolated && omitSmsSend(task);
   const selectedValue = isolated
     ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
     : chooseTools(LUKAS_TOOLS, task);
   // Reuse the stable tool prefix within one conversation.
   const names = stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
-  const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = names.flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
+  const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = names.filter(n => !noSms || n !== "send_sms").flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
   if (!discovered && selected.length === 0) return [];
   let servers: Awaited<ReturnType<typeof activeServers>> = [];
   try {
@@ -1051,6 +1053,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   ));
   if (!discovered) return withPolicyHint(selected);
   const wanted = new Set(discovered.slice(0, 8));
+  if (noSms) wanted.delete("send_sms");
   const extra: OpenAI.Chat.Completions.ChatCompletionTool[] = [];
   for (const server of servers) {
     if (!server.enabled) continue;

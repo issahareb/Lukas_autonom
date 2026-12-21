@@ -54,6 +54,10 @@ const httpErrors = new Map([
   [429, "TOO_MANY_REQUESTS"],
 ]);
 
+export function isSmsRefusal(status: string) {
+  return refusals.has(status) || [...httpErrors.values()].includes(status);
+}
+
 type Expected = { number: string; text: string; correlation: string };
 type Submission = { status: string; reference?: string; price?: string };
 

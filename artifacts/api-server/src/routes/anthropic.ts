@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
-import { routesAnthropicMessages as localizedCopy } from "../locales/de";
+import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe } from "../locales/de";
+import { libSmsMessages as smsEn } from "../locales/en";
+import { parseSmsStatusQuestion } from "../lib/sms-status-question";
+import { saveSmsStatusReply } from "../lib/sms-status-read";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
 import { abschlussNachrichten as completionMessages, gestoppteAntwort as stoppedAnswer, ohneScheinaufrufe as withoutPseudoCalls } from "../lib/final-history";
 import { skippedForCooldown, FailedAttempts, validateToolCall } from "../lib/tool-batch";
@@ -314,6 +317,31 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // An older text-only client must never consume drafts from another tab.
     if (attachmentIds === undefined && (await db.select({ id: attachmentsTable.id }).from(attachmentsTable).where(pending).limit(1)).length) {
       return void res.status(409).json({ error: "Select the files to send or send an empty attachmentIds list." });
+    }
+    // This is a private dashboard-only lookup. A selected file or workspace
+    // request must follow the ordinary turn, including its scope checks.
+    const question = !selected.length && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
+      ? parseSmsStatusQuestion(content) : null;
+    if (question) {
+      const language = question.language ?? (req.acceptsLanguages("de","en") === "en" ? "en" : "de");
+      const copy = language === "en" ? smsEn : smsDe;
+      res.setHeader("Cache-Control", "no-store");
+      if (runningTurns.has(convId)) {
+        jobStatus("abgebrochen");
+        return void res.status(409).json({ error: copy.chatBusy });
+      }
+      runningId = convId;
+      runningTurns.set(convId, Date.now());
+      const reply = await saveSmsStatusReply(convId, content, question, language).catch(() => undefined);
+      if (!reply) {
+        jobStatus(reply === null ? "abgebrochen" : "fehler");
+        if (reply === null) return void res.status(409).json({ error: copy.chatBusy });
+        return void res.status(503).json({ error: copy.chatError });
+      }
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("X-Accel-Buffering", "no");
+      const events = [{ savedMessageId: reply.user }, { content: reply.answer }, { done: true }];
+      return void res.end(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""));
     }
     const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.

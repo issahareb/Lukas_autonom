@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { fileOnlyWorkspace, WorkspaceExitError, workspaceSchema } from "./workspace-tools";
 import type OpenAI from "openai";
 import { inputOnlyDraft, istAntwortEntwurf as isAnswerDraft, requestsPublicSearch } from "./task-requirements";
@@ -64,7 +65,7 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/verbrauch|token|budget|kosten/i, ["read_usage"]],
   [/trading|trade|bankroll/i, ["get_trading_stats"]],
   [/moltbook/i, ["get_moltbook_activity"]],
-  [/sms|nachricht.*schick/i, ["send_sms"]],
+  [/sms|nachricht.*schick|\bsend (?:a |the )?text message\b/i, ["send_sms"]],
   [/gefühl|fühl|fuehl/i, ["feel"]],
   [/gesicht|mimik|ausdruck|guck|schau.*(?:böse|boese|traurig|fröhlich)|lächel|laechel/i, ["set_expression"]],
   [/autonom|eigenständig|selbstständig|melde.*(?:betreiber|dich)|fortschritt|freigabe|blockiert/i, ["melde_dich_beim_betreiber"]],
@@ -79,7 +80,7 @@ export function isToolFreeTask(task: string): boolean {
 export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[], task?: string) {
   // Missing task context must never mean loading the complete catalogue.
   const text = task?.trim() ?? "";
-  if (isToolFreeTask(text) || inputOnlyDraft(text)) return [];
+  if (isToolFreeTask(text) || inputOnlyDraft(text) || parseSmsStatusQuestion(text)) return [];
   if (isAnswerDraft(text)) {
     return tools.filter(t => t.type === 'function' &&
       ['mcp_find_tool', 'mcp_call', 'query_memory'].includes(t.function.name));
@@ -126,6 +127,7 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
   if (/anfrag|postfach|posteingang|tokenverbrauch|anrufstatus/i.test(text) &&
       !/web|internet|recherch|quelle|öffnungszeit|wetter/i.test(text.replace(/websites?/gi, ""))) names.delete("web_search");
   if (/anfrag|postfach|posteingang/i.test(text) && !/https?:|\burl\b|verlink|webseite.*(?:les|prüf|pruef)/i.test(text)) names.delete("fetch_url");
+  if (omitSmsSend(text)) names.delete("send_sms");
   return tools.filter(t => t.type === "function" && names.has(t.function.name));
 }
 

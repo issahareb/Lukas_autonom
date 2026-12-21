@@ -127,6 +127,29 @@ A confirmed delivery belongs to the message in the dashboard. The original tool
 result and any historic answer remain unchanged. Even a confirmed delivery provides
 no evidence that the recipient opened or read the SMS.
 
+### Ask about a saved SMS in personal chat
+
+Use the entry number from **Phone → SMS**, for example `Was SMS #41 delivered?`
+or `/sms 41`. The shortcut also understands German, for example
+`Ist SMS #41 angekommen?`. `Did my last SMS arrive?` refers to the latest
+outgoing attempt across the personal installation, including an unresolved
+attempt. An incoming reply has its own entry. An ambiguous question such
+as `Was my SMS delivered?` asks for the entry number.
+
+A matching question in the private dashboard chat reads the local database.
+It does not contact the model or ClickSend, send a message, close an alert,
+consume approval, retry a held action or replace an interrupted work journal.
+The answer excludes the sender, recipient, message body and provider reference.
+It goes into the conversation history with the question. A later model turn
+can see that history. For a fresh provider lookup use **Phone → SMS → Check delivery**.
+
+The local shortcut is deliberately narrow. It applies to standalone questions
+with no selected attachments. Mixed instructions, quoted prompts, isolated
+workspaces and other channels keep their usual routing. A previous tool list
+or discovery cannot reintroduce the send tool for a recognized status query.
+A rejected submission is reported as a failed submission. A delivery failure
+requires separate delivery evidence.
+
 ## Setup
 
 1. Apply the [database migrations](../../lib/db/migrations/README.md) using the normal release procedure.
@@ -245,6 +268,7 @@ node artifacts/api-server/bench/regression/sms-delivery.mjs
 node artifacts/api-server/bench/regression/sms-submission.mjs
 node artifacts/api-server/bench/regression/sms-submission-crash.mjs
 node artifacts/api-server/bench/regression/sms-inbound.mjs
+node artifacts/api-server/bench/regression/sms-chat.mjs
 node artifacts/api-server/bench/regression/automatic-notices.mjs
 node artifacts/api-server/bench/regression/alert-batches.mjs
 node artifacts/api-server/bench/regression/message-channel.mjs

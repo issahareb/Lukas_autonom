@@ -250,6 +250,27 @@ if (!process.argv[2]) {
         }
       });
     }
+    await check("an authorized refusal is a failed submission, never a delivery claim", async () => {
+      const { executeLukasTool } = await import("../../src/lib/lukas-tools.ts");
+      const { istMisserfolg: isFailure } = await import("../../src/lib/tool-result.ts");
+      await q("INSERT INTO lukas_conversations (id, title) VALUES (9, 'example')");
+      const payload = { an: number, text: "denied via tool" };
+      denials.set(payload.text, [400, "INVALID_RECIPIENT"]);
+      await executeLukasTool("send_sms", payload, { conversationId: 9, rawUserMessage: "Sende eine SMS." });
+      assert.equal(calls.has(payload.text), false);
+      const allowed = await q(
+        "UPDATE lukas_approvals SET status='allowed', decided_at=now() WHERE conversation_id=9 RETURNING id",
+      );
+      assert.equal(allowed.rowCount, 1);
+      const output = await executeLukasTool("send_sms", payload, { conversationId: 9, rawUserMessage: "ja" });
+      assert.equal(calls.get(payload.text), 1);
+      assert.equal(isFailure(output), true);
+      assert.doesNotMatch(output, /zugestellt|delivered|49123456781/i);
+      const parsed = JSON.parse(output);
+      assert.equal(parsed.status, "failed");
+      assert.equal(parsed.code, "INVALID_RECIPIENT");
+      assert.equal((await rows(payload.text))[0].delivery_state, null);
+    });
   } finally {
     await pool.end();
   }
@@ -264,5 +285,5 @@ if (!process.argv[2]) {
         failures[0],
     );
   }
-  assert.equal(total, 47);
+  assert.equal(total, 48);
 }

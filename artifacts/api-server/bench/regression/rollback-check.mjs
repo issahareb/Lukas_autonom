@@ -50,6 +50,7 @@ try {
     assert(different.changed.includes("lib/db/deploy.mjs"));
     for (const file of [
       "lib/sms.ts", "lib/sms-delivery.ts", "lib/sms-gateway.ts", "lib/sms-inbound.ts", "routes/phone.ts",
+      "lib/sms-status-question.ts", "lib/sms-status-read.ts", "routes/anthropic.ts",
       "lib/notification-transaction.ts", "lib/notification-policy.ts",
       "lib/notify.ts", "lib/merge-notifications.ts", "lib/daily-report.ts", "lib/alarm.ts", "routes/lukas.ts",
     ]) {
