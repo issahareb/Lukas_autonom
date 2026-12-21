@@ -116,6 +116,9 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal im Alltag
 
+- **[Meinen Tag anzeigen](docs/engineering/PERSONAL-DAY.md).** Die Startseite zeigt fällige Rückrufe, offene Freigaben und geplante
+  Aufgaben in der Zeitzone deines Geräts. Im Chat nutzen `/today` (Englisch) und `/heute` (Deutsch)
+  ohne weitere Angaben die Berliner Zeit. Die Übersicht braucht keinen Modellaufruf.
 - **Spezialisten koordinieren.** Personal bietet [über 40 Werkzeuge](artifacts/api-server/src/lib/lukas-tool-catalog.ts)
   und [9 vordefinierte Rollen](artifacts/api-server/src/lib/subagent-profiles.ts)
   von der Recherche bis zur Codeprüfung. Über [MCP](artifacts/api-server/src/lib/mcp.ts)

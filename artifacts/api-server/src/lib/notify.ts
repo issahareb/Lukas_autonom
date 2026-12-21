@@ -132,13 +132,19 @@ export async function notifyWebsiteEnquiry(opts: {
  * then the oldest.
  */
 export async function pendingNotifications(limit = 5): Promise<Notice[]> {
+  return (await pendingNoticePage(limit)).items;
+}
+
+/** Slice and count the same read even if another tab resolves a notice mid-request. */
+export async function pendingNoticePage(limit = 5, now = Date.now()) {
   const rows = await db
     .select()
     .from(notifications)
     .where(eq(notifications.status, "offen"))
     .orderBy(desc(notifications.dringend), asc(notifications.createdAt));
-  return rows.sort((a, b) => Number(noticeIsStale(a)) - Number(noticeIsStale(b)) ||
+  const items = rows.sort((a, b) => Number(noticeIsStale(a, now)) - Number(noticeIsStale(b, now)) ||
     Number(b.dringend) - Number(a.dringend) || a.createdAt.getTime() - b.createdAt.getTime()).slice(0, limit);
+  return { items, total: rows.length };
 }
 
 export async function confirmNotice(id: number): Promise<Notice> {

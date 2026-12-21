@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
-import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe } from "../locales/de";
-import { libSmsMessages as smsEn } from "../locales/en";
+import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe } from "../locales/de";
+import { libSmsMessages as smsEn, dayMessages as dayEn } from "../locales/en";
+import { parseDayCommand, saveDayReply } from "../lib/day-briefing";
 import { parseSmsStatusQuestion } from "../lib/sms-status-question";
 import { saveSmsStatusReply } from "../lib/sms-status-read";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
@@ -322,13 +323,28 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (attachmentIds === undefined && (await db.select({ id: attachmentsTable.id }).from(attachmentsTable).where(pending).limit(1)).length) {
       return void res.status(409).json({ error: "Select the files to send or send an empty attachmentIds list." });
     }
-    // This is a private dashboard-only lookup. A selected file or workspace
-    // request must follow the ordinary turn, including its scope checks.
+    // An explicit day command is always a private read. A bad zone or a file
+    // must not route it or the owner's records to the normal model path.
+    const day = parseDayCommand(content);
+    if (day) {
+      res.setHeader("Cache-Control", "no-store");
+      const copy = day.language === "en" ? dayEn : dayDe;
+      if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" || req.body.fallstudie) {
+        jobStatus("abgebrochen");
+        return void res.status(403).json({ error: copy.disabled });
+      }
+      if (!day.timeZone || selected.length) {
+        jobStatus("abgebrochen");
+        return void res.status(400).json({ error: copy.invalid });
+      }
+    }
+    // SMS status with a selected file or workspace request follows the
+    // ordinary turn, including its scope checks.
     const question = !selected.length && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
       ? parseSmsStatusQuestion(content) : null;
-    if (question) {
-      const language = question.language ?? (req.acceptsLanguages("de","en") === "en" ? "en" : "de");
-      const copy = language === "en" ? smsEn : smsDe;
+    if (day || question) {
+      const language = day?.language ?? question?.language ?? (req.acceptsLanguages("de","en") === "en" ? "en" : "de");
+      const copy = day ? (language === "en" ? dayEn : dayDe) : (language === "en" ? smsEn : smsDe);
       res.setHeader("Cache-Control", "no-store");
       if (runningTurns.has(convId)) {
         jobStatus("abgebrochen");
@@ -336,7 +352,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       }
       runningId = convId;
       runningTurns.set(convId, Date.now());
-      const reply = await saveSmsStatusReply(convId, content, question, language).catch(() => undefined);
+      const reply = await (day
+        ? saveDayReply(convId, content, { language, timeZone: day.timeZone! })
+        : saveSmsStatusReply(convId, content, question!, language)).catch(() => undefined);
       if (!reply) {
         jobStatus(reply === null ? "abgebrochen" : "fehler");
         if (reply === null) return void res.status(409).json({ error: copy.chatBusy });

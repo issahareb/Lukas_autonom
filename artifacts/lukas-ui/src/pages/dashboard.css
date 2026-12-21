@@ -66,6 +66,15 @@
 .home-composer-actions { display: flex; align-items: center; gap: 6px; }
 .home-attach { border: 0; background: transparent; color: var(--hd-muted); width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; transition: background var(--dur-fast), color var(--dur-fast); }
 .home-attach:hover { background: var(--hd-hover); color: var(--hd-ink); }
+.home-day { grid-column: 1 / -1; position: relative; z-index: 1; margin: -10px 0 -8px; }
+.home-day button {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px;
+  padding: 6px 12px; border: 0; border-radius: 20px; background: transparent;
+  color: var(--hd-ink); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.home-day button:hover { background: var(--hd-hover); }
+.home-day button:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+.home-day p { color: var(--bad); font-size: 14px; margin: 0 0 4px; }
 .home-speak, .home-send {
   display: grid;
   place-items: center;

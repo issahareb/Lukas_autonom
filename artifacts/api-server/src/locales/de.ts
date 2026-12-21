@@ -2248,6 +2248,26 @@ export const libSkillsMessages = {
   skillDraftSkillDesignVCreatedWill: (value0: string, value1: string, value2: string) => `Skill-Entwurf #${value0} "${value1}" v${value2} angelegt. Aktiv wird er erst, wenn {{BETREIBER}} ihn im Dashboard freigibt.`,
 } as const;
 
+export const dayMessages = {
+  today: "Heute", asOf: "Stand", next: "Als Nächstes",
+  stop: "Not-Stopp aktiv. Ein geplanter Eintrag bestätigt keine Ausführung.",
+  approvals: (pending:number,expiring:number) => `Offene Freigaben · ${pending}, davon heute fällig · ${expiring}`,
+  phone: (fresh:number,inProgress:number) => `Telefonanfragen · ${fresh} neu, ${inProgress} in Bearbeitung`,
+  uncertain: (n:number) => `Unklare Rückrufversuche heute · ${n}. Bitte vor einem erneuten Anruf den Verlauf prüfen.`,
+  missed: (n:number) => `Verpasste Rückrufe heute · ${n}`,
+  due: (calls:number,jobs:number) => `Fällig oder überfällig · Rückrufe ${calls}, Daueraufträge ${jobs}`,
+  callback: "Geplanter Rückruf",
+  schedule: (id:number) => `Dauerauftrag #${id}`,
+  approval: (id:number) => `Freigabe #${id} läuft ab`,
+  empty: "Hier steht heute kein weiterer Termin an.",
+  more: (n:number) => `Heute stehen noch ${n} weitere Einträge an.`,
+  source: "Nur lokale Daten. Je Dauerauftrag der nächste Termin. Kein externer Kalender abgefragt, keine Aktion ausgelöst.",
+  invalid: "Schreibe /heute oder z. B. /heute Europe/Berlin und lass die Dateien abgewählt.",
+  disabled: "Diese private Übersicht ist im Arbeitsbereich oder Test nicht verfügbar.",
+  chatBusy: "Hier läuft noch eine Aufgabe. Warte bitte, bis sie fertig ist.",
+  chatError: "Die Tagesübersicht ließ sich nicht verlässlich abrufen oder speichern. Bitte erneut versuchen.",
+} as const;
+
 export const libSmsMessages = {
   chatIncoming: "Das ist eine eingegangene SMS. Sie belegt keine Zustellung einer ausgehenden Nachricht.",
   chatUnknown: "Der Versand ist unklar. Prüfe den Verlauf bei ClickSend, bevor du erneut sendest.",

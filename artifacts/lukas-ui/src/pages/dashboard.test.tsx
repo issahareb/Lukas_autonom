@@ -66,10 +66,13 @@ vi.mock("@workspace/api-client-react", () => ({
 vi.mock("@/components/pending-actions", () => ({ NeedsAttention: () => null }));
 
 import Dashboard from "./dashboard";
-import { readHandoff } from "@/lib/chat-draft";
+import { clearHandoff, queueChat, readHandoff } from "@/lib/chat-draft";
+import { LanguageProvider } from "@/lib/i18n";
 
 beforeEach(() => {
   navigated.length = 0;
+  const pending = readHandoff();
+  if (pending) clearHandoff(pending.id);
   sessionStorage.clear();
   Object.assign(voiceStand, {
     status: "aus",
@@ -81,11 +84,59 @@ beforeEach(() => {
   });
 });
 
+describe("Private day shortcut", () => {
+  for (const [language, name, prefix] of [
+    ["de", "Meinen Tag anzeigen", "/heute"],
+    ["en", "Show my day", "/today"],
+  ] as const) {
+    it(`uses the device time zone in ${language} without activating the mic`, async () => {
+      const user = userEvent.setup();
+      render(<LanguageProvider start={language}><Dashboard /></LanguageProvider>);
+      await user.click(screen.getByRole("button", { name }));
+      expect(navigated).toEqual(["/chat"]);
+      expect(readHandoff()).toMatchObject({
+        content: `${prefix} ${Intl.DateTimeFormat().resolvedOptions().timeZone}`, mode: "send",
+      });
+      expect(voiceStand.starten).not.toHaveBeenCalled();
+    });
+  }
+
+  it("does not interrupt a written draft, a call or a pending connection", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Dashboard />);
+    const shortcut = () => screen.queryByRole("button", { name: "Meinen Tag anzeigen" });
+    expect(shortcut()).toBeTruthy();
+    await user.type(screen.getByRole("textbox"), "keep this");
+    expect(shortcut()).toBeNull();
+    await user.clear(screen.getByRole("textbox"));
+    expect(shortcut()).toBeTruthy();
+    voiceStand.status = "verbindet";
+    rerender(<Dashboard />);
+    expect(shortcut()).toBeNull();
+    Object.assign(voiceStand, { aktiv: true, status: "hoert" });
+    rerender(<Dashboard />);
+    expect(shortcut()).toBeNull();
+    expect(readHandoff()).toBeNull();
+  });
+
+  it("does not replace or send an older handoff", async () => {
+    const user = userEvent.setup();
+    const pending = queueChat("do not send", "draft");
+    render(<Dashboard />);
+    await user.click(screen.getByRole("button", { name: "Meinen Tag anzeigen" }));
+    expect(navigated).toEqual([]);
+    expect(readHandoff()).toEqual(pending);
+    expect(screen.getByRole("alert").textContent).toContain("Chat");
+  });
+});
+
 describe("Startseite", () => {
   it("Shows the character in peace as long as nothing is going", () => {
     render(<Dashboard />);
     expect(document.querySelector('.home-character [data-mood="idle"]')).toBeTruthy();
     expect(screen.getByLabelText("Lukas wartet")).toBeTruthy();
+    // The shell cannot confirm a successful inbox read on its own.
+    expect(screen.queryByText(/Alles erledigt/)).toBeNull();
   });
 
   it("shows 'listen' and 'speak' exactly when it is so", () => {

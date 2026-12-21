@@ -213,6 +213,43 @@ describe("Waiting for you", () => {
 
 describe("home inbox integrity", () => {
   const data = { meldungen: [notice], freigaben: [approval], gesamt: { meldungen: 1, freigaben: 1 } };
+  it("only confirms an empty compact inbox after a complete response", async () => {
+    const onCount = vi.fn();
+    withAnswer(leer);
+    render(<NeedsAttention kompakt onCount={onCount} />);
+    expect(screen.queryByText(/Alles erledigt/)).toBeNull();
+    expect(await screen.findByText(/Alles erledigt/)).toBeInTheDocument();
+    expect(onCount).toHaveBeenLastCalledWith(0);
+  });
+
+  it.each([
+    { meldungen: [], freigaben: [] },
+    { ...leer, gesamt: { meldungen: 0, freigaben: 3 } },
+    { ...leer, gesamt: { meldungen: -1, freigaben: 1 } },
+    { ...leer, gesamt: { meldungen: 0, freigaben: "0" } },
+    { ...leer, freigaben: [approval] },
+    { ...data, meldungen: [null] },
+    { ...data, freigaben: [{ ...approval, id: -1 }] },
+    { ...data, meldungen: [{ ...notice, createdAt: "not a date" }] },
+    { ...data, freigaben: [approval, approval], gesamt: { meldungen: 1, freigaben: 2 } },
+  ])("rejects incomplete or contradictory counts on the dashboard", async (response) => {
+    const onCount = vi.fn();
+    withAnswer(response);
+    render(<NeedsAttention kompakt onCount={onCount} />);
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByText(/Alles erledigt/)).toBeNull();
+    expect(onCount).not.toHaveBeenCalledWith(0);
+  });
+
+  it("counts the whole compact queue even when only a sample is shown", async () => {
+    const onCount = vi.fn();
+    withAnswer({ ...data, gesamt: { meldungen: 3, freigaben: 4 } });
+    render(<NeedsAttention kompakt onCount={onCount} />);
+    await screen.findByText(notice.betreff);
+    expect(onCount).toHaveBeenLastCalledWith(7);
+    expect(screen.queryByText(/Alles erledigt/)).toBeNull();
+  });
+
   it.each([["email_send","Allow once","allow"],["mcp__office__preview","Allow for this task","allow-auftrag"]])("keeps the original message and tool arguments while localizing %s", async (tool,label,path) => {
     const calls = withAnswer({...data,freigaben:[{...approval,tool}]});
     render(<LanguageProvider start="en"><NeedsAttention /></LanguageProvider>);

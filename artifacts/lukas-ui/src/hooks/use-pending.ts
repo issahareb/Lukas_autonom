@@ -16,17 +16,36 @@ let currentPending: Pending | null = null;
 const listener = new Set<() => void>();
 const set = (w: Pending | null) => { currentPending = w; listener.forEach((h) => h()); };
 
-const valid = (d: unknown): d is Pending =>
-  !!d && typeof d === "object" && Array.isArray((d as Pending).meldungen) && Array.isArray((d as Pending).freigaben) &&
-  typeof (d as Pending).gesamt?.meldungen === "number";
+/** Validate the displayed records and total together before confirming an empty queue. */
+export function validInboxPage(value: unknown): value is Pending {
+  const page = value as Pending | null;
+  if (!page) return false;
+  const validTime = (time: unknown) => typeof time === "string" && Number.isFinite(Date.parse(time));
+  for (const key of ["meldungen", "freigaben"] as const) {
+    const list = page[key];
+    const total = page.gesamt?.[key];
+    if (!Array.isArray(list) || !Number.isSafeInteger(total) || total < list.length ||
+        (list.length === 0 && total !== 0)) return false;
+    const ids = new Set<number>();
+    for (const item of list) {
+      if (!Number.isSafeInteger(item?.id) || item.id < 1 || ids.has(item.id)) return false;
+      ids.add(item.id);
+    }
+  }
+  return Number.isSafeInteger(page.gesamt.meldungen + page.gesamt.freigaben)
+    && page.meldungen.every(item => typeof item.betreff === "string" && typeof item.text === "string"
+      && typeof item.dringend === "boolean" && validTime(item.createdAt))
+    && page.freigaben.every(item => typeof item.tool === "string" && typeof item.riskTier === "string"
+      && typeof item.argumentsPreview === "string" && validTime(item.expiresAt));
+}
 
 export async function updatePending() {
   try {
     const token = localStorage.getItem("lukas_token");
     const r = await fetch(`${BASE}/api/lukas/wartet`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     const d = r.ok ? await r.json() : null;
-    if (valid(d)) set(d);
-  } catch { /* Die letzte gültige Zahl bleibt stehen. */ }
+    if (validInboxPage(d)) set(d);
+  } catch { /* Keep the last known count. It does not confirm the inbox is clear. */ }
 }
 
 export function usePending() {
