@@ -272,6 +272,7 @@ jobs:
           node bench/check-runner-status.mjs
           node --test bench/comparison.test.mjs
           python3 -I -B -m unittest discover -s bench/paired
+          python3 -I -S -B -m unittest discover -s bench/tau2
           node --test bench/memory-measurement.test.mjs
           node --test bench/integration/integration.test.mjs
           node --test bench/regression/*.test.mjs
