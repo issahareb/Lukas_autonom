@@ -32,7 +32,7 @@
         </svg>
         L.U.K.A.S.
       </a>
-      <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/README.md">Reviewer guide</a>
+      <a href="https://github.com/issahareb/Lukas_autonom/blob/c443a72ca00fe6f0da8252b9de354fcb0d86c1e9/bench/README.md">Reviewer guide</a>
     </header>
     <main>
       <p class="eyebrow">Independent review</p>
@@ -44,7 +44,7 @@
       </p>
       <noscript
         >JavaScript is off.
-        <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/README.md"
+        <a href="https://github.com/issahareb/Lukas_autonom/blob/c443a72ca00fe6f0da8252b9de354fcb0d86c1e9/bench/README.md"
           >Follow the command-line guide.</a
         ></noscript
       >
@@ -145,7 +145,7 @@
               </svg>
               Save prepare.py
             </a>
-            <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/prepare.py">Read source</a>
+            <a href="https://github.com/issahareb/Lukas_autonom/blob/c443a72ca00fe6f0da8252b9de354fcb0d86c1e9/bench/prepare.py">Read source</a>
           </div>
           <h2><span>2</span>Run from that folder</h2>
           <div class="platform" role="group" aria-label="Operating system">
@@ -175,17 +175,17 @@
           <p>
             Includes the tool-call interface, τ² and restricted Harbor file
             checks.
-            <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/artifacts/api-server/bench/swe/claw/README.md"
+            <a href="https://github.com/issahareb/Lukas_autonom/blob/c443a72ca00fe6f0da8252b9de354fcb0d86c1e9/artifacts/api-server/bench/swe/claw/README.md"
               >Claw-SWE setup</a
             >
             uses the full repository.
           </p>
         </div>
         <div class="kit-links">
-          <a id="kit" class="primary" href="lukas-review-4a40563bee26.zip" download="lukas-review-4a40563bee26.zip"
-            >Get adapter ZIP · 408 KB</a
+          <a id="kit" class="primary" href="lukas-review-c443a72ca00f.zip" download="lukas-review-c443a72ca00f.zip"
+            >Get adapter ZIP · 416 KB</a
           >
-          <a id="kit-guide" href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/REVIEW.md"
+          <a id="kit-guide" href="https://github.com/issahareb/Lukas_autonom/blob/c443a72ca00fe6f0da8252b9de354fcb0d86c1e9/bench/REVIEW.md"
             >Review source and setup</a
           >
         </div>
@@ -202,25 +202,36 @@
           The starter never installs dependencies, runs task code, contacts a
           model or reports results. A separate evaluation can incur provider
           costs and send prompts to your chosen model. Check the
-          <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/README.md">reviewer guide</a> first.
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/c443a72ca00fe6f0da8252b9de354fcb0d86c1e9/bench/README.md">reviewer guide</a> first.
         </p>
       </details>
       <details>
         <summary>Verify the downloads</summary>
         <p>
-          Compare the SHA-256 digest of <code>prepare.py</code> with the value
-          below and confirm the source in
-          <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/prepare.py">commit 4a40563bee26</a>. A checksum
-          from this page only confirms you downloaded the same file.
+          Before opening either download, obtain and inspect a clean copy of
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/c443a72ca00fe6f0da8252b9de354fcb0d86c1e9/bench/build_review.py">commit c443a72ca00f</a>
+          independently. Keep the download one directory above that source
+          folder. From the trusted folder, run the matching command. On Windows,
+          replace <code>python3</code> with <code>py -3</code>.
         </p>
-        <code class="digest" id="script-hash">d98411f7ed2f2813a70ca88103c2714e5314609f4061bad442ab86d87c08a2fc</code>
+        <p><strong>Starter script</strong></p>
+        <code class="digest" id="check-starter">python3 -I -S -B bench/build_review.py --check-starter ../prepare.py</code>
+        <p>Starter SHA-256</p>
+        <code class="digest" id="script-hash">927e9d8a046ff34261624a604718e7495016db02b85daf911eb94a1d7874f54e</code>
+        <p><strong>Adapter ZIP</strong></p>
+        <code class="digest" id="check-kit">python3 -I -S -B bench/build_review.py --revision c443a72ca00fe6f0da8252b9de354fcb0d86c1e9 --check-zip ../lukas-review-c443a72ca00f.zip</code>
+        <p>ZIP SHA-256</p>
+        <code class="digest" id="kit-hash">5e4542bcdfb8e3e92cbe881ceb82181b45ee292a9880d499a949af561b742c27</code>
         <p>
-          Adapter ZIP · SHA-256 ·
-          <a href="https://github.com/issahareb/Lukas_autonom/blob/4a40563bee268c2bdc5610431604578d0f39dd0b/bench/build_review.py"
-            >Rebuild from the same commit</a
+          The offline checks compare bytes without opening the ZIP as an archive
+          or executing the download. <code>MATCH</code> means the bytes agree
+          with your local source. Stop on any error. A checksum from this page
+          alone cannot establish trust.
+          <a
+            href="https://github.com/issahareb/Lukas_autonom/blob/c443a72ca00fe6f0da8252b9de354fcb0d86c1e9/bench/REVIEW.md#compare-the-download-before-using-it"
+            >Verification guide</a
           >
         </p>
-        <code class="digest" id="kit-hash">cd05e96d9398369d9fde52ff33fec42ff05ff1553234322d052a6a28965b291d</code>
       </details>
     </main>
     <footer>
