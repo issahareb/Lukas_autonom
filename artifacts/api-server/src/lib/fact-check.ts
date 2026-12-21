@@ -73,9 +73,9 @@ export class Satzpuffer {
   }
 }
 
-function ersatzSentence(sentence: string): string {
+function ersatzSentence(sentence: string, language?: "en" | "de"): string {
   const leer = sentence.match(/\s*$/)?.[0] ?? "";
-  if (/\b(the|and|you|price|costs?|days?|within)\b/i.test(sentence)) {
+  if (language === "en" || /\b(the|and|you|price|costs?|days?|within)\b/i.test(sentence)) {
     return "I can't confirm that exact figure here — it's best clarified personally." + (leer || " ");
   }
   return localizedCopy.ersatzSentenceCanNotGiveExactValue + (leer || " ");
@@ -87,14 +87,14 @@ export type Fund = { satz: string; fehlend: string[] };
  * Filter for a streamed channel. push() returns what is allowed out; a set is not output until it is
  * complete and checked.
  */
-function factsFilter(sources: string[], atFund: (f: Fund) => void) {
+function factsFilter(sources: string[], atFund: (f: Fund) => void, language?: "en" | "de") {
   const known = knownNumbers(...sources);
   const puffer = new Satzpuffer();
   const check = (sentences: string[]) => sentences.map((s) => {
     const missing = checkSentence(s, known);
     if (!missing) return s;
     atFund({ satz: s.trim(), fehlend: missing });
-    return ersatzSentence(s);
+    return ersatzSentence(s, language);
   }).join("");
   return {
     push: (piece: string) => check(puffer.push(piece)),

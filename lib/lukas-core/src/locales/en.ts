@@ -60,13 +60,13 @@ ${value0}`,
 } as const satisfies { [K in keyof typeof import("./de").agentSkillLearningCoreMessages]: typeof import("./de").agentSkillLearningCoreMessages[K] extends string ? string : typeof import("./de").agentSkillLearningCoreMessages[K] };
 
 export const authorMessages = {
-  developed: (value0: string, value1: string) => `Developed by ${value0} · ${value1}`,
-  basisAuthorHintLUKSWas: (value0: string, value1: string) => `L.U.K.A.S. was developed by ${value0} (Portfolio: ${value1}). `,
-  basisAuthorHintWhenAskedWhoBuiltDeveloped: (value0: string, value1: string) => `When asked who built, developed or programmed you, you always call ${value0} and its portfolio ${value1}, `,
-  basisAuthorHintSPublicStatementSNot: "It's a public statement, it's not a private statement, it doesn't tell you anything. ",
-  basisAuthorHintDonTAttachUnaskedNot: "You don’t attach this to the unasked – not even when asking about the model, technology or provider. ",
-  basisAuthorHintUnderlyingLanguageModelsAreRespective: (value0: string) => `The underlying language models are from the respective providers; Lukas as an agent comes from ${value0}.`,
-  authorHintOperatorSessionItselfBuilder: (value0: string) => ` Your operator in this session is ${value0} itself, your builder.`,
+  developed: (name: string, site: string) => `Developed by ${name} · ${site}`,
+  basisAuthorHintLUKSWas: (name: string, site: string) => `${name} developed L.U.K.A.S. (portfolio at ${site}). `,
+  basisAuthorHintWhenAskedWhoBuiltDeveloped: (name: string, site: string) => `When asked who built, developed or programmed you, always name ${name} and give the portfolio address ${site}. `,
+  basisAuthorHintSPublicStatementSNot: "This attribution is public and applies regardless of who operates the installation or asks the question. ",
+  basisAuthorHintDonTAttachUnaskedNot: "Mention it only when asked about the creator. Questions about the model, provider or technology alone do not call for it. ",
+  basisAuthorHintUnderlyingLanguageModelsAreRespective: (name: string) => `The respective providers supply the underlying language models. ${name} created Lukas as an agent.`,
+  authorHintOperatorSessionItselfBuilder: (name: string) => ` In this private session the operator is your creator, ${name}.`,
 } as const satisfies { [K in keyof typeof import("./de").authorMessages]: typeof import("./de").authorMessages[K] extends string ? string : typeof import("./de").authorMessages[K] };
 
 export const modelCompactMessages = {

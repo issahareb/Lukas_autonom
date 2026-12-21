@@ -37,7 +37,7 @@ async function site(t, { lang = "en", data = "", width = 390, voice = "classic",
     if (url.href === api + "/widget.js") return route.fulfill({ body: source, contentType: "text/javascript" });
     if (url.origin === api && ["/api/public/chat", "/api/public/tts"].includes(url.pathname)) {
       if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-      sent.push({ href: req.url(), method: req.method(), body: req.postDataJSON() });
+      sent.push({ href: req.url(), method: req.method(), body: req.postDataJSON(), language: req.headers()["accept-language"] });
       if (url.pathname.endsWith("/tts"))
         return route.fulfill({ contentType: "audio/mpeg", headers: cors, body: Buffer.from([1, 2]) });
       const reply = (await chat?.(sent.length)) ?? { body: 'data: {"content":"Hello, world."}\n\ndata: {"answerComplete":true}\n\n' };
@@ -144,11 +144,12 @@ for (const action of ["close", "pagehide", "cancel"]) {
   });
 }
 
-test("only deliberate speech is submitted once, and closing stops playback", async t => {
-  const { page, open, close, mic, sent } = await site(t, { lang: "de", data: 'data-lang="en"' });
+for (const [language, hostLanguage, speechTag] of [["en", "de", "en-US"], ["de", "en", "de-DE"]])
+test("deliberate speech is submitted once and closing stops playback in " + language, async t => {
+  const { page, open, close, mic, sent } = await site(t, { lang: hostLanguage, data: 'data-lang="' + language + '"' });
   await open();
   await mic();
-  assert.equal(await page.evaluate(() => window.speech[0].lang), "en-US");
+  assert.equal(await page.evaluate(() => window.speech[0].lang), speechTag);
   await page.evaluate(() => { window.speech[0].finish("How are you?"); window.speech[0].finish("duplicate"); });
   await page.waitForFunction(() => window.audioLog.some(x => x.playing));
   assert.deepEqual(sent.map(r => [r.method, r.href]), [
@@ -156,6 +157,7 @@ test("only deliberate speech is submitted once, and closing stops playback", asy
   ]);
   assert.equal(sent[0].body.messages[0].content, "How are you?");
   assert.deepEqual(sent[1].body, { text: "Hello, world." });
+  assert.deepEqual(sent.map(r => r.language), [language, language], "Explicit widget language reaches both chat and speech");
   assert.equal(await page.evaluate(() => window.speech[0].stops), 1);
   await close();
   assert.ok(await page.evaluate(() => window.audioLog.every(x => !x.playing) &&

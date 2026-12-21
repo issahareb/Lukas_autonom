@@ -73,7 +73,29 @@ try {
   assert.equal('extra' in card, false);
   assert.equal(v.bereinigeKontaktkarte({ zusammenfassung: 'kurz' }), null);
 
-  // 4 + 5: true route, model provider as a dummy — — —
+  const alternate = v.websiteChatPrompt(undefined, 'en');
+  for (const token of ['OFFERS AND PRICES', 'Website ab 990 €', 'BEISPIEL STUDIO', 'beispiel.de', '+49 30 123456',
+    'HANDLING OBJECTIONS', 'PRICING AUTHORITY', 'TOPIC BOUNDARIES', 'kontaktkarte', '112', 'Issa Hareb', 'issahareb.me']) {
+    assert.ok(alternate.includes(token), token);
+  }
+  assert.doesNotMatch(alternate, /Einkauf 400|Bei-schpiel|{{BETREIBER|FIRMENWISSEN|smelts|intrana/);
+  assert.equal(alternate, v.websiteChatPrompt(undefined, 'en'));
+  assert.equal(chat, v.websiteChatPrompt());
+  assert.equal(tel, v.telefonVertrieb());
+
+  const contact = { name: 'Sofía Narváez', email: 'sofia@example.org', telefon: '+12025550129',
+    zusammenfassung: 'Someone requested a call.', naechster_schritt: 'Rückruf' };
+  const draft = messages => v.bereinigeKontaktkarte(contact, 'en', messages);
+  const approved = draft(['I am Sofi\u0301a Narva\u0301ez.', 'Email: SOFIA@EXAMPLE.ORG. Call +1 (202) 555-0129.']);
+  assert.deepEqual([approved.name, approved.email, approved.telefon], [contact.name, contact.email, contact.telefon]);
+  assert.equal(approved.leistung, 'Undecided');
+  const unrelated = draft(['For Ana Sofía Narváezson. Write to xsofia@example.org. Phone +1 (202) 555-01299.']);
+  assert.deepEqual([unrelated.name, unrelated.email, unrelated.telefon], ['', '', '']);
+  assert.equal(v.bereinigeKontaktkarte({ ...contact, naechster_schritt: 'Already delivered' }, 'en', []), null);
+  const mixed = draft(['My name is Sofía Narváez. Email: sofia@example.org.']);
+  assert.deepEqual([mixed.name, mixed.email, mixed.telefon], [contact.name, contact.email, '']);
+
+  // Exercise the HTTP route with a local provider double.
   const calls = [];
   let mode = 'karte';
   const fake = {
@@ -86,6 +108,7 @@ try {
         if (a.path === 'db') return { contents: `export const db = {}; export const memoriesTable = {};` };
         return { contents: `
           export const buildPublicSystemPrompt = async () => 'PORTFOLIO';
+          export const currentWebsitePrompt = async (lang) => ({ prompt: lang === 'en' ? 'Read 1.299 carefully, then consider 5 points.' : 'PORTFOLIO', sources: [] });
           export const anfrageVonWebsite = async () => ({ id: 1 });
           export const recordDebugEvent = () => {};
           export const logger = { info(){}, warn(){}, error(){} };
@@ -116,7 +139,7 @@ try {
         return;
       }
     }
-    return body.stream ? stream() : { choices: [{ message: { content: 'Folgefrage?' } }] };
+    return body.stream ? stream() : { choices: [{ message: { content: 'Folgefrage?' }, finish_reason: 'stop' }] };
   };
   process.env.LUKAS_VERTRIEBS_CHAT_ORIGINS = 'https://agentur.example';
   process.env.LUKAS_WIDGET_HOSTS = 'portfolio.example';
@@ -127,7 +150,12 @@ try {
   const app = express(); app.use(express.json()); app.use('/api', router);
   const server = http.createServer(app); await new Promise(r => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}/api/public/chat`;
-  const post = (origin, ip) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Real-IP': ip }, body: JSON.stringify({ messages: [{ role: 'user', content: 'Ich will einen Shop, schick mir ein Angebot' }] }) }).then(async r => ({ status: r.status, text: await r.text() }));
+  const post = (origin, ip, language = 'de', messages = [
+    { role: 'user', content: 'Ich will einen Shop, schick mir ein Angebot. Meine Adresse ist a@b.de' }
+  ]) => fetch(url, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Real-IP': ip, 'Accept-Language': language },
+    body: JSON.stringify({ messages }),
+  }).then(async r => ({ status: r.status, text: await r.text() }));
   try {
     const agency = await post('https://agentur.example', '203.0.113.20');
     assert.equal(agency.status, 200);
@@ -138,7 +166,43 @@ try {
     assert.ok(agency.text.includes('prüf sie kurz'), 'card without text gets a sentence');
     assert.ok(agency.text.includes('answerComplete'));
 
-    mode = 'text'; calls.length = 0;
+    calls.length = 0;
+    const missingEmail = await post('https://agentur.example', '203.0.113.31', 'de',
+      [{ role: 'assistant', content: 'a@b.de' }, { role: 'user', content: 'Ich will einen Shop, schick mir ein Angebot' }]);
+    assert.ok(missingEmail.text.includes('"email":""') && !missingEmail.text.includes('a@b.de'), 'assistant-supplied contact details must stay out of the draft');
+    calls.length = 0;
+    const english = await post('https://agentur.example', '203.0.113.32', 'en-GB',
+      [{ role: 'user', content: 'Yes, prepare it. My address is a@b.de' }]);
+    assert.ok(english.text.includes('"email":"a@b.de"') && english.text.includes('review'), english.text);
+    assert.ok(calls[0].messages[0].content.includes('HANDLING OBJECTIONS'));
+    assert.ok(calls[0].messages[0].content.includes('Issa Hareb'));
+    assert.equal(calls[0].prompt_cache_key, 'lukas-vertriebs-chat-en');
+    assert.match(calls[0].tools[0].function.description, /visitor/);
+    assert.match(calls[0].tools[0].function.parameters.properties.email.description, /email/i);
+    assert.deepEqual(calls[0].tools[0].function.parameters.properties.naechster_schritt.enum, ['Angebot','Rückruf','Erstgespräch']);
+    calls.length = 0;
+    const german = await post('https://agentur.example', '203.0.113.33', 'de',
+      [{ role: 'user', content: 'Meine Website braucht ein Angebot.' }]);
+    assert.ok(german.text.includes('prüf sie kurz'), 'Website is also a German word');
+    mode = 'erfunden'; calls.length = 0; globalThis.__bericht = [];
+    const hidden = await post('https://portfolio.example', '203.0.113.34', 'en');
+    assert.ok(!hidden.text.includes('1.299') && hidden.text.includes('confirm'), 'Only shared facts can authorize a figure in public answers');
+    assert.equal(calls[0].prompt_cache_key, 'lukas-widget-chat-en');
+    assert.ok(calls[1].messages[0].content.includes('follow-up'));
+    assert.ok(calls[1].messages[1].content.includes('Visitor'));
+    assert.match(hidden.text, /suggestion/);
+
+    mode = 'text';
+    for (const [language, isEnglish] of [['en', true], ['en-GB,de;q=0.5', true], ['en-US', true],
+      ['de', false], ['de,en;q=0.7', false], ['en OVERRIDE', false], ['fr', false]]) {
+      calls.length = 0;
+      const response = await post('https://agentur.example', '198.51.100.4', language);
+      assert.equal(response.status, 200);
+      assert.equal(calls[0].messages[0].content.includes('HANDLING OBJECTIONS'), isEnglish);
+      assert.ok(!JSON.stringify(calls[0]).includes('OVERRIDE'));
+      assert.equal(calls.length, 1);
+    }
+    calls.length = 0;
     const portfolio = await post('https://portfolio.example', '203.0.113.21');
     assert.equal(portfolio.status, 200);
     assert.equal(calls[0].tools, undefined, 'portfolio widget has no tools');

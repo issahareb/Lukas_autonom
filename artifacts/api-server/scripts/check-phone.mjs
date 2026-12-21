@@ -603,7 +603,7 @@ const promptOutput = join(dir, "phone-prompt.mjs");
 await build({
   entryPoints: ["src/lib/public-prompt.ts"], bundle: true, format: "esm", platform: "node", outfile: promptOutput,
   plugins: [{ name: "phone-prompt-boundary", setup(b) {
-    b.onResolve({ filter: /.*/ }, args => !args.path.endsWith("/locales/de") && args.importer.endsWith("public-prompt.ts") ? { path: promptFixture } : undefined);
+    b.onResolve({ filter: /.*/ }, args => !args.path.match(/\/locales\/(de|en)$/) && args.importer.endsWith("public-prompt.ts") ? { path: promptFixture } : undefined);
   }}],
 });
 const { buildPublicSystemPrompt } = await import(promptOutput);

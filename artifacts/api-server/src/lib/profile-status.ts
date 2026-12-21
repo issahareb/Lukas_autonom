@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libProfileStatusMessages as localizedCopy } from "../locales/de";
+import { libProfileStatusMessages as english } from "../locales/en";
 /*
  * Profile and company knowledge status in memory, WITHOUT database access. The prompt modules of the
  * public canals are built synchronously and end up in slim bunkers (distribution, telephone, check
@@ -50,20 +51,30 @@ const AREA_TITLE: Record<Area, string> = {
   sonstiges: "WEITERES",
 };
 
+const ENGLISH_AREA_TITLE: Record<Area, string> = {
+  firma: "COMPANY",
+  angebot: english.angebotProfitPrice,
+  referenzen: english.referenzenReferencesOnlyTheseNothingInvent,
+  telefon: "CALL BRIEFINGS",
+  sonstiges: "OTHER",
+};
+
 /**
  * Shared company knowledge as a prompt section. order fixed (range, order, id) so that the text
  * remains stable. Telephone briefings only for the telephone channel.
  */
-function publicKnowledge(channel: "web" | "telefon" | "whatsapp", records: readonly Pick<KnowledgeEntry,"titel"|"inhalt"|"bereich"|"oeffentlich">[]=knowledge): string {
+function publicKnowledge(channel: "web" | "telefon" | "whatsapp", records: readonly Pick<KnowledgeEntry,"titel"|"inhalt"|"bereich"|"oeffentlich">[]=knowledge, language: "de" | "en" = "de"): string {
+  const useEnglish = language === "en" && channel === "web";
+  const headings = useEnglish ? ENGLISH_AREA_TITLE : AREA_TITLE;
   const parts: string[] = [];
   let lengthValue = 0;
   for (const b of AREAS) {
     if (b === "telefon" && channel !== "telefon") continue;
     const entries = records.filter((w) => w.oeffentlich===true && w.bereich === b);
     if (!entries.length) continue;
-    const block = `${AREA_TITLE[b]}:\n` + entries.map((w) => `## ${w.titel}\n${w.inhalt}`).join("\n\n");
+    const block = `${headings[b]}:\n` + entries.map((w) => `## ${w.titel}\n${w.inhalt}`).join("\n\n");
     if (lengthValue + block.length > PROMPT_LIMIT) {
-      parts.push(block.slice(0, Math.max(0, PROMPT_LIMIT - lengthValue)) + localizedCopy.publicKnowledgeAbbreviated);
+      parts.push(block.slice(0, Math.max(0, PROMPT_LIMIT - lengthValue)) + (useEnglish ? english : localizedCopy).publicKnowledgeAbbreviated);
       break;
     }
     parts.push(block);
