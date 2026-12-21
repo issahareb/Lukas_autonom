@@ -98,7 +98,27 @@ const routes=[
   ['/einstellungen','Einstellungen','Settings'],
 ];
 try{
-  browser=await chromium.launch({headless:true,executablePath:process.env.AUDIT_CHROMIUM||undefined,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  // Keep the software renderer for WebGL only. Compositing the entire
+  // desktop in SwiftShader can stall ordinary form interactions on CI.
+  browser=await chromium.launch({headless:true,executablePath:process.env.AUDIT_CHROMIUM||undefined,
+    args:['--no-sandbox','--use-angle=swiftshader-webgl','--enable-unsafe-swiftshader']});
+  await check("WebGL 2 draws and reads a known pixel", async () => {
+    const page=await browser.newPage();
+    try {
+      const result=await page.evaluate(()=>{
+        const canvas=document.createElement("canvas");
+        canvas.width=canvas.height=8;
+        const gl=canvas.getContext("webgl2");
+        if(!gl)return null;
+        gl.clearColor(1,0,0,1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const pixel=new Uint8Array(4);
+        gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+        return gl.getError()===gl.NO_ERROR ? Array.from(pixel) : null;
+      });
+      assert.deepEqual(result,[255,0,0,255]);
+    } finally { await page.close(); }
+  });
   for (const [width, height, locale] of [[390,844,"de-DE"],[1440,1000,"en-US"]]) {
     for (const screen of ["/", "/meldungen"]) await check(`Daily report ${screen} ${locale} ${width}px`, async () => {
       const f = await fixture({width,height},[],locale);
