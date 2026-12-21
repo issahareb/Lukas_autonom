@@ -180,6 +180,8 @@ jobs:
           node artifacts/api-server/bench/regression/sms-inbound.mjs
           node artifacts/api-server/bench/regression/sms-chat.mjs
           node artifacts/api-server/bench/regression/today-briefing.mjs
+          node --import tsx artifacts/api-server/bench/regression/research-sources.mjs
+          node artifacts/api-server/bench/regression/research-chat.mjs
           node artifacts/api-server/bench/regression/automatic-notices.mjs
           node artifacts/api-server/bench/regression/alert-batches.mjs
           node artifacts/api-server/bench/regression/log-privacy.mjs

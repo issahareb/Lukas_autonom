@@ -21,6 +21,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
 import { waitStep, PATIENCE_MS } from "@/lib/patience";
 import { type ToolStep } from "@/components/tool-steps";
+import { SourceReview } from "@/components/source-review";
+import { isSourceCard } from "@workspace/lukas-core/agent/source-card";
 import { WorkHistory, historyFromSteps, type HistoryEntry } from "@/components/work-history";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
@@ -763,7 +765,8 @@ export default function Chat() {
                     {allMessages.map((m, index) => {
                       const own = m.role === "user";
                       const files = sentAttachments.filter((a) => a.messageId === m.id);
-                      const allSteps = (m as { steps?: ToolStep[] | null }).steps ?? [];
+                      const storedSteps = (m as { steps?: ToolStep[] | null }).steps ?? [];
+                      const allSteps = storedSteps.filter(step => !isSourceCard(step));
                       const steps = allSteps.filter((st) => st.tool !== "gedanke" && st.tool !== "gedankengang");
                       const before = allMessages[index - 1];
                       const workMs = !own && before?.role === "user" ? new Date(m.createdAt).getTime() - new Date(before.createdAt).getTime() : undefined;
@@ -774,6 +777,7 @@ export default function Chat() {
                           onBewerten={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
                           {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} />}
                           {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
+                          {!own && <SourceReview steps={storedSteps} />}
                           {files.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">
                               {files.map((a) => {

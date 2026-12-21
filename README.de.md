@@ -116,6 +116,9 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal im Alltag
 
+- **[Quellen prüfen](docs/engineering/RESEARCH.md).** Starte einen privaten Chat mit `/research` oder `/recherche` und einer öffentlichen Frage.
+  Du siehst, welche Seiten gelesen wurden, welche Links nur Suchtreffer waren und ob ein Zitat im Auszug steht.
+  Es können Modellkosten entstehen. Ein passendes Zitat allein beweist keine Aussage.
 - **[Meinen Tag anzeigen](docs/engineering/PERSONAL-DAY.md).** Die Startseite zeigt fällige Rückrufe, offene Freigaben und geplante
   Aufgaben in der Zeitzone deines Geräts. Im Chat nutzen `/today` (Englisch) und `/heute` (Deutsch)
   ohne weitere Angaben die Berliner Zeit. Die Übersicht braucht keinen Modellaufruf.
