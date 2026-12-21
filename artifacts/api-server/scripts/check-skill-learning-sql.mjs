@@ -12,17 +12,16 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
+import { createTestDatabase } from "../../../lib/db/disposable.mjs";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 
-const adminUrl = process.env.ADMIN_DATABASE_URL;
-if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL required");
-const name = "skill_lernen_" + process.pid;
-const admin = new pg.Client({ connectionString: adminUrl }); await admin.connect();
-// In the repo, so that node finds the external packages (drizzle-orm, pg).
-const dir = await mkdtemp(join(process.cwd(), ".skill-sql-")); let client;
+let fixture;
+const dir = await mkdtemp(join(process.cwd(), ".check-skill-sql-")); let client;
 try {
-  await admin.query(`CREATE DATABASE "${name}"`);
-  const url = new URL(adminUrl); url.pathname = "/" + name; process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = "production";
+  fixture = await createTestDatabase();
+  const url = new URL(fixture.url);
+  process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = "production";
   const deploy = spawnSync("npm", ["run", "db:deploy"], { cwd: process.cwd(), env: process.env, encoding: "utf8" });
   assert.equal(deploy.status, 0, deploy.stdout + deploy.stderr);
   client = new pg.Client({ connectionString: url.toString() }); await client.connect();
@@ -37,7 +36,7 @@ try {
       b.onLoad({ filter: /.*/, namespace: "attrappe" }, () => ({ contents: "export const openai={};export default {};", loader: "js" }));
     } }],
   });
-  const m = await import(out);
+  const m = await import(pathToFileURL(out).href);
   // DROP ... WITH (FORCE) when excavating must not cause dormant connections to crash.
   m.pool.on("error", () => {});
 
@@ -130,5 +129,5 @@ try {
   console.error("TESTFEHLER:", e?.message); console.error(String(e?.stack).split("\n").filter((l) => l.includes(" at ")).slice(0, 3).join("\n")); process.exitCode = 1;
 } finally {
   if (client) await client.end();
-  await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end(); await rm(dir, { recursive: true, force: true });
+  try { await fixture?.close(); } finally { await rm(dir, { recursive: true, force: true }); }
 }

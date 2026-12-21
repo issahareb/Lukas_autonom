@@ -12,17 +12,17 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
+import { createTestDatabase } from "../../../lib/db/disposable.mjs";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 
-const adminUrl = process.env.ADMIN_DATABASE_URL;
-if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL required");
-const name = "einrichtung_" + process.pid;
-const admin = new pg.Client({ connectionString: adminUrl }); await admin.connect();
-const dir = await mkdtemp(join(process.cwd(), ".einrichtung-sql-"));
+let fixture;
+const dir = await mkdtemp(join(process.cwd(), ".check-setup-sql-"));
 let server, m, db;
 try {
-  await admin.query(`CREATE DATABASE "${name}"`);
-  const url = new URL(adminUrl); url.pathname = "/" + name; process.env.DATABASE_URL = url.toString();
+  fixture = await createTestDatabase();
+  const url = new URL(fixture.url);
+  process.env.DATABASE_URL = url.toString();
   const deploy = spawnSync("npm", ["run", "db:deploy"], { cwd: process.cwd(), env: process.env, encoding: "utf8" });
   assert.equal(deploy.status, 0, deploy.stdout + deploy.stderr);
   process.env.LUKAS_OWNER_NAME = "";
@@ -54,7 +54,7 @@ try {
         "const n=()=>{}; export const logger={info:n,warn:n,error:n,debug:n,child(){return logger}};" }));
     } }],
   });
-  m = await import(out);
+  m = await import(pathToFileURL(out).href);
   // As with the depart.ts in the real server: an error on a dormant connection (here: DROP DATABASE
   // ... WITH (FORCE) when cleaning up) must not end the process.
   m.pool.on("error", () => {});
@@ -222,7 +222,5 @@ try {
   await db?.end().catch(() => {});
   if (server) await new Promise((ok) => server.close(ok));
   if (m?.pool) await m.pool.end().catch(() => {});
-  await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`).catch(() => {});
-  await admin.end();
-  await rm(dir, { recursive: true, force: true });
+  try { await fixture?.close(); } finally { await rm(dir, { recursive: true, force: true }); }
 }

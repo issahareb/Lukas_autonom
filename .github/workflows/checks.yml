@@ -111,7 +111,9 @@ jobs:
       - name: Fresh installation and migration upgrades
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-        run: node lib/db/check-migrations.mjs
+        run: |
+          node --test lib/db/disposable.test.mjs
+          node lib/db/check-migrations.mjs
 
       - name: Linked decision contracts and offline business checks
         run: |
@@ -253,6 +255,7 @@ jobs:
             sudo apt-get install -y -qq postgresql-client-16
           fi
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node services/enterprise/backup.test.mjs
+          ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres PATH="/usr/lib/postgresql/16/bin:$PATH" node lib/db/backup-probe.test.mjs
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node artifacts/api-server/bench/regression/archive-recovery.mjs --expanded
 
       - name: Phone memory on PostgreSQL

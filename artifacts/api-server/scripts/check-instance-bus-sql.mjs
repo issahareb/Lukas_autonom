@@ -12,18 +12,18 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
+import { createTestDatabase } from "../../../lib/db/disposable.mjs";
+import { pathToFileURL } from "node:url";
 import pg from "pg";
 
-const adminUrl = process.env.ADMIN_DATABASE_URL;
-if (!adminUrl) throw new Error("ADMIN_DATABASE_URL for disposable PostgreSQL required");
-const name = "instanz_bus_" + process.pid;
-const admin = new pg.Client({ connectionString: adminUrl }); await admin.connect();
-const dir = await mkdtemp(join(process.cwd(), ".instanz-bus-"));
+let fixture;
+const dir = await mkdtemp(join(process.cwd(), ".check-instance-bus-"));
 const wait = async (condition, ms = 10000) => { const until = Date.now() + ms; while (Date.now() < until) { if (condition()) return true; await new Promise((r) => setTimeout(r, 25)); } return condition(); };
 let a, b;
 try {
-  await admin.query(`CREATE DATABASE "${name}"`);
-  const url = new URL(adminUrl); url.pathname = "/" + name; process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = "production";
+  fixture = await createTestDatabase();
+  const url = new URL(fixture.url);
+  process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = "production";
   const deploy = spawnSync("npm", ["run", "db:deploy"], { cwd: process.cwd(), env: process.env, encoding: "utf8" });
   assert.equal(deploy.status, 0, deploy.stdout + deploy.stderr);
 
@@ -34,8 +34,8 @@ try {
     plugins: [{ name: "workspace", setup(x) { x.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: join(process.cwd(), "lib/db/src/index.ts") })); } }],
   });
   // Two imports with different suffix = two separate modules, like two processes.
-  a = await import(out + "?instanz=a");
-  b = await import(out + "?instanz=b");
+  a = await import(pathToFileURL(out).href + "?instance=a");
+  b = await import(pathToFileURL(out).href + "?instance=b");
   // DROP ... WITH (FORCE) when excavating must not cause dormant connections to crash.
   a.pool.on("error", () => {}); b.pool.on("error", () => {});
   assert.notEqual(a.INSTANZ_ID, b.INSTANZ_ID);
@@ -85,5 +85,5 @@ try {
 } finally {
   await a?.stoppeInstanzBus().catch(() => {}); await b?.stoppeInstanzBus().catch(() => {});
   await a?.pool.end().catch(() => {}); await b?.pool.end().catch(() => {});
-  await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`); await admin.end(); await rm(dir, { recursive: true, force: true });
+  try { await fixture?.close(); } finally { await rm(dir, { recursive: true, force: true }); }
 }

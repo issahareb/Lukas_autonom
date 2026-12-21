@@ -3,25 +3,21 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {build} from 'esbuild';
+import { createTestDatabase } from "../../../lib/db/disposable.mjs";
+import { pathToFileURL } from "node:url";
 import pg from 'pg';
-const adminUrl=process.env.ADMIN_DATABASE_URL;
-if(!adminUrl)throw new Error('ADMIN_DATABASE_URL for disposable PostgreSQL required');
-const name='usage_case_'+process.pid;
-const admin=new pg.Client({connectionString:adminUrl});await admin.connect();
-const dir=await mkdtemp(join(tmpdir(),'usage-sql-'));let client;
+let fixture;
+const dir=await mkdtemp(join(process.cwd(),'.check-usage-sql-'));let client;
 try{
- await admin.query(`CREATE DATABASE "${name}"`);
- const url=new URL(adminUrl);url.pathname='/'+name;process.env.DATABASE_URL=url.toString();process.env.NODE_ENV='production';
+ fixture = await createTestDatabase();
+  const url = new URL(fixture.url);
+  process.env.DATABASE_URL=url.toString();process.env.NODE_ENV='production';
  const deploy=spawnSync('npm',['run','db:deploy'],{cwd:process.cwd(),env:process.env,encoding:'utf8'});assert.equal(deploy.status,0,deploy.stdout+deploy.stderr);
  client=new pg.Client({connectionString:url.toString()});await client.connect();
  const out=join(dir,'audit.mjs');await build({stdin:{contents:`export * from './artifacts/api-server/src/lib/usage-case-study';export * from './artifacts/api-server/src/lib/usage-archive';export * from './artifacts/api-server/src/lib/usage-analysis';export * from './artifacts/api-server/src/lib/usage-job';export * from './artifacts/api-server/src/lib/usage-source';export * from './artifacts/api-server/src/lib/action-ledger';export * from './artifacts/api-server/src/lib/emergency-stop';export * from './artifacts/api-server/src/lib/schedule';export * from './artifacts/api-server/src/lib/skills';export {pruefeAlarme} from './artifacts/api-server/src/lib/alarm';export {notiereSchritt,abgerisseneLaeufeAbschliessen,unterbrechungsHinweis} from './artifacts/api-server/src/lib/run-recovery-compat';export {volltextKandidaten} from './artifacts/api-server/src/lib/memory-retrieval';export {pool} from '@workspace/db';`,resolveDir:process.cwd()},outfile:out,bundle:true,platform:'node',format:'esm',packages:'external',logLevel:'silent',plugins:[{name:'workspace',setup(b){b.onResolve({filter:/^@workspace\/db$/},()=>({path:join(process.cwd(),'lib/db/src/index.ts')}));b.onResolve({filter:/^@workspace\/integrations-openai-ai/},()=>({path:'openai-attrappe',namespace:'attrappe'}));b.onLoad({filter:/.*/,namespace:'attrappe'},()=>({contents:'export const openai={};export default {};',loader:'js'}));}}]});
- // External runtime modules resolve from the repository, not /tmp.
- const output=join(process.cwd(),'node_modules','.usage-case-sql-'+process.pid+'.mjs');
- const fs=await import('node:fs/promises');await fs.copyFile(out,output);
- let m;try{m=await import(output)}finally{await fs.rm(output,{force:true})}
+ const m = await import(pathToFileURL(out).href);
  // pg-pool closes connections to end() in the background. If DROP ... WITH (FORCE) falls into this
  // window, the pool reports the termination as 'error'; without listener, the process is checked
  // after passing the test (in the server, the ending begins.ts.
@@ -115,7 +111,5 @@ try{
  await m.pool.end();console.log('PASS PostgreSQL usage (+ Chat-Abnahme, Not-Stopp, Aktionsbuch, Dauerauftraege, Skills, Alarm, Checkpoints, Volltext): migrations, async receipts, review persistence, historical API, reconciliation, export hash, immutable daily archive');
 }catch(e){console.error('TESTFEHLER:',e?.message);console.error(String(e?.stack).split('\n').filter(l=>l.includes(' at ')).slice(0,2).join('\n'));process.exitCode=1;}finally{
  if(client)await client.end();
- // Only delete when all connections of the test database are real.
- for(let i=0;i<50;i++){const n=(await admin.query('SELECT count(*)::int n FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()',[name])).rows[0].n;if(!n)break;await new Promise(r=>setTimeout(r,100));}
- await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);await admin.end();await rm(dir,{recursive:true,force:true});
+  try { await fixture?.close(); } finally { await rm(dir, { recursive: true, force: true }); }
 }
