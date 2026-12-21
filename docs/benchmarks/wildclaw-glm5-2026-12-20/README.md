@@ -1,5 +1,7 @@
 # WildClawBench with GLM-5 on L.U.K.A.S.
 
+> **Later measurement** · [Run 3 with GLM-5](../wildclaw-glm5-2026-12-21/README.md) averaged 48.435% across 60 tasks. It used additional tools. The records below cover the earlier runs.
+
 **20 December 2026 · Self-reported · 60 distinct tasks · 46.508% mean score**
 
 [Task scores and usage](results.csv) · [Machine-readable summary](summary.json) · [Offline arithmetic check](verify.py) · [Measured source](https://github.com/issahareb/Lukas_autonom/tree/7e705b643a7e0216c6170c5525a2c984df5ecc42)

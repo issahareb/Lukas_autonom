@@ -13,7 +13,23 @@ und anstehende Entscheidungen.
 
 Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max und gemieteten Servern.
 
-[Installation](#betrieb) · [Funktionen](#was-er-kann) · [Ergebnisse](#wie-hier-geprüft-wird) · [Unabhängige Prüfung](#unabhängige-prüfung) · [Grenzen](#aktuelle-grenzen)
+[Installation](#betrieb) · [Funktionen](#was-er-kann) · [Ergebnisse](#benchmark-ergebnisse) · [Unabhängige Prüfung](#unabhängige-prüfung) · [Grenzen](#aktuelle-grenzen)
+
+## Benchmark-Ergebnisse
+
+**21. Dezember 2026 · Eigene Messungen.** Der Name führt jeweils zum Bericht.
+
+<!-- benchmark-index -->
+| Benchmark | Ergebnis | USD |
+|---|---:|---:|
+| [WildClawBench · GLM-5](docs/benchmarks/wildclaw-glm5-2026-12-21/README.md) | 48,435 % · 60 Aufgaben | ≈9,48 |
+| [τ²-Bench · DeepSeek](docs/benchmarks/tau2-2026-12-21/README.md) | 242/278 · 87,05 % | 1,97 |
+| [τ²-Bench · GPT-4.1](docs/benchmarks/tau2-2026-12-21/README.md) | 180/278 · 64,75 % | 9,73 |
+| [Claw-SWE-Bench · xhigh](docs/benchmarks/claw-swe-xhigh-2026-12-19/README.md) | 277/350 · 79,1 % | 16,07 |
+
+WildClawBench vergibt Teilpunkte. Bei τ²-Bench (Tau2-Bench, Exgentic) steht das Modell des simulierten Kunden in der Tabelle. Der Agent nutzte beide Male DeepSeek V4.1 Flash, sein Ausgabelimit änderte sich. Claw-SWE-Bench enthält technische Nachprüfungen unveränderter Patches. Die Kosten verstehen sich ohne Hosting.
+
+[Alle Ergebnisse](https://issahareb.github.io/Lukas_autonom/) · [Daten (JSON)](benchmarks.json) · [Offline prüfen](docs/benchmarks/README.md)
 
 ## Betrieb
 
@@ -198,7 +214,7 @@ die Obergrenze bei **9,662423 USD**. Der Bericht dokumentiert die technischen
 Nachprüfungen und den Ersatz für den Audioprüfer.
 [Bericht und Kosten auf Englisch](docs/benchmarks/wildclaw-glm5-2026-12-21/README.md) · [Wertungen im Vergleich](docs/benchmarks/wildclaw-glm5-2026-12-21/results.csv)
 
-**WildClawBench mit GLM-5.** L.U.K.A.S. erreichte im zweiten eigenen Lauf
+**Vorheriger Lauf mit GLM-5.** L.U.K.A.S. erreichte im zweiten eigenen Lauf
 **46,508 % über alle 60 Aufgaben**. Im ersten Lauf waren es 33,045 %.
 Die Modellkosten inklusive Prüfern und unterbrochenen Versuchen betrugen
 **9,50 USD**. Bei einer Aufgabe wechselte der Audioprüfer. Fünf Aufgaben

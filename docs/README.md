@@ -44,6 +44,9 @@ The detailed English guides include translated historical reports. For current d
 | Document | What it covers |
 |---|---|
 | [Evidence and independent review](benchmarks/README.md) | Offline checks, evidence limits and a [review template](benchmarks/REVIEW-RECORD.md) |
+| [All L.U.K.A.S. benchmark results](https://issahareb.github.io/Lukas_autonom/) · [JSON](../benchmarks.json) | Latest measurements, cost definitions and per-task evidence |
+| [WildClawBench · GLM-5](benchmarks/wildclaw-glm5-2026-12-21/README.md) | Third run, paired scores, media tools and grading exceptions |
+| [τ²-Bench · Tau2-Bench on Exgentic](benchmarks/tau2-2026-12-21/README.md) | Retail, Airline and Telecom with two customer simulators |
 | [Claw-SWE-Bench](benchmarks/claw-swe-xhigh-2026-12-19/README.md) | Fixed-effort run, first verdicts, rechecks and supplementary cases |
 | Grok 4.7 · [known records](benchmarks/grok-4.7/README.md) · [dynamic records](benchmarks/grok-4.7-dynamic/README.md) | Synthetic decisions and costs compared with two controls |
 | [Access and restart tests](engineering/six-hour-checks/README.md) | Three concurrent local checks with synthetic data |
