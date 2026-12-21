@@ -7,15 +7,15 @@ import { spawn } from "node:child_process";
 import { mkdirSync, openSync, closeSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { createHash } from "node:crypto";
+import { withCapacity } from "./soak-capacity.mjs";
 import { withPostgres } from "./postgres.mjs";
+import { review } from "./soak-review.mjs";
 import { seconds, verifySoak, root } from "./soak-log.mjs";
 import { verifyLog } from "../../../../services/enterprise/isolation-evidence.mjs";
 
 assert(process.argv.length === 3, "Supply one unused evidence directory");
 const out = resolve(process.argv[2]);
-mkdirSync(out, { mode: 0o700 });
 const prefix = "artifacts/api-server/bench/regression/";
-const started = new Date().toISOString();
 const results = {};
 const hashes = {};
 const clean = { PATH: process.env.PATH, LANG: "C.UTF-8", TZ: "UTC", SOAK_SECONDS: String(seconds) };
@@ -41,22 +41,28 @@ async function run(kind, path, extra = {}) {
   const lines = bytes.toString("utf8").trim().split("\n").map(line => JSON.parse(line));
   const result = kind === "documents"
     ? verifyLog(bytes.toString("utf8"), seconds)
-    : verifySoak(lines, seconds);
+    : verifySoak(lines, seconds, kind);
   assert(result && lines.at(-1).status === "passed");
   results[kind] = lines.at(-1);
   hashes[name] = createHash("sha256").update(bytes).digest("hex");
   console.log("Verified", kind, results[kind].requests, "HTTP responses");
 }
 
-const checks = await Promise.allSettled([
-  run("personal", prefix + "personal-soak.mjs"),
-  run("roles", prefix + "role-soak.mjs", { ADMIN_DATABASE_URL: process.env.ADMIN_DATABASE_URL }),
-  withPostgres((_, url) => run("documents", "services/enterprise/isolation.test.mjs",
-    { DATABASE_URL: url, ENTERPRISE_TEST_SECONDS: String(seconds) }), { migrate: false }),
-]);
-for (const check of checks) if (check.status === "rejected") throw check.reason;
-const total = field => Object.values(results).reduce((sum, r) => sum + r[field], 0);
-const summary = { started, ended: new Date().toISOString(), seconds, observations: results, hashes,
-  requests: total("requests"), denied: total("denied"), restarted: total("restarted") };
-writeFileSync(join(out, "summary.json"), JSON.stringify(summary, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-console.log(JSON.stringify(summary));
+await withCapacity(async confirm => {
+  mkdirSync(out, { mode: 0o700 });
+  const started = new Date().toISOString();
+  const checks = await Promise.allSettled([
+    run("personal", prefix + "personal-soak.mjs"),
+    run("roles", prefix + "role-soak.mjs", { ADMIN_DATABASE_URL: process.env.ADMIN_DATABASE_URL }),
+    withPostgres((_, url) => run("documents", "services/enterprise/isolation.test.mjs",
+      { DATABASE_URL: url, ENTERPRISE_TEST_SECONDS: String(seconds) }), { migrate: false }),
+  ]);
+  for (const check of checks) if (check.status === "rejected") throw check.reason;
+  await confirm();
+  const total = field => Object.values(results).reduce((sum, r) => sum + r[field], 0);
+  const summary = { started, ended: new Date().toISOString(), seconds, observations: results, hashes,
+    requests: total("requests"), denied: total("denied"), restarted: total("restarted") };
+  writeFileSync(join(out, "summary.json"), JSON.stringify(summary, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+  review(out, seconds);
+  console.log(JSON.stringify(summary));
+});
