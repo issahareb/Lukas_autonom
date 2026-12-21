@@ -288,7 +288,8 @@ Der Starter lädt und prüft die Quelldateien für Claw-SWE, τ² oder WildClaw 
 Konto, API-Schlüssel oder Modellaufruf. Hier findest du die [Anleitung](bench/README.md)
 und kannst [dein eigenes Modell anbinden](bench/REVIEW.md). Ausführung und Bewertung folgen separat.
 Du kannst auch [öffentliche Fragen im JSON- oder JSONL-Format vorbereiten](https://issahareb.github.io/Lukas_autonom/prepare/#questions),
-ohne Code aus dem fremden Repository auszuführen.
+ohne Code aus dem fremden Repository auszuführen. Wenn du nur den Projektlink hast,
+[kannst du eine Datei aus dem aktuellen Stand auswählen](https://issahareb.github.io/Lukas_autonom/prepare/#project).
 
 Ich bin [Issa Hareb](https://issahareb.me). Ich entwickle und betreue L.U.K.A.S.
 eigenständig und ausschließlich über mein iPhone 13 Pro Max. Ich habe keinen

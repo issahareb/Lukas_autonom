@@ -118,9 +118,34 @@ does not reproduce any project's grader, system prompt or official score.
   complex tools, private repositories and custom execution environments
   need their own integration. Never place secrets in a link.
 
+## Have a project link but no file path?
+
+[Try the repository picker](https://issahareb.github.io/Lukas_autonom/prepare/#project)
+with the open GSM8K repository. Paste another public GitHub repository homepage
+and choose **Find question files** to build the equivalent command locally.
+
+```sh
+python3 -I -S -B prepare.py --pick-questions https://github.com/openai/grade-school-math
+```
+
+The starter confirms public visibility, resolves the default branch once and
+lists up to 64 likely JSON or JSONL files from that revision. This list uses
+file names and sizes only. It can miss relevant data or include unrelated
+files. For example, `test.jsonl` and `test_socratic.jsonl` are different
+splits or formats. Check the submission instructions and terms before
+selecting one. Press Enter to cancel. A number chooses exactly one file,
+even when only one is listed. The import uses the same content checks as
+a [direct file](#supported-data). Changing the default branch during selection
+cannot change the pinned download.
+
+Large or incomplete listings and unusual names fall back to a manual choice
+of a direct link. No installation, model call, solver, grader, environment or
+upstream script is started. Use **Inspect layout** to request only project
+metadata without showing any path names.
+
 ## Other links
 
-An unknown link stops before any download. To check another **public GitHub**
+An unknown link by itself stops before any download. To check another **public GitHub**
 project, run `python3 -I -S -B prepare.py --inspect https://github.com/OWNER/REPOSITORY`.
 This requests its current public file list from GitHub. It can recognize clues
 for Harbor, Claw-SWE and τ². A familiar layout does not establish that the
