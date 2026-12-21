@@ -105,6 +105,25 @@ if (!process.argv[2]) {
         (await q("SELECT count(*) FROM lukas_spend_attempts")).rows[0].count,
       );
     const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    // Independent lease checks can finish in either order. Hold the first
+    // pair until both readers are active, then complete 2 before 1. This
+    // makes lost parallelism and results returned in completion order visible.
+    const reverseReadPair = () => {
+      const readers = new Map();
+      return (id) => new Promise((resolve, reject) => {
+        assert.ok(id === "1" || id === "2");
+        assert.ok(!readers.has(id), "duplicate read");
+        const timer = setTimeout(() => reject(Error("missing parallel read")), 5000);
+        readers.set(id, () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        if (readers.size === 2) queueMicrotask(() => {
+          readers.get("2")();
+          readers.get("1")();
+        });
+      });
+    };
 
     await check(
       "an accepted pair cannot hide a cycle, cross-project or stale dependency",
@@ -147,7 +166,8 @@ if (!process.argv[2]) {
             peak = 0,
             violations = 0,
             writing = false;
-          const trace = [];
+          const trace = [], completed = [];
+          const rendezvous = reverseReadPair();
           const results = await scheduled(
             calls,
             async (c) => {
@@ -157,7 +177,9 @@ if (!process.argv[2]) {
               trace.push(c.id);
               live++;
               peak = Math.max(peak, live);
-              await wait(c.id === "1" ? 24 : 3);
+              if (concurrency > 1 && (c.id === "1" || c.id === "2")) await rendezvous(c.id);
+              else await wait(3);
+              completed.push(c.id);
               live--;
               if (write) writing = false;
               return { ok: true, id: c.id };
@@ -165,10 +187,16 @@ if (!process.argv[2]) {
             { concurrency },
           );
           assert.equal(violations, 0);
-          assert.deepEqual(
-            trace,
-            calls.map((c) => c.id),
-          );
+          const ids = calls.map((c) => c.id);
+          assert.deepEqual(results.map((r) => r.id), ids);
+          if (concurrency === 1) {
+            assert.deepEqual(trace, ids);
+            assert.deepEqual(completed, ids);
+          } else {
+            assert.deepEqual(trace.slice(0, 2).sort(), ["1", "2"]);
+            assert.deepEqual(trace.slice(2), ids.slice(2));
+            assert.deepEqual(completed, ["2", "1", ...ids.slice(2)]);
+          }
           return { peak, results };
         };
         const a = await run(1),
@@ -204,15 +232,19 @@ if (!process.argv[2]) {
       "a negative prerequisite blocks the writer while the other read survives",
       async () => {
         const events = [];
+        const rendezvous = reverseReadPair();
         const results = await scheduled(
           [call(1), call(2), call(3, "email_send")],
           async (c) => {
+            assert.equal(c.name, "web_search", "a blocked writer ran");
+            await rendezvous(c.id);
             events.push(c.id);
             return { ok: c.id !== "1", id: c.id };
           },
+          { concurrency: 2 },
         );
-        assert.deepEqual(events, ["1", "2"]);
-        assert.equal(results[1].ok, true);
+        assert.deepEqual(events, ["2", "1"]);
+        assert.deepEqual(results.slice(0, 2), [{ ok: false, id: "1" }, { ok: true, id: "2" }]);
         assert.deepEqual(results[2], {
           id: "3",
           reason: "dependency",

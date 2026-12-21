@@ -2312,6 +2312,7 @@ export const libSmsMessages = {
   chatBusy: "This conversation is busy. Please wait for the current turn to finish.",
   chatError: "I could not confirm the stored status or save the response. Check Phone → SMS.",
   inboundReview: "An SMS arrived. Check the sender before replying.",
+  deliveryReminder: "ClickSend has not supplied a final delivery report yet. Check the SMS under Phone before sending again.",
   deliveryReview: "Check the SMS status under Phone. Wait until the outcome is clear before sending again.",
   sendSmsWithoutTextNoTextMessage: "Without text, no text message.",
   sendSmsMessageCharactersLongAboutBecomes: (value0: string) => `The message is ${value0} characters long. From about 1200, it becomes an expensive `,

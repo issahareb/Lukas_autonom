@@ -1584,6 +1584,7 @@ export const EN: Record<string, string> = {
   "Kein passender offener Hinweis.": "No matching open notification.",
   "SMS-Text": "SMS text",
   "Von ClickSend angenommen · Zustellung offen": "Accepted by ClickSend · Delivery pending",
+  "Zustellung noch offen": "Delivery pending",
   "Zustellung ans Gerät bestätigt": "Delivery to handset confirmed",
   "Zustellung fehlgeschlagen": "Delivery failed",
   "Vorübergehender Netzfehler · ClickSend kann erneut zustellen": "Temporary network issue · ClickSend may retry",

@@ -36,6 +36,15 @@ function storedStatus(row: Row, shared = false) {
   return displaySmsReceipt(shared ? null : row.anbieter_id, savedFields(row), row.checked_now.getTime());
 }
 
+/** Set only for new acknowledgements. Invalid or absent settings keep
+ * reminders off, including after a restart. No provider polling is involved. */
+export function smsReportReminderMinutes(): number | null {
+  const value = process.env.LUKAS_SMS_REPORT_REMINDER_MINUTES?.trim();
+  if (!value || !/^[1-9]\d{0,4}$/.test(value)) return null;
+  const minutes = Number(value);
+  return minutes >= 5 && minutes <= 10_080 ? minutes : null;
+}
+
 export function receiptToken(): string | null {
   const token = process.env.LUKAS_CLICKSEND_RECEIPT_TOKEN?.trim();
   if (!token || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) return null;
@@ -52,10 +61,10 @@ export function receiptToken(): string | null {
 
 /** Call with the SMS row locked. Do not copy private text, addresses, IDs
  * from the provider or raw errors into dashboard and optional alarm emails. */
-async function alert(client: PoolClient, row: NoticeSource, changed = false): Promise<number> {
+async function alert(client: PoolClient, row: NoticeSource, kind: "problem" | "changed" | "reminder" = "problem"): Promise<number> {
   const subject = `SMS #${row.id}`;
   if (row.delivery_notice_id != null) {
-    if (!changed) return row.delivery_notice_id;
+    if (kind !== "changed") return row.delivery_notice_id;
     // Keep an open notice linked to the latest state. An acknowledgement
     // applies to the earlier issue only. Never erase that decision.
     const existing = await client.query(
@@ -67,9 +76,13 @@ async function alert(client: PoolClient, row: NoticeSource, changed = false): Pr
     if (existing.rowCount === 1) return row.delivery_notice_id;
   }
   const copy = process.env.LUKAS_DAILY_REPORT_LANGUAGE?.trim().toLowerCase() === "en" ? en : de;
+  // Silence alone stays in the dashboard. Only actual problems can enter
+  // the existing urgent email queue.
+  const urgent = kind !== "reminder";
+  const text = urgent ? copy.deliveryReview : copy.deliveryReminder;
   const inserted = await client.query<{ id: number }>(
-    "INSERT INTO lukas_meldungen (betreff, text, dringend) VALUES ($1,$2,true) RETURNING id",
-    [subject, copy.deliveryReview],
+    "INSERT INTO lukas_meldungen (betreff, text, dringend) VALUES ($1,$2,$3) RETURNING id",
+    [subject, text, urgent],
   );
   const id = inserted.rows[0]?.id;
   if (inserted.rowCount !== 1 || !Number.isSafeInteger(id) || id < 1)
@@ -83,9 +96,9 @@ async function alert(client: PoolClient, row: NoticeSource, changed = false): Pr
   const saved = await client.query(
     `SELECT m.id FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
      WHERE s.id=$1 AND s.richtung='raus' AND s.status=$2 AND m.id=$3 AND m.betreff=$4
-       AND m.text=$5 AND m.dringend AND m.status='offen' AND NOT m.gelesen
+       AND m.text=$5 AND m.dringend=$6 AND m.status='offen' AND NOT m.gelesen
        AND m.antwort IS NULL AND m.alarmiert_at IS NULL AND m.erledigt_at IS NULL`,
-    [row.id, row.status, id, subject, copy.deliveryReview],
+    [row.id, row.status, id, subject, text, urgent],
   );
   if (saved.rowCount !== 1) throw new Error("Unexpected SMS notice contents");
   return id;
@@ -106,6 +119,9 @@ export async function alertSmsProblem(id: number) {
  * outage. Look only at bound submissions. A read alert stays linked, so a
  * later sweep will never reopen it. Nothing here contacts the gateway. */
 export async function recoverSmsAlerts() {
+  // The current setting enables the sweep. The individual message owns its
+  // delay so a shorter setting cannot bring older deadlines forward.
+  const reminders = smsReportReminderMinutes() !== null;
   // Bound this pass to messages already present. Release row locks between
   // batches and keep moving even when every alert in a batch fails.
   const ceiling = (await pool.query<{ id: number | null }>("SELECT max(id) AS id FROM lukas_sms")).rows[0].id;
@@ -114,21 +130,25 @@ export async function recoverSmsAlerts() {
   let failed = 0;
   while (ceiling != null && after < ceiling) {
     const batch = await transaction(async (client) => {
-      const { rows } = await client.query<NoticeSource>(
-        `SELECT s.id, s.status, s.delivery_notice_id
+      const { rows } = await client.query<NoticeSource & { reminder: boolean }>(
+        `SELECT s.id, s.status, s.delivery_notice_id, a.status='erfolgreich' AS reminder
          FROM lukas_sms s JOIN lukas_aktionen a ON a.id=s.action_id
          WHERE s.id > $1 AND s.id <= $2 AND a.werkzeug='send_sms'
            AND s.richtung='raus' AND s.delivery_notice_id IS NULL
            AND (a.status='unklar'
-             OR (a.status='fehlgeschlagen' AND s.status NOT IN ('SUCCESS','offen')))
+             OR (a.status='fehlgeschlagen' AND s.status NOT IN ('SUCCESS','offen'))
+             OR ($3::boolean AND a.status='erfolgreich' AND s.status='SUCCESS'
+               AND s.delivery_reminder_minutes BETWEEN 5 AND 10080
+               AND (s.delivery_state IS NULL OR s.delivery_state='pending')
+               AND s.created_at <= statement_timestamp() - s.delivery_reminder_minutes * interval '1 minute'))
          ORDER BY s.id LIMIT 100 FOR UPDATE OF s, a SKIP LOCKED`,
-        [after, ceiling],
+        [after, ceiling, reminders],
       );
       let errors = 0;
       for (const row of rows) {
         await client.query("SAVEPOINT before_sms_notice");
         try {
-          await alert(client, row);
+          await alert(client, row, row.reminder ? "reminder" : "problem");
         } catch {
           await client.query("ROLLBACK TO SAVEPOINT before_sms_notice");
           errors++;
@@ -150,17 +170,19 @@ export async function recoverSmsAlerts() {
 export async function smsLinks<T extends { id: number; dringend: boolean; betreff: string; text: string }>(
   notices: T[],
 ) {
+  const isReminder = (m: T) => !m.dringend && (m.text === de.deliveryReminder || m.text === en.deliveryReminder);
   const candidates = notices.filter(
     (m) =>
       /^SMS #[1-9]\d*$/.test(m.betreff) &&
       (m.dringend
         ? m.text === de.deliveryReview || m.text === en.deliveryReview
-        : m.text === de.inboundReview || m.text === en.inboundReview),
+        : m.text === de.inboundReview || m.text === en.inboundReview || isReminder(m)),
   );
   if (!candidates.length) return notices;
-  const { rows } = await pool.query<Row & { shared: boolean; incoming: string | null }>(
+  const { rows } = await pool.query<Row & { shared: boolean; reminder: boolean; incoming: string | null }>(
     `SELECT ${columns}, CASE WHEN s.richtung='rein' AND s.quelle='antwort'
        AND s.status='empfangen' AND s.fingerabdruck LIKE 'inbound:v1:%' THEN s.text END AS incoming,
+     s.delivery_reminder_minutes IS NOT NULL AS reminder,
      EXISTS (
        SELECT 1 FROM lukas_sms other WHERE other.anbieter_id=s.anbieter_id AND other.id<>s.id
      ) AS shared FROM lukas_sms s WHERE delivery_notice_id=ANY($1::int[])`,
@@ -171,9 +193,15 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
       candidates.includes(m) &&
       rows.find((row) => row.delivery_notice_id === m.id && m.betreff === `SMS #${row.id}`);
     if (!sms) return m;
-    if (!m.dringend && sms.incoming != null)
+    if (!m.dringend && !isReminder(m) && sms.incoming != null)
       return { ...m, smsId: sms.id, smsStatus: "incoming", text: sms.nummer + "\n" + sms.incoming };
-    if (sms.richtung !== "raus" || !m.dringend) return m;
+    if (sms.richtung !== "raus") return m;
+    if (!m.dringend && (!isReminder(m) || !sms.reminder || sms.status !== "SUCCESS")) return m;
+    if (!m.dringend) {
+      const current = storedStatus(sms, sms.shared);
+      const waiting = !sms.shared && validSmsReference(sms.anbieter_id);
+      return { ...m, smsId: sms.id, smsStatus: current ?? (waiting ? "pending" : "unconfirmed") };
+    }
     const smsStatus =
       sms.status !== "SUCCESS"
         ? isSmsRefusal(sms.status, sms.anbieter_id != null, savedFields(sms))
@@ -186,31 +214,37 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
 
 const linkedNotice = `m.betreff='SMS #' || s.id::text AND (
   (s.richtung='raus' AND m.dringend AND m.text IN ($2,$3)) OR
+  (s.richtung='raus' AND s.status='SUCCESS' AND s.delivery_reminder_minutes IS NOT NULL
+    AND NOT m.dringend AND m.text IN ($6,$7)) OR
   (s.richtung='rein' AND s.quelle='antwort' AND s.status='empfangen'
     AND s.fingerabdruck LIKE 'inbound:v1:%' AND NOT m.dringend AND m.text IN ($4,$5)))`;
 
 export async function markSmsAlertRead(id: number) {
-  return transaction(async (client) => {
-    const binding = [id, de.deliveryReview, en.deliveryReview, de.inboundReview, en.inboundReview];
-    const source = await client.query<{ sms: number; text: string }>(
-      `SELECT s.id AS sms, m.text FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
-       WHERE m.id=$1 AND m.status='offen' AND ${linkedNotice}
-         AND NOT m.gelesen AND m.antwort IS NULL AND m.erledigt_at IS NULL FOR UPDATE OF s, m`,
-      binding,
-    );
-    if (source.rowCount !== 1) return false;
-    const { sms, text } = source.rows[0];
-    await closeAutomaticNotice(client, id);
-    const verified = await client.query(
-      `SELECT m.id FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
-       WHERE m.id=$1 AND s.id=$6 AND m.text=$7 AND ${linkedNotice}
-         AND m.status='erledigt' AND m.gelesen
-         AND m.antwort IS NULL AND m.erledigt_at=transaction_timestamp()`,
-      [...binding, sms, text],
-    );
-    if (verified.rowCount !== 1) throw new Error("Unexpected SMS acknowledgement");
-    return true;
-  });
+  return transaction((client) => closeSmsNotice(client, id));
+}
+
+async function closeSmsNotice(client: PoolClient, id: number, onlyReminderFor?: number) {
+  const binding = [id, de.deliveryReview, en.deliveryReview, de.inboundReview, en.inboundReview,
+    de.deliveryReminder, en.deliveryReminder];
+  const source = await client.query<{ sms: number; text: string }>(
+    `SELECT s.id AS sms, m.text FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
+     WHERE m.id=$1 AND m.status='offen' AND ${linkedNotice}
+       AND ($8::int IS NULL OR (s.id=$8 AND NOT m.dringend AND m.text IN ($6,$7)))
+       AND NOT m.gelesen AND m.antwort IS NULL AND m.erledigt_at IS NULL FOR UPDATE OF s, m`,
+    [...binding, onlyReminderFor ?? null],
+  );
+  if (source.rowCount !== 1) return false;
+  const { sms, text } = source.rows[0];
+  await closeAutomaticNotice(client, id);
+  const verified = await client.query(
+    `SELECT m.id FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
+     WHERE m.id=$1 AND s.id=$8 AND m.text=$9 AND ${linkedNotice}
+       AND m.status='erledigt' AND m.gelesen
+       AND m.antwort IS NULL AND m.erledigt_at=transaction_timestamp()`,
+    [...binding, sms, text],
+  );
+  if (verified.rowCount !== 1) throw new Error("Unexpected SMS acknowledgement");
+  return true;
 }
 
 /** Never choose the first of several historical matches. Only look up a
@@ -274,9 +308,15 @@ async function refresh(sent: Row): Promise<Lookup> {
       [sent.id, next, report.code, report.at],
     );
     if (update.rowCount !== 1) throw new Error("Unconfirmed delivery update");
+    // Retire only a linked reminder. A late failure gets its own ID so a
+    // delayed tap on the earlier reminder cannot acknowledge that failure.
+    if (current.delivery_notice_id != null && next !== "pending" &&
+        (current.delivery_state == null || current.delivery_state === "pending")) {
+      await closeSmsNotice(client, current.delivery_notice_id, current.id);
+    }
     const noticeId =
       next === "failed" || next === "unconfirmed" || next === "conflict"
-        ? await alert(client, current, next !== current.delivery_state)
+        ? await alert(client, current, next !== current.delivery_state ? "changed" : "problem")
         : current.delivery_notice_id;
     // Read back after *both* writes. RETURNING alone cannot detect a later
     // change to this row while the notice is linked.

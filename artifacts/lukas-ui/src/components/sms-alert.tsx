@@ -10,6 +10,8 @@ export function SmsAlert({ smsId, smsStatus }: { smsId: number; smsStatus?: stri
     switch (smsStatus) {
       case "incoming":
         return t("Incoming SMS");
+      case "pending":
+        return t("Delivery pending");
       case "failed":
         return t("Delivery failed");
       case "rejected":

@@ -2264,6 +2264,7 @@ export const libSmsMessages = {
   chatBusy: "Diese Unterhaltung wird gerade bearbeitet. Bitte warte, bis der laufende Vorgang abgeschlossen ist.",
   chatError: "Ich konnte den gespeicherten SMS-Status nicht sicher abrufen oder die Antwort nicht speichern. Prüfe Telefon → SMS.",
   inboundReview: "Eine SMS ist eingegangen. Prüfe vor dem Antworten den Absender.",
+  deliveryReminder: "Von ClickSend liegt noch kein abschließender Zustellbericht vor. Prüfe die SMS unter Telefon, bevor du sie erneut sendest.",
   deliveryReview: "Bitte prüfe den SMS-Status unter Telefon. Sende die Nachricht erst erneut, wenn der Ausgang geklärt ist.",
   sendSmsWithoutTextNoTextMessage: "Ohne Text keine SMS.",
   sendSmsMessageCharactersLongAboutBecomes: (value0: string) => `Die Nachricht ist ${value0} Zeichen lang. Ab etwa 1200 wird daraus eine teure `,
