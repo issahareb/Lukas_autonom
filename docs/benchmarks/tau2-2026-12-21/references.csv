@@ -1,0 +1,79 @@
+source,agent,model,domain,passed,reported,planned,agent_usd,benchmark_usd,total_usd
+main,Claude Code CLI,openai_Azure_DeepSeek-V3.2,airline,14,50,50,1.43279858,0.590388,2.02318658
+main,Claude Code CLI,openai_Azure_DeepSeek-V3.2,retail,65,100,100,4.35962854,1.294778,5.65440654
+main,Claude Code CLI,openai_Azure_DeepSeek-V3.2,telecom,61,100,100,7.22566954,9.863552,17.08922154
+main,Claude Code CLI,openai_Azure_Kimi-K2.5,airline,6,50,50,1.6327254,0.136938,1.7696634
+main,Claude Code CLI,openai_Azure_Kimi-K2.5,retail,3,100,100,1.8570114,0.157608,2.0146194
+main,Claude Code CLI,openai_Azure_Kimi-K2.5,telecom,0,100,100,0.5500536,0.509724,1.0597776
+main,Claude Code CLI,openai_Azure_gpt-5.2-2025-12-11,airline,24,50,50,10.669148,0.5648184,11.2339664
+main,Claude Code CLI,openai_Azure_gpt-5.2-2025-12-11,retail,64,100,100,12.00643675,0.6262746,12.63271135
+main,Claude Code CLI,openai_Azure_gpt-5.2-2025-12-11,telecom,55,100,100,9.80149625,5.3513222,15.15281845
+main,Claude Code CLI,openai_aws_claude-opus-4-5,airline,33,50,50,64.967745,0.692992,65.660737
+main,Claude Code CLI,openai_aws_claude-opus-4-5,retail,83,100,100,159.852325,1.283548,161.135873
+main,Claude Code CLI,openai_aws_claude-opus-4-5,telecom,76,100,100,244.88646,11.086118,255.972578
+main,Claude Code CLI,openai_gcp_gemini-3-pro-preview,airline,35,50,50,16.97213,0.47888945,17.45101945
+main,Claude Code CLI,openai_gcp_gemini-3-pro-preview,retail,71,100,100,18.525812,0.85106855,19.37688055
+main,Claude Code CLI,openai_gcp_gemini-3-pro-preview,telecom,71,100,100,21.064224,4.41815045,25.48237445
+main,OpenAI Solo,openai_Azure_DeepSeek-V3.2,airline,10,50,50,0.84973068,0.298334,1.14806468
+main,OpenAI Solo,openai_Azure_DeepSeek-V3.2,retail,19,100,100,1.13561876,0.568166,1.70378476
+main,OpenAI Solo,openai_Azure_DeepSeek-V3.2,telecom,18,100,100,2.336938,3.255376,5.592314
+main,OpenAI Solo,openai_Azure_Kimi-K2.5,airline,0,50,50,0.2289636,0.072342,0.3013056
+main,OpenAI Solo,openai_Azure_Kimi-K2.5,retail,1,100,100,0.4281174,0.155726,0.5838434
+main,OpenAI Solo,openai_Azure_Kimi-K2.5,telecom,0,100,100,0.4639632,0.509724,0.9736872
+main,OpenAI Solo,openai_Azure_gpt-5.2-2025-12-11,airline,25,50,50,5.355903,0.410809,5.766712
+main,OpenAI Solo,openai_Azure_gpt-5.2-2025-12-11,retail,53,100,100,10.7783305,0.7619346,11.5402651
+main,OpenAI Solo,openai_Azure_gpt-5.2-2025-12-11,telecom,53,100,100,14.7175455,4.162018,18.8795635
+main,OpenAI Solo,openai_aws_claude-opus-4-5,airline,37,50,50,35.82921,0.723941,36.553151
+main,OpenAI Solo,openai_aws_claude-opus-4-5,retail,85,100,100,54.95812,1.219595,56.177715
+main,OpenAI Solo,openai_aws_claude-opus-4-5,telecom,84,100,100,124.59395,12.244745,136.838695
+main,OpenAI Solo,openai_gcp_gemini-3-pro-preview,airline,31,50,50,10.690106,0.4869498,11.1770558
+main,OpenAI Solo,openai_gcp_gemini-3-pro-preview,retail,73,100,100,26.6485,0.82976375,27.47826375
+main,OpenAI Solo,openai_gcp_gemini-3-pro-preview,telecom,79,100,100,53.513152,4.7735911,58.2867431
+main,SmolAgents Code,openai_Azure_DeepSeek-V3.2,airline,30,50,50,2.7710428,0.58908,3.3601228
+main,SmolAgents Code,openai_Azure_DeepSeek-V3.2,retail,77,100,100,5.12911032,1.071856,6.20096632
+main,SmolAgents Code,openai_Azure_DeepSeek-V3.2,telecom,84,100,100,6.80675696,7.849034,14.65579096
+main,SmolAgents Code,openai_Azure_Kimi-K2.5,airline,28,50,50,4.9643694,0.610222,5.5745914
+main,SmolAgents Code,openai_Azure_Kimi-K2.5,retail,71,98,100,6.6181416,1.142178,7.7603196
+main,SmolAgents Code,openai_Azure_Kimi-K2.5,telecom,70,99,100,15.1879284,12.372566,27.5604944
+main,SmolAgents Code,openai_Azure_gpt-5.2-2025-12-11,airline,30,50,50,14.66358775,0.62061615,15.2842039
+main,SmolAgents Code,openai_Azure_gpt-5.2-2025-12-11,retail,68,100,100,25.19468525,1.0712632,26.26594845
+main,SmolAgents Code,openai_Azure_gpt-5.2-2025-12-11,telecom,71,100,100,30.35534775,4.95170235,35.3070501
+main,SmolAgents Code,openai_aws_claude-opus-4-5,airline,36,50,50,39.00764,0.666959,39.674599
+main,SmolAgents Code,openai_aws_claude-opus-4-5,retail,78,100,100,67.11861,1.122397,68.241007
+main,SmolAgents Code,openai_aws_claude-opus-4-5,telecom,58,100,100,106.43879,8.183033,114.621823
+main,SmolAgents Code,openai_gcp_gemini-3-pro-preview,airline,34,50,50,9.795244,0.49610335,10.29134735
+main,SmolAgents Code,openai_gcp_gemini-3-pro-preview,retail,75,100,100,20.56864,0.86175375,21.43039375
+main,SmolAgents Code,openai_gcp_gemini-3-pro-preview,telecom,88,100,100,34.61699,5.63759025,40.25458025
+main,LiteLLM Tool Calling,openai_Azure_DeepSeek-V3.2,airline,28,50,50,1.6976258,0.859394,2.5570198
+main,LiteLLM Tool Calling,openai_Azure_DeepSeek-V3.2,retail,82,100,100,2.95985556,1.875946,4.83580156
+main,LiteLLM Tool Calling,openai_Azure_DeepSeek-V3.2,telecom,71,100,100,4.94046372,12.77128,17.71174372
+main,LiteLLM Tool Calling,openai_Azure_Kimi-K2.5,airline,31,50,50,1.9610808,0.627634,2.5887148
+main,LiteLLM Tool Calling,openai_Azure_Kimi-K2.5,retail,64,99,100,4.515213,1.169688,5.684901
+main,LiteLLM Tool Calling,openai_Azure_Kimi-K2.5,telecom,83,100,100,9.2763078,11.744178,21.0204858
+main,LiteLLM Tool Calling,openai_Azure_gpt-5.2-2025-12-11,airline,27,50,50,6.25523675,0.7090384,6.96427515
+main,LiteLLM Tool Calling,openai_Azure_gpt-5.2-2025-12-11,retail,73,100,100,11.09317125,1.1788217,12.27199295
+main,LiteLLM Tool Calling,openai_Azure_gpt-5.2-2025-12-11,telecom,53,100,100,14.08951075,5.833562,19.92307275
+main,LiteLLM Tool Calling,openai_aws_claude-opus-4-5,airline,33,50,50,23.46188,0.765841,24.227721
+main,LiteLLM Tool Calling,openai_aws_claude-opus-4-5,retail,78,100,100,46.742525,1.26594,48.008465
+main,LiteLLM Tool Calling,openai_aws_claude-opus-4-5,telecom,76,100,100,91.578125,10.4337262,102.0118512
+main,LiteLLM Tool Calling,openai_gcp_gemini-3-pro-preview,airline,35,50,50,7.927484,0.548844,8.476328
+main,LiteLLM Tool Calling,openai_gcp_gemini-3-pro-preview,retail,82,100,100,15.649692,0.991184,16.640876
+main,LiteLLM Tool Calling,openai_gcp_gemini-3-pro-preview,telecom,73,100,100,29.797836,6.95312405,36.75096005
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_DeepSeek-V3.2,airline,28,50,50,1.6976258,0.859394,2.5570198
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_DeepSeek-V3.2,retail,82,100,100,2.95985556,1.875946,4.83580156
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_DeepSeek-V3.2,telecom,71,100,100,4.94046372,12.77128,17.71174372
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_Kimi-K2.5,airline,31,50,50,1.9610808,0.627634,2.5887148
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_Kimi-K2.5,retail,64,99,100,4.515213,1.169688,5.684901
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_Kimi-K2.5,telecom,83,100,100,9.2763078,11.744178,21.0204858
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_gpt-5.2-2025-12-11,airline,27,50,50,6.25523675,0.7090384,6.96427515
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_gpt-5.2-2025-12-11,retail,73,100,100,11.09317125,1.1788217,12.27199295
+main,LiteLLM Tool Calling with Shortlisting,openai_Azure_gpt-5.2-2025-12-11,telecom,53,100,100,14.08951075,5.833562,19.92307275
+main,LiteLLM Tool Calling with Shortlisting,openai_aws_claude-opus-4-5,airline,33,50,50,23.46188,0.765841,24.227721
+main,LiteLLM Tool Calling with Shortlisting,openai_aws_claude-opus-4-5,retail,78,100,100,46.742525,1.26594,48.008465
+main,LiteLLM Tool Calling with Shortlisting,openai_aws_claude-opus-4-5,telecom,76,100,100,91.578125,10.4337262,102.0118512
+main,LiteLLM Tool Calling with Shortlisting,openai_gcp_gemini-3-pro-preview,airline,35,50,50,7.927484,0.548844,8.476328
+main,LiteLLM Tool Calling with Shortlisting,openai_gcp_gemini-3-pro-preview,retail,82,100,100,15.649692,0.991184,16.640876
+main,LiteLLM Tool Calling with Shortlisting,openai_gcp_gemini-3-pro-preview,telecom,73,100,100,29.797836,6.95312405,36.75096005
+PR2,stampim-agent,deepseek_deepseek-flash,retail,90,114,114,0.684546693,0.048652926,0.733199619
+PR2,stampim-agent,deepseek_deepseek-flash,airline,28,50,50,0.561034445,0.021965334,0.582999779
+PR2,stampim-agent,deepseek_deepseek-flash,telecom,90,114,114,0.776375809,0.197482356,0.973858165

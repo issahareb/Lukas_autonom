@@ -15,7 +15,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Keep both database engines and the browser suite on slower hosted runners.
+    timeout-minutes: 30
 
     # Exercise migrations against a real PostgreSQL server.
     services:

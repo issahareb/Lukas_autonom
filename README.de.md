@@ -178,7 +178,25 @@ mit festem `xhigh`. Für L.U.K.A.S. lässt sich daraus kein Rang ableiten. Die
 [7/7 eigenen Python-Aufgaben](artifacts/api-server/bench/swe/smoke/result.md)
 sind ein Funktionstest mit einsehbaren Tests und Lösungen.
 
+### τ²-Bench
+
+L.U.K.A.S. nutzte DeepSeek V4.1 Flash als Agenten für Handel, Flugreisen und
+Telekommunikation. Mit DeepSeek V4.1 Flash als simuliertem Kunden löste es
+**242/278 (87,05 %)** für **1,97 USD**. Mit GPT-4.1 als Kunden waren es
+**180/278 (64,75 %)** für **9,73 USD**. Die Nenner enthalten jeweils 1 und 2
+unbewertete Fälle. Auch das Ausgabelimit des Agenten änderte sich. Der Vergleich
+mit Stampim und den öffentlichen Exgentic-Ergebnissen ist inoffiziell.
+[Bericht und Vergleich auf Englisch](docs/benchmarks/tau2-2026-12-21/README.md) · [Beide Läufe je Aufgabe](docs/benchmarks/tau2-2026-12-21/cases.csv)
+
 ### WildClawBench
+
+**Dritter Lauf mit GLM-5.** L.U.K.A.S. erreichte mit Brave-Suche und zusätzlichen
+Medienwerkzeugen im Mittel **48,435 % über 60 Aufgaben**. Alle 12 Nullwertungen
+zählen mit, darunter 3 Zeitüberschreitungen. Die erfassten Modellkosten und die
+Suche zum Listenpreis ergeben **9,48 USD**. Mit einer noch offenen Anfrage liegt
+die Obergrenze bei **9,662423 USD**. Der Bericht dokumentiert die technischen
+Nachprüfungen und den Ersatz für den Audioprüfer.
+[Bericht und Kosten auf Englisch](docs/benchmarks/wildclaw-glm5-2026-12-21/README.md) · [Wertungen im Vergleich](docs/benchmarks/wildclaw-glm5-2026-12-21/results.csv)
 
 **WildClawBench mit GLM-5.** L.U.K.A.S. erreichte im zweiten eigenen Lauf
 **46,508 % über alle 60 Aufgaben**. Im ersten Lauf waren es 33,045 %.
