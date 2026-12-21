@@ -277,6 +277,10 @@ python3 scripts/check_docs.py
 
 ## Unabhängige Prüfung
 
+[Benchmark per Link vorbereiten](bench/README.md) unter Windows, macOS und Linux.
+Der Starter lädt und prüft die Quelldateien für Claw-SWE, τ² oder WildClaw ohne
+Konto, API-Schlüssel oder Modellaufruf. Ausführung und Bewertung folgen separat.
+
 Ich bin [Issa Hareb](https://issahareb.me). Ich entwickle und betreue L.U.K.A.S.
 eigenständig und ausschließlich über mein iPhone 13 Pro Max. Ich habe keinen
 eigenen Rechner oder Server. Mit begrenztem Budget nutze ich Cloud-Umgebungen

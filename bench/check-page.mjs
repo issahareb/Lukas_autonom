@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+// Loopback-only static site. Assert every request, including the download.
+import { strict as assert } from "node:assert";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+
+const directory = fileURLToPath(new URL(".", import.meta.url));
+const root = await mkdtemp(join(tmpdir(), "lukas-public-review-"));
+const dest = join(root, "page");
+
+const source = await readFile(join(directory, "prepare.py"));
+const hash = createHash("sha256").update(source).digest("hex");
+const revision = "a".repeat(40);
+const types = new Map([
+  ["index.html", "text/html;charset=utf-8"],
+  ["start.js", "text/javascript"],
+  ["catalog.js", "text/javascript"],
+  ["start.css", "text/css"],
+  ["prepare.py", "text/plain"],
+]);
+let browser;
+const requests = [],
+  unexpected = [];
+const server = createServer(async (req, res) => {
+  const name = req.url.slice(1);
+  if (!types.has(name) || req.method !== "GET") {
+    unexpected.push("unexpected request");
+    res.writeHead(404).end();
+    return;
+  }
+  requests.push(name);
+  res.writeHead(200, {
+    "content-type": types.get(name),
+    "cache-control": "no-store",
+  });
+  res.end(await readFile(join(dest, name)));
+});
+try {
+  execFileSync("python3", [
+    "-I",
+    "-S",
+    "-B",
+    join(directory, "build_page.py"),
+    dest,
+    "--revision",
+    revision,
+  ]);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const base = "http://127.0.0.1:" + server.address().port + "/";
+  browser = await chromium.launch({ headless: true });
+  for (const width of [320, 390, 768, 1440]) {
+    const context = await browser.newContext({
+      viewport: { width, height: width > 900 ? 960 : 844 },
+      permissions: ["clipboard-write", "clipboard-read"],
+      serviceWorkers: "block",
+      acceptDownloads: true,
+    });
+    try {
+      requests.length = 0;
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.on("pageerror", (e) => unexpected.push(e.message));
+      page.on("console", (e) => {
+        if (e.type() === "error") unexpected.push(e.text());
+      });
+      await context.route(/^(?!http:\/\/127\.0\.0\.1:)/, async (route) => {
+        unexpected.push("unexpected external request");
+        return route.abort();
+      });
+      page.on("request", (request) => {
+        if (!request.url().startsWith(base))
+          unexpected.push("unexpected network activity");
+      });
+      await page.goto(base + "index.html");
+      const cmd = page.locator("#command");
+      const link = page.locator("#link");
+      const copy = page.locator("#copy");
+      const fits = async () =>
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          true,
+        );
+      await page.locator("#app").waitFor();
+      assert.equal(await page.locator(".digest").textContent(), hash);
+      assert.equal(await page.locator("input, textarea").count(), 1);
+      assert.equal(
+        await cmd.textContent(),
+        "python3 -I -S -B prepare.py https://github.com/sierra-research/tau2-bench",
+      );
+      await fits();
+      if (process.env.LUKAS_PAGE_SCREENSHOTS)
+        await page.screenshot({
+          path: join(
+            process.env.LUKAS_PAGE_SCREENSHOTS,
+            "prepare-" + width + ".png",
+          ),
+          fullPage: true,
+        });
+      for (const [id, repo] of [
+        ["swe", "TokenRhythm/claw-swe-bench"],
+        ["wild", "InternLM/WildClawBench"],
+        ["tau2", "sierra-research/tau2-bench"],
+      ]) {
+        await page.locator('[data-id="' + id + '"]').click();
+        await fits();
+        assert.equal(await link.inputValue(), "https://github.com/" + repo);
+        assert.equal(
+          await cmd.textContent(),
+          "python3 -I -S -B prepare.py https://github.com/" + repo,
+        );
+        assert.ok(
+          (await page.locator("#version").getAttribute("href")).startsWith(
+            "https://github.com/" + repo + "/tree/",
+          ),
+        );
+      }
+      await link.fill(
+        "https://huggingface.co/datasets/internlm/WildClawBench-Harbor",
+      );
+      await page.locator("#windows").click();
+      assert.equal(
+        await cmd.textContent(),
+        "py -3 -I -S -B prepare.py https://github.com/InternLM/WildClawBench",
+      );
+      await copy.click();
+      await page.waitForFunction(
+        () => document.querySelector("#feedback").textContent === "Copied",
+      );
+      assert.equal(
+        await page.evaluate(() => navigator.clipboard.readText()),
+        await cmd.textContent(),
+      );
+      for (const invalid of [
+        "https://github.com/example/proj?token=not-for-logs",
+        "https://github.com/owner/example&cmd",
+        "https://github.com/a/b;pwd",
+        "https://github.com/u/a%0d",
+        "https://github.com/a/b/tree/other",
+        "https://github.com.example.com/a/b",
+        "http://localhost",
+        "TEST-FAKE-KEY-4232",
+        "<img src=bad>",
+      ]) {
+        await link.fill(invalid);
+        assert.equal(await copy.isDisabled(), true);
+        assert.equal(await cmd.textContent(), "A valid link is required.");
+        assert.equal(await page.locator("#version").getAttribute("href"), null);
+      }
+      await link.fill("https://github.com/example/project");
+      assert.equal(
+        await cmd.textContent(),
+        "py -3 -I -S -B prepare.py --inspect https://github.com/example/project",
+      );
+      await page.locator("#clear").click();
+      assert.equal(await link.inputValue(), "");
+      assert.equal(await copy.isDisabled(), true);
+      await page.locator("summary").last().click();
+      await fits();
+      assert.deepEqual(requests.slice().sort(), [
+        "catalog.js",
+        "index.html",
+        "start.css",
+        "start.js",
+      ]);
+      const [item] = await Promise.all([
+        page.waitForEvent("download"),
+        page.locator("[download]").click(),
+      ]);
+      assert.equal(item.suggestedFilename(), "prepare.py");
+      assert.ok(source.equals(await readFile(await item.path())));
+      assert.equal(requests.length, 5);
+      assert.deepEqual(unexpected, []);
+      console.log(
+        "PASS",
+        width,
+        "link, platform, copy, download, private inputs, no third-party requests",
+      );
+    } finally {
+      await context.close();
+    }
+  }
+} finally {
+  await browser?.close();
+  server.close();
+  await rm(root, { force: true, recursive: true });
+}

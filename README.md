@@ -266,6 +266,10 @@ python3 scripts/check_docs.py
 
 ## Independent review
 
+[Prepare a benchmark from a public link](bench/README.md) on Windows, macOS or Linux.
+Download and verify the source for Claw-SWE, τ² or WildClaw without an account,
+API key or model call. Running and grading tasks is a separate step.
+
 I’m [Issa Hareb](https://issahareb.me). I develop and maintain L.U.K.A.S. independently,
 entirely from my iPhone 13 Pro Max. I have no computer or server of my own.
 I use cloud environments and rented servers on a limited budget.

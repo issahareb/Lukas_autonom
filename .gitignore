@@ -1,3 +1,6 @@
+# Local public benchmark material stays out of commits
+/lukas-bench-*/
+
 # Build output
 dist
 tmp
