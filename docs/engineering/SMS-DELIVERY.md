@@ -38,6 +38,13 @@ after an expired report, or a new conflict, raises a fresh notice if the earlier
 one was closed. A duplicate of the same outcome remains acknowledged. Review the
 current SMS status when an older notice is still open. A later report may have clarified it.
 
+Before committing a report, the server checks the stored message reference,
+status code, delivery time, lookup time and notice link. It also checks the
+contents of any newly created notice. If a database write is suppressed or
+changed, the transaction rolls back and the lookup returns HTTP 503. Check the
+same message again after the fault clears. This repeats only a receipt lookup.
+The dashboard waits for an explicit acknowledgement before clearing an alert.
+
 The [optional email worker](../operations/README.md#background-work) can forward urgent
 notices when mail credentials, a background worker and `LUKAS_ALARM_EMAIL` are configured.
 Each database can claim one batch of up to ten notifications every 30 minutes.

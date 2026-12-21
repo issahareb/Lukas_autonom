@@ -34,39 +34,59 @@ export function receiptToken(): string | null {
 
 async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
+  let discard = false;
   try {
     await client.query("BEGIN");
     const result = await work(client);
-    await client.query("COMMIT");
+    if ((await client.query("COMMIT")).command !== "COMMIT") throw new Error("Unconfirmed SMS transaction");
     return result;
   } catch (error) {
-    await client.query("ROLLBACK").catch(() => {});
+    await client.query("ROLLBACK").catch(() => { discard = true; });
     throw error;
   } finally {
-    client.release();
+    client.release(discard);
   }
 }
 
 /** Call with the SMS row locked. Do not copy private text, addresses, IDs
  * from the provider or raw errors into dashboard and optional alarm emails. */
-async function alert(client: PoolClient, row: Row, changed = false) {
+async function alert(client: PoolClient, row: Row, changed = false): Promise<number> {
+  const subject = `SMS #${row.id}`;
   if (row.delivery_notice_id != null) {
-    if (!changed) return;
+    if (!changed) return row.delivery_notice_id;
     // Keep an open notice linked to the latest state. An acknowledgement
     // applies to the earlier issue only. Never erase that decision.
     const existing = await client.query(
       `SELECT id FROM lukas_meldungen WHERE id=$1 AND status='offen' AND dringend
+       AND NOT gelesen AND antwort IS NULL AND erledigt_at IS NULL
        AND betreff=$2 AND text IN ($3,$4) FOR UPDATE`,
-      [row.delivery_notice_id, `SMS #${row.id}`, de.deliveryReview, en.deliveryReview],
+      [row.delivery_notice_id, subject, de.deliveryReview, en.deliveryReview],
     );
-    if (existing.rowCount) return;
+    if (existing.rowCount === 1) return row.delivery_notice_id;
   }
   const copy = process.env.LUKAS_DAILY_REPORT_LANGUAGE?.trim().toLowerCase() === "en" ? en : de;
   const inserted = await client.query<{ id: number }>(
     "INSERT INTO lukas_meldungen (betreff, text, dringend) VALUES ($1,$2,true) RETURNING id",
-    [`SMS #${row.id}`, copy.deliveryReview],
+    [subject, copy.deliveryReview],
   );
-  await client.query("UPDATE lukas_sms SET delivery_notice_id=$1 WHERE id=$2", [inserted.rows[0].id, row.id]);
+  const id = inserted.rows[0]?.id;
+  if (inserted.rowCount !== 1 || !Number.isSafeInteger(id) || id < 1)
+    throw new Error("Unconfirmed SMS notice");
+  const linked = await client.query(
+    `UPDATE lukas_sms SET delivery_notice_id=$1
+     WHERE id=$2 AND delivery_notice_id IS NOT DISTINCT FROM $3 RETURNING id`,
+    [id, row.id, row.delivery_notice_id],
+  );
+  if (linked.rowCount !== 1) throw new Error("Unconfirmed SMS notice link");
+  const saved = await client.query(
+    `SELECT m.id FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
+     WHERE s.id=$1 AND s.richtung='raus' AND s.status=$2 AND m.id=$3 AND m.betreff=$4
+       AND m.text=$5 AND m.dringend AND m.status='offen' AND NOT m.gelesen
+       AND m.antwort IS NULL AND m.alarmiert_at IS NULL AND m.erledigt_at IS NULL`,
+    [row.id, row.status, id, subject, copy.deliveryReview],
+  );
+  if (saved.rowCount !== 1) throw new Error("Unexpected SMS notice contents");
+  return id;
 }
 
 export async function alertSmsProblem(id: number) {
@@ -116,14 +136,32 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
 }
 
 export async function markSmsAlertRead(id: number) {
-  const result = await pool.query(
-    `UPDATE lukas_meldungen AS m
-    SET status='erledigt', gelesen=true, antwort=NULL, erledigt_at=now()
-    FROM lukas_sms AS s WHERE s.delivery_notice_id=m.id AND m.id=$1 AND m.status='offen'
-    AND m.dringend AND m.betreff='SMS #' || s.id::text AND m.text IN ($2,$3)`,
-    [id, de.deliveryReview, en.deliveryReview],
-  );
-  return result.rowCount === 1;
+  return transaction(async (client) => {
+    const source = await client.query<{ sms: number; text: string }>(
+      `SELECT s.id AS sms, m.text FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
+       WHERE m.id=$1 AND m.status='offen' AND s.richtung='raus' AND m.dringend
+         AND m.betreff='SMS #' || s.id::text AND m.text IN ($2,$3)
+         AND NOT m.gelesen AND m.antwort IS NULL AND m.erledigt_at IS NULL FOR UPDATE OF s, m`,
+      [id, de.deliveryReview, en.deliveryReview],
+    );
+    if (source.rowCount !== 1) return false;
+    const { sms, text } = source.rows[0];
+    const closed = await client.query(
+      `UPDATE lukas_meldungen SET status='erledigt', gelesen=true, antwort=NULL, erledigt_at=now()
+       WHERE id=$1 AND status='offen' RETURNING id`,
+      [id],
+    );
+    if (closed.rowCount !== 1) throw new Error("Unconfirmed SMS acknowledgement");
+    const verified = await client.query(
+      `SELECT m.id FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
+       WHERE m.id=$1 AND s.id=$2 AND m.text=$3 AND m.betreff='SMS #' || s.id::text
+         AND s.richtung='raus' AND m.dringend AND m.status='erledigt' AND m.gelesen
+         AND m.antwort IS NULL AND m.erledigt_at=transaction_timestamp()`,
+      [id, sms, text],
+    );
+    if (verified.rowCount !== 1) throw new Error("Unexpected SMS acknowledgement");
+    return true;
+  });
 }
 
 // Do not follow redirects with credentials or accept an unbounded gateway response.
@@ -196,13 +234,26 @@ async function refresh(sent: Row): Promise<Lookup> {
       return "ineligible";
     const next = deliveryTransition(current, report);
     if (!next) return "unchanged";
-    await client.query(
-      `UPDATE lukas_sms
-      SET delivery_state=$2, delivery_code=$3, delivery_at=$4, delivery_checked_at=now() WHERE id=$1`,
+    const update = await client.query(
+      `UPDATE lukas_sms SET delivery_state=$2, delivery_code=$3, delivery_at=$4, delivery_checked_at=now()
+       WHERE id=$1 RETURNING id`,
       [sent.id, next, report.code, report.at],
     );
-    if (next === "failed" || next === "unconfirmed" || next === "conflict")
-      await alert(client, current, next !== current.delivery_state);
+    if (update.rowCount !== 1) throw new Error("Unconfirmed delivery update");
+    const noticeId =
+      next === "failed" || next === "unconfirmed" || next === "conflict"
+        ? await alert(client, current, next !== current.delivery_state)
+        : current.delivery_notice_id;
+    // Read back after *both* writes. RETURNING alone cannot detect a later
+    // change to this row while the notice is linked.
+    const saved = await client.query(
+      `SELECT id FROM lukas_sms WHERE id=$1 AND status='SUCCESS' AND richtung='raus'
+       AND nummer=$2 AND quelle=$3 AND anbieter_id=$4 AND delivery_state=$5
+       AND delivery_code=$6 AND delivery_at=$7 AND delivery_checked_at=transaction_timestamp()
+       AND delivery_notice_id IS NOT DISTINCT FROM $8`,
+      [sent.id, sent.nummer, sent.quelle, sent.anbieter_id, next, report.code, report.at, noticeId],
+    );
+    if (saved.rowCount !== 1) throw new Error("Unexpected SMS delivery record");
     return "recorded";
   });
 }

@@ -885,6 +885,107 @@ if (!process.argv[2]) {
           }
         });
       }
+      // A matched SQL statement can still fail to retain its intended values.
+      // Keep the notification and the provider evidence in one commit.
+      for (const [label, target, impact] of [
+        ["suppressed delivery", "UPDATE OF delivery_state ON lukas_sms", "RETURN NULL;"],
+        ["substituted status", "UPDATE OF delivery_state ON lukas_sms", "NEW.delivery_state='delivered';"],
+        ["wrong code", "UPDATE OF delivery_state ON lukas_sms", "NEW.delivery_code=201;"],
+        ["wrong timestamp", "UPDATE OF delivery_state ON lukas_sms", "NEW.delivery_at=now()-interval '2 days';"],
+        ["lost timestamp", "UPDATE OF delivery_state ON lukas_sms", "NEW.delivery_checked_at=NULL;"],
+        ["suppressed link", "UPDATE OF delivery_notice_id ON lukas_sms", "RETURN NULL;"],
+        ["incorrect link", "UPDATE OF delivery_notice_id ON lukas_sms", "NEW.delivery_notice_id=NULL;"],
+        ["changed row while linking", "UPDATE OF delivery_notice_id ON lukas_sms", "NEW.status='failed';"],
+        ["suppressed alert", "INSERT ON lukas_meldungen", "RETURN NULL;"],
+        ["lost urgency", "INSERT ON lukas_meldungen", "NEW.dringend=false;"],
+        ["wrong subject", "INSERT ON lukas_meldungen", "NEW.betreff='unrelated';"],
+        ["wrong content", "INSERT ON lukas_meldungen", "NEW.text='unrelated';"],
+        ["closed on insert", "INSERT ON lukas_meldungen", "NEW.status='erledigt';"],
+        ["already mailed", "INSERT ON lukas_meldungen", "NEW.alarmiert_at=now();"],
+        ["notice with reply", "INSERT ON lukas_meldungen", "NEW.antwort='unrelated';"],
+      ]) {
+        await check("hold an incomplete delivery transaction for " + label, async () => {
+          const text = "storage " + label;
+          const writes = calls.length;
+          await send(text);
+          const sent = await row(text);
+          setReceipt(text, 301, { status_text: "Failed" });
+          const before = (await alerts()).length;
+          const table = target.split(" ").at(-1);
+          await q("CREATE FUNCTION change_receipt() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN " +
+            impact + " RETURN NEW; END; $$; CREATE TRIGGER change_receipt BEFORE " + target +
+            " FOR EACH ROW EXECUTE FUNCTION change_receipt()");
+          try {
+            const result = await webhook({ message_id: sent.anbieter_id });
+            assert.equal(result.status, 503);
+            assert.equal((await row(text)).delivery_state, null);
+            assert.equal((await row(text)).delivery_notice_id, null);
+            assert.equal((await alerts()).length, before);
+          } finally {
+            await q("DROP TRIGGER change_receipt ON " + table + "; DROP FUNCTION change_receipt()");
+          }
+          assert.equal((await checkManual(sent.id)).status, 200);
+          assert.equal((await row(text)).delivery_state, "failed");
+          assert.equal((await alerts()).length, before + 1);
+          assert.equal((await row(text)).delivery_notice_id, (await alerts()).at(-1).id);
+          assert.equal((await webhook({ message_id: sent.anbieter_id })).status, 204);
+          assert.equal((await alerts()).length, before + 1);
+          assert.equal(calls.length, writes + 1);
+        });
+      }
+      await check("an unrecorded positive carrier result cannot appear as recorded", async () => {
+        await send("verify-delivered");
+        const saved = await row("verify-delivered");
+        setReceipt("verify-delivered", 201);
+        await q("CREATE FUNCTION omit_success() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END; $$; " +
+          "CREATE TRIGGER omit_success BEFORE UPDATE OF delivery_state ON lukas_sms FOR EACH ROW EXECUTE FUNCTION omit_success()");
+        try {
+          const result = await checkManual(saved.id);
+          assert.equal(result.status, 503);
+          assert.deepEqual(await result.json(), { result: "unavailable" });
+          assert.equal((await row("verify-delivered")).delivery_state, null);
+        } finally {
+          await q("DROP TRIGGER omit_success ON lukas_sms; DROP FUNCTION omit_success()");
+        }
+        assert.equal((await checkManual(saved.id)).status, 200);
+        assert.equal((await row("verify-delivered")).delivery_state, "delivered");
+      });
+      await check("an unconfirmed read cannot close the alert or inject a reply", async () => {
+        const saved = await row("refused");
+        const endpoint = "/lukas/meldungen/" + saved.delivery_notice_id + "/read";
+        const writes = calls.length;
+        await q("CREATE FUNCTION false_read() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN " +
+          "NEW.gelesen=false; NEW.antwort='unrelated'; RETURN NEW; END; $$; " +
+          "CREATE TRIGGER false_read BEFORE UPDATE ON lukas_meldungen FOR EACH ROW EXECUTE FUNCTION false_read()");
+        try {
+          const res = await post(endpoint);
+          assert.notEqual(res.status, 200);
+          const current = (await alerts()).find(item => item.id === saved.delivery_notice_id);
+          assert.equal(current.status, "offen");
+          assert.equal(current.antwort, null);
+        } finally {
+          await q("DROP TRIGGER false_read ON lukas_meldungen; DROP FUNCTION false_read()");
+        }
+        assert.equal((await post(endpoint)).status, 200);
+        assert.equal(calls.length, writes);
+      });
+      for (const [label, alias] of [
+        ["float", id => id + ".0"],
+        ["exponent", id => id + "e0"],
+        ["hex", id => "0x" + id.toString(16)],
+        ["zero padding", id => "0" + id],
+      ]) {
+        await check("reading an SMS alert rejects " + label + " identifiers", async () => {
+          const text = "alias " + label;
+          await send(text);
+          setReceipt(text, 301);
+          await checkManual((await row(text)).id);
+          const notificationId = (await row(text)).delivery_notice_id;
+          assert.equal((await post("/lukas/meldungen/" + alias(notificationId) + "/read")).status, 400);
+          assert.equal((await alerts()).find(alert => alert.id === notificationId).status, "offen");
+          assert.equal((await post("/lukas/meldungen/" + notificationId + "/read")).status, 200);
+        });
+      }
       assert.deepEqual(badRequests, []);
     } finally {
       globalThis.fetch = http;

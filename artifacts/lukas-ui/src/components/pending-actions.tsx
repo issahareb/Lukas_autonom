@@ -105,7 +105,7 @@ function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) 
         headers: { "Content-Type": "application/json", ...authHeaders() },
         body: report ? undefined : JSON.stringify({ antwort: answer }),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok || (report && (await response.json())?.ok !== true)) throw new Error();
       // Typing can continue while we wait. Only clear what was submitted.
       setDrafts((v) => v[id] === drafts[id] ? { ...v, [id]: "" } : v);
       await load();

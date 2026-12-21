@@ -542,7 +542,8 @@ router.post("/lukas/meldungen/:id/bestaetigen", async (req, res) => {
 // Reading a report must never inject a synthetic operator reply into the agent.
 router.post("/lukas/meldungen/:id/read", async (req, res) => {
   const id = Number(req.params.id);
-  if (!Number.isInteger(id) || id < 1 || id > 2147483647) return void res.status(400).json({ error: "Invalid ID." });
+  if (!/^[1-9]\d{0,9}$/.test(req.params.id) || id > 2147483647)
+    return void res.status(400).json({ error: "Invalid ID." });
   try {
     const { markReportRead } = await import("../lib/daily-report");
     const { markSmsAlertRead } = await import("../lib/sms-delivery");
