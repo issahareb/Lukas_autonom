@@ -1,12 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Write actions with permission. An agent never does anything itself. He makes a suggestion (status
- * 'proposed') and is executed only when the person whose access is used releases it. The execution
- * runs through the action book from the common core: reserve before, then complete; an exit without
- * certainty ('unclear') blocks the same action until the management marks it as clarified. First
- * action: create a click-up task in one of the shared lists.
- */
+// The agent proposes an action. Only the person whose access it uses can
+// authorize it. The shared ledger reserves that exact proposal and holds
+// uncertain outcomes for review before any repeat. ClickUp writes are
+// restricted to the configured task lists.
 import { createHash, randomUUID } from "node:crypto";
 
 export const PROCESS = randomUUID();
@@ -145,10 +142,19 @@ export const kindForAgent = (agent) => Object.entries(KINDS).find(([, k]) => k.a
 /**
  * @param q        (sql, args) => Promise
  * @param connect  () => Promise<pg client> for reserving an action under a lock
- * @param core     Runtime action ledger and fingerprint functions
+ * @param core     Runtime action ledger and lease functions
  */
 export function createActions({ q, connect, core, fetcher }) {
   const leases = core.createActionLease(PROCESS,connect);
+  // Bind one contract at setup. Never retry a failed dispatch against a
+  // second ledger. Older recovery tools still supply the original callback.
+  const recordAction = core.withActionLedger === undefined
+    ? (kind, input, id, work, store, opts) => core.mitAktionsbuch(
+        kind, input, id, work,
+        { offeneUnklare: store.findUnresolved, reserviere: store.reserve, schliesse: store.complete },
+        { klaerer: opts.resolver, ort: opts.reviewLocation },
+      )
+    : core.withActionLedger.bind(core);
   async function propose(user, agent, kind, args, config) {
     const k = KINDS[kind];
     if (!k || k.agent !== agent) throw Error("Aktion nicht erlaubt");
@@ -165,14 +171,14 @@ export function createActions({ q, connect, core, fetcher }) {
     return { id: Number(row.id), summary: k.summary(payload) };
   }
 
-  /** Book about enterprise_actions: reserves exactly the released proposal. */
-  const book = (proposal,lease,attempt,checkAccess) => ({
-    async offeneUnklare(kind, fp) {
+  /** Reserve only the approved proposal in enterprise_actions. */
+  const actionStore = (proposal,lease,attempt,checkAccess) => ({
+    async findUnresolved(kind, fp) {
       return (await q(
         "SELECT id FROM enterprise_actions WHERE kind=$1 AND fingerprint=$2 AND status='unklar' LIMIT 1", [kind, fp],
       )).rows;
     },
-    async reserviere(kind, fp) {
+    async reserve(kind, fp) {
       const c = await connect();
       let discard = false;
       try {
@@ -203,7 +209,7 @@ export function createActions({ q, connect, core, fetcher }) {
         c.release(discard);
       }
     },
-    async schliesse(id, status, resultValue) {
+    async complete(id, status, resultValue) {
       let receipt=null;
       if (status==="erfolgreich") {
         const proof=JSON.parse(resultValue);
@@ -225,7 +231,7 @@ export function createActions({ q, connect, core, fetcher }) {
     },
   });
 
-  /** Only the proposer gives release; the management may also refuse. */
+  /** The proposer can approve. Management can reject. */
   async function decide(user, id, approve, access) {
     const row = (await q("SELECT *,created_at<=clock_timestamp()-interval '24 hours' AS expired FROM enterprise_actions WHERE id=$1", [id])).rows[0];
     if (!row) return { status: 404, error: "Unbekannte Aktion" };
@@ -262,7 +268,7 @@ export function createActions({ q, connect, core, fetcher }) {
     };
     let out;
     try {
-      out = await leases.run(lease=>core.mitAktionsbuch(
+      out = await leases.run(lease=>recordAction(
         row.kind, payload, id,
         async () => {
           lease.assertLive();
@@ -295,11 +301,11 @@ export function createActions({ q, connect, core, fetcher }) {
           lease.assertLive();
           return k.execute(payload, config, fetcher);
         },
-        book(row,lease,attempt,checkAccess),
-        { klaerer: "der Geschäftsführung", ort: "unter Freigaben" },
+        actionStore(row,lease,attempt,checkAccess),
+        { resolver: "der Geschäftsführung", reviewLocation: "unter Freigaben" },
       ));
     } catch (e) {
-      // The book has already recorded the outcome (unclear or failed).
+      // A failed or interrupted handoff must not trigger an automatic retry.
       out = "Fehler bei der Ausführung: " + String(e?.name ?? "Fehler");
     }
     if (revoked) return {status:403,error:"Kein Zugriff mehr auf diesen Agenten"};

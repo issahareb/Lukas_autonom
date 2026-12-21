@@ -48,6 +48,19 @@ English field names. Call `raiseTier(signal, round)` on the task's
 pass `setting` to the model client. The serialized `report()` and the
 identifiers in saved benchmark results retain their original format.
 
+## Action storage
+
+New integrations can implement the [ActionStore interface](../lib/lukas-core/src/agent/action-ledger.ts).
+Use `findUnresolved` to check earlier attempts, `reserve` to claim the action
+atomically, and `complete` to persist its outcome. An empty lookup alone
+does not authorize an action. The reservation must return a positive safe
+integer. Return `null` to block dispatch. A failure to save a provider's
+acknowledgement leaves the action uncertain and requires reconciliation.
+
+Older stores can still provide `offeneUnklare`, `reserviere` and `schliesse`.
+Keep one complete set of methods together. Both contracts use the same
+persisted status values. Existing approval and provider requirements apply.
+
 ## Concepts
 
 | German | English | Where |
