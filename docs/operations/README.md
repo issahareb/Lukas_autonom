@@ -209,10 +209,26 @@ npm run dev:api
 npm run dev:ui
 ```
 
-**PGlite.** For a private, single-process trial leave `DATABASE_URL` unset
-and run `npm run build && npm run start:lokal`. The API listens on
-`127.0.0.1:5000` unless a different port is configured. The default database
-directory is `.lukas-daten/postgres`. Set `LUKAS_DATENORDNER` to move it.
+### Local trial
+
+For a private, single-process trial open Terminal on macOS, Bash on Linux
+or the Ubuntu terminal in WSL 2 on Windows. Use a fresh checkout on a
+private machine. Leave `DATABASE_URL` unset. After installing dependencies,
+run `npm run build && npm run start:local`. Open `http://127.0.0.1:5000`
+in the browser on that machine. Set `PORT` to use a different local port.
+
+The English command stops before migration if `DATABASE_URL` is set. The
+older `npm run start:lokal` still accepts an external PostgreSQL connection
+and can migrate that database. Check your environment before using it.
+
+PGlite stores files under `.lukas-daten/postgres`. Set `LUKAS_PGLITE_DIR`
+to choose a different location. The existing `LUKAS_DATENORDNER` also works.
+Use one setting. Changing it selects another directory without moving data.
+Keep the same directory across restarts. Stop all processes before copying
+data. If a lock remains, verify who owns the directory before proceeding.
+Never remove a lock on a running instance. The embedded socket is for a
+trusted single-user system. Keep it private.
+
 Keep `.lukas-daten/postgres.zugang/geheimnisse.json` or the configured
 `LUKAS_DATEN_DIR` safe. Back up the database and secrets together while stopped.
 PGlite connections share a session. Use PostgreSQL for concurrent installations.

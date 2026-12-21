@@ -78,7 +78,7 @@ LUKAS_DOMAIN=app.example.org \
 - **[Aus dem Quellcode](docs/operations/README.de.md#entwicklung).** Nutze Node.js 22.21
   oder neuer und npm 10 oder neuer. Installiere die Pakete mit `npm ci`. Für einen
   Einzelplatztest mit PGlite lässt du `DATABASE_URL` ungesetzt und führst
-  `npm run build` und anschließend `npm run start:lokal` aus. Der lokale Standardport ist `5000`.
+  `npm run build` und anschließend `npm run start:local` aus. Der lokale Standardport ist `5000`. [Lokale Daten und Updates](docs/operations/README.de.md#lokaler-test)
 - **[Updates und Wiederherstellung](docs/operations/README.de.md#updates-und-wiederherstellung).**
   Sichere zuerst Datenbank, Datenordner und Zugangsdaten. Führe das geprüfte Skript
   mit demselben Benutzerkonto und denselben Optionen erneut aus. Beim Zurücksetzen

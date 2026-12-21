@@ -6,7 +6,7 @@ import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { parse, serialize as wire } from "pg-protocol";
 import pg from "pg";
-import { startePglite as startPglite } from "../lib/db/pglite.mjs";
+import { startPglite } from "../lib/db/pglite.mjs";
 
 const server = await startPglite();
 const clients = new Set();

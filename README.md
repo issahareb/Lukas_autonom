@@ -75,7 +75,7 @@ LUKAS_DOMAIN=app.example.org \
 - **[From source](docs/operations/README.md#development).** Use Node.js 22.21 or newer
   and npm 10 or newer. Install dependencies with `npm ci`. For a single-user
   PGlite test, leave `DATABASE_URL` unset and run `npm run build` followed by
-  `npm run start:lokal`. The default local port is `5000`.
+  `npm run start:local`. The default local port is `5000`. [Local data and upgrades](docs/operations/README.md#local-trial)
 - **[Updates and rollback](docs/operations/README.md#updates-and-recovery).**
   Back up the database, data directory and secrets first. Run the reviewed
   installer again with the same account and options. A rollback also restores

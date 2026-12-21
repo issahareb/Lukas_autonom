@@ -32,7 +32,10 @@ git ls-files -co --exclude-standard -z | node scripts/i18n-inventory.mjs --stdin
   cd artifacts/lukas-ui
   NODE_ENV=test node ../../node_modules/vitest/vitest.mjs run --maxWorkers=2 --coverage
 )
+node --test scripts/start-local.test.mjs
 node scripts/check-pglite-protocol.mjs
+# With the local API built, test both start commands and shared credentials.
+node scripts/check-local-start.mjs
 ```
 
 The inventory emits file locations and candidate names. A passing result means

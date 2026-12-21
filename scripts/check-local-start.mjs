@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 // Start only the built server against a temporary PGlite cluster.
-import { startePglite as startPglite } from "../lib/db/pglite.mjs";
+import { startPglite } from "../lib/db/pglite.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -11,19 +11,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 const home = await mkdtemp(join(tmpdir(), "lukas-pglite-"));
-const dir = join(home, "db");
+const dir = join(home, "Lukas #1 – Süd 100% & co");
 const file = dir + ".zugang/geheimnisse.json";
 async function check(previous) {
-  const socket = createServer().listen(previous ? 0 : 5000, "127.0.0.1");
+  const socket = createServer().listen(0, "127.0.0.1");
   await once(socket, "listening");
   const port = socket.address().port;
   await new Promise((resolve) => socket.close(resolve));
-  const child = spawn(process.execPath, ["scripts/start-local.mjs"], {
+  const child = spawn(process.execPath, ["scripts/start-local.mjs", ...(previous ? ["--embedded"] : [])], {
     env: {
       HOME: home,
       PATH: process.env.PATH,
-      LUKAS_DATENORDNER: dir,
-      ...(previous ? { PORT: String(port) } : {}),
+      ...(previous ? { LUKAS_PGLITE_DIR: dir } : { LUKAS_DATENORDNER: dir }),
+      PORT: String(port),
       LUKAS_BACKGROUND_PAUSED: "true",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -55,7 +55,7 @@ async function check(previous) {
       await wait(250);
     }
     assert.ok(ready, "Local startup failed");
-    await assert.rejects(startPglite({ ordner: dir }), /läuft dort bereits/);
+    await assert.rejects(startPglite({ directory: dir }), /already in use/);
     const keys = JSON.parse(await readFile(file, "utf8"));
     assert.equal((await stat(file)).mode & 0o777, 0o600);
     for (const k of ["LUKAS_API_TOKEN", "LUKAS_TRESOR_SCHLUESSEL"]) {
@@ -73,7 +73,12 @@ async function check(previous) {
     return keys;
   } finally {
     child.kill("SIGTERM");
-    await done;
+    const force = setTimeout(() => child.kill("SIGKILL"), 15000);
+    try {
+      const [code] = await done;
+      assert.equal(code, 0, "Local API did not stop cleanly");
+      await assert.rejects(stat(dir + ".sperre"), { code: "ENOENT" });
+    } finally { clearTimeout(force); }
   }
 }
 try {

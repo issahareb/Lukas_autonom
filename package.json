@@ -23,6 +23,7 @@
     "dev:api": "npm run dev --workspace=@workspace/api-server",
     "start:api": "npm run start --workspace=@workspace/api-server",
     "start:deploy": "npm run db:deploy && npm run start:api",
+    "start:local": "node scripts/start-local.mjs --embedded",
     "start:lokal": "node scripts/start-local.mjs",
     "dev:ui": "npm run dev --workspace=@workspace/lukas-ui",
     "build:ui": "npm run build --workspace=@workspace/lukas-ui",

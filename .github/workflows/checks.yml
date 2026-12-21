@@ -88,6 +88,11 @@ jobs:
       - name: Build API, dashboard and landing page
         run: npm run build --workspaces --if-present
 
+      - name: Local startup, database locking and restart across command versions
+        run: |
+          node --test scripts/start-local.test.mjs
+          node scripts/check-local-start.mjs
+
       # Check security boundaries separately so failures are easier to identify.
 
       - name: Security boundaries

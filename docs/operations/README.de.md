@@ -219,11 +219,31 @@ npm run dev:api
 npm run dev:ui
 ```
 
-**PGlite.** Lass für einen privaten Test mit einem Prozess `DATABASE_URL`
-ungesetzt und führe `npm run build && npm run start:lokal` aus. Die API lauscht
-auf `127.0.0.1:5000`, sofern du keinen anderen Port festlegst. Die Datenbank
-liegt unter `.lukas-daten/postgres`. Mit `LUKAS_DATENORDNER` änderst du diesen
-Speicherort. Schütze `.lukas-daten/postgres.zugang/geheimnisse.json` oder das
+### Lokaler Test
+
+Öffne unter macOS das Terminal, unter Linux Bash oder unter Windows das
+Ubuntu-Terminal in WSL 2. Verwende für den Einzelplatztest eine frische
+Projektkopie auf einem privaten Rechner. Lass `DATABASE_URL` ungesetzt.
+Führe nach der Paketinstallation `npm run build && npm run start:local`
+aus. Öffne auf diesem Rechner `http://127.0.0.1:5000` im Browser. Über
+`PORT` kannst du einen anderen lokalen Port wählen.
+
+Der englische Befehl bricht vor der Migration ab, wenn `DATABASE_URL`
+gesetzt ist. Das bisherige `npm run start:lokal` akzeptiert weiterhin eine
+externe PostgreSQL-Verbindung und kann diese Datenbank aktualisieren.
+Prüfe vorher die Einstellungen im Terminal.
+
+PGlite speichert Daten unter `.lukas-daten/postgres`. Mit `LUKAS_PGLITE_DIR`
+wählst du einen anderen Ordner. Das bisherige `LUKAS_DATENORDNER`
+funktioniert ebenfalls. Nutze eine der beiden Einstellungen. Eine Änderung
+wählt einen anderen Ordner aus und verschiebt keine Daten. Behalte beim
+Neustart denselben Ordner bei. Beende vor dem Kopieren alle Prozesse.
+Prüfe bei einer verbliebenen Sperrdatei, welcher Prozess den Ordner nutzt.
+Entferne niemals die Sperre einer laufenden Instanz. Die eingebettete
+Datenbank ist für einen vertrauenswürdigen Einzelplatzrechner vorgesehen.
+Halte den lokalen Anschluss privat.
+
+Schütze `.lukas-daten/postgres.zugang/geheimnisse.json` oder das
 konfigurierte Verzeichnis `LUKAS_DATEN_DIR`. Sichere Datenbank und Geheimnisse
 gemeinsam bei gestopptem Betrieb. PGlite-Verbindungen teilen eine Sitzung.
 Nutze PostgreSQL für parallele Instanzen.
