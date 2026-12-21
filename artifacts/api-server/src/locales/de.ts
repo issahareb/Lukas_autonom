@@ -1927,6 +1927,9 @@ export const libProjectContextMessages = {
 } as const;
 
 export const libProposalsMessages = {
+  pullUnconfirmed: "Der Branch wurde bestätigt. Ein Pull Request konnte noch nicht bestätigt werden.",
+  referenceUnconfirmed: "Die Antwort auf die Branch-Erstellung fehlt oder passt nicht zum erwarteten Commit. Prüfe den Branch vor weiteren Schritten.",
+  preparationFailed: "Die Vorbereitung wurde unterbrochen. Es wurde kein Branch angefordert.",
   pendingCodeChanges: "## DEINE OFFENEN CODE-VORSCHLÄGE",
   grundCheckFreshnessFileDidNotExistTime: "Die Datei gab es beim Vorschlag noch nicht, inzwischen schon.",
   grundCheckFreshnessFileHasSinceBeenDeleted: "Die Datei wurde inzwischen gelöscht.",

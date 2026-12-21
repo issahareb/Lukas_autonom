@@ -1,142 +1,202 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Check that the OpenAPI specification and the server are not contradictory — and that the distance
- * between the two is not wagging. ANLASS. The spec describes part of the routes, the server has
- * more. There's nothing wrong with that: not every route needs a typed client, but NOTHING forced
- * the match — neither a test nor a CI. A spec that no one checks drifts off, and you notice it at
- * the point where a generated client reaches into the void. TWO DIRECTIVES NOT EQUAL: 1. This is the
- * bad direction: from `openapi.yaml`, the typed client is generated that the dashboard pages use. If
- * there is a route that the server does not have, the surface compiles error-free and runs to 404.
- * The server has something that the spec doesn't know, which is just undocumented — unscooked, but
- * it doesn't break anything. A hard mistake here would be pointless: there are dozens of them right
- * now, the check would be red from the first minute and would be turned off instead of being
- * noticed. HERE A COUNCIL. For direction 2 there is a number at the bottom: there are so many
- * undocumented routes. If there is MORE, the check turns red — the gap must not grow with each new
- * route. If it gets fewer, the check also turns red and demands to lower the number. Otherwise the
- * ratchet rots down and guards nothing at some point. NO HAPPENESS. Intentionally no YAML package
- * and no esbuild: the check reads both sides as text. An examination that needs a build itself does
- * not run in doubt.
- */
-import { readdirSync, readFileSync } from "node:fs";
+/** Compare literal Express routes and OpenAPI operations, including the
+ * separately mounted phone webhook router. Do not execute server modules. */
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { load, JSON_SCHEMA } from "js-yaml";
+import ts from "typescript";
 
-/*
- * This number is a debt, not a destination, and if you take a route into the Spec, you lower it, and
- * if it adds a new route without a Spec, it has to be raised consciously — and that conscious step
- * is the purpose.
- */
-const UNDOCUMENTED_EXPECTED = 0;
+const root = fileURLToPath(new URL("..", import.meta.url));
+const methods = new Set([
+  "get",
+  "post",
+  "patch",
+  "put",
+  "delete",
+  "options",
+  "head",
+  "trace",
+]);
+const normalize = (path) =>
+  path.replace(/\{[^}]+\}/g, "{}").replace(/:[^/]+/g, "{}");
 
-const ROOT = new URL("..", import.meta.url).pathname;
-const ROUTES_DIR = join(ROOT, "src/routes");
-const SPEC = join(ROOT, "../../lib/api-spec/openapi.yaml");
-
-const METHODS = ["get", "post", "put", "patch", "delete"];
-
-let errorValue = 0;
-const check = (condition, text) => {
-  if (!condition) {
-    console.error("FEHLER — " + text);
-    errorValue++;
-  }
-};
-
-/*
- * A path where the name of the parameter no longer matters. The spec writes `/lukas/goals/{id}`,
- * Express writes /lukaS/goals /:id`. If the names were part of the comparison, a renamed parameter
- * was reported as a missing route — a false alarm that makes the check unreliable.
- */
-function normalize(path) {
-  return path.replace(/\{[^}]+\}/g, "{}").replace(/:[^/]+/g, "{}");
+function add(operations, method, path, source) {
+  const operation = method + " " + normalize(path);
+  assert(
+    !operations.has(operation),
+    `Duplicate operation in ${source}: ${operation}`,
+  );
+  operations.add(operation);
 }
 
-/*
- * Read the spec. After being calibrated instead of using a YAML packet, paths are at level 2 (`
- * /lukas/goals:`), their methods are at level 4 (`get:`).
- */
-function specOperations() {
-  const lines = readFileSync(SPEC, "utf8").split("\n");
-  const operations = new Set();
-  let inPaths = false;
-  let path = null;
-
-  for (const line of lines) {
-    if (/^paths:/.test(line)) {
-      inPaths = true;
-      continue;
-    }
-    if (!inPaths) continue;
-    // A key on the far left ends the paths block.
-    if (/^[a-zA-Z]/.test(line)) break;
-
-    const pathHits = line.match(/^ {2}(\/\S*):\s*$/);
-    if (pathHits) {
-      path = pathHits[1];
-      continue;
-    }
-    const methodHits = line.match(/^ {4}([a-z]+):\s*$/);
-    if (methodHits && path && METHODS.includes(methodHits[1])) {
-      operations.add(`${methodHits[1]} ${normalize(path)}`);
+function specOperations(source) {
+  const spec = load(source, { schema: JSON_SCHEMA });
+  const result = new Set();
+  const ids = new Set();
+  for (const [path, entry] of Object.entries(spec.paths)) {
+    if (!path.startsWith("/")) continue;
+    for (const method of Object.keys(entry)) {
+      if (!methods.has(method)) continue;
+      const id = entry[method].operationId;
+      assert(
+        typeof id === "string" && id && !ids.has(id),
+        `Missing or repeated operation ID at ${method} ${path}`,
+      );
+      ids.add(id);
+      add(result, method, path, "openapi.yaml");
     }
   }
-  return operations;
+  return result;
 }
 
-/*
- * Read the server's routes. Line comments are removed beforehand: a commented router.get(...) line
- * is not a route, but would otherwise be counted as one and the ratchet rot.
- */
+function extractRoutes(file, text, result = new Set()) {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+  assert(!source.parseDiagnostics.length, `Cannot parse ${file}`);
+  const routers = new Set(),
+    factories = new Set(["Router", "express.Router"]);
+  for (const node of source.statements) {
+    if (
+      !ts.isImportDeclaration(node) ||
+      node.moduleSpecifier.text !== "express"
+    )
+      continue;
+    const direct = node.importClause?.name;
+    if (direct) factories.add(direct.text + ".Router");
+    const imports = node.importClause?.namedBindings;
+    if (imports && ts.isNamedImports(imports))
+      for (const item of imports.elements) {
+        if ((item.propertyName ?? item.name).text === "Router")
+          factories.add(item.name.text);
+      }
+  }
+  function visit(node) {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      ts.isCallExpression(node.initializer) &&
+      factories.has(node.initializer.expression.getText())
+    ) {
+      routers.add(node.name.text);
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isElementAccessExpression(node.expression) &&
+      routers.has(node.expression.expression.getText())
+    )
+      assert.fail(`Review dynamic method in ${file}`);
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      routers.has(node.expression.expression.getText())
+    ) {
+      const method = node.expression.name.text;
+      if (
+        method === "use" &&
+        node.arguments.length === 1 &&
+        ts.isIdentifier(node.arguments[0])
+      )
+        return;
+      assert(methods.has(method), `Review router method or prefix in ${file}`);
+      assert(
+        !ts.isPropertyAccessExpression(node.parent),
+        `Review chained route in ${file}`,
+      );
+      const path = node.arguments[0];
+      assert(
+        path && ts.isStringLiteralLike(path) && path.text.startsWith("/"),
+        `Review dynamic path in ${file}`,
+      );
+      add(result, method, path.text, file);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return result;
+}
+
 function serverOperations() {
-  const operations = new Set();
-  for (const file of readdirSync(ROUTES_DIR).filter((d) => d.endsWith(".ts"))) {
-    const source = readFileSync(join(ROUTES_DIR, file), "utf8").replace(/^\s*\/\/.*$/gm, "");
-    const muster = new RegExp(`(?:router|phoneWebhookRouter)\\.(${METHODS.join("|")})\\(\\s*"([^"]+)"`, "g");
-    for (const hits of source.matchAll(muster)) {
-      operations.add(`${hits[1]} ${normalize(hits[2])}`);
-    }
+  const result = new Set();
+  const directory = join(root, "src/routes");
+  for (const file of readdirSync(directory).filter((name) =>
+    name.endsWith(".ts"),
+  )) {
+    extractRoutes(file, readFileSync(join(directory, file), "utf8"), result);
   }
-  return operations;
+  return result;
 }
 
-const spec = specOperations();
+// Keep the old omissions reproducible without importing or executing a route.
+function checkInventoryParser() {
+  const code = `import {Router as makeRouter} from "express";
+    const callback=makeRouter();
+    // callback.get("/not-a-route",handler);
+    /* callback.post("/ignored",handler) */
+    const example='callback.get("/sample",handler)';
+    callback.post('/proposals/:id/revise',handler);
+    const extra=express.Router();
+    extra.get(\`/brain\`,handler);`;
+  const sample = (tail = "") => extractRoutes("fixture.ts", code + tail);
+  assert.deepEqual([...sample()], ["post /proposals/{}/revise", "get /brain"]);
+  assert.throws(
+    () => sample('callback.post("/proposals/:number/revise",handler);'),
+    /Duplicate/,
+  );
+  assert.throws(
+    () => sample("callback.post(\`/proposals/${action}\`,handler);"),
+    /dynamic path/,
+  );
+  assert.throws(
+    () => sample("callback[method]('/test',handler);"),
+    /dynamic method/,
+  );
+  assert.throws(
+    () => sample("callback.get('/test',a).post('/abc',b);"),
+    /chained/,
+  );
+  assert.throws(
+    () => sample("callback.route('/conditional').post(handler);"),
+    /method/,
+  );
+  assert.throws(() => sample("callback.use('/prefix',extra);"), /prefix/);
+  const row = `paths:
+  /a:
+    get: {operationId: one}
+`;
+  assert.throws(
+    () => specOperations(row + "    get: {operationId: new}"),
+    /duplicated mapping/,
+  );
+  assert.throws(
+    () => specOperations(row + "    post: {operationId: one}"),
+    /operation ID/,
+  );
+  assert.throws(() => specOperations(row + "    post: {}"), /operation ID/);
+  assert.deepEqual(
+    [...specOperations("paths: {'/a/{id}': {get: {operationId: test}}}")],
+    ["get /a/{}"],
+  );
+}
+
+checkInventoryParser();
+const spec = specOperations(
+  readFileSync(join(root, "../../lib/api-spec/openapi.yaml"), "utf8"),
+);
 const server = serverOperations();
-
-// Without a find, the reader isn't right, not the server. Otherwise, the check would go through the
-// check because it didn't find anything — the most dangerous kind of error.
-check(spec.size > 0, "keine einzige Operation in openapi.yaml gelesen — der Spec-Leser ist kaputt");
-check(server.size > 0, "keine einzige Route in src/routes gelesen — der Routen-Leser ist kaputt");
-
-// Direction 1: the spec promises something the server does not have
-const promised = [...spec].filter((op) => !server.has(op)).sort();
-for (const op of promised) {
-  console.error(`FEHLER — openapi.yaml beschreibt "${op}", der Server hat diese Route nicht.`);
-}
-errorValue += promised.length;
-
-// direction 2: the ratchet
-const undocumented = [...server].filter((op) => !spec.has(op)).sort();
-
-if (undocumented.length > UNDOCUMENTED_EXPECTED) {
-  console.error(
-    `FEHLER — ${undocumented.length} undokumentierte Routen, erwartet waren hoechstens ` +
-      `${UNDOCUMENTED_EXPECTED}. Neue Routen gehoeren in lib/api-spec/openapi.yaml. ` +
-      `Soll die Route bewusst undokumentiert bleiben, erhoehe UNDOKUMENTIERT_ERWARTET ` +
-      `in dieser Datei — mit Begruendung im Commit.`,
-  );
-  for (const op of undocumented.slice(0, 100)) console.error(`    ${op}`);
-  errorValue++;
-} else if (undocumented.length < UNDOCUMENTED_EXPECTED) {
-  console.error(
-    `FEHLER — nur noch ${undocumented.length} undokumentierte Routen (erwartet ` +
-      `${UNDOCUMENTED_EXPECTED}). Das ist gut: setze UNDOKUMENTIERT_ERWARTET in dieser ` +
-      `Datei auf ${undocumented.length}, damit die Ratsche den neuen Stand bewacht.`,
-  );
-  errorValue++;
-}
-
-if (errorValue > 0) process.exit(1);
+assert(spec.size && server.size, "No HTTP operations detected");
+assert.deepEqual(
+  [...spec].filter((op) => !server.has(op)).sort(),
+  [],
+  "Documented operations without a route",
+);
+assert.deepEqual(
+  [...server].filter((op) => !spec.has(op)).sort(),
+  [],
+  "Routes missing from OpenAPI",
+);
 console.log(
-  `OK — OpenAPI: ${spec.size} Operationen in der Spec, alle im Server vorhanden; ` +
-    `${undocumented.length} Routen bewusst undokumentiert.`,
+  `OK — OpenAPI covers ${server.size} literal router operations, including provider callbacks.`,
 );

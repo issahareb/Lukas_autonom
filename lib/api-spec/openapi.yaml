@@ -2226,9 +2226,57 @@ paths:
                 $ref: "#/components/schemas/Wartendes"
 
   # ── PROPOSALS ──────────────────────────────────────────────────────────
+  /public/lukas-brain:
+    get:
+      operationId: getPublicBrainTopology
+      tags: [public]
+      summary: Get the anonymous brain topology with transient numeric IDs and no private text
+      security: []
+      responses:
+        "200":
+          description: Public topology snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, nodes, edges]
+                additionalProperties: false
+                properties:
+                  version:
+                    type: integer
+                    enum: [1]
+                  nodes:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, type, weight]
+                      properties:
+                        id: { type: integer, minimum: 0 }
+                        type: { type: string }
+                        weight: { type: number, minimum: 0, maximum: 1 }
+                  edges:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [source, target, weight]
+                      properties:
+                        source: { type: integer, minimum: 0 }
+                        target: { type: integer, minimum: 0 }
+                        weight: { type: number, minimum: 0, maximum: 1 }
+        "503":
+          description: Topology temporarily unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /lukas/proposals:
     get:
       operationId: getProposals
+      security:
+        - LukasBearer: []
       tags: [lukas]
       summary: "List proposed changes to Lukas source code"
       responses:
@@ -2240,6 +2288,186 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/CodeProposal"
+
+  /lukas/proposals/{id}/accept:
+    post:
+      operationId: acceptProposal
+      tags: [lukas]
+      summary: Publish an approved pending proposal on its own branch and attempt a pull request
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                comment:
+                  type: string
+                  maxLength: 4000
+                targetBranch:
+                  description: Reject a stale dashboard if the deployment target changed
+                  type: ["string", "null"]
+                  minLength: 1
+                  maxLength: 1024
+      responses:
+        "200":
+          description: Recorded state. Inspect status and pullRequestUrl. No merge or deployment is implied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodeProposal"
+        "409":
+          description: The proposal or target changed, or the branch could not be verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Invalid input, authentication required, unknown proposal or verification unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /lukas/proposals/{id}/reject:
+    post:
+      operationId: rejectProposal
+      tags: [lukas]
+      summary: Reject a pending proposal
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                comment:
+                  type: string
+                  maxLength: 4000
+      responses:
+        "200":
+          description: Recorded state. Inspect status and pullRequestUrl. No merge or deployment is implied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodeProposal"
+        "409":
+          description: The proposal or target changed, or the branch could not be verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Invalid input, authentication required, unknown proposal or verification unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /lukas/proposals/{id}/revise:
+    post:
+      operationId: reviseProposal
+      tags: [lukas]
+      summary: Send a pending proposal back for revision with a nonempty comment
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [comment]
+              properties:
+                comment:
+                  type: string
+                  maxLength: 4000
+                  pattern: '\S'
+      responses:
+        "200":
+          description: Recorded state. Inspect status and pullRequestUrl. No merge or deployment is implied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodeProposal"
+        "409":
+          description: The proposal or target changed, or the branch could not be verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Invalid input, authentication required, unknown proposal or verification unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /lukas/proposals/{id}/check:
+    post:
+      operationId: checkProposal
+      tags: [lukas]
+      summary: Review an interrupted publication with read-only requests to GitHub
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+      responses:
+        "200":
+          description: Recorded state. Inspect status and pullRequestUrl. No merge or deployment is implied.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CodeProposal"
+        "409":
+          description: The proposal or target changed, or the branch could not be verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        default:
+          description: Invalid input, authentication required, unknown proposal or verification unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   # ── CREDENTIALS ─────────────────────────────────────────────────────────────
   # Credential values never appear in responses, even in abbreviated form. The model sees only placeholders.
@@ -4059,13 +4287,25 @@ components:
         baseCommit:
           type: ["string", "null"]
           description: "Base commit used to prepare the proposal"
+        baseBranch:
+          type: ["string", "null"]
+          description: Branch selected when the proposal was prepared
         branchName:
           type: ["string", "null"]
         pullRequestUrl:
           type: ["string", "null"]
         status:
           type: string
-          description: pending | accepted | rejected | revision
+          description: pending | applying | uncertain | accepted | rejected | revision
+        submission:
+          description: Expected branch identity recorded before the reference request
+          type: ["object", "null"]
+          required: [repository, target, branch, commit]
+          properties:
+            repository: { type: string }
+            target: { type: ["string", "null"] }
+            branch: { type: string }
+            commit: { type: string }
         comment:
           type: ["string", "null"]
         appliedResult:

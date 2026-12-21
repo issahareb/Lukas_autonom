@@ -48,6 +48,14 @@ try {
     const different = run(url, "personal", dummy, 2);
     assert.deepEqual(different.holds, ["TARGET_MIGRATIONS", "ACTION_CONTRACT_CHANGED"]);
     assert(different.changed.includes("lib/db/deploy.mjs"));
+    await sql(`INSERT INTO lukas_code_proposals(repo,title,summary,files,status)
+      VALUES ('fixture/repo','private-test-value','staged','[]','applying'),
+        ('fixture/repo','private-test-value','check','[]','uncertain'),
+        ('fixture/repo','private-test-value','old','[]','accepted'),
+        ('fixture/repo','private-test-value','unused','[]','pending')`);
+    const heldForReview = await inspect(url);
+    assert.deepEqual(heldForReview.holds, ["CODE_PUBLICATIONS"]);
+    assert.equal(heldForReview.counts.CODE_PUBLICATIONS, 2);
     await sql(`INSERT INTO lukas_approvals(tool,risk_tier,arguments_hash,arguments_preview,expires_at,status)
       VALUES ('mcp_call','R3','fixture','private-test-value',now()+interval '1 minute','allowed');
       INSERT INTO lukas_aktionen(werkzeug,fingerabdruck,dispatch_phase,status)
@@ -71,7 +79,7 @@ try {
                ('owner','project','clickup_task','{}','reserviert'),
                ('owner','project','clickup_task','{}','unklar')`);
     const tables = ["lukas_approvals", "lukas_action_intents", "lukas_action_attempts", "lukas_aktionen",
-      "lukas_versand", "enterprise_actions", "enterprise_runs", "enterprise_flow_jobs", "lukas_delegation_holds"];
+      "lukas_versand", "lukas_code_proposals", "enterprise_actions", "enterprise_runs", "enterprise_flow_jobs", "lukas_delegation_holds"];
     const snapshot = async () => {
       const result = [];
       for (const name of tables) {
@@ -81,9 +89,9 @@ try {
     };
     const before = await snapshot();
     const held = run(url, "enterprise", root, 2);
-    assert.deepEqual(held.counts, { PERSONAL_ACTIONS: 2, APPROVALS: 1, OUTBOX: 1, PURCHASE_ATTEMPTS: 1,
+    assert.deepEqual(held.counts, { PERSONAL_ACTIONS: 2, APPROVALS: 1, CODE_PUBLICATIONS: 2, OUTBOX: 1, PURCHASE_ATTEMPTS: 1,
       PERSONAL_JOBS: 0, ENTERPRISE_ACTIONS: 3, ENTERPRISE_RUNS: 1, WORKFLOWS: 2, BUDGET_HOLDS: 1 });
-    assert.equal(held.holds.length, 8);
+    assert.equal(held.holds.length, 9);
     assert.deepEqual(await inspect(url, "enterprise"), held);
     assert.deepEqual(await snapshot(), before);
     await sql("CREATE TABLE enterprise_recovery_hold(snapshot uuid)");

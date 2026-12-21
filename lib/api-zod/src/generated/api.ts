@@ -1735,6 +1735,38 @@ export const GetWartendesResponse = zod.object({
 
 
 /**
+ * @summary Get the anonymous brain topology with transient numeric IDs and no private text
+ */
+export const getPublicBrainTopologyResponseNodesItemIdMin = 0;
+
+export const getPublicBrainTopologyResponseNodesItemWeightMin = 0;
+export const getPublicBrainTopologyResponseNodesItemWeightMax = 1;
+
+export const getPublicBrainTopologyResponseEdgesItemSourceMin = 0;
+
+export const getPublicBrainTopologyResponseEdgesItemTargetMin = 0;
+
+export const getPublicBrainTopologyResponseEdgesItemWeightMin = 0;
+export const getPublicBrainTopologyResponseEdgesItemWeightMax = 1;
+
+
+
+export const GetPublicBrainTopologyResponse = zod.object({
+  "version": zod.literal(1),
+  "nodes": zod.array(zod.object({
+  "id": zod.int().min(getPublicBrainTopologyResponseNodesItemIdMin),
+  "type": zod.string(),
+  "weight": zod.number().min(getPublicBrainTopologyResponseNodesItemWeightMin).max(getPublicBrainTopologyResponseNodesItemWeightMax)
+})),
+  "edges": zod.array(zod.object({
+  "source": zod.int().min(getPublicBrainTopologyResponseEdgesItemSourceMin),
+  "target": zod.int().min(getPublicBrainTopologyResponseEdgesItemTargetMin),
+  "weight": zod.number().min(getPublicBrainTopologyResponseEdgesItemWeightMin).max(getPublicBrainTopologyResponseEdgesItemWeightMax)
+}))
+})
+
+
+/**
  * @summary List proposed changes to Lukas source code
  */
 export const GetProposalsResponseItem = zod.object({
@@ -1749,9 +1781,16 @@ export const GetProposalsResponseItem = zod.object({
   "content": zod.string().describe('Complete new file contents rather than a patch')
 })),
   "baseCommit": zod.string().nullish().describe('Base commit used to prepare the proposal'),
+  "baseBranch": zod.string().nullish().describe('Branch selected when the proposal was prepared'),
   "branchName": zod.string().nullish(),
   "pullRequestUrl": zod.string().nullish(),
-  "status": zod.string().describe('pending | accepted | rejected | revision'),
+  "status": zod.string().describe('pending | applying | uncertain | accepted | rejected | revision'),
+  "submission": zod.object({
+  "repository": zod.string(),
+  "target": zod.string().nullable(),
+  "branch": zod.string(),
+  "commit": zod.string()
+}).nullish().describe('Expected branch identity recorded before the reference request'),
   "comment": zod.string().nullish(),
   "appliedResult": zod.string().nullish(),
   "targetBranch": zod.string().nullish().describe('Destination of the accepted change, shown before approval'),
@@ -1759,6 +1798,199 @@ export const GetProposalsResponseItem = zod.object({
   "decidedAt": zod.coerce.date().nullish()
 })
 export const GetProposalsResponse = zod.array(GetProposalsResponseItem)
+
+
+/**
+ * @summary Publish an approved pending proposal on its own branch and attempt a pull request
+ */
+export const acceptProposalPathIdMax = 2147483647;
+
+
+
+export const AcceptProposalParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(acceptProposalPathIdMax)
+})
+
+export const acceptProposalBodyCommentMax = 4000;
+
+export const acceptProposalBodyTargetBranchMax = 1024;
+
+
+
+export const AcceptProposalBody = zod.object({
+  "comment": zod.string().max(acceptProposalBodyCommentMax).optional(),
+  "targetBranch": zod.string().min(1).max(acceptProposalBodyTargetBranchMax).nullish().describe('Reject a stale dashboard if the deployment target changed')
+})
+
+export const AcceptProposalResponse = zod.object({
+  "id": zod.int(),
+  "conversationId": zod.int().nullish(),
+  "repo": zod.string(),
+  "title": zod.string(),
+  "summary": zod.string().describe('Plain language explanation of what acceptance does'),
+  "reasoning": zod.string(),
+  "files": zod.array(zod.object({
+  "path": zod.string(),
+  "content": zod.string().describe('Complete new file contents rather than a patch')
+})),
+  "baseCommit": zod.string().nullish().describe('Base commit used to prepare the proposal'),
+  "baseBranch": zod.string().nullish().describe('Branch selected when the proposal was prepared'),
+  "branchName": zod.string().nullish(),
+  "pullRequestUrl": zod.string().nullish(),
+  "status": zod.string().describe('pending | applying | uncertain | accepted | rejected | revision'),
+  "submission": zod.object({
+  "repository": zod.string(),
+  "target": zod.string().nullable(),
+  "branch": zod.string(),
+  "commit": zod.string()
+}).nullish().describe('Expected branch identity recorded before the reference request'),
+  "comment": zod.string().nullish(),
+  "appliedResult": zod.string().nullish(),
+  "targetBranch": zod.string().nullish().describe('Destination of the accepted change, shown before approval'),
+  "createdAt": zod.coerce.date(),
+  "decidedAt": zod.coerce.date().nullish()
+})
+
+
+/**
+ * @summary Reject a pending proposal
+ */
+export const rejectProposalPathIdMax = 2147483647;
+
+
+
+export const RejectProposalParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(rejectProposalPathIdMax)
+})
+
+export const rejectProposalBodyCommentMax = 4000;
+
+
+
+export const RejectProposalBody = zod.object({
+  "comment": zod.string().max(rejectProposalBodyCommentMax).optional()
+})
+
+export const RejectProposalResponse = zod.object({
+  "id": zod.int(),
+  "conversationId": zod.int().nullish(),
+  "repo": zod.string(),
+  "title": zod.string(),
+  "summary": zod.string().describe('Plain language explanation of what acceptance does'),
+  "reasoning": zod.string(),
+  "files": zod.array(zod.object({
+  "path": zod.string(),
+  "content": zod.string().describe('Complete new file contents rather than a patch')
+})),
+  "baseCommit": zod.string().nullish().describe('Base commit used to prepare the proposal'),
+  "baseBranch": zod.string().nullish().describe('Branch selected when the proposal was prepared'),
+  "branchName": zod.string().nullish(),
+  "pullRequestUrl": zod.string().nullish(),
+  "status": zod.string().describe('pending | applying | uncertain | accepted | rejected | revision'),
+  "submission": zod.object({
+  "repository": zod.string(),
+  "target": zod.string().nullable(),
+  "branch": zod.string(),
+  "commit": zod.string()
+}).nullish().describe('Expected branch identity recorded before the reference request'),
+  "comment": zod.string().nullish(),
+  "appliedResult": zod.string().nullish(),
+  "targetBranch": zod.string().nullish().describe('Destination of the accepted change, shown before approval'),
+  "createdAt": zod.coerce.date(),
+  "decidedAt": zod.coerce.date().nullish()
+})
+
+
+/**
+ * @summary Send a pending proposal back for revision with a nonempty comment
+ */
+export const reviseProposalPathIdMax = 2147483647;
+
+
+
+export const ReviseProposalParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(reviseProposalPathIdMax)
+})
+
+export const reviseProposalBodyCommentMax = 4000;
+
+
+export const reviseProposalBodyCommentRegExp = new RegExp('\\S');
+
+
+export const ReviseProposalBody = zod.object({
+  "comment": zod.string().max(reviseProposalBodyCommentMax).regex(reviseProposalBodyCommentRegExp)
+})
+
+export const ReviseProposalResponse = zod.object({
+  "id": zod.int(),
+  "conversationId": zod.int().nullish(),
+  "repo": zod.string(),
+  "title": zod.string(),
+  "summary": zod.string().describe('Plain language explanation of what acceptance does'),
+  "reasoning": zod.string(),
+  "files": zod.array(zod.object({
+  "path": zod.string(),
+  "content": zod.string().describe('Complete new file contents rather than a patch')
+})),
+  "baseCommit": zod.string().nullish().describe('Base commit used to prepare the proposal'),
+  "baseBranch": zod.string().nullish().describe('Branch selected when the proposal was prepared'),
+  "branchName": zod.string().nullish(),
+  "pullRequestUrl": zod.string().nullish(),
+  "status": zod.string().describe('pending | applying | uncertain | accepted | rejected | revision'),
+  "submission": zod.object({
+  "repository": zod.string(),
+  "target": zod.string().nullable(),
+  "branch": zod.string(),
+  "commit": zod.string()
+}).nullish().describe('Expected branch identity recorded before the reference request'),
+  "comment": zod.string().nullish(),
+  "appliedResult": zod.string().nullish(),
+  "targetBranch": zod.string().nullish().describe('Destination of the accepted change, shown before approval'),
+  "createdAt": zod.coerce.date(),
+  "decidedAt": zod.coerce.date().nullish()
+})
+
+
+/**
+ * @summary Review an interrupted publication with read-only requests to GitHub
+ */
+export const checkProposalPathIdMax = 2147483647;
+
+
+
+export const CheckProposalParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(checkProposalPathIdMax)
+})
+
+export const CheckProposalResponse = zod.object({
+  "id": zod.int(),
+  "conversationId": zod.int().nullish(),
+  "repo": zod.string(),
+  "title": zod.string(),
+  "summary": zod.string().describe('Plain language explanation of what acceptance does'),
+  "reasoning": zod.string(),
+  "files": zod.array(zod.object({
+  "path": zod.string(),
+  "content": zod.string().describe('Complete new file contents rather than a patch')
+})),
+  "baseCommit": zod.string().nullish().describe('Base commit used to prepare the proposal'),
+  "baseBranch": zod.string().nullish().describe('Branch selected when the proposal was prepared'),
+  "branchName": zod.string().nullish(),
+  "pullRequestUrl": zod.string().nullish(),
+  "status": zod.string().describe('pending | applying | uncertain | accepted | rejected | revision'),
+  "submission": zod.object({
+  "repository": zod.string(),
+  "target": zod.string().nullable(),
+  "branch": zod.string(),
+  "commit": zod.string()
+}).nullish().describe('Expected branch identity recorded before the reference request'),
+  "comment": zod.string().nullish(),
+  "appliedResult": zod.string().nullish(),
+  "targetBranch": zod.string().nullish().describe('Destination of the accepted change, shown before approval'),
+  "createdAt": zod.coerce.date(),
+  "decidedAt": zod.coerce.date().nullish()
+})
 
 
 /**

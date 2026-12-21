@@ -201,6 +201,50 @@ try{
         assert.deepEqual(f.errors,[]);
       } finally { await f.context.close(); }
     });
+    await check(`Proposal decisions ${locale} ${width}px`, async () => {
+      const f=await fixture({width,height},[],locale);
+      try {
+        const {page}=f, de=locale==="de-DE", requests=[];
+        page.setDefaultTimeout(6000);
+        const row = {id:21,repo:"example/project",title:"Example validation",targetBranch:"main",
+          summary:"Validate a new field",reasoning:"Avoid typos",files:[{path:"src/validate.ts",content:"export {}"}],
+          createdAt:stamp,status:"pending"};
+        const branch="lukas/vorschlag-21", url="https://github.com/example/project/pull/42";
+        await page.route(/\/api\/lukas\/proposals(?:\/.*|\?.*)?$/,async route=>{
+          const request=route.request(), path=new URL(request.url()).pathname;
+          if(request.method()==="GET")return route.fulfill({json:[row]});
+          requests.push([request.method(),path,request.postDataJSON()]);
+          if(path.endsWith("/accept")){
+            row.submission={repository:row.repo,branch,commit:"f".repeat(40),target:row.targetBranch};
+            row.status="uncertain";
+          } else if(path.endsWith("/check")){
+            if(requests.length===2)return route.fulfill({status:409,json:{error:"Review proposal status."}});
+            Object.assign(row,{status:"accepted",pullRequestUrl:url,branchName:branch});
+          }
+          return route.fulfill({json:row});
+        });
+        await page.goto(base+"/proposals");
+        await page.getByText(de ? /eigenen Branch/ : /separate branch/).waitFor();
+        const accept=page.getByRole("button",{name:de ? "Annehmen":"Accept",exact:true});
+        await accept.click();
+        const review=page.getByRole("button",{name:de?"Branch prüfen":"Check branch",exact:true});
+        await review.waitFor();
+        await accept.waitFor({state:"detached"});
+        await review.scrollIntoViewIfNeeded();
+        const rect=await review.boundingBox();
+        assert(rect && rect.x>=0 && rect.x+rect.width<=width);
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+        await review.click();
+        await page.getByRole("alert").filter({hasText:de?/Status des Vorschlags/:/proposal status/}).waitFor();
+        if(process.env.PROPOSAL_SCREENSHOT)await page.screenshot({path:`${process.env.PROPOSAL_SCREENSHOT}-${width}.png`});
+        await review.click();
+        const link=page.getByRole("link",{name:de?"Pull Request ansehen":"View pull request",exact:true});
+        assert.equal(await link.getAttribute("href"),url);
+        assert.deepEqual(requests,[["POST","/api/lukas/proposals/21/accept",{targetBranch:"main"}],
+          ["POST","/api/lukas/proposals/21/check",{}],["POST","/api/lukas/proposals/21/check",{}]]);
+        assert.deepEqual(f.errors,[]);
+      } finally {await f.context.close();}
+    });
     await check(`Phone inbox ${locale} ${width}px`, async () => {
       const f = await fixture({width,height},[],locale);
       try {
