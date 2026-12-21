@@ -315,7 +315,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (attachmentIds === undefined && (await db.select({ id: attachmentsTable.id }).from(attachmentsTable).where(pending).limit(1)).length) {
       return void res.status(409).json({ error: "Select the files to send or send an empty attachmentIds list." });
     }
-    return await withWorkProgress(`conversation:${convId}`, String(content), async () => {
+    const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
     runningId = convId;
     stopWishes.delete(convId);
@@ -784,7 +784,6 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         });
       }
       logger.info({ conversationId: convId, usedTools }, "Chat stopped by the operator");
-      if (!res.writableEnded) res.end();
     };
     if (stoppedValue()) return await saveStoppedTurn();
 
@@ -892,10 +891,16 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     });
     if (fullResponse) rememberAssistantMessage(fullResponse, "dashboard");
 
-    send({ done: true });
-    if (!res.writableEnded) res.end();
-    maybeReflect();
+    return true;
     });
+
+    // A client can submit again as soon as it sees "done" or EOF. Keep both
+    // behind the journal commit and release of the conversation lease.
+    if (!res.writableEnded && !res.destroyed) {
+      if (finished) res.write('data: {"done":true}\n\n');
+      res.end();
+    }
+    if (finished) maybeReflect();
   } catch (err: unknown) {
     jobStatus("fehler");
     const help = providerHelp(err);

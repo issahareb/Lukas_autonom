@@ -33,11 +33,25 @@ if (!process.argv[2]) {
     globalThis.fetch=async (target,init)=>{
       assert.equal(String(target),base+"/chat/completions");
       outbound.push(init.body);
+      if (JSON.parse(init.body).stream) {
+        const chunk={model:"offline",choices:[{index:0,finish_reason:"stop",delta:{role:"assistant",content:"OK"}}],
+          usage:{prompt_tokens:120,completion_tokens:10}};
+        return new Response("data: "+JSON.stringify(chunk)+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
+      }
       return Response.json({model:"offline",choices:[{finish_reason:"stop",message:{role:"assistant",content:"OK"}}],
         usage:{prompt_tokens:120,completion_tokens:10}});
     };
     app.use(express.json(),(await import("../../src/routes/attachments.ts")).default,(await import("../../src/routes/anthropic.ts")).default);
     await q("INSERT INTO lukas_conversations(id,title) VALUES(1,'first'),(2,'other'),(3,'race')");
+    // Make the last journal update measurably slower than the loopback client.
+    // Once the response finishes, the same chat must accept the next request.
+    await q(`CREATE FUNCTION slow_final_journal() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.scope='conversation:1' AND NEW.status='answered' THEN PERFORM pg_sleep(0.20); END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER slow_final_journal BEFORE UPDATE ON lukas_arbeitsfortschritt
+      FOR EACH ROW EXECUTE FUNCTION slow_final_journal()`);
     const server=await new Promise(r=>{const s=app.listen(0,"127.0.0.1",()=>r(s));});
     const origin="http://127.0.0.1:"+server.address().port;
     const request=(path,init)=>original(origin+path,{...init,signal:AbortSignal.timeout(10000)});
@@ -95,12 +109,18 @@ if (!process.argv[2]) {
       await check("only the chosen attachment reaches its message and the provider",async()=>{
         const reply=await send(1,[chosen.id]);
         assert.match(reply,/savedMessageId/);
+        assert.match(reply,/"done":true/);
+        const state=(await q("SELECT status FROM lukas_arbeitsfortschritt WHERE scope='conversation:1'")).rows[0];
+        assert.equal(state?.status,"answered","The chat finished before its journal");
+        const lock=await q("SELECT pg_try_advisory_xact_lock(hashtextextended('lukas-work:conversation:1',0)) AS free");
+        assert.equal(lock.rows[0].free,true,"The chat finished before releasing its lease");
         assert.ok(outbound.some(p=>p.includes("VISIBLE_CHOSEN_FILE")),"No selected attachment received");
         assert.ok(outbound.every(p=>!p.includes("HIDDEN_IN_ANOTHER_TAB")&&!p.includes("DIFFERENT_CONVERSATION")));
         const rows=(await q("SELECT id,message_id FROM lukas_attachments WHERE id=ANY($1) ORDER BY id",[[old.id,chosen.id]])).rows;
         assert.equal(rows[0].message_id,null);
         assert.ok(rows[1].message_id>0);
         const stale=await send(1,[chosen.id]);assert.doesNotMatch(stale,/savedMessageId/);
+        assert.match(stale,/Some files are no longer available/);
         assert.match(await send(1,[],"Text only"),/savedMessageId/);
       });
       await check("a concurrent double submit links one message and rolls the other back",async()=>{

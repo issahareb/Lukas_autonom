@@ -52,8 +52,15 @@ const additional = process.env.ADMIN_DATABASE_URL ? [
 let failed = [];
 for (const command of [...chain, ...additional]) {
   const cwd = command.includes("gedaechtnis-eval") || command.includes("-sql.mjs") ? root : server;
-  const path = command.replace(/^node /, "");
-  const r = spawnSync("node", [cwd === root ? join("artifacts/api-server", path) : path], { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  // Package scripts use simple Node invocations. Pass the flags as arguments,
+  // never as part of the filename, and do not route commands through a shell.
+  const args = command.trim().split(/\s+/).slice(1);
+  const entry = args.findIndex(arg => arg.endsWith(".mjs"));
+  if (entry === -1 || args.some(arg => !/^[a-zA-Z0-9._/-]+$/.test(arg))) {
+    throw Error("Unsupported Node coverage command: " + command);
+  }
+  if (cwd === root) args[entry] = join("artifacts/api-server", args[entry]);
+  const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (r.status !== 0) {
     failed.push(command);
     // Without output, a failure cannot be diagnosed here.
