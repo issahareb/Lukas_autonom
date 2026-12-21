@@ -38,6 +38,13 @@ after an expired report, or a new conflict, raises a fresh notice if the earlier
 one was closed. A duplicate of the same outcome remains acknowledged. Review the
 current SMS status when an older notice is still open. A later report may have clarified it.
 
+At startup and every five minutes, the action ledger checks for interrupted
+submissions and missing alerts. If a submission has a stored link to the exact
+SMS, this check can repair a missed warning after a crash or a database outage.
+It preserves the action hold and any read acknowledgement. An interrupted action
+without a message link keeps its generic warning. The recovery step never calls
+ClickSend, infers a recipient from message text or submits another message.
+
 Before committing a report, the server checks the stored message reference,
 status code, delivery time, lookup time and notice link. It also checks the
 contents of any newly created notice. If a database write is suppressed or
@@ -58,6 +65,21 @@ A claim means the worker reserved an attempt. A failed or uncertain send stays c
 a generic instruction. The phone number, message text, gateway ID and raw error stay out
 of the alert. Email delivery and immediate alert arrival are not guaranteed. Without a
 receipt, L.U.K.A.S. cannot detect a downstream failure automatically.
+
+## Recognize an uncertain submission
+
+A documented rejection such as `INVALID_RECIPIENT` on a consistent HTTP 400 response
+leaves the normal five-minute guard in place. A bare HTTP error, a disconnected
+client, a malformed response, contradictory IDs or statuses and an unexplained
+provider error leave a hold until manual review. ClickSend's `THROTTLED` can
+refer to an earlier identical message and also needs review. This extra caution
+can require a manual check for an unfamiliar rejection code.
+See [ClickSend application status codes](https://developers.clicksend.com/docs#application-status-codes).
+
+The server checks the stored destination, text, action reference and fingerprint
+before contacting the gateway. It verifies them again with the acknowledgement,
+timestamp, message ID, price and status before recording an acceptance. No database
+transaction remains open while the SMS submission waits for ClickSend.
 
 ## Resolve a timeout
 
@@ -177,6 +199,10 @@ the test harness, run these checks from the repository root.
 
 ```sh
 node artifacts/api-server/bench/regression/sms-delivery.mjs
+node artifacts/api-server/bench/regression/sms-submission.mjs
+node artifacts/api-server/bench/regression/sms-submission-crash.mjs
+node artifacts/api-server/bench/regression/automatic-notices.mjs
+node artifacts/api-server/bench/regression/alert-batches.mjs
 node artifacts/api-server/bench/regression/message-channel.mjs
 node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
 node --test lib/db/parallel-deploy.test.mjs

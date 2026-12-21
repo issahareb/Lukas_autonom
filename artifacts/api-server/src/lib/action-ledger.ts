@@ -272,12 +272,27 @@ async function markOrphanedActions(): Promise<number> {
         ergebnis=coalesce(a.receipt, CASE WHEN w.dispatch_phase='reserved' THEN 'Stopped before handoff.'
           ELSE 'Prozess wurde waehrend der Aktion beendet. Stand beim Gegenueber pruefen.' END),
         updated_at=now() FROM abandoned a WHERE w.id=a.id AND w.status='reserviert'
-      RETURNING w.id,w.werkzeug,w.status)
-    INSERT INTO lukas_meldungen (betreff, text, dringend)
-      SELECT 'Aktion ' || id || ' unklar', 'Die Aktion ' || werkzeug || ' wurde unterbrochen. Bitte Stand pruefen und im Dashboard als geklaert markieren.', true FROM recovered WHERE status='unklar'
-    RETURNING betreff`,
+      RETURNING w.id,w.werkzeug,w.status
+    ), generic AS (
+      INSERT INTO lukas_meldungen (betreff, text, dringend)
+      SELECT 'Aktion ' || id || ' unklar', 'Die Aktion ' || werkzeug || ' wurde unterbrochen. Bitte Stand pruefen und im Dashboard als geklaert markieren.', true
+      FROM recovered r WHERE status='unklar' AND (
+        werkzeug<>'send_sms' OR NOT EXISTS (
+          SELECT 1 FROM lukas_sms s WHERE s.action_id=r.id AND s.richtung='raus'
+        )
+      ) RETURNING id
+    ) SELECT id FROM recovered WHERE status='unklar'`,
     [leases.activeOwner()],
   );
+  // Commit the hold before repairing linked messages. A broken notification
+  // must never roll back an uncertain action or cause another dispatch.
+  try {
+    const { recoverSmsAlerts } = await import("./sms-delivery");
+    const { failed } = await recoverSmsAlerts();
+    if (failed) logger.warn({ count: failed }, "Some SMS alerts still need recovery");
+  } catch {
+    logger.warn("SMS alerts could not be checked");
+  }
   return r.rowCount ?? 0;
 }
 
