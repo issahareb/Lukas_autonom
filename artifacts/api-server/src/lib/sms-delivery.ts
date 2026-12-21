@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash } from "node:crypto";
+import { readSmsResponse } from "./sms-gateway";
 import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
 import { closeAutomaticNotice, notificationTransaction as transaction } from "./notification-transaction";
@@ -188,26 +189,6 @@ export async function markSmsAlertRead(id: number) {
   });
 }
 
-// Do not follow redirects with credentials or accept an unbounded gateway response.
-async function documentOf(response: Response) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Missing receipt");
-  const parts: Buffer[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const item = await reader.read();
-      if (item.done) break;
-      size += item.value.byteLength;
-      if (size > 32_768) throw new Error("Receipt too large");
-      parts.push(Buffer.from(item.value));
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts))) as unknown;
-}
-
 /** Never choose the first of several historical matches. Only look up a
  * successful outbound submission. An uncertain dispatch stays in the ledger. */
 async function findAccepted(reference: string, client?: PoolClient): Promise<Row | undefined> {
@@ -241,7 +222,7 @@ async function refresh(sent: Row): Promise<Lookup> {
     await result.body?.cancel().catch(() => {});
     return result.status === 404 ? "no-report" : "unavailable";
   }
-  const report = parseSmsReport(await documentOf(result), sent);
+  const report = parseSmsReport(await readSmsResponse(result), sent);
   if (!report) return "unavailable";
 
   // Never wait on the network inside a DB transaction. Recheck the binding

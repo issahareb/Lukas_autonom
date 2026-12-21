@@ -168,6 +168,7 @@ jobs:
           node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
           node artifacts/api-server/bench/regression/message-channel.mjs
           node artifacts/api-server/bench/regression/sms-delivery.mjs
+          node artifacts/api-server/bench/regression/sms-submission.mjs
           node artifacts/api-server/bench/regression/sms-submission-crash.mjs
           node artifacts/api-server/bench/regression/automatic-notices.mjs
           node artifacts/api-server/bench/regression/alert-batches.mjs

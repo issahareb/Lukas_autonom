@@ -66,6 +66,21 @@ a generic instruction. The phone number, message text, gateway ID and raw error 
 of the alert. Email delivery and immediate alert arrival are not guaranteed. Without a
 receipt, L.U.K.A.S. cannot detect a downstream failure automatically.
 
+## Recognize an uncertain submission
+
+A documented rejection such as `INVALID_RECIPIENT` on a consistent HTTP 400 response
+leaves the normal five-minute guard in place. A bare HTTP error, a disconnected
+client, a malformed response, contradictory IDs or statuses and an unexplained
+provider error leave a hold until manual review. ClickSend's `THROTTLED` can
+refer to an earlier identical message and also needs review. This extra caution
+can require a manual check for an unfamiliar rejection code.
+See [ClickSend application status codes](https://developers.clicksend.com/docs#application-status-codes).
+
+The server checks the stored destination, text, action reference and fingerprint
+before contacting the gateway. It verifies them again with the acknowledgement,
+timestamp, message ID, price and status before recording an acceptance. No database
+transaction remains open while the SMS submission waits for ClickSend.
+
 ## Resolve a timeout
 
 Open **Overview** and look for **SMS submission uncertain** next to the emergency
@@ -184,6 +199,7 @@ the test harness, run these checks from the repository root.
 
 ```sh
 node artifacts/api-server/bench/regression/sms-delivery.mjs
+node artifacts/api-server/bench/regression/sms-submission.mjs
 node artifacts/api-server/bench/regression/sms-submission-crash.mjs
 node artifacts/api-server/bench/regression/automatic-notices.mjs
 node artifacts/api-server/bench/regression/alert-batches.mjs

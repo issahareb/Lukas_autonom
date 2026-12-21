@@ -10,7 +10,7 @@ import { mitAktionsbuch as withActionLedger, type DispatchRef } from "./action-l
 
 import { smsSize } from "@workspace/lukas-core/sms";
 import { alertSmsProblem, processEarlySignal } from "./sms-delivery";
-import { validSmsReference } from "./sms-report";
+import { parseSmsSubmission, readSmsResponse } from "./sms-gateway";
 
 export class SmsInputError extends Error {}
 
@@ -169,10 +169,17 @@ async function sendOnce(
   ).toString("base64");
 
   // Bind the new SMS to this single action before any gateway traffic.
-  // Never rely on a timestamp or a matching number for a later review.
+  // Read back each write inside its transaction. RETURNING is evaluated
+  // before an AFTER trigger can change or remove the same record.
+  const matchesAttempt = (row: typeof smsMessages.$inferSelect) =>
+    row.actionId === dispatch.actionId && row.richtung === "raus" &&
+    row.fingerabdruck === fingerprint && row.nummer === number &&
+    row.quelle === sourceValue && row.text === text && row.deliveryState == null &&
+    row.deliveryCode == null && row.deliveryAt == null && row.deliveryCheckedAt == null &&
+    row.deliveryNoticeId == null;
   const line = await db.transaction(async (tx) => {
     dispatch.assertLive();
-    const [saved] = await tx.insert(smsMessages).values({
+    const [inserted] = await tx.insert(smsMessages).values({
       richtung: "raus",
       nummer: number,
       text,
@@ -180,10 +187,11 @@ async function sendOnce(
       status: "offen",
       fingerabdruck: fingerprint,
       actionId: dispatch.actionId,
-    }).returning();
-    if (!saved || saved.actionId !== dispatch.actionId || saved.richtung !== "raus" ||
-        saved.status !== "offen" || saved.fingerabdruck !== fingerprint || saved.nummer !== number ||
-        saved.quelle !== sourceValue || saved.text !== text || saved.anbieterId !== null) {
+    }).returning({ id: smsMessages.id, createdAt: smsMessages.createdAt });
+    if (!inserted) throw new Error("Missing SMS reservation");
+    const [saved] = await tx.select().from(smsMessages).where(eq(smsMessages.id, inserted.id)).limit(1);
+    if (!saved || !matchesAttempt(saved) || saved.createdAt.getTime() !== inserted.createdAt.getTime() ||
+        saved.status !== "offen" || saved.anbieterId !== null || saved.deliverySignal != null) {
       throw new Error("SMS reservation could not be verified");
     }
     return saved;
@@ -212,66 +220,33 @@ async function sendOnce(
       signal: AbortSignal.timeout(20000),
     });
 
-    const raw = await answer.text();
-    let dataValue: any = null;
-    try {
-      dataValue = JSON.parse(raw);
-    } catch {
-      /* The response body below provides the diagnostic. */
-    }
+    const acknowledgement = parseSmsSubmission(answer.status, await readSmsResponse(answer), {
+      number, text, correlation: `${sourceValue}-${line.id}`,
+    });
+    const status = acknowledgement?.status ?? "uncertain";
+    const reference = acknowledgement?.reference;
+    const price = acknowledgement?.price;
+    const ok = reference !== undefined;
 
-    const notices = dataValue?.data?.messages;
-    const notice = Array.isArray(notices) && notices.length === 1 ? notices[0] : null;
-    const reference = notice?.message_id;
-    const accepted =
-      answer.ok &&
-      notice?.status === "SUCCESS" &&
-      (dataValue?.http_code === undefined || dataValue.http_code === answer.status || dataValue.http_code === String(answer.status)) &&
-      (dataValue?.response_code === undefined || dataValue.response_code === "SUCCESS") &&
-      validSmsReference(reference) &&
-      (notice?.custom_string == null || notice.custom_string === `${sourceValue}-${line.id}`) &&
-      (notice?.message_type == null || (typeof notice.message_type === "string" && /^sms$/i.test(notice.message_type))) &&
-      (notice?.body == null || notice.body === text) &&
-      (notice?.to === undefined || ((typeof notice.to === "string" || Number.isSafeInteger(notice.to)) &&
-        String(notice.to).replace(/^\+/, "") === number.slice(1)));
-    const code = notice?.status ?? dataValue?.response_code;
-    const rejected = answer.status >= 400 && answer.status < 500 && answer.status !== 408 && !reference;
-    const status = accepted
-      ? "SUCCESS"
-      : rejected && typeof code === "string" && /^[A-Z_]{1,60}$/.test(code) && code !== "SUCCESS"
-        ? code
-        : rejected
-          ? "failed"
-          : "uncertain";
-    const ok = accepted;
-    const price =
-      notice?.message_price != null && /^\d+(\.\d+)?$/.test(String(notice.message_price))
-        ? String(notice.message_price)
-        : undefined;
-
-    const [saved] = await db
-      .update(smsMessages)
-      .set({
+    const saved = await db.transaction(async (tx) => {
+      const [updated] = await tx.update(smsMessages).set({
         status,
         deliverySignal: ok ? undefined : null,
-        anbieterId: ok ? reference : null,
+        anbieterId: reference ?? null,
         preis: price ?? null,
         fehler: ok ? null : status,
-      })
-      .where(and(eq(smsMessages.id, line.id), eq(smsMessages.actionId, dispatch.actionId)))
-      .returning({
-        id: smsMessages.id,
-        status: smsMessages.status,
-        anbieterId: smsMessages.anbieterId,
-        deliverySignal: smsMessages.deliverySignal,
-        actionId: smsMessages.actionId,
-      });
-
-    // A matched UPDATE can still be suppressed by a trigger. Never release
-    // the action if the local record cannot substantiate the returned status.
-    if (!saved || saved.id !== line.id || saved.actionId !== dispatch.actionId || saved.status !== status || saved.anbieterId !== (ok ? reference : null)) {
-      throw new Error("Missing or inconsistent SMS submission record");
-    }
+      }).where(and(
+        eq(smsMessages.id, line.id), eq(smsMessages.actionId, dispatch.actionId), eq(smsMessages.status, "offen"),
+      )).returning({ id: smsMessages.id });
+      if (updated?.id !== line.id) throw new Error("Missing SMS submission record");
+      const [record] = await tx.select().from(smsMessages).where(eq(smsMessages.id, line.id)).limit(1);
+      if (!record || !matchesAttempt(record) || record.createdAt.getTime() !== line.createdAt.getTime() ||
+          record.status !== status || record.anbieterId !== (reference ?? null) ||
+          record.preis !== (price ?? null) || record.fehler !== (ok ? null : status)) {
+        throw new Error("Inconsistent SMS submission record");
+      }
+      return record;
+    });
     if (ok && saved.deliverySignal) defer({ id: line.id, reference, digest: saved.deliverySignal });
 
     // Intentionally without text and without access data in the protocol.
@@ -291,7 +266,7 @@ async function sendOnce(
     await db
       .update(smsMessages)
       .set({ status: "uncertain", fehler: "No confirmed SMS acknowledgement", deliverySignal: null })
-      .where(and(eq(smsMessages.id, line.id), eq(smsMessages.actionId, dispatch.actionId)))
+      .where(and(eq(smsMessages.id, line.id), eq(smsMessages.actionId, dispatch.actionId), eq(smsMessages.status, "offen")))
       .catch(() => {});
     logger.warn({ id: line.id }, "SMS acknowledgement uncertain");
     await warnAboutSms(line.id);

@@ -49,7 +49,7 @@ try {
     assert.deepEqual(different.holds, ["TARGET_MIGRATIONS", "ACTION_CONTRACT_CHANGED"]);
     assert(different.changed.includes("lib/db/deploy.mjs"));
     for (const file of [
-      "lib/sms-delivery.ts", "lib/notification-transaction.ts", "lib/notification-policy.ts",
+      "lib/sms-delivery.ts", "lib/sms-gateway.ts", "lib/notification-transaction.ts", "lib/notification-policy.ts",
       "lib/notify.ts", "lib/merge-notifications.ts", "lib/daily-report.ts", "lib/alarm.ts", "routes/lukas.ts",
     ]) {
       assert(different.changed.includes("artifacts/api-server/src/" + file), "Unprotected notification code: " + file);
