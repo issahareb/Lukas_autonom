@@ -4,28 +4,17 @@ import { libSmsMessages as localizedCopy } from "../locales/de";
 import { createHash } from "node:crypto";
 import { db } from "@workspace/db";
 import { smsNachrichten as smsMessages, telefonNummern as phoneNumbers } from "@workspace/db";
-import { and, desc, eq, gte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { logger } from "./logger";
 import { mitAktionsbuch as withActionLedger } from "./action-ledger";
 
-/*
- * SMS via ClickSend. Why not via Twilio, when the phone is hanging there: Operator has chosen
- * ClickSent. For the code it is just another endpoint anyway — the rules around it are the same and
- * are here, not with the provider. Three rules, and all three for one reason: a text message is gone
- * once it's gone. There's no picking it up and no waste bin. 1. Just real numbers in international
- * spelling. "0171 1234" is not an address, but a guess. 2. Anyone who is on the phone list as GREEND
- * will not get a text message either. It would be absurd to reject a number on the phone and then
- * text her. 3.Every message is logged, regardless of whether the operator typed it or Lukas phrased
- * it.
- */
+import { smsSize } from "@workspace/lukas-core/sms";
+import { alertSmsProblem } from "./sms-delivery";
+import { validSmsReference } from "./sms-report";
 
-const BASIS = "https://rest.clicksend.com/v3";
+export class SmsInputError extends Error {}
 
-/*
- * How long the same message is considered a repeat attempt. Five minutes: long enough for each retry
- * a train generates (timeout, net break, a second attempt on the model), short enough that "I'm
- * right there" goes through later in the day.
- */
+const API_BASE = "https://rest.clicksend.com/v3";
 const IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000;
 
 type SmsResult = {
@@ -46,41 +35,28 @@ function accessExisting(): boolean {
 
 /** The sender that the recipient sees. Empty = the account number. */
 function sender(): string | undefined {
-  return process.env.CLICKSEND_ABSENDER?.trim() || undefined;
+  return (process.env.CLICKSEND_SENDER ?? process.env.CLICKSEND_ABSENDER)?.trim() || undefined;
 }
 
-/**
- * You can write German numbers in everyday life with leading zero, which you can convert if you know
- * it's a German one, so it can only be done with expressive prefixes from the surrounding area.
- * Guesses would be the wrong service to the customer here: the SMS would go to someone.
- */
+/** Accept a domestic prefix only when the operator explicitly supplies its country code. */
 function normalizeNumber(raw: string): string | null {
-  const knapp = String(raw ?? "").replace(/[\s/\-().]/g, "");
-  if (/^\+[1-9]\d{7,14}$/.test(knapp)) return knapp;
-
-  const land = process.env.LUKAS_LAENDERVORWAHL?.trim();
-  if (land && /^0[1-9]\d{6,13}$/.test(knapp)) {
-    return `${land}${knapp.slice(1)}`;
-  }
-  return null;
+  if (typeof raw !== "string") return null;
+  const compact = raw.replace(/[\s/\-().]/g, "");
+  const international = /^\+[1-9]\d{7,14}$/;
+  if (international.test(compact)) return compact;
+  const country = (process.env.LUKAS_SMS_COUNTRY_CODE ?? process.env.LUKAS_LAENDERVORWAHL)?.trim();
+  if (!country || !/^\+[1-9]\d{0,2}$/.test(country) || !/^0[1-9]\d{6,13}$/.test(compact)) return null;
+  const number = country + compact.slice(1);
+  return international.test(number) ? number : null;
 }
-
-/*
- * The alphabet that makes a text "cheap" -- if the text fits in here, 160 characters go into a
- * message. A single character outside — an emoji, a typographical indent, a Word indent — will turn
- * the whole message to Unicode, and then it's 70.
- */
-const GSM7 =
-  "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?" +
-  "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà" +
-  "^{}\\[~]|€";
 
 function segments(text: string): number {
-  const unicode = [...text].some((z) => !GSM7.includes(z));
-  const individual = unicode ? 70 : 160;
-  const inChain = unicode ? 67 : 153;
-  if (text.length <= individual) return 1;
-  return Math.ceil(text.length / inChain);
+  return smsSize(text).parts;
+}
+
+function fingerprintFor(number: string, text: string, source: string) {
+  // Keep the historical storage format. Check both sources across a rolling upgrade.
+  return createHash("sha256").update(`${number}\u0000${text}\u0000${source}`).digest("hex").slice(0, 32);
 }
 
 async function sendSms(opts: {
@@ -90,12 +66,12 @@ async function sendSms(opts: {
   quelle?: "dashboard" | "lukas";
   conversationId?: number;
 }): Promise<SmsResult> {
-  const text = String(opts.text ?? "").trim();
+  const text = typeof opts.text === "string" ? opts.text.trim() : "";
   const sourceValue = opts.quelle ?? "dashboard";
 
-  if (!text) throw new Error(localizedCopy.sendSmsWithoutTextNoTextMessage);
+  if (!text) throw new SmsInputError(localizedCopy.sendSmsWithoutTextNoTextMessage);
   if (text.length > 1200) {
-    throw new Error(
+    throw new SmsInputError(
       localizedCopy.sendSmsMessageCharactersLongAboutBecomes(`${text.length}`) +
         localizedCopy.sendSmsChainDozenIndividualTextMessages,
     );
@@ -103,7 +79,7 @@ async function sendSms(opts: {
 
   const number = normalizeNumber(opts.an);
   if (!number) {
-    throw new Error(
+    throw new SmsInputError(
       localizedCopy.sendSmsNotInternationalNumber(`${opts.an}`) + localizedCopy.sendSmsAreNotAdvisedTextMessage,
     );
   }
@@ -114,7 +90,7 @@ async function sendSms(opts: {
     const result = await sendOnce(number, text, sourceValue);
     return JSON.stringify({
       status:
-        result.status === "uncertain" ? "uncertain" : result.ok && !result.wiederholung ? "accepted" : "blocked",
+        result.wiederholung ? "blocked" : result.status === "uncertain" ? "uncertain" : result.ok ? "accepted" : "blocked",
       result,
     });
   }, undefined, undefined, opts.workStep);
@@ -134,29 +110,17 @@ async function sendSms(opts: {
 }
 
 async function sendOnce(number: string, text: string, sourceValue: "dashboard" | "lukas"): Promise<SmsResult> {
-  /*
-   * The same message is not sent twice. The process that this is against: the text goes out, then
-   * the connection breaks off, the call looks like it has failed, the agent tries again. The
-   * recipient gets it double, she is paid twice — and none of it can be brought back. The
-   * fingerprint is deliberately content (number + text + source) and not a key given by the caller:
-   * the re-try comes from the model, and that cannot lead to a stable key. Too short and the
-   * protection does not work; too long and "Am there" can not be sent twice on the same day.
-   */
-  const fingerprint = createHash("sha256")
-    .update(`${number}\u0000${text}\u0000${sourceValue}`)
-    .digest("hex")
-    .slice(0, 32);
+  const fingerprint = fingerprintFor(number, text, sourceValue);
+  const alternate = fingerprintFor(number, text, sourceValue === "dashboard" ? "lukas" : "dashboard");
   const windowStart = new Date(Date.now() - IDEMPOTENCY_WINDOW_MS);
-  const [alreadyOut] = await db
-    .select()
-    .from(smsMessages)
-    .where(and(eq(smsMessages.fingerabdruck, fingerprint), gte(smsMessages.createdAt, windowStart)))
-    .limit(1);
+  const [alreadyOut] = await db.select().from(smsMessages)
+    .where(and(inArray(smsMessages.fingerabdruck, [fingerprint, alternate]), gte(smsMessages.createdAt, windowStart)))
+    .orderBy(desc(smsMessages.createdAt)).limit(1);
 
   if (alreadyOut) {
     logger.info(
-      { nummer: number, fingerabdruck: fingerprint, id: alreadyOut.id },
-      "The same text message recently came out — not resent",
+      { id: alreadyOut.id },
+      "Recent SMS attempt retained. No duplicate submitted.",
     );
     return {
       ok: alreadyOut.status === "SUCCESS" && Boolean(alreadyOut.anbieterId),
@@ -173,12 +137,12 @@ async function sendOnce(number: string, text: string, sourceValue: "dashboard" |
   for (const key of [number.slice(1), number]) {
     const [entry] = await db.select().from(phoneNumbers).where(eq(phoneNumbers.nummer, key)).limit(1);
     if (entry?.stufe === "gesperrt") {
-      throw new Error(localizedCopy.sendSmsPhoneListLockedNothingGoes(`${number}`));
+      throw new SmsInputError(localizedCopy.sendSmsPhoneListLockedNothingGoes(`${number}`));
     }
   }
 
   if (!accessExisting()) {
-    throw new Error(
+    throw new SmsInputError(
       localizedCopy.sendSmsSmsAccessDataMissingClicksend +
         localizedCopy.sendSmsOptionalClicksendAbsenderVisibleSender,
     );
@@ -202,7 +166,7 @@ async function sendOnce(number: string, text: string, sourceValue: "dashboard" |
     .returning();
 
   try {
-    const answer = await fetch(`${BASIS}/sms/send`, {
+    const answer = await fetch(`${API_BASE}/sms/send`, {
       method: "POST",
       redirect: "error",
       headers: {
@@ -237,10 +201,14 @@ async function sendOnce(number: string, text: string, sourceValue: "dashboard" |
     const accepted =
       answer.ok &&
       notice?.status === "SUCCESS" &&
+      (dataValue?.http_code === undefined || dataValue.http_code === answer.status || dataValue.http_code === String(answer.status)) &&
       (dataValue?.response_code === undefined || dataValue.response_code === "SUCCESS") &&
-      typeof reference === "string" &&
-      /^[\w:.-]{1,160}$/.test(reference) &&
-      (notice?.to === undefined || String(notice.to).replace(/^\+/, "") === number.slice(1));
+      validSmsReference(reference) &&
+      (notice?.custom_string == null || notice.custom_string === `${sourceValue}-${line.id}`) &&
+      (notice?.message_type == null || (typeof notice.message_type === "string" && /^sms$/i.test(notice.message_type))) &&
+      (notice?.body == null || notice.body === text) &&
+      (notice?.to === undefined || ((typeof notice.to === "string" || Number.isSafeInteger(notice.to)) &&
+        String(notice.to).replace(/^\+/, "") === number.slice(1)));
     const code = notice?.status ?? dataValue?.response_code;
     const rejected = answer.status >= 400 && answer.status < 500 && answer.status !== 408 && !reference;
     const status = accepted
@@ -267,7 +235,8 @@ async function sendOnce(number: string, text: string, sourceValue: "dashboard" |
       .where(eq(smsMessages.id, line.id));
 
     // Intentionally without text and without access data in the protocol.
-    logger.info({ status, quelle: sourceValue, segmente: segments(text) }, "SMS gateway result");
+    logger.info({ status, source: sourceValue, segments: segments(text) }, "SMS gateway result");
+    if (!ok) await warnAboutSms(line.id);
 
     return {
       ok,
@@ -285,12 +254,20 @@ async function sendOnce(number: string, text: string, sourceValue: "dashboard" |
       .where(eq(smsMessages.id, line.id))
       .catch(() => {});
     logger.warn({ id: line.id }, "SMS acknowledgement uncertain");
+    await warnAboutSms(line.id);
     return { ok: false, status: "uncertain", nummer: number, segmente: segments(text) };
   }
 }
 
-async function lastSms(limitValue = 50) {
-  return db.select().from(smsMessages).orderBy(desc(smsMessages.createdAt)).limit(limitValue);
+async function warnAboutSms(id: number) {
+  // A notification outage must not change the dispatch outcome or provoke a retry.
+  await alertSmsProblem(id).catch(() => logger.warn({ id }, "SMS warning could not be recorded"));
+}
+
+async function lastSms(limitValue = 50, id?: number) {
+  return db.select().from(smsMessages)
+    .where(id == null ? undefined : eq(smsMessages.id, id))
+    .orderBy(desc(smsMessages.createdAt), desc(smsMessages.id)).limit(limitValue);
 }
 
 /*
@@ -332,7 +309,7 @@ async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> 
   const number = normalizeNumber(rawNumber) ?? rawNumber;
 
   if (!text || !number) {
-    logger.warn({ felder: Object.keys(raw) }, "Incoming SMS without number or text — discarded");
+    logger.warn("Incoming SMS without number or text discarded");
     return { angenommen: false, gespeichert: false, nummer: number, text, stufe: "unbekannt" };
   }
 
@@ -348,12 +325,12 @@ async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> 
       .where(eq(phoneNumbers.nummer, number.replace(/[^0-9]/g, "").replace(/^00/, "")))
       .limit(1);
     if (entry) tier = entry.stufe;
-  } catch (err) {
-    logger.debug({ err }, "Stage of incoming number not determinable");
+  } catch {
+    logger.debug("Could not check the incoming phone number");
   }
 
   if (tier === "gesperrt") {
-    logger.info({ nummer: number }, "SMS from blocked number — filed but not reported");
+    logger.info("SMS from blocked number filed without notification");
   }
 
   /*
@@ -369,10 +346,10 @@ async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> 
       .values({ richtung: "rein", nummer: number, text, quelle: "antwort", status: "empfangen" });
   } catch (err) {
     saved = false;
-    logger.warn({ err, nummer: number }, "Incoming SMS not stored — still reported");
+    logger.warn("Incoming SMS not stored. Notification still requested.");
   }
 
-  logger.info({ nummer: number, stufe: tier, laenge: text.length, gespeichert: saved }, "SMS received");
+  logger.info({ tier, length: text.length, saved }, "SMS received");
   return { angenommen: true, gespeichert: saved, nummer: number, text, stufe: tier };
 }
 

@@ -22,7 +22,7 @@ tags:
   - name: public
     description: "Public website endpoints with origin checks and rate limits"
   - name: webhooks
-    description: "Provider callbacks for WhatsApp and OAuth. Excluded from the generated client."
+    description: "Provider callbacks for WhatsApp, OAuth, SMS and voice. Excluded from the generated client."
 paths:
   /development:
     get:
@@ -2170,7 +2170,7 @@ paths:
     post:
       operationId: acknowledgeDailyReport
       tags: [lukas]
-      summary: Mark a stored daily report as read without sending an operator reply
+      summary: Mark a daily report or linked SMS alert as read without replying or retrying any action
       security: [{ LukasBearer: [] }]
       parameters:
         - name: id
@@ -2178,10 +2178,10 @@ paths:
           required: true
           schema: { type: integer, minimum: 1 }
       responses:
-        "200": { description: Report read }
+        "200": { description: Notice read }
         "400": { description: Invalid ID }
         "401": { description: Sign in required }
-        "409": { description: No matching open report }
+        "409": { description: No matching open notice }
         "500": { description: Update failed }
   /lukas/meldungen/{id}/antwort:
     post:
@@ -3126,11 +3126,156 @@ paths:
                 properties:
                   meldung: { type: string }
         "400": { description: "Number missing or call failed" }
+  /sms/delivery:
+    post:
+      operationId: notifySmsReceipt
+      tags: [webhooks]
+      summary: Signal a possible receipt for a previously accepted ClickSend message
+      description: Requires a separate configured token. Only the server's own authenticated provider lookup can establish delivery.
+      security: [{ ClickSendReceiptToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: string, maxLength: 160 }
+          application/json:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: string, maxLength: 160 }
+      responses:
+        "204": { description: Notification handled or ignored }
+        "400": { description: Invalid message identifier }
+        "401": { description: Invalid token }
+        "404": { description: Webhook disabled }
+        "503": { description: Report temporarily unavailable }
+  /sms/eingehend:
+    post:
+      operationId: receiveInboundSms
+      tags: [webhooks]
+      summary: Record an inbound SMS as untrusted content
+      description: Incoming messages cannot confirm delivery, approve tools or start actions. The optional inbound token is separate from the delivery token.
+      security: [{}, { ClickSendInboundToken: [] }]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded: { schema: { type: object, additionalProperties: true } }
+          application/json: { schema: { type: object, additionalProperties: true } }
+      responses:
+        "200": { description: Acknowledged before storage }
+        "401": { description: Configured token missing or invalid }
+  /telefon/eingehend:
+    post:
+      operationId: receiveIncomingVoiceCall
+      tags: [webhooks]
+      summary: Handle a signed incoming live phone event
+      security: [{ OpenAiWebhookSignature: [] }]
+      parameters:
+        - { name: webhook-id, in: header, required: true, schema: { type: string } }
+        - { name: webhook-timestamp, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object, additionalProperties: true } }
+      responses:
+        "200": { description: Handled or ignored }
+        "400": { description: Missing body or invalid event }
+        "401": { description: Invalid webhook signature }
+        "503": { description: Temporarily unavailable }
+  /telefon/telnyx/aufnahme:
+    post:
+      operationId: receiveTelnyxRecording
+      tags: [webhooks]
+      summary: Process a signed Telnyx recording notification
+      security: [{ TelnyxSignature: [] }]
+      parameters:
+        - { name: telnyx-timestamp, in: header, required: true, schema: { type: string } }
+        - { name: anruf, in: query, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded: { schema: { type: object, additionalProperties: true } }
+          application/json: { schema: { type: object, additionalProperties: true } }
+      responses:
+        "200": { description: Acknowledged }
+        "401": { description: Invalid signature or inactive provider }
+        "400": { description: Invalid call ID }
+        "503": { description: Temporarily unavailable }
+  /telefon/telnyx/status:
+    post:
+      operationId: receiveTelnyxCallStatus
+      tags: [webhooks]
+      summary: Update the status of a Telnyx call
+      security: [{ TelnyxSignature: [] }]
+      parameters:
+        - { name: telnyx-timestamp, in: header, required: true, schema: { type: string } }
+        - { name: anruf, in: query, required: false, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded: { schema: { type: object, additionalProperties: true } }
+          application/json: { schema: { type: object, additionalProperties: true } }
+      responses:
+        "200": { description: Acknowledged }
+        "401": { description: Invalid signature or inactive provider }
+        "400": { description: Invalid call ID }
+        "503": { description: Temporarily unavailable }
+  /telefon/telnyx/texml:
+    post:
+      operationId: renderTelnyxResponse
+      tags: [webhooks]
+      summary: Generate TeXML for the configured connection and destination
+      security: [{ TelnyxSignature: [] }]
+      parameters:
+        - { name: telnyx-timestamp, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded: { schema: { type: object, additionalProperties: true } }
+          application/json: { schema: { type: object, additionalProperties: true } }
+      responses:
+        "200": { description: TeXML response, content: { text/xml: { schema: { type: string } } } }
+        "401": { description: Invalid signature or inactive provider }
+        "403": { description: "Connection, destination or configuration mismatch" }
+        "503": { description: Temporarily unavailable }
+  /lukas/sms/{id}/delivery:
+    post:
+      operationId: checkSmsDelivery
+      tags: [lukas]
+      summary: Check the delivery of one previously accepted SMS without sending another
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
+      responses:
+        "200":
+          description: The result describes the lookup. Read the message history for the delivery status.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result]
+                properties:
+                  result: { type: string, enum: [recorded, unchanged, no-report] }
+        "400": { description: Invalid ID }
+        "401": { description: Sign in required }
+        "409": { description: No unique accepted submission }
+        "503": { description: Could not verify delivery }
   /lukas/sms:
     get:
       operationId: listSms
       tags: [lukas]
-      summary: "Get the last 50 incoming and outgoing SMS messages"
+      summary: "Get the last 50 messages or one archived SMS by its local ID"
+      parameters:
+        - name: id
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
       security:
         - LukasBearer: []
       responses:
@@ -3143,9 +3288,25 @@ paths:
                 required: [bereit, nachrichten]
                 properties:
                   bereit: { type: boolean }
+                  deliveryWebhookConfigured: { type: boolean, description: Local token readiness only }
                   nachrichten:
                     type: array
-                    items: { type: object, additionalProperties: true }
+                    items:
+                      type: object
+                      additionalProperties: true
+                      properties:
+                        id: { type: integer }
+                        richtung: { type: string }
+                        status: { type: string, description: Submission status, example: SUCCESS }
+                        anbieterId: { type: [string, "null"] }
+                        deliveryState: { type: [string, "null"], enum: [pending, delivered, failed, unconfirmed, conflict, null] }
+                        deliveryCode: { type: [integer, "null"] }
+                        deliveryAt: { type: [string, "null"], format: date-time }
+                        deliveryCheckedAt: { type: [string, "null"], format: date-time }
+                        deliveryNoticeId: { type: [integer, "null"] }
+        "400": { description: Invalid SMS ID }
+        "401": { description: Sign in required }
+        "500": { description: History unavailable }
     post:
       operationId: sendSms
       tags: [lukas]
@@ -3164,12 +3325,22 @@ paths:
                 text: { type: string }
       responses:
         "200":
-          description: "Sent"
+          description: "Submission accepted or recent attempt retained. This is not a delivery confirmation."
           content:
             application/json:
-              schema: { type: object, required: [ok], properties: { ok: { type: boolean } }, additionalProperties: true }
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  status: { type: string }
+                  wiederholung: { type: boolean, description: Duplicate prevented }
+                  reference: { type: string, description: Reference for a new submission }
+                additionalProperties: true
         "400": { description: "Input rejected" }
-        "502": { description: "Provider did not deliver" }
+        "401": { description: Sign in required }
+        "502": { description: Provider rejected the submission or the outcome is uncertain }
+        "503": { description: Dispatch outcome unavailable. Check the ledger before taking further action. }
   /public/chat:
     post:
       operationId: publicChat
@@ -3398,6 +3569,24 @@ paths:
 
 components:
   securitySchemes:
+    ClickSendReceiptToken:
+      type: apiKey
+      in: query
+      name: token
+      description: Dedicated random receipt secret. Redact query parameters from all logs.
+    ClickSendInboundToken:
+      type: apiKey
+      in: query
+      name: token
+      description: Optional dedicated inbound secret
+    OpenAiWebhookSignature:
+      type: apiKey
+      in: header
+      name: webhook-signature
+    TelnyxSignature:
+      type: apiKey
+      in: header
+      name: telnyx-signature-ed25519
     LukasBearer:
       type: http
       scheme: bearer
@@ -3740,8 +3929,14 @@ components:
 
     Meldung:
       type: object
-      description: "Information Lukas needs from the operator to continue"
+      description: "Requests for operator input and automatic notices"
       properties:
+        smsId:
+          type: integer
+          description: Local SMS linked to an automatic delivery warning
+        smsStatus:
+          type: [string, "null"]
+          description: Current outcome of the linked SMS
         id:
           type: integer
         betreff:
@@ -3791,6 +3986,10 @@ components:
                 type: string
               dringend:
                 type: boolean
+              smsId:
+                type: integer
+              smsStatus:
+                type: [string, "null"]
               createdAt:
                 type: string
                 format: date-time

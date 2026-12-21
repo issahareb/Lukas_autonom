@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { SmsAlert } from "@/components/sms-alert";
 import { isDailyReport } from "@/lib/daily-report";
 import { useSprache as useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
@@ -18,6 +19,8 @@ type Notice = {
   betreff: string;
   text: string;
   dringend: boolean;
+  smsId?: number;
+  smsStatus?: string | null;
   status: "offen" | "erledigt";
   antwort: string | null;
   createdAt: string;
@@ -165,15 +168,15 @@ export default function Notifications() {
                   </div>
                 </div>
 
-                {isDailyReport(m) ? <div className="space-y-3">
+                {(isDailyReport(m) || m.smsId) ? <div className="space-y-3">
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{m.text}</p>
-                  <p className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</p>
+                  {m.smsId ? <SmsAlert smsId={m.smsId} smsStatus={m.smsStatus}/> : <span className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</span>}
                   <button disabled={sending === m.id} className="rounded-full border px-3 py-2" onClick={() => answers(m.id, false, true)}>{t("Mark as read")}</button>
                 </div> : <>
                 {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Needs confirmation")}</p>}
                 {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you #2")} {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
                 <div className="flex flex-wrap gap-3 text-sm"><button disabled={sending === m.id} onClick={() => confirm(m.id)} className="rounded-full border px-3 py-2">{t("Still relevant")}</button><button disabled={sending === m.id} onClick={() => answers(m.id, true)} className="rounded-full border px-3 py-2">{t("Mark resolved")}</button></div>
-                {pending.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Link duplicate notification")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("The content will be added to the selected notification, which will stay open.")}</p><select aria-label={t("Merge into {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeGoals[m.id] ?? ""} onChange={e => setMergeGoals(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Choose an open notification")}</option>{pending.filter(z => z.id !== m.id).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeGoals[m.id] || sending === m.id} onClick={() => summarize(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("Merge into selected notification")}</button></div></details>}
+                {pending.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Link duplicate notification")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("The content will be added to the selected notification, which will stay open.")}</p><select aria-label={t("Merge into {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeGoals[m.id] ?? ""} onChange={e => setMergeGoals(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Choose an open notification")}</option>{pending.filter(z => z.id !== m.id && !z.smsId && !isDailyReport(z)).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeGoals[m.id] || sending === m.id} onClick={() => summarize(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("Merge into selected notification")}</button></div></details>}
                 <p className="text-sm leading-relaxed whitespace-pre-wrap text-pretty">{m.text}</p>
 
                 <div className="space-y-2 pt-1">

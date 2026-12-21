@@ -26,7 +26,10 @@ import {
 } from "../lib/phone";
 import { logger } from "../lib/logger";
 import { LiveSessionError } from "../lib/ai/live-error";
-import { sendeSms as sendSms, letzteSms as lastSms, zugangVorhanden as accessExisting, nimmSmsEntgegen as takeSmsOpposite } from "../lib/sms";
+import { gleicherToken as sameToken } from "../middlewares/safeguards";
+import { validSmsReference } from "../lib/sms-report";
+import { checkSmsDelivery, receiptToken } from "../lib/sms-delivery";
+import { SmsInputError, sendeSms as sendSms, letzteSms as lastSms, zugangVorhanden as accessExisting, nimmSmsEntgegen as takeSmsOpposite } from "../lib/sms";
 import { meldeDichBeimBetreiber as reportYouDuringOperator } from "../lib/notify";
 import { recordDebugEvent } from "../lib/debug-log";
 import { telnyxStatusEingang as telnyxStatusInbox, aktualisiereAnruf as updateCall } from "../lib/phone-status";
@@ -108,6 +111,25 @@ const LiveIncoming = z.object({
       name: z.string().max(256), value: z.string().max(8192),
     })).max(128),
   }),
+});
+
+// A delivery webhook is a wake-up signal. The provider account must confirm
+// the receipt in a separate read-only request before we change any status.
+phoneWebhookRouter.post("/sms/delivery", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const expected = receiptToken();
+  if (!expected) return void res.sendStatus(404);
+  if (typeof req.query.token !== "string" || !sameToken(req.query.token, expected)) return void res.sendStatus(401);
+  const reference: unknown = req.body?.message_id;
+  if (!validSmsReference(reference)) return void res.sendStatus(400);
+  try {
+    const result = await checkSmsDelivery({ reference });
+    // The response contains no message identifiers, statuses or contacts.
+    res.sendStatus(result === "unavailable" || result === "no-report" ? 503 : 204);
+  } catch {
+    logger.warn("SMS report verification temporarily unavailable");
+    res.sendStatus(503);
+  }
 });
 
 /*
@@ -355,33 +377,56 @@ router.post("/lukas/telefon/einrichten", async (req, res) => {
  * SMS. Deliberately, here, and not in your own file: it's the same thing as the phone — a number, a
  * contact, the same block list.
  */
-router.get("/lukas/sms", async (_req, res) => {
+function smsId(value: unknown): number | undefined {
+  return typeof value === "string" && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647
+    ? Number(value) : undefined;
+}
+
+router.get("/lukas/sms", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = smsId(req.query.id);
+  if (req.query.id !== undefined && !id) return void res.status(400).json({ error:"Invalid SMS ID." });
   try {
-    const lines = await lastSms(50);
+    const lines = await lastSms(50, id);
     res.json({
       bereit: accessExisting(),
+      deliveryWebhookConfigured: Boolean(receiptToken()),
       nachrichten: lines.map((z) => ({ ...z, createdAt: z.createdAt.toISOString() })),
     });
   } catch (err) {
-    logger.error({ err }, "SMS list could not be read");
+    logger.error("SMS list could not be read");
     res.status(500).json({ error: localizedCopy.smsCouldNotLoaded });
   }
 });
 
+router.post("/lukas/sms/:id/delivery", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  const id = smsId(req.params.id);
+  if (!id) return void res.status(400).json({ error:"Invalid SMS ID." });
+  try {
+    const result = await checkSmsDelivery({ id });
+    res.status(result === "ineligible" ? 409 : result === "unavailable" ? 503 : 200).json({ result });
+  } catch {
+    logger.warn("SMS status check unavailable");
+    res.status(503).json({ result:"unavailable" });
+  }
+});
+
 router.post("/lukas/sms", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
   try {
     const resultValue = await sendSms({
-      an: String(req.body?.an ?? ""),
-      text: String(req.body?.text ?? ""),
+      an: typeof req.body?.an === "string" ? req.body.an : "",
+      text: typeof req.body?.text === "string" ? req.body.text : "",
       // Operator typed himself from the dashboard — that’s his own message, not one formulated by
       // Lukas.
       quelle: "dashboard",
     });
     res.status(resultValue.ok ? 200 : 502).json(resultValue);
   } catch (err) {
-    const reasonValue = err instanceof Error ? err.message : String(err);
-    logger.warn({ err }, "SMS from the dashboard failed");
-    res.status(400).json({ error: reasonValue });
+    if (err instanceof SmsInputError) return void res.status(400).json({ error: err.message });
+    logger.warn("Dashboard SMS request failed");
+    res.status(503).json({ status:"uncertain" });
   }
 });
 

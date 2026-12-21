@@ -25,6 +25,7 @@ writeFileSync(
  */
 const t = (name) => new Proxy({ __name: name }, { get: (o, k) => (k === "__name" ? name : String(k)) });
 export const smsNachrichten = t("sms");
+export const inArray = (field, values) => (row) => values.includes(row[field]);
 export const telefonNummern = t("nummern");
 export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const gte = (feld, wert) => (z) => z[feld] >= wert;
@@ -42,6 +43,7 @@ globalThis.__sms = [];
 globalThis.__gesendet = 0;
 let naechsteId = 0;
 
+export const pool = {connect: async () => { throw new Error('No database in this fixture'); }};
 export const db = {
   select: () => ({
     from: (tab) => {
@@ -132,7 +134,11 @@ check(
 );
 delete process.env.LUKAS_LAENDERVORWAHL;
 
-// Strategy model gemstone ++ concept skills — – ÷ Protein • – -12
+// The dashboard uses the same estimator as the sender.
+check("An extension character needs a second septet", segments("a".repeat(159) + "€") === 2);
+check("Never split an extension pair", segments("^".repeat(153)) === 3);
+check("Never split a surrogate pair", segments("🎟".repeat(67)) === 3);
+check("An empty draft has no segments", segments("") === 0);
 check("Short text is an SMS", segments("Bin um 15 Uhr da.") === 1);
 check("160 characters are still one", segments("a".repeat(160)) === 1);
 check("161 are two", segments("a".repeat(161)) === 2);
@@ -199,8 +205,10 @@ globalThis.fetch = async (url, init) => {
   check("The second is recognized as repetition.", two.wiederholung === true);
   check("and the provider is not requested a second time", globalThis.__gesendet === 1);
 
-  // A OTHER message to the same number must continue to go through – otherwise the protection would
-  // be a block.
+  const mixed = await sendSms({ an: "+49 15100000042", text: " Bin um 15 Uhr da. ", quelle: "dashboard" });
+  check("Changing the entry point never dispatches twice", mixed.wiederholung && globalThis.__gesendet === 1);
+
+  // A different message must still go through.
   const three = await sendSms({ an: "+4915100000042", text: "Doch erst um 16 Uhr.", quelle: "lukas" });
   check("Another message goes out anyway", three.wiederholung !== true && globalThis.__gesendet === 2);
 }

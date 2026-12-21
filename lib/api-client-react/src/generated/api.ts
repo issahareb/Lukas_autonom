@@ -37,6 +37,7 @@ import type {
   ChangePhoneInquiriesBody,
   CheckOrderOutcome200,
   CheckPublicTokens200,
+  CheckSmsDelivery200,
   ClosePrivateLiveSessionBody,
   ClosePublicLiveSessionBody,
   CodeProposal,
@@ -117,6 +118,7 @@ import type {
   ListMcpServers200,
   ListSkills200Item,
   ListSms200,
+  ListSmsParams,
   ListTradesParams,
   LoginLukasOpenrouterBody,
   LukasDashboard,
@@ -8199,7 +8201,7 @@ export const getAcknowledgeDailyReportUrl = (id: number,) => {
 }
 
 /**
- * @summary Mark a stored daily report as read without sending an operator reply
+ * @summary Mark a daily report or linked SMS alert as read without replying or retrying any action
  */
 export const acknowledgeDailyReport = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -8251,7 +8253,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type AcknowledgeDailyReportMutationVariables = {id: number}
 
     /**
- * @summary Mark a stored daily report as read without sending an operator reply
+ * @summary Mark a daily report or linked SMS alert as read without replying or retrying any action
  */
 export const useAcknowledgeDailyReport = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeDailyReport>>, TError,AcknowledgeDailyReportMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -11730,20 +11732,101 @@ export const useStartTestCall = <TError = ErrorType<void>,
       return useMutation(getStartTestCallMutationOptions(options));
     }
 
-export const getListSmsUrl = () => {
+export const getCheckSmsDeliveryUrl = (id: number,) => {
 
 
 
 
-  return `/api/lukas/sms`
+  return `/api/lukas/sms/${id}/delivery`
 }
 
 /**
- * @summary Get the last 50 incoming and outgoing SMS messages
+ * @summary Check the delivery of one previously accepted SMS without sending another
  */
-export const listSms = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListSms200> => {
+export const checkSmsDelivery = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<CheckSmsDelivery200> => {
 
-  return customFetch<ListSms200>(getListSmsUrl(),
+  return customFetch<CheckSmsDelivery200>(getCheckSmsDeliveryUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCheckSmsDeliveryMutationKey = () => ['checkSmsDelivery'] as const;
+
+export const getCheckSmsDeliveryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkSmsDelivery>>, TError,CheckSmsDeliveryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkSmsDelivery>>, TError,CheckSmsDeliveryMutationVariables, TContext> => {
+
+const mutationKey = getCheckSmsDeliveryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkSmsDelivery>>, CheckSmsDeliveryMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  checkSmsDelivery(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckSmsDeliveryMutationResult = NonNullable<Awaited<ReturnType<typeof checkSmsDelivery>>>
+
+    export type CheckSmsDeliveryMutationError = ErrorType<void>
+    export type CheckSmsDeliveryMutationVariables = {id: number}
+
+    /**
+ * @summary Check the delivery of one previously accepted SMS without sending another
+ */
+export const useCheckSmsDelivery = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkSmsDelivery>>, TError,CheckSmsDeliveryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof checkSmsDelivery>>,
+        TError,
+        CheckSmsDeliveryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckSmsDeliveryMutationOptions(options));
+    }
+
+export const getListSmsUrl = (params?: ListSmsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/sms?${stringifiedParams}` : `/api/lukas/sms`
+}
+
+/**
+ * @summary Get the last 50 messages or one archived SMS by its local ID
+ */
+export const listSms = async (params?: ListSmsParams, options?: Parameters<typeof customFetch>[1]): Promise<ListSms200> => {
+
+  return customFetch<ListSms200>(getListSmsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -11756,23 +11839,23 @@ export const listSms = async ( options?: Parameters<typeof customFetch>[1]): Pro
 
 
 
-export const getListSmsQueryKey = () => {
+export const getListSmsQueryKey = (params?: ListSmsParams,) => {
     return [
-    `/api/lukas/sms`
+    `/api/lukas/sms`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListSmsQueryOptions = <TData = Awaited<ReturnType<typeof listSms>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSms>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListSmsQueryOptions = <TData = Awaited<ReturnType<typeof listSms>>, TError = ErrorType<void>>(params?: ListSmsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSms>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListSmsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListSmsQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSms>>> = ({ signal }) => listSms({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSms>>> = ({ signal }) => listSms(params, { signal, ...requestOptions });
 
 
 
@@ -11782,19 +11865,19 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListSmsQueryResult = NonNullable<Awaited<ReturnType<typeof listSms>>>
-export type ListSmsQueryError = ErrorType<unknown>
+export type ListSmsQueryError = ErrorType<void>
 
 
 /**
- * @summary Get the last 50 incoming and outgoing SMS messages
+ * @summary Get the last 50 messages or one archived SMS by its local ID
  */
 
-export function useListSms<TData = Awaited<ReturnType<typeof listSms>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSms>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export function useListSms<TData = Awaited<ReturnType<typeof listSms>>, TError = ErrorType<void>>(
+ params?: ListSmsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSms>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListSmsQueryOptions(options)
+  const queryOptions = getListSmsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

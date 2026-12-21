@@ -232,6 +232,13 @@
       "when": 1797807600000,
       "tag": "0032_order_receipts",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797811200000,
+      "tag": "0033_sms_delivery",
+      "breakpoints": true
     }
   ]
 }

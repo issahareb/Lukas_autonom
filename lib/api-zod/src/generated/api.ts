@@ -1652,6 +1652,8 @@ export const DenyApprovalResponse = zod.object({
  * @summary List requests for operator input
  */
 export const GetMeldungenResponseItem = zod.object({
+  "smsId": zod.int().optional().describe('Local SMS linked to an automatic delivery warning'),
+  "smsStatus": zod.string().nullish().describe('Current outcome of the linked SMS'),
   "id": zod.int(),
   "betreff": zod.string(),
   "text": zod.string(),
@@ -1661,12 +1663,12 @@ export const GetMeldungenResponseItem = zod.object({
   "gelesen": zod.boolean().describe('Whether Lukas has already received the reply'),
   "createdAt": zod.coerce.date(),
   "erledigtAt": zod.coerce.date().nullish()
-}).describe('Information Lukas needs from the operator to continue')
+}).describe('Requests for operator input and automatic notices')
 export const GetMeldungenResponse = zod.array(GetMeldungenResponseItem)
 
 
 /**
- * @summary Mark a stored daily report as read without sending an operator reply
+ * @summary Mark a daily report or linked SMS alert as read without replying or retrying any action
  */
 
 
@@ -1691,6 +1693,8 @@ export const AnswerMeldungBody = zod.object({
 })
 
 export const AnswerMeldungResponse = zod.object({
+  "smsId": zod.int().optional().describe('Local SMS linked to an automatic delivery warning'),
+  "smsStatus": zod.string().nullish().describe('Current outcome of the linked SMS'),
   "id": zod.int(),
   "betreff": zod.string(),
   "text": zod.string(),
@@ -1700,7 +1704,7 @@ export const AnswerMeldungResponse = zod.object({
   "gelesen": zod.boolean().describe('Whether Lukas has already received the reply'),
   "createdAt": zod.coerce.date(),
   "erledigtAt": zod.coerce.date().nullish()
-}).describe('Information Lukas needs from the operator to continue')
+}).describe('Requests for operator input and automatic notices')
 
 
 /**
@@ -1712,6 +1716,8 @@ export const GetWartendesResponse = zod.object({
   "betreff": zod.string(),
   "text": zod.string(),
   "dringend": zod.boolean(),
+  "smsId": zod.int().optional(),
+  "smsStatus": zod.string().nullish(),
   "createdAt": zod.coerce.date()
 })),
   "freigaben": zod.array(zod.object({
@@ -2553,11 +2559,46 @@ export const StartTestCallResponse = zod.object({
 
 
 /**
- * @summary Get the last 50 incoming and outgoing SMS messages
+ * @summary Check the delivery of one previously accepted SMS without sending another
  */
+export const checkSmsDeliveryPathIdMax = 2147483647;
+
+
+
+export const CheckSmsDeliveryParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(checkSmsDeliveryPathIdMax)
+})
+
+export const CheckSmsDeliveryResponse = zod.object({
+  "result": zod.enum(['recorded', 'unchanged', 'no-report'])
+})
+
+
+/**
+ * @summary Get the last 50 messages or one archived SMS by its local ID
+ */
+export const listSmsQueryIdMax = 2147483647;
+
+
+
+export const ListSmsQueryParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(listSmsQueryIdMax).optional()
+})
+
 export const ListSmsResponse = zod.object({
   "bereit": zod.boolean(),
-  "nachrichten": zod.array(zod.record(zod.string(), zod.unknown()))
+  "deliveryWebhookConfigured": zod.boolean().optional().describe('Local token readiness only'),
+  "nachrichten": zod.array(zod.object({
+  "id": zod.int().optional(),
+  "richtung": zod.string().optional(),
+  "status": zod.string().optional().describe('Submission status'),
+  "anbieterId": zod.string().nullish(),
+  "deliveryState": zod.union([zod.literal('pending'),zod.literal('delivered'),zod.literal('failed'),zod.literal('unconfirmed'),zod.literal('conflict'),zod.literal(null)]).nullish(),
+  "deliveryCode": zod.int().nullish(),
+  "deliveryAt": zod.coerce.date().nullish(),
+  "deliveryCheckedAt": zod.coerce.date().nullish(),
+  "deliveryNoticeId": zod.int().nullish()
+}))
 })
 
 
@@ -2570,7 +2611,10 @@ export const SendSmsBody = zod.object({
 })
 
 export const SendSmsResponse = zod.object({
-  "ok": zod.boolean()
+  "ok": zod.boolean(),
+  "status": zod.string().optional(),
+  "wiederholung": zod.boolean().optional().describe('Duplicate prevented'),
+  "reference": zod.string().optional().describe('Reference for a new submission')
 })
 
 

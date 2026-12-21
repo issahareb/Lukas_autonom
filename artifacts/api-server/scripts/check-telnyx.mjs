@@ -134,6 +134,8 @@ export const mithoerenTicketAntwort = async (_req, res) => res.status(409).json(
 export const mithoerenAntwort = async (_req, res) => res.status(409).json({ error: "not running" });
 export const ladeTelefonAufnahme = async () => { globalThis.mediaAccess++; return new Response('test-audio', { headers: { 'content-type': 'audio/mpeg' } }); };
 export const twilioZugang = () => null, twilioStand = async () => ({}), twilioEinrichten = async () => [], starteAnruf = async () => '';
+export class SmsInputError extends Error {}
+export const receiptToken = () => null, validSmsReference = () => false, checkSmsDelivery = async () => 'ineligible';
 export const sendeSms = async () => ({}), letzteSms = async () => [], zugangVorhanden = () => false, nimmSmsEntgegen = async () => ({}), meldeDichBeimBetreiber = async () => {}, recordDebugEvent = () => {};
 `);
   const routes = join(dir, 'routes.mjs');

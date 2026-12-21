@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { SmsArea } from "@/components/sms-panel";
 import { apiMessage } from "@/lib/api-message";
 import { useT, useSprache as useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Phone, PhoneIncoming, PhoneOutgoing, Plus, Trash2, ShieldAlert, MessageSquare, Send, Search, Settings2, ChevronRight, AudioLines } from "lucide-react";
+import { Phone, PhoneIncoming, PhoneOutgoing, Plus, Trash2, ShieldAlert, MessageSquare, Search, Settings2, ChevronRight, AudioLines } from "lucide-react";
 import { LiveMithoeren as LiveMonitor } from "@/components/call-monitor";
 import { Seite as Page } from "@/components/page";
 import { TelefonAnleitung as PhoneGuide } from "@/components/phone-guide";
@@ -422,172 +423,6 @@ function TelnyxSetup() {
 }
 
 
-type SmsLine = {
-  id: number;
-  richtung: string;
-  nummer: string;
-  text: string;
-  quelle: string;
-  status: string;
-  preis: string | null;
-  createdAt: string;
-};
-
-/*
- * Text. It's here, not on its own page: it's the same thing as the phone — a number, a contact, the
- * same block list. Whoever typed here is the operator himself; what Lukas writes on his own needs an
- * approval and then appears in the same list, recognizable by the source.
- */
-function SmsArea({ nummern: numbersValue }: { nummern: Number[] }) {
-  const { t, locale } = useLanguage();
-  const [an, setAn] = useState("");
-  const [text, setText] = useState("");
-  const [lines, setLines] = useState<SmsLine[]>([]);
-  const [ready, setReady] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [errorValue, setErrorValue] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const loadValue = useCallback(async () => {
-    try {
-      const answer = await fetch(`${BASE}/api/lukas/sms`, { headers: authHeaders() });
-      if (!answer.ok) return;
-      const dataValue = await answer.json();
-      setLines(dataValue.nachrichten ?? []);
-      setReady(Boolean(dataValue.bereit));
-    } catch {
-      /* The optional list must not block editing. */
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadValue();
-  }, [loadValue]);
-
-  /*
-   * The segment number is on the field, not in a footnote. 160 characters is an SMS — but a single
-   * emoji or typographical indent switches to Unicode, and then it's 70.
-   */
-  const GSM7 =
-    "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?" +
-    "¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà" +
-    "^{}\\[~]|€";
-  const unicode = [...text].some((z) => !GSM7.includes(z));
-  const proPart = unicode ? (text.length > 70 ? 67 : 70) : text.length > 160 ? 153 : 160;
-  const parts = text.length === 0 ? 0 : Math.ceil(text.length / proPart);
-
-  const send = async () => {
-    if (!an.trim() || !text.trim()) return;
-    setBusy(true);
-    setErrorValue(null);
-    setNotice(null);
-    try {
-      const answer = await fetch(`${BASE}/api/lukas/sms`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ an, text }),
-      });
-      const dataValue = await answer.json();
-      if (!answer.ok) throw new Error(dataValue?.error ?? dataValue?.fehler ?? t("SMS could not be sent"));
-      setNotice(t("Sent to {v1}{v2}", { v1: dataValue.nummer, v2: dataValue.preis ? ` · ${dataValue.preis}` : "" }));
-      setText("");
-      await loadValue();
-    } catch (err) {
-      setErrorValue(err instanceof Error ? apiMessage(err.message, t) : t("SMS could not be sent"));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="card-soft p-4">
-      <div className="mb-3 flex items-center gap-2">
-        <MessageSquare className="size-4 text-foreground" />
-        <h2 className="font-medium">{t("Write SMS")}</h2>
-      </div>
-
-      {!ready && (
-        <div className="mb-3 rounded-2xl bg-[var(--warn-soft)] p-3.5 text-sm ring-1 ring-[color:var(--warn-line)]">
-          <p className="font-medium text-[color:var(--warn)]">{t("No credentials yet")}</p>
-          <p className="mt-1 text-muted-foreground">
-            {t("Set")} <code>CLICKSEND_USERNAME</code> {t("and")} <code>CLICKSEND_API_KEY</code>{t(", optionally")}{" "}
-            <code>CLICKSEND_ABSENDER</code> {t("as the visible sender.")}
-          </p>
-        </div>
-      )}
-
-      <div className="space-y-2">
-        <input
-          value={an}
-          onChange={(e) => setAn(e.target.value)}
-          list="bekannte-nummern"
-          placeholder="+49…"
-          className="h-10 w-full rounded-full bg-muted/60 px-4 font-mono text-sm outline-none transition-colors focus:bg-muted/60"
-        />
-        {/* Die eingetragenen Kontakte als Vorschlag — Nummern tippt niemand gern ab. */}
-        <datalist id="bekannte-nummern">
-          {numbersValue.map((n) => (
-            <option key={n.id} value={n.nummer}>
-              {n.name || n.nummer}
-            </option>
-          ))}
-        </datalist>
-
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={3}
-          placeholder={t("Keep your text message short and direct.")}
-          className="w-full resize-none rounded-2xl bg-muted/60 px-4 py-2.5 text-sm outline-none transition-colors focus:bg-muted/60"
-        />
-
-        <div className="flex items-center gap-3">
-          <span className="text-xs text-muted-foreground">
-            {text.length} {t("characters")}
-            {parts > 0 && (
-              <>
-                {" · "}
-                <span className={parts > 1 ? "text-[color:var(--warn)]" : ""}>
-                  {parts} SMS
-                </span>
-                {unicode && <span className="text-[color:var(--warn)]"> {t("· Unicode, only 70 characters per segment")}</span>}
-              </>
-            )}
-          </span>
-          <Button
-            size="sm"
-            className="ml-auto gap-2"
-            disabled={busy || !an.trim() || !text.trim()}
-            onClick={send}
-          >
-            <Send className="size-4" />
-            {t("Send")}
-          </Button>
-        </div>
-
-        {errorValue && <p className="text-sm text-[color:var(--bad)]">{errorValue}</p>}
-        {notice && <p className="text-sm text-[color:var(--ok)]">{notice}</p>}
-      </div>
-
-      {lines.length > 0 && (
-        <div className="mt-4 space-y-1 border-t border-border pt-3">
-          {lines.slice(0, 8).map((z) => (
-            <div key={z.id} className="flex items-start gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-secondary/40">
-              <span className="font-mono shrink-0">{showNumber(z.nummer)}</span>
-              <span className="truncate text-muted-foreground">{z.text}</span>
-              <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                {z.quelle === "lukas" && <span className="text-foreground">{t("from Lukas")}</span>}
-                <span className={/success/i.test(z.status) ? "" : "text-[color:var(--warn)]"}>{z.status}</span>
-                {new Date(z.createdAt).toLocaleString(locale)}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 type Callback = { id: string; kontakt_id: number | null; faellig_am: string; status: string; ergebnis: string; anruf_status?: string };
 function CallbackList({ kontakte: contacts }: { kontakte: Number[] }) {
   const { t, locale } = useLanguage();
@@ -628,7 +463,18 @@ export default function PhoneForAgent() {
   const [area, setArea] = useState("kontakte");
   const [search, setSearch] = useState("");
   const [visible, setVisible] = useState(8);
-  const [dialog, setDialog] = useState<"kontakt" | "sms" | "einrichtung" | null>(null);
+  const [linkedSms, setLinkedSms] = useState(() => {
+    const id = new URLSearchParams(location.search).get("sms") ?? "";
+    return /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647 ? Number(id) : undefined;
+  });
+  const [dialog, setDialog] = useState<"kontakt" | "sms" | "einrichtung" | null>(linkedSms ? "sms" : null);
+  const clearSmsLink = () => {
+    if (!linkedSms) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("sms");
+    window.history.replaceState(window.history.state, "", url);
+    setLinkedSms(undefined);
+  };
   const navigation = useRef<HTMLDivElement>(null);
 
   const loadValue = useCallback(async () => {
@@ -749,9 +595,9 @@ export default function PhoneForAgent() {
         <CallbackList kontakte={contacts} />
       </TabsContent>
     </Tabs>
-    <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null); }}>
+    <Dialog open={dialog !== null} onOpenChange={open => { if (!open) { clearSmsLink(); setDialog(null); } }}>
       <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-3xl p-5 sm:max-w-xl">
-        <DialogHeader className="pr-6 text-left"><DialogTitle>{dialog === "kontakt" ? t("Add contact") : dialog === "sms" ? t("Messages") : t("Set up phone")}</DialogTitle><DialogDescription>{dialog === "kontakt" ? t("Name, phone number and permissions for this contact.") : dialog === "sms" ? t("Write text messages and view recent messages.") : t("Manage connection and phone number.")}</DialogDescription></DialogHeader>
+        <DialogHeader className="pr-6 text-left"><DialogTitle>{dialog === "kontakt" ? t("Add contact") : dialog === "sms" ? t("Messages") : t("Set up phone")}</DialogTitle><DialogDescription>{dialog === "kontakt" ? t("Name, phone number and permissions for this contact.") : dialog === "sms" ? linkedSms ? t("Review delivery report") : t("Write text messages and view recent messages.") : t("Manage connection and phone number.")}</DialogDescription></DialogHeader>
         {dialog === "kontakt" && <div>
             <div className="flex flex-col gap-2 sm:flex-row">
               <input
@@ -796,7 +642,7 @@ export default function PhoneForAgent() {
             </p>
           {errorValue && <p role="alert" className="mt-3 text-sm text-[color:var(--bad)]">{errorValue}</p>}
         </div>}
-        {dialog === "sms" && <SmsArea nummern={contacts} />}
+        {dialog === "sms" && <SmsArea nummern={contacts} selectedId={linkedSms} onShowRecent={clearSmsLink} />}
         {dialog === "einrichtung" && <div className="space-y-4">
           {dataValue && (!dataValue.bereit.webhook || !dataValue.bereit.anrufen) && <PhoneGuide kompakt />}
           {dataValue?.anbieter === "telnyx" ? <TelnyxSetup /> : dataValue && <Setup onChange={loadValue} />}

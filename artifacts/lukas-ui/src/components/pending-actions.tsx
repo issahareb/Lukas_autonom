@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { SmsAlert } from "@/components/sms-alert";
 import { isDailyReport } from "@/lib/daily-report";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,8 @@ type PendingNotice = {
   betreff: string;
   text: string;
   dringend: boolean;
+  smsId?: number;
+  smsStatus?: string | null;
   createdAt: string;
   veraltet?: boolean;
   geprueftAt?: string | null;
@@ -275,8 +278,8 @@ function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) 
             {m.text}
           </p>
 
-          {isDailyReport(m) ? <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</span>
+          {(isDailyReport(m) || m.smsId) ? <div className="flex flex-wrap items-center justify-between gap-2">
+            {m.smsId ? <SmsAlert smsId={m.smsId} smsStatus={m.smsStatus}/> : <span className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</span>}
             <Button size="sm" variant="outline" disabled={busy !== null || stale} onClick={() => answers(m.id, true)}>
               <CheckCheck />{t("Mark as read")}
             </Button>

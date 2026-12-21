@@ -272,6 +272,18 @@ describe("home inbox integrity", () => {
   });
 });
 
+it("opens the linked SMS and reads an alert without an operator answer", async () => {
+  const alert = { ...notice, betreff:"SMS #88", dringend:true, smsId:88, text:"Please check the status." };
+  const calls = withAnswer({ ...leer, meldungen:[alert], gesamt:{meldungen:1,freigaben:0} });
+  render(<PendingOnYou />);
+  expect(await screen.findByRole("link",{name:"SMS prüfen"})).toHaveAttribute("href","/telefon?sms=88");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await userEvent.click(screen.getByRole("button",{name:"Als gelesen markieren"}));
+  const post = calls.find(call=>call.init?.method==="POST");
+  expect(post?.url).toMatch(/meldungen\/7\/read$/);
+  expect(post?.init?.body).toBeUndefined();
+});
+
 it.each([
   ["Tagesbericht 17.12.2026", "Tagesbericht für 17.12.2026\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard."],
   ["Daily report 2026-12-17", "Daily report for 2026-12-17\n\nGenerated from database records without a model call. See the dashboard for details."],

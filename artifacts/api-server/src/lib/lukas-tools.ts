@@ -839,12 +839,12 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       );
     }
     case "send_sms": {
-      const e = await sendSms({ an: String(input.an ?? ""), text: String(input.text ?? ""), quelle: "lukas", conversationId: ctx.conversationId, workStep: ctx.workStep });
+      const e = await sendSms({ an: typeof input.an === "string" ? input.an : "", text: typeof input.text === "string" ? input.text : "", quelle: "lukas", conversationId: ctx.conversationId, workStep: ctx.workStep });
       if(e.status==="uncertain") return JSON.stringify({status:"uncertain",reason:"Check SMS status before retrying."});
       if(e.wiederholung) return JSON.stringify({status:"blocked",reason:"Duplicate. No new SMS was sent."});
       if(e.ok && e.reference) record?.({kind:"sms",status:"accepted",destination:e.nummer,reference:e.reference});
       return e.ok
-        ? localizedCopy.runToolImplementationSmsOutSegment(`${e.nummer}`, `${e.segmente}`, `${e.segmente === 1 ? "" : "e"}`, `${e.preis ? `, ${e.preis}` : ""}`)
+        ? localizedCopy.runToolImplementationSmsOutSegment(`${e.nummer}`, `${e.segmente}`, `${e.preis ? `, ${e.preis}` : ""}`)
         : localizedCopy.runToolImplementationSmsNotDelivered(`${e.nummer}`, `${e.fehler ?? e.status}`);
     }
     case "execute_on_host": {
