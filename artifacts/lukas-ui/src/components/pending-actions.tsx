@@ -274,7 +274,7 @@ function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) 
 
           {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Older message. Check whether it still blocks work.")}</p>}
           {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you")} · {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
+          <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
             {m.text}
           </p>
 

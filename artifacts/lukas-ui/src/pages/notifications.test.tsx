@@ -169,6 +169,22 @@ describe("Meldungen", () => {
   });
 });
 
+it("keeps an incoming reply separate from approvals and SMS delivery", async () => {
+  const item = { ...pending, betreff: "SMS #88", smsId: 88, smsStatus: "incoming", text: "<b>Test</b>" };
+  const calls = withNotifications([item]);
+  render(<Notifications />);
+  expect(await screen.findByText("Eingegangene SMS")).toBeInTheDocument();
+  expect(screen.getByText("<b>Test</b>")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "SMS prüfen" })).toHaveAttribute("href", "/telefon?sms=88");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Zustellung prüfen" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Als gelesen markieren" }));
+  const writes = calls.filter((c) => c.init?.method === "POST");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.url).toMatch(/meldungen\/7\/read$/);
+  expect(writes[0]?.init?.body).toBeUndefined();
+});
+
 it("opens the linked SMS and reads an alert without an operator answer", async () => {
   const alert = { ...pending, betreff:"SMS #88", dringend:true, smsId:88, text:"Please check the status." };
   const calls = withNotifications([alert]);

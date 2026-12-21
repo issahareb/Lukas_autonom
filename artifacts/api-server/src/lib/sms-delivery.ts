@@ -148,15 +148,18 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
 ) {
   const candidates = notices.filter(
     (m) =>
-      m.dringend &&
       /^SMS #[1-9]\d*$/.test(m.betreff) &&
-      (m.text === de.deliveryReview || m.text === en.deliveryReview),
+      (m.dringend
+        ? m.text === de.deliveryReview || m.text === en.deliveryReview
+        : m.text === de.inboundReview || m.text === en.inboundReview),
   );
   if (!candidates.length) return notices;
-  const { rows } = await pool.query<Row & { shared: boolean }>(
-    `SELECT ${columns}, EXISTS (
+  const { rows } = await pool.query<Row & { shared: boolean; incoming: string | null }>(
+    `SELECT ${columns}, CASE WHEN s.richtung='rein' AND s.quelle='antwort'
+       AND s.status='empfangen' AND s.fingerabdruck LIKE 'inbound:v1:%' THEN s.text END AS incoming,
+     EXISTS (
        SELECT 1 FROM lukas_sms other WHERE other.anbieter_id=s.anbieter_id AND other.id<>s.id
-     ) AS shared FROM lukas_sms s WHERE delivery_notice_id=ANY($1::int[]) AND richtung='raus'`,
+     ) AS shared FROM lukas_sms s WHERE delivery_notice_id=ANY($1::int[])`,
     [candidates.map((m) => m.id)],
   );
   return notices.map((m) => {
@@ -164,6 +167,9 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
       candidates.includes(m) &&
       rows.find((row) => row.delivery_notice_id === m.id && m.betreff === `SMS #${row.id}`);
     if (!sms) return m;
+    if (!m.dringend && sms.incoming != null)
+      return { ...m, smsId: sms.id, smsStatus: "incoming", text: sms.nummer + "\n" + sms.incoming };
+    if (sms.richtung !== "raus" || !m.dringend) return m;
     const smsStatus =
       sms.status !== "SUCCESS"
         ? sms.status === "uncertain" || sms.status === "offen"
@@ -174,24 +180,29 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
   });
 }
 
+const linkedNotice = `m.betreff='SMS #' || s.id::text AND (
+  (s.richtung='raus' AND m.dringend AND m.text IN ($2,$3)) OR
+  (s.richtung='rein' AND s.quelle='antwort' AND s.status='empfangen'
+    AND s.fingerabdruck LIKE 'inbound:v1:%' AND NOT m.dringend AND m.text IN ($4,$5)))`;
+
 export async function markSmsAlertRead(id: number) {
   return transaction(async (client) => {
+    const binding = [id, de.deliveryReview, en.deliveryReview, de.inboundReview, en.inboundReview];
     const source = await client.query<{ sms: number; text: string }>(
       `SELECT s.id AS sms, m.text FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
-       WHERE m.id=$1 AND m.status='offen' AND s.richtung='raus' AND m.dringend
-         AND m.betreff='SMS #' || s.id::text AND m.text IN ($2,$3)
+       WHERE m.id=$1 AND m.status='offen' AND ${linkedNotice}
          AND NOT m.gelesen AND m.antwort IS NULL AND m.erledigt_at IS NULL FOR UPDATE OF s, m`,
-      [id, de.deliveryReview, en.deliveryReview],
+      binding,
     );
     if (source.rowCount !== 1) return false;
     const { sms, text } = source.rows[0];
     await closeAutomaticNotice(client, id);
     const verified = await client.query(
       `SELECT m.id FROM lukas_sms s JOIN lukas_meldungen m ON m.id=s.delivery_notice_id
-       WHERE m.id=$1 AND s.id=$2 AND m.text=$3 AND m.betreff='SMS #' || s.id::text
-         AND s.richtung='raus' AND m.dringend AND m.status='erledigt' AND m.gelesen
+       WHERE m.id=$1 AND s.id=$6 AND m.text=$7 AND ${linkedNotice}
+         AND m.status='erledigt' AND m.gelesen
          AND m.antwort IS NULL AND m.erledigt_at=transaction_timestamp()`,
-      [id, sms, text],
+      [...binding, sms, text],
     );
     if (verified.rowCount !== 1) throw new Error("Unexpected SMS acknowledgement");
     return true;

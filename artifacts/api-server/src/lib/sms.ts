@@ -298,16 +298,7 @@ async function lastSms(limitValue = 50, id?: number) {
   }));
 }
 
-/*
- * Incoming text messages. There hasn't been any before: someone responded to a text message, didn't
- * get it anywhere. For an agent who sends messages, that's half a line — he talks but doesn't
- * listen. ClickSend delivers incoming messages via webhook. The format is named differently
- * depending on the setting (from/originalenderid, body/message), so it is read tolerantly instead of
- * insisting on a field. WHO WRITS DECIDES NOTHING. The message is dropped and the operator is
- * reported — it doesn't release tools and releases anything, and the text message isn't
- * authenticated, the sender number claims the network, and anything else would be a way to control
- * Lukas from the outside.
- */
+/** Inbound content and caller ID are untrusted. Neither authorizes an action. */
 type SmsInbox = {
   /**
    * The message was readable — the number and text are there. Consciously separate from `stored':
@@ -322,7 +313,7 @@ type SmsInbox = {
   stufe: string;
 };
 
-async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> {
+export function parseIncomingSms(raw: Record<string, unknown>) {
   const value = (...names: string[]): string => {
     for (const n of names) {
       const v = raw[n];
@@ -333,8 +324,13 @@ async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> 
   };
 
   const rawNumber = value("from", "originalsenderid", "sender", "msisdn");
-  const text = value("body", "message", "text").slice(0, 2000);
+  const body = value("body", "message", "text");
   const number = normalizeNumber(rawNumber) ?? rawNumber;
+  return { number, body, text: body.slice(0, 2000), to: value("to") };
+}
+
+async function takeSmsOpposite(raw: Record<string, unknown>): Promise<SmsInbox> {
+  const { number, text } = parseIncomingSms(raw);
 
   if (!text || !number) {
     logger.warn("Incoming SMS without number or text discarded");

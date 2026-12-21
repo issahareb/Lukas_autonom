@@ -166,6 +166,40 @@ no evidence that the recipient opened or read the SMS.
    Protect that route with its own `LUKAS_CLICKSEND_WEBHOOK_TOKEN`. An inbound message
    never proves delivery, releases a hold or authorizes an action.
 
+## Receive a reply
+
+For a two-way number, configure an inbound URL POST rule with a separate random
+`LUKAS_CLICKSEND_WEBHOOK_TOKEN`. Use HTTPS, suppress query parameters in logs and
+keep the token out of screenshots. Set it in the server's secret manager before
+enabling the rule. Use the same token in ClickSend's private rule configuration.
+
+```text
+https://YOUR-HOST/api/sms/eingehend?token=YOUR-INBOUND-TOKEN
+```
+
+Include the sender, destination, body and the **reply's own** `message_id`. Several
+replies may share the [original message ID](https://github.com/ClickSend/clicksend-nodejs-v2/blob/584f403bec9ad55c6d13e085c35f9902728b5d21/docs/InboundSms.md).
+Two replies with the same text and different inbound IDs are separate messages.
+No field in an incoming message changes an outgoing submission or its delivery status.
+
+- With a matching token and a supported message ID, the server recognizes an
+  exact repeat while the original row exists. The comparison covers the inbound
+  ID, sender, destination and full trimmed message body. It stores a digest in
+  the existing fingerprint column. An edited payload can result in a new entry.
+  Retain the same fields and values on retries. The display limit stays at 2,000
+  UTF-16 code units.
+- The incoming SMS and its non-urgent owner notification commit together. Blocked
+  senders appear in phone history only. An authenticated owner can open the SMS
+  from the overview or inbox. **Mark as read** closes only that notice. Sender
+  labels and message text remain untrusted. They cannot approve work or cause a reply.
+- A storage failure on the identified path returns HTTP 503. Check the provider's
+  retry settings. HTTP 401 means the configured token is missing or incorrect.
+  Empty messages or messages without a sender are ignored.
+- For compatibility, a deployment without the inbound token accepts unauthenticated
+  messages. Without the token or a supported ID, the legacy endpoint acknowledges
+  before storage and cannot reliably recognize repeats. Notifications may be
+  grouped by sender. Protect the endpoint or disable it at your proxy if unused.
+
 ## Guarantees and limits
 
 - A token authenticates a signal, not the contents of a delivery report. The server
@@ -210,12 +244,13 @@ the test harness, run these checks from the repository root.
 node artifacts/api-server/bench/regression/sms-delivery.mjs
 node artifacts/api-server/bench/regression/sms-submission.mjs
 node artifacts/api-server/bench/regression/sms-submission-crash.mjs
+node artifacts/api-server/bench/regression/sms-inbound.mjs
 node artifacts/api-server/bench/regression/automatic-notices.mjs
 node artifacts/api-server/bench/regression/alert-batches.mjs
 node artifacts/api-server/bench/regression/message-channel.mjs
 node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
 node --test lib/db/parallel-deploy.test.mjs
-npm --prefix artifacts/lukas-ui test -- src/pages/sms.test.tsx src/components/emergency-stop.test.tsx
+npm --prefix artifacts/lukas-ui test -- src/pages/sms.test.tsx src/pages/notifications.test.tsx src/components/emergency-stop.test.tsx
 ```
 
 The tests use synthetic messages, isolated PostgreSQL databases and simulated provider

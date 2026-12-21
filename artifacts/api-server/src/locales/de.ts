@@ -2245,6 +2245,7 @@ export const libSkillsMessages = {
 } as const;
 
 export const libSmsMessages = {
+  inboundReview: "Eine SMS ist eingegangen. Prüfe vor dem Antworten den Absender.",
   deliveryReview: "Bitte prüfe den SMS-Status unter Telefon. Sende die Nachricht erst erneut, wenn der Ausgang geklärt ist.",
   sendSmsWithoutTextNoTextMessage: "Ohne Text keine SMS.",
   sendSmsMessageCharactersLongAboutBecomes: (value0: string) => `Die Nachricht ist ${value0} Zeichen lang. Ab etwa 1200 wird daraus eine teure `,

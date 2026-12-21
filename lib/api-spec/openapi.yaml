@@ -3440,15 +3440,21 @@ paths:
       operationId: receiveInboundSms
       tags: [webhooks]
       summary: Record an inbound SMS as untrusted content
-      description: Incoming messages cannot confirm delivery, approve tools or start actions. The optional inbound token is separate from the delivery token.
+      description: >-
+        Incoming messages cannot confirm delivery, approve tools or start actions.
+        Set the separate inbound token and supply the reply's own message_id
+        to store a valid reply before acknowledging it and recognize exact retries.
+        Retries must keep the same sender, destination and message body.
+        Without either identifier the legacy path acknowledges before storage.
       security: [{}, { ClickSendInboundToken: [] }]
       requestBody:
         content:
           application/x-www-form-urlencoded: { schema: { type: object, additionalProperties: true } }
           application/json: { schema: { type: object, additionalProperties: true } }
       responses:
-        "200": { description: Acknowledged before storage }
+        "200": { description: "Recorded, recognized as a repeat, ignored as empty or accepted in legacy mode" }
         "401": { description: Configured token missing or invalid }
+        "503": { description: Could not confirm storage of the identified reply. Retry the identical callback. }
   /telefon/eingehend:
     post:
       operationId: receiveIncomingVoiceCall
@@ -4214,10 +4220,10 @@ components:
       properties:
         smsId:
           type: integer
-          description: Local SMS linked to an automatic delivery warning
+          description: Local SMS linked to a delivery warning or an incoming reply
         smsStatus:
           type: [string, "null"]
-          description: Current outcome of the linked SMS
+          description: Current outcome of the linked SMS or incoming for a received reply
         id:
           type: integer
         betreff:
@@ -4271,6 +4277,7 @@ components:
                 type: integer
               smsStatus:
                 type: [string, "null"]
+                description: Current outcome of the linked SMS or incoming for a received reply
               createdAt:
                 type: string
                 format: date-time

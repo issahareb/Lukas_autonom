@@ -61,7 +61,7 @@ async function reportYouDuringOperator(opts: {
     .values({ betreff: subject, text, dringend: opts.dringend === true })
     .returning();
 
-  logger.info({ id: row.id, betreff: subject }, "Lukas has contacted the operator");
+  logger.info({ id: row.id, urgent: row.dringend }, "Operator notified");
 
   return (
     localizedCopy.reportYouDuringMessageNowDashboardUnderMessages(`${subject}`) +
@@ -120,7 +120,7 @@ async function enquiryFromWebsite(opts: {
     .values({ betreff: subject, text: lines.join("\n"), dringend: true })
     .returning();
 
-  logger.info({ id: row.id, email }, "Request received from the website");
+  logger.info({ id: row.id }, "Request received from the website");
   return row;
 }
 

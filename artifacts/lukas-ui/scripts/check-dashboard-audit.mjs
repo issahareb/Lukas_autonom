@@ -221,6 +221,67 @@ try{
         assert.deepEqual(f.errors,[]);
       } finally { await f.context.close(); }
     });
+    for (const screen of ["/", "/meldungen"]) await check(`Incoming SMS ${screen} ${locale} ${width}px`, async () => {
+      const f = await fixture({width,height},[],locale);
+      try {
+        const {page} = f;
+        const de = locale === "de-DE";
+        page.setDefaultTimeout(6000);
+        const title = de ? "Eingegangene SMS" : "Incoming SMS";
+        const requests = [];
+        const number = "+493023125041";
+        const short = de ? "Danke, Freitag um 10 Uhr passt mir. Ist der Eingang im Innenhof?"
+          : "Thank you, Friday at 10 am works for me. Is the entrance in the courtyard?";
+        let body = short;
+        await page.route(/\/api\/lukas\/(meldungen|wartet|sms)(?:\/.*|\?.*)?$/, async route => {
+          const req = route.request(), address = new URL(req.url()), path = address.pathname;
+          if(req.method() !== "GET") {
+            requests.push([path, req.method(), req.postData()]);
+            return route.fulfill({json:{ok:true}});
+          }
+          if(path.endsWith("/sms")) {
+            const row = {id:88,richtung:"rein",status:"empfangen",anbieterId:null,nummer:number,
+              text:body,createdAt:stamp,quelle:"antwort",deliveryState:null};
+            return route.fulfill({json:{bereit:true,deliveryWebhookConfigured:true,
+              nachrichten:address.searchParams.get("id")==="88" ? [row] : []}});
+          }
+          const notice = {id:101,betreff:"SMS #88",smsId:88,smsStatus:"incoming",dringend:false,
+            status:"offen",createdAt:stamp,antwort:null,erledigtAt:null,text:number + "\n" + body};
+          const rows = requests.length ? [] : [notice];
+          return route.fulfill({json:path.endsWith("/wartet")
+            ? {meldungen:rows,freigaben:[],gesamt:{meldungen:rows.length,freigaben:0}} : rows});
+        });
+        await page.goto(base+screen);
+        const link = page.getByRole("link",{name:de ? "SMS prüfen" : "Review SMS",exact:true});
+        await link.waitFor();
+        await page.getByText(title,{exact:true}).waitFor();
+        assert.equal(await page.getByPlaceholder(de ? "Deine Antwort — ein Satz reicht meistens." : "Your reply. One sentence is usually enough.").count(),0);
+        if(process.env.INCOMING_SMS_SCREENSHOT && screen === "/meldungen")
+          await page.screenshot({path:process.env.INCOMING_SMS_SCREENSHOT+"-"+width+".png",animations:"disabled"});
+        body = "<b>SMS</b> " + "x".repeat(650);
+        await page.reload();
+        const text = page.getByText(body,{exact:false});
+        await text.waitFor();
+        assert.equal(await text.locator("b").count(),0);
+        assert.ok(await text.evaluate(el=>el.scrollWidth<=el.clientWidth+1), "the message must wrap");
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+        await link.click();
+        await page.waitForURL(base+"/telefon?sms=88");
+        const dialog = page.getByRole("dialog");
+        await dialog.getByText(title,{exact:true}).waitFor();
+        await dialog.getByText(body,{exact:true}).waitFor();
+        assert.equal(await dialog.getByRole("textbox").count(),0);
+        assert.equal(await dialog.getByRole("button",{name:de ? "Zustellung prüfen" : "Check delivery",exact:true}).count(),0);
+        assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert.deepEqual(requests,[]);
+        await page.goto(base+screen);
+        const read = page.getByRole("button",{name:de ? "Als gelesen markieren" : "Mark as read",exact:true});
+        await read.click();
+        await link.waitFor({state:"detached"});
+        assert.deepEqual(requests,[["/api/lukas/meldungen/101/read","POST",null]]);
+        assert.deepEqual(f.errors,[]);
+      } finally { await f.context.close(); }
+    });
     await check(`SMS hold review ${locale} ${width}px`, async () => {
       const f = await fixture({width,height},[],locale);
       try {

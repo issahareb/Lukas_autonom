@@ -8,6 +8,8 @@ export function SmsAlert({ smsId, smsStatus }: { smsId: number; smsStatus?: stri
   const t = useT();
   const status = () => {
     switch (smsStatus) {
+      case "incoming":
+        return t("Incoming SMS");
       case "failed":
         return t("Delivery failed");
       case "rejected":

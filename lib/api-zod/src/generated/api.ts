@@ -1686,8 +1686,8 @@ export const DenyApprovalResponse = zod.object({
  * @summary List requests for operator input
  */
 export const GetMeldungenResponseItem = zod.object({
-  "smsId": zod.int().optional().describe('Local SMS linked to an automatic delivery warning'),
-  "smsStatus": zod.string().nullish().describe('Current outcome of the linked SMS'),
+  "smsId": zod.int().optional().describe('Local SMS linked to a delivery warning or an incoming reply'),
+  "smsStatus": zod.string().nullish().describe('Current outcome of the linked SMS or incoming for a received reply'),
   "id": zod.int(),
   "betreff": zod.string(),
   "text": zod.string(),
@@ -1727,8 +1727,8 @@ export const AnswerMeldungBody = zod.object({
 })
 
 export const AnswerMeldungResponse = zod.object({
-  "smsId": zod.int().optional().describe('Local SMS linked to an automatic delivery warning'),
-  "smsStatus": zod.string().nullish().describe('Current outcome of the linked SMS'),
+  "smsId": zod.int().optional().describe('Local SMS linked to a delivery warning or an incoming reply'),
+  "smsStatus": zod.string().nullish().describe('Current outcome of the linked SMS or incoming for a received reply'),
   "id": zod.int(),
   "betreff": zod.string(),
   "text": zod.string(),
@@ -1751,7 +1751,7 @@ export const GetWartendesResponse = zod.object({
   "text": zod.string(),
   "dringend": zod.boolean(),
   "smsId": zod.int().optional(),
-  "smsStatus": zod.string().nullish(),
+  "smsStatus": zod.string().nullish().describe('Current outcome of the linked SMS or incoming for a received reply'),
   "createdAt": zod.coerce.date()
 })),
   "freigaben": zod.array(zod.object({
