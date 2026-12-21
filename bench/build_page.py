@@ -34,6 +34,11 @@ def build(dest, revision):
     page = page.replace("@@KIT@@", name).replace(
         "@@SIZE@@", str((len(kit) + 999) // 1000)
     )
+    checker = "python3 -I -S -B bench/build_review.py"
+    page = page.replace("@@CHECK_STARTER@@", f"{checker} --check-starter ../prepare.py")
+    page = page.replace(
+        "@@CHECK_ZIP@@", f"{checker} --revision {revision} --check-zip ../{name}"
+    )
     page = page.replace("@@KITSHA@@", hashlib.sha256(kit).hexdigest())
     (dest / "index.html").write_bytes(page.encode())
     for name in ("start.css", "start.js"):

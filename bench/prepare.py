@@ -596,18 +596,19 @@ def dataset_project(link):
     return match.groups()
 
 
+def github_project(link):
+    match = re.fullmatch(r"https://github\.com/" + PROJECT + "/?", link)
+    if not match or ".." in link or match[2].lower().endswith(".git"):
+        raise Hold("Choose a plain public GitHub project link.")
+    return match.groups()
+
+
 def project_files(link):
     if link.startswith(DATASET_ROOT):
         owner, repo = dataset_project(link)
         ref, plain = dataset_listing(owner, repo, "main")
         return DATASET_ROOT + owner + "/" + repo, ref, plain
-    match = re.fullmatch(
-        r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/?",
-        link,
-    )
-    if not match or ".." in link or match[2].lower().endswith(".git"):
-        raise Hold("Choose a plain public GitHub project link.")
-    owner, repo = match.groups()
+    owner, repo = github_project(link)
     ref = public_revision(owner, repo, "HEAD")
     raw = download(
         "api.github.com",
@@ -841,13 +842,7 @@ def inspect(link):
         return
     # Explicit, public GitHub metadata only. Never fetch a submitted URL,
     # archive, README text, script, package, dependency or model from this path.
-    match = re.fullmatch(
-        r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9][A-Za-z0-9._-]{0,99})/?",
-        link,
-    )
-    if not match or ".." in link:
-        raise Hold("Inspection accepts a plain public GitHub repository homepage only.")
-    owner, repo = match.groups()
+    owner, repo = github_project(link)
     raw = download(
         "api.github.com", f"/repos/{owner}/{repo}/git/trees/HEAD?recursive=1", 2_000_000
     )
@@ -880,6 +875,43 @@ def inspect(link):
     print(
         "Layout hints only. Review upstream code, scoring and isolation before adding a profile. No files prepared."
     )
+
+
+def choose_action(link):
+    """Classify a paste offline. Never send it to a URL resolver."""
+    try:
+        item = resolve(link)
+    except Hold:
+        item = None
+    if item is not None:
+        print(f"Reviewed source: {item.repo} at {item.commit}")
+        print(item.contents)
+        print(
+            f"1. Fetch and verify source from GitHub (up to {item.max_archive:,} bytes)"
+        )
+        actions = ["source"]
+    elif len(link) <= 250 and (
+        FILE_LINK.fullmatch(link) or DATASET_LINK.fullmatch(link)
+    ):
+        file_selector(link)
+        print("1. Pin and import public text questions only (up to 8 MiB)")
+        actions = ["questions"]
+    else:
+        if link.startswith(DATASET_ROOT):
+            dataset_project(link)
+        else:
+            github_project(link)
+        print("1. Inspect the public project layout (metadata only)")
+        print("2. List possible question files, then choose one by number")
+        actions = ["inspect", "pick"]
+    if item is None:
+        host = "Hugging Face" if link.startswith(DATASET_ROOT) else "GitHub"
+        print(f"The next step contacts {host} anonymously.")
+    print("No model calls, code execution or grading.")
+    choice = input("Choose an option, or press Enter to cancel: ")
+    if choice not in ("1", "2") or int(choice) > len(actions):
+        raise Hold("Cancelled before any request.")
+    return actions[int(choice) - 1]
 
 
 class Parser(argparse.ArgumentParser):
@@ -960,6 +992,17 @@ def main(argv=None):
             if options.link is not None
             else input("Public benchmark link (never a key): ")
         )
+        if options.link is None and not (
+            options.questions
+            or options.pick_questions
+            or options.inspect
+            or options.archive
+            or options.plan
+        ):
+            action = choose_action(link)
+            options.inspect = action == "inspect"
+            options.questions = action == "questions"
+            options.pick_questions = action == "pick"
         if options.questions or options.pick_questions:
             prepare_questions(link, options.out, pick=options.pick_questions)
             return 0

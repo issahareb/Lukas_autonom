@@ -333,6 +333,17 @@ try {
       assert.equal(await link.inputValue(), "");
       assert.equal(await copy.isDisabled(), true);
       await page.locator("summary").last().click();
+      for (const [id, args] of [
+        ["check-starter", ["--check-starter", "../prepare.py"]],
+        ["check-kit", ["--revision", revision, "--check-zip", "../" + kit]],
+      ]) {
+        assert.equal(
+          await page.locator("#" + id).textContent(),
+          ["python3", "-I", "-S", "-B", "bench/build_review.py", ...args].join(
+            " ",
+          ),
+        );
+      }
       await fits();
       assert.deepEqual(requests.slice().sort(), [
         "catalog.js",
@@ -358,6 +369,17 @@ try {
         createHash("sha256").update(bytes).digest("hex"),
       );
       assert.ok(bytes.equals(await readFile(join(dest, kit))));
+      for (const args of [
+        ["--check-starter", await item.path()],
+        ["--revision", revision, "--check-zip", await bundle.path()],
+      ]) {
+        const result = execFileSync(
+          "python3",
+          ["-I", "-S", "-B", join(directory, "build_review.py"), ...args],
+          { cwd: root, encoding: "utf8" },
+        );
+        assert.match(result, /^MATCH [a-f0-9]{64} /);
+      }
       assert.equal(requests.length, 6);
       assert.deepEqual(unexpected, []);
       console.log(

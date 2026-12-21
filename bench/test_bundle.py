@@ -93,6 +93,69 @@ class PublicSource(unittest.TestCase):
                 self.assertNotIn(fake.encode(), output)
                 self.assertEqual(result.returncode, 0, output[-1200:])
 
+    def check_download(self, *args, valid=False):
+        marker = "NOT_FOR_OUTPUT"
+        cmd = [sys.executable, "-I", "-S", "-B", str(BASE / "build_review.py")]
+        before = set(self.space.iterdir())
+        result = subprocess.run(
+            [*cmd, *args],
+            cwd=self.space,
+            timeout=10,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(before, set(self.space.iterdir()))
+        self.assertNotIn(marker.encode(), result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 0 if valid else 2, result.stderr[-300:])
+        if valid:
+            self.assertIn(b"MATCH", result.stdout)
+            self.assertEqual(result.stderr, b"")
+        else:
+            self.assertIn(b"HOLD", result.stderr)
+            self.assertEqual(result.stdout, b"")
+        return result.stdout
+
+    def test_compare_download_before_opening_or_extracting_it(self):
+        _, data = archive(RELEASE)
+        candidate = self.space / "NOT_FOR_OUTPUT.zip"
+        candidate.write_bytes(data)
+        flags = ["--revision", RELEASE, "--check-zip", str(candidate)]
+        out = self.check_download(*flags, valid=True)
+        self.assertIn(hashlib.sha256(data).hexdigest().encode(), out)
+        self.assertEqual(candidate.read_bytes(), data)
+        self.check_download("--revision", "33" * 20, "--check-zip", str(candidate))
+        self.check_download("--check-zip", str(candidate))
+        self.check_download("--revision", "main", "--check-zip", str(candidate))
+        self.check_download(*flags, "--check-starter", str(candidate))
+        self.check_download("--revision", RELEASE, "--chec", str(candidate))
+        self.check_download("--check-starter", str(candidate))
+        for bad in (data[:-1], data + b"x", data[:100] + bytes(8) + data[108:]):
+            candidate.write_bytes(bad)
+            self.check_download(*flags)
+        candidate.write_bytes(data)
+        with zipfile.ZipFile(candidate, "a") as z:
+            z.writestr("extra", "modified")
+        self.check_download(*flags)
+
+    def test_compare_starter_as_plain_bytes_and_reject_links_or_special_files(self):
+        candidate = self.space / "NOT_FOR_OUTPUT.py"
+        flags = ["--check-starter", str(candidate)]
+        self.check_download(*flags)
+        self.check_download("--check-starter", str(self.space))
+        source = (ROOT / "bench/prepare.py").read_bytes()
+        candidate.write_bytes(source)
+        out = self.check_download(*flags, valid=True)
+        self.assertIn(hashlib.sha256(source).hexdigest().encode(), out)
+        candidate.write_bytes(b"raise SystemExit('NOT_FOR_OUTPUT')\n")
+        self.check_download(*flags)
+        candidate.unlink()
+        candidate.symlink_to(ROOT / "bench/prepare.py")
+        self.check_download(*flags)
+        if hasattr(os, "mkfifo"):
+            candidate.unlink()
+            os.mkfifo(candidate)
+            self.check_download(*flags)
+
     def test_no_ambient_files_and_no_symlinks(self):
         for item in FILES:
             path = self.space / item

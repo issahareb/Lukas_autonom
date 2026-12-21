@@ -17,12 +17,29 @@ Only preset IDs enter the page URL. Pasting your own link clears the preset.
 credentials, private tasks or raw traces to a maintainer. There is no upload
 step, hosted solver or registration form.
 
+## Paste a link in the terminal
+
+[Verify the download](REVIEW.md#compare-the-download-before-using-it) before
+starting. With Python 3.11 or later, run `python3 -I -S -B prepare.py`
+(or `py -3 -I -S -B prepare.py` on Windows). Paste a clean public link at
+the prompt. The starter checks its format offline and shows the available
+choices. Press Enter at the menu to cancel before any request.
+
+| Link you paste | Choice |
+| --- | --- |
+| A reviewed benchmark below | Fetch and verify the pinned source |
+| A public GitHub project or Hugging Face dataset | Inspect the layout or list possible question files. Choose a file by number to fetch it. |
+| A direct link to a supported JSON or JSONL file | Import text questions and confirm the pinned version in the receipt |
+
+An explicit command with a URL and options skips this menu. An unfamiliar
+project passed as a command argument still requires an explicit mode.
+
 ## Try it in a new private folder
 
 1. Read [prepare.py](prepare.py) and use GitHub's **Download raw file** button
    to save it. Use Python 3.11 or later. No pip packages are needed.
 2. Run one of the commands below from that folder. Omit the URL to paste it at
-   the prompt. Add `--plan` to check the selected version without network access.
+   the prompt. Use `--plan` with a reviewed profile to see its version offline.
 3. Keep the new directory unchanged. `receipt.json` identifies the upstream
    commit, selected file count, byte count and SHA-256 digest. The files are in
    `source/`. Review them before making a separate working copy.

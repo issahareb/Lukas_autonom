@@ -208,19 +208,30 @@
       <details>
         <summary>Verify the downloads</summary>
         <p>
-          Compare the SHA-256 digest of <code>prepare.py</code> with the value
-          below and confirm the source in
-          <a href="@@REPO@@/bench/prepare.py">commit @@SHORT@@</a>. A checksum
-          from this page only confirms you downloaded the same file.
+          Before opening either download, obtain and inspect a clean copy of
+          <a href="@@REPO@@/bench/build_review.py">commit @@SHORT@@</a>
+          independently. Keep the download one directory above that source
+          folder. From the trusted folder, run the matching command. On Windows,
+          replace <code>python3</code> with <code>py -3</code>.
         </p>
+        <p><strong>Starter script</strong></p>
+        <code class="digest" id="check-starter">@@CHECK_STARTER@@</code>
+        <p>Starter SHA-256</p>
         <code class="digest" id="script-hash">@@HASH@@</code>
+        <p><strong>Adapter ZIP</strong></p>
+        <code class="digest" id="check-kit">@@CHECK_ZIP@@</code>
+        <p>ZIP SHA-256</p>
+        <code class="digest" id="kit-hash">@@KITSHA@@</code>
         <p>
-          Adapter ZIP · SHA-256 ·
-          <a href="@@REPO@@/bench/build_review.py"
-            >Rebuild from the same commit</a
+          The offline checks compare bytes without opening the ZIP as an archive
+          or executing the download. <code>MATCH</code> means the bytes agree
+          with your local source. Stop on any error. A checksum from this page
+          alone cannot establish trust.
+          <a
+            href="@@REPO@@/bench/REVIEW.md#compare-the-download-before-using-it"
+            >Verification guide</a
           >
         </p>
-        <code class="digest" id="kit-hash">@@KITSHA@@</code>
       </details>
     </main>
     <footer>

@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import io
 import json
+import os
 import re
 import stat
 import zipfile
@@ -55,7 +56,9 @@ START = """# L.U.K.A.S. independent review kit
 
 Issa Hareb (https://issahareb.me) · AGPL-3.0-only · [Source at this revision](https://github.com/issahareb/Lukas_autonom/tree/{commit})
 
-Read [the review guide](bench/REVIEW.md) first. Use a private, disposable
+Read [the review guide](bench/REVIEW.md) and the
+[pinned link guide](https://github.com/issahareb/Lukas_autonom/blob/{commit}/bench/README.md).
+Use a private, disposable
 directory. This source kit does not contain a model or a benchmark dataset.
 Nothing needs to be uploaded or registered. Never paste an API key here.
 
@@ -114,11 +117,74 @@ def archive(commit, root=ROOT):
     return prefix + ".zip", output.getvalue()
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--revision", required=True)
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "HOLD Invalid arguments. See --help.\n")
+
+
+def matches(path, expected):
+    # Compare bounded raw bytes. Do not parse a candidate manifest, import a
+    # script or even open the download as a ZIP until the reviewer trusts it.
+    info = path.lstat()
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        or info.st_size != len(expected)
+    ):
+        return False
+
+    def plain(name, flags):
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        return os.open(name, flags)
+
+    with open(path, "rb", opener=plain) as candidate:
+        opened = os.fstat(candidate.fileno())
+        return (
+            stat.S_ISREG(opened.st_mode)
+            and os.path.samestat(info, opened)
+            and candidate.read(len(expected) + 1) == expected
+        )
+
+
+def main():
+    parser = Parser(description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "--revision", help="full commit of the trusted source for a ZIP"
+    )
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument(
+        "--check-zip",
+        type=Path,
+        help="compare a download to the trusted build in memory",
+    )
+    checks.add_argument(
+        "--check-starter",
+        type=Path,
+        help="compare a download to this tree's prepare.py",
+    )
     options = parser.parse_args()
-    file, data = archive(options.revision)
-    with Path(file).open("xb") as target:
-        target.write(data)
-    print(hashlib.sha256(data).hexdigest(), file)
+    try:
+        if options.check_starter is not None:
+            if options.revision is not None:
+                parser.error("the starter file carries no commit label")
+            data = (ROOT / "bench/prepare.py").read_bytes()
+        else:
+            if options.revision is None:
+                parser.error("missing revision")
+            file, data = archive(options.revision)
+        candidate = options.check_zip or options.check_starter
+        digest = hashlib.sha256(data).hexdigest()
+        if candidate is not None:
+            if not matches(candidate, data):
+                parser.exit(2, "HOLD Download does not match the local source.\n")
+            print("MATCH", digest, "against this local source only")
+            return
+        with Path(file).open("xb") as target:
+            target.write(data)
+        print(digest, file)
+    except (OSError, ValueError, RuntimeError):
+        parser.exit(2, "HOLD Check the revision, source and file paths.\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -773,6 +773,85 @@ class QuestionLinks(unittest.TestCase):
         doc.update(changes)
         return json.dumps(doc).encode()
 
+    def test_paste_is_offline_until_explicit_choice_and_hides_bad_input(self):
+        for link in [
+            self.link,
+            self.dataset,
+            self.project,
+            self.dataset + "/blob/main/data/input.jsonl",
+            "https://github.com/sierra-research/tau2-bench",
+            "https://huggingface.co/datasets/internlm/WildClawBench-Harbor",
+        ]:
+            for answer in ["", "not a choice", "0", "01", "1\n", EOFError()]:
+                with patch("builtins.input", side_effect=[link, answer]) as ask:
+                    out, _ = self.cli("--out", str(self.folder), success=False)
+                self.assertEqual(ask.call_count, 2)
+                self.assertIn("1.", out)
+                self.http.assert_not_called()
+        for bad in [
+            self.link + "?secret=NEVER_RETAIN",
+            self.dataset + "#NEVER_RETAIN",
+            self.project + ".git",
+            "https://github.com/NEVER_RETAIN@user/repo",
+            "https://example.invalid/data.jsonl",
+            "http://127.0.0.1",
+            self.project + "/tree/experimental",
+        ]:
+            with patch("builtins.input", side_effect=[bad]) as ask:
+                self.cli("--out", str(self.folder), success=False)
+            ask.assert_called_once()
+            self.http.assert_not_called()
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_paste_project_requires_a_second_choice_for_the_split(self):
+        self.browse()
+        with patch("builtins.input", side_effect=[self.project, "2", ""]) as ask:
+            out, _ = self.cli("--out", str(self.folder), success=False)
+        self.assertEqual(ask.call_count, 3)
+        self.assertIn("data/test.jsonl", out)
+        self.assertFalse(self.folder.exists())
+        self.assertEqual(self.http.call_count, 3)
+        self.http.reset_mock()
+        self.browse()
+        with patch("builtins.input", side_effect=[self.project, "2", "1"]):
+            self.cli("--out", str(self.folder))
+        self.assertEqual(self.http.call_count, 5)
+        verified = self.imported_receipt_digest()
+        self.assertEqual(len(verified), 64)
+
+    def test_paste_dataset_inspection_and_file_input_stay_separate(self):
+        info = self.dataset_metadata()
+        self.http.side_effect = [info, info, self.lines]
+        with patch("builtins.input", side_effect=[self.dataset, "1"]):
+            out, _ = self.cli()
+        self.assertIn("Metadata only", out)
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(list(self.root.iterdir()), [])
+        link = self.dataset + "/blob/main/data/input.jsonl"
+        with patch("builtins.input", side_effect=[link, "1"]):
+            self.cli("--out", str(self.folder))
+        self.assertEqual(self.http.call_count, 3)
+        self.assertNotIn(
+            b"NEVER_RETAIN", (self.folder / "questions.jsonl").read_bytes()
+        )
+
+    def test_paste_reviewed_profile_uses_pinned_source_and_offline_modes(self):
+        link = "https://huggingface.co/datasets/internlm/WildClawBench-Harbor"
+        with patch("builtins.input", side_effect=[link]) as ask:
+            out, _ = self.cli("--plan")
+        self.assertIn(app.PROFILES["wild"].commit, out)
+        ask.assert_called_once()
+        with (
+            patch("builtins.input", side_effect=[link, "1"]),
+            patch.object(app, "prepare", return_value="Prepared") as run,
+        ):
+            self.cli("--out", str(self.folder))
+        run.assert_called_once_with(app.PROFILES["wild"], self.folder, None)
+        self.http.assert_not_called()
+        self.cli(self.project, success=False)
+        self.cli(self.link, success=False)
+        self.http.assert_not_called()
+
     def test_dataset_link_pins_a_public_revision_before_reading_one_file(self):
         self.http.side_effect = [self.dataset_metadata(), self.lines]
         link = self.dataset + "/blob/main/data/input.jsonl"
