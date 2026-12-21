@@ -82,6 +82,45 @@ A short smoke test may have zero overlap. Planned restarts and expected HTTP
 denials are counted separately from failures. These are access and recovery
 checks under light load. They do not measure throughput or production uptime.
 
+### Thirty continuous days
+
+This is an optional manual test on an existing, dedicated machine. Do not
+launch it from CI or against a production database. First run the quick check
+above and confirm the machine can keep its clock, power, disk space and
+database available for the full interval. Disable sleep. Use an operator
+session that survives a terminal disconnect. Retain the launcher output
+privately. A lost database connection or a worker failure invalidates the run.
+Do not rotate the build, update dependencies or restart the controller.
+
+Choose the observation requirement before starting. The commands below
+allow ten extra minutes for startup skew across three processes. The reviewer
+requires at least 2,592,000,000 milliseconds shared by all three processes.
+Even a one-millisecond gap below the target fails. Each track must also
+finish its full declared duration. The maximum setting is 31 days. Use
+decimal seconds. The command can take slightly longer than the target.
+
+```sh
+SOAK_SECONDS=2592600 node "$checks/soak.mjs" ./access-month
+node "$checks/soak-review.mjs" ./access-month 2592000 --require-common 2592000
+```
+
+For shorter trials, `--require-common SECONDS` sets the desired overlap.
+The 30-day floor applies automatically when the recorded duration is at
+least 30 days, even if a reviewer specifies a lower minimum. Time is
+measured with monotonic process clocks and checked against UTC. The clock
+and the host remain within the operator's trust boundary.
+
+The personal track restarts hourly and checks credential and profile
+persistence. The role track rotates hourly restarts between two installations
+and checks both database grants and application permissions. The document
+track restarts one process about every 15 minutes while its peer stays up.
+The controller requests orderly cleanup on interruption or the first failed
+track. A sudden machine shutdown can still leave local fixtures behind.
+Preserve incomplete evidence and inspect the dedicated test cluster. Never
+concatenate separate runs. Use a fresh directory for a new attempt.
+
+### Reviewing a capture
+
 Keep all three original JSONL files, `summary.json` and an exact private copy
 of the tested build, including the compiled bundles. To review a capture
 on another machine, use a minimum duration in seconds and the trusted build.
@@ -91,10 +130,14 @@ node "$checks/soak-review.mjs" "$EVIDENCE" 21600 "$TESTED_BUILD"
 ```
 
 The reviewer reads fixed paths only and requires no database or network.
-It recomputes file hashes, counters, timestamps and totals. The historical
-document writer from tree `082af846` covered two fewer files. The reviewer
-recognizes that exact writer by its digest. Changed source, a missing
-observation, a swapped track or inconsistent totals invalidate the check.
+It recomputes file hashes, counters, timestamps and totals. New logs share
+one random run ID. Per-track hashes cover the driver, executable bundles
+and the access rules exercised by the test. The complete summary appears
+only after successful review. Historical builds used smaller file lists
+without a run ID. The reviewer recognizes those exact writers by digest
+and retains their seven-day limit. Those captures cannot meet the new
+30-day requirement. Changed source, a missing observation, a swapped
+track or inconsistent totals invalidate the check.
 Archive the summary checksum independently. Local checksums alone cannot
 establish who conducted a run or prove that a private build was authentic.
 

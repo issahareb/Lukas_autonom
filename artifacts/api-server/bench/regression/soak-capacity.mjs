@@ -17,11 +17,14 @@ export function requireSlots({ free, allowed, unrestricted, personal }) {
     "Insufficient disposable database role privileges or connections");
 }
 
-export async function withCapacity(work) {
+export async function withCapacity(work, onLost = () => {}) {
   const connectionString = privateUrl(process.env.ADMIN_DATABASE_URL, true).href;
   const control = new pg.Client({ connectionString, connectionTimeoutMillis: 5000 });
   let lost = false;
-  control.on("error", () => { lost = true; });
+  control.on("error", () => {
+    lost = true;
+    onLost(new Error("Lost the database admission lock"));
+  });
   try {
     await control.connect();
     const lock = await control.query("SELECT pg_try_advisory_lock(1213550923, 312044) AS held");

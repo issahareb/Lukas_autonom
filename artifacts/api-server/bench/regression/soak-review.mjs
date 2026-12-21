@@ -3,10 +3,10 @@
 // Check a recorded run without starting a service or connecting to a database.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync, linkSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { sources, verifyLog } from "../../../../services/enterprise/isolation-evidence.mjs";
+import { duration, monthSeconds, maximumSeconds, documentSources, verifyLog } from "../../../../services/enterprise/isolation-evidence.mjs";
 import { root, timestamp, verifySoak } from "./soak-log.mjs";
 
 const digest = data => createHash("sha256").update(data).digest("hex");
@@ -27,27 +27,42 @@ const exact = (text, indent) => {
   return item;
 };
 
-// Tree 082af846 recorded the same counters before the two connector files
-// joined the list. Only its exact writer can use the earlier file set.
-const priorWriter = "e12f69cc4ff8b3bcd217a4bfc35751a3a0fd4fb24123de53bd62ce15ef8b3c89";
-function documentSources(build) {
-  const writer = readFileSync(resolve(build, "services/enterprise/isolation-evidence.mjs"));
-  return digest(writer) === priorWriter
-    ? sources.filter(name => !["access-policy.mjs", "connector-contract.mjs"].includes(name))
-    : sources;
+function documentHashes(build) {
+  const identity = file => digest(readFileSync(resolve(build, "services/enterprise", file)));
+  const writer = identity("isolation-evidence.mjs");
+  return Object.fromEntries(documentSources(writer).map(file => [file, identity(file)]));
 }
 
-export function review(directory, minimum, build = root) {
-  assert(Number.isSafeInteger(minimum) && minimum >= 0);
+export function review(directory, minimum, build = root, { minimumOverlapSeconds = 0 } = {}) {
   const text = read(join(directory, "summary.json"), 64 << 10).toString("utf8");
+  return audit(directory, text, minimum, build, minimumOverlapSeconds);
+}
+
+// A failed final check must not leave a success file for the next operator.
+// The final name is created once and only after all tracks are verified.
+export function seal(directory, summary, build = root) {
+  const pending = join(directory, ".summary.partial");
+  writeFileSync(pending, JSON.stringify(summary, null, 2) + "\n", { flag: "wx", mode: 0o600, flush: true });
+  const result = audit(directory, read(pending, 64 << 10).toString("utf8"), summary.seconds, build, 0);
+  linkSync(pending, join(directory, "summary.json"));
+  unlinkSync(pending);
+  return result;
+}
+
+function audit(directory, text, minimum, build, minimumOverlapSeconds) {
+  assert(Number.isSafeInteger(minimum) && minimum >= 0);
+  assert(Number.isSafeInteger(minimumOverlapSeconds) && minimumOverlapSeconds >= 0,
+    "Invalid shared observation duration");
   assert(text.endsWith("\n"));
   const summary = exact(text.slice(0, -1), 2);
-  assert(Number.isSafeInteger(summary.seconds) && summary.seconds >= minimum);
+  assert(Number.isSafeInteger(summary.seconds) && summary.seconds >= minimum && summary.seconds <= maximumSeconds);
+  assert(minimumOverlapSeconds <= summary.seconds, "Common interval exceeds the requested duration");
   const begin = timestamp(summary.started);
   const end = timestamp(summary.ended);
   assert(end >= begin + 1000 * summary.seconds, "Controller stopped before its declared observation time");
   const starts = [], finishes = [], nodes = new Set();
   const observations = {}, hashes = {};
+  const formats = new Set();
   for (const kind of tracks) {
     const name = kind + ".jsonl";
     const bytes = read(join(directory, name), 32 << 20);
@@ -60,11 +75,10 @@ export function review(directory, minimum, build = root) {
     assert.equal(header.seconds, summary.seconds, "Mixed durations");
     assert.match(header.node, /^v\d+\.\d+\.\d+$/);
     nodes.add(header.node);
+    formats.add(header.format);
+    if (header.format === 2) assert.equal(header.runId, summary.runId, "Mismatched run ID for " + kind);
     if (kind === "documents") {
-      const expected = Object.fromEntries(documentSources(build).map(file => [
-        file, digest(readFileSync(resolve(build, "services/enterprise", file))),
-      ]));
-      observations[kind] = verifyLog(raw, minimum, expected);
+      observations[kind] = verifyLog(raw, minimum, documentHashes(build));
     } else {
       observations[kind] = verifySoak(lines, minimum, kind, build);
     }
@@ -75,8 +89,12 @@ export function review(directory, minimum, build = root) {
     finishes.push(finish);
   }
   assert.equal(nodes.size, 1, "Runtime versions disagree");
+  assert(formats.size === 1 && (formats.has(1) ? !Object.hasOwn(summary, "runId") : formats.has(2)),
+    "Mixed evidence generations");
   const overlapMs = Math.max(0, Math.min(...finishes) - Math.max(...starts));
   if (summary.seconds >= 60) assert(overlapMs > 0, "No common observation interval");
+  const required = Math.max(minimumOverlapSeconds, summary.seconds >= monthSeconds ? monthSeconds : 0);
+  assert(overlapMs >= required * 1000, "Insufficient common observation interval");
   assert.deepEqual(summary.hashes, hashes);
   assert.deepEqual(summary.observations, observations);
   const total = field => tracks.reduce((n, k) => n + observations[k][field], 0);
@@ -91,8 +109,9 @@ export function review(directory, minimum, build = root) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const [, , dir, minimum, build] = process.argv;
-  assert(dir && /^\d+$/.test(minimum) && process.argv.length <= 5,
-    "Usage: node soak-review.mjs EVIDENCE_DIRECTORY MINIMUM_SECONDS [TRUSTED_BUILD_ROOT]");
-  console.log(JSON.stringify(review(dir, Number(minimum), build)));
+  const [dir, minimum, ...rest] = process.argv.slice(2);
+  const build = rest[0]?.startsWith("--") ? undefined : rest.shift();
+  assert(dir && minimum !== undefined && (!rest.length || (rest.length === 2 && rest[0] === "--require-common")),
+    "Usage: node soak-review.mjs EVIDENCE_DIRECTORY MINIMUM_SECONDS [TRUSTED_BUILD_ROOT] [--require-common SECONDS]");
+  console.log(JSON.stringify(review(dir, duration(minimum), build, { minimumOverlapSeconds: duration(rest[1]) })));
 }
