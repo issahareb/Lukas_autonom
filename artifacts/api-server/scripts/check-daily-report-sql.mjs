@@ -37,11 +37,11 @@ try {
 
   const out = join(dir, "t.mjs");
   await build({
-    stdin: { contents: "export * from './artifacts/api-server/src/lib/daily-report';export {pool} from '@workspace/db';export {default as router} from './artifacts/api-server/src/routes/phone-enquiries';export {leseAnfragen} from './artifacts/api-server/src/lib/read-enquiries';export {preparePhoneEnquiry} from './artifacts/api-server/src/lib/phone-enquiries';", resolveDir: process.cwd() },
+    stdin: { contents: "export * from './artifacts/api-server/src/lib/daily-report';export {pool} from '@workspace/db';export {default as router} from './artifacts/api-server/src/routes/phone-enquiries';export {readEnquiries} from './artifacts/api-server/src/lib/read-enquiries';export {preparePhoneEnquiry} from './artifacts/api-server/src/lib/phone-enquiries';", resolveDir: process.cwd() },
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
     plugins: [{ name: "workspace", setup(b) {
       b.onResolve({ filter: /^\.\/(ai\/model-client|ai\/model-router|email|operator|sales)$/ }, args => ({path:args.path,namespace:"offline"}));
-      b.onLoad({filter:/.*/,namespace:"offline"}, () => ({contents:`const fail=()=>{throw Error("External services disabled")}; export {fail as sendEmail,fail as callLukasModel,fail as directRoute,fail as profilJetzt,fail as auftraggeberName}`}));
+      b.onLoad({filter:/.*/,namespace:"offline"}, () => ({contents:`const fail=()=>{throw Error("External services disabled")}; export {fail as sendEmail,fail as callLukasModel,fail as directRoute,fail as profileNow,fail as requesterName}`}));
       b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: join(process.cwd(), "lib/db/src/index.ts") }));
     } }],
   });
@@ -293,7 +293,7 @@ try {
   assert.ok(await m.preparePhoneEnquiry("business-new","+4915100000002",undefined,()=>{}));
   assert.equal((await client.query("SELECT id FROM lukas_telefon_anfragen WHERE session_id='private-new'")).rowCount,0);
   assert.equal((await request("?q=private")).total,0);
-  assert.ok(!(await m.leseAnfragen()).includes("private test"));
+  assert.ok(!(await m.readEnquiries()).includes("private test"));
   await request("/"+personal,"PATCH",{status:"erledigt"},404);
   await request("/batch","POST",{ids:[personal,work],action:"delete"},409);
   await request("/batch","POST",{ids:[work,2147483647],action:"complete"},409);
