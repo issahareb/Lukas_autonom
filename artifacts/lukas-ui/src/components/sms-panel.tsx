@@ -41,7 +41,7 @@ function statusOf(line: SmsLine, t: ReturnType<typeof useT>) {
     case "failed":
       return { label: t("Delivery failed"), warning: true };
     case "unconfirmed":
-      return { label: t("Receipt expired · Outcome unknown"), warning: true };
+      return { label: t("Delivery report inconclusive · Check with ClickSend"), warning: true };
     case "conflict":
       return { label: t("Conflicting reports · Check with ClickSend"), warning: true };
     case "pending":

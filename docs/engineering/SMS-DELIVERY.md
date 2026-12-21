@@ -11,8 +11,8 @@ report. The agent's original tool result still describes the initial submission.
 | Accepted / pending | ClickSend acknowledged this single submission and supplied a message ID, or returned receipt code 200 | Wait for a later report. |
 | Temporary network issue | Receipt code 300 | The carrier may retry the same SMS. Wait. |
 | Delivery to handset confirmed | Verified receipt code 201 with no conflicting fields | The operator has delivery evidence. Reading remains unknown. |
-| Delivery failed | Verified terminal report 301 | Review the recipient and the provider account before considering a new message. |
-| Receipt expired | The 301 report describes an expired or missing receipt | The phone may have received the message. Check with the recipient independently. |
+| Delivery failed | Verified terminal report 301, including an unknown subscriber, unspecified failure or network timeout while delivering the message | Review the recipient and the provider account before considering a new message. |
+| Delivery report inconclusive | The report describes an expired or missing receipt, or an unknown outcome | The phone may have received the message. Check with the recipient independently. |
 | Conflicting reports | Contradictory terminal reports for the same accepted message | Resolve with the provider. The dashboard retains the conflict. |
 | Submission rejected | The gateway rejected the send request | Check the number, sender settings and account. |
 | Submission uncertain | An acknowledgement was missing or ambiguous | Check the action ledger and provider history. Do not retry on a timeout. |
@@ -21,6 +21,13 @@ report. The agent's original tool result still describes the initial submission.
 marks a provider receipt as read or resolves an action hold. The ordinary refresh button
 reads the local database. A missing, unsupported or invalid response leaves the last
 verified result intact. There is no periodic provider poll.
+
+The stage of a timeout matters. A timeout during submission leaves the action on hold.
+A timeout when checking a receipt preserves the previous result. A verified 301 carrier
+report describing a network timeout while delivering a message is a delivery failure.
+A missing or expired delivery receipt leaves the outcome open. A 301 response claiming
+successful delivery in another field is inconsistent and cannot replace a saved result.
+Silence alone never proves delivery or failure.
 
 An immediate rejection or uncertain submission creates an urgent notice when the
 database is available. A failed, expired or conflicting delivery report creates a
@@ -138,7 +145,7 @@ no evidence that the recipient opened or read the SMS.
   proof of reading. Provider support, account configuration, retention and carrier reporting vary.
 - The five-minute guard compares the normalized number and trimmed message across
   dashboard and agent submissions, including historical source-specific fingerprints.
-  The window begins with the local attempt. A separate unresolved action hold survives
+  The window begins with the local attempt and uses the database clock across workers. A separate unresolved action hold survives
   that window and a restart. Clearing it authorizes no send. Different text or another
   destination represents a different action. A missing database write or an older backup
   can leave incomplete evidence. Reconcile with the provider before resuming after data loss.

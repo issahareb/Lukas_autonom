@@ -4,7 +4,7 @@ import { libSmsMessages as localizedCopy } from "../locales/de";
 import { createHash } from "node:crypto";
 import { db } from "@workspace/db";
 import { smsNachrichten as smsMessages, telefonNummern as phoneNumbers } from "@workspace/db";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { mitAktionsbuch as withActionLedger, type DispatchRef } from "./action-ledger";
 
@@ -15,7 +15,6 @@ import { validSmsReference } from "./sms-report";
 export class SmsInputError extends Error {}
 
 const API_BASE = "https://rest.clicksend.com/v3";
-const IDEMPOTENCY_WINDOW_MS = 5 * 60 * 1000;
 
 type SmsResult = {
   ok: boolean;
@@ -127,7 +126,9 @@ async function sendOnce(
 ): Promise<SmsResult> {
   const fingerprint = fingerprintFor(number, text, sourceValue);
   const alternate = fingerprintFor(number, text, sourceValue === "dashboard" ? "lukas" : "dashboard");
-  const windowStart = new Date(Date.now() - IDEMPOTENCY_WINDOW_MS);
+  // created_at comes from PostgreSQL. Read the other end of the window
+  // on the same clock, including when a second process handles the retry.
+  const windowStart = sql<Date>`statement_timestamp() - interval '5 minutes'`;
   const [alreadyOut] = await db.select().from(smsMessages)
     .where(and(inArray(smsMessages.fingerabdruck, [fingerprint, alternate]), gte(smsMessages.createdAt, windowStart)))
     .orderBy(desc(smsMessages.createdAt)).limit(1);

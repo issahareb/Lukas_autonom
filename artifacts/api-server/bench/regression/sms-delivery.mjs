@@ -829,6 +829,62 @@ if (!process.argv[2]) {
           await q("DROP TRIGGER remove_link ON lukas_sms; DROP FUNCTION remove_link()");
         }
       });
+      // A network timeout reported by the provider is different from a
+      // request timeout while trying to send or retrieve the receipt.
+      for (const [label, status_text, error_text, expected] of [
+        ["reason unspecified", "Failed", "Unknown failure", "failed"],
+        ["unknown destination", "Failed", "Unknown subscriber", "failed"],
+        ["inactive destination", "Failed", "Unknown subscriber; inactive number", "failed"],
+        ["carrier timeout", "Failed", "Network timeout when delivering message", "failed"],
+        ["network rejection", "Failed", "Rejected by the recipient network", "failed"],
+        ["cancelled", "Cancelled", "Message is cancelled", "failed"],
+        ["report timeout", "Failed", "Delivery report timed out", "unconfirmed"],
+        ["report expired", "Failed", "Message delivery receipt expired", "unconfirmed"],
+        ["report absent", "Failed", "No delivery report received", "unconfirmed"],
+        ["receipt absent", "Failed", "Missing delivery receipt", "unconfirmed"],
+        ["receipt unavailable", "Failed", "Delivery receipt not found", "unconfirmed"],
+        ["unknown outcome", "Unknown", "", "unconfirmed"],
+        ["success label", "Success", "", null],
+        ["sent label", "Sent", "Unknown failure", null],
+        ["handset label", "Failed", "Message delivered to handset", null],
+        ["delivery label", "Failed", "Delivered", null],
+        ["contradictory status", "Delivered.", "Delivery receipt expired", null],
+      ]) {
+        await check("301 interpretation for " + label, async () => {
+          const text = "carrier " + label;
+          const before = calls.length;
+          await send(text);
+          const sent = await row(text);
+          setReceipt(text, "301", { status_text, error_text });
+          const confirmed = await checkManual(sent.id);
+          assert.equal(confirmed.status, expected === null ? 503 : 200);
+          const current = await row(text);
+          assert.equal(current.delivery_state, expected);
+          assert.equal(current.status, "SUCCESS");
+          assert.equal(Boolean(current.delivery_notice_id), expected !== null);
+          assert.equal(calls.length, before + 1);
+        });
+      }
+      for (const [age, ahead, duplicate] of [
+        [290, 30, true],
+        [310, -30, false],
+      ]) {
+        await check("five minutes by database time with worker skew " + ahead, async () => {
+          const text = "clock skew " + ahead;
+          const before = calls.length;
+          assert.ok((await send(text)).ok);
+          await q("UPDATE lukas_sms SET created_at=statement_timestamp()-make_interval(secs=>$2) WHERE text=$1", [text, age]);
+          const restore = Date.now;
+          try {
+            Date.now = () => restore() + ahead * 1000;
+            const result = await send(text, "lukas");
+            assert.equal(calls.length, before + (duplicate ? 1 : 2));
+            assert.equal(Boolean(result.wiederholung), duplicate);
+          } finally {
+            Date.now = restore;
+          }
+        });
+      }
       assert.deepEqual(badRequests, []);
     } finally {
       globalThis.fetch = http;

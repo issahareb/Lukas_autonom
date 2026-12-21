@@ -1587,7 +1587,7 @@ export const EN: Record<string, string> = {
   "Zustellung ans Gerät bestätigt": "Delivery to handset confirmed",
   "Zustellung fehlgeschlagen": "Delivery failed",
   "Vorübergehender Netzfehler · ClickSend kann erneut zustellen": "Temporary network issue · ClickSend may retry",
-  "Zustellbericht abgelaufen · Ausgang unklar": "Receipt expired · Outcome unknown",
+  "Zustellbericht unklar · Bei ClickSend prüfen": "Delivery report inconclusive · Check with ClickSend",
   "Widersprüchliche Zustellberichte · Bitte prüfen": "Conflicting reports · Check with ClickSend",
   "Versand unklar · Vor erneutem Versand im Aktionsbuch prüfen": "Submission uncertain · Check the action ledger before sending again",
   "Versand abgelehnt": "Submission rejected",
