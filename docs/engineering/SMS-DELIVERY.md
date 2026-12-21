@@ -39,6 +39,31 @@ a generic instruction. The phone number, message text, gateway ID and raw error 
 of the alert. Email delivery and immediate alert arrival are not guaranteed. Without a
 receipt, L.U.K.A.S. cannot detect a downstream failure automatically.
 
+## Resolve a timeout
+
+Open **Overview** and look for **SMS submission uncertain** next to the emergency
+stop. The row shows the action number and time. **SMS #…** opens the exact local
+message, even when it is older than the newest 50 entries. The reference is the
+one stored before dispatch. The dashboard does not infer a match from the
+recipient, text or time. An interrupted or historical action may say **Unlinked SMS**.
+
+Check the ClickSend history. Leave the hold in place if you cannot establish what
+happened. Once you have reconciled that specific attempt, choose **Review hold**,
+read the action and SMS numbers and confirm **Release hold**. Cancel keeps the
+hold. Releasing it submits nothing. A later request could send the same message
+again once the five-minute guard has expired. If the provider accepted the first
+message, account for that fact before deciding whether another send is appropriate.
+The stored SMS outcome remains unchanged.
+
+API clients should request `GET /api/lukas/aktionen?status=unklar` with operator
+authentication. For a reviewed `send_sms` action, post `{"reviewedSmsId":41}` to
+`/api/lukas/aktionen/{id}/review-sms` using the **action** number in the path
+and the actual **local SMS** number in the body. An unlinked legacy action
+requires an explicit `{"reviewedSmsId":null}` after a manual review. A stale
+reference, a missing field or the old generic review endpoint cannot release an
+SMS. A 404 or 409 requires reloading the current actions. Other action types
+continue to use `/api/lukas/aktionen/{id}/geklaert` without a body.
+
 ## What the assistant can say
 
 A send acknowledgement supports wording such as “SMS accepted by provider”.
@@ -58,6 +83,8 @@ no evidence that the recipient opened or read the SMS.
    Existing SMS history, ambiguous submissions and duplicate provider IDs are retained.
    Historical submissions get no inferred delivery status. Migration `0035_sms_signal`
    adds a nullable, private hint for notifications that race the send response.
+   Migration `0036_sms_action` adds a unique, nullable action reference to outbound
+   records. Existing rows remain unlinked. Drain old workers before the upgrade.
 2. Set `CLICKSEND_USERNAME` and `CLICKSEND_API_KEY` through the server's secret manager.
    Use the same ClickSend account that sent the messages. Keep keys out of browser code,
    chat, logs, screenshots and Git. Optional `CLICKSEND_SENDER` and
@@ -133,7 +160,7 @@ node artifacts/api-server/bench/regression/sms-delivery.mjs
 node artifacts/api-server/bench/regression/message-channel.mjs
 node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
 node --test lib/db/parallel-deploy.test.mjs
-npm --prefix artifacts/lukas-ui test -- src/pages/sms.test.tsx
+npm --prefix artifacts/lukas-ui test -- src/pages/sms.test.tsx src/components/emergency-stop.test.tsx
 ```
 
 The tests use synthetic messages, isolated PostgreSQL databases and simulated provider

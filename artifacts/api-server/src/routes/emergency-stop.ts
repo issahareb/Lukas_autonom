@@ -5,13 +5,17 @@ import { Router } from "express";
 import { z } from "zod";
 import { ladeNotstopp as loadEmergencyStop, setzeNotstopp as setEmergencyStop } from "../lib/emergency-stop";
 import { startsperreGrund as startupLockReason } from "../lib/emergency-stop-state";
-import { listeAktionen as listActions, klaereAktion as clarifyAction } from "../lib/action-ledger";
+import { listeAktionen as listActions, reviewOutcome } from "../lib/action-ledger";
 import { logger } from "../lib/logger";
 import { checkOutcome } from "../lib/order-resolution";
 import { orderChannel } from "../lib/mcp";
 
 // Only operator sets or lifts the emergency stop.
 const router = Router();
+const actionId = z.string().regex(/^[1-9]\d{0,9}$/).transform(Number).pipe(z.number().int().max(2147483647));
+const reviewInput = z.object({
+  reviewedSmsId: z.number().int().positive().max(2147483647).nullable(),
+}).strict();
 
 router.get("/lukas/notstopp", async (_req, res) => {
   try {
@@ -39,20 +43,37 @@ router.get("/lukas/aktionen", async (req, res) => {
     limit: z.coerce.number().int().min(1).max(200).default(50),
   }).safeParse(req.query);
   if (!q.success) { res.status(400).json({ error: localizedCopy.invalidFilter }); return; }
+  res.setHeader("Cache-Control", "no-store");
   res.json(await listActions(q.data.status, q.data.limit));
 });
 
 router.post("/lukas/aktionen/:id/check-status", async (req, res) => {
-  const id = z.coerce.number().int().positive().max(2147483647).safeParse(req.params.id);
+  const id = actionId.safeParse(req.params.id);
   if (!id.success) { res.status(400).json({error:localizedCopy.invalidId}); return; }
   if ((await loadEmergencyStop()).aktiv) { res.status(409).json({status:"stopped"}); return; }
   res.json(await checkOutcome(id.data,orderChannel));
 });
 
 router.post("/lukas/aktionen/:id/geklaert", async (req, res) => {
-  const id = z.coerce.number().int().positive().safeParse(req.params.id);
+  const id = actionId.safeParse(req.params.id);
   if (!id.success) { res.status(400).json({ error: localizedCopy.invalidId }); return; }
-  if (!(await clarifyAction(id.data))) { res.status(404).json({ error: localizedCopy.noUnclearActionId }); return; }
+  const outcome = await reviewOutcome(id.data);
+  if (outcome === "conflict") { res.status(409).json({ error: localizedCopy.reviewConflict }); return; }
+  if (outcome === "missing") { res.status(404).json({ error: localizedCopy.noUnclearActionId }); return; }
+  res.json({ ok: true });
+});
+
+router.post("/lukas/aktionen/:id/review-sms", async (req, res) => {
+  const id = actionId.safeParse(req.params.id);
+  const body = reviewInput.safeParse(req.body);
+  if (!id.success) { res.status(400).json({ error: localizedCopy.invalidId }); return; }
+  if (!body.success) { res.status(400).json({ error: localizedCopy.badReview }); return; }
+  const outcome = await reviewOutcome(id.data, body.data.reviewedSmsId);
+  if (outcome === "conflict") {
+    res.status(409).json({ error: localizedCopy.reviewConflict });
+    return;
+  }
+  if (outcome === "missing") { res.status(404).json({ error: localizedCopy.noUnclearActionId }); return; }
   res.json({ ok: true });
 });
 

@@ -287,32 +287,69 @@ async function listActions(status?: string, limit = 50) {
     .orderBy(desc(actionsTable.id))
     .limit(Math.min(Math.max(limit, 1), 200));
   const ids = rows.filter((row) => row.status === "unklar").map((row) => row.id);
-  if (!ids.length || !process.env.LUKAS_PURCHASE_ADAPTER) return rows;
-  const eligible = await pool.query<{ action_id: number }>(
-    `SELECT t.action_id FROM lukas_action_attempts t
-    JOIN lukas_action_intents i ON i.id=t.intent_id
-    WHERE t.action_id=ANY($1::int[]) AND i.contract_hash IS NOT NULL AND t.outcome='pending'
-      AND t.lookups<3 AND t.created_at>=now()-interval '24 hours'`,
-    [ids],
-  );
-  const allowed = new Set(eligible.rows.map((row) => row.action_id));
-  return rows.map((row) => (allowed.has(row.id) ? { ...row, canCheckOrder: true } : row));
+  if (!ids.length) return rows;
+  const smsActions = rows.filter((row) => row.status === "unklar" && row.werkzeug === "send_sms")
+    .map((row) => row.id);
+  const links = new Map<number, number>();
+  if (smsActions.length) {
+    const records = await pool.query<{ action_id: number; id: number }>(
+      `SELECT action_id, id FROM lukas_sms WHERE action_id=ANY($1::int[]) AND richtung='raus'`,
+      [smsActions],
+    );
+    for (const sms of records.rows) links.set(sms.action_id, sms.id);
+  }
+  const allowed = new Set<number>();
+  if (process.env.LUKAS_PURCHASE_ADAPTER) {
+    const eligible = await pool.query<{ action_id: number }>(
+      `SELECT t.action_id FROM lukas_action_attempts t
+      JOIN lukas_action_intents i ON i.id=t.intent_id
+      WHERE t.action_id=ANY($1::int[]) AND i.contract_hash IS NOT NULL AND t.outcome='pending'
+        AND t.lookups<3 AND t.created_at>=now()-interval '24 hours'`,
+      [ids],
+    );
+    for (const item of eligible.rows) allowed.add(item.action_id);
+  }
+  return rows.map((row) => {
+    if (row.werkzeug === "send_sms" && row.status === "unklar") {
+      // The review list only needs the reference. Never expose a raw SMS
+      // receipt (including its phone number) in the dashboard's action list.
+      return { ...row, ergebnis: "", smsId: links.get(row.id) ?? null };
+    }
+    return allowed.has(row.id) ? { ...row, canCheckOrder: true } : row;
+  });
 }
 
-async function clarifyAction(id: number): Promise<boolean> {
-  // Review only closes the hold. It never credits a delivery, approves, or dispatches.
-  const result = await pool.query(
-    `WITH reviewed AS (
-    UPDATE lukas_aktionen SET status='geklaert', updated_at=now()
-    WHERE id=$1 AND status='unklar' RETURNING werkzeug, fingerabdruck
-  ), released AS (
-    UPDATE lukas_versand d SET erledigt=true, ergebnis='reviewed', created_at=now()
-    FROM reviewed a WHERE a.werkzeug='email_send' AND d.art='email'
-    AND d.fingerabdruck=a.fingerabdruck AND NOT d.erledigt
-  ) SELECT 1 FROM reviewed`,
-    [id],
+/** Undefined is a normal non-SMS review. Null means the operator explicitly
+ * checked a historical or interrupted SMS without a linked provider record. */
+export async function reviewOutcome(id: number, reviewedSmsId?: number | null) {
+  const result = await pool.query<{ matched: boolean; done: boolean }>(
+    `WITH pending AS (
+      SELECT a.id FROM lukas_aktionen a
+      WHERE a.id=$1 AND a.status='unklar' FOR UPDATE
+    ), reviewed AS (
+      UPDATE lukas_aktionen a SET status='geklaert', updated_at=now()
+      FROM pending p
+      WHERE a.id=p.id AND a.status='unklar' AND (
+        (a.werkzeug<>'send_sms' AND NOT $2::boolean)
+        OR (a.werkzeug='send_sms' AND $2::boolean AND (
+          ($3::int IS NULL AND NOT EXISTS (SELECT 1 FROM lukas_sms s WHERE s.action_id=a.id))
+          OR EXISTS (SELECT 1 FROM lukas_sms s WHERE s.action_id=a.id AND s.richtung='raus' AND s.id=$3)
+        ))
+      )
+      RETURNING a.id, a.werkzeug, a.fingerabdruck, a.status
+    ), released AS (
+      UPDATE lukas_versand d SET erledigt=true, ergebnis='reviewed', created_at=now()
+      FROM reviewed a WHERE a.status='geklaert' AND a.werkzeug='email_send' AND d.art='email'
+      AND d.fingerabdruck=a.fingerabdruck AND NOT d.erledigt
+    ) SELECT EXISTS (SELECT 1 FROM pending) AS matched,
+      EXISTS (SELECT 1 FROM reviewed WHERE id=$1 AND status='geklaert') AS done`,
+    [id, reviewedSmsId !== undefined, reviewedSmsId ?? null],
   );
-  return result.rowCount === 1;
+  return result.rows[0]?.done ? "reviewed" : result.rows[0]?.matched ? "conflict" : "missing";
+}
+
+async function clarifyAction(id: number, reviewedSmsId?: number | null): Promise<boolean> {
+  return (await reviewOutcome(id, reviewedSmsId)) === "reviewed";
 }
 
 // Preserve the existing module API for consumers.

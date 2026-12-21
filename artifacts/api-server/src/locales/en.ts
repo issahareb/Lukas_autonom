@@ -2676,6 +2676,8 @@ export const routesCallbacksMessages = {
 } as const satisfies { [K in keyof typeof import("./de").routesCallbacksMessages]: typeof import("./de").routesCallbacksMessages[K] extends string ? string : typeof import("./de").routesCallbacksMessages[K] };
 
 export const routesEmergencyStopMessages = {
+  badReview: "Invalid review.",
+  reviewConflict: "Check the current action and its SMS reference before releasing the hold.",
   notReadableEmergencyStopStatus: "Not readable emergency stop status.",
   notStopCouldNotSaved: "Not-Stop could not be saved.",
   invalidFilter: "Invalid filter.",

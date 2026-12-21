@@ -1337,6 +1337,12 @@ export type ListAktionen200Item = {
   updatedAt: string;
   /** A read-only check is available for this unresolved order. */
   canCheckOrder?: boolean;
+  /**
+     * An uncertain send_sms action has a linked local SMS ID or an explicit null for an unlinked hold. Its raw result is omitted from ergebnis.
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  smsId?: number | null;
 };
 
 export type CheckOrderOutcome200Status = typeof CheckOrderOutcome200Status[keyof typeof CheckOrderOutcome200Status];
@@ -1354,6 +1360,19 @@ export const CheckOrderOutcome200Status = {
 
 export type CheckOrderOutcome200 = {
   status: CheckOrderOutcome200Status;
+};
+
+export type ReviewSmsHoldBody = {
+  /**
+     * Required for SMS only. Copy the exact smsId value from the reviewed ledger record.
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  reviewedSmsId: number | null;
+};
+
+export type ReviewSmsHold200 = {
+  ok: true;
 };
 
 export type GetVerbrauchFallstudieParams = {

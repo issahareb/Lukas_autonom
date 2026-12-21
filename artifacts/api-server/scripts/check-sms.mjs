@@ -31,7 +31,8 @@ export const eq = (feld, wert) => (z) => z[feld] === wert;
 export const gte = (feld, wert) => (z) => z[feld] >= wert;
 export const and = (...bed) => (z) => bed.filter(Boolean).every((b) => b(z));
 export const desc = () => ({});
-export const mitAktionsbuch = async (tool,input,conversation,run) => run();
+let nextAction = 0;
+export const mitAktionsbuch = async (tool,input,conversation,run) => run({actionId:++nextAction,assertLive(){}});
 export const logger = {
   info(daten) { (globalThis.__protokoll ??= []).push(JSON.stringify(daten)); },
   warn(daten) { (globalThis.__protokoll ??= []).push(JSON.stringify(daten)); },
@@ -45,6 +46,7 @@ let naechsteId = 0;
 
 export const pool = {connect: async () => { throw new Error('No database in this fixture'); }};
 export const db = {
+  transaction: (run) => run(db),
   select: () => ({
     from: (tab) => {
       const alle = tab.__name === "nummern" ? globalThis.__nummern : globalThis.__sms;
@@ -60,7 +62,7 @@ export const db = {
   insert: () => ({
     values: (v) => ({
       returning: async () => {
-        const zeile = { id: ++naechsteId, createdAt: new Date(), ...v };
+        const zeile = { id: ++naechsteId, createdAt: new Date(), anbieterId: null, ...v };
         globalThis.__sms.push(zeile);
         return [zeile];
       },

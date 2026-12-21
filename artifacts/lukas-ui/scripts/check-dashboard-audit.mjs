@@ -221,6 +221,50 @@ try{
         assert.deepEqual(f.errors,[]);
       } finally { await f.context.close(); }
     });
+    await check(`SMS hold review ${locale} ${width}px`, async () => {
+      const f = await fixture({width,height},[],locale);
+      try {
+        const {page}=f, de=locale==="de-DE", requests=[];
+        page.setDefaultTimeout(6000);
+        const row = {id:93,werkzeug:"send_sms",status:"unklar",smsId:41,createdAt:stamp,ergebnis:"private-text"};
+        const other = {...row,id:95,smsId:42};
+        await page.route(/\/api\/lukas\/aktionen(?:\/.*|\?.*)?$/, async route => {
+          const req=route.request(), address = new URL(req.url());
+          if(req.method()==="GET")return route.fulfill({json:[row,other]});
+          requests.push([address.pathname,req.method(),req.postDataJSON()]);
+          if(requests.length===1)return route.fulfill({status:409,json:{error:"out of date"}});
+          return route.fulfill({json:{ok:true}});
+        });
+        await page.goto(base+"/");
+        const sms=page.getByRole("link",{name:"SMS #41",exact:true});
+        await sms.waitFor();
+        assert.equal(await sms.getAttribute("href"),"/telefon?sms=41");
+        assert.doesNotMatch(await page.locator("body").innerText(),/private-text|send_sms/);
+        const review=page.getByRole("button",{name:de ? "Sperre für SMS #41 prüfen" : "Review hold for SMS #41",exact:true});
+        await review.click();
+        const dialog=page.getByRole("alertdialog");
+        await dialog.waitFor();
+        assert.match(await dialog.innerText(),/ClickSend/);
+        assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth));
+        const cancel = dialog.getByRole("button",{name:de ? "Abbrechen" : "Cancel",exact:true});
+        assert.ok(await cancel.evaluate(el=>document.activeElement===el));
+        if(process.env.SMS_HOLD_SCREENSHOT)
+          await page.screenshot({path:process.env.SMS_HOLD_SCREENSHOT+"-"+width+".png",animations:"disabled"});
+        await cancel.click();
+        assert.deepEqual(requests,[]);
+        await review.click();
+        const release=dialog.getByRole("button",{name:de ? "Sperre aufheben" : "Release hold",exact:true});
+        await release.click();
+        await page.getByText(de?"Prüfung konnte nicht gespeichert werden.":"Could not save the review.",{exact:true}).waitFor();
+        await review.click();
+        await release.click();
+        await sms.waitFor({state:"detached"});
+        await page.getByRole("link",{name:"SMS #42",exact:true}).waitFor();
+        await page.getByText(de?"SMS-Sperre aufgehoben. Keine SMS versendet.":"SMS hold released. No SMS sent.",{exact:true}).waitFor();
+        assert.deepEqual(requests,[1,2].map(()=>["/api/lukas/aktionen/93/review-sms","POST",{reviewedSmsId:41}]));
+        assert.deepEqual(f.errors,[]);
+      } finally { await f.context.close(); }
+    });
     await check(`Proposal decisions ${locale} ${width}px`, async () => {
       const f=await fixture({width,height},[],locale);
       try {

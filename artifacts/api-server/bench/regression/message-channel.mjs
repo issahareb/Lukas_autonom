@@ -67,9 +67,9 @@ if (!process.argv[2]) {
       await sms({ an: "+49 123456781", text, quelle: "lukas" });
       assert.equal(sends.filter((x) => x === text).length, 1, "No repeat across sources or expired windows");
     }
-    const holds = await pool.query("SELECT id FROM lukas_aktionen WHERE werkzeug='send_sms' AND status='unklar'");
+    const holds = await pool.query("SELECT a.id, s.id AS sms FROM lukas_aktionen a JOIN lukas_sms s ON s.action_id=a.id WHERE a.werkzeug='send_sms' AND a.status='unklar'");
     assert.equal(holds.rowCount, 5);
-    for (const row of holds.rows) assert.ok(await review(row.id));
+    for (const row of holds.rows) assert.ok(await review(row.id, row.sms));
     const book = makeBook();
     const run = async (name, input) => {
       const ctx = { conversationId: 1, receiptBook: book };
