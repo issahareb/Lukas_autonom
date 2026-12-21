@@ -1027,6 +1027,9 @@ if (!process.argv[2]) {
         ["mismatched carrier code", "delivery_code=301"],
         ["delivery before submission", "delivery_at=created_at-interval '12 minutes'"],
         ["delivery after check", "delivery_at=delivery_checked_at+interval '12 minutes'"],
+        ["future verification", "delivery_checked_at=now()+interval '1 day'"],
+        ["future report and verification", "delivery_checked_at=now()+interval '1 day',delivery_at=now()+interval '1 day'"],
+        ["missing report state", "delivery_state=NULL"],
         ["contradictory failure", "delivery_state='failed'"],
         ["duplicate reference", "duplicate"],
       ]) {
@@ -1063,6 +1066,36 @@ if (!process.argv[2]) {
             assert.equal(calls.length, before[0]);
             assert.equal(reads.length, before[1] + 1);
           }
+        });
+      }
+      // Older senders wrote the same catch-all status after a connection loss
+      // and an actual rejection. Only an unambiguous refusal is definitive.
+      for (const [label, status, reference, extra, expected] of [
+        ["legacy connection error", "fehlgeschlagen", null, "", "uncertain"],
+        ["unknown gateway response", "HTTP 503", null, "", "uncertain"],
+        ["provider throttled", "THROTTLED", null, "", "uncertain"],
+        ["refusal with provider ID", "INVALID_RECIPIENT", "old-id", "", "uncertain"],
+        ["refusal with carrier code", "INVALID_RECIPIENT", null, "delivery_code=201", "uncertain"],
+        ["refusal with verification time", "INVALID_RECIPIENT", null, "delivery_checked_at=now()", "uncertain"],
+        ["explicit refusal", "INVALID_RECIPIENT", null, "", "rejected"],
+        ["explicit HTTP refusal", "UNAUTHORIZED", null, "", "rejected"],
+      ]) {
+        await check("consistent submission evidence after a restore: " + label, async () => {
+          const text = "legacy " + label;
+          await send(text);
+          const { id } = await row(text);
+          setReceipt(text, 301);
+          assert.equal((await checkManual(id)).status, 200);
+          await q(`UPDATE lukas_sms SET status=$2, anbieter_id=$3, delivery_state=NULL, delivery_at=NULL,
+              delivery_code=NULL, delivery_checked_at=NULL WHERE id=$1`, [id, status, reference]);
+          if (extra) await q("UPDATE lukas_sms SET " + extra + " WHERE id=$1", [id]);
+          const before = [calls.length, reads.length];
+          const states = await observed(id);
+          const alert = (await row(text)).delivery_notice_id;
+          assert.equal((await post("/lukas/meldungen/" + alert + "/read")).status, 200);
+          assert.deepEqual(states, [null, expected, expected]);
+          assert.equal((await checkManual(id)).status, 409);
+          assert.deepEqual([calls.length, reads.length], before);
         });
       }
       assert.deepEqual(badRequests, []);

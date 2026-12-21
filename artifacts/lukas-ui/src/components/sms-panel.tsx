@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useLayoutEffect, useRef } from "react";
 import { CheckCheck, MessageSquare, RefreshCw, Send, TriangleAlert } from "lucide-react";
-import { displaySmsReceipt, smsSize, validSmsReference } from "@workspace/lukas-core/sms";
+import { displaySmsReceipt, isSmsRefusal, smsSize, validSmsReference } from "@workspace/lukas-core/sms";
 import { useSprache as useLanguage, useT } from "@/lib/i18n";
 import { apiMessage } from "@/lib/api-message";
 import { BASE, authHeaders } from "@/lib/lukas-api";
@@ -30,8 +30,11 @@ const checkError = "Could not verify delivery. The previous status is unchanged.
 
 function statusOf(line: SmsLine, t: ReturnType<typeof useT>) {
   if (line.richtung === "rein") return { label: t("Incoming SMS") };
-  if (line.status === "uncertain" || line.status === "offen") return { label: t(uncertainty), warning: true };
-  if (line.status !== "SUCCESS") return { label: t("Submission rejected"), warning: true };
+  if (line.richtung !== "raus") return { label: t(uncertainty), warning: true };
+  if (line.status !== "SUCCESS") {
+    const rejected = isSmsRefusal(line.status, line.anbieterId != null, line);
+    return { label: rejected ? t("Submission rejected") : t(uncertainty), warning: true };
+  }
   switch (displaySmsReceipt(line.anbieterId, line)) {
     case "delivered":
       return { label: t("Delivery to handset confirmed"), delivered: true };
@@ -80,9 +83,13 @@ export function SmsArea({ nummern: contacts, selectedId, onShowRecent }: Props) 
       if (!result.ok) throw new Error();
       const data = await result.json();
       if (!Array.isArray(data.nachrichten)) throw new Error();
+      // A linked alert may refer to a message outside the recent list.
+      // An older API or stale response must never put another SMS under its ID.
+      if (selectedId != null && (data.nachrichten.length > 1 ||
+        (data.nachrichten.length === 1 && data.nachrichten[0]?.id !== selectedId))) throw new Error();
       if (current === sequence.current) {
         setLines(data.nachrichten);
-        setReady(Boolean(data.bereit));
+        setReady(data.bereit === true);
         setWebhook(data.deliveryWebhookConfigured === true);
         setRefreshError(false);
       }
@@ -91,8 +98,9 @@ export function SmsArea({ nummern: contacts, selectedId, onShowRecent }: Props) 
     }
   }, [selectedId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setLines([]);
+    setRefreshError(false);
     setReady(undefined);
     setCheckMessage(undefined);
     void load();
@@ -103,11 +111,13 @@ export function SmsArea({ nummern: contacts, selectedId, onShowRecent }: Props) 
 
   async function check(id: number) {
     if (checking || busy) return;
+    const view = sequence.current;
     setChecking(id);
     setCheckMessage(undefined);
     try {
       const response = await fetch(`${endpoint}/${id}/delivery`, { method: "POST", headers: authHeaders() });
       const { result } = await response.json();
+      if (view !== sequence.current) return;
       if (!response.ok || !["recorded", "unchanged", "no-report"].includes(result)) throw new Error();
       if (result !== "recorded") {
         setCheckMessage({
@@ -120,7 +130,7 @@ export function SmsArea({ nummern: contacts, selectedId, onShowRecent }: Props) 
       }
       await load();
     } catch {
-      setCheckMessage({ id, message: t(checkError) });
+      if (view === sequence.current) setCheckMessage({ id, message: t(checkError) });
     } finally {
       setChecking(undefined);
     }
@@ -130,6 +140,7 @@ export function SmsArea({ nummern: contacts, selectedId, onShowRecent }: Props) 
   const { unicode, parts } = smsSize(draft);
   async function send() {
     if (!recipient.trim() || !draft || busy || checking || !ready || draft.length > 1200) return;
+    const view = sequence.current;
     setBusy(true);
     setError("");
     setInfo("");
@@ -148,16 +159,14 @@ export function SmsArea({ nummern: contacts, selectedId, onShowRecent }: Props) 
         response.ok &&
         result.ok === true &&
         result.status === "SUCCESS" &&
-        typeof result.reference === "string" &&
-        result.reference.trim()
+        validSmsReference(result.reference)
       ) {
         setInfo(t(pending) + (result.preis ? " · " + result.preis : ""));
         setText("");
       } else if (
         response.status === 502 &&
-        result.status &&
-        result.status !== "uncertain" &&
-        result.status !== "offen"
+        result.ok === false &&
+        isSmsRefusal(result.status, result.reference != null || result.anbieterId != null, result)
       ) {
         setError(t("Submission rejected"));
       } else {
@@ -166,7 +175,7 @@ export function SmsArea({ nummern: contacts, selectedId, onShowRecent }: Props) 
     } catch {
       setError(t(uncertainty));
     } finally {
-      await load();
+      if (view === sequence.current) await load();
       setBusy(false);
     }
   }

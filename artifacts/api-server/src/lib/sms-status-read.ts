@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { PoolClient } from "pg";
-import { displaySmsReceipt, smsClockToleranceMs, validSmsReference } from "@workspace/lukas-core/sms";
+import { displaySmsReceipt, isSmsRefusal, smsClockToleranceMs, validSmsReference } from "@workspace/lukas-core/sms";
 import { libSmsMessages as de } from "../locales/de";
 import { libSmsMessages as en } from "../locales/en";
 import { notificationTransaction as transaction } from "./notification-transaction";
-import { isSmsRefusal } from "./sms-gateway";
 import type { SmsStatusQuestion } from "./sms-status-question";
 
 type Snapshot = {
@@ -13,6 +12,7 @@ type Snapshot = {
   richtung: string;
   status: string;
   reference: string | null;
+  hasReference: boolean;
   createdAt: Date;
   checkedNow: Date;
   deliveryAt: Date | null;
@@ -26,7 +26,7 @@ function report(row: Snapshot, copy: typeof de | typeof en) {
   if (row.richtung !== "raus") return copy.chatUnknown;
   if (row.status !== "SUCCESS") {
     if (row.status === "offen") return copy.chatOpen;
-    if (isSmsRefusal(row.status)) return copy.chatRejected;
+    if (isSmsRefusal(row.status, row.hasReference, row)) return copy.chatRejected;
     return copy.chatUnknown;
   }
   const latest = row.checkedNow.getTime() + smsClockToleranceMs;
@@ -60,7 +60,8 @@ async function localReply(client: PoolClient, question: SmsStatusQuestion, fallb
   // error. The reference stays on the server and must belong to just one row.
   const result = await client.query<Snapshot>(
     `
-    SELECT s.id,s.richtung,s.status,s.created_at AS "createdAt",now() AS "checkedNow",
+    SELECT s.id,s.richtung,s.status,s.created_at AS "createdAt",statement_timestamp() AS "checkedNow",
+      s.anbieter_id IS NOT NULL AS "hasReference",
       s.delivery_state AS "deliveryState",s.delivery_code AS "deliveryCode",
       s.delivery_at AS "deliveryAt",s.delivery_checked_at AS "deliveryCheckedAt",
       CASE WHEN NOT EXISTS (SELECT 1 FROM lukas_sms other

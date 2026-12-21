@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { validSmsReference } from "./sms-report";
+import { isSmsApplicationRefusal, smsHttpRefusal, validSmsReference } from "@workspace/lukas-core/sms";
 
 /** Limit both receipt and submission acknowledgements, including compressed
  * responses that expand beyond the advertised HTTP payload size. */
@@ -25,37 +25,6 @@ export async function readSmsResponse(response: Response): Promise<unknown> {
 
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-// https://developers.clicksend.com/docs#application-status-codes
-// Keep ambiguous cases such as THROTTLED (a recent identical message),
-// ALREADY_EXISTS and internal errors on hold. Never persist arbitrary
-// provider text as an operator-visible status.
-const refusals = new Set([
-  "MISSING_CREDENTIALS",
-  "ACCOUNT_NOT_ACTIVATED",
-  "INVALID_RECIPIENT",
-  "INVALID_SENDER_ID",
-  "INSUFFICIENT_CREDIT",
-  "INVALID_CREDENTIALS",
-  "COUNTRY_NOT_ENABLED",
-  "EMPTY_MESSAGE",
-  "TOO_MANY_RECIPIENTS",
-  "MISSING_REQUIRED_FIELDS",
-  "INVALID_SCHEDULE",
-  "REGISTRATION_NEEDED",
-]);
-const httpErrors = new Map([
-  [400, "BAD_REQUEST"],
-  [401, "UNAUTHORIZED"],
-  [403, "FORBIDDEN"],
-  [404, "NOT_FOUND"],
-  [405, "METHOD_NOT_ALLOWED"],
-  [429, "TOO_MANY_REQUESTS"],
-]);
-
-export function isSmsRefusal(status: string) {
-  return refusals.has(status) || [...httpErrors.values()].includes(status);
 }
 
 type Expected = { number: string; text: string; correlation: string };
@@ -117,13 +86,13 @@ export function parseSmsSubmission(http: number, payload: unknown, expected: Exp
         : undefined;
     return { status: "SUCCESS", reference, price };
   }
-  const label = httpErrors.get(http);
+  const label = smsHttpRefusal(http);
   const code = payload.response_code;
-  if (!label || reference != null || typeof code !== "string" || (code !== label && !refusals.has(code)))
+  if (!label || reference != null || typeof code !== "string" || (code !== label && !isSmsApplicationRefusal(code)))
     return null;
   if (message === undefined) return { status: code };
   const reason = message.status;
-  if (typeof reason !== "string" || (reason !== code && (code !== label || !refusals.has(reason))))
+  if (typeof reason !== "string" || (reason !== code && (code !== label || !isSmsApplicationRefusal(reason))))
     return null;
   return { status: reason };
 }

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SprachProvider as LanguageProvider } from "@/lib/i18n";
@@ -93,6 +93,61 @@ describe("SMS delivery versus provider acceptance", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it.each([
+    { status: "fehlgeschlagen", anbieterId: null },
+    { status: "HTTP 503", anbieterId: null },
+    { status: "THROTTLED", anbieterId: null },
+    { status: "INTERNAL_ERROR", anbieterId: null },
+    { status: "INVALID_RECIPIENT", anbieterId: "contradictory-id" },
+    { status: "INVALID_RECIPIENT", anbieterId: null, deliveryCode: 201 },
+    { status: "INVALID_RECIPIENT", anbieterId: null, deliveryCheckedAt: line.createdAt },
+    { richtung: "unknown", status: "SUCCESS", anbieterId: "unexpected" },
+  ])("holds ambiguous historical submissions for review %#", async fields => {
+    const calls = show("en", [{ ...line, ...fields }]);
+    expect(await screen.findByText(line.text)).toBeInTheDocument();
+    expect(screen.queryByText("Submission rejected")).toBeNull();
+    expect(screen.queryByText(/Accepted by ClickSend/)).toBeNull();
+    expect(screen.getByText(/Submission uncertain/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check delivery" })).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([{ items: [line] }, { items: [line, { ...line, id: 9 }] }])("refuses a response for a different or extra SMS in an alert %#", async ({ items }) => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (path: string) => {
+      calls.push(path);
+      return Response.json({ bereit: true, nachrichten: items });
+    });
+    render(<LanguageProvider start="en"><SmsArea nummern={[]} selectedId={9} /></LanguageProvider>);
+    await waitFor(() => expect(screen.queryByRole("alert") || screen.queryAllByText(line.nummer)[0]).toBeTruthy());
+    expect(screen.queryByText(line.nummer)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Check delivery" })).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(/Could not refresh/);
+    expect(calls).toEqual(["/api/lukas/sms?id=9"]);
+  });
+
+  it("never replaces a newly opened SMS with the previous receipt check", async () => {
+    const calls: string[] = [];
+    let release!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { release = resolve; });
+    vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+      calls.push(path);
+      if (init?.method === "POST") return pending;
+      const item = path.endsWith("=8") ? line : { ...line, id: 9, text: "Next SMS", anbieterId: "demo-9" };
+      return Response.json({ bereit: true, nachrichten: [item] });
+    });
+    const panel = (id: number) => <LanguageProvider start="en"><SmsArea nummern={[]} selectedId={id} /></LanguageProvider>;
+    const { rerender } = render(panel(8));
+    await userEvent.click(await screen.findByRole("button", { name: "Check delivery" }));
+    rerender(panel(9));
+    expect(await screen.findByText("Next SMS")).toBeInTheDocument();
+    await act(async () => release(Response.json({ result: "recorded" })));
+    expect(screen.getByText("Next SMS")).toBeInTheDocument();
+    expect(screen.queryByText(line.text)).toBeNull();
+    expect(screen.getByRole("button", { name: "Check delivery" })).toBeEnabled();
+    expect(calls).toEqual(["/api/lukas/sms?id=8", "/api/lukas/sms/8/delivery", "/api/lukas/sms?id=9"]);
+  });
+
   it("keeps an existing status visible on receipt lookup failure", async () => {
     const calls = show("en", [line], {}, 503);
     await userEvent.click(await screen.findByRole("button", { name: "Check delivery" }));
@@ -130,6 +185,11 @@ describe("SMS delivery versus provider acceptance", () => {
 
   it.each([
     [{ ok: true, wiederholung: true }, 200, /Duplicate blocked/],
+    [{ ok: false, status: "fehlgeschlagen" }, 502, /Submission uncertain/],
+    [{ ok: false, status: "THROTTLED" }, 502, /Submission uncertain/],
+    [{ ok: true, status: "SUCCESS", reference: "bad id" }, 200, /Submission uncertain/],
+    [{ ok: false, status: "INVALID_RECIPIENT", reference: "conflicting" }, 502, /Submission uncertain/],
+    [{ ok: false, status: "INVALID_RECIPIENT" }, 502, /Submission rejected/],
     [{ ok: false, status: "uncertain" }, 502, /Submission uncertain/],
     [{ ok: true, status: "SUCCESS", nummer: line.nummer, reference: "demo" }, 200, /Accepted by ClickSend/],
     [{ ok: true, status: "SUCCESS", nummer: line.nummer }, 200, /Submission uncertain/],

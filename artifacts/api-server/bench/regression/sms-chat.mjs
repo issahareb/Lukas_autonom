@@ -237,6 +237,24 @@ if (!process.argv[2]) {
         await q("UPDATE lukas_sms SET status='PRIVATE_UNKNOWN' WHERE id=43");
         assert.match(await answer("SMS #43 Status?"), /unklar/i);
       });
+      for (const [label, change] of [
+        ["legacy submission failure", "status='fehlgeschlagen'"],
+        ["unknown HTTP response", "status='HTTP 503'"],
+        ["possible repeat", "status='THROTTLED'"],
+        ["refusal with provider ID", "status='INVALID_RECIPIENT',anbieter_id='ambiguous'"],
+        ["refusal with shared provider ID", "status='INVALID_RECIPIENT',anbieter_id='PRIVATE_REFERENCE'"],
+        ["refusal with check time", "status='INVALID_RECIPIENT',delivery_checked_at=now()"],
+        ["refusal with delivery code", "status='INVALID_RECIPIENT',delivery_code=201"],
+      ]) {
+        await check("an ambiguous submission stays unknown: " + label, async () => {
+          try {
+            await q("UPDATE lukas_sms SET " + change + " WHERE id=43");
+            assert.match(await answer("Was SMS #43 delivered?"), /submission outcome is unknown/i);
+          } finally {
+            await q("UPDATE lukas_sms SET status='PRIVATE_UNKNOWN',anbieter_id=NULL,delivery_code=NULL,delivery_checked_at=NULL WHERE id=43");
+          }
+        });
+      }
       await check("current conversation leases and in-process work cannot be displaced", async () => {
         const before = await readMessages();
         const client = await pool.connect();
