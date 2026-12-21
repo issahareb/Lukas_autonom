@@ -12,6 +12,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import Notifications from "./notifications";
+import { LanguageProvider } from "@/lib/i18n";
 
 type Call = { url: string; init?: RequestInit };
 
@@ -167,6 +168,24 @@ describe("Meldungen", () => {
     render(<Notifications />);
     expect(await screen.findByText(/hat sich noch nicht gemeldet/)).toBeInTheDocument();
   });
+});
+
+it.each([
+  ["de", "Zustellung noch offen · Kein abschließender Bericht von ClickSend", "SMS prüfen", "Als gelesen markieren"],
+  ["en", "Delivery pending · No final report from ClickSend yet", "Review SMS", "Mark as read"],
+] as const)("shows a missing receipt without claiming a failure in %s", async (language, copy, label, acknowledge) => {
+  const item = { ...pending, betreff: "SMS #45", dringend: true, smsId: 45, smsStatus: "pending" };
+  const calls = withNotifications([item]);
+  render(<LanguageProvider start={language}><Notifications /></LanguageProvider>);
+  expect(await screen.findByText(copy)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", "/telefon?sms=45");
+  expect(screen.queryByText(/Delivery failed|Zustellung fehlgeschlagen/)).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: acknowledge }));
+  const writes = calls.filter((c) => c.init?.method === "POST");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.url).toMatch(/meldungen\/7\/read$/);
+  expect(writes[0]?.init?.body).toBeUndefined();
 });
 
 it("keeps an incoming reply separate from approvals and SMS delivery", async () => {

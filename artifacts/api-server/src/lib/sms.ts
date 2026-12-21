@@ -9,7 +9,7 @@ import { logger } from "./logger";
 import { withActionLedger, type DispatchRef } from "./action-ledger";
 
 import { displaySmsReceipt, smsSize } from "@workspace/lukas-core/sms";
-import { alertSmsProblem, processEarlySignal } from "./sms-delivery";
+import { alertSmsProblem, processEarlySignal, smsReportReminderMinutes } from "./sms-delivery";
 import { parseSmsSubmission, readSmsResponse } from "./sms-gateway";
 
 export class SmsInputError extends Error {}
@@ -191,7 +191,8 @@ async function sendOnce(
     if (!inserted) throw new Error("Missing SMS reservation");
     const [saved] = await tx.select().from(smsMessages).where(eq(smsMessages.id, inserted.id)).limit(1);
     if (!saved || !matchesAttempt(saved) || saved.createdAt.getTime() !== inserted.createdAt.getTime() ||
-        saved.status !== "offen" || saved.anbieterId !== null || saved.deliverySignal != null) {
+        saved.status !== "offen" || saved.anbieterId !== null || saved.deliverySignal != null ||
+        saved.deliveryReminderMinutes != null) {
       throw new Error("SMS reservation could not be verified");
     }
     return saved;
@@ -227,11 +228,13 @@ async function sendOnce(
     const reference = acknowledgement?.reference;
     const price = acknowledgement?.price;
     const ok = reference !== undefined;
+    const reminder = ok ? smsReportReminderMinutes() : null;
 
     const saved = await db.transaction(async (tx) => {
       const [updated] = await tx.update(smsMessages).set({
         status,
         deliverySignal: ok ? undefined : null,
+        deliveryReminderMinutes: reminder,
         anbieterId: reference ?? null,
         preis: price ?? null,
         fehler: ok ? null : status,
@@ -242,6 +245,7 @@ async function sendOnce(
       const [record] = await tx.select().from(smsMessages).where(eq(smsMessages.id, line.id)).limit(1);
       if (!record || !matchesAttempt(record) || record.createdAt.getTime() !== line.createdAt.getTime() ||
           record.status !== status || record.anbieterId !== (reference ?? null) ||
+          record.deliveryReminderMinutes !== reminder ||
           record.preis !== (price ?? null) || record.fehler !== (ok ? null : status)) {
         throw new Error("Inconsistent SMS submission record");
       }

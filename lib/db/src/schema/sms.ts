@@ -27,6 +27,8 @@ export const smsNachrichten = pgTable(
     deliveryNoticeId: integer("delivery_notice_id"),
     // Temporary, private wake-up only. Never derive an SMS outcome from this value.
     deliverySignal: text("delivery_signal"),
+    // A local reminder delay does not represent a gateway observation.
+    deliveryReminderMinutes: integer("delivery_reminder_minutes"),
     actionId: integer("action_id").references(() => actions.id, { onDelete: "set null" }),
   },
   (t) => [

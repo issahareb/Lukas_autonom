@@ -36,6 +36,15 @@ function storedStatus(row: Row, shared = false) {
   return displaySmsReceipt(shared ? null : row.anbieter_id, savedFields(row), row.checked_now.getTime());
 }
 
+/** Set only for new acknowledgements. Invalid or absent settings keep
+ * reminders off, including after a restart. No provider polling is involved. */
+export function smsReportReminderMinutes(): number | null {
+  const value = process.env.LUKAS_SMS_REPORT_REMINDER_MINUTES?.trim();
+  if (!value || !/^[1-9]\d{0,4}$/.test(value)) return null;
+  const minutes = Number(value);
+  return minutes >= 5 && minutes <= 10_080 ? minutes : null;
+}
+
 export function receiptToken(): string | null {
   const token = process.env.LUKAS_CLICKSEND_RECEIPT_TOKEN?.trim();
   if (!token || !/^[A-Za-z0-9_-]{32,128}$/.test(token)) return null;
@@ -106,6 +115,9 @@ export async function alertSmsProblem(id: number) {
  * outage. Look only at bound submissions. A read alert stays linked, so a
  * later sweep will never reopen it. Nothing here contacts the gateway. */
 export async function recoverSmsAlerts() {
+  // The current setting enables the sweep. The individual message owns its
+  // delay so a shorter setting cannot bring older deadlines forward.
+  const reminders = smsReportReminderMinutes() !== null;
   // Bound this pass to messages already present. Release row locks between
   // batches and keep moving even when every alert in a batch fails.
   const ceiling = (await pool.query<{ id: number | null }>("SELECT max(id) AS id FROM lukas_sms")).rows[0].id;
@@ -120,9 +132,13 @@ export async function recoverSmsAlerts() {
          WHERE s.id > $1 AND s.id <= $2 AND a.werkzeug='send_sms'
            AND s.richtung='raus' AND s.delivery_notice_id IS NULL
            AND (a.status='unklar'
-             OR (a.status='fehlgeschlagen' AND s.status NOT IN ('SUCCESS','offen')))
+             OR (a.status='fehlgeschlagen' AND s.status NOT IN ('SUCCESS','offen'))
+             OR ($3::boolean AND a.status='erfolgreich' AND s.status='SUCCESS'
+               AND s.delivery_reminder_minutes BETWEEN 5 AND 10080
+               AND (s.delivery_state IS NULL OR s.delivery_state='pending')
+               AND s.created_at <= statement_timestamp() - s.delivery_reminder_minutes * interval '1 minute'))
          ORDER BY s.id LIMIT 100 FOR UPDATE OF s, a SKIP LOCKED`,
-        [after, ceiling],
+        [after, ceiling, reminders],
       );
       let errors = 0;
       for (const row of rows) {
@@ -158,9 +174,12 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
         : m.text === de.inboundReview || m.text === en.inboundReview),
   );
   if (!candidates.length) return notices;
-  const { rows } = await pool.query<Row & { shared: boolean; incoming: string | null }>(
+  const { rows } = await pool.query<Row & { shared: boolean; awaiting: boolean; incoming: string | null }>(
     `SELECT ${columns}, CASE WHEN s.richtung='rein' AND s.quelle='antwort'
        AND s.status='empfangen' AND s.fingerabdruck LIKE 'inbound:v1:%' THEN s.text END AS incoming,
+     s.delivery_reminder_minutes IS NOT NULL AND s.delivery_state IS NULL AND EXISTS (
+       SELECT 1 FROM lukas_aktionen a WHERE a.id=s.action_id AND a.werkzeug='send_sms' AND a.status='erfolgreich'
+     ) AS awaiting,
      EXISTS (
        SELECT 1 FROM lukas_sms other WHERE other.anbieter_id=s.anbieter_id AND other.id<>s.id
      ) AS shared FROM lukas_sms s WHERE delivery_notice_id=ANY($1::int[])`,
@@ -179,7 +198,9 @@ export async function smsLinks<T extends { id: number; dringend: boolean; betref
         ? isSmsRefusal(sms.status, sms.anbieter_id != null, savedFields(sms))
           ? "rejected"
           : "uncertain"
-        : storedStatus(sms, sms.shared);
+        : storedStatus(sms, sms.shared) ?? (sms.awaiting
+          ? !sms.shared && validSmsReference(sms.anbieter_id) ? "pending" : "unconfirmed"
+          : null);
     return { ...m, smsId: sms.id, smsStatus };
   });
 }
