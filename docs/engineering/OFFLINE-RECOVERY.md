@@ -74,7 +74,8 @@ and startup check supplement independent network isolation and access controls.
 - Prepare a separate cutover copy under change control. Restore least-privilege
   database roles and ACLs. Verify application, model, email and delivery
   settings with outbound traffic blocked. Validate the emergency stop,
-  access restrictions, costs, and rollback procedure before opening traffic.
+  access restrictions and costs. [Rehearse the rollback](ROLLBACK.md)
+  before opening traffic.
   Keep the original instance fenced throughout. The utility cannot release
   this hold, promote a copy or perform that reconciliation for the operator.
 
