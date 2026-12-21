@@ -176,8 +176,11 @@ Der gemeinsame Modellclient verleiht keinen pauschalen Zugriff auf Personal-Werk
 - `LUKAS_SUPERVISION` · `LUKAS_REVIEW_MODELS` — Wähle ein zweites Modell zur Kontrolle. Dessen Aufrufe können Kosten verursachen.
 - `LUKAS_GOAL_EVENTS_ONLY` — Lasse während einer Pause nur die überwachte Ausnahme für Zielereignisse zu. Der Not-Stopp gilt weiterhin.
 - `LUKAS_STABILE_WERKZEUGE_MAX` · `LUKAS_LESE_CACHE_TTL_MS` — Begrenze die feste Werkzeugauswahl und die Speicherdauer von Leseergebnissen.
-- `LUKAS_ALARM_EMAIL` · `LUKAS_TAGESBERICHT_EMAIL` — Richte dringende Meldungen und die Zustellung des Tagesberichts ein.
-- `LUKAS_TAGESBERICHT_STUNDE` — Lege die Stunde in deutscher Zeit fest (Standard 7 Uhr). `LUKAS_TAGESBERICHT=aus` schaltet den Bericht ab.
+- Mit `LUKAS_ALARM_EMAIL` stellst du die Adresse für dringende Meldungen ein.
+- Personal erstellt den Tagesbericht im Posteingang aus gespeicherten Daten. Dafür braucht es kein Modell. **Als gelesen markieren** schließt die Meldung ohne Antwort oder Freigabe. Die Modellaufrufe gehören zum vorigen Kalendertag in Berlin. Wenn die Zahlenprüfung nichts meldet, hat der Filter keine Auffälligkeit protokolliert. Das garantiert keine fehlerfreien Aussagen.
+- Mit `LUKAS_DAILY_REPORT_LANGUAGE=en` erhältst du englische Überschriften und das ISO-Datumsformat. Standard ist Deutsch (`de`). Zitate und ältere Berichte behalten ihre Sprache.
+- Setze `LUKAS_TAGESBERICHT_STUNDE` auf eine ganze Zahl von 0 bis 23 für die Berliner Ortszeit. Standard ist 7 Uhr. Ungültige Werte pausieren den Bericht. `LUKAS_TAGESBERICHT=off` oder `aus` schaltet ihn ab. Der Dienst prüft nach dem Start und alle 15 Minuten, ob der Bericht für den Vortag fällig ist. Das gilt auch für Tage mit 23 oder 25 Stunden. Ältere Lücken werden nicht aufgefüllt.
+- Der Bericht und die Posteingangsmeldung werden gemeinsam gespeichert. Trage in `LUKAS_TAGESBERICHT_EMAIL` nur eine berechtigte Person ein. Die optionale Kopie kann Kontaktdaten, Werkzeugergebnisse, Freigabevorschauen und Gesprächsauszüge enthalten. Die Instanz, die den Bericht speichert, versucht anschließend den Versand. Bei einem Absturz oder einer unklaren Anbieterantwort kann der Bericht im Posteingang stehen, obwohl die E-Mail fehlt. Es gibt keinen automatischen Neuversand.
 - `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Lege anfängliche Profil- und Firmendaten fest.
 - `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · [`LUKAS_PROJECTS`](../project-context.md) · `LUKAS_PROJEKTE` — Richte Website-Analysen und Projekterkennung ein.
 - `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Konfiguriere Widget, optionale Folgefragen, erlaubte Chat-Ursprünge und das Anfrageziel.

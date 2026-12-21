@@ -9,7 +9,7 @@
  * ADMIN_DATABASE_URL (is provided in CI by a Postgres service).
  */
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { build } from "esbuild";
@@ -22,6 +22,10 @@ let fixture;
 const dir = await mkdtemp(join(process.cwd(), ".check-daily-report-sql-"));
 let client, m, server;
 try {
+  delete process.env.LUKAS_DAILY_REPORT_LANGUAGE;
+  delete process.env.LUKAS_TAGESBERICHT_STUNDE;
+  delete process.env.LUKAS_TAGESBERICHT;
+  delete process.env.LUKAS_TAGESBERICHT_EMAIL;
   fixture = await createTestDatabase();
   const url = new URL(fixture.url);
   process.env.DATABASE_URL = url.toString(); process.env.NODE_ENV = "production";
@@ -70,13 +74,13 @@ try {
   const text = await m.erstelleTagesbericht(TAG);
   assert.match(text, /^Tagesbericht für 16\.12\.2026/);
   assert.match(text, /AKTIONEN MIT WIRKUNG NACH AUSSEN: 2 \(1 erfolgreich, 1 unklar\)/);
-  assert.match(text, /email_send: erfolgreich — Mail an kunde@example.com gesendet/);
+  assert.match(text, /email_send · erfolgreich — Mail an kunde@example.com gesendet/);
   assert.match(text, /1 mit unklarem Ausgang/);
   assert.doesNotMatch(text, /gehört zum Vortag|gehört zum Folgetag/);
-  assert.match(text, /FREIGABEN: 1 used, 1 denied; jetzt offen: 1/);
-  assert.match(text, /12 Antworten im Website-Chat, 2 eingehende und 1 ausgehende Anrufe, 1 aufgenommene Telefonanfragen/);
-  assert.match(text, /1 Sätze im Chat abgefangen, 1 am Telefon gesagt/);
-  assert.match(text, /Telefon, bitte nachprüfen: „Das kostet 800 Euro\.“ \(ohne Quelle: 800\)/);
+  assert.match(text, /FREIGABEN: 1 genutzt, 1 abgelehnt · jetzt offen 1/);
+  assert.match(text, /Website-Antworten 12 · Anrufe eingehend 2 · ausgehend 1 · Telefonanfragen 1/);
+  assert.match(text, /Im Chat zurückgehalten 1 · nach dem Telefonat zu prüfen 1/);
+  assert.match(text, /Am Telefon gesagt „Das kostet 800 Euro\.“ \(nicht belegt · 800\)/);
   assert.match(text, /MODELLAUFRUFE: 2 \(1\.500 Token rein, 300 raus\)/);
 
   // Delivery: nothing before 7 o'clock, then exactly once, even at two instances.
@@ -88,7 +92,7 @@ try {
   assert.equal(await m.tagesberichtFaellig(early, m.pool, mail), null);
   const two = await Promise.all([m.tagesberichtFaellig(late, m.pool, mail), m.tagesberichtFaellig(late, m.pool, mail)]);
   assert.equal(two.filter(Boolean).length, 1, "One instance creates the report");
-  assert.equal(await m.tagesberichtFaellig(late, m.pool, mail), null, "zweiter Lauf am selben Tag");
+  assert.equal(await m.tagesberichtFaellig(late, m.pool, mail), null, "same day remains closed");
   assert.equal(mails.length, 1);
   assert.deepEqual(mails[0].slice(0, 2), ["betreiber@example.com", "Lukas: Tagesbericht 16.12.2026"]);
   const meld = (await client.query("SELECT betreff, dringend FROM lukas_meldungen")).rows;
@@ -102,6 +106,127 @@ try {
     {status:"erledigt",gelesen:true,antwort:null});
   const other = await client.query("INSERT INTO lukas_meldungen(betreff,text) VALUES ('Tagesbericht 16.12.2026','other') RETURNING id");
   assert.equal(await m.markReportRead(other.rows[0].id),false);
+
+  // A local calendar day may have 23 or 25 hours. The decision belongs
+  // to the Berlin date even when the process clock is elsewhere.
+  const defects = [];
+  for (const [instant, delta, expected] of [
+    ["2026-03-29T22:15:00Z", -1, "2026-03-29"],
+    ["2026-10-25T22:30:00Z", -1, "2026-10-24"],
+    ["2026-03-28T22:30:00Z", 1, "2026-03-29"],
+    ["2026-10-24T22:30:00Z", 1, "2026-10-26"],
+    ["2026-10-25T00:15:00Z", -1, "2026-10-24"],
+    ["2026-10-25T01:15:00Z", -1, "2026-10-24"],
+    ["2028-02-29T23:15:00Z", -1, "2028-02-29"],
+    ["2026-12-31T23:00:00Z", -1, "2026-12-31"],
+  ]) {
+    const actual = m.tagInDeutschland(new Date(instant), delta);
+    if (actual !== expected) defects.push({ instant, delta, expected, actual });
+  }
+  const rejected = new Date("2026-12-18T07:15:00Z");
+  await client.query(`CREATE FUNCTION reject_notice() RETURNS trigger AS $$
+    BEGIN RAISE EXCEPTION 'fixture refused notice'; END;
+    $$ LANGUAGE plpgsql;
+    CREATE TRIGGER reject_notice BEFORE INSERT ON lukas_meldungen FOR EACH ROW EXECUTE FUNCTION reject_notice()`);
+  await assert.rejects(m.tagesberichtFaellig(rejected, m.pool, mail), /fixture refused notice/);
+  const countDay = async (day) => (await client.query(
+    "SELECT count(*)::int AS n FROM lukas_tagesberichte WHERE tag = $1::date", [day])).rows[0].n;
+  if (await countDay("2026-12-17") !== 0 || mails.length !== 1) defects.push("orphaned report after insertion failed");
+  await client.query("DROP TRIGGER reject_notice ON lukas_meldungen");
+  // Five independent Node processes, each with a separate pool, all pass
+  // the existing-report read before any is allowed to insert.
+  const worker = String.raw`
+    const reports = await import(process.argv[1]);
+    const messages = [];
+    const query = async (text, args) => {
+      const result = await reports.pool.query(text, args);
+      if (text.startsWith("SELECT 1 FROM lukas_tagesberichte")) {
+        const ready = new Promise(resolve => process.once("message", resolve));
+        process.send("ready");
+        await ready;
+      }
+      return result;
+    };
+    try {
+      const text = await reports.tagesberichtFaellig(new Date(process.argv[2]),
+        { query }, async (...args) => { messages.push(args); });
+      process.send({ written: !!text, messages });
+    } finally {
+      await reports.pool.end();
+      process.disconnect();
+    }
+  `;
+  const contenders = [];
+  let ready = 0;
+  const race = () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", worker, pathToFileURL(out).href, rejected.toISOString()],
+      { stdio: ["ignore", "ignore", "inherit", "ipc"], timeout: 30000 });
+    contenders.push(child);
+    let response;
+    child.on("error", reject);
+    child.on("message", result => {
+      if (result === "ready") {
+        if (++ready === 5) for (const runner of contenders) runner.send("go");
+      } else response = result;
+    });
+    child.on("close", code => {
+      if (code !== 0 || !response) return reject(new Error("Local report writer failed"));
+      resolve(response);
+    });
+  });
+  const restarts = await Promise.all(Array.from({ length: 5 }, race));
+  assert.equal(ready, 5);
+  for (const result of restarts) mails.push(...result.messages);
+  if (restarts.filter(result => result.written).length !== 1 || mails.length !== 2 ||
+      (await client.query("SELECT id FROM lukas_meldungen WHERE betreff='Tagesbericht 17.12.2026'")).rowCount !== 1)
+    defects.push("missed or duplicated report after a restart");
+  const skipped = new Date("2026-12-19T07:30:00Z");
+  for (const mode of ["off", "false", "0", "no", "AUS", "aus"]) {
+    process.env.LUKAS_TAGESBERICHT = mode;
+    if (await m.tagesberichtFaellig(skipped, m.pool, mail)) defects.push("disabled report sent");
+  }
+  delete process.env.LUKAS_TAGESBERICHT;
+  for (const [index, hour] of ["NaN", "7.5", "-1", "25", "0x0"].entries()) {
+    process.env.LUKAS_TAGESBERICHT_STUNDE = hour;
+    if (await m.tagesberichtFaellig(new Date(Date.UTC(2026, 11, 20 + index, 2)), m.pool, mail))
+      defects.push("invalid hour sent early " + hour);
+  }
+  delete process.env.LUKAS_TAGESBERICHT_STUNDE;
+  // A change to the installation language does not invalidate older reports.
+  process.env.LUKAS_DAILY_REPORT_LANGUAGE = "en";
+  const english = await m.tagesberichtFaellig(new Date("2026-12-25T09:00:00Z"), m.pool, mail);
+  const englishId = (await client.query("SELECT id FROM lukas_meldungen WHERE betreff='Daily report 2026-12-24'")).rows[0]?.id;
+  if (!english?.startsWith("Daily report for 2026-12-24\n") || !english.includes("No numeric claims flagged")
+      || !english.includes("Model calls") || /FREELING|Abandonment|MODELLAUFRUFE|keine/i.test(english)
+      || mails.at(-1)?.[1] !== "Lukas: Daily report 2026-12-24") defects.push("missing English report");
+  const full = await m.erstelleTagesbericht(TAG);
+  if (!full.includes("Approvals") || !full.includes("1 successful") || !full.includes("1 uncertain")
+      || !full.includes("1,500 input") || !full.includes("300 output")
+      || !full.includes("800 Euro") || !full.includes("12 website") || full.includes("Abandonment"))
+    defects.push("untranslated totals");
+  delete process.env.LUKAS_DAILY_REPORT_LANGUAGE;
+  if (!englishId || !await m.markReportRead(englishId) || await m.markReportRead(englishId))
+    defects.push("English report cannot be marked read exactly once");
+  if (defects.length) console.error("Daily report defects", JSON.stringify(defects));
+  assert.deepEqual(defects, []);
+  console.log("Verified Berlin calendar boundaries, atomic notices, five competing workers, off switches and English reports.");
+
+  // A copied title in a different language cannot turn a notification
+  // into a report. A lost provider response must not trigger resubmission.
+  const mixed = await client.query(
+    "INSERT INTO lukas_meldungen(betreff,text) VALUES ('Daily report 2026-12-16',$1) RETURNING id", [text]);
+  assert.equal(await m.markReportRead(mixed.rows[0].id), false);
+  let attempts = 0;
+  const lost = async () => { attempts++; throw new Error("synthetic delivery status unknown"); };
+  const morning = new Date("2026-12-27T06:00:00Z");
+  process.env.LUKAS_TAGESBERICHT_STUNDE = "07";
+  assert.ok(await m.tagesberichtFaellig(morning, m.pool, lost));
+  assert.equal(await m.tagesberichtFaellig(morning, m.pool, lost), null);
+  assert.equal(attempts, 1);
+  assert.equal(await countDay("2026-12-26"), 1);
+  assert.equal((await client.query("SELECT id FROM lukas_meldungen WHERE betreff='Tagesbericht 26.12.2026'")).rowCount,1);
+  delete process.env.LUKAS_TAGESBERICHT_STUNDE;
+  console.log("Verified mixed-title refusal, leading-zero hour and unknown email delivery without retries.");
 
   // Local router and migrated database. Auth is covered separately by check-phone-enquiry-routes.
   const app = express(); app.use(express.json(),m.router);
@@ -150,7 +275,7 @@ try {
 
   console.log("PASS Daily Report (PostgreSQL): Daily Border Berlin, Actions/Approvals/Canals/Funds/Consumption, Hour, exactly one report at two instances, Message and Mail, Capture");
 } catch (e) {
-  console.error("TESTFEHLER:", e?.message); console.error(String(e?.stack).split("\n").filter((l) => l.includes(" at ")).slice(0, 3).join("\n")); process.exitCode = 1;
+  console.error("Test failed", e?.message); console.error(String(e?.stack).split("\n").filter((l) => l.includes(" at ")).slice(0, 3).join("\n")); process.exitCode = 1;
 } finally {
   server?.close();
   if (m) await m.pool.end().catch(() => {});

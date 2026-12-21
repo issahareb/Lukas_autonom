@@ -168,8 +168,11 @@ The shared model client does not grant access to all Personal tools.
 - `LUKAS_SUPERVISION` · `LUKAS_REVIEW_MODELS` — Select a second model for review. Its calls can incur charges.
 - `LUKAS_GOAL_EVENTS_ONLY` — Permit only the supervised goal-event exception during a pause. The emergency stop still applies.
 - `LUKAS_STABILE_WERKZEUGE_MAX` · `LUKAS_LESE_CACHE_TTL_MS` — Set the size of the stable tool set and the read-cache lifetime.
-- `LUKAS_ALARM_EMAIL` · `LUKAS_TAGESBERICHT_EMAIL` — Configure urgent alerts and delivery of the daily report.
-- `LUKAS_TAGESBERICHT_STUNDE` — Set the hour in German local time (default 7 am). `LUKAS_TAGESBERICHT=aus` turns the report off.
+- Set `LUKAS_ALARM_EMAIL` for urgent alerts.
+- Personal generates a daily inbox report from stored records. It uses no model. **Mark as read** closes the notification without queuing a reply or granting approval. Model totals describe the previous Berlin calendar day. A quiet report means the numeric filter logged no exceptions. It cannot certify every statement.
+- Set `LUKAS_DAILY_REPORT_LANGUAGE=en` for English headings and ISO dates. German (`de`) is the default. Original evidence and previous reports keep their language.
+- Set `LUKAS_TAGESBERICHT_STUNDE` to an integer from 0 to 23 in Berlin time. The default is 7. An invalid value pauses reports. `LUKAS_TAGESBERICHT=off` or `aus` disables them. The service checks after startup and every 15 minutes. It handles the previous calendar date when due, including 23- and 25-hour days. It does not backfill earlier missing dates.
+- The report and inbox notification are saved together. Set `LUKAS_TAGESBERICHT_EMAIL` only for an authorized recipient. This optional copy can include contact details, tool results, approval previews and transcript excerpts. The winning writer attempts email after committing. A crash or uncertain provider response can leave the inbox report without a delivered email. There is no automatic resend.
 - `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Provide initial profile and company settings.
 - `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · [`LUKAS_PROJECTS`](../project-context.md) · `LUKAS_PROJEKTE` — Configure website analytics and project recognition.
 - `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Control the widget, optional follow-up calls, sales origins and enquiry destination.

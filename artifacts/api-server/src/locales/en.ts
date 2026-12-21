@@ -472,23 +472,23 @@ export const libDailyBudgetMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libDailyBudgetMessages]: typeof import("./de").libDailyBudgetMessages[K] extends string ? string : typeof import("./de").libDailyBudgetMessages[K] };
 
 export const libDailyReportMessages = {
+  none: "none",
   noneRequested: "none requested",
-  factCheckCount: (value0: string, value1: string) => `${value0} statements intercepted in chat, ${value1} spoken over the phone`,
-  allFiguresSourced: "No figures without a source",
-  createDailyReportExternalActions: (value0: string, value1: string) => `EXTERNAL ACTIONS: ${value0} ${value1}`,
-  createDailyReportMore: (value0: string) => `  ... and ${value0} more`,
-  createDailyReportUnclearOutcomePleaseClarifyDashboard: (value0: string) => `  ! ${value0} with unclear outcome: please clarify in the dashboard under Actions.`,
-  createDailyReportFreelingNowOpen: (value0: string, value1: string) => `FREELING: ${value0} ; now open: ${value1}`,
-  createDailyReportWithoutAbandonmentCustomersResponsesWebsite: (value0: string) => `WITHOUT Abandonment with Customers: ${value0} responses in the website chat, `,
-  createDailyReportIncomingOutgoingCallsRecordedPhone: (value0: string, value1: string, value2: string) => `${value0} incoming and ${value1} outgoing calls, ${value2} recorded phone requests.`,
-  createDailyReportFactTest: (value0: string) => `FACT TEST: ${value0}`,
-  createDailyReportPhonePleaseCheckWithoutSource: (value0: string, value1: string) => `  ! Phone, please check: “${value0}” (without source: ${value1} )`,
-  createDailyReportChatNotSentWithoutSource: (value0: string, value1: string) => `  - Chat, not sent: "${value0}" (without source: ${value1} )`,
-  createDailyReportDailyReportGeneratedDatabaseWithout: (value0: string, value1: string, value2: string, value3: string) => `Daily report for ${value0}.${value1}.${value2}
-
-${value3}
-
-Generated from the database, without model. Details in the dashboard.`,
+  flagged: (chat: string, phone: string) => `Withheld in chat ${chat} · spoken statements to review ${phone}`,
+  noFlags: "No numeric claims flagged",
+  actions: (total: string, details: string) => `External actions · ${total}${details}`,
+  more: (count: string) => `  … and ${count} more`,
+  uncertain: (count: string) => `  ! Review ${count} uncertain outcomes under Actions in the dashboard.`,
+  approvals: (summary: string, pending: string) => `Approvals · ${summary} · currently pending ${pending}`,
+  activity: (web: string, incoming: string, outgoing: string, enquiries: string) =>
+    `Customer contact\n${web} website replies · incoming calls ${incoming} · outgoing calls ${outgoing} · phone requests ${enquiries}`,
+  check: (summary: string) => `Numeric claims\n${summary}`,
+  phone: (sentence: string, numbers: string) => `  ! Spoken on the phone “${sentence}” (unverified · ${numbers})`,
+  chat: (sentence: string, numbers: string) => `  - Withheld in chat “${sentence}” (unverified · ${numbers})`,
+  usage: (calls: string, input: string, output: string) => `Model calls · ${calls} (${input} input tokens, ${output} output tokens)`,
+  title: (date: string) => `Daily report ${date}`,
+  report: (date: string, body: string) =>
+    `Daily report for ${date}\n\n${body}\n\nGenerated from database records without a model call. See the dashboard for details.`,
 } as const satisfies { [K in keyof typeof import("./de").libDailyReportMessages]: typeof import("./de").libDailyReportMessages[K] extends string ? string : typeof import("./de").libDailyReportMessages[K] };
 
 export const libEmailMessages = {

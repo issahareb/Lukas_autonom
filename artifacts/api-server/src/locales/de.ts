@@ -472,23 +472,23 @@ export const libDailyBudgetMessages = {
 } as const;
 
 export const libDailyReportMessages = {
+  none: "keine",
   noneRequested: "keine angefragt",
-  factCheckCount: (value0: string, value1: string) => `${value0} Sätze im Chat abgefangen, ${value1} am Telefon gesagt`,
-  allFiguresSourced: "keine Zahl ohne Quelle",
-  createDailyReportExternalActions: (value0: string, value1: string) => `AKTIONEN MIT WIRKUNG NACH AUSSEN: ${value0}${value1}`,
-  createDailyReportMore: (value0: string) => `  … und ${value0} weitere`,
-  createDailyReportUnclearOutcomePleaseClarifyDashboard: (value0: string) => `  ! ${value0} mit unklarem Ausgang: bitte im Dashboard unter Aktionen klären.`,
-  createDailyReportFreelingNowOpen: (value0: string, value1: string) => `FREIGABEN: ${value0}; jetzt offen: ${value1}`,
-  createDailyReportWithoutAbandonmentCustomersResponsesWebsite: (value0: string) => `OHNE FREIGABE MIT KUNDEN: ${value0} Antworten im Website-Chat, `,
-  createDailyReportIncomingOutgoingCallsRecordedPhone: (value0: string, value1: string, value2: string) => `${value0} eingehende und ${value1} ausgehende Anrufe, ${value2} aufgenommene Telefonanfragen.`,
-  createDailyReportFactTest: (value0: string) => `FAKTENPRÜFUNG: ${value0}`,
-  createDailyReportPhonePleaseCheckWithoutSource: (value0: string, value1: string) => `  ! Telefon, bitte nachprüfen: „${value0}“ (ohne Quelle: ${value1})`,
-  createDailyReportChatNotSentWithoutSource: (value0: string, value1: string) => `  - Chat, nicht gesendet: „${value0}“ (ohne Quelle: ${value1})`,
-  createDailyReportDailyReportGeneratedDatabaseWithout: (value0: string, value1: string, value2: string, value3: string) => `Tagesbericht für ${value0}.${value1}.${value2}
-
-${value3}
-
-Erzeugt aus der Datenbank, ohne Modell. Details im Dashboard.`,
+  flagged: (chat: string, phone: string) => `Im Chat zurückgehalten ${chat} · nach dem Telefonat zu prüfen ${phone}`,
+  noFlags: "Keine Zahlen zur Prüfung markiert",
+  actions: (total: string, details: string) => `AKTIONEN MIT WIRKUNG NACH AUSSEN: ${total}${details}`,
+  more: (count: string) => `  … und ${count} weitere`,
+  uncertain: (count: string) => `  ! ${count} mit unklarem Ausgang. Bitte im Dashboard unter Aktionen klären.`,
+  approvals: (summary: string, pending: string) => `FREIGABEN: ${summary} · jetzt offen ${pending}`,
+  activity: (web: string, incoming: string, outgoing: string, enquiries: string) =>
+    `KUNDENKONTAKT\nWebsite-Antworten ${web} · Anrufe eingehend ${incoming} · ausgehend ${outgoing} · Telefonanfragen ${enquiries}`,
+  check: (summary: string) => `ZAHLENPRÜFUNG\n${summary}`,
+  phone: (sentence: string, numbers: string) => `  ! Am Telefon gesagt „${sentence}“ (nicht belegt · ${numbers})`,
+  chat: (sentence: string, numbers: string) => `  - Im Chat zurückgehalten „${sentence}“ (nicht belegt · ${numbers})`,
+  usage: (calls: string, input: string, output: string) => `MODELLAUFRUFE: ${calls} (${input} Token rein, ${output} raus)`,
+  title: (date: string) => `Tagesbericht ${date}`,
+  report: (date: string, body: string) =>
+    `Tagesbericht für ${date}\n\n${body}\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard.`,
 } as const;
 
 export const libEmailMessages = {

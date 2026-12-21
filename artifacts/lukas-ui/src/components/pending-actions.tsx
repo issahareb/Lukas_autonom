@@ -62,7 +62,7 @@ const TIER_STYLE: Record<string, string> = {
 // Both entry points show the same risk words and preserve original arguments.
 function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) {
   const { t, locale, sprache: language } = useLanguage();
-  const [failed, setFailed] = useState<"reply" | "decision" | null>(null);
+  const [failed, setFailed] = useState<"reply" | "report" | "decision" | null>(null);
   const [stale, setStale] = useState(false);
   const [dataValue, setData] = useState<Pending | null>(null);
   const [drafts, setDrafts] = useState<Record<number, string>>({});
@@ -108,7 +108,7 @@ function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) 
       await load();
       void updatePending();
     } catch {
-      setFailed("reply");
+      setFailed(report ? "report" : "reply");
     } finally {
       setBusy(null);
     }
@@ -138,6 +138,7 @@ function PendingOnYou({ kompakt: compact = false }: { kompakt?: boolean } = {}) 
 
   const alert = (failed || stale) && (
     <p role="alert" className="text-sm text-[color:var(--warn)]">
+      {failed === "report" && t("Could not mark report as read.")}
       {failed === "reply" && t("Reply unconfirmed. Your draft is still here. Check the history before sending it again.")}
       {failed === "decision" && t("Decision unconfirmed. Check the current status before trying again.")}
       {stale && <>{" "}{t("Could not load the current status.")}</>}
