@@ -38,6 +38,13 @@ after an expired report, or a new conflict, raises a fresh notice if the earlier
 one was closed. A duplicate of the same outcome remains acknowledged. Review the
 current SMS status when an older notice is still open. A later report may have clarified it.
 
+At startup and every five minutes, the action ledger checks for interrupted
+submissions and missing alerts. If a submission has a stored link to the exact
+SMS, this check can repair a missed warning after a crash or a database outage.
+It preserves the action hold and any read acknowledgement. An interrupted action
+without a message link keeps its generic warning. The recovery step never calls
+ClickSend, infers a recipient from message text or submits another message.
+
 Before committing a report, the server checks the stored message reference,
 status code, delivery time, lookup time and notice link. It also checks the
 contents of any newly created notice. If a database write is suppressed or
@@ -177,6 +184,9 @@ the test harness, run these checks from the repository root.
 
 ```sh
 node artifacts/api-server/bench/regression/sms-delivery.mjs
+node artifacts/api-server/bench/regression/sms-submission-crash.mjs
+node artifacts/api-server/bench/regression/automatic-notices.mjs
+node artifacts/api-server/bench/regression/alert-batches.mjs
 node artifacts/api-server/bench/regression/message-channel.mjs
 node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
 node --test lib/db/parallel-deploy.test.mjs

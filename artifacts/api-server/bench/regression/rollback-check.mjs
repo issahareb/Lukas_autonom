@@ -48,6 +48,12 @@ try {
     const different = run(url, "personal", dummy, 2);
     assert.deepEqual(different.holds, ["TARGET_MIGRATIONS", "ACTION_CONTRACT_CHANGED"]);
     assert(different.changed.includes("lib/db/deploy.mjs"));
+    for (const file of [
+      "lib/sms-delivery.ts", "lib/notification-transaction.ts", "lib/notification-policy.ts",
+      "lib/notify.ts", "lib/merge-notifications.ts", "lib/daily-report.ts", "lib/alarm.ts", "routes/lukas.ts",
+    ]) {
+      assert(different.changed.includes("artifacts/api-server/src/" + file), "Unprotected notification code: " + file);
+    }
     await sql(`INSERT INTO lukas_code_proposals(repo,title,summary,files,status)
       VALUES ('fixture/repo','private-test-value','staged','[]','applying'),
         ('fixture/repo','private-test-value','check','[]','uncertain'),

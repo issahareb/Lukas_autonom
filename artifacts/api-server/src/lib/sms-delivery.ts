@@ -18,6 +18,7 @@ function signalOf(reference: string) {
 const columns = `id, nummer, quelle, anbieter_id, created_at, delivery_state, delivery_code,
   delivery_at, delivery_notice_id, richtung, status`;
 type Row = SentMessage & { richtung: string; status: string };
+type NoticeSource = Pick<Row, "id" | "status" | "delivery_notice_id">;
 
 export function receiptToken(): string | null {
   const token = process.env.LUKAS_CLICKSEND_RECEIPT_TOKEN?.trim();
@@ -35,7 +36,7 @@ export function receiptToken(): string | null {
 
 /** Call with the SMS row locked. Do not copy private text, addresses, IDs
  * from the provider or raw errors into dashboard and optional alarm emails. */
-async function alert(client: PoolClient, row: Row, changed = false): Promise<number> {
+async function alert(client: PoolClient, row: NoticeSource, changed = false): Promise<number> {
   const subject = `SMS #${row.id}`;
   if (row.delivery_notice_id != null) {
     if (!changed) return row.delivery_notice_id;
@@ -83,6 +84,49 @@ export async function alertSmsProblem(id: number) {
     );
     if (rows[0]) await alert(client, rows[0]);
   });
+}
+
+/** The existing ledger sweep also repairs missing links after a notification
+ * outage. Look only at bound submissions. A read alert stays linked, so a
+ * later sweep will never reopen it. Nothing here contacts the gateway. */
+export async function recoverSmsAlerts() {
+  // Bound this pass to messages already present. Release row locks between
+  // batches and keep moving even when every alert in a batch fails.
+  const ceiling = (await pool.query<{ id: number | null }>("SELECT max(id) AS id FROM lukas_sms")).rows[0].id;
+  let after = 0;
+  let created = 0;
+  let failed = 0;
+  while (ceiling != null && after < ceiling) {
+    const batch = await transaction(async (client) => {
+      const { rows } = await client.query<NoticeSource>(
+        `SELECT s.id, s.status, s.delivery_notice_id
+         FROM lukas_sms s JOIN lukas_aktionen a ON a.id=s.action_id
+         WHERE s.id > $1 AND s.id <= $2 AND a.werkzeug='send_sms'
+           AND s.richtung='raus' AND s.delivery_notice_id IS NULL
+           AND (a.status='unklar'
+             OR (a.status='fehlgeschlagen' AND s.status NOT IN ('SUCCESS','offen')))
+         ORDER BY s.id LIMIT 100 FOR UPDATE OF s, a SKIP LOCKED`,
+        [after, ceiling],
+      );
+      let errors = 0;
+      for (const row of rows) {
+        await client.query("SAVEPOINT before_sms_notice");
+        try {
+          await alert(client, row);
+        } catch {
+          await client.query("ROLLBACK TO SAVEPOINT before_sms_notice");
+          errors++;
+        }
+        await client.query("RELEASE SAVEPOINT before_sms_notice");
+      }
+      return { size: rows.length, last: rows.at(-1)?.id, errors };
+    });
+    created += batch.size - batch.errors;
+    failed += batch.errors;
+    if (batch.size < 100 || batch.last == null) break;
+    after = batch.last;
+  }
+  return { created, failed };
 }
 
 /** Matching title text is insufficient. Only attach links backed by the row
