@@ -47,7 +47,7 @@ The detailed English guides include translated historical reports. For current d
 | [BENCHMARK.md](BENCHMARK.md) | LUKAS BENCH: own tasks and how they are scored |
 | [benchmark-costs.md](benchmark-costs.md) | Claw-SWE-Bench cost by the leaderboard formula |
 | [engineering/PAWBENCH.md](engineering/PAWBENCH.md) | PawBench pre-registration |
-| [engineering/BENCH-PLAN.md](engineering/BENCH-PLAN.md) | Next benchmarks: TheAgentCompany, τ²-Bench, LongMemEval, own office cases |
+| [engineering/BENCH-PLAN.md](engineering/BENCH-PLAN.md) | Agency cases, τ² conversation review and planned evaluations |
 | [../artifacts/api-server/bench/swe/](../artifacts/api-server/bench/swe/README.md) | SWE-bench adapter, runs and results |
 
 ## Channels and integrations
