@@ -293,6 +293,10 @@ describe("Gehirnansicht", () => {
     });
     const user = userEvent.setup(),
       { unmount } = render(<BrainPage />);
+    // Wait for the worker result first. Scanning every accessible button
+    // while the scene is still loading can block the queued layout callback.
+    await waitFor(() => expect(createScene).toHaveBeenCalled());
+    expect(workers.length).toBeGreaterThan(0);
     await user.click(
       await screen.findByRole("button", { name: "Einträge anzeigen" }),
     );
