@@ -32,6 +32,32 @@ Use a fresh private directory. Review the [worker](agent.mjs) and
 digest of every other file in the kit. A digest from the same download site
 detects corruption. Independently compare with a revision you trust.
 
+### Compare the download before using it
+
+Keep the download unopened next to a separate, clean L.U.K.A.S. source folder.
+Obtain the full commit ID and original source independently. Confirm the
+revision you intend to review. Inspect the [build script](https://github.com/issahareb/Lukas_autonom/blob/main/bench/build_review.py)
+at that revision. Run the copy from **your trusted checkout** with the
+original LF line endings. On Windows, use `py -3` in place of `python3`.
+
+```sh
+python3 -I -S -B bench/build_review.py --check-starter ../prepare.py
+python3 -I -S -B bench/build_review.py --revision FULL_COMMIT_ID --check-zip ../DOWNLOADED_FILENAME.zip
+```
+
+Choose the line for your download. For the ZIP, substitute the complete
+40-character revision and the downloaded filename. Both checks work offline.
+They read bounded bytes without running, importing or extracting the download.
+The ZIP check rebuilds in memory. A successful check prints `MATCH` and
+the SHA-256 digest. If it prints `HOLD` or exits with an error, stop.
+Confirm the version and line endings before downloading a new copy.
+
+`MATCH` establishes byte equality with your local source. It cannot certify
+the origin or safety of the local source itself. The ZIP builder takes the
+commit as a label and never queries Git. The starter carries no commit label.
+
+### Run the local checks
+
 From the extracted folder or project root, use Python 3.11+ and Node.js
 22.18+ or 24 on your PATH. Prefer a current supported security release.
 No pip, npm, API token, model download or cloud service is needed.
@@ -255,10 +281,7 @@ provider charges, judge and hosting costs. Store raw evidence under your own
 control. Inspect and redact before sharing any output. There is no automatic
 upload. Follow the [independent review protocol](https://github.com/issahareb/Lukas_autonom/blob/main/docs/benchmarks/README.md#independent-run).
 
-To rebuild the ZIP, start from a clean checkout of the exact 40-character
-revision in its manifest, using unchanged LF source bytes. Run
-`python3 -I -S -B bench/build_review.py --revision YOUR_FULL_COMMIT` and
-compare its printed SHA-256 with the downloaded file. The builder uses an
-explicit file list, fixed archive timestamps and uncompressed bytes. The
-commit is a label supplied to the builder. A matching rebuild from trusted
-source is stronger evidence than the label alone.
+To produce a separate copy of the kit from a trusted source tree, run
+`python3 -I -S -B bench/build_review.py --revision YOUR_FULL_COMMIT`.
+The builder uses a fixed file list, timestamps and uncompressed bytes.
+It creates a new file in the current directory and refuses to overwrite a file.
