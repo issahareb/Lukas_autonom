@@ -32,7 +32,7 @@
         </svg>
         L.U.K.A.S.
       </a>
-      <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/README.md">Reviewer guide</a>
+      <a href="https://github.com/issahareb/Lukas_autonom/blob/0689320160ab0cc6a9b4df46dc1ac672becc3923/bench/README.md">Reviewer guide</a>
     </header>
     <main>
       <p class="eyebrow">Independent review</p>
@@ -40,10 +40,11 @@
       <p class="intro">
         Choose a project or paste a public link. Get a command to download the
         reviewed source on your own computer.
+        <a href="#adapter">Already have the benchmark?</a>
       </p>
       <noscript
         >JavaScript is off.
-        <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/README.md"
+        <a href="https://github.com/issahareb/Lukas_autonom/blob/0689320160ab0cc6a9b4df46dc1ac672becc3923/bench/README.md"
           >Follow the command-line guide.</a
         ></noscript
       >
@@ -122,7 +123,7 @@
               </svg>
               Save prepare.py
             </a>
-            <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/prepare.py">Read source</a>
+            <a href="https://github.com/issahareb/Lukas_autonom/blob/0689320160ab0cc6a9b4df46dc1ac672becc3923/bench/prepare.py">Read source</a>
           </div>
           <h2><span>2</span>Run from that folder</h2>
           <div class="platform" role="group" aria-label="Operating system">
@@ -141,6 +142,32 @@
           <p class="note" id="next"></p>
         </div>
       </section>
+      <section class="kit" id="adapter" aria-labelledby="kit-title">
+        <div>
+          <h2 id="kit-title">Connect your own model</h2>
+          <p>
+            Optional L.U.K.A.S. adapter with readable source and offline checks.
+            Use a local model or a gateway you control. No sign-up or key
+            submission.
+          </p>
+          <p>
+            Includes the tool-call interface, τ² and restricted Harbor file
+            checks.
+            <a href="https://github.com/issahareb/Lukas_autonom/blob/0689320160ab0cc6a9b4df46dc1ac672becc3923/artifacts/api-server/bench/swe/claw/README.md"
+              >Claw-SWE setup</a
+            >
+            uses the full repository.
+          </p>
+        </div>
+        <div class="kit-links">
+          <a id="kit" class="primary" href="lukas-review-0689320160ab.zip" download="lukas-review-0689320160ab.zip"
+            >Get adapter ZIP · 356 KB</a
+          >
+          <a id="kit-guide" href="https://github.com/issahareb/Lukas_autonom/blob/0689320160ab0cc6a9b4df46dc1ac672becc3923/bench/REVIEW.md"
+            >Review source and setup</a
+          >
+        </div>
+      </section>
       <details>
         <summary>What can leave my computer?</summary>
         <p>
@@ -153,18 +180,25 @@
           The starter never installs dependencies, runs task code, contacts a
           model or reports results. A separate evaluation can incur provider
           costs and send prompts to your chosen model. Check the
-          <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/README.md">reviewer guide</a> first.
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/0689320160ab0cc6a9b4df46dc1ac672becc3923/bench/README.md">reviewer guide</a> first.
         </p>
       </details>
       <details>
-        <summary>Verify the downloaded file</summary>
+        <summary>Verify the downloads</summary>
         <p>
           Compare the SHA-256 digest of <code>prepare.py</code> with the value
           below and confirm the source in
-          <a href="https://github.com/issahareb/Lukas_autonom/blob/6b1827c916fd348f27c75d2193e6298be809fb9d/bench/prepare.py">commit 6b1827c916fd</a>. A checksum
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/0689320160ab0cc6a9b4df46dc1ac672becc3923/bench/prepare.py">commit 0689320160ab</a>. A checksum
           from this page only confirms you downloaded the same file.
         </p>
-        <code class="digest">4b2544655a80e3c5962a558623fe700845abf140746497ed4e807d448a5e154c</code>
+        <code class="digest" id="script-hash">4b2544655a80e3c5962a558623fe700845abf140746497ed4e807d448a5e154c</code>
+        <p>
+          Adapter ZIP · SHA-256 ·
+          <a href="https://github.com/issahareb/Lukas_autonom/blob/0689320160ab0cc6a9b4df46dc1ac672becc3923/bench/build_review.py"
+            >Rebuild from the same commit</a
+          >
+        </p>
+        <code class="digest" id="kit-hash">69329751202c5653e9dddf059eadf24137f53d385056e333e017af9cbd7d6910</code>
       </details>
     </main>
     <footer>
