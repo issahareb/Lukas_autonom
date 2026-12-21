@@ -201,13 +201,18 @@ async function loeseIsoliert(o: CoderOptions) {
         if (Buffer.byteLength(r.out) >= 4_000_000) {
           return { text: "File exceeds the safe editor limit. Use a scoped in-container edit and inspect the diff.", ok: false };
         }
-        const n = r.out.split(alt).length - 1;
-        if (n !== 1) return { text: n === 0 ? `old_str not found in ${p}. Re-read the exact lines (whitespace matters).` : `old_str occurs ${n} times in ${p}; include more context to make it unique.`, ok: false };
-        const inhalt = r.out.replace(alt, () => neu);
+        const offset = r.out.indexOf(alt);
+        if (offset < 0) return { text: `old_str not found in ${p}. Re-read the exact lines (whitespace matters).`, ok: false };
+        // Start one character later so overlapping matches also block the edit.
+        if (r.out.indexOf(alt, offset + 1) !== -1) {
+          return { text: `old_str occurs more than once in ${p}; include more context to make it unique.`, ok: false };
+        }
+        const inhalt = r.out.slice(0, offset) + neu + r.out.slice(offset + alt.length);
         const w = await exec(`cat > ${q(p)}`, inhalt);
         if (w.code !== 0) return { text: `write failed: ${w.out.slice(0, 300)}`, ok: false };
         letzteAenderung = actionIndex;
-        const zeile = inhalt.slice(0, inhalt.indexOf(neu)).split("\n").length;
+        // The replacement can be empty or already present elsewhere in the file.
+        const zeile = r.out.slice(0, offset).split("\n").length;
         const zeilen = inhalt.split("\n");
         const von = Math.max(0, zeile - 4), bis = Math.min(zeilen.length, zeile + neu.split("\n").length + 3);
         return { text: `Edited ${p}. Lines ${von + 1}-${bis} now:\n${zeilen.slice(von, bis).map((l, i) => `${String(von + i + 1).padStart(6)}\t${l}`).join("\n")}`, ok: true };

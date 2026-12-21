@@ -42,7 +42,7 @@ async function drive(steps,opts={}){
         }
         if(command.startsWith("git status"))return {code:0,out:opts.empty?"":"M parser.go"};
         if(command==="git diff"||command==="git diff HEAD")return {code:opts.gitError?1:0,out:opts.gitError?"fatal: no checkout":opts.empty?"":"Ändern\n"};
-        if(command.startsWith("cat "))return {code:0,out:opts.truncated?"before"+"a".repeat(4_000_000):"before"};
+        if(command.startsWith("cat "))return {code:0,out:opts.truncated?"before"+"a".repeat(4_000_000):(opts.source ?? "before")};
         return {code:0,out:""};
       }});
     const result=JSON.parse(readFileSync(join(out,"result.json")));
@@ -123,6 +123,62 @@ test("a partial large file read cannot be written back as a truncated file",asyn
   const {writes}=await drive([call("str_replace",{path:"parser.go",old_str:"before",new_str:"after"})],{truncated:true});
   assert.equal(writes.length,0);
 });
+async function replaceIn(source, oldText, newText, solver) {
+  const change = call("str_replace", { path: "parser.go", old_str: oldText, new_str: newText });
+  const { writes, seen, log } = await drive([change], { source, solver });
+  const event = log.find(entry => entry.tool === "str_replace");
+  assert.ok(event, "the tool must record its decision");
+  return { writes, seen, event };
+}
+
+async function rejectOverlappingMatches(solver) {
+  for (const [source, oldText] of [["aaa", "aa"], ["ababa", "aba"], ["🍏🍏🍏", "🍏🍏"]]) {
+    const { writes, seen, event } = await replaceIn(source, oldText, "x", solver);
+    assert.equal(event.ok, false, "refuse an ambiguous edit of " + source);
+    assert.match(event.ergebnis, /include more context/i);
+    assert.deepEqual(writes, []);
+    assert.ok(!seen.some(command => command.startsWith("cat >")));
+  }
+}
+
+async function checkEditLocation(newText, solver) {
+  const lines = ["existing first", "🚲", "3", "4", "5", "6", "7", "8", "before", "after", "11", "12", "13", "14"];
+  const source = lines.join("\r\n");
+  const { writes, event } = await replaceIn(source, "before", newText, solver);
+  assert.equal(event.ok, true);
+  lines[8] = newText;
+  assert.deepEqual(writes, [lines.join("\r\n")]);
+  assert.match(event.ergebnis, /Lines 6-/);
+  assert.ok(event.ergebnis.includes("     9\t" + newText + "\r\n    10\tafter"));
+  assert.ok(!event.ergebnis.includes("     1\t"));
+}
+
+test("a replacement is ambiguous even when the candidate spans overlap", () => rejectOverlappingMatches());
+test("an empty replacement previews the edited line", () => checkEditLocation(""));
+test("a replacement already present on line one previews the new occurrence", () => checkEditLocation("existing first"));
+test("the editor keeps replacement tokens literal and preserves line endings", () => checkEditLocation("$$ $& $1 $'"));
+
+test("a multiline replacement marks the edited range even if it matches an earlier block", async () => {
+  const source = "alpha\nbeta\n3\n4\n5\n6\n7\n8\n9\none\ntwo\n11\n12\n13\n14\n15";
+  const { event, writes } = await replaceIn(source, "one\ntwo", "alpha\nbeta");
+  assert.ok(event.ok);
+  assert.deepEqual(writes, [source.replace("one\ntwo", "alpha\nbeta")]);
+  assert.match(event.ergebnis, /Lines 7-15 now:/);
+  assert.match(event.ergebnis, /    10\talpha\n    11\tbeta\n    12\t11/);
+});
+test("missing and repeated spans leave the original file alone", async () => {
+  for (const [source, reason] of [["zero", /not found/], ["abab", /more context/]]) {
+    const { writes, event } = await replaceIn(source, "ab", "next");
+    assert.equal(event.ok, false);
+    assert.deepEqual(writes, []);
+    assert.match(event.ergebnis, reason);
+  }
+  const { event, writes } = await replaceIn("baaa", "aaa", "");
+  assert.equal(event.ok, true);
+  assert.deepEqual(writes, ["b"]);
+  assert.match(event.ergebnis, /Lines 1-1 now:\n     1\tb$/);
+});
+
 test("a fixed pass can still use the ordinary successful flow without extra turns",async()=>{
   const {result,tests}=await drive([write,run,finish]);
   assert.equal(result.finish,"stop");
@@ -140,6 +196,9 @@ test("the standalone bundle runs the same tool sequence and accounts for every c
     assert.equal(coder.solveTask, coder.loeseAufgabe);
     assert.deepEqual(coder.TOOLS, TOOLS);
     assert.equal(coder.SYSTEM, SYSTEM);
+    await rejectOverlappingMatches(coder.solveTask);
+    await checkEditLocation("", coder.solveTask);
+    await checkEditLocation("existing first", coder.solveTask);
     for (const steps of [[write, run, finish], ["broke", finish]]) {
       const expected = await drive(steps);
       const actual = await drive(steps, { solver: coder.solveTask });
