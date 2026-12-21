@@ -78,13 +78,28 @@ eine kommagetrennte Domainliste ein. Prüfe Seitentext separat. Der
 [Browserdienst](../../services/browser/engine.mjs) arbeitet mit sichtbarem Text
 oder Selektoren. Verdeckte Bedienelemente können Probleme verursachen.
 
+**Eingehende Anrufe.** Die Vorlage und neu eingerichtete `lukas.env` setzen
+`LUKAS_TELEFON_STRENG=true`. Damit bleiben eingehende Gespräche im öffentlichen
+Kontext. Ohne diese Einstellung kann ein passender privater Kontakt private
+Informationen erhalten. Die eigene Nummer im Anfragepostfach dient zum Filtern.
+Prüfe den [Betreiberzugang](../phone-owner-access.md), bevor du Werkzeuge
+freischaltest. Das Skript behält vorhandene Einstellungen bei.
+
 **Hostzugriff.** Hinterlege SSH-Zugänge nur bei Bedarf für einen separaten
-Ausführungsserver. Behalte `LUKAS_EXECUTION_BACKEND=docker` und `LUKAS_HOST_EXECUTOR_ENABLED=false`.
-Das eigenständige Werkzeug für den entfernten Host besitzt eine eigene Prüfung.
-Compose und die Vorlage setzen `LUKAS_HOST_APPROVAL=true`. Fehlt diese Einstellung,
-stuft [die Richtlinie](../../artifacts/api-server/src/lib/policy.ts) den Befehl
-`execute_on_host` als R1 ein. Dann kann eine gesonderte Freigabe entfallen.
-Prüfe die Einstellung bei jeder Bereitstellung.
+Ausführungsserver. Mit `LUKAS_EXECUTION_BACKEND=docker` und
+`LUKAS_DIRECT_SSH_COMMANDS=false` bleibt der Docker-Arbeitsbereich nutzbar,
+während direkte SSH-Befehle gesperrt sind. Die Vorlage und `lukas.env` neuer
+Installationen setzen diesen Schutz. Ergänze ihn bei bestehenden Installationen
+oder manuellem Compose selbst in `lukas.env`. Fehlt der Schalter, bleibt der
+direkte SSH-Zugriff über die Richtlinie möglich. Bei gesetztem Schalter lässt
+ihn nur `true` zu. `LUKAS_HOST_EXECUTOR_ENABLED=false` deaktiviert separat
+die lokale Hostausführung über `nsenter`.
+
+Compose und die Vorlage setzen `LUKAS_HOST_APPROVAL=true`. Fehlt die Einstellung
+oder ist sie ausdrücklich `false`, stuft [die Richtlinie](../../artifacts/api-server/src/lib/policy.ts)
+direkte Hostbefehle als R1 ein. Leere und unbekannte Werte erfordern eine
+R3-Freigabe. Der Schutz gilt für die eingebauten Werkzeuge. Prüfe Konten,
+eingebundene Verzeichnisse, Netzwerkzugriff und externe Verbindungen separat.
 
 **Fremdinhalte.** Die Richtlinie prüft Not-Stopp und Werkzeugrechte.
 Lesen und interne Aktionen gehören meist zu R0 oder R1. Externe oder kritische

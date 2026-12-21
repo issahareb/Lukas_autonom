@@ -106,7 +106,7 @@ await build({
       setup(b) {
         // Keep pure dispatcher dependencies real. Mock network, policy and persistence.
         const local = new Set([
-          "./tool-selection", "./lukas-tool-catalog", "./read-cache",
+          "./tool-selection", "./lukas-tool-catalog", "./read-cache", "./host-command-policy",
           "./workspace-safety", "./workspace-calendar", "./workspace-tools",
           "./workspace-exports", "./workspace-evidence", "./email-envelope", "./mcp-contract",
         ]);

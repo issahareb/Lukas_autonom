@@ -47,6 +47,7 @@ import { emailReservation } from "./email-envelope";
 
 export { LUKAS_TOOLS } from "./lukas-tool-catalog";
 import { LUKAS_TOOLS } from "./lukas-tool-catalog";
+import { directSshBlocked } from "./host-command-policy";
 import { fetchUrl, browsePage } from "./web-reader";
 
 /*
@@ -909,7 +910,7 @@ export async function mcpFindTool(query: string): Promise<string> {
   const words = search.split(/\s+/).filter(Boolean);
   const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
-  const internal = isolated ? [] : LUKAS_TOOLS;
+  const internal = isolated ? [] : LUKAS_TOOLS.filter(t => t.type === "function" && !directSshBlocked(t.function.name));
   for (const t of internal) {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
     hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
@@ -971,7 +972,8 @@ export async function mcpCallByName(
 function withPolicyHint(
   tools: OpenAI.Chat.Completions.ChatCompletionTool[],
 ): OpenAI.Chat.Completions.ChatCompletionTool[] {
-  return tools.map((t) => {
+  // Recheck after merging the stable prefix with discovered tools.
+  return tools.filter(t => t.type !== "function" || !directSshBlocked(t.function.name)).map((t) => {
     if (t.type !== "function") return t;
     const f = (t as any).function;
     const hint = policyHint(String(f.name));

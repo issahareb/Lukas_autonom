@@ -30,11 +30,11 @@ export async function toolHarness({baselineRef,live=false}={}) {
   const schemaSource=readLocalizedSource('src/lib/lukas-tool-catalog.ts');
   const selection=fromRepo(baselineRef ? 'src/lib/werkzeug-auswahl.ts' : 'src/lib/tool-selection.ts');
   writeFileSync(join(dir,'selection.ts'),selection);
-  // Read pure workspace dependencies from the same revision as the selector.
+  // Read workspace and host policy dependencies from the selector's own revision.
   // Pinned historical versions may not contain the isolated workspace at all.
-  const workspaceImports=[...toolsSource.matchAll(/^import .+ from ["']\.\/workspace-(?:tools|safety|calendar)["'];?/gm)]
+  const workspaceImports=[...toolsSource.matchAll(/^import .+ from ["']\.\/(?:workspace-(?:tools|safety|calendar)|host-command-policy)["'];?/gm)]
     .map(match=>match[0]).join('\n');
-  for(const name of ['workspace-tools','workspace-safety','workspace-calendar']) {
+  for(const name of ['workspace-tools','workspace-safety','workspace-calendar','host-command-policy']) {
     if ((selection+workspaceImports).includes('./'+name))
       writeFileSync(join(dir,name+'.ts'),fromRepo('src/lib/'+name+'.ts'));
   }

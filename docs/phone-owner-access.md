@@ -1,45 +1,96 @@
 # Owner access on the phone
 
-Private dashboard access and public calls remain separate, and an explicitly configured owner contact can use the Lukas backend with the existing tools, such as `github_read_path` for their own code in `Lukas_autonom`, in the incoming call.
+The **personal number** in the enquiries inbox helps separate personal calls
+from customer enquiries. Saving it does not grant access to the owner's
+private context or tools.
+
+Owner access is a separate, optional feature. It can expose the same tools
+used in an authenticated dashboard conversation, including private repository
+reads. For example, an authorized caller could use `github_read_path` to read
+files in `Lukas_autonom` if that repository is connected.
 
 ## Configuration
 
-1. `LUKAS_TELEFON_OWNER_CONTACT_LOOKUP` is used exclusively for reading diagnostics: searching for the exact contact name stored, rejecting ambiguities and logging only contact ID, level and configuration status.
-2. Configure the confirmed ID in `LUKAS_TELEFON_OWNER_CONTACT_ID`. The contact must be on `privat` in the dashboard.
-3. The acceptance checks the signed incoming telephone context, the exact number assignment to the contact and its ID. Public, blocked, outgoing and unallocated calls do not receive owner tools. The Live Manager checks the internal approval and the configured ID again.
+1. Keep `LUKAS_TELEFON_STRENG=true` for public inbound calls. The
+   [example configuration](../.env.example) sets this value. A deployment
+   that omits it uses the older, less restrictive behavior.
+2. Before considering owner access, review the trust boundary. Provider
+   signatures verify the webhook delivery. Caller ID can be spoofed, so it
+   cannot prove who is speaking. The incoming number and its assignment to
+   the configured contact affect authorization. A spoken name or a display
+   name in the SIP headers cannot grant access.
+3. For a read-only lookup, set `LUKAS_TELEFON_OWNER_CONTACT_LOOKUP` to the
+   exact saved contact name. The startup check rejects ambiguous names and
+   logs the contact ID, access level and configuration status. Clear the
+   lookup after verification.
+4. Only if you accept the caller-ID risk, review the stored number and set
+   `LUKAS_TELEFON_OWNER_CONTACT_ID` to the confirmed contact ID. Its level
+   must be `privat` in the dashboard. Owner tools require strict mode to be
+   disabled. Review this decision whenever the number or contact changes.
 
-`LUKAS_TELEFON_STRENG=true` prevents authorization for incoming calls. The existing owner decision omits this switch by default: provider signatures secure delivery but do not authenticate the person behind a phone number. Access is still based on the number assignment chosen by the owner. Names from SIP headers or call statements cannot grant rights. Changes to the number of the configured contact are therefore changes to this access rule.
+The [authorization check](../artifacts/api-server/src/lib/phone-owner.ts)
+requires an unexpired, signed incoming call context, a matching number,
+the selected ID and a private contact. The live session checks the ID and
+access again. Public, blocked, unassigned and outbound calls receive no owner
+tools. Normal tool policies, approvals, spending controls and background
+pauses still apply.
 
-The existing tool policy remains effective. The unlocking of the telephone tools does not start any background runs and does not change any autonomy break. Concrete tasks are delegated to the backend; results are confirmed only after the tool result.
+## What callers hear
 
-## Start of the conversation and check
+The session requests one immediate greeting in German. The full private
+system context loads only when an authorized task reaches the backend.
+Diagnostics distinguish the greeting request, provider acknowledgement and
+first audio or text event. Acknowledgement alone cannot establish that the
+caller heard the greeting. Startup diagnostics can also check whether the
+GitHub integration can read a source file from the deployed branch.
 
-The private system context is loaded only at a backend task and does not block acceptance. The greeting is requested once in German with an explicit immediate start.
+Incoming calls can use the company knowledge marked public under **Settings →
+Company knowledge**, together with the attribution notice. Keep private
+information out of public entries. German number matching handles national,
+`+49` and `0049` forms. Existing contacts retain their access level.
 
-Logs distinguish between greeting sent, associated provider confirmation and first Audio-/Text-Ereignisse. They do not contain conversation content. A confirmation does not prove an audible output on the phone. The start diagnosis also checks whether the configured GitHub access can read a real source file from the running branch.
+## Website analytics
 
-## Company knowledge and telephone number formats
+The private dashboard and an authorized phone task both use
+`lese_website_kennzahlen`. Questions about visits, page views, scroll depth
+and time on site can select it directly. Other wording can use tool discovery.
+The default window is the last seven days. Each day is a rolling 24-hour
+interval ending at retrieval.
 
-The incoming language context contains the company knowledge marked as public (Settings → Company knowledge) and the fixed copyright notice. Public company data does not require owner approval; private memories remain separate. The number processing standardizes German domestic numbers with +49 and 0049. Existing contacts are not automatically migrated or unlocked. In the dashboard, the current number, private contact level and configured owner ID must match.
+| Source | Available days | Retrieval |
+| --- | --- | --- |
+| `LUKAS_WEBSITES` | 1, 7, 30, 90 | Dashboard SQL summary |
+| `LUKAS_WEBSITES_EXTERN` | 7, 30, 90, 180 | Fixed destination with a server-side read token |
 
-A private contact and the owner ID are separate settings, and another contact with a similar name or an oral claim of identity is not enough.
+Keep page views, sessions, form activity and saved bookings separate. Missing
+or partial measurements must remain distinguishable from measured zeroes.
 
-## Current website indicators
+## Tasks, approvals and hang-up
 
-`lese_website_kennzahlen` is available in private chat and in the server-side confirmed owner call via the same agent path. The tool selection detects viewing numbers, page views, visitor numbers, scroll depth, dwell time and analytics. Other formulations can load the tool through Discovery.
+An authorized request follows the dashboard's `runLukasTurn` path for memory,
+prompt modules, routing, tool discovery and permissions. The first delegated
+task creates a private dashboard conversation. Its ID ties messages, tool
+receipts, approvals, code proposals, browser sessions and checkpoints together.
 
-Support is provided for domains from `LUKAS_WEBSITES` (own measurement) and `LUKAS_WEBSITES_EXTERN` (third-party evaluation, only reading). The standard is the last seven days until retrieval. Own pages support 1, 7, 30 and 90 days, external 7, 30, 90 and 180 days. A day denotes a rolling 24-hour window, not an exact calendar day, output with retrieval time and time period; page views, sessions and saved bookings remain separate metrics.
+A request to call a new number needs explicit, one-time authorization for
+that destination in the current owner transcript. Earlier messages and model
+metadata cannot grant it.
 
-Own pages use the same aggregated SQL summary as the dashboard, while external pages use the exact same validated retrieval with a fixed target and server-side read token as the dashesboard proxy. Errors and incomplete answers are not shown as zero, and public callers do not receive private tool rights.
+Hanging up discards tasks still waiting to start. Work already underway can
+continue under the usual work budget, beyond the former two-minute call limit.
+Check the dashboard for the result. Say “stop” during the call or use the stop
+control in that conversation to cancel further work. Check external effects
+already in progress before trying again. After a server restart, review the
+saved checkpoints and request continuation in the dashboard.
 
-`check-website-metrics.mjs` checks selection, discovery, time periods, fresh retrievals, Nullwerte/Fehler and separation of bookings and form sessions. The integration run also runs the real PostgreSQL query with rolled-back test events. SIP regression checks the sharing of the website question to the common backend for owner and locked sessions, simulating the model and SIP provider, and not replacing a real call.
+## Verification
 
-## Full chat tool range for incoming owner calls
-
-The owner path uses the regular `runLukasTurn` without a tool or system prompt replacement. task, private reminders, prompt modules, model routing, discovery and tool policy are set up per turn as for a dashboard task. There is no telephone positive list of individual abilities. Activation requires an incoming direction in the live manager; outgoing conversations are not granted rights even with a suitable contact ID.
-
-The first delegated task will be a private dashboard conversation, where owner jobs, full responses and limited tool vouchers will be stored. The same positive conversation ID carries approvals, code suggestions, Browser-/Code-Sitzungen, and the permanent working journal. Express new call destinations use the same one-time, targeted approval parser as dashboard chat. Only the current transcribed owner words grant this approval, not archives or model metadata.
-
-Owner orders that have already been started will continue with the regular work budget even after the end of a call; the previous two-minute telephone timeout does not apply to these orders. Results appear in the dashboard, after placing no audio output. Unstarted waiting orders are discarded at the end of the call. An explicit “stop” during the call or the stop button of the same dashboard conversation ends further work; external effects that have already begun cannot be undone. When server restarts, the current orders are canceled and existing journal documents can be checked and resumed via “next” in the dashboard.
-
-Controlled tests compare 16 task families with the actual dashboard and owner backend and canonical tool catalog. Further tests will check topic change, discovery, parallel read calls, personal approvals, persistence before execution, stopping, hanging up, and failed storage. The PostgreSQL integration run checks real dashboard messages, tool vouchers and conversation-based approvals, simulating model, phone and other external effects; a real call is a separate acceptance.
+The internal comparison covers 16 families of dashboard and owner-call tasks.
+Separate checks exercise tool discovery, private and public sessions, topic
+changes, parallel reads, approval identity, persistence, failed storage,
+cancellation and hang-up. The
+[website metrics checks](../artifacts/api-server/scripts/check-website-metrics.mjs)
+cover retrieval windows, failed or incomplete data and booking counts.
+PostgreSQL integration tests exercise real storage and roll back synthetic
+analytics events. The tests use simulated models and phone providers.
+End-to-end audio and provider delivery still require a separately approved call.

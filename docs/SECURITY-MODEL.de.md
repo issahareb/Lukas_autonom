@@ -124,8 +124,8 @@ hergibt (und umgekehrt).
 | **SMS versenden** | R2 | ❌ | Dashboard | dito, unmittelbarer |
 | Link **aus einer gelesenen E-Mail** abrufen | R0→**R2** | ❌ | Dashboard | Der kürzeste Weg für eine Einschleusung: Mail gelesen, Link geholt, fremder Text im Kontext |
 | Host-Befehl, `execute_command` ohne Isolation, Anruf, Rückruf, Codevorschlag, neuer Subagent — **nachdem im selben Gespräch fremder Inhalt gelesen wurde** (Websuche, Seite, Browser, Postfach, Anfragen, fremde MCP-Werkzeuge, Subagent) | R1→**R2** für 30 Min. | ❌ | Dashboard **oder** Annas „ja“ im Chat | Eine gelesene Seite darf keinen Befehl auslösen. Ohne Fremdinhalt bleibt alles wie oben; `LUKAS_FREMDINHALT_MINUTEN=0` schaltet die Regel ab |
-| Befehl **direkt auf dem Droplet** | R1 | ✅ | nur mit `LUKAS_HOST_APPROVAL=true` → R3 | Annas ausdrückliche Entscheidung: der Droplet gehört ihm, Lukas hat dort root |
-| `execute_command`, wenn die Isolation **aus** ist | → wie Host | | | Die Einstufung hängt an der **Betriebsart**, nicht an einer Zusage: wer die Isolation abschaltet, schaltet nicht versehentlich die Freigabepflicht mit ab |
+| Befehl direkt auf dem Host | R3 mit `LUKAS_HOST_APPROVAL=true` | ❌ | Dashboard | Compose und die Vorlage setzen die Freigabe. Prüfe die wirksame Umgebung. |
+| `execute_command` ohne Container | wie Host | abhängig von der Konfiguration | wie Host | Für gewöhnliche Arbeit den isolierten Container verwenden. |
 | Unbekanntes / neues Werkzeug | **R2** | ❌ | Dashboard | *Fail closed* — wer eine Einstufung vergisst, bekommt eine Freigabepflicht, keine freie Fahrt |
 | Werkzeug eines fremden MCP-Servers | die Stufe, die Anna dem Server gab (unbekannter Server R2) | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
 
@@ -191,21 +191,18 @@ weniger als einer, dem Anna zusieht.
 Diese Liste ist so wichtig wie die davor. Wer sie nicht kennt, hält das System
 für etwas, das es nicht ist.
 
-1. **Lukas hat root auf Annas Droplet — ohne Freigabe.** Ausdrückliche
-   Entscheidung, und sie steht: der Droplet ist **leer**, dort liegt nichts
-   von Anna, und Lukas hat ohnehin root. Ein Assistent, der auf seinem
-   eigenen Rechner für jedes `apt install` fragt, ist keiner.
-   `LUKAS_HOST_APPROVAL=true` dreht es um.
-   Einzige Einschränkung: Hat Lukas im selben Gespräch gerade fremden Text
-   gelesen (Webseite, Mail, fremdes MCP-Werkzeug), braucht der nächste
-   Host-Befehl 30 Minuten lang ein „ja“ — damit nicht die Seite den Befehl
-   schreibt. Die Grundentscheidung bleibt unberührt;
-   `LUKAS_FREMDINHALT_MINUTEN=0` nimmt auch diese Einschränkung zurück.
-
-   Diese Voreinstellung wurde einmal auf Empfehlung eines externen Audits
-   umgedreht. Das war ein Fehler: eine fremde Einschätzung sticht keine
-   Entscheidung, die der Eigentümer mit Begründung getroffen hat. Wer sie
-   künftig ändern will, fragt vorher.
+1. **Direkter Hostzugriff kann weitreichende Rechte geben.** Verwende
+   einen getrennten Rechner und nur die benötigten Zugänge. Mit
+   `LUKAS_DIRECT_SSH_COMMANDS=false` kann Lukas Docker über SSH
+   verwalten, während direkte SSH-Befehle gesperrt bleiben.
+   `LUKAS_HOST_EXECUTOR_ENABLED=false` sperrt separat den lokalen
+   Zugriff über `nsenter`. Ohne
+   `LUKAS_HOST_APPROVAL=true` können direkte Hostbefehle auf R1 fallen.
+   Nach erkannten fremden Inhalten können solche Befehle im selben
+   Kontext vorübergehend R2 benötigen. Das Zeitfenster beträgt
+   standardmäßig 30 Minuten. `LUKAS_FREMDINHALT_MINUTEN=0` schaltet
+   diese Zusatzprüfung ab. Die Sandbox für `execute_command` schützt
+   nicht vor einem separat eingerichteten direkten Hostzugriff.
 2. **Der Sicherheitscode steht im Repository, und das Repository ist
    öffentlich.** Das ist kein Fehler. Was Sicherheit trägt, sind Secrets und
    Prüfungen, nicht Geheimhaltung des Codes. Was **nicht** im Repository steht:
@@ -214,13 +211,14 @@ für etwas, das es nicht ist.
    *gesetzt/FEHLT*).
 3. **Lukas darf mit Fremden reden.** Keine Werkzeuge, kein privater Kontext —
    aber reden. Das ist gewollt.
-4. **Die Tagesgrenze ist standardmäßig nur eine Warnung.** Es gibt jetzt
-   beides — ein Budget pro Zug (`LUKAS_TURN_TOKEN_BUDGET`) und einen
-   Tagesverbrauch, der Neustarts übersteht. Die harte Schwelle
-   (`LUKAS_TAGESBUDGET_STOPP`) ist aber absichtlich nicht gesetzt: ein Agent,
-   der mittags aufhört zu arbeiten, weil eine Voreinstellung griff, die
-   niemand gewählt hat, wäre schlimmer als eine hohe Rechnung. Solange sie
-   leer ist, bleibt der Modellanbieter die eigentliche Kostengrenze.
+4. **Tokenlimits und Geldbeträge sind verschiedene Grenzen.** Das
+   Zugbudget `LUKAS_TURN_TOKEN_BUDGET` und der Tageszähler erfassen
+   Verbrauch. Mit `LUKAS_TAGESBUDGET_STOPP` lässt sich eine zusätzliche
+   Sperre setzen. Bezahlte autonome Arbeit braucht ein eingerichtetes
+   Ausgabenkonto mit Obergrenzen. Für interaktive Anfragen lässt sich
+   das ebenfalls über `LUKAS_REQUIRE_MODEL_BUDGET=true` verlangen.
+   Setze zusätzlich Limits beim Anbieter. Siehe die
+   [Ausgabenregeln](engineering/BUDGET.md).
 5. **Bilder aus dem Browser landen im Modellkontext.** Sieht Lukas eine Seite,
    sieht das Modell des Anbieters sie mit. Wer eine Seite mit sensiblen Daten
    bedient, schickt sie dorthin.

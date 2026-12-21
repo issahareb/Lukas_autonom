@@ -323,6 +323,25 @@ esac
             self.assertEqual(len(list(folder.glob("*-update." + extension))), 5)
             self.assertTrue((folder / (protected + "." + extension)).is_file())
 
+    def test_new_private_install_and_explicit_operator_preferences(self):
+        self.invoke(ok=True)
+        local = self.home / "lukas.env"
+        self.assertIn("LUKAS_DIRECT_SSH_COMMANDS=false", local.read_text().splitlines())
+        self.assertIn("LUKAS_TELEFON_STRENG=true", local.read_text().splitlines())
+        choices = "LUKAS_DIRECT_SSH_COMMANDS=true\nLUKAS_TELEFON_STRENG=false\n"
+        local.write_text(choices)
+        self.invoke(ok=True, live=True, revision="b")
+        self.assertEqual(local.read_text(), choices)
+        self.invoke(ok=True, live=True, LUKAS_ROLLBACK="1")
+        self.assertEqual(local.read_text(), choices)
+
+    def test_existing_operator_file_on_first_install_is_preserved(self):
+        self.home.mkdir()
+        local = self.home / "lukas.env"
+        local.write_text("LUKAS_TELEFON_STRENG=false\n")
+        self.invoke(ok=True)
+        self.assertEqual(local.read_text(), "LUKAS_TELEFON_STRENG=false\n")
+
     def test_partial_or_ambiguous_installs_never_replace_local_files(self):
         self.home.mkdir()
         config = self.home / "docker-compose.yml"

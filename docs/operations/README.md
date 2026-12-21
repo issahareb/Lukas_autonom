@@ -76,12 +76,26 @@ or use `LUKAS_BROWSER_BILDER_SPERRE` with a comma-separated list of domains.
 Review page text separately. The [browser service](../../services/browser/engine.mjs)
 can operate on visible text or selectors. Hidden controls can be unreliable.
 
-**Host access.** Leave SSH credentials out unless a dedicated execution host is
-required. Keep `LUKAS_EXECUTION_BACKEND=docker` and `LUKAS_HOST_EXECUTOR_ENABLED=false`.
-The separate remote host tool has its own check. Compose and the example set
-`LUKAS_HOST_APPROVAL=true`. Without that setting [the policy](../../artifacts/api-server/src/lib/policy.ts)
-classifies `execute_on_host` as R1, so a separate approval may be absent.
-Verify the setting on every deployment.
+**Incoming calls.** The example and new installer-managed `lukas.env` files
+set `LUKAS_TELEFON_STRENG=true` to keep inbound calls on the public prompt.
+Without it a matched private contact can access private context. The personal
+number in the enquiries inbox is a filter. Review [owner access](../phone-owner-access.md)
+before granting tools. The installer preserves existing operator settings.
+
+**Host access.** Leave SSH credentials out unless a dedicated execution host
+is required. To use the Docker workspace while blocking direct SSH commands,
+set `LUKAS_EXECUTION_BACKEND=docker` and `LUKAS_DIRECT_SSH_COMMANDS=false`.
+The latter is set in the example and in `lukas.env` for new installations.
+When upgrading or using Compose manually, add it to `lukas.env` yourself.
+Without this setting direct SSH commands remain available to the policy layer.
+Only `true` explicitly enables them. Keep `LUKAS_HOST_EXECUTOR_ENABLED=false`
+to disable the separate local host path through `nsenter`.
+
+Compose and the example set `LUKAS_HOST_APPROVAL=true`. Without that setting
+[the policy](../../artifacts/api-server/src/lib/policy.ts) treats direct host
+commands as R1. An explicit `false` does the same. Blank or unrecognized values
+require R3 approval. This control covers built-in tools. Review shell accounts,
+mounts, network permissions and external connectors separately.
 
 **Untrusted input.** The policy checks the emergency stop and tool permissions.
 Reads and internal actions are generally R0 or R1. External or critical operations
