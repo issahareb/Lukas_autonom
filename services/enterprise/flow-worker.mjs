@@ -37,6 +37,7 @@ export async function workflows({
   policy,
   pool,
   prefs,
+  choices,
 }) {
   await q(schema);
   async function access(j) {
@@ -51,7 +52,10 @@ export async function workflows({
   }
   const reviewers = models.filter((x) => x.startsWith("openai:gpt-6"));
   async function remaining(user, members, replies = []) {
-    const settings = await prefs(user.id);
+    const [settings, available] = await Promise.all([prefs(user.id), choices(user.id)]);
+    // Check every remaining member before queuing or spending another turn.
+    if (members.some(agent => settings[agent] !== "auto" && !available.includes(settings[agent])))
+      return null;
     const used = [
       ...members.map((id) => settings[id]?.replace(/^own:/, "")),
       ...replies.map((r) => r.provider + ":" + r.model),
@@ -70,7 +74,9 @@ export async function workflows({
       )
     )
       throw Error("Verbindung fehlt");
-    if (!(await remaining(user, members)).length)
+    const reviewModels = await remaining(user, members);
+    if (!reviewModels) return { error: "Modell nicht mehr verfügbar. Bitte Modellwahl prüfen." };
+    if (!reviewModels.length)
       return {
         error:
           "Für die unabhängige Prüfung muss ein enthaltenes Modell frei bleiben. Bitte ändere die Modellwahl eines Agenten.",
@@ -150,7 +156,7 @@ export async function workflows({
       if (j.step < j.members.length) {
         const routine = await learned(q, scope(j), kind);
         const free = await remaining(user, j.members.slice(j.step), j.replies);
-        if (!free.length) throw Error("Reviewer unavailable");
+        if (!free?.length) throw Error("Reviewer unavailable");
         const result = await run(
           user,
           j.members[j.step],

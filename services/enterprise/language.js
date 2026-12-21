@@ -434,6 +434,7 @@ const enterpriseEnglish = {
   "Modellliste nicht abrufbar. Schlüssel, Projekt und Leserechte prüfen. Eine bestehende Verbindung bleibt erhalten.": "Could not retrieve models. Check the key, project and read access. Existing connections are preserved.",
   "Freigabe nur durch die Geschäftsführung.": "Only the owner can approve this.",
   "Modell nicht in der aktuellen Liste.": "Model missing from the current list.",
+  "Der Modelltest läuft bereits oder der Katalog hat sich geändert.": "Model test already in progress or catalog changed.",
   "Modelltest fehlgeschlagen. Keine Umstellung.": "Model test failed. The selection is unchanged.",
   "Aktion nicht verfügbar.": "Action unavailable.",
   "Geprüft": "Verified",

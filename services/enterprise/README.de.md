@@ -78,6 +78,23 @@ ENTERPRISE_KEY_PROVIDERS=none
 - Beide Listen vor dem ersten Kundenstart explizit setzen. Ohne die Variablen gelten zur Kompatibilität die bisherigen Möglichkeiten. Nach Änderungen den Dienst neu erstellen und gesperrte sowie erlaubte Zugriffe testen. Gesperrte Schlüssel werden nicht automatisch gelöscht. Vor Widerruf laufende Aufträge beenden, getrennt gespeicherte Geheimnisse entfernen und beim Anbieter widerrufen.
 - Betreiberzugänge, SSO, andere Anwendungen, öffentliche Demos und Telefonie separat prüfen. Diese beiden Listen steuern die genannten Enterprise-Verbindungen. Vor dem Einsatz mit Kundendaten die Freigabe, Datenwege, Löschfristen und tatsächlichen Empfänger je Modul dokumentieren. Test ohne externe Daten mit `node --import tsx services/enterprise/access-policy.test.mjs`.
 
+### Modellliste ändern
+
+Nach dem Neustart gelten die aktuell konfigurierten Basismodelle. Ist die
+gespeicherte Wahl entfallen, pausiert die Anfrage, bis der Mitarbeiter ein
+verfügbares Modell oder **Automatisch** auswählt. Prüfe alle Gruppenmitglieder.
+Frühere Startwerte erteilen keine Freigabe. Zusätzliche Katalogmodelle benötigen
+einen aktiven OpenAI-Zugang, einen gültigen Katalogeintrag und einen erfolgreich
+protokollierten Modelltest mit Freigabe der Geschäftsführung. Ein fehlgeschlagener
+Test der aktuellen Bereitstellung hat Vorrang. Der bewusst gestartete Modelltest
+kann kostenpflichtig sein. Der Neustart startet keinen solchen Test.
+
+Für rein lokale Modellnutzung setze zusätzlich `ENTERPRISE_KEY_PROVIDERS=none`,
+entferne externe Modelle aus **beiden** Modelllisten und entferne ungenutzte
+Anbieterschlüssel. Beende offene Arbeit vor der Umstellung. Prüfe nach dem
+Neustart Modellauswahl, Integrationen und andere externe Dienste getrennt.
+[Englische Betriebsanleitung](OPERATIONS.md#model-change-and-testing)
+
 ## Inbetriebnahme
 Node 22+, eigene leere PostgreSQL-Datenbank. Niemals die produktive L.U.K.A.S.-Datenbank verwenden. Grundkonfiguration über Umgebungsvariablen. Persönliche Verbindungen werden unter Plugins eingerichtet.
 - `DATABASE_URL` (dedizierte Datenbank), `ENTERPRISE_ISOLATED_DB=true`
