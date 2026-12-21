@@ -3,7 +3,7 @@
 import { libAiLiveSessionMessages as localizedCopy } from "../../locales/de";
 import type { PhoneEnquiry } from "./phone-enquiry";
 import { mitBetreiber as withOperator } from "../operator";
-import { telefonGeschaeftPrompt as phoneBusinessPrompt, telefonRueckrufKontext as phoneCallbackContext, anfragenspeicherFehlt as requestMemoryMissing } from "../business-phone";
+import { phoneBusinessContext, telefonRueckrufKontext as phoneCallbackContext, anfragenspeicherFehlt as requestMemoryMissing } from "../business-phone";
 import type { PhoneMemory, PhonePeer } from "./phone-memory";
 import type { OwnerPhoneChat } from "../owner-phone-chat";
 import { shutdownOwnerPhoneWork } from "../chat-work-state";
@@ -907,7 +907,12 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
             });
         } catch { logger.error({ phase: "enquiry_prepare_failed" }, "Phone request memory not available"); }
       }
-      const acceptSession = sessionConfig(config, false, [...phoneStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS : businessReception ? "\n\n" + await phoneBusinessPrompt() + "\n" + phoneCallbackContext(options.telefonPeer?.nummer ?? "") + (!phoneEnquiry ? requestMemoryMissing() : "") : "");
+      const business = businessReception ? await phoneBusinessContext() : undefined;
+      const brief = ownerSession ? "\n\n" + OWNER_PHONE_INSTRUCTIONS
+        : business ? "\n\n" + business.prompt + "\n" + phoneCallbackContext(options.telefonPeer?.nummer ?? "")
+          + (!phoneEnquiry ? requestMemoryMissing() : "")
+        : "";
+      const acceptSession = sessionConfig(config, false, [...phoneStartInput(options.initialCommentary), ...(phoneMemory?.input ?? [])], brief);
       await reserveDirectAttempt("openai-live", config.model, 1, "speech");
       await apiRequest(connection, "/live/sessions/" + encodeURIComponent(options.sessionId) + "/accept", {
         // Startup context is available before the first generated phoneme.
@@ -919,9 +924,9 @@ export async function acceptLiveSipSession(options: LiveSessionOptions & {
       logger.info({ ownerTools: state.options.allowTools === true, businessReception: Boolean(businessReception) }, "Telephone access mode set");
       state.phoneMemory = phoneMemory;
       state.phoneEnquiry = phoneEnquiry;
-      if (businessReception) {
-        // The source is everything Lukas has heard for this conversation (instructions, company knowledge, merit).
-        state.faktenpruefung = factsObserver([JSON.stringify(acceptSession)], (fund) => {
+      if (business) {
+        // Contact metadata, instructions and example prices do not establish commercial terms.
+        state.faktenpruefung = factsObserver(business.sources, (fund) => {
           void import("../daily-report").then(({ merkeFund: recordFund }) => recordFund("telefon", fund, false)).catch(() => {});
         });
       }

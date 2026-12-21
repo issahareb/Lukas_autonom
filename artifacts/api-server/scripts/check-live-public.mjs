@@ -33,7 +33,7 @@ writeFileSync(fixture, [
  'export const gleicherToken = (a,b) => !!a && a === b; export function recordDebugEvent(tag, error) { if (/SYNTHETIC_TICKET|VISITOR_NOTE/.test(error?.message ?? error)) state.legacyError = true; }',
  'export const erstelleRateLimiter = () => { const m = new Map(); return (req, limit, _w, bereich) => { const k = bereich + req.ip, n = (m.get(k) ?? 0) + 1; m.set(k, n); return n <= limit; }; };',
  'export const currentSalesPrompt = async () => ({prompt:"VERTRIEB_SALES KI-Telefonassistenz",offer:"",sources:[]}); export const contactCardTool = () => ({ type: "function", function: { name: "kontaktkarte" } }); export const bereinigeKontaktkarte = () => null; export const angebotAbschnitt = () => "";',
- 'export const faktenFilter = () => ({ push: (t) => t, ende: () => "" }); export const merkeFund = () => {}; export const zaehleAntwort = () => {};',
+ 'export const merkeFund = () => {}; export const zaehleAntwort = () => {};',
  'export async function createLiveWebRtcSession(options) { state.calls.push(options); state.onConnect?.(); if (state.fail) throw new Error("PRIVATE_UPSTREAM_SECRET"); return state.session; }',
  'export async function closeLiveSession(sessionId, closeToken) { state.closes.push({ sessionId, closeToken }); return sessionId === state.session.sessionId && closeToken === state.session.closeToken; }',
 ].join("\n"));
@@ -42,7 +42,7 @@ process.env.LUKAS_WIDGET_HOSTS = "portfolio.example";
 try {
   await build({ entryPoints: ["src/routes/public.ts"], bundle: true, format: "esm", platform: "node", outfile: output,
     plugins: [{ name: "public-live-fixtures", setup(b) {
-      b.onResolve({ filter: /.*/ }, args => !args.path.match(/\/locales\/(de|en)$/) && args.importer.endsWith("public.ts") ? { path: fixture } : undefined);
+      b.onResolve({ filter: /.*/ }, args => !args.path.match(/\/(locales\/(de|en)|agent\/strict-json|lib\/fact-check)$/) && args.importer.endsWith("public.ts") ? { path: fixture } : undefined);
     }}],
   });
   await import(pathToFileURL(output).href);

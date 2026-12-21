@@ -19,6 +19,7 @@ import { recordDebugEvent } from "../lib/debug-log";
 import { createLiveWebRtcSession, closeLiveSession } from "../lib/ai/live-session";
 import { erstelleRateLimiter as createRateLimiter } from "../lib/client-ip";
 import { currentSalesPrompt, contactCardTool, bereinigeKontaktkarte as cleanContactCard } from "../lib/sales";
+import { toolArguments as parseToolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { faktenFilter as factsFilter } from "../lib/fact-check";
 import { merkeFund as recordFund, zaehleAntwort as countAnswer } from "../lib/daily-report";
 
@@ -238,16 +239,13 @@ router.post("/public/chat", async (req, res) => {
       stream = await enquiry(PUBLIC_FALLBACK_MODEL);
     }
 
-    // Only the shared data and visitor turns may supply numbers. Persona,
-    // sales examples and model instructions cannot substantiate a quote.
-    const filter = factsFilter(
-      [...sources, ...visitorTurns],
-      (fund) => recordFund("web", fund, true),
-      language,
-    );
+    // Keep requests separate from terms. A visitor budget can be repeated
+    // as a budget without authorizing the same amount as our price.
+    const filter = factsFilter(sources, (fund) => recordFund("web", fund, true), language, visitorTurns);
     let full = "";
     let toolArguments = "";
     let toolName = "";
+    let toolId: string | undefined;
     let finishReason: string | null = null;
     const send = (text: string) => {
       if (!text) return;
@@ -258,11 +256,19 @@ router.post("/public/chat", async (req, res) => {
       if (chunk.usage) recordUsage(used, chunk.usage, "openai", sourceValue);
       const choice = chunk.choices[0];
       if (!choice) continue; // Usage can arrive in a final, choice-free chunk.
+      if (chunk.choices.length !== 1 || (choice.index ?? 0) !== 0) throw new Error("Ambiguous reply");
       if (finishReason) throw new Error("Unexpected content after completion");
       finishReason = choice.finish_reason ?? null;
       const delta = choice.delta;
       if (delta?.content) send(filter.push(delta.content));
       for (const call of delta?.tool_calls ?? []) {
+        // Only one card is possible. Never splice arguments across calls.
+        if (!cardTool || call.index !== 0 || (call.type && call.type !== "function") ||
+            (toolId && call.id && call.id !== toolId) ||
+            (call.function?.name && (toolName || call.function.name !== cardTool.function.name))) {
+          throw new Error("Ambiguous contact draft");
+        }
+        if (call.id) toolId = call.id;
         if (call.function?.name) toolName = call.function.name;
         if (call.function?.arguments) toolArguments += call.function.arguments;
       }
@@ -273,8 +279,18 @@ router.post("/public/chat", async (req, res) => {
     if (!cardRequested && (finishReason !== "stop" || toolName || toolArguments)) {
       throw new Error("Incomplete public reply");
     }
-    const card = cardRequested ? cleanContactCard(JSON.parse(toolArguments || "{}"), language, visitorTurns) : null;
-    if (cardRequested && !card) throw new Error("Incomplete contact card");
+    const args = cardRequested ? parseToolArguments(toolArguments) : undefined;
+    if (cardRequested && cardTool) {
+      const schema = cardTool.function.parameters;
+      if (!args || schema.required.some(key => typeof args[key] !== "string" || !args[key].trim()) ||
+          Object.entries(args).some(([key, value]) => !Object.hasOwn(schema.properties, key) || typeof value !== "string")) {
+        throw new Error("Invalid contact card");
+      }
+    }
+    const card = args ? cleanContactCard(args, language, visitorTurns) : null;
+    if (cardRequested && (!card || !filter.accepts(card.leistung) || !filter.accepts(card.zusammenfassung))) {
+      throw new Error("Unsupported contact card");
+    }
     send(filter.ende());
     if (full.trim()) countAnswer("web");
 
@@ -292,7 +308,7 @@ router.post("/public/chat", async (req, res) => {
       const suggestions = !/^(?:off|false|0|no)$/i.test(process.env.LUKAS_WIDGET_SUGGESTIONS?.trim() ?? "");
       if (!salesChat && !res.destroyed && suggestions && req.body?.suggestions !== false) {
         const suggestion = await suggestFollowUp(convo, full, res, language).catch(() => null);
-        if (suggestion && !res.destroyed) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
+        if (suggestion && !res.destroyed && filter.accepts(suggestion)) res.write(`data: ${JSON.stringify({ suggestion })}\n\n`);
       }
     }
 
