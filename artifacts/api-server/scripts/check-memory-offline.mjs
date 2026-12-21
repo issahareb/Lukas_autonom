@@ -49,6 +49,13 @@ try {
   const save=(content,category="fact")=>storage.query(
     "INSERT INTO lukas_memories(content,category,importance,created_at) VALUES($1,$2,7,current_date)",[content,category]);
   await clear();
+  await save("Project Aurora stores artifacts in /Data/Release");
+  await save("Project Aurora stores artifacts in /data/release");
+  const paths = await searchMemory("Project Aurora artifacts", 6);
+  for (const path of ["/Data/Release", "/data/release"]) {
+    assert.ok(paths.some(hit => hit.text.includes(path)), "case-sensitive path " + path);
+  }
+  await clear();
   const observe = (subject, sourceId, value = "blue") => api.upsertClaim({
     subject, sourceId, value, predicate: "colour", sourceType: "fixture",
     confidence: 0.4, evidenceLevel: 4,

@@ -75,3 +75,36 @@ test('real Chromium extracts source links from all fallback providers',async()=>
     await page.setContent('<h1>Verify you are human</h1>');assert.deepEqual(await extractSearchResults(page,'bing'),[]);
   }finally{await browser.close();}
 });
+
+test('ambiguous targets stop the plan before any click or fill in either DOM order', async () => {
+  const dir = await mkdtemp(tmpdir() + '/lukas-unique-');
+  let context;
+  const engine = createEngine(1, dir, async c => {
+    context = c;
+    await c.route('**/*', route => route.abort());
+  });
+  const run = (...schritte) => engine.run('operate', { sitzung: 'local', schritte });
+  try {
+    assert.equal((await run({ art: 'warte', ms: 1 })).ok, true);
+    const page = context.pages().at(-1);
+    const click = wahl => ({ art: 'klicke', wahl });
+    for (const ids of [['A', 'B'], ['B', 'A']]) {
+      await page.setContent(ids.map(id =>
+        `<input><button id="${id}" onclick="document.title=this.id">Details</button>`).join(''));
+      for (const step of [click('Details'), click('text=Details'), click('button'),
+                          { art: 'tippe', wahl: 'input', text: 'sample' }]) {
+        const result = await run(step, click('#B'));
+        assert.equal(result.ok, false);
+        assert.equal(result.schritte.length, 1);
+        assert.match(result.schritte[0].info, /Mehrere Treffer/);
+        assert.equal(await page.title(), '');
+        assert.deepEqual(await page.locator('input').evaluateAll(nodes => nodes.map(n => n.value)), ['', '']);
+      }
+    }
+    assert.equal((await run(click('#B'))).ok, true);
+    assert.equal(await page.title(), 'B');
+  } finally {
+    await engine.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

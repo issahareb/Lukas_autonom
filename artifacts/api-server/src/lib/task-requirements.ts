@@ -2,12 +2,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libTaskRequirementsMessages as localizedCopy } from "../locales/de";
 /**
+ * A closed-input task must explicitly restrict both sources and actions.
+ * A request to research first and merely draft the reply may still need tools.
+ */
+export function inputOnlyDraft(task = ""): boolean {
+  const text = task.trim().slice(-1200);
+  const supplied = /\b(?:nur|ausschlie(?:ß|ss)lich)\s+(?:mit |anhand |auf Basis )?(?:de[nmr] |die |dies(?:e|en) |folgende[nr]? |bereitgestellten? |gegebenen? |obigen |vorliegenden ){0,3}(?:Angaben|Informationen|Text|Daten|Material|Auftrag)\b/i;
+  const suppliedEnglish = /\b(?:use|using|based on)\s+only\s+(?:the |this |these |supplied |provided |given |following ){0,3}(?:facts|information|data|text|input|material|details|brief)\b/i;
+  const draft = /\b(?:nur (?:ein(?:en)? )?Entwurf|direkt (?:hier )?im Chat|draft only|only (?:a )?draft|reply (?:only )?in (?:the )?chat)\b/i;
+  const noEffects = /\b(?:keine externen (?:Aktionen|Zugriffe|Schritte)|keine Werkzeuge|ohne (?:externe Aktionen|Werkzeuge)|no (?:external (?:actions|access)|tools)|without (?:external actions|tools))\b/i;
+  return draft.test(text) && noEffects.test(text) && (supplied.test(text) || suppliedEnglish.test(text));
+}
+
+/**
  * A text deliverable is not an instruction to operate the systems mentioned
  * inside it. Keep this gate conservative: ambiguous or combined action requests
  * keep normal routing. Discovery and memory lookup remain available.
  */
 function isAnswerDraft(task: string): boolean {
   const text = task.trim();
+  if (inputOnlyDraft(text)) return true;
   if (!text || text.length > 6000) return false;
   const withoutProhibitions = text
     .replace(/\b(?:nicht|nichts)\s+(?:veröffentlichen|veroeffentlichen|versenden|speichern)(?:\s+oder\s+(?:veröffentlichen|veroeffentlichen|versenden|speichern))*/gi, '')

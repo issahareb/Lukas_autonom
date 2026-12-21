@@ -498,7 +498,9 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       if (hit.kind === "memory" && mirrors.has(hit.id)) return false;
       const body = hit.text.replace(/^\[[^\]]+\]\s*/, "");
       if (!consistent(body)) return false;
-      const key = body.normalize("NFC").toLowerCase();
+      // Project identifiers, paths and units can be case-sensitive.
+      // Let the consistency filter decide conflicts, not case folding.
+      const key = body.normalize("NFC");
       if (seen.has(key)) return false;
       // A graph rendering and a direct rendering of the same claim are
       // not corroboration. IDs in other tables occupy separate namespaces.

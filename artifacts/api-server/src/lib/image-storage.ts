@@ -42,7 +42,7 @@ function screenshotAllowed(url: string | undefined): boolean {
   return !lock.some((d) => host === d || host.endsWith("." + d));
 }
 
-function recordImage(conversationId: number | undefined, source: string, base64: string, mimeType = "image/jpeg"): void {
+function recordImage(conversationId: number | undefined, source: string, base64: string, mimeType = "image/jpeg", capture?: "browser"): void {
   if (conversationId === undefined || !base64) return;
   const nowValue = Date.now();
   for (const [id, list] of imageStorage) {
@@ -52,7 +52,14 @@ function recordImage(conversationId: number | undefined, source: string, base64:
   }
   const list = imageStorage.get(conversationId) ?? [];
   const typeValue = /^image\/(png|jpeg|gif|webp)$/.test(mimeType) ? mimeType : "image/jpeg";
-  list.push({ quelle: source, datenUrl: `data:${typeValue};base64,${base64}`, wann: nowValue });
+  // Refresh only an identical capture from this source in this conversation.
+  const dataUrl = `data:${typeValue};base64,${base64}`;
+  // MCP parts are positional and must keep their multiplicity.
+  if (capture === "browser") {
+    const previous = list.findIndex(image => image.quelle === source && image.datenUrl === dataUrl);
+    if (previous !== -1) list.splice(previous, 1);
+  }
+  list.push({ quelle: source, datenUrl: dataUrl, wann: nowValue });
   imageStorage.set(conversationId, list.slice(-IMAGES_PRO_ROUND));
 }
 
@@ -94,7 +101,8 @@ function takeImages(conversationId: number | undefined): { quelle: string; daten
   const list = imageStorage.get(conversationId);
   if (!list?.length) return [];
   imageStorage.delete(conversationId);
-  return list.map(({ quelle: source, datenUrl: dataUrl }) => ({ quelle: source, datenUrl: dataUrl }));
+  const now = Date.now();
+  return list.filter(image => now - image.wann < IMAGE_LIFETIME_MS).map(({ quelle: source, datenUrl: dataUrl }) => ({ quelle: source, datenUrl: dataUrl }));
 }
 
 // Preserve the existing module API for consumers.

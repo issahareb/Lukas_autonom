@@ -2,10 +2,32 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { fileOnlyWorkspace, WorkspaceExitError, workspaceSchema } from "./workspace-tools";
 import type OpenAI from "openai";
-import { istAntwortEntwurf as isAnswerDraft, requestsPublicSearch } from "./task-requirements";
+import { inputOnlyDraft, istAntwortEntwurf as isAnswerDraft, requestsPublicSearch } from "./task-requirements";
 
 const WEBSITE_METRICS = /aufrufzahl|\baufrufe\b|seitenaufruf|besucher|pageviews?|scrolltiefe|verweildauer|analytics|website.{0,30}(?:statistik|kennzahl|traffic)|(?:statistik|kennzahl|traffic).{0,30}website/i;
+// Routing hints only. Permission and approval checks still apply.
+const INBOX = /\binbox\b|\b(?:my|our)\s+(?:e-?mails?|messages)\b/i;
+const INQUIRIES = /\b(?:customer|client|sales)\s+(?:[ie]nquir(?:y|ies)|requests?)\b/i;
+const COMPANY = /\b(?:our|company|internal)\s+(?:price\s*lists?|pricing|services|company knowledge|knowledge base)\b/i;
+// Distinguish an operation inside a UI from reading its public page.
+// A locator or person mentioned in an instruction is not an approval.
+const PORTAL = /\b(?:[\p{L}-]*portal|webanwendung|webapp|dashboard|kundenmaske|web app)\b/iu;
+const UI_ACTION = /\b(?:klick\w*|tipp\w*|wähl\w*|waehl\w*|auswähl\w*|auswaehl\w*|markier\w*|trag[e]?\b.{0,80}\bein|vor(?:merk|gemerk)\w*|merk[e]?\b.{0,100}\bvor|buch\w*|reservier\w*|füll\w*|fuell\w*|click|tap|type|select|fill|book|reserve|submit|flag|mark)\b/i;
+const READ_ONLY = /\b(?:nur (?:lesen|ansehen|prüfen|erklären|beschreiben)|keine (?:Aktionen|Änderungen|Buchung|Vormerkung)|read[ -]only|do not (?:change|click|submit|book|mark|reserve)|don't (?:change|click|submit|book|mark|reserve))\b/i;
 const GROUPS: Array<[RegExp, string[]]> = [
+  [/\b(?:weather|rain forecast|temperature (?:in|for))\b/i, ["web_search"]],
+  [/\b(?:click|tap|type|fill|select|submit|sign in|log in)\b.{0,90}\b(?:browser|page|button|form|field|website)\b|\b(?:browser|page|website)\b.{0,90}\b(?:click|tap|type|fill|select|submit|sign in|log in)\b/i, ["browser_do"]],
+  [INBOX, ["email_search", "email_read"]],
+  [/\bsend\b.{0,60}\be-?mail\b|\be-?mail\s+(?:this|it|the report)\s+to\b/i, ["email_send"]],
+  [/\b(?:(?:missed|incoming|outgoing|recent) calls?|call history|phone status)\b/i, ["telefon_status"]],
+  [/\bcall[ -]?backs?\b/i, ["rueckruf_status"]],
+  [/\b(?:schedule|book|arrange|plan)\b.{0,50}\bcall[ -]?back\b|\bcall me back\b/i, ["plane_rueckruf"]],
+  [/\b(?:cancel|remove)\b.{0,50}\bcall[ -]?back\b/i, ["storniere_rueckruf"]],
+  [INQUIRIES, ["lese_anfragen"]],
+  [COMPANY, ["firmenwissen_lesen"]],
+  [/^(?:(?:please|can you|could you)\s+)?(?:remember|save in memory|keep in mind)\s+(?:my|that|this|our|I)\b/i, ["save_memory"]],
+  [/\b(?:what (?:do you|can you) (?:remember|know)|recall|remember about|my preferences)\b/i, ["query_memory"]],
+  [/\b(?:schedule|create|generate|send|run|prepare)\b.{0,90}\b(?:every (?:weekday|day|week|month|morning|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily|weekly|monthly)\b/i, ["plane_dauerauftrag"]],
   [/frage_betreiber|r[uü]ckfrag|frage? mich|entscheidungsfrage|auswahlfenster/i, ['frage_betreiber']],
   [WEBSITE_METRICS, ["lese_website_kennzahlen"]],
   [/anfrag|interessent|kunden?anliegen|leads?\b|eingegangen|eingänge|eingange|telefonnotiz|gesprächsnotiz|gespraechsnotiz|(?:anruf|telefonat).*(?:gesagt|wollt|anliegen)|(?:gesagt|wollt|anliegen).*(?:anruf|telefonat)/i, ["lese_anfragen"]],
@@ -26,7 +48,9 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/(?:stornier|absag|abbrechen).*r[uü]ckruf|r[uü]ckruf.*(?:stornier|absag|abbrechen)/i, ["storniere_rueckruf"]],
   [/fl[uü]ster|whisper|(?:sag|hinweis).*?(?:telefon|gespr[aä]ch|anruf)/i, ["telefon_hinweis"]],
   [/\bziele?\b|\bplan\b|\bplane\b|aufgab|fortschritt/i, ["create_goal", "update_goal"]],
-  [/merk|speicher/i, ["save_memory", "query_memory"]],
+  [/\b(?:merk(?:e|en)?\s+(?:dir|mir)|speicher(?:e|n)?|abspeichern|einprägen|einpraegen|remember this)\b/i, ["save_memory", "query_memory"]],
+  [/\b(?:korrektur|korrigiere|aktualisiere|ändere|aendere|correct|update)\b.{0,70}(?:ged[aä]chtnis|gedaechtnis|erinnerung|memory)\b/i, ["save_memory", "query_memory"]],
+  [/\b(?:welche\w*|wann|was|wo|which|when|what)\b.{0,100}\b(?:projekte?|projects?)\b/i, ["query_memory"]],
   [/firmenwissen|firmeninfo|unser(?:e)? (?:preise?|leistungen|angebot|referenzen)|preisliste|über (?:meine|unsere) firma/i, ["firmenwissen_lesen", "firmenwissen_speichern"]],
   [/lies_ergebnis|gekürzt|gekuerzt/i, ["lies_ergebnis"]],
   [/skill|anleitung|ablauf|checkliste|wie immer|wie letztes mal|vorgehen/i, ["skill_lesen"]],
@@ -44,7 +68,7 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/gefühl|fühl|fuehl/i, ["feel"]],
   [/gesicht|mimik|ausdruck|guck|schau.*(?:böse|boese|traurig|fröhlich)|lächel|laechel/i, ["set_expression"]],
   [/autonom|eigenständig|selbstständig|melde.*(?:betreiber|dich)|fortschritt|freigabe|blockiert/i, ["melde_dich_beim_betreiber"]],
-  [/host|vps|droplet|sandbox|\bssh\b/i, ["execute_command", "execute_on_host", "reset_sandbox"]],
+  [/\b(?:host|hosts|vps|droplet|sandbox|ssh)\b|hostsystem|hostrechner/i, ["execute_command", "execute_on_host", "reset_sandbox"]],
   [/team|agent|mitarbeiter|analyst|texter/i, ["ask_subagent", "list_subagents", "create_subagent"]],
 ];
 
@@ -55,7 +79,7 @@ export function isToolFreeTask(task: string): boolean {
 export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[], task?: string) {
   // Missing task context must never mean loading the complete catalogue.
   const text = task?.trim() ?? "";
-  if (isToolFreeTask(text)) return [];
+  if (isToolFreeTask(text) || inputOnlyDraft(text)) return [];
   if (isAnswerDraft(text)) {
     return tools.filter(t => t.type === 'function' &&
       ['mcp_find_tool', 'mcp_call', 'query_memory'].includes(t.function.name));
@@ -64,6 +88,38 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
   const names = new Set(["mcp_find_tool", "mcp_call"]);
   if (requestsPublicSearch(text)) names.add("web_search");
   for (const [pattern, group] of GROUPS) if (pattern.test(text)) group.forEach(n => names.add(n));
+  if (READ_ONLY.test(text)) names.delete("browser_do");
+  if (PORTAL.test(text)) {
+    if (UI_ACTION.test(text) && !READ_ONLY.test(text)) names.add("browser_do");
+    if (/\b(?:zeige?|lies|öffne|oeffne|prüfe|ansehen|read|open|view|inspect)\b/i.test(text)) names.add("browse_page");
+    if (/\b(?:frage? (?:zuerst |vorher )?nach|rückfrage|ask (?:me |first)|clarify)\b/i.test(text)) names.add("frage_betreiber");
+  }
+  // Prefer the sandbox for explicit local shell instructions. A filename
+  // alone or a request for documentation is not an execution request.
+  const cli = /\b(?:befehle?n?|kommandos?|konsole|kommandozeile|terminal|cli|shell|commands?|command line)\b/i;
+  const operate = /\b(?:nutze|verwende|starte|führe|fuehre|ausführen|ausfuehren|rufe?|run|execute|invoke|use|start)\b/i;
+  const noCommands = /\b(?:nicht ausführen|nicht ausfuehren|keine? (?:befehle?|kommandos?)|nur (?:erklären|beschreiben|auflisten)|do not (?:run|execute)|without (?:running|executing)|don['’]t run)\b/i.test(text);
+  if (cli.test(text) && operate.test(text) && !noCommands) names.add("execute_command");
+  if (cli.test(text) && noCommands) {
+    names.delete("execute_command");
+    names.delete("execute_on_host");
+  }
+  if (/\b(?:nur lesen|nichts speichern|nicht (?:speichern|merken)|do not (?:remember|save)|don['’]t (?:remember|save))\b/i.test(text)) names.delete("save_memory");
+  if (names.has("query_memory") && /\b(?:projekte?|projects?)\b/i.test(text) &&
+      !/\b(?:web|internet|online|recherche|public|quellen|news)\b/i.test(text)) names.delete("web_search");
+  if ((INBOX.test(text) || INQUIRIES.test(text) || COMPANY.test(text)) &&
+      !/\b(?:web|internet|online|public sources|weather)\b/i.test(text)) names.delete("web_search");
+  if (/\b(?:do not|don['’]t|never|without|no)\s+(?:actually\s+)?(?:send(?:ing)?|email(?:ing)?)\b|\b(?:draft only|only draft|nur (?:einen )?entwurf|nicht (?:senden|schicken|versenden))\b/i.test(text)) {
+    names.delete("email_send");
+    names.delete("send_sms");
+    names.delete("plane_dauerauftrag");
+  }
+  if (/\b(?:do not|don['’]t|never|without)\s+(?:schedule|scheduling|book|booking|arrange|planning|call)\b/i.test(text)) {
+    names.delete("plane_rueckruf");
+    names.delete("plane_dauerauftrag");
+  }
+  if (/\b(?:do not|don['’]t|never|without)\s+cancel(?:ling|ing)?\b/i.test(text)) names.delete("storniere_rueckruf");
+  if (/\b(?:do not|don['’]t|never|without)\s+(?:click|tap|type|fill|select|submit)\w*\b/i.test(text)) names.delete("browser_do");
   if (WEBSITE_METRICS.test(text) && !/internet|recherch|quelle|vergleich.*konkurrenz/i.test(text)) {
     names.delete("web_search"); names.delete("fetch_url");
   }
@@ -111,7 +167,7 @@ export function mergeDiscoveredTools(
 }
 
 // Preserve the established export and the wire-level tool identifiers.
-export { selectTools as waehleWerkzeuge };
+export { inputOnlyDraft, selectTools as waehleWerkzeuge };
 
 function accessError(name: string, error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error);

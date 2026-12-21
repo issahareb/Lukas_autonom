@@ -106,7 +106,7 @@ await build({
       setup(b) {
         // Keep pure dispatcher dependencies real. Mock network, policy and persistence.
         const local = new Set([
-          "./tool-selection", "./lukas-tool-catalog", "./read-cache", "./host-command-policy",
+          "./browser-receipt", "./tool-selection", "./lukas-tool-catalog", "./read-cache", "./host-command-policy",
           "./workspace-safety", "./workspace-calendar", "./workspace-tools",
           "./workspace-exports", "./workspace-evidence", "./email-envelope", "./mcp-contract",
         ]);
@@ -119,6 +119,19 @@ await build({
 });
 
 const { executeLukasTool, allLukasTools, withResultStore } = await import(out);
+{
+  const history = { stabilKey: "fixture-closed-input" };
+  assert.ok((await allLukasTools("Search the web for a recipe", undefined, history)).length);
+  const draft = "Use only the supplied facts. Draft only. No external actions.";
+  assert.deepEqual(await allLukasTools(draft, ["email_send"], history), []);
+  assert.ok((await allLukasTools("Search the web for a recipe", undefined, history)).length);
+  // The fake service returns ok:true with no step confirmations.
+  const result = await executeLukasTool("browser_do", {
+    sitzung: "fixture", schritte: [{art: "klicke", wahl: "#save"}],
+  }, { ownerDashboard: true, conversationId: 7 });
+  assert.equal(JSON.parse(result).status, "unklar");
+  assert.match(JSON.parse(result).detail, /^Fehler: Ablauf unvollständig/);
+}
 {
   const owner = { ownerDashboard: true, conversationId: 7 };
   const lookup = (args, ctx=owner) => executeLukasTool("read_code_proposal", args, ctx).then(JSON.parse);

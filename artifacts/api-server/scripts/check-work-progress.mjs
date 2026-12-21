@@ -51,6 +51,18 @@ if(process.argv[2]==='--worker'){
     assert.equal(state.rows.get('one').status,'interrupted');assert.equal(state.rows.get('one').schritte[1].status,'started');
     assert.ok(!JSON.stringify(state.rows.get('one')).includes('fixture-secret'));assert.ok(!JSON.stringify(state.rows.get('one')).includes('sk-proj-'));
     const resumed=await import(pathToFileURL(file).href+'?restart');let replayed=0;
+    for (const [scope, followup, recover] of [
+      ['continue-de', 'Setze den unterbrochenen Importauftrag fort. Prüfe den aktuellen Status.', true],
+      ['continue-en', 'Resume the unfinished job and check the result.', true],
+      ['new-target', 'Setze den letzten Auftrag fort. Sende die Daten an jemand anderen.', false],
+      ['new-subject', 'Setze den Auftrag 920 fort.', false],
+    ]) {
+      state.rows.set(scope, structuredClone(state.rows.get('one')));
+      await resumed.withWorkProgress(scope, followup, async()=>{
+        assert.equal(resumed.workProgressTask(followup),recover?'Analysiere das TypeScript Repo':followup);
+        assert.equal(resumed.workProgressContext().includes('uncertain'),recover);
+      });
+    }
     await resumed.withWorkProgress('one','weiter',async()=>{
       assert.equal(resumed.workProgressTask('weiter'),'Analysiere das TypeScript Repo');
       assert.match(resumed.workProgressContext(),/uncertain/);assert.match(resumed.workProgressContext(),/\\u003c\/work_progress\\u003e/);

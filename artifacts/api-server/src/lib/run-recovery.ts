@@ -175,12 +175,17 @@ export function recoveryNotice(interrupted: InterruptedRun[]): string | null {
 }
 
 export function formatCheckpoints(interrupted: InterruptedRun[]): string {
-  const lines = interrupted.flatMap((a) =>
-    (a.schritte ?? []).map(
-      (s, i) =>
-        `  - Lauf #${a.id}, Schritt ${s.schritt ?? i + 1}: ${s.werkzeug} ${s.ok ? "ok" : "FEHLER"}${s.kurz ? ` — ${s.kurz}` : ""}`,
-    ),
-  );
+  const lines = interrupted.flatMap((run) => {
+    const steps = run.schritte ?? [];
+    const partial = steps.some((s, i) => s.schritt !== (i ? (steps[i - 1].schritt ?? -1) + 1 : 1));
+    const entries = steps.map((s, i) => {
+      // Old excerpts may come from untrusted tools. Keep them on one line.
+      const excerpt = (s.kurz ?? "").replace(/\s+/g, " ").slice(0, 200);
+      return `  - Lauf #${run.id}, Schritt ${s.schritt ?? i + 1}: ${s.werkzeug} ${s.ok ? "ok" : "FEHLER"}${excerpt ? ` — ${excerpt}` : ""}`;
+    });
+    if (partial) entries.unshift(`  - Lauf #${run.id}: Nur Teilauszug. Fehlende Schritte können bereits erfolgt sein. Vor weiteren Aktionen den externen Zustand prüfen.`);
+    return entries;
+  });
   return lines.length
     ? localizedCopy.formatCheckpointsKnownStepsBeforeDemolitionCheckpoints(`${lines.join("\n")}`)
     : "";

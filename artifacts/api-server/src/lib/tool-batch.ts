@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { createHash } from "node:crypto";
 import { libToolBatchMessages as localizedCopy } from "../locales/de";
 import { workspaceSearch } from "./workspace-tools";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
@@ -33,6 +34,19 @@ export class FailedAttempts {
   private stalled = 0;
   private emptySearches = 0;
   private rateNotice = false;
+  // Keep the most recent response per read for this turn only. Changed
+  // answers (including A -> B -> A) and successful writes count as progress.
+  private observations = new Map<string, string>();
+  private unchangedRounds = 0;
+
+  private unchanged(key: string, text: string) {
+    const digest = createHash("sha256").update(text).digest("hex");
+    const identical = this.observations.get(key) === digest;
+    this.observations.delete(key);
+    this.observations.set(key, digest);
+    if (this.observations.size > 32) this.observations.delete(this.observations.keys().next().value!);
+    return identical;
+  }
 
   observeError(call: Attempt, error: unknown) {
     if (!isReusableRead(call.name)) return;
@@ -66,11 +80,16 @@ export class FailedAttempts {
     let emptyInBatch = false;
     let progress = false;
     let rateLimited = false;
+    let allUnchanged = calls.length > 0 && calls.length === failed.length && results.length === calls.length;
     for (const [i, call] of calls.entries()) {
       const key = attemptKey(call);
       const text = results[i] ?? "";
       if (failed[i] === false) {
         successes.add(key);
+        if (!isReusableRead(call.name)) {
+          this.observations.clear();
+          allUnchanged = false;
+        } else if (!text || !this.unchanged(key, text)) allUnchanged = false;
         const evidence = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" && call.name === "mcp_call"
           ? workspaceSearch(toolArguments(call.arguments)?.tool, text) : undefined;
         if (evidence === "hits") {
@@ -83,6 +102,7 @@ export class FailedAttempts {
         }
         if (evidence !== "empty" && !commandSetback(call, text)) progress = true;
       } else if (failed[i] === true) {
+        allUnchanged = false;
         if (this.waiting(key) || skippedForCooldown(text)) rateLimited = true;
         else next.set(key, (this.previous.get(key) ?? 0) + 1);
       }
@@ -90,6 +110,9 @@ export class FailedAttempts {
     for (const key of successes) next.delete(key);
     this.previous = next;
     this.stalled = progress || !calls.length || failed.length !== calls.length ? 0 : this.stalled + 1;
+    this.unchangedRounds = allUnchanged ? this.unchangedRounds + 1 : 0;
+    if (this.unchangedRounds === 2) return [{ role: "system", content:
+      "Two rounds returned unchanged evidence. Preserve verified facts and check what is still missing. Use an independent permitted source or report the gap. If waiting for a change, respect the polling interval. Never replay a write to check its outcome." }];
     const repeated = [...next.values()].includes(2);
     if (rateLimited && !this.rateNotice) {
       this.rateNotice = true;

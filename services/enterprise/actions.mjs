@@ -127,7 +127,11 @@ export const KINDS = {
       if (!r.ok) return JSON.stringify({ status: "fehlgeschlagen", detail: "ClickUp lehnte ab (" + r.status + ")" });
       let data;
       try { data = await r.json(); } catch { data = undefined; }
-      if (typeof data?.id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.id) ||
+      // A partial response or contradictory envelope may still follow a write.
+      // Preserve the uncertain state so the action book prevents blind retries.
+      if (![200, 201].includes(r.status) || data?.ok === false || data?.success === false ||
+          (Array.isArray(data?.errors) && data.errors.length > 0) ||
+          typeof data?.id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.id) ||
           (data.list !== undefined && String(data.list?.id) !== p.list_id) ||
           (data.name !== undefined && data.name !== p.name) || data.err || data.error)
         return JSON.stringify({status:"unklar",detail:"Missing or conflicting ClickUp confirmation."});

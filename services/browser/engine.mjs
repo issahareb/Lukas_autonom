@@ -93,9 +93,14 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
   }
   async function target(page, selector) {
     if (typeof selector !== 'string' || !selector.trim()) throw new Error('Elementauswahl fehlt.');
-    const locator = page.locator(selector).first();
-    if (await locator.count().catch(() => 0)) return locator;
-    return page.getByText(selector, { exact: false }).first();
+    // Keep strict locators through dispatch, even if the DOM changes after count().
+    const locator = page.locator(selector);
+    const matches = await locator.count().catch(() => 0);
+    if (matches > 1) throw new Error('AMBIGUOUS_TARGET');
+    if (matches || selector.startsWith('text=') || selector.startsWith('//')) return locator;
+    const text = page.getByText(selector, { exact: false });
+    if (await text.count() > 1) throw new Error('AMBIGUOUS_TARGET');
+    return text;
   }
   async function navigate(page, url) {
     await publicTarget(url);
@@ -186,7 +191,13 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
             default: throw new Error('Unbekannter Browserschritt.');
           }
           steps.push({ nummer:index+1, art:step.art, ok:true, info:'ausgeführt' });
-        } catch { steps.push({ nummer:index+1, art:step.art, ok:false, info:'Schritt fehlgeschlagen; nicht automatisch wiederholt. Seitenzustand prüfen.' }); break; }
+        } catch (error) {
+          const info = error?.message === 'AMBIGUOUS_TARGET'
+            ? 'Mehrere Treffer. Ziel eindeutig auswählen und Zustand prüfen.'
+            : 'Schritt fehlgeschlagen. Nicht automatisch wiederholen. Seitenzustand prüfen.';
+          steps.push({ nummer:index+1, art:step.art, ok:false, info });
+          break;
+        }
       }
       return { ok: steps.length === input.schritte.length && steps.every(s=>s.ok), schritte: steps, ...await snapshot(state,true) };
     } catch { return { ok:false, fehler:'Browserauftrag fehlgeschlagen. Erreichbarkeit, Seitenzugriff oder Sitzung prüfen; ausgeführte Aktionen nicht blind wiederholen.' }; }

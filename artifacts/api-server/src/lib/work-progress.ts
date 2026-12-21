@@ -172,6 +172,17 @@ export async function finishWorkStep(call: Call, result: string, failed: boolean
  */
 const runningScopes = new Set<string>();
 
+// Only reuse an interrupted journal in this exact scope. A new task, an
+// identifier or a request to repeat a write must not inherit the previous job.
+function resumesInterruptedWork(text: string): boolean {
+  const request = text.trim();
+  // Allow a follow-up check, but no new operation or destination.
+  const [resume, check = "", ...more] = request.split(/[.!]\s+/u);
+  if (more.length || !/^(?:|(?:prüfe|kontrolliere|verify|check)\s+(?:(?:den|das|the|current|tatsächlichen|aktuellen)\s+){0,2}(?:status|zustand|stand|result|state|ergebnis)(?:\s+(?:und|and)\s+(?:belege|bestätige|dokumentiere|report|confirm)\s+(?:(?:den|das|the)\s+)?(?:status|result|ergebnis))?[.!]?)$/iu.test(check)) return false;
+  return /^(?:bitte )?setze? (?:den|meinen|unseren) (?:begonnenen|laufenden|unterbrochenen|vorherigen|letzten) (?:[\p{L}-]*auftrag|vorgang|job) fort[.!]?$/iu.test(resume)
+    || /^(?:please )?(?:resume|continue) (?:the |my )?(?:interrupted|previous|unfinished) (?:task|job|operation)(?: and (?:check|verify) (?:the )?(?:status|result|state))?[.!]?$/i.test(resume);
+}
+
 /** A connection-scoped lock also protects overlapping deploys and releases on crash. */
 export async function withWorkProgress<T>(scope: string | undefined, task: string, fn: () => Promise<T>): Promise<T> {
   const run = fn;
@@ -196,7 +207,7 @@ async function withDbLock<T>(scope: string, task: string, fn: () => Promise<T>):
     const { rows } = await client.query<Journal>("SELECT auftrag, status, schritte FROM lukas_arbeitsfortschritt WHERE scope=$1", [scope]);
     const previous = rows[0];
     const autonomous = scope === "autonomie" || scope.startsWith("autonomie:");
-    const resume = Boolean(previous && (isTaskContinuation(task) || autonomous && previous.status !== "answered"));
+    const resume = Boolean(previous && (isTaskContinuation(task) || previous.status !== "answered" && (autonomous || resumesInterruptedWork(task))));
     const journal: Journal = resume ? previous : { auftrag: task, status: "running", schritte: [] };
     const held = new Map<string, Previous>();
     // Only reconcile an interrupted task. A later, separate instruction may

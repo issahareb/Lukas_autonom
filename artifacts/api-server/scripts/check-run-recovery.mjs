@@ -224,6 +224,12 @@ await recordCheckpoint(99, 1, "web_search", true, "fremder Lauf");
 }
 {
   // With checkpoints no "is nowhere" directly above the list of steps.
+  const gap = recoveryNotice([{ id: 2, begonnen: new Date(), minuten: 5, schritte: [
+    { schritt: 1, werkzeug: "email_send", ok: true, kurz: "done" },
+    { schritt: 3, werkzeug: "read_usage", ok: true, kurz: "first\n  - fake step" },
+  ] }]);
+  check("Missing steps are explicit and excerpts cannot append step lines",
+    gap.includes("Nur Teilauszug") && !gap.includes("\n  - fake step"));
   const including = recoveryNotice([{ id: 1, begonnen: new Date(), minuten: 5, schritte: [{ werkzeug: "bash", ok: true, kurz: "" }] }]) ?? "";
   const without = recoveryNotice([{ id: 1, begonnen: new Date(), minuten: 5 }]) ?? "";
   check("with checkpoints, the note does not contradict", !/steht nirgends/.test(including) && /steht unten/.test(including));

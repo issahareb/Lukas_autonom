@@ -8,7 +8,7 @@ import { checkWorkspaceSubmission } from "./workspace-exports";
 import { needsObservation, checkObservation, observationTool } from "./workspace-evidence";
 import { workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
 import { webSearch } from "./web-search";
-import { waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
+import { inputOnlyDraft, waehleWerkzeuge as chooseTools, stabilerWerkzeugsatz as stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable } from "@workspace/db";
@@ -38,6 +38,7 @@ import { notstoppAktiv as emergencyStopActive, notstoppMeldung as emergencyStopN
 import { brauchtAktionsbuch as needsActionLedger, mitAktionsbuch as withActionLedger } from "./action-ledger";
 import { istCachebar, readOnce, leseCacheLeeren } from "./read-cache";
 import { sendeSms as sendSms } from "./sms";
+import { completedBrowserPlan } from "./browser-receipt";
 import { bedienePage as operatePage, type Schritt as Step } from "./browser";
 import { merkeBild as recordImage, bildschirmfotoErlaubt as screenshotAllowed } from "./image-storage";
 import { merkeZielArbeit as recordGoalWork, zielBilanz as goalSummary, bilanzZeile as summaryLine } from "./goal-summary";
@@ -814,7 +815,13 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       }
 
       const e = await operatePage(session, steps, access);
-      if (!e.ok && e.fehler) return localizedCopy.runToolImplementationSiteCouldNotUsed(`${e.fehler}`);
+      // A transport failure can arrive after a submit. Keep the reservation
+      // uncertain until reconciled rather than making the plan retryable.
+      if (!e || e.fehler) return JSON.stringify({
+        status: "unklar",
+        detail: localizedCopy.runToolImplementationSiteCouldNotUsed(e?.fehler || "Browserantwort fehlt."),
+      });
+      const complete = completedBrowserPlan(steps, e);
 
       /*
        * The screenshot in the shelf — the loop makes it a picture message. Even with a BREAKDOWN
@@ -823,20 +830,23 @@ async function runToolImplementation(name: string, input: Record<string, unknown
        * guessing.
        */
       const imageAllowed = screenshotAllowed(e.url);
-      if (e.bild && imageAllowed) recordImage(ctx.conversationId, localizedCopy.runToolImplementationScreenPhoto(`${e.url ?? session}`), e.bild);
+      if (e.bild && imageAllowed) recordImage(ctx.conversationId, localizedCopy.runToolImplementationScreenPhoto(`${e.url ?? session}`), e.bild, "image/jpeg", "browser");
 
-      const log = (e.schritte ?? [])
+      const log = (Array.isArray(e.schritte) ? e.schritte.filter(Boolean) : [])
         .map((s) => `${s.ok ? "✓" : "✗"} ${s.nummer}. ${s.art}: ${s.info}`)
         .join("\n");
-      const fields = e.felder?.length
+      const fields = Array.isArray(e.felder) && e.felder.length
         ? localizedCopy.fieldsRunToolOperatedPage(`${e.felder.slice(0, 30).join("\n")}`)
         : "";
 
-      return (
-        localizedCopy.runToolImplementationNow2(`${e.ok ? localizedCopy.stepsComplete : "Abgebrochen"}`, `${e.titel ?? ""}`, `${e.url ?? "?"}`) +
-        `${log}${fields}\n\nSeiteninhalt:\n${(e.text ?? "").slice(0, 6000)}`
+      const detail = (
+        (complete ? "" : "Fehler: Ablauf unvollständig oder widersprüchlich. Zustand prüfen, keine automatische Wiederholung.\n") +
+        localizedCopy.runToolImplementationNow2(complete ? localizedCopy.stepsComplete : "Abgebrochen", `${e.titel ?? ""}`, `${e.url ?? "?"}`) +
+        "Vor einer Erfolgsmeldung die tatsächliche Wirkung anhand des Seitenzustands prüfen.\n" +
+        `${log}${fields}\n\nSeiteninhalt:\n${typeof e.text === "string" ? e.text.slice(0, 6000) : ""}`
         + (e.bild && !imageAllowed ? localizedCopy.runToolImplementationNoScreenshotModelTurnedOff : "")
       );
+      return complete ? detail : JSON.stringify({ status: "unklar", detail });
     }
     case "send_sms": {
       const e = await sendSms({ an: typeof input.an === "string" ? input.an : "", text: typeof input.text === "string" ? input.text : "", quelle: "lukas", conversationId: ctx.conversationId, workStep: ctx.workStep });
@@ -1011,6 +1021,9 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
  */
 export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
+  // Do not reintroduce tools from a previous turn or discovery for an
+  // explicit, self-contained chat draft. Keep the workspace contract separate.
+  if (!isolated && inputOnlyDraft(task)) return [];
   const selectedValue = isolated
     ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
     : chooseTools(LUKAS_TOOLS, task);

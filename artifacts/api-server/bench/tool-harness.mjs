@@ -57,6 +57,7 @@ export async function toolHarness({baselineRef,live=false}={}) {
   const entry=join(dir,'entry.ts');
   writeFileSync(entry,`
     ${workspaceImports}
+    import {inputOnlyDraft} from "./task-requirements";
     import {waehleWerkzeuge} from './selection';
     import * as auswahl from './selection';
     // Older baselines predate the stable tool set.

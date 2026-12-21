@@ -23,11 +23,15 @@ function fuelle(text) {
 
 // Try a CSS selector before falling back to visible text.
 async function ziel(page, wahl) {
-  if (!wahl) return null;
-  if (wahl.startsWith('text=') || wahl.startsWith('//')) return page.locator(wahl).first();
-  const alsCss = page.locator(wahl).first();
-  if (await alsCss.count().catch(() => 0)) return alsCss;
-  return page.getByText(wahl, { exact: false }).first();
+  if (typeof wahl !== 'string' || !wahl.trim()) throw new Error('Elementauswahl fehlt.');
+  // Keep strict locators through dispatch, even if the DOM changes after count().
+  const locator = page.locator(wahl);
+  const matches = await locator.count().catch(() => 0);
+  if (matches > 1) throw new Error('Mehrere Treffer. Ziel eindeutig auswählen.');
+  if (matches || wahl.startsWith('text=') || wahl.startsWith('//')) return locator;
+  const text = page.getByText(wahl, { exact: false });
+  if (await text.count() > 1) throw new Error('Mehrere Treffer. Ziel eindeutig auswählen.');
+  return text;
 }
 
 (async () => {
@@ -52,6 +56,7 @@ async function ziel(page, wahl) {
       switch (s.art) {
         case 'oeffne': {
           const antwort = await page.goto(fuelle(s.url), { waitUntil: 'domcontentloaded', timeout: 45000 });
+          if (antwort && antwort.status() >= 400) throw new Error('HTTP ' + antwort.status());
           try { await page.waitForLoadState('networkidle', { timeout: 12000 }); } catch {}
           bericht.push({ nummer, art: s.art, ok: true, info: 'HTTP ' + (antwort ? antwort.status() : '?') + ' ' + page.url() });
           break;
@@ -65,7 +70,6 @@ async function ziel(page, wahl) {
         }
         case 'tippe': {
           const el = await ziel(page, s.wahl);
-          await el.click({ timeout: 8000 }).catch(() => {});
           await el.fill(fuelle(s.text), { timeout: s.timeout || 10000 });
           // Never log values entered into a field.
           bericht.push({ nummer, art: s.art, ok: true, info: 'ausgefüllt: ' + s.wahl });
@@ -100,7 +104,7 @@ async function ziel(page, wahl) {
         }
         case 'warte': {
           if (s.wahl) {
-            await page.locator(s.wahl).first().waitFor({ state: 'visible', timeout: s.timeout || 20000 });
+            await (await ziel(page, s.wahl)).waitFor({ state: 'visible', timeout: s.timeout || 20000 });
             bericht.push({ nummer, art: s.art, ok: true, info: 'sichtbar: ' + s.wahl });
           } else {
             await page.waitForTimeout(Math.min(Number(s.ms || 1000), 15000));
@@ -109,6 +113,7 @@ async function ziel(page, wahl) {
           break;
         }
         default:
+          abgebrochen = true;
           bericht.push({ nummer, art: s.art, ok: false, info: 'unbekannter Schritt' });
       }
     } catch (err) {
