@@ -58,7 +58,7 @@ The English and German wording checks cover common claims. They are a secondary 
 
 Run `node --import tsx artifacts/api-server/bench/regression/order-proof.mjs` and `provider-proof.mjs` in the same directory. With `ADMIN_DATABASE_URL` pointing to a disposable loopback PostgreSQL instance, run the sibling scripts `intents-sql.mjs`, `outcomes-sql.mjs`, `order-channel.mjs` and `delivery-proof-sql.mjs` with Node. The last group creates and drops isolated test databases. The MCP client uses an intercepted transport. These tests spend no model credit and certify no live merchant.
 
-Run the sibling scripts `receipt-claims.mjs` and `typed-receipts.mjs` with `node --import tsx`. The `message-channel.mjs` test also requires disposable PostgreSQL. It simulates a mail server and SMS gateway, including concurrent sends, a partial response, a mismatched destination and an ambiguous acknowledgement.
+Run the sibling scripts `receipt-claims.mjs`, `message-confirmation.mjs` and `typed-receipts.mjs` with `node --import tsx`. The `message-channel.mjs` test also requires disposable PostgreSQL. It simulates a mail server and SMS gateway, including concurrent sends, a partial response, a mismatched destination and an ambiguous acknowledgement.
 
 ## Recovery across deployments
 

@@ -10,10 +10,70 @@ import { createAnswerReview } from "@workspace/lukas-core/agent/answer-review";
 // this turn. A server accepting a message cannot attest to final delivery.
 export type ToolOutcome = { name: string; ergebnis: string };
 type Action =
-  "email_send" | "send_sms" | "ruf_an" | "plane_rueckruf" | "delivery" | "cancel_callback" | "order" | "clickup";
+  | "email_send"
+  | "send_sms"
+  | "ruf_an"
+  | "plane_rueckruf"
+  | "delivery"
+  | "read_sms"
+  | "cancel_callback"
+  | "order"
+  | "clickup";
 type Claim = { action: Action; de: RegExp; en: RegExp; description: string };
 
+// An acknowledgement, a carrier receipt and reading a message are
+// distinct events. Match explicit outbound wording only. Incoming messages,
+// drafts, questions and summaries of SMS content are useful without a send.
+function alternatives(...phrases: RegExp[]) {
+  return new RegExp(phrases.map((phrase) => "(?:" + phrase.source + ")").join("|"), "i");
+}
+
+const messageClaims: Claim[] = [
+  {
+    action: "delivery",
+    de: alternatives(
+      /\bsms\b(?:\s+an [+\d(][+\d ()/-]{4,36})?\s+(?:ist|sei|war|wurde)\s+(?:[^,;.!?]{0,80}\s)?(?:angekommen|eingegangen)\b/,
+      /\bsms\b\s+kam\s+(?:beim? .{1,52}\s)?an\b/,
+      /\bsms\b.{0,65}\bhat\s+(?:den |die |deinen |deine |ihren |ihre )?(?:kunden|kundin|empfänger(?:in)?|empfaenger(?:in)?|zielnummer|handy)\s+erreicht\b/,
+      /\b(?:empfänger(?:in)?|empfaenger(?:in)?|kunde|kundin)\s+hat\b.{0,42}\bsms\b.{0,32}\b(?:erhalten|bekommen|empfangen)\b/,
+      /\b(?:sms[- ]zustellung|zustellung (?:der|einer|deiner|ihrer) sms)\s+(?:(?:ist|wurde|war)\s+)?(?:erfolgreich |bereits )?bestätigt\b/,
+    ),
+    en: alternatives(
+      /\b(?:sms|text message)\b(?:\s+to [+\d(][+\d ()/-]{4,36})?\s+(?:(?:has |had )?(?:already |just |successfully )?)?(?:arrived|reached)\b/,
+      /\b(?:recipient|customer|client|addressee)\s+(?:has |had )?(?:already |just |successfully )?(?:received|got)\s+(?:(?:the|your|our|my|this|that)\s+)?(?:sms|text message)\b/,
+      /\b(?:sms|text message)\s+(?:(?:has |had )?been |was |is )(?:successfully )?received (?:by|on)\b/,
+      /\b(?:(?:sms|text message) delivery|delivery of (?:the |your )?(?:sms|text message))\s+(?:(?:was|is|has been)\s+)?confirmed\b/,
+    ),
+    description: localizedCopy.claimsMessageDelivered,
+  },
+  {
+    action: "read_sms",
+    de: alternatives(
+      /\b(?:empfänger(?:in)?|empfaenger(?:in)?|kunde|kundin)\s+hat\b.{0,42}\bsms\b.{0,32}\b(?:gelesen|geöffnet|geoeffnet)\b/,
+      /\bsms\b.{0,90}\b(?:wurde|ist|und)\s+(?:(?:vom |von der )?(?:empfänger(?:in)?|empfaenger(?:in)?|kunden|kundin) )?(?:(?:bereits|schon) )?(?:gelesen|geöffnet|geoeffnet)\b/,
+    ),
+    en: alternatives(
+      /\b(?:recipient|customer|client|addressee)\s+(?:has |had )?(?:already |just )?(?:read|opened)\s+(?:(?:the|your|our|my|this|that)\s+)?(?:sms|text message)\b(?!\s+(?:app|draft|template)\b)/,
+      /\b(?:sms|text message)\b.{0,80}\b(?:has been|had been|was|is|and)\s+(?:already |just )?(?:read|opened)\b/,
+    ),
+    description: localizedCopy.claimsSmsRead,
+  },
+  {
+    action: "send_sms",
+    de: alternatives(
+      /\b(?:clicksend|anbieter|sms-dienst)\s+(?:hat|hatte)\b.{0,30}\bsms\b.{0,65}\b(?:angenommen|akzeptiert)\b/,
+      /\bsms\b.{0,54}\b(?:von|vom|durch)\s+(?:den )?(?:clicksend|anbieter|sms-dienst)\s+(?:angenommen|akzeptiert)\b/,
+    ),
+    en: alternatives(
+      /\b(?:clicksend|provider|gateway)\s+(?:has |had )?accepted\s+(?:(?:the|your|our|my|this|that)\s+)?(?:sms|text message)\b/,
+      /\b(?:sms|text message)\b.{0,65}\baccepted by (?:the )?(?:clicksend|provider|gateway)\b/,
+    ),
+    description: localizedCopy.claimsSmsSent,
+  },
+];
+
 const claims: Claim[] = [
+  ...messageClaims,
   {
     action: "order",
     de: /\b(?:(?:(?:ich|wir)\s+(?:hab[e]?|haben)|(?:hab[e]?|haben)\s+(?:ich|wir))\b.{0,150}\b(?:bestellt|gekauft)|bestellung(?:en)?\b.{0,100}\b(?:aufgegeben|ausgelöst|ausgeloest|bestätigt|bestaetigt|abgeschlossen|platziert)|(?:ist|sind|wurde|wurden)\s+(?:jetzt\s+)?(?:bestellt|gekauft)|(?:bestellt|gekauft)\s+(?:habe ich|haben wir))\b/i,
@@ -46,7 +106,7 @@ const claims: Claim[] = [
   },
   {
     action: "send_sms",
-    de: /\bsms\b.{0,100}\b(gesendet|versendet|verschickt|abgeschickt|ist raus)\b/i,
+    de: /\bsms\b.{0,100}\b(gesendet|versendet|versandt|abgesendet|verschickt|abgeschickt|ist raus)\b/i,
     en: /\b(?:sms|text message)\b.{0,100}\bsent\b|\bsent\b.{0,40}\b(?:sms|text message)\b/i,
     description: localizedCopy.claimsSmsSent,
   },
@@ -97,6 +157,7 @@ function matchesRecipient(statement: string, accepted: string): boolean {
 function confirms(action: Action, statement: string, outcome: ToolOutcome): boolean {
   if (
     action === "delivery" ||
+    action === "read_sms" ||
     action === "clickup" ||
     action === "order" ||
     action === "cancel_callback" ||
@@ -122,8 +183,22 @@ function confirms(action: Action, statement: string, outcome: ToolOutcome): bool
   }
   const phone = /^SMS an (\+?[0-9]+) ist raus \(/.exec(text);
   if (!phone) return false;
-  const numbers: string[] = statement.match(/\+?\d(?:[ ()-]*\d){2,}/g) ?? [];
-  return numbers.every((number) => number.replace(/[ ()-]/g, "") === phone[1]);
+  return smsNumbers(statement).every((number) => number.replace(/[ ()./-]/g, "") === phone[1]);
+}
+
+// Use the separators accepted by the SMS adapter, including slashes and
+// dots. Its parenthesized segment count and price are not another phone.
+function smsNumbers(statement: string): string[] {
+  return (
+    statement
+      .replace(/\(\d{1,3} segment(?:e|s)?, \d{1,8}(?:\.\d{1,18})?\)/gi, "")
+      .match(/\+?\d(?:[ ()./-]*\d){2,}/g) ?? []
+  );
+}
+
+function smsMatches(statement: string, destination: string) {
+  const digits = (s: string) => s.replace(/\D/g, "").replace(/^00/, "");
+  return smsNumbers(statement).every((number) => digits(number) === digits(destination));
 }
 
 function phoneMatches(statement: string, destination: string) {
@@ -133,7 +208,12 @@ function phoneMatches(statement: string, destination: string) {
 }
 
 function minorScale(currency: string) {
-  return new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  return (
+    new Intl.NumberFormat("en", {
+      style: "currency",
+      currency,
+    }).resolvedOptions().maximumFractionDigits ?? 2
+  );
 }
 const spokenCount = new Map<string, number>();
 for (const sequence of [
@@ -209,18 +289,21 @@ function proven(action: Action, statement: string, book: ReceiptBook) {
           ["accepted", "delivered"].includes(item.status) &&
           matchesRecipient(statement, item.destination)
         );
+      case "read_sms":
+        // Even a confirmed handset delivery carries no read evidence.
+        return false;
       case "delivery":
         return (
           item.status === "delivered" &&
           (/\b(?:sms|text message)\b/i.test(statement)
-            ? item.kind === "sms" && phoneMatches(statement, item.destination)
+            ? item.kind === "sms" && smsMatches(statement, item.destination)
             : item.kind === "email" && matchesRecipient(statement, item.destination))
         );
       case "send_sms":
         return (
           item.kind === "sms" &&
           ["accepted", "delivered"].includes(item.status) &&
-          phoneMatches(statement, item.destination)
+          smsMatches(statement, item.destination)
         );
       case "ruf_an":
         return item.kind === "call" && item.status === "started" && phoneMatches(statement, item.destination);
@@ -243,8 +326,7 @@ function normalized(statement: string) {
     .trim();
 }
 
-function asserts(claim: Claim, raw: string) {
-  const statement = normalized(raw);
+function asserts(claim: Claim, statement: string) {
   if (statement.endsWith("?")) return false;
   if (
     claim.action === "order" &&
@@ -257,23 +339,67 @@ function asserts(claim: Claim, raw: string) {
     const match = pattern.exec(statement);
     if (!match) return false;
     const clause = statement.slice(0, match.index + match[0].length);
+    if (claim.action === "delivery" || messageClaims.includes(claim)) {
+      if (/\b(?:sollte|dürfte|vermutlich|ob|might|may|whether|possibly)\b/i.test(clause)) return false;
+      if (
+        /\b(?:sms|text message)\b.{0,42}\b(?:bei mir angekommen|arrived in my inbox|(?:read|opened) by me)\b/i.test(
+          statement,
+        )
+      )
+        return false;
+    }
     return !negative.test(clause);
   };
   return positive(claim.de, notCompletedDE) || positive(claim.en, notCompletedEN);
 }
 
+// Carry only a verified SMS destination, and only across neighboring
+// sentences in one answer. A fresh stream or a change of topic clears it.
+// The expanded subject is used for checking only.
+type SmsContext = { destination?: string };
+function withSmsSubject(statement: string, previous?: string): string {
+  if (!previous || statement.endsWith("?") || /\b(?:sms|text message|e-?mail)\b/i.test(statement))
+    return statement;
+  const expanded = statement
+    .replace(/^sie (?=(?:ist|wurde|war|kam|hat)\b)/i, "Die SMS ")
+    .replace(/^die zustellung (?=(?:ist|wurde|war|bestätigt)\b)/i, "Die SMS-Zustellung ")
+    .replace(/^(?:(?:der|die) (?:empfänger(?:in)?|kunde|kundin)|er|sie) hat sie\b/i, "Der Empfänger hat die SMS")
+    .replace(/^it (?=(?:has|was|is|reached|arrived)\b)/i, "The SMS ")
+    .replace(/^(?:the )?delivery (?=(?:was|is|has|confirmed)\b)/i, "SMS delivery ")
+    .replace(
+      /^(?:the (?:customer|recipient|client)|he|she) ((?:has )?(?:received|got|read|opened)) it\b/i,
+      "The recipient $1 the SMS",
+    );
+  return expanded === statement ? statement : expanded + " " + previous;
+}
+
+function* reviewedStatements(text: string, book: ReceiptBook | undefined, context: SmsContext) {
+  for (const raw of statements(text)) {
+    const statement = withSmsSubject(normalized(raw), context.destination);
+    context.destination = undefined;
+    const matches = claims.filter((claim) => asserts(claim, statement));
+    if (
+      book &&
+      /\b(?:sms|text message)\b/i.test(statement) &&
+      matches.some(({ action }) => action === "send_sms" || action === "delivery")
+    ) {
+      context.destination = proven("send_sms", statement, book)?.destination;
+    }
+    yield { raw, statement, matches };
+  }
+}
+
 // Replace high-impact claims by facts from the adapter. Keep unrelated text
 // intact. Never interpolate a model-provided order description or link.
-function render(text: string, book?: ReceiptBook) {
+function render(text: string, book?: ReceiptBook, context: SmsContext = {}) {
   if (!book) return text;
   let output = text;
-  for (const sentence of statements(text)) {
+  for (const { raw: sentence, statement, matches } of reviewedStatements(text, book, context)) {
     const verified: string[] = [];
-    for (const claim of claims) {
-      if (!asserts(claim, sentence)) continue;
-      const item = proven(claim.action, normalized(sentence), book);
+    for (const claim of matches) {
+      const item = proven(claim.action, statement, book);
       if (!item) continue;
-      const en = claim.en.test(normalized(sentence));
+      const en = claim.en.test(statement);
       switch (item.kind) {
         case "order": {
           const digits = minorScale(item.currency);
@@ -341,17 +467,23 @@ function render(text: string, book?: ReceiptBook) {
 
 /** A wording guard for common completion claims, not a general fact checker. */
 export function unsupportedClaims(answer: string, outcomes: ToolOutcome[], book?: ReceiptBook): string[] {
+  return missingClaims(answer, outcomes, book, {});
+}
+
+function missingClaims(
+  answer: string,
+  outcomes: ToolOutcome[],
+  book: ReceiptBook | undefined,
+  context: SmsContext,
+) {
   const missing = new Set<string>();
   if (unconfirmedObservation(answer)) missing.add("Unconfirmed file observation, excerpt or coordinates.");
-  for (const statement of statements(answer)) {
-    if (statement.endsWith("?")) continue;
-    for (const claim of claims) {
-      const positive = asserts(claim, statement);
+  for (const { statement, matches } of reviewedStatements(answer, book, context)) {
+    for (const claim of matches) {
       if (
-        positive &&
-        (book
-          ? !proven(claim.action, normalized(statement), book)
-          : !outcomes.some((item) => confirms(claim.action, normalized(statement), item)))
+        book
+          ? !proven(claim.action, statement, book)
+          : !outcomes.some((item) => confirms(claim.action, statement, item))
       ) {
         missing.add(claim.description);
       }
@@ -404,7 +536,10 @@ export function receiptCorrection(outcomes: ToolOutcome[], book: ReceiptBook) {
       requested++;
       return { status: "correct" as const, missing, tools };
     }
-    return { status: "incomplete" as const, text: checkFinalAnswer(lastUnverified, outcomes, "", book) };
+    return {
+      status: "incomplete" as const,
+      text: checkFinalAnswer(lastUnverified, outcomes, "", book),
+    };
   }
   return { observe, tools, attempts: () => requested };
 }
@@ -420,8 +555,10 @@ export function selectFinalAnswer(pieces: string[], lastRound: string): string {
 export function createVerifiedStream(book: ReceiptBook, send: (text: string) => void) {
   let pending = "",
     blocked = false;
+  const context: SmsContext = {};
   return {
     reset() {
+      context.destination = undefined;
       pending = "";
       blocked = false;
     },
@@ -434,17 +571,17 @@ export function createVerifiedStream(book: ReceiptBook, send: (text: string) => 
         return;
       }
       if (!/[.!?\s]/.test(text)) return;
-      const boundary = /[.!?]\s+/g;
+      const boundary = /[.!?](?<!\b(?:[A-ZÄÖÜ]|Hr|Fr|Dr|Mr|Mrs|Nr|bzw|ca|St|z\.B)\.)\s+/g;
       let end = 0;
       for (const token of pending.matchAll(boundary)) end = token.index! + token[0].length;
       if (!end) return;
       const part = pending.slice(0, end);
       pending = pending.slice(end);
-      if (unsupportedClaims(part, [], book).length) {
+      if (missingClaims(part, [], book, { ...context }).length) {
         blocked = true;
         return;
       }
-      send(render(part, book));
+      send(render(part, book, context));
     },
   };
 }

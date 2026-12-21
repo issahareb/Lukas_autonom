@@ -35,6 +35,18 @@ a generic instruction. The phone number, message text, gateway ID and raw error 
 of the alert. Email delivery and immediate alert arrival are not guaranteed. Without a
 receipt, L.U.K.A.S. cannot detect a downstream failure automatically.
 
+## What the assistant can say
+
+A send acknowledgement supports wording such as “SMS accepted by provider”.
+It cannot support “the customer received it” or “the customer read it”.
+The English and German wording checks cover common claims, including an immediate
+follow-up sentence and streamed responses. A second SMS or a change of topic can
+make the reference ambiguous. The wording checks cannot resolve every sentence.
+
+A confirmed delivery belongs to the message in the dashboard. The original tool
+result and any historic answer remain unchanged. Even a confirmed delivery provides
+no evidence that the recipient opened or read the SMS.
+
 ## Setup
 
 1. Apply the [database migrations](../../lib/db/migrations/README.md) using the normal release procedure.
@@ -103,6 +115,7 @@ the test harness, run these checks from the repository root.
 ```sh
 node artifacts/api-server/bench/regression/sms-delivery.mjs
 node artifacts/api-server/bench/regression/message-channel.mjs
+node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
 node --test lib/db/parallel-deploy.test.mjs
 npm --prefix artifacts/lukas-ui test -- src/pages/sms.test.tsx
 ```
