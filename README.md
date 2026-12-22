@@ -111,6 +111,7 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal in practice
 
+- **[Customize home](artifacts/lukas-ui/HOME_WIDGETS.md).** Reorder widgets, open suggestions, and review revenue and ad performance from CSV files or an optional scheduled feed. The cards cannot change ads or budgets.
 - **[Check sources](docs/engineering/RESEARCH.md).** Start a private chat with `/research` or `/recherche` and a public question.
   See which pages were read, which links came only from search, and whether a quote appears in the
   returned text. Normal model charges can apply. A text match alone cannot verify a claim.

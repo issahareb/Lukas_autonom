@@ -9,6 +9,8 @@ import router from "./routes";
 import whatsappRouter from "./routes/whatsapp";
 import { phoneWebhookRouter } from "./routes/phone";
 import { lukasAuth } from "./middlewares/auth";
+import { homeMetrics } from "./routes/home-metrics";
+import { pool as metricsPool } from "@workspace/db";
 import { corsRules, securityHeaders, apiThrottle } from "./middlewares/safeguards";
 import { logger } from "./lib/logger";
 
@@ -89,7 +91,9 @@ app.use("/api", whatsappRouter);
 app.use("/api", phoneWebhookRouter);
 
 // All other private API routes remain behind LUKAS_API_TOKEN.
-app.use("/api", lukasAuth, router);
+const metrics = homeMetrics(metricsPool);
+app.use("/api", metrics.incoming);
+app.use("/api", lukasAuth, metrics.owner, router);
 
 // In deployment (railway, etc.), the API server also delivers the built dashboard (lukas-ui) — a
 // service for API + UI + Widget. In dev operation, the UI continues to run via the Vite-Dev server

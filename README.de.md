@@ -116,6 +116,7 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal im Alltag
 
+- **[Startseite anpassen](artifacts/lukas-ui/HOME_WIDGETS.md).** Sortiere Widgets, öffne Vorschläge und prüfe Einnahmen und Werbekennzahlen per CSV oder optionaler automatischer Übertragung. Die Karten können keine Anzeigen oder Budgets ändern.
 - **[Quellen prüfen](docs/engineering/RESEARCH.md).** Starte einen privaten Chat mit `/research` oder `/recherche` und einer öffentlichen Frage.
   Du siehst, welche Seiten gelesen wurden, welche Links nur Suchtreffer waren und ob ein Zitat im Auszug steht.
   Es können Modellkosten entstehen. Ein passendes Zitat allein beweist keine Aussage.
