@@ -4,9 +4,11 @@ import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { updatePending } from "@/hooks/use-pending";
-import { ShieldCheck, RefreshCw, Check, CheckCheck, X, Clock, Search, History } from "lucide-react";
+import { ShieldCheck, RefreshCw, CheckCheck, Clock, Search, History } from "lucide-react";
+import { ApprovalButtons, ApprovalDetails, ApprovalTitle } from "@/components/approval-card";
+import { labelForAgent } from "@/components/tool-steps";
 import { Page, Card, Chip, EmptyState, Loading, Error as ErrorValue, stagger } from "@/components/page";
-import { approvalLabel, approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
+import { approvalLabel, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
 import { useLanguage } from "@/lib/i18n";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -104,7 +106,7 @@ export default function Approvals() {
 
   const pending = rows.filter((r) => r.status === "pending" && !r.expired);
   const rest = rows.filter((r) => !(r.status === "pending" && !r.expired));
-  const matches = (r: Approval) => `${r.tool} ${r.argumentsPreview}`.toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale));
+  const matches = (r: Approval) => `${r.tool} ${labelForAgent(r.tool, t, "request").label} ${r.argumentsPreview}`.toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale));
   const shownPending = filter === "verlauf" ? [] : pending.filter(matches);
   const shownRest = filter === "offen" ? [] : rest.filter(matches);
   const changeFilter = (next: typeof filter) => { setFilter(next); setLimit(20); };
@@ -167,64 +169,13 @@ export default function Approvals() {
               dich. Der Verlauf darunter bleibt ruhig.
             */}
             <Card verzoegerung={stagger(idx)} className="ring-1 ring-[color:var(--warn-line)]">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Mono bleibt: das ist ein Werkzeugname aus dem Code,
-                        kein Wort der Umgangssprache. */}
-                    <span className="font-mono text-[15px] font-medium break-all">{r.tool}</span>
-                    <Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>
-                      {riskLabel(r.riskTier, t)}
-                    </Chip>
-                  </div>
-                  <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                    <Clock className="h-3 w-3" />
-                    {t("Expires at")}{" "}
-                    {new Date(r.expiresAt).toLocaleTimeString(locale, {
-                      hour: "2-digit",
-                      minute: "2-digit", timeZoneName: "short",
-                    })}
-                  </p>
-                </div>
-              </div>
-
-              <pre className="mt-3 overflow-x-auto rounded-2xl bg-muted p-3.5 text-xs leading-relaxed break-words whitespace-pre-wrap">
-                {r.argumentsPreview}
-              </pre>
-
-              <div className="approval-actions mt-4">
-                <button
-                  type="button"
-                  disabled={busy !== null || !!error}
-                  onClick={() => decide(r.id, "allow")}
-                  className="flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-transform hover:scale-[1.03]"
-                >
-                  <Check className="h-4 w-4" /> {t("Allow once")}
-                </button>
-                {/* Bei R3 bewusst nicht: Geld, Zugangsdaten und
+              <div className="grid gap-3.5">
+                <ApprovalTitle tool={r.tool} riskTier={r.riskTier} preview={r.argumentsPreview} expiresAt={r.expiresAt} />
+                <ApprovalDetails tool={r.tool} preview={r.argumentsPreview} />
+                {/* Bei R3 gibt es bewusst keine Auftragsfreigabe: Geld, Zugangsdaten und
                     Unumkehrbares bleiben Einzelentscheidungen. */}
-                {offersTaskApproval(r) && (
-                  <button
-                    type="button"
-                    disabled={busy !== null || !!error}
-                    onClick={() => decide(r.id, "allow-auftrag")}
-                    title={approvalScope(t)}
-                    className="flex items-center gap-1.5 rounded-full bg-muted/60 px-4 py-2 text-sm transition-colors hover:bg-[var(--hd-hover)]"
-                  >
-                    <CheckCheck className="h-4 w-4" /> {t("Allow for this task")}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  disabled={busy !== null || !!error}
-                  onClick={() => decide(r.id, "deny")}
-                  className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-4 py-2 text-sm text-[color:var(--bad)] transition-colors hover:bg-destructive/20"
-                >
-                  <X className="h-4 w-4" /> {t("Deny")}
-                </button>
+                <ApprovalButtons approval={r} busy={busy === r.id} disabled={busy !== null || !!error} onDecide={action => void decide(r.id, action)} />
               </div>
-
-              {offersTaskApproval(r) && <p className="mt-2 text-xs text-muted-foreground">{approvalScope(t)}</p>}
               <details className="approval-details"><summary>{t("What this approval covers")}</summary><p className="mt-2 leading-relaxed">
                 <strong className="font-medium text-foreground/80">{t("Allow once")}</strong>{" "}
                 {t("applies once to these exact arguments. Changes require a new approval.")}
@@ -247,7 +198,7 @@ export default function Approvals() {
         <div className="approval-history">{shownRest.slice(0, limit).map(r => {
           const reviewStatus = r.expired && r.status === "pending" ? "expired" : r.status;
           return <div key={r.id} className="approval-history-row">
-            <div><span className="font-mono text-[13px] break-all">{r.tool}</span><time dateTime={r.decidedAt ?? r.createdAt}>{new Date(r.decidedAt ?? r.createdAt).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time></div>
+            <div><span className="text-[14px] font-medium">{labelForAgent(r.tool, t, "request").label}</span> <code className="text-[11px] text-muted-foreground break-all">{r.tool}</code><time dateTime={r.decidedAt ?? r.createdAt}>{new Date(r.decidedAt ?? r.createdAt).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</time></div>
             <div className="flex flex-wrap gap-2"><Chip ton={TIER_TON[r.riskTier as keyof typeof TIER_TON] ?? "neutral"}>{riskLabel(r.riskTier, t)}</Chip><Chip ton={STATUS_TON[reviewStatus]}>{approvalLabel(reviewStatus, t)}</Chip></div>
           </div>;
         })}</div>

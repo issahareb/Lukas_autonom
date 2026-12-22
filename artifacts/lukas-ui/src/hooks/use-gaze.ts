@@ -47,11 +47,13 @@ export function useGaze(ref: RefObject<HTMLElement | null>, active: boolean) {
       look(typedPoint(el));
     };
     window.addEventListener("pointermove", pointer, { passive: true });
+    window.addEventListener("pointerdown", pointer, { passive: true });
     document.addEventListener("focusin", typing);
     document.addEventListener("input", typing);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("pointermove", pointer);
+      window.removeEventListener("pointerdown", pointer);
       document.removeEventListener("focusin", typing);
       document.removeEventListener("input", typing);
     };

@@ -129,7 +129,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Read this{enter}');
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith('/messages'))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[]});
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de'});
   });
   it("receive separate drafts at the exchange of conversations",async()=>{
     const user=userEvent.setup();render(<Chat/>);
@@ -215,16 +215,18 @@ describe("Real chat site: navigation and input",()=>{
     await waitFor(()=>expect(vi.mocked(fetch).mock.calls.some(([u])=>String(u).endsWith('/messages'))).toBe(true));
     expect(screen.getByRole('button',{name:'Antwort stoppen'})).toBeInTheDocument();
     p({savedMessageId:9});
-    expect(await screen.findByRole('button',{name:/Denkt nach/})).toHaveAttribute('aria-expanded','false');
+    expect(await screen.findByRole('button',{name:/Liest Gespräch und Gedächtnis/})).toHaveAttribute('aria-expanded','false');
+    p({runde:1});
+    expect(await screen.findByRole('button',{name:/Denkt darüber nach/})).toBeInTheDocument();
     p({denken:'Ich prüfe mein Selbstbild.'});
     const header=await screen.findByRole('button',{name:/Ich prüfe mein Selbstbild/});
     p({delta:'Ich schaue '});p({delta:'kurz nach.'});
     expect(await screen.findByText('Ich schaue kurz nach.')).toBeInTheDocument();
-    p({zwischen:true});p({tool:'github_read_path'});
-    expect(await screen.findByRole('button',{name:/Datei gelesen …/})).toBeInTheDocument();
+    p({zwischen:true});p({tool:'github_read_path',input:'{"path":"src/x.ts"}'});
+    expect(await screen.findByRole('button',{name:/Liest Code auf GitHub: src\/x\.ts/})).toBeInTheDocument();
     p({step:{tool:'github_read_path',input:'{"path":"src/x.ts"}',result:'ok',ok:true,ms:300}});
     await waitFor(()=>expect(screen.queryByText('Ich schaue kurz nach.')).not.toBeInTheDocument());
-    await user.click(screen.getByRole('button',{name:/Denkt nach|Selbstbild/}));
+    await user.click(screen.getByRole('button',{name:/Denkt nach/}));
     expect(screen.getByText(/Ich prüfe mein Selbstbild\.\s+Ich schaue kurz nach\./)).toBeInTheDocument();
     expect(screen.getByRole('button',{name:/Datei gelesen\s*src\/x\.ts/})).toBeInTheDocument();
     expect(header).toBeDefined();
@@ -254,5 +256,112 @@ describe("Real chat site: navigation and input",()=>{
     await user.click(knopf);
     const list=screen.getByRole('list',{name:'Arbeitsschritte'});
     expect(list.textContent).toMatch(/Erst die Datei lesen\..*Datei gelesen.*Werkzeug gesucht.*Jetzt antworten\..*Fertig/);
+  });
+
+  it("always has something to unfold, even before the first thought",async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?new Promise<Response>(()=>{}):Promise.resolve(Response.json([]))));
+    const user=userEvent.setup();render(<Chat/>);
+    await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Hallo{enter}');
+    await user.click(await screen.findByRole('button',{name:/Liest Gespräch und Gedächtnis/}));
+    expect(screen.getByRole('list',{name:'Arbeitsschritte'})).toHaveTextContent('Liest Gespräch und Gedächtnis');
+  });
+
+  const request=(more={})=>({id:41,conversationId:51,tool:'email_send',riskTier:'R3',status:'pending',expired:false,decidedAt:null,
+    argumentsPreview:'An:      kunde@example.com\nBetreff: Dein Angebot\n\nHallo,\nhier ist das Angebot.',createdAt:new Date().toISOString(),expiresAt:new Date(Date.now()+600000).toISOString(),...more});
+  function approvalChat(rows:unknown[]) {
+    sessionStorage.setItem('lukas_active_chat','51');
+    const posts:{url:string;body?:Record<string,unknown>}[]=[];
+    vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+      if(init?.method==='POST'){posts.push({url:String(url),body:init.body?JSON.parse(String(init.body)):undefined});
+        if(String(url).endsWith('/messages'))return new Response('data: {"savedMessageId":3}\n\ndata: {"done":true}\n\n',{headers:{'Content-Type':'text/event-stream'}});
+        const status=String(url).endsWith('/deny')?'denied':'allowed';
+        rows=rows.map(r=>({...r as object,...((r as {id:number}).id===Number(String(url).split('/').at(-2))?{status,decidedAt:new Date().toISOString()}:{})}));
+        return Response.json(rows.find(r=>(r as {id:number}).id===Number(String(url).split('/').at(-2))));
+      }
+      return Response.json(String(url).endsWith('/lukas/approvals?conversation=51')?rows:[]);
+    }));
+    render(<Chat/>);
+    return {user:userEvent.setup(),posts};
+  }
+  it("shows the email that needs approval inside the chat and runs exactly this one after the click",async()=>{
+    const {user,posts}=approvalChat([request()]);
+    const card=await screen.findByRole('region',{name:'Freigabe nötig'});
+    for(const text of ['E-Mail senden','Dein Angebot','riskant'])expect(card).toHaveTextContent(text);
+    expect(card).toHaveTextContent('Hallo, hier ist das Angebot.');
+    expect(screen.queryByRole('button',{name:'Für die Aufgabe'})).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button',{name:'Erlauben'}));
+    await waitFor(()=>expect(posts).toHaveLength(2));
+    expect(posts[0].url).toBe('/api/lukas/approvals/41/allow');
+    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',freigabe:41}});
+    expect(await screen.findByTestId('chat-approval-41')).toHaveTextContent('erlaubt');
+  });
+  it("a second open request stays open when the first one is allowed",async()=>{
+    const {user,posts}=approvalChat([request(),request({id:42,argumentsPreview:'An:      andere@example.com\nBetreff: Zwei\n\nText'})]);
+    await waitFor(()=>expect(screen.getAllByRole('region',{name:'Freigabe nötig'})).toHaveLength(2));
+    await user.click(screen.getAllByRole('button',{name:'Erlauben'})[0]);
+    await waitFor(()=>expect(posts).toHaveLength(2));
+    expect(posts.filter(p=>p.url.includes('/approvals/')).map(p=>p.url)).toEqual(['/api/lukas/approvals/41/allow']);
+    expect(screen.getAllByRole('region',{name:'Freigabe nötig'})).toHaveLength(1);
+  });
+  it("denies the old draft before a change and keeps the text for the correction",async()=>{
+    const {user,posts}=approvalChat([request()]);
+    await user.click(await screen.findByRole('button',{name:'Entwurf ändern'}));
+    await waitFor(()=>expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Ändere den Entwurf an kunde@example.com: '));
+    expect(posts.map(p=>p.url)).toEqual(['/api/lukas/approvals/41/deny']);
+  });
+
+  it("sends the chosen model and depth, and nothing on automatic",async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');localStorage.removeItem('lukas_chat_modell');localStorage.removeItem('lukas_chat_denken');
+    const bodies:Record<string,unknown>[]=[];
+    vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+      if(String(url).endsWith('/messages')){bodies.push(JSON.parse(String(init?.body)));return new Response('data: {"savedMessageId":3}\n\ndata: {"modell":"anthropic:claude-x","denktiefe":"high"}\n\ndata: {"done":true}\n\n',{headers:{'Content-Type':'text/event-stream'}});}
+      if(String(url).endsWith('/lukas/modelle'))return Response.json({anbieter:[
+        {id:'anthropic',name:'Anthropic',verbunden:true,schluessel:'x',modelle:[{id:'claude-x',name:'Claude X',denken:['low','high']},{id:'claude-alt',name:'Claude Alt'},{id:'nur-text',name:'Nur Text',ohneWerkzeuge:true}]},
+        {id:'openai',name:'OpenAI',verbunden:false,schluessel:'y',modelle:[{id:'gpt',name:'GPT'}]}]});
+      return Response.json([]);
+    }));
+    const user=userEvent.setup();render(<Chat/>);
+    const field=()=>screen.getByRole('textbox',{name:'Nachricht an Lukas'});
+    await user.type(field(),'Eins{enter}');
+    await waitFor(()=>expect(bodies).toHaveLength(1));
+    expect(bodies[0]).not.toHaveProperty('modell');expect(bodies[0]).not.toHaveProperty('denktiefe');
+    await user.click(await screen.findByRole('button',{name:'Modell und Denktiefe: Auto, Auto'}));
+    expect(screen.getAllByRole('radio').map(r=>r.textContent)).toEqual(['Auto','Niedrig','Mittel','Hoch','Sehr hoch','Maximal']);
+    expect(await screen.findByText(/Zuletzt benutzt: Claude X · Hoch/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button',{name:/Modell auswählen/}));
+    expect(screen.queryByText('GPT')).not.toBeInTheDocument();
+    expect(screen.queryByText('Nur Text')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button',{name:/Claude X/}));
+    expect(screen.getAllByRole('radio').map(r=>r.textContent)).toEqual(['Auto','Niedrig','Hoch']);
+    await user.click(screen.getByRole('radio',{name:'Hoch'}));
+    await user.keyboard('{Escape}');
+    await user.type(field(),'Zwei{enter}');
+    await waitFor(()=>expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toMatchObject({modell:'anthropic:claude-x',denktiefe:'high'});
+    // A model without levels falls back to automatic instead of keeping an impossible one.
+    await user.click(await screen.findByRole('button',{name:'Modell und Denktiefe: Claude X, Hoch'}));
+    await user.click(screen.getByRole('button',{name:/^Claude X/}));
+    await user.click(screen.getByRole('button',{name:/Claude Alt/}));
+    expect(screen.getByText('Dieses Modell hat keine einstellbare Denktiefe.')).toBeInTheDocument();
+    expect(localStorage.getItem('lukas_chat_denken')).toBeNull();
+    localStorage.removeItem('lukas_chat_modell');
+  });
+  it("offers files, photos and plugins in one menu and switches a plugin off",async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    const patches:string[]=[];
+    vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+      if(init?.method==='PATCH'){patches.push(`${url} ${init.body}`);return Response.json({});}
+      if(String(url).endsWith('/lukas/mcp'))return Response.json({servers:[{id:3,name:'Higgsfield',status:'connected',enabled:true},{id:4,name:'Notion',status:'needs_auth',enabled:true}]});
+      return Response.json([]);
+    }));
+    const user=userEvent.setup();render(<Chat/>);
+    await user.click(screen.getByRole('button',{name:'Dateien oder Plugins hinzufügen'}));
+    expect(screen.getByRole('button',{name:/Fotos und Videos/})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:/^Dateien\s*PDF/})).toBeInTheDocument();
+    await user.click(await screen.findByRole('switch',{name:'Higgsfield'}));
+    await waitFor(()=>expect(patches).toEqual(['/api/lukas/mcp/3 {"enabled":false}']));
+    expect(screen.queryByRole('switch',{name:'Notion'})).not.toBeInTheDocument();
+    expect(screen.getByRole('link',{name:'Plugins verwalten'})).toHaveAttribute('href','/mcp');
   });
 });

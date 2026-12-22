@@ -17,7 +17,6 @@
 .lukas-avatar[data-mood="speaking"] .lukas-mouth-speaking { display:block; animation:lukas-talk .32s ease-in-out infinite alternate; }
 .lukas-avatar[data-mood="listening"] .lukas-head { animation:lukas-listen 2.5s ease-in-out infinite; }
 .lukas-avatar[data-mood="thinking"] .lukas-gaze { animation:lukas-think 1.8s ease-in-out infinite; }
-.chat-author .lukas-avatar .lukas-head, .chat-author .lukas-avatar .lukas-gaze, .chat-author .lukas-avatar .lukas-eye { animation:none; }
 @keyframes lukas-braue { from {opacity:0; transform:translateY(2px)} }
 @keyframes lukas-blink { 0%,42%,46%,100% {transform:scaleY(1)} 44% {transform:scaleY(.12)} }
 @keyframes lukas-look { 0%,20%,60%,100% {transform:translateX(0)} 27%,40% {transform:translateX(2px)} 70%,80% {transform:translateX(-2px)} }

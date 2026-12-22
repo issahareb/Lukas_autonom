@@ -97,7 +97,7 @@ function JobCard({ job }: { job: { id: number; requestId?: string | null; status
       {resultUrl && displayStatus === "completed" && (
         <div className="mb-3 rounded-md overflow-hidden bg-black aspect-video relative">
           {job.mediaType === "image" ? (
-            <img src={resultUrl} alt={t("Generated image #2")} className="w-full h-full object-contain" />
+            <img src={resultUrl} alt={t("Generated image")} className="w-full h-full object-contain" />
           ) : (
             <video src={resultUrl} controls className="w-full h-full" />
           )}

@@ -3,7 +3,7 @@
 import { apiMessage } from "@/lib/api-message";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Briefcase, Check, Globe, Sparkles, User } from "lucide-react";
+import { ArrowLeft, Briefcase, Check, Globe, Sparkles, User } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { LukasStage } from "@/components/lukas-stage";
 import type { Expression } from "@/lib/expression";
@@ -44,6 +44,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   const [knowledge, setKnowledge] = useState(setupStatus.firmenwissen);
   const [aiConnected, setAiConnected] = useState(0);
   const [knopf, setKnopf] = useState<ButtonState>("bereit");
+  const [nods, setNods] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const quiet = useReducedMotion();
   const money = useMoney();
@@ -154,7 +155,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
 
   return (
     <div className="einrichtung" data-ort={onStage ? "full" : "side"}>
-      <LukasStage place={onStage ? "full" : "side"} mood={mood} expression={expression} />
+      <LukasStage place={onStage ? "full" : "side"} mood={mood} expression={expression} nod={nods} />
 
       <VoiceChoiceChip wahl={choice} sprache={language} onWahl={setPreference} />
 
@@ -313,8 +314,8 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                 )}
               </AnimatePresence>
               <MorphButton layoutId="einrichtung-haupt" gross={welcome || step === "fertig"} inhaltKey={main.text} label={main.text}
-                zustand={main.laedt ? "laedt" : knopf} disabled={main.aus} onClick={main.tun} okText={t("Here we go!")}>
-                {main.text} <ArrowRight size={17} aria-hidden="true" />
+                auge zustand={main.laedt ? "laedt" : knopf} disabled={main.aus} onClick={() => { setNods(n => n + 1); main.tun(); }} okText={t("Here we go!")}>
+                {main.text}
               </MorphButton>
             </div>
           </section>

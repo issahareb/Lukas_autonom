@@ -40,7 +40,8 @@
   transform: translate(calc(var(--mx) - var(--b) / 2), calc(var(--my) - var(--b) / 2));
   transition: transform var(--auftritt-zeit), width var(--auftritt-zeit), height var(--auftritt-zeit);
 }
-.auftritt-lukas > .lukas-avatar { position: relative; width: 100%; height: 100%; }
+.auftritt-kopf { position: relative; display: block; width: 100%; height: 100%; transform-origin: 50% 80%; }
+.auftritt-kopf > .lukas-avatar { width: 100%; height: 100%; }
 .auftritt-lukas > i {
   position: absolute;
   inset: calc(var(--ring) * -1);
@@ -73,7 +74,8 @@
 .anmeldung-form h1 { font-size: clamp(32px, 3.6vw, 50px); font-weight: 600; letter-spacing: -.035em; line-height: 1.05; text-wrap: balance; }
 .anmeldung-form h1 + p { margin: 12px 0 26px; font-size: 16px; line-height: 1.55; color: var(--hd-muted); }
 .anmeldung-form input { height: 60px; padding-left: 20px; border-radius: 18px; border: 1px solid var(--hd-line); background: var(--hd-raised); font-size: 18px; }
-.anmeldung-form .anmeldung-knopf { width: 100%; height: 56px; background: var(--hd-ink); color: var(--hd-paper); font-size: 16px; font-weight: 600; }
+.anmeldung-form .anmeldung-knopf { width: 100%; height: 60px; padding: 0 9px 0 24px; justify-content: space-between; font-size: 17px; }
+.anmeldung-knopf .taste-auge { width: 42px; height: 42px; }
 
 @media (max-width: 860px) {
   .anmeldung-form { margin-left: 0; padding: calc(var(--auftritt-hoehe) + 36px) 22px 22px; }

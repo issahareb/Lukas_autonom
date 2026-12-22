@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { LukasStage } from "@/components/lukas-stage";
+import { MorphButton } from "@/components/morph-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Eye, EyeOff } from "lucide-react";
 
@@ -104,9 +105,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                   <AlertDescription>{t(error)}</AlertDescription>
                 </Alert>
               )}
-              <Button type="submit" className="anmeldung-knopf" disabled={submitting || !tokenInput.trim()}>
-                {submitting ? t("Checking…") : t("Sign in")}
-              </Button>
+              <MorphButton type="submit" auge gross className="anmeldung-knopf" zustand={submitting ? "laedt" : "bereit"} disabled={!tokenInput.trim()} laedtText={t("Checking…")} inhaltKey="anmelden">
+                {t("Sign in")}
+              </MorphButton>
             </form>
           </div>
           <LanguageSelect />

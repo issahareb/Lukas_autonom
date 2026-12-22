@@ -89,7 +89,8 @@ export function AmountChoice({ value, onChange, suggested }: { value: string | n
         {options.map(option => {
           const active = option.key === "" ? custom : value === option.key;
           return (
-            <button key={option.key || "custom"} type="button" role="radio" aria-checked={active} className="work-budget-amount" onClick={() => onChange(option.key)}>
+            <button key={option.key || "custom"} type="button" role="radio" aria-checked={active} className="work-budget-amount" data-frei={option.key === "" || undefined} onClick={() => onChange(option.key)}>
+              <i aria-hidden="true" />
               <span>{option.label}</span>
               {option.hint && <small>{option.hint}</small>}
             </button>

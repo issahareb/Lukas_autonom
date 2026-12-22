@@ -5,20 +5,12 @@ import { isDailyReport } from "@/lib/daily-report";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  AlertTriangle,
-  Check,
-  CheckCheck,
-  Inbox,
-  Send,
-  ShieldCheck,
-  X,
-} from "lucide-react";
+import { AlertTriangle, CheckCheck, Inbox, Send } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { AnimatePresence, motion } from "framer-motion";
 import { de, enUS } from "date-fns/locale";
 import { useLanguage } from "@/lib/i18n";
-import { approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
+import { ApprovalButtons, ApprovalDetails, ApprovalTitle } from "@/components/approval-card";
 
 import { updatePending, validInboxPage } from "@/hooks/use-pending";
 
@@ -54,13 +46,6 @@ function authHeaders(): Record<string, string> {
   const token = localStorage.getItem("lukas_token");
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
-
-const TIER_STYLE: Record<string, string> = {
-  R0: "bg-muted/60 text-muted-foreground",
-  R1: "bg-muted/60 text-muted-foreground",
-  R2: "bg-[var(--warn-soft)] text-[color:var(--warn)]",
-  R3: "bg-[var(--bad-soft)] text-[color:var(--bad)]",
-};
 
 // Both entry points show the same risk words and preserve original arguments.
 export function NeedsAttention({ kompakt: compact = false, onCount }: {
@@ -194,61 +179,9 @@ export function NeedsAttention({ kompakt: compact = false, onCount }: {
           className="card-soft wartet-eintrag wartet-eintrag--freigabe space-y-3 rounded-3xl p-5"
           data-testid={`wartet-freigabe-${f.id}`}
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="font-mono font-medium">{f.tool}</span>
-                <span
-                  className={`rounded-full px-2.5 py-[3px] text-[11px] font-medium leading-none ${TIER_STYLE[f.riskTier] ?? ""}`}
-                >
-                  {riskLabel(f.riskTier, t)}
-                </span>
-              </div>
-              <div className="mt-1 text-xs text-muted-foreground">
-                {t("Expires at #2")}{" "}
-                {new Date(f.expiresAt).toLocaleTimeString(locale, {
-                  hour: "2-digit",
-                  minute: "2-digit", timeZoneName: "short",
-                })}
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                className="gap-1.5"
-                disabled={busy !== null || stale}
-                onClick={() => decide(f.id, "allow")}
-              >
-                <Check className="h-4 w-4" /> {t("Allow once")}
-              </Button>
-              {offersTaskApproval(f, true) && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  className="gap-1.5"
-                  disabled={busy !== null || stale}
-                  onClick={() => decide(f.id, "allow-auftrag")}
-                  title={approvalScope(t)}
-                >
-                  <CheckCheck className="h-4 w-4" /> {t("Allow for this task")}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1.5"
-                disabled={busy !== null || stale}
-                onClick={() => decide(f.id, "deny")}
-              >
-                <X className="h-4 w-4" /> {t("Deny")}
-              </Button>
-            </div>
-          </div>
-          {offersTaskApproval(f, true) && <p className="text-xs text-muted-foreground">{approvalScope(t)}</p>}
-          <pre className="overflow-x-auto rounded-2xl bg-muted p-3.5 text-xs break-words whitespace-pre-wrap">
-            {f.argumentsPreview}
-          </pre>
+          <ApprovalTitle tool={f.tool} riskTier={f.riskTier} preview={f.argumentsPreview} expiresAt={f.expiresAt} />
+          <ApprovalDetails tool={f.tool} preview={f.argumentsPreview} />
+          <ApprovalButtons approval={f} feed busy={busy === `f${f.id}`} disabled={busy !== null || stale} onDecide={(action) => void decide(f.id, action)} />
         </motion.div>
       ))}
 

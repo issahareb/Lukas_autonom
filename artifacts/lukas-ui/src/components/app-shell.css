@@ -210,8 +210,9 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
   .app-tabbar .is-current > span { background: var(--hd-hover); }
   .app-tabbar em { position: absolute; top: -3px; right: 6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; font: 700 10px/17px var(--app-font-sans); font-style: normal; background: var(--bad); color: #fff; border: 2px solid var(--hd-card); animation: zahl-ein var(--dur-slow) var(--ease-spring) both; }
   .app-shell.keyboard-open .app-tabbar { display: none; }
-  .app-shell:has(.chat-page[data-chat-view="thread"]) { grid-template-rows: minmax(0, 1fr); }
-  .app-shell:has(.chat-page[data-chat-view="thread"]) :is(.app-mobile-header, .app-tabbar) { display: none; }
+  /* A conversation brings its own heading. */
+  .app-shell:has(.chat-page[data-chat-view="thread"]) { grid-template-rows: minmax(0, 1fr) auto; }
+  .app-shell:has(.chat-page[data-chat-view="thread"]) .app-mobile-header { display: none; }
   .app-scroll { scroll-padding-bottom: 18px; }
   .app-shell :is(input, textarea, select) { font-size: 16px; }
 }

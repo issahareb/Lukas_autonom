@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
-import { currentLocale, t as translate, useLanguage, useT } from "@/lib/i18n";
+import { activeLanguage, currentLocale, t as translate, useLanguage, useT } from "@/lib/i18n";
 import { Fragment, useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import {
   useListAnthropicConversations,
@@ -15,7 +15,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   Check, Copy, Plus, Trash2, ThumbsUp, ThumbsDown, ArrowUp, MessageSquare, Loader2, ArrowLeft, Search,
-  Paperclip, X, FileText, Film, ImageIcon, File as FileIcon, ArrowDown, Square, Menu, SquarePen, AudioLines, MicOff,
+  X, FileText, Film, ImageIcon, File as FileIcon, ArrowDown, Square, Menu, SquarePen, AudioLines, MicOff,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
@@ -23,11 +23,19 @@ import { waitStep, PATIENCE_MS } from "@/lib/patience";
 import { type ToolStep } from "@/components/tool-steps";
 import { SourceReview } from "@/components/source-review";
 import { isSourceCard } from "@workspace/lukas-core/agent/source-card";
-import { WorkHistory, historyFromSteps, type HistoryEntry } from "@/components/work-history";
+import { WorkHistory, historyFromSteps, withNote, withPhase, withThought, type HistoryEntry, type RunningTool } from "@/components/work-history";
+import { ChatApproval, type Approval, type ApprovalAction } from "@/components/approval-card";
+import { approvalPreview, approvalTarget } from "@/lib/approval-preview";
+import { labelForAgent } from "@/components/tool-steps";
+import { ModelMenu, PlusMenu, useChatChoice, type UsedModel } from "@/components/chat-options";
+import { updatePending } from "@/hooks/use-pending";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
+import { LukasPeek } from "@/components/lukas-peek";
+import { MorphButton } from "@/components/morph-button";
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import { useAppNavigation } from "@/components/app-navigation";
+import { api } from "@/lib/lukas-api";
 import { useReportLukasState } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
@@ -94,7 +102,6 @@ function Bubble({
   zeit: timeValue,
   wartet: pendingValue,
   copyText,
-  expression = "neutral",
   onBewerten: onEvaluate,
   children,
 }: {
@@ -102,7 +109,6 @@ function Bubble({
   zeit?: string;
   wartet?: boolean;
   copyText?: string;
-  expression?: Expression;
   onBewerten?: (positive: boolean, note: string) => Promise<boolean>;
   children: React.ReactNode;
 }) {
@@ -146,7 +152,6 @@ function Bubble({
         own ? "chat-message--own items-end" : "chat-message--assistant items-start"
       }`}
     >
-      {!own && <div className="chat-author"><LukasAvatar expression={expression} /><strong>Lukas</strong></div>}
       <div
         className={`chat-bubble min-w-0 ${
           own
@@ -172,13 +177,6 @@ function Bubble({
       )}
     </div>
   );
-}
-
-/** The text of the thoughts will hang on the last thought or begin a new one. */
-function withThought(v: HistoryEntry[], text: string): HistoryEntry[] {
-  const lastValue = v[v.length - 1];
-  if (lastValue?.art === "gedanke") return [...v.slice(0, -1), { art: "gedanke", text: lastValue.text + text }];
-  return [...v, { art: "gedanke", text: text.replace(/^\s+/, "") }];
 }
 
 export default function Chat() {
@@ -214,7 +212,13 @@ export default function Chat() {
   /** Connect away, answer still on the way — we invite to complain instead. */
   const [pendingOnLateArrival, setPendingOnLateArrival] = useState(false);
   /** Tool that's running right now — for the think-in. */
-  const [liveTool, setLiveTool] = useState<string | null>(null);
+  const [liveTool, setLiveTool] = useState<RunningTool | null>(null);
+  const [liveSince, setLiveSince] = useState(0);
+  const [choice, setChoice] = useChatChoice();
+  const [usedModel, setUsedModel] = useState<UsedModel | null>(null);
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  /** Allowed actions run one after another, each as soon as Lukas is done with his reply. */
+  const [allowedNext, setAllowedNext] = useState<Approval[]>([]);
   /** Finished steps of this train so that you can click while watching. */
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([]);
   // Work history live: thoughts and steps in order (components/work history.tsx).
@@ -223,7 +227,6 @@ export default function Chat() {
   const [sentAttachments, setSentAttachments] = useState<Attachment[]>([]);
   const [atBottom, setAtBottom] = useState(true);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -251,7 +254,15 @@ export default function Chat() {
 
   useLayoutEffect(() => {
     if (atBottom) scrollToBottom("auto");
-  }, [activeConv?.messages, optimisticMsg, streamContent, streaming, atBottom, scrollToBottom]);
+  }, [activeConv?.messages, optimisticMsg, streamContent, streaming, approvals.length, atBottom, scrollToBottom]);
+  // While he works, unfolding the steps or a new thought keeps the end in view.
+  useEffect(() => {
+    const content = scrollRef.current?.firstElementChild;
+    if (!streaming || !atBottom || !content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => scrollToBottom("auto"));
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [streaming, atBottom, scrollToBottom]);
 
   useLayoutEffect(() => {
     setAtBottom(true);
@@ -271,12 +282,30 @@ export default function Chat() {
 
   useLayoutEffect(() => {
     const el = textareaRef.current;
-    if (!el) return;
+    // Current browsers size the field themselves (field-sizing in chat.css).
+    if (!el || CSS.supports?.("field-sizing", "content")) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [input]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Requests of this conversation. They appear here as soon as a step was stopped for one.
+  const approvalRequest = useRef(0);
+  const loadApprovals = useCallback(async () => {
+    const request = ++approvalRequest.current;
+    if (!activeId) return void setApprovals([]);
+    try {
+      const rows = await api<Approval[]>(`/lukas/approvals?conversation=${activeId}`);
+      if (request === approvalRequest.current && Array.isArray(rows)) setApprovals(rows);
+    } catch { /* The last known state stays. The next interval tries again. */ }
+  }, [activeId]);
+  useEffect(() => {
+    setApprovals([]); setAllowedNext([]);
+    void loadApprovals();
+    const timer = setInterval(() => { if (document.visibilityState === "visible") void loadApprovals(); }, 8000);
+    return () => { approvalRequest.current++; clearInterval(timer); };
+  }, [loadApprovals]);
 
   /*
    * After a connection loss, wait for the answer. Lukas continues working on the server side and
@@ -424,7 +453,6 @@ export default function Chat() {
       setUploadError(err instanceof Error ? apiMessage(err.message, t) : t("Upload failed"));
     } finally {
       setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
@@ -458,7 +486,7 @@ export default function Chat() {
     if (activeId) qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
   }, [activeId, qc]);
 
-  const handleSend = useCallback(async (provided?: string, questionId?: string): Promise<boolean> => {
+  const handleSend = useCallback(async (provided?: string, questionId?: string, approvalId?: number): Promise<boolean> => {
     const text = typeof provided === 'string' ? provided : input;
     if ((!text.trim() && pending.length === 0) || !activeId || streaming || uploading || sendLock.current) return false;
     sendLock.current = true;
@@ -503,7 +531,8 @@ export default function Chat() {
     };
 
     if (!preserveDraft) setInput("");
-    setPending([]);
+    // Files in the message bar belong to the next message, not to an approval.
+    if (!approvalId) setPending([]);
     setOptimisticMsg(msg);
     setStreaming(true);
     setStreamContent("");
@@ -511,7 +540,8 @@ export default function Chat() {
     setPendingOnLateArrival(false);
     setLiveTool(null);
     setLiveSteps([]);
-    setLiveHistory([]);
+    setLiveHistory(withPhase([], "lesen"));
+    setLiveSince(Date.now());
     liveTextRef.current = "";
     setAtBottom(true);
 
@@ -523,7 +553,12 @@ export default function Chat() {
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ content: msg, attachmentIds: pending.map(file => file.id) }),
+        body: JSON.stringify({
+          content: msg, attachmentIds: approvalId ? [] : pending.map(file => file.id), sprache: activeLanguage(),
+          ...(choice.modell === "auto" ? {} : { modell: choice.modell }),
+          ...(choice.denktiefe === "auto" ? {} : { denktiefe: choice.denktiefe }),
+          ...(approvalId ? { freigabe: approvalId } : {}),
+        }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -561,19 +596,30 @@ export default function Chat() {
           if (!parsed) continue;
           if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
           // Answer is created token by token; "content" is the verified final version and replaces it.
-          if (parsed.delta) { liveTextRef.current += String(parsed.delta); setStreamContent(liveTextRef.current); }
-          if (parsed.neustart) { liveTextRef.current = ""; setStreamContent(""); }
+          if (parsed.runde) setLiveHistory((v) => withPhase(v, "denken"));
+          if (parsed.modell) setUsedModel({ modell: String(parsed.modell), denktiefe: (parsed.denktiefe as UsedModel["denktiefe"]) ?? null });
+          if (parsed.delta) {
+            if (!liveTextRef.current) setLiveHistory((v) => withPhase(v, "schreiben"));
+            liveTextRef.current += String(parsed.delta); setStreamContent(liveTextRef.current);
+          }
+          if (parsed.neustart) {
+            liveTextRef.current = ""; setStreamContent("");
+            if (parsed.phase === "pruefen") setLiveHistory((v) => withPhase(v, "pruefen"));
+          }
           if (parsed.denken) setLiveHistory((v) => withThought(v, String(parsed.denken)));
           if (parsed.zwischen) {
             // Text of a round, after which tools follow, is an intermediate step.
             const between = liveTextRef.current.trim();
-            if (between) setLiveHistory((v) => withThought(v, "\n\n" + between));
+            setLiveHistory((v) => withNote(v, between));
             liveTextRef.current = ""; setStreamContent("");
           }
           if (parsed.content) { liveTextRef.current = String(parsed.content); setStreamContent(liveTextRef.current); }
           // Tools are no longer written as "[ name]" in the text — they are their own clickable
           // steps.
-          if (parsed.tool) setLiveTool(String(parsed.tool));
+          if (parsed.tool) {
+            setLiveHistory((v) => withPhase(v, null));
+            setLiveTool({ tool: String(parsed.tool), input: String(parsed.input ?? ""), seit: Date.now() });
+          }
           if (parsed.step) {
             const step = parsed.step as ToolStep;
             if (step.ok && ["set_expression", "mcp_call"].includes(step.tool)) {
@@ -581,8 +627,10 @@ export default function Chat() {
               try { if (JSON.parse(step.result).surface === "lukas-web-chat") setFaceOverride({ id: activeId, expression: selected }); } catch {}
             }
             setLiveSteps((prev) => [...prev, parsed.step as ToolStep]);
-            setLiveHistory((v) => [...v, { art: "schritt", schritt: parsed.step as ToolStep }]);
+            setLiveHistory((v) => [...withPhase(v, null), { art: "schritt", schritt: step }]);
             setLiveTool(null);
+            // A stopped step can mean that Lukas needs a yes for it.
+            if (!step.ok) void loadApprovals();
           }
           // An error is visible in the chat, not in the console.
           if (parsed.error) {
@@ -648,9 +696,37 @@ export default function Chat() {
       setLiveHistory([]);
       liveTextRef.current = "";
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
+      void loadApprovals();
     }
     return confirmed;
-  }, [input, activeId, streaming, uploading, qc, pending]);
+  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals]);
+
+  const decideApproval = async (approval: Approval, action: ApprovalAction): Promise<boolean> => {
+    try {
+      const saved = await api<Approval>(`/lukas/approvals/${approval.id}/${action}`, { method: "POST" });
+      approvalRequest.current++;
+      setApprovals(rows => rows.map(row => row.id === approval.id ? { ...row, ...saved } : row));
+      void updatePending();
+      if (action !== "deny") setAllowedNext(queue => [...queue, approval]);
+      return true;
+    } catch {
+      void loadApprovals();
+      return false;
+    }
+  };
+  // The yes was given on the card. This only tells Lukas to carry on with exactly that action.
+  useEffect(() => {
+    const [next, ...rest] = allowedNext;
+    if (!next || streaming || uploading || pendingOnLateArrival || sendLock.current) return;
+    setAllowedNext(rest);
+    const { label } = labelForAgent(next.tool, t, "request");
+    void handleSend(t("Approval #{id} granted: {action}", { id: next.id, action: label }), undefined, next.id);
+  }, [allowedNext, streaming, uploading, pendingOnLateArrival, handleSend, t]);
+  const changeDraft = (approval: Approval) => {
+    const target = approvalTarget(approvalPreview(approval.tool, approval.argumentsPreview));
+    setInput(target ? t("Change the draft to {target}: ", { target }) : t("Change the draft: "));
+    requestAnimationFrame(() => { const el = textareaRef.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); });
+  };
 
   // Keep the handoff until the server accepts it. StrictMode may run the
   // effect twice; the ref and send lock prevent duplicate creation/submission.
@@ -688,10 +764,22 @@ export default function Chat() {
   };
 
   const allMessages = activeConv?.messages ?? [];
+  // Decided requests stay with the reply that asked for them. Open ones wait at the end.
+  const openApprovals = approvals.filter(a => (a.status ?? "pending") === "pending" && !a.expired);
+  const closedApprovals = approvals.filter(a => !openApprovals.includes(a)).reverse();
+  const during = (rows: Approval[], from: number, to: number) => rows.filter(a => {
+    const at = new Date(a.createdAt ?? a.expiresAt).getTime();
+    return at > from && at <= to;
+  });
+  const approvalsUntil = (from: number, to: number) => during(closedApprovals, from, to);
+  const askedBetween = (before: { createdAt: string } | undefined, reply: { createdAt: string }) =>
+    new Set(during(approvals, before ? new Date(before.createdAt).getTime() : 0, new Date(reply.createdAt).getTime()).map(a => a.tool));
+  const approvalCards = (rows: Approval[]) => rows.map(a => <ChatApproval key={a.id} approval={a} onDecide={decideApproval} onChange={changeDraft} />);
   const last = allMessages.at(-1);
   const candidate = last?.role === 'assistant' ? clarificationFromSteps((last as { steps?: ToolStep[] }).steps ?? [], activeId) : null;
   const question = candidate && !answeredQuestions.has(candidate.id) ? candidate : null;
   const face = faceOverride?.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
+  const lukasMood = voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : input.trim() ? "listening" : "idle";
   const isMobile = useIsMobile();
   const showList = !isMobile || activeId === null;
   const showChat = !isMobile || activeId !== null;
@@ -742,7 +830,6 @@ export default function Chat() {
               <>
                 <div className="chat-thread-heading">
                   {isMobile && <button type="button" onClick={openMenu} className="app-menu-toggle" aria-label={t("Open menu")} aria-haspopup="dialog"><Menu size={22} /></button>}
-                  <LukasAvatar className="chat-thread-avatar" expression={face} mood={voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : "idle"} />
                   <div className="chat-thread-title"><span>Lukas</span><small>{streaming ? t("Thinking …") : voiceRunning ? t("Voice chat active") : activeConv?.title ?? t("Conversation")}</small></div>
                   {isMobile && <button type="button" onClick={() => selectConversation(null)} className="chat-header-button" aria-label={t("Back to list")} title={t("Conversations")}><MessageSquare size={20} /></button>}
                   <button type="button" onClick={handleNew} disabled={createConvo.isPending || creating || streaming || uploading} className="chat-header-button" aria-label={t("New chat")} title={t("New chat")}><SquarePen size={20} /></button>
@@ -767,15 +854,14 @@ export default function Chat() {
                       const files = sentAttachments.filter((a) => a.messageId === m.id);
                       const storedSteps = (m as { steps?: ToolStep[] | null }).steps ?? [];
                       const allSteps = storedSteps.filter(step => !isSourceCard(step));
-                      const steps = allSteps.filter((st) => st.tool !== "gedanke" && st.tool !== "gedankengang");
                       const before = allMessages[index - 1];
                       const workMs = !own && before?.role === "user" ? new Date(m.createdAt).getTime() - new Date(before.createdAt).getTime() : undefined;
                       return (
                         <Fragment key={m.id}>
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
-                        <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content} expression={expressionFromSteps(steps)}
+                        <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content}
                           onBewerten={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
-                          {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} />}
+                          {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} gefragt={askedBetween(before, m)} />}
                           {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
                           {!own && <SourceReview steps={storedSteps} />}
                           {files.length > 0 && (
@@ -807,9 +893,11 @@ export default function Chat() {
                             </div>
                           )}
                         </Bubble>
+                        {approvalCards(approvalsUntil(before ? new Date(before.createdAt).getTime() : 0, new Date(m.createdAt).getTime()))}
                         </Fragment>
                       );
                     })}
+                    {approvalCards(approvalsUntil(last ? new Date(last.createdAt).getTime() : 0, Infinity))}
 
                     {optimisticMsg && (
                       <Bubble own zeit={t("sending…")} wartet>
@@ -820,8 +908,8 @@ export default function Chat() {
                     )}
 
                     {streaming && (
-                      <Bubble own={false} expression={face}>
-                        <WorkHistory eintraege={liveHistory} live aktuellesWerkzeug={liveTool} />
+                      <Bubble own={false}>
+                        <WorkHistory eintraege={liveHistory} live aktuellesWerkzeug={liveTool} seit={liveSince} gefragt={new Set(openApprovals.map(a => a.tool))} />
                         {streamContent && (
                           <div className="chat-streaming-content">
                             <ChatContent text={streamContent} />
@@ -830,6 +918,8 @@ export default function Chat() {
                         )}
                       </Bubble>
                     )}
+
+                    {approvalCards(openApprovals)}
 
                     {pendingOnLateArrival && (
                       <div className="flex min-w-0 animate-in fade-in slide-in-from-left-3 duration-300">
@@ -868,7 +958,7 @@ export default function Chat() {
                 <div className="chat-composer-area" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); handleFiles(e.dataTransfer.files); }}>
                   <div className="chat-composer-width">
                     {(pending.length > 0 || uploading || uploadError) && (
-                      <div className="mb-2 flex flex-wrap gap-2">
+                      <div className="chat-anhaenge mb-2 flex flex-wrap gap-2">
                         {pending.map((a) => {
                           const Icon = attachmentIcon(a.kind);
                           return (
@@ -884,24 +974,27 @@ export default function Chat() {
                       </div>
                     )}
 
+                    <div className="chat-composer-platz">
+                    {/* He looks over the bar, and ducks while older messages are being read. */}
+                    <LukasPeek expression={face} mood={lukasMood} ducked={!atBottom} />
                     <div className="chat-composer" data-voice-active={voiceRunning}>
                       <VoiceStatus voice={voice} />
-                      <div className="chat-composer-controls">
-                      <input ref={fileInputRef} type="file" multiple className="hidden" onChange={(e) => handleFiles(e.target.files)} />
-                      <button onClick={() => fileInputRef.current?.click()} disabled={streaming || uploading} className="chat-attach-button" aria-label={t("Attach file")} data-testid="button-attach">
-                        <Paperclip className="w-5 h-5" />
-                      </button>
                       <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder={t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={streaming} className="chat-input" />
-                      <VoiceButton voice={voice} />
-                      {streaming ? (
-                        <button onClick={handleCancel} className="chat-send-button chat-send-button--stop" aria-label={t("Stop reply")} data-testid="button-stop-response">
-                          <Square className="w-5 h-5 fill-current" />
-                        </button>
-                      ) : (
-                        <button onClick={() => void handleSend()} disabled={uploading || (!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={t("Send")}>
-                          <ArrowUp className="w-5 h-5" />
-                        </button>
-                      )}
+                      <div className="chat-composer-controls">
+                        <PlusMenu onFiles={handleFiles} disabled={streaming || uploading} />
+                        <ModelMenu choice={choice} onChange={setChoice} used={usedModel} disabled={streaming} />
+                        <span className="chat-composer-luft" />
+                        <VoiceButton voice={voice} />
+                        {streaming ? (
+                          <button onClick={handleCancel} className="chat-send-button chat-send-button--stop" aria-label={t("Stop reply")} data-testid="button-stop-response">
+                            <Square className="w-5 h-5 fill-current" />
+                          </button>
+                        ) : (
+                          <button onClick={() => void handleSend()} disabled={uploading || (!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={t("Send")}>
+                            <ArrowUp className="w-5 h-5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     </div>
                     <p className="chat-composer-hint">{t("Enter to send · Shift+Enter for a new line")}</p>
@@ -914,7 +1007,7 @@ export default function Chat() {
                 <span className="chat-kicker">{t("Room for your ideas")}</span>
                 <h2>{t("Great things start")}<br />{t("with a conversation.")}</h2>
                 <p>{t("Organize your thoughts, make plans and find the next step together.")}</p>
-                <Button onClick={handleNew} className="chat-welcome-action" disabled={createConvo.isPending || creating || streaming || uploading}><Plus className="w-4 h-4" aria-hidden="true" /> {t("New conversation")}</Button>
+                <MorphButton auge gross onClick={handleNew} zustand={createConvo.isPending || creating ? "laedt" : "bereit"} disabled={streaming || uploading} label={t("New conversation")}>{t("New conversation")}</MorphButton>
               </div>
             )}
           </div>
