@@ -113,6 +113,7 @@ LUKAS_DOMAIN=app.example.org \
 
 - **[Explore plugins](artifacts/lukas-ui/PLUGINS.md).** Browse compatible remote services in the official MCP Registry. Check the publisher domain, connect and grant individual tools. Built-in panels cover Gmail and Drive metadata, Higgsfield Studio, Google Ads and Meta Ads. Campaign changes are off by default.
 - **[Customize home](artifacts/lukas-ui/HOME_WIDGETS.md).** Reorder widgets, open suggestions, and review revenue and ad performance from CSV files or an optional scheduled feed. The cards cannot change ads or budgets.
+- **[Review a video](docs/engineering/VIDEO-ANALYSIS.md).** Attach up to 128 MiB in Personal chat. Choose sampled frames, all frames or a detailed crop. Lukas includes the full audio tracks and shows progress for both picture and sound. Model charges can add up quickly.
 - **[Check sources](docs/engineering/RESEARCH.md).** Start a private chat with `/research` or `/recherche` and a public question.
   See which pages were read, which links came only from search, and whether a quote appears in the
   returned text. Normal model charges can apply. A text match alone cannot verify a claim.
@@ -319,7 +320,7 @@ A `verified_mini_50` pilot covers Python only. A complete comparison needs
 ## License
 
 See [distribution, source access and video setup](DISTRIBUTION.md).
-Native npm installations need a system FFmpeg on PATH or an absolute
+Native npm video analysis needs FFprobe alongside FFmpeg. Use PATH or an absolute
 FFMPEG_BIN path. Standard application containers include Debian FFmpeg and
 its matching source archive.
 

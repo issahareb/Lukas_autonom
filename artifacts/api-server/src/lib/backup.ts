@@ -26,7 +26,7 @@ const EXPORT_TABLES = [
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
   "lukas_goals", "lukas_ziel_arbeit", "lukas_diary", "lukas_status", "lukas_emotions", "lukas_character", "lukas_autonomie_stand",
   "lukas_skills", "lukas_subagents", "lukas_dauerauftraege", "lukas_code_proposals", "lukas_meldungen", "lukas_approvals",
-  "lukas_conversations", "lukas_messages", "lukas_attachments", "lukas_arbeitsfortschritt", "lukas_lauf_schritte", "lukas_media_jobs",
+  "lukas_conversations", "lukas_messages", "lukas_attachments", "lukas_attachment_chunks", "lukas_arbeitsfortschritt", "lukas_lauf_schritte", "lukas_media_jobs",
   "lukas_phone_inbox_settings", "lukas_telefon_nummern", "lukas_telefon_anrufe", "lukas_telefon_gedaechtnis", "lukas_telefon_anfragen", "lukas_rueckrufe", "lukas_sms",
   "lukas_mcp_servers", "lukas_aktionen", "lukas_notstopp", "lukas_versand",
   "lukas_work_budget", "lukas_work_charges", "lukas_tageskosten", "lukas_verbrauch_auftraege", "lukas_verbrauch_abnahmen", "lukas_verbrauch_berichte",
@@ -39,7 +39,7 @@ const SECRET_COLUMNS: Record<string, string[]> = {
 
 /** What's going to be deleted when you're sitting back. Children in front of parents. */
 export const PERSONAL_TABLES = [
-  "lukas_arbeitsfortschritt", "lukas_attachments", "lukas_messages", "lukas_conversations", "lukas_lauf_schritte",
+  "lukas_arbeitsfortschritt", "lukas_attachment_chunks", "lukas_attachments", "lukas_messages", "lukas_conversations", "lukas_lauf_schritte",
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
   "lukas_ziel_arbeit", "lukas_goals", "lukas_diary", "lukas_emotions", "lukas_character", "lukas_status", "lukas_autonomie_stand",
   "lukas_skills", "lukas_subagents", "lukas_meldungen", "lukas_media_jobs", "lukas_telefon_gedaechtnis",
@@ -83,17 +83,18 @@ export async function writeExport(write: (part: string) => void | Promise<void>)
     firstTable = false;
     tables++;
     let firstLine = true;
-    const hatId = cols.includes("id");
-    for (let offset = 0; ; offset += 2000) {
+    const order = t === "lukas_attachment_chunks" ? "ORDER BY attachment_id, part" : cols.includes("id") ? "ORDER BY id" : "";
+    const page = t === "lukas_attachment_chunks" ? 4 : t === "lukas_attachments" ? 1 : 2000;
+    for (let offset = 0; ; offset += page) {
       const r = await pool.query(
-        `SELECT ${cols.map(ident).join(",")} FROM ${ident(t)} ${hatId ? "ORDER BY id" : ""} LIMIT 2000 OFFSET ${offset}`,
+        `SELECT ${cols.map(ident).join(",")} FROM ${ident(t)} ${order} LIMIT ${page} OFFSET ${offset}`,
       );
       for (const row of r.rows) {
         await write((firstLine ? "" : ",") + JSON.stringify(row));
         firstLine = false;
         lines++;
       }
-      if (r.rows.length < 2000) break;
+      if (r.rows.length < page) break;
     }
     await write("]");
   }

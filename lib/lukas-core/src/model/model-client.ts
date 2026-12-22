@@ -64,6 +64,8 @@ export type LukasModelResult = {
 };
 
 type CallInput = {
+  /** Tool-free media observation. Never retry or move a recording to a fallback provider. */
+  videoReview?: "audio" | "frames";
   /** Optional operator-approved ceiling. A scoped call has exactly one route and no automatic retries. */
   attemptLimit?: import("../usage/reservation").AttemptLimit;
   /** Set by callLukasModel once the monthly work budget holds the price of this request. */
@@ -524,6 +526,11 @@ function positiveInteger(value: unknown): number | undefined {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) || undefined : undefined;
 }
 function outputLimit(input: CallInput): number {
+  if (input.videoReview) {
+    return Math.min(positiveInteger(input.maxTokens) ?? OUTPUT_LIMITS[input.route.profile],
+      positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + input.route.profile.toUpperCase()]) ?? Infinity,
+      positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS) ?? Infinity);
+  }
   return positiveInteger(input.maxTokens) ??
     positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + input.route.profile.toUpperCase()]) ??
     positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS) ??
@@ -573,7 +580,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // Without a key of their own, at least by channel: telephone, supervision and reflection have
   // different prefixes and should not move each other.
   request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
-  if (input.providerKey) request.store = false;
+  if (input.providerKey || input.videoReview) request.store = false;
   const effort = requestEffort(input);
   if (effort) request.reasoning = { effort };
 
@@ -590,9 +597,22 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }) : openai;
   const options = {
     signal: input.signal,
-    ...(input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+    ...(input.videoReview || input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
   };
-  const response: any = await repeatRefused(!!input.workCharge, input.signal, () => input.onDelta
+  if (input.videoReview === "audio") {
+    // The Responses image adapter cannot forward audio. This request is
+    // inside the same policy, metering and reservation boundary as images.
+    const reply = await client.chat.completions.create({
+      model: input.route.model, messages: input.messages, modalities: ["text"],
+      max_completion_tokens: outputLimit(input), store: false, stream: false,
+    }, { ...options, maxRetries: 0 });
+    recordProviderReceipt({ responseId: reply.id, gemeldetesModell: reply.model });
+    const usage = recordUsage(input.route.model, reply.usage, input.route.provider, input.quelle);
+    const choice = reply.choices[0];
+    return { route: input.route, content: choice?.message.content ?? "", usage, toolCalls: [],
+      finishReason: choice?.message.tool_calls?.length ? "tool_calls" : choice?.finish_reason ?? null };
+  }
+  const response: any = await repeatRefused(!input.videoReview && !!input.workCharge, input.signal, () => input.onDelta
     ? openaiStream(client, request, options, input)
     : responsesRequest(client, request, options));
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
@@ -974,9 +994,24 @@ function chatStreamAlsAnswer(s: Awaited<ReturnType<typeof readChatStream>>): any
 }
 
 /** Context, profile limits, provider and accounting for all canals. */
+function reviewParts(messages: CallInput["messages"], kind: "audio"|"frames"): string[] {
+  const values: string[] = [];
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (part.type === "input_audio" && kind === "audio") values.push(part.input_audio.data);
+      if (part.type === "image_url" && kind === "frames") values.push(part.image_url.url);
+    }
+  }
+  return values;
+}
+
 export async function callLukasModel(input: CallInput): Promise<LukasModelResult> {
   if (!hasActiveJob()) return withUsageJob(input.quelle ?? "sonstige", undefined, () => callLukasModel(input));
   input.signal?.throwIfAborted();
+  const sourceMedia = input.videoReview ? reviewParts(input.messages, input.videoReview) : [];
+  if (input.videoReview && (!sourceMedia.length || input.tools?.length || input.onDelta ||
+      input.videoReview === "audio" && input.route.provider === "anthropic")) throw new MediaError();
   // Placeholders like {{CONTROL}} never openly go to a provider.
   const media = mediaForRoute(input.route, restrictedView(input.messages));
   const filtered = filterCall(media.messages, input.tools);
@@ -993,7 +1028,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: withoutSeparator(m.content) } : m,
   );
   const end = moveDynamicContextAfterHistory(messages, CACHE_SEPARATOR);
-  const routes = input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
+  const routes = input.videoReview || input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
     ? [input.route]
     : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !onlyTextModel(r))];
   let lastError: unknown = new Error(localizedCopy.lastErrorCallNoConfiguredAchievableModel + input.route.profile);
@@ -1018,6 +1053,11 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       safe(input.onDelta)({ art: "neu" });
     }
     const prepared: CallInput = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
+    if (input.videoReview) {
+      const transmitted = reviewParts(prepared.messages, input.videoReview);
+      if (matched.weggelassen || transmitted.length !== sourceMedia.length ||
+          transmitted.some((part,i) => part !== sourceMedia[i])) throw new MediaError();
+    }
     // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
     let hold: HoldReceipt | undefined;
     // Every request below, including a repetition, pays from the monthly
@@ -1053,7 +1093,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         : await callOpenAI(p));
     const previous = outputLimit(prepared);
     const increased = extensionLimit(previous);
-    const canRetry = !input.attemptLimit && !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
+    const canRetry = !input.videoReview && !input.attemptLimit && !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
       && (!retryCap || positiveInteger(retryCap) !== undefined) && increased > previous;
     let retrying = false;
     try {
@@ -1106,7 +1146,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       if (err instanceof Error && err.name === "AbortError") throw err;
       // A scoped call may receive a provider error that echoes private input.
       // Keep that text out of shared logs and global model health state.
-      if (input.attemptLimit) throw new Error("Scoped provider request failed");
+      if (input.attemptLimit || input.videoReview) throw new Error("Scoped provider request failed");
       lastError = err;
       if (route === input.route) primaryError = err;
       const unavailable = isModelUnavailable(err);

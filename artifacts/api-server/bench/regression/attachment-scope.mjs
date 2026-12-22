@@ -1,17 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { withPostgres, runInFixture, privateUrl } from "./postgres.mjs";
 import { isolate } from "./local-only.mjs";
 if (!process.argv[2]) {
   await withPostgres(async (_db, url) => {
-    const report = runInFixture(url, ["--import","tsx",fileURLToPath(import.meta.url),"worker"]);
+    const report = runInFixture(url, ["--import","tsx",fileURLToPath(import.meta.url),"worker"],{flags:{LUKAS_TEST_VIDEO:process.env.LUKAS_TEST_VIDEO}});
     const summary=report.split("\n").filter(line=>line.startsWith("PASS"));
     assert.ok(summary.length);
     console.log(summary.join("\n"));
   });
 } else {
+  const videoTest = process.env.LUKAS_TEST_VIDEO === "1";
   const url = privateUrl(process.env.DATABASE_URL);
   isolate();
   Object.assign(process.env,{ DATABASE_URL:url.href, NODE_ENV:"production", LUKAS_BACKGROUND_PAUSED:"true" });
@@ -27,13 +29,25 @@ if (!process.argv[2]) {
     const app=express();
     const base="http://127.0.0.1:39764/v1";
     Object.assign(process.env,{LUKAS_LOCAL_BASE_URL:base,LUKAS_FREE_LOCAL_ROUTE:JSON.stringify(["offline",base]),
-      LUKAS_MODEL_GENERAL:"local:offline",LUKAS_MODEL_FAST:"local:offline",LUKAS_MODEL_REASONING:"local:offline",LUKAS_MODEL_CODE:"local:offline"});
+      LUKAS_MODEL_VISION:"local:offline",LUKAS_MODEL_GENERAL:"local:offline",LUKAS_MODEL_FAST:"local:offline",LUKAS_MODEL_REASONING:"local:offline",LUKAS_MODEL_CODE:"local:offline"});
     const original=globalThis.fetch;
     const outbound=[];
+    let failFrame = false;
     globalThis.fetch=async (target,init)=>{
       assert.equal(String(target),base+"/chat/completions");
       outbound.push(init.body);
-      if (JSON.parse(init.body).stream) {
+      const body=JSON.parse(init.body);
+      const parts=body.messages.at(-1)?.content;
+      const audio=Array.isArray(parts) && parts.some(p=>p.type==="input_audio");
+      const image=Array.isArray(parts) && parts.some(p=>p.type==="image_url");
+      if (audio || image) {
+        assert.equal(body.tools,undefined);
+        assert.equal(body.stream,false);
+        const content=audio ? "Synthetic sine tone" : failFrame ? '{"1":"partial"}' : '{"1":"blue","2":"=","3":"="}';
+        return Response.json({model:"offline",choices:[{finish_reason:"stop",message:{role:"assistant",content}}],
+          usage:{prompt_tokens:120,completion_tokens:10}});
+      }
+      if (body.stream) {
         const chunk={model:"offline",choices:[{index:0,finish_reason:"stop",delta:{role:"assistant",content:"OK"}}],
           usage:{prompt_tokens:120,completion_tokens:10}};
         return new Response("data: "+JSON.stringify(chunk)+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
@@ -122,6 +136,32 @@ if (!process.argv[2]) {
         const stale=await send(1,[chosen.id]);assert.doesNotMatch(stale,/savedMessageId/);
         assert.match(stale,/Some files are no longer available/);
         assert.match(await send(1,[],"Text only"),/savedMessageId/);
+      });
+      if(videoTest) await check("video chat routes actual picture and sound, records progress, and stops on missing observations",async()=>{
+        const bytes=execFileSync("ffmpeg",["-nostdin","-loglevel","error","-f","lavfi","-i","color=c=blue:rate=3:size=96x64",
+          "-f","lavfi","-i","sine=frequency=330","-t","1","-c:v","mpeg4","-c:a","aac",
+          "-movflags","+frag_keyframe+empty_moov","-f","mp4","pipe:1"]);
+        const run=async()=>{
+          const [video]=await (await upload(2,[["clip.mp4","video/mp4",bytes]])).json();
+          outbound.length=0;
+          return send(2,[video.id],"What is happening?");
+        };
+        const stream=await run();
+        assert.match(stream,/videoProgress/);
+        assert.match(stream,/3\/3/);
+        assert.ok(outbound[0].includes('"input_audio"'));
+        assert.ok(outbound[1].includes("data:image/jpeg;base64,"));
+        assert.ok(outbound[2].includes("Synthetic sine tone") && outbound[2].includes("blue"));
+        assert.ok(!outbound[2].includes('"input_audio"') && !outbound[2].includes("base64,"));
+        assert.ok((await q("SELECT 1 FROM lukas_source_marks WHERE conversation_id=2")).rowCount);
+        const saved=(await q("SELECT steps FROM lukas_messages WHERE conversation_id=2 AND role='assistant' ORDER BY id DESC LIMIT 1")).rows[0];
+        assert.equal(saved.steps[0].tool,"video_review");
+        assert.ok(!JSON.stringify(saved.steps).includes("Synthetic sine tone"));
+        failFrame=true;
+        const failed=await run();
+        assert.match(failed,/einzelne Bilder|Some frames/i);
+        assert.doesNotMatch(failed,/3\/3/);
+        assert.equal(outbound.length,2,"partial evidence must not reach the chat answer model");
       });
       await check("a concurrent double submit links one message and rolls the other back",async()=>{
         const [file]=await (await upload(3,[["file.txt","text/plain","Race"]])).json();
