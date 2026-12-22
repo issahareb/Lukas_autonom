@@ -4,6 +4,8 @@ import { libMcpMessages as localizedCopy } from "../locales/de";
 import { evidenceVersion, revokeWorkspaceEvidence } from "./workspace-evidence";
 import { checkWorkspaceReceipt, mcpOutput } from "./mcp-images";
 import { workspaceFetch, workspaceWaitMs } from "./workspace-transport";
+import { sealRegistry, openRegistry } from "../plugins/registry";
+import { safeFetch } from "./network-guard";
 import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
@@ -73,6 +75,7 @@ class DbOAuthProvider implements OAuthClientProvider {
   constructor(
     private readonly serverId: number,
     private readonly serverName: string,
+    private readonly registryOrigin?: string,
   ) {}
 
   get redirectUrl(): string {
@@ -104,21 +107,25 @@ class DbOAuthProvider implements OAuthClientProvider {
 
   async clientInformation(): Promise<OAuthClientInformationFull | undefined> {
     const row = await this.row();
+    if(this.registryOrigin && row.clientInfo)
+      return openRegistry<OAuthClientInformationFull>(row.id,this.registryOrigin,"clientInfo",row.clientInfo.sealed);
     return (row.clientInfo as OAuthClientInformationFull | null) ?? undefined;
   }
 
   async saveClientInformation(info: OAuthClientInformationFull): Promise<void> {
-    await this.patch({ clientInfo: info as unknown as Record<string, unknown> });
+    await this.patch({ clientInfo: this.registryOrigin ? {sealed:sealRegistry(this.serverId,this.registryOrigin,"clientInfo",info)} : info as unknown as Record<string, unknown> });
   }
 
   async tokens(): Promise<OAuthTokens | undefined> {
     const row = await this.row();
+    if(this.registryOrigin && row.tokens)
+      return openRegistry<OAuthTokens>(row.id,this.registryOrigin,"tokens",row.tokens.sealed);
     return (row.tokens as OAuthTokens | null) ?? undefined;
   }
 
   async saveTokens(tokens: OAuthTokens): Promise<void> {
     await this.patch({
-      tokens: tokens as unknown as Record<string, unknown>,
+      tokens: this.registryOrigin ? {sealed:sealRegistry(this.serverId,this.registryOrigin,"tokens",tokens)} : tokens as unknown as Record<string, unknown>,
       status: "connected",
       lastError: null,
       // Consumed: neither Verifier nor state are allowed to survive a second run.
@@ -128,7 +135,7 @@ class DbOAuthProvider implements OAuthClientProvider {
   }
 
   async saveCodeVerifier(verifier: string): Promise<void> {
-    await this.patch({ codeVerifier: verifier });
+    await this.patch({ codeVerifier: this.registryOrigin ? sealRegistry(this.serverId,this.registryOrigin,"verifier",verifier) : verifier });
   }
 
   async codeVerifier(): Promise<string> {
@@ -138,6 +145,7 @@ class DbOAuthProvider implements OAuthClientProvider {
         localizedCopy.codeVerifierDbNoPkceVerifierStoredLogin,
       );
     }
+    if(this.registryOrigin) return openRegistry<string>(row.id,this.registryOrigin,"verifier",row.codeVerifier);
     return row.codeVerifier;
   }
 
@@ -158,13 +166,15 @@ class DbOAuthProvider implements OAuthClientProvider {
    * it to the dashboard.
    */
   redirectToAuthorization(authorizationUrl: URL): void {
-    throw new AuthorizationRequired(authorizationUrl.toString());
+    if (this.registryOrigin && (authorizationUrl.origin!==this.registryOrigin ||
+        authorizationUrl.username || authorizationUrl.password)) throw Error("Unexpected OAuth destination");
+    throw new AuthorizationRequired(authorizationUrl.toString(),!!this.registryOrigin);
   }
 }
 
 /** Signaled: Operator must log in, here is the URL for it. */
 export class AuthorizationRequired extends Error {
-  constructor(readonly authorizationUrl: string) {
+  constructor(readonly authorizationUrl: string,readonly fromRegistry=false) {
     super("Anmeldung erforderlich");
     this.name = "AuthorizationRequired";
   }
@@ -205,8 +215,9 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
   const mode = mcpNetworkMode();
   const restricted = isolated || mode !== "standard";
   if (restricted && authorizationCode) throw Error("OAuth unavailable for restricted MCP");
-  const provider = restricted ? undefined : new DbOAuthProvider(row.id, row.name);
   const url = new URL(row.url);
+  const registry = row.slug.startsWith("registry-");
+  const provider = restricted ? undefined : new DbOAuthProvider(row.id,row.name,registry ? url.origin : undefined);
   const bridge = isolated ? workspaceFetch(url, signal) : undefined;
   const attempt = async (kind: "http" | "sse") => {
     const client = new Client({ name: "lukas", version: "1.0.0" });
@@ -231,6 +242,11 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
       }
       signal?.throwIfAborted();
       if (bridge) return bridge(target, init);
+      if(registry){
+        if(endpoint.protocol!=="https:" || endpoint.origin!==url.origin || endpoint.username || endpoint.password)
+          throw Error("Unexpected registry connection destination");
+        return safeFetch(endpoint.href,{...init,publicOnly:true,maxWeiterleitungen:0,redirect:"error"});
+      }
       return fetch(target, {...init, redirect:"error"});
     };
     const options={authProvider:provider,fetch:checkedFetch};
@@ -473,8 +489,8 @@ export function extractJobId(text: string): string | null {
  * error, logged just as a warning, and the job was still on "processing" until it was deemed to have
  * failed after 20 minutes, and that's exactly how the two FAILED entries were made in the studio.
  */
-export async function pollMcpJob(serverId: number, jobId: string): Promise<string | null> {
-  const row = await getRow(serverId);
+export async function pollMcpJob(row: McpServer, jobId: string): Promise<string | null> {
+  const serverId = row.id;
   const jobs = [{ index: 0, job_id: jobId }];
   const candidates: Array<{ tool: string; args: Record<string, unknown> }> = [
     // jobs_wait actively waits for a short time and delivers result URLs – the cheapest way.
@@ -486,7 +502,7 @@ export async function pollMcpJob(serverId: number, jobId: string): Promise<strin
   for (const k of candidates) {
     if (!row.tools.some((t) => t.name === k.tool)) continue;
     try {
-      const text = await callMcpTool(serverId, k.tool, k.args);
+      const text = await callMcpTool(serverId, k.tool, k.args, undefined, reviewTool(row, k.tool));
       const url = extractMediaUrl(text);
       if (url) return url;
     } catch (err) {
@@ -503,15 +519,15 @@ export async function pollMcpJob(serverId: number, jobId: string): Promise<strin
  * silently ignored. The right way is two-stage: media_import_url provides a media_id, which is then
  * given as a reference.
  */
-export async function importMediaUrl(serverId: number, url: string): Promise<string | null> {
-  const row = await getRow(serverId);
+export async function importMediaUrl(row: McpServer, url: string): Promise<string | null> {
+  const serverId = row.id;
   if (!row.tools.some((t) => t.name === "media_import_url")) return null;
   try {
-    const text = await callMcpTool(serverId, "media_import_url", { url });
+    const text = await callMcpTool(serverId, "media_import_url", { url }, undefined, reviewTool(row, "media_import_url"));
     const uuid = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     return uuid ? uuid[0] : null;
   } catch (err) {
-    logger.warn({ err, url }, "Reference image could not be imported");
+    logger.warn({}, "Reference image could not be imported");
     return null;
   }
 }

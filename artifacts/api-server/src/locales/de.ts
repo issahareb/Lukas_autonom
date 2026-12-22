@@ -2740,7 +2740,8 @@ export const routesMcpMessages = {
   lacksCodeState: "Es fehlen code oder state.",
   invalidReturnLine: "Ungültige Rückleitung",
   thereNoOpenProcessApplication: "Zu dieser Anmeldung gibt es keinen offenen Vorgang.",
-  nowConnectedLukasHisTools: (value0: string) => `„${value0}“ ist jetzt mit Lukas verbunden. Seine Werkzeuge stehen ihm ab sofort zur Verfügung.`,
+  registryUnavailable: "Eintrag im MCP-Register nicht verfügbar.",
+  nowConnectedLukasHisTools: (value0: string) => `„${value0}“ ist jetzt verbunden. Prüfe die Werkzeugfreigaben im Dashboard.`,
   invalidityEntry: "Ungültige Eingabe",
   notFound: "Nicht gefunden",
 } as const;

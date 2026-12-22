@@ -15,6 +15,7 @@ import { SetupGate } from "@/components/setup-gate";
 import NotFound from "@/pages/not-found";
 
 import Dashboard from "@/pages/dashboard";
+const Plugins = lazy(() => import("@/pages/plugins"));
 const Chat = lazy(() => import("@/pages/chat"));
 import Memory from "@/pages/memory";
 import Goals from "@/pages/goals";
@@ -82,6 +83,7 @@ function Router() {
         <Route path="/approvals" component={Approvals} />
         <Route path="/meldungen" component={Notifications} />
         <Route path="/proposals" component={Proposals} />
+        <Route path="/plugins" component={Plugins} />
         <Route path="/mcp" component={Mcp} />
         <Route path="/telefon" component={Phone} />
         <Route path="/telefonanfragen" component={CallEnquiries} />
