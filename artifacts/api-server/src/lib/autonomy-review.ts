@@ -89,7 +89,7 @@ export async function submitReview(
  * single successful work step is not testable, but refuted: feelings, facial expressions, status and
  * diary are not work on the goal. It doesn't need a model. Returns zero if the model is to judge.
  */
-const NONE_WORK = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "query_memory", "skill_lesen", "lies_ergebnis"]);
+const NONE_WORK = new Set(["feel", "set_expression", "set_status", "write_diary", "melde_dich_beim_betreiber", "frage_betreiber", "browser_uebergabe", "query_memory", "skill_lesen", "lies_ergebnis"]);
 type ReviewStep = { tool: string; ok: boolean };
 const productive = (step: ReviewStep) => step.ok === true && !NONE_WORK.has(step.tool);
 

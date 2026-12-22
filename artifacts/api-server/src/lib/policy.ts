@@ -33,6 +33,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   skill_lesen: "R0",
   lies_ergebnis: "R0",
   frage_betreiber: 'R0',
+  // Shows a card. Only the person at the dashboard can take the wheel.
+  browser_uebergabe: 'R0',
   telefon_status: "R0",
   telefon_einrichtung: "R0",
   telefon_kontakte: "R0",

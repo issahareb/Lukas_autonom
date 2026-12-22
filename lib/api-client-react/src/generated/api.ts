@@ -50,6 +50,7 @@ import type {
   ConfirmOpenaiGuthabenBody,
   ConnectLukasKiZugangBody,
   ConnectMcpServer200,
+  ControlBrowserBody,
   CreateDauerauftragBody,
   CreateFirmenwissenBody,
   CreateMcpServerBody,
@@ -172,6 +173,7 @@ import type {
   SetupTwilioBody,
   StartTestCall200,
   StartTestCallBody,
+  TakeOverBrowserBody,
   TelefonNummer,
   TelefonNummerEingabe,
   TradesResponse,
@@ -186,6 +188,7 @@ import type {
   UpdateWorkBudgetBody,
   UploadAttachmentsBody,
   Wartendes,
+  WatchBrowserBody,
   Zugang,
   ZugangEingabe,
   ZugangsListe
@@ -2996,6 +2999,270 @@ export const useUpdateWorkBudget = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getUpdateWorkBudgetMutationOptions(options), queryClient);
+    }
+
+export const getWatchBrowserUrl = () => {
+
+
+
+
+  return `/api/lukas/browser/sicht`
+}
+
+/**
+ * @summary See the page Lukas has open. Pictures are neither stored nor logged.
+ */
+export const watchBrowser = async (watchBrowserBody: WatchBrowserBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getWatchBrowserUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(watchBrowserBody)
+  }
+);}
+
+
+
+
+
+export const getWatchBrowserMutationKey = () => ['watchBrowser'] as const;
+
+export const getWatchBrowserMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof watchBrowser>>, TError,WatchBrowserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof watchBrowser>>, TError,WatchBrowserMutationVariables, TContext> => {
+
+const mutationKey = getWatchBrowserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof watchBrowser>>, WatchBrowserMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  watchBrowser(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WatchBrowserMutationResult = NonNullable<Awaited<ReturnType<typeof watchBrowser>>>
+    export type WatchBrowserMutationBody = BodyType<WatchBrowserBody>
+    export type WatchBrowserMutationError = ErrorType<void>
+    export type WatchBrowserMutationVariables = {data: BodyType<WatchBrowserBody>}
+
+    /**
+ * @summary See the page Lukas has open. Pictures are neither stored nor logged.
+ */
+export const useWatchBrowser = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof watchBrowser>>, TError,WatchBrowserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof watchBrowser>>,
+        TError,
+        WatchBrowserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWatchBrowserMutationOptions(options), queryClient);
+    }
+
+export const getTakeOverBrowserUrl = () => {
+
+
+
+
+  return `/api/lukas/browser/uebernahme`
+}
+
+/**
+ * @summary Take the browser over from Lukas or hand it back. No Lukas tool can call this operation.
+ */
+export const takeOverBrowser = async (takeOverBrowserBody: TakeOverBrowserBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getTakeOverBrowserUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(takeOverBrowserBody)
+  }
+);}
+
+
+
+
+
+export const getTakeOverBrowserMutationKey = () => ['takeOverBrowser'] as const;
+
+export const getTakeOverBrowserMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof takeOverBrowser>>, TError,TakeOverBrowserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof takeOverBrowser>>, TError,TakeOverBrowserMutationVariables, TContext> => {
+
+const mutationKey = getTakeOverBrowserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof takeOverBrowser>>, TakeOverBrowserMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  takeOverBrowser(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TakeOverBrowserMutationResult = NonNullable<Awaited<ReturnType<typeof takeOverBrowser>>>
+    export type TakeOverBrowserMutationBody = BodyType<TakeOverBrowserBody>
+    export type TakeOverBrowserMutationError = ErrorType<void>
+    export type TakeOverBrowserMutationVariables = {data: BodyType<TakeOverBrowserBody>}
+
+    /**
+ * @summary Take the browser over from Lukas or hand it back. No Lukas tool can call this operation.
+ */
+export const useTakeOverBrowser = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof takeOverBrowser>>, TError,TakeOverBrowserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof takeOverBrowser>>,
+        TError,
+        TakeOverBrowserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTakeOverBrowserMutationOptions(options), queryClient);
+    }
+
+export const getControlBrowserUrl = () => {
+
+
+
+
+  return `/api/lukas/browser/eingabe`
+}
+
+/**
+ * @summary Pass clicks, scrolling and keys on to the page while it is taken over. Input is neither stored nor logged.
+ */
+export const controlBrowser = async (controlBrowserBody: ControlBrowserBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getControlBrowserUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(controlBrowserBody)
+  }
+);}
+
+
+
+
+
+export const getControlBrowserMutationKey = () => ['controlBrowser'] as const;
+
+export const getControlBrowserMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof controlBrowser>>, TError,ControlBrowserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof controlBrowser>>, TError,ControlBrowserMutationVariables, TContext> => {
+
+const mutationKey = getControlBrowserMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof controlBrowser>>, ControlBrowserMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  controlBrowser(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ControlBrowserMutationResult = NonNullable<Awaited<ReturnType<typeof controlBrowser>>>
+    export type ControlBrowserMutationBody = BodyType<ControlBrowserBody>
+    export type ControlBrowserMutationError = ErrorType<void>
+    export type ControlBrowserMutationVariables = {data: BodyType<ControlBrowserBody>}
+
+    /**
+ * @summary Pass clicks, scrolling and keys on to the page while it is taken over. Input is neither stored nor logged.
+ */
+export const useControlBrowser = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof controlBrowser>>, TError,ControlBrowserMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof controlBrowser>>,
+        TError,
+        ControlBrowserMutationVariables,
+        TContext
+      > => {
+      return useMutation(getControlBrowserMutationOptions(options), queryClient);
     }
 
 export const getListFirmenwissenUrl = (params?: ListFirmenwissenParams,) => {

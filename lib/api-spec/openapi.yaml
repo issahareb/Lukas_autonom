@@ -603,6 +603,85 @@ paths:
         "400": { description: "Invalid amount or price" }
         "401": { description: "Sign-in required" }
         "503": { description: "Budget not saved" }
+  /lukas/browser/sicht:
+    post:
+      operationId: watchBrowser
+      tags: [lukas]
+      summary: "See the page Lukas has open. Pictures are neither stored nor logged."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sitzung]
+              properties:
+                sitzung: { type: string, minLength: 1, maxLength: 200 }
+                stand: { type: string, maxLength: 64, description: "Last picture seen. An unchanged page then comes without one." }
+      responses:
+        "200": { description: "offen, url, titel, bild (JPEG, base64) or gleich, stand, breite, hoehe, arbeitet, uebernommen and the focused field. offen is false when no page is open." }
+        "400": { description: "Invalid input" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "No browser service is set up" }
+        "503": { description: "Browser not responding" }
+  /lukas/browser/uebernahme:
+    post:
+      operationId: takeOverBrowser
+      tags: [lukas]
+      summary: "Take the browser over from Lukas or hand it back. No Lukas tool can call this operation."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sitzung, an]
+              properties:
+                sitzung: { type: string, minLength: 1, maxLength: 200 }
+                an: { type: boolean }
+                breite: { type: integer }
+                hoehe: { type: integer }
+      responses:
+        "200": { description: "offen, url, titel, bild (JPEG, base64) or gleich, stand, breite, hoehe, arbeitet, uebernommen and the focused field. offen is false when no page is open. Lukas' own steps wait until it is handed back or five minutes pass without input." }
+        "400": { description: "Invalid input" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "No browser service is set up" }
+        "503": { description: "Browser not responding" }
+  /lukas/browser/eingabe:
+    post:
+      operationId: controlBrowser
+      tags: [lukas]
+      summary: "Pass clicks, scrolling and keys on to the page while it is taken over. Input is neither stored nor logged."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sitzung, eingaben]
+              properties:
+                sitzung: { type: string, minLength: 1, maxLength: 200 }
+                stand: { type: string, maxLength: 64 }
+                eingaben:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: { type: object, required: [art], properties: { art: { type: string, enum: [klick, scroll, text, taste, waehle, gehe, neu, zurueck] } } }
+      responses:
+        "200": { description: "offen, url, titel, bild (JPEG, base64) or gleich, stand, breite, hoehe, arbeitet, uebernommen and the focused field. offen is false when no page is open. abgelaufen is true when the takeover has ended." }
+        "400": { description: "Invalid input" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "No browser service is set up" }
+        "503": { description: "Browser not responding" }
   /lukas/firmenwissen:
     get:
       operationId: listFirmenwissen

@@ -14,6 +14,7 @@ const TOOLS: Record<string, { icon: ToolIcon; de: Forms; en: Forms }> = {
   execute_on_host: { icon: "terminal", de: ["Befehl auf dem Server ausgeführt", "Führt einen Befehl auf dem Server aus", "Befehl auf dem Server ausführen"], en: ["Ran command on server", "Running a command on the server", "Run command on the server"] },
   reset_sandbox: { icon: "terminal", de: ["Arbeitsbereich zurückgesetzt", "Setzt den Arbeitsbereich zurück", "Arbeitsbereich zurücksetzen"], en: ["Reset the workspace", "Resetting the workspace", "Reset workspace"] },
   browser_do: { icon: "globe", de: ["Im Browser gearbeitet", "Arbeitet im Browser", "Im Browser arbeiten"], en: ["Worked in the browser", "Working in the browser", "Work in the browser"] },
+  browser_uebergabe: { icon: "globe", de: ["Um Übernahme im Browser gebeten", "Bittet dich in den Browser", "Browser übergeben"], en: ["Asked you to take over the browser", "Asking you to take over the browser", "Hand over the browser"] },
   browse_page: { icon: "globe", de: ["Seite geöffnet", "Öffnet eine Seite", "Seite öffnen"], en: ["Opened page", "Opening a page", "Open page"] },
   fetch_url: { icon: "globe", de: ["Seite gelesen", "Liest eine Seite", "Seite abrufen"], en: ["Read page", "Reading a page", "Fetch page"] },
   web_search: { icon: "search", de: ["Im Netz gesucht", "Sucht im Netz", "Im Netz suchen"], en: ["Searched the web", "Searching the web", "Search the web"] },

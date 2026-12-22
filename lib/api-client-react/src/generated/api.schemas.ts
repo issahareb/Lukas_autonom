@@ -1064,6 +1064,63 @@ export type UpdateWorkBudgetBody = {
   rates?: UpdateWorkBudgetBodyRates;
 };
 
+export type WatchBrowserBody = {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  sitzung: string;
+  /**
+     * Last picture seen. An unchanged page then comes without one.
+     * @maxLength 64
+     */
+  stand?: string;
+};
+
+export type TakeOverBrowserBody = {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  sitzung: string;
+  an: boolean;
+  breite?: number;
+  hoehe?: number;
+};
+
+export type ControlBrowserBodyEingabenItemArt = typeof ControlBrowserBodyEingabenItemArt[keyof typeof ControlBrowserBodyEingabenItemArt];
+
+
+export const ControlBrowserBodyEingabenItemArt = {
+  klick: 'klick',
+  scroll: 'scroll',
+  text: 'text',
+  taste: 'taste',
+  waehle: 'waehle',
+  gehe: 'gehe',
+  neu: 'neu',
+  zurueck: 'zurueck',
+} as const;
+
+export type ControlBrowserBodyEingabenItem = {
+  art: ControlBrowserBodyEingabenItemArt;
+};
+
+export type ControlBrowserBody = {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  sitzung: string;
+  /** @maxLength 64 */
+  stand?: string;
+  /**
+     * @minItems 1
+     * @maxItems 50
+     */
+  eingaben: ControlBrowserBodyEingabenItem[];
+};
+
 export type ListFirmenwissenParams = {
 /**
  * @maxLength 40

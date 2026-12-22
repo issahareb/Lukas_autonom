@@ -40,6 +40,8 @@ import { api } from "@/lib/lukas-api";
 import { useReportLukasState } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
+import { BrowserCard } from "@/components/browser-card";
+import { browserSession, handoverFromSteps, lastSession } from "@/lib/browser-view";
 import { clarificationFromSteps, ClarificationCard, repliedAnswers } from "@/components/clarification";
 import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
@@ -230,6 +232,7 @@ export default function Chat() {
   /** Allowed actions run one after another, each as soon as Lukas is done with his reply. */
   const [allowedNext, setAllowedNext] = useState<Approval[]>([]);
   /** Finished steps of this train so that you can click while watching. */
+  const [browserDone, setBrowserDone] = useState<number | null>(null);
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([]);
   // Work history live: thoughts and steps in order (components/work history.tsx).
   const [liveHistory, setLiveHistory] = useState<HistoryEntry[]>([]);
@@ -774,6 +777,13 @@ export default function Chat() {
     }
   };
 
+  // Handing the browser back continues the task, as soon as Lukas is not in the middle of a reply.
+  useEffect(() => {
+    if (browserDone === null || streaming) return;
+    setBrowserDone(null);
+    if (browserDone === activeId) void handleSend(t("I'm done in the browser."));
+  }, [browserDone, streaming, activeId, handleSend, t]);
+
   const allMessages = activeConv?.messages ?? [];
   // Decided requests stay with the reply that asked for them. Open ones wait at the end.
   const openApprovals = approvals.filter(a => (a.status ?? "pending") === "pending" && !a.expired);
@@ -789,6 +799,10 @@ export default function Chat() {
   const last = allMessages.at(-1);
   const candidate = last?.role === 'assistant' ? clarificationFromSteps((last as { steps?: ToolStep[] }).steps ?? [], activeId) : null;
   const question = candidate && !answeredQuestions.has(candidate.id) ? candidate : null;
+  // The browser stays in sight while Lukas uses it, and afterwards as long as its page is open.
+  const lastSteps = last?.role === 'assistant' ? (last as { steps?: ToolStep[] }).steps ?? [] : [];
+  const handover = streaming ? handoverFromSteps(liveSteps, activeId) : handoverFromSteps(lastSteps, activeId);
+  const browser = handover?.sitzung ?? (streaming ? browserSession(liveTool) ?? lastSession(liveSteps) : lastSession(lastSteps));
   const face = faceOverride?.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
   const lukasMood = voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : input.trim() ? "listening" : "idle";
   const isMobile = useIsMobile();
@@ -929,6 +943,7 @@ export default function Chat() {
                     )}
 
                     {approvalCards(openApprovals)}
+                    {browser && <BrowserCard key={browser} sitzung={browser} uebergabe={handover} live={streaming && !handover} onFertig={() => setBrowserDone(activeId)} onSichtbar={() => { if (atBottom) scrollToBottom("auto"); }} />}
                     {/* Hidden, not removed, while the reply is on its way: a failed transfer brings it back with its text. */}
                     {question && <div hidden={streaming || !!optimisticMsg}><ClarificationCard key={question.id} frage={question} busy={streaming} antworten={text => handleSend(text, question.id)} /></div>}
 

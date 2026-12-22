@@ -782,6 +782,23 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "browser_uebergabe",
+      description: localizedCopy.handoverDescription,
+      parameters: {
+        type: "object",
+        properties: {
+          sitzung: { type: "string", description: localizedCopy.handoverSession },
+          grund: { type: "string", maxLength: 300, description: localizedCopy.handoverReason },
+          art: { type: "string", enum: ["anmeldung", "code", "captcha", "zahlung", "angaben"] },
+        },
+        required: ["sitzung", "grund", "art"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "browser_do",
       description:
         localizedCopy.webPageInsteadJustReading,

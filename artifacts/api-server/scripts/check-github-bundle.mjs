@@ -25,6 +25,7 @@ export const eq = () => ({});
 export const and = () => ({});
 export const isNull = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
+export const browserServiceConfigured = () => false; export const requestHandover = () => "";
 
 // Record policy decisions and allow reads unless the fixture specifies a denial.
 export const checkPolicy = async (name, input, conversationId, rawUserMessage) => { globalThis.__policyCalls ??= []; globalThis.__policyCalls.push({name, input, conversationId, rawUserMessage}); return globalThis.__deny === name ? {allow: false, message: "test denied"} : {allow: true}; };
