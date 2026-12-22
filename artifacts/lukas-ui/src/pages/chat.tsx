@@ -40,7 +40,7 @@ import { api } from "@/lib/lukas-api";
 import { useReportLukasState } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
-import { clarificationFromSteps, ClarificationWindow } from "@/components/clarification";
+import { clarificationFromSteps, ClarificationCard, repliedAnswers } from "@/components/clarification";
 import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -98,6 +98,14 @@ function renderWithLinks(text: string) {
 }
 
 /** Distinct message surfaces with a shared, readable measure. */
+/** An answer to a card shows only what was answered. */
+function OwnText({ text }: { text: string }) {
+  const answers = repliedAnswers(text);
+  return <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">
+    {answers && answers.length > 1 ? <ol className="frage-erwidert">{answers.map((answer, i) => <li key={i}>{renderWithLinks(answer)}</li>)}</ol> : renderWithLinks(answers?.[0] ?? text)}
+  </div>;
+}
+
 function Bubble({
   own,
   zeit: timeValue,
@@ -865,7 +873,7 @@ export default function Chat() {
                         <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content}
                           onBewerten={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
                           {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} gefragt={askedBetween(before, m)} />}
-                          {own ? <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">{renderWithLinks(m.content)}</div> : <ChatContent text={m.content} />}
+                          {own ? <OwnText text={m.content} /> : <ChatContent text={m.content} />}
                           {!own && <SourceReview steps={storedSteps} />}
                           {files.length > 0 && (
                             <div className="mt-3 flex flex-wrap gap-2">
@@ -904,9 +912,7 @@ export default function Chat() {
 
                     {optimisticMsg && (
                       <Bubble own zeit={t("sending…")} wartet>
-                        <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">
-                          {renderWithLinks(optimisticMsg)}
-                        </div>
+                        <OwnText text={optimisticMsg} />
                       </Bubble>
                     )}
 
@@ -923,6 +929,8 @@ export default function Chat() {
                     )}
 
                     {approvalCards(openApprovals)}
+                    {/* Hidden, not removed, while the reply is on its way: a failed transfer brings it back with its text. */}
+                    {question && <div hidden={streaming || !!optimisticMsg}><ClarificationCard key={question.id} frage={question} busy={streaming} antworten={text => handleSend(text, question.id)} /></div>}
 
                     {pendingOnLateArrival && (
                       <div className="flex min-w-0 animate-in fade-in slide-in-from-left-3 duration-300">
@@ -1016,7 +1024,6 @@ export default function Chat() {
           </div>
         )}
       </div>
-      {question && <div className="absolute bottom-24 right-5 z-30"><ClarificationWindow key={question.id} frage={question} busy={streaming} antworten={text => handleSend(text, question.id)} /></div>}
       {!activeId && <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>{t("Prefer to talk?")}</span><VoiceButton voice={voice} /></div></div>}
     </div>
   );

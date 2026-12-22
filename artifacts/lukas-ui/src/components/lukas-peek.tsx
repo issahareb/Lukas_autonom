@@ -4,7 +4,6 @@ import "./lukas-peek.css";
 import { useEffect, useState } from "react";
 import { LukasAvatar, type LukasMood } from "./lukas-avatar";
 import type { Expression } from "@/lib/expression";
-import { reactionFace } from "@/lib/reaction";
 import type { ShownReaction } from "@/hooks/use-reaction";
 
 const calm = () => typeof window.matchMedia !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -31,10 +30,10 @@ function useGrip(busy: boolean) {
  * fingers reach over the edge to the front.
  */
 export function LukasPeek({ mood, expression, reaction = null, ducked }: { mood: LukasMood; expression: Expression; reaction?: ShownReaction | null; ducked: boolean }) {
-  const grip = useGrip(ducked || mood !== "idle" || reaction?.kind === "insult");
+  const grip = useGrip(ducked || mood !== "idle" || reaction?.face === "angry");
   return (
-    <div className="lukas-peek" data-grip={grip || undefined} data-ducked={ducked || undefined} data-mood={mood} data-reaction={reaction?.kind} aria-hidden="true">
-      <div className="lukas-peek-head"><LukasAvatar close expression={reaction ? reactionFace[reaction.kind] : expression} mood={mood} /></div>
+    <div className="lukas-peek" data-grip={grip || undefined} data-ducked={ducked || undefined} data-mood={mood} data-angry={reaction?.face === "angry" || undefined} aria-hidden="true">
+      <div className="lukas-peek-head"><LukasAvatar close expression={reaction?.face ?? expression} mood={mood} /></div>
       {reaction?.hearts && <div key={reaction.id} className="lukas-peek-hearts">
         {[0, 1, 2, 3].map(i => <svg key={i} viewBox="0 0 24 22"><path d="M12 21C5 15.6 1 12 1 7.2 1 3.7 3.7 1 7 1c2 0 3.9 1 5 2.6C13.1 2 15 1 17 1c3.3 0 6 2.7 6 6.2 0 4.8-4 8.4-11 13.8Z" /></svg>)}
       </div>}

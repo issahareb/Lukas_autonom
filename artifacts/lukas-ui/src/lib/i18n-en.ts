@@ -807,17 +807,12 @@ export const EN: Record<string, string> = {
   "Bereich": "Section",
 
   // clarification.tsx
-  "Rückfrage beantworten": "Answer follow-up",
   "Lukas hat eine Rückfrage": "Lukas has a follow-up question",
-  "Deine Antwort gehört zu diesem Gespräch. Du kannst eine Option wählen oder selbst antworten.": "Your answer stays in this conversation. Select an option or type your own reply.",
-  "Rückfrage später beantworten": "Answer later",
   "Antwort auf deine Rückfrage:\n": "Answer to your follow-up question\n",
   "Die Antwort konnte nicht bestätigt werden. Deine Eingabe bleibt erhalten.": "Could not confirm your reply. Your draft is still here.",
   "Senden fehlgeschlagen. Deine Eingabe bleibt erhalten.": "Could not send. Your draft is still here.",
   "Deine Antwort": "Your reply",
   "Antwort auf {v1}": "Reply to {v1}",
-  "Später": "Later",
-  "Wird gesendet …": "Sending …",
   "Antwort senden": "Send reply",
 
   // page.tsx
@@ -2080,6 +2075,13 @@ export const EN: Record<string, string> = {
   "Um Freigabe gebeten": "Asked for approval",
   "Ungültige Denktiefe.": "Invalid thinking level.",
   "Ungültiges Gespräch": "Invalid conversation",
+  "Lukas fragt dich": "Lukas asks you",
+  "Empfohlen": "Recommended",
+  "{n} von {all}": "{n} of {all}",
+  "Eigene Antwort …": "Own answer …",
+  "Nächste Frage": "Next question",
+  "Entscheide du.": "You decide.",
+  "Lukas entscheidet": "Lukas decides",
   "Lukas wartet auf deine Freigabe": "Lukas is waiting for your approval",
   "Freigabe #{id} erteilt: {action}": "Approval #{id} granted: {action}",
   "Ändere den Entwurf an {target}: ": "Change the draft to {target}: ",

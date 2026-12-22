@@ -3,10 +3,10 @@
 import type { Expression } from "./expression";
 
 /** How Lukas' face answers a message. Decided here at once, without a model call. */
-export type Reaction = "love" | "thanks" | "insult" | "laugh" | "sorrow" | "wonder";
+export type Reaction = "love" | "thanks" | "insult" | "apology" | "laugh" | "sorrow" | "wonder";
 
 export const reactionFace: Record<Reaction, Expression> = {
-  love: "delighted", thanks: "happy", insult: "angry", laugh: "happy", sorrow: "sad", wonder: "surprised",
+  love: "delighted", thanks: "happy", insult: "sad", apology: "happy", laugh: "happy", sorrow: "sad", wonder: "surprised",
 };
 
 const insults = "idiot|vollidiot|dumm|dämlich|daemlich|blöd|bloed|bescheuert|behindert|hässlich|haesslich|nutzlos|unfähig|unfaehig|scheiße|scheisse|kacke|müll|muell|schrott|arschloch|arsch|wichser|hurensohn|penner|depp|trottel|versager|spast|loser|opfer|stupid|dumb|useless|worthless|trash|garbage|asshole|moron|bastard|pathetic";
@@ -29,6 +29,7 @@ const praised = [
 ];
 const onlyPraise = /^(?:(?:oh|wow|ja|jaa+|boah|yes|sehr|echt|richtig|einfach|absolut|so|very|that's|das ist|das war|is|ist) )*(?:super|perfekt|genial|mega|klasse|toll|großartig|grossartig|spitze|wunderbar|fantastisch|hammer|top|perfect|awesome|amazing|brilliant|excellent|great|wonderful|sehr gut|very good|sehr schön|geil)(?: (?:danke|dankeschön|danke dir|lukas|thanks|thank you|so|geworden))*$/iu;
 const thanked = test("danke|dankeschön|dankeschoen|vielen dank|merci|thanks|thank you|thx");
+const apologized = test("sorry|entschuldige?|entschuldigung|tut mir (?:echt |wirklich |so |sehr )?leid|verzeih(?: mir)?|war nicht so gemeint|i apologi[sz]e|my bad|forgive me");
 const laughed = /(?<!\p{L})(?:(?:ha|he|hi){2,}h?|lol|rofl|lmao)(?!\p{L})|😂|🤣|😆/iu;
 const sorrowful = test("ich bin (?:so |sehr |echt |gerade )*(?:traurig|einsam|verzweifelt|am ende|fertig mit den nerven)|mir geht(?:'?s| es) (?:gerade |heute |echt |sehr |richtig |nicht )*(?:schlecht|mies|gut nicht|dreckig)|mir geht(?:'?s| es) (?:gerade |heute )?(?:nicht|gar nicht) gut|ist (?:gestern |heute |leider )?(?:gestorben|verstorben)|i(?:'m| am) (?:so |very |really )*(?:sad|lonely|heartbroken|depressed)|passed away|i feel (?:so |really )?(?:bad|sad|awful|terrible)");
 const amazed = /^(?:wow+|krass|wahnsinn|omg|oh mein gott|unglaublich|wtf|oha|boah|holy shit|no way|unbelievable)\b/iu;
@@ -49,6 +50,7 @@ export function reactionTo(message: string): Reaction | null {
   if (sorrowful.test(text)) return "sorrow";
   const kind = !text.includes("?") && !conditional.test(text);
   if (kind && (loving.test(text) || sentences.some(part => plain(part) && (praised.some(rule => rule.test(part)) || onlyPraise.test(part))))) return "love";
+  if (kind && text.length < 80 && apologized.test(text)) return "apology";
   if (laughed.test(text)) return "laugh";
   if (amazed.test(text)) return "wonder";
   if (kind && text.length < 80 && thanked.test(text) && !negated.test(text)) return "thanks";

@@ -7,6 +7,7 @@ const cases: Record<string, string[]> = {
   insult: ["Du bist so dumm", "du idiot", "Du blöder Idiot!", "Halt die Fresse", "scheiß Bot", "Bist du blöd?", "Du bist echt nutzlos, Lukas", "you are so stupid", "You're useless", "shut up", "Idiot", "dummer Roboter", "ich hasse dich", "Du bist nicht nett. Du bist ein Arschloch"],
   love: ["Gut gemacht!", "Du bist der Beste", "Perfekt, danke", "Super Arbeit Lukas", "ich liebe dich", "Das hast du gut gemacht. Danke! ❤️", "You're the best", "great job", "Wow, perfekt!", "mega", "das ist perfekt geworden", "Nicht schlimm. Gut gemacht!", "🥰", "Du bist echt süß"],
   thanks: ["Danke", "Danke dir!", "ok, vielen dank", "thanks"],
+  apology: ["Sorry", "Tut mir leid", "Entschuldigung, war nicht so gemeint", "sorry, my bad"],
   laugh: ["hahaha", "😂😂", "lol das war gut"],
   sorrow: ["Mir geht es heute nicht gut", "ich bin traurig", "Mein Opa ist gestern gestorben", "I'm so sad"],
   wonder: ["Wow", "krass, das geht?", "oha"],

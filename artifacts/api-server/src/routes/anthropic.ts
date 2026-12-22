@@ -573,7 +573,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let imageMissing = false;
     let sentImage = false;
     const failedAttempts = new FailedAttempts();
-    let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}`, publicResearch: guided });
+    let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}`, publicResearch: guided, interactive: true });
     // Allowed on the card in this chat: run exactly that action first, then let the model go on.
     const approved = await approvedCall(req.body.freigabe, convId);
     if (approved) offeredTools = mergeDiscoveredTools(offeredTools, await allLukasTools(undefined, [approved.tool]), blockedTools);

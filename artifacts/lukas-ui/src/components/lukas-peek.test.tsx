@@ -43,4 +43,17 @@ describe("Lukas at the message bar", () => {
     wait(10000);
     act(() => result.current.react("Du bist der Beste")); expect(result.current.reaction?.hearts).toBe(true);
   });
+  it("is hurt by the first insult, angry about the next, and forgives", () => {
+    const { result } = renderHook(() => useReaction());
+    const after = (text: string) => { act(() => result.current.react(text)); const face = result.current.reaction?.face; wait(6000); return face; };
+    expect(after("Sorry")).toBeUndefined();
+    expect(after("Du Idiot")).toBe("sad");
+    expect(after("Schreib die Mail")).toBeUndefined();
+    expect(after("Du bist so dumm")).toBe("angry");
+    expect(after("Halt die Klappe")).toBe("angry");
+    expect(after("Tut mir leid")).toBe("happy");
+    expect(after("du idiot")).toBe("sad");
+    wait(16 * 60_000);
+    expect(after("du idiot")).toBe("sad");
+  });
 });

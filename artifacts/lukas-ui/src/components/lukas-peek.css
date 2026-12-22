@@ -66,9 +66,9 @@
   60% { opacity: 1; }
   100% { opacity: 0; transform: translate(var(--x), -34px) scale(.86) rotate(calc(var(--turn) * -.6)); }
 }
-/* Insulted: a short shake of the head, and the light turns warm. */
-.lukas-peek[data-reaction="insult"] .lukas-avatar { --robot-accent: #ff9a62; }
-.lukas-peek[data-reaction="insult"] .lukas-avatar svg { animation: lukas-peek-no .55s ease-in-out .15s; }
+/* Insulted again: a short shake of the head, and the light turns warm. */
+.lukas-peek[data-angry] .lukas-avatar { --robot-accent: #ff9a62; }
+.lukas-peek[data-angry] .lukas-avatar svg { animation: lukas-peek-no .55s ease-in-out .15s; }
 @keyframes lukas-peek-no { 20%, 60% { transform: translateX(-4%) rotate(-3deg); } 40%, 80% { transform: translateX(4%) rotate(3deg); } }
 
 @media (prefers-reduced-motion: reduce) { .lukas-peek-hearts svg { opacity: 1; transform: translate(var(--x), -10px); } }

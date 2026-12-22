@@ -1022,7 +1022,7 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
 /** Initial schemas are task-scoped; discovery can add at most eight exact names.
  * MCP policy tiers are refreshed independently of schema selection.
  */
-export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string; publicResearch?: boolean } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
+export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string; publicResearch?: boolean; interactive?: boolean } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
   // Do not reintroduce tools from a previous turn or discovery for an
   // explicit, self-contained chat draft. Keep the workspace contract separate.
@@ -1036,7 +1036,9 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
     : chooseTools(LUKAS_TOOLS, task);
   // Reuse the stable tool prefix within one conversation.
-  const names = stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
+  const names = [...stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean))];
+  // Someone sits in front of this conversation, so a question can always become a card. In front, to keep the prefix stable.
+  if (opts.interactive && names.length && !names.includes("frage_betreiber")) names.unshift("frage_betreiber");
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
   const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = names.filter(n => !noSms || n !== "send_sms").flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
   if (!discovered && selected.length === 0) return [];

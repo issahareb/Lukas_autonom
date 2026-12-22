@@ -157,8 +157,9 @@ describe("Real chat site: navigation and input",()=>{
     const result={surface:'lukas-rueckfrage',id:'frage-a',conversationId:51,fragen:[{frage:'Welche Variante möchtest du?',optionen:['Kurz','Ausführlich']}]};
     state.messages=[{id:1,role:'assistant',content:'Welche Variante?',createdAt:new Date().toISOString(),steps:[{tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(result),ms:1}]}];
     const user=userEvent.setup();render(<Chat/>);
-    await screen.findByRole('dialog',{name:'Lukas hat eine Rückfrage'});
-    await user.click(screen.getByRole('radio',{name:'Kurz'}));await user.click(screen.getByRole('button',{name:'Antwort senden'}));
+    const card=await screen.findByRole('region',{name:'Lukas hat eine Rückfrage'});
+    expect(card.closest('.chat-messages')).not.toBeNull();
+    await user.click(screen.getByRole('radio',{name:/Kurz/}));
     await waitFor(()=>expect(sent).toHaveLength(1));
     expect(sent[0].url).toContain('/51/messages');expect(sent[0].content).toContain('Antwort: Kurz');
   });
@@ -178,7 +179,7 @@ describe("Real chat site: navigation and input",()=>{
     state.messages=[{id:1,role:'assistant',content:'Bitte wählen',createdAt:new Date().toISOString(),steps:[{tool:'frage_betreiber',input:'{}',ok:true,result:JSON.stringify(result),ms:1}]}];
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/messages')?Response.json({error:'Testfehler'},{status:503}):Response.json([])));
     const user=userEvent.setup();render(<Chat/>);
-    await user.click(await screen.findByRole('radio',{name:'Kurz'}));await user.click(screen.getByRole('button',{name:'Antwort senden'}));
+    await user.click(await screen.findByRole('radio',{name:/Kurz/}));
     await screen.findByText('Die Antwort konnte nicht bestätigt werden. Deine Eingabe bleibt erhalten.');
     expect(sessionStorage.getItem('lukas_draft_51')).toBe('Mein anderer Entwurf');
     expect(document.querySelector('[aria-label="Nachricht an Lukas"]')).toHaveValue('Mein anderer Entwurf');

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
@@ -17,6 +17,12 @@ try {
   for(const bad of [{fragen:[]},{fragen:Array(4).fill(input.fragen[0])},{fragen:[{frage:'x'}]},{fragen:[{frage:'Welche Variante?',optionen:['Nur eine']}]},{fragen:[{frage:'Gib mir dein Passwort'}]}])assert.throws(()=>questionOperator(bad,17));
   for(const id of [undefined,-1,0,1.5])assert.throws(()=>questionOperator(input,id));
   assert.throws(()=>questionOperator({fragen:Array.from({length:3},()=>({frage:'?'.repeat(500),optionen:Array(4).fill('"'.repeat(160))}))},17),/kürzer/);
+  const rich={fragen:[{frage:'Welche Variante?',optionen:[{text:'Kurz',erklaerung:'Eine Seite'},{text:'Lang'}],empfohlen:1,mehrfach:false}]};
+  assert.deepEqual(JSON.parse(questionOperator(rich,17)).fragen,rich.fragen);
+  assert.throws(()=>questionOperator({fragen:[{...rich.fragen[0],empfohlen:3}]},17));
+  const catalog=readFileSync('src/lib/lukas-tools.ts','utf8'),route=readFileSync('src/routes/anthropic.ts','utf8');
+  assert.match(catalog,/opts\.interactive && names\.length && !names\.includes\("frage_betreiber"\)/);
+  assert.match(route,/publicResearch: guided, interactive: true/,'The chat always offers the question card');
   assert.match(questionOperator(input,17,true),/mündlich/);assert.ok(!questionOperator(input,17,true).includes('"surface"'));
   const assistant={role:'assistant',content:'Bitte wähle.',steps:[{tool:'frage_betreiber',ok:true,result:JSON.stringify(result)}]};
   const user={role:'user',content:'Baue die React-Funktion im Repository.'};
