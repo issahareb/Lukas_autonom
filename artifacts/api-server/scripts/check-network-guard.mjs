@@ -12,6 +12,7 @@
  * trick. 3. A protection that weighed Lukas’ reading of websites is not one — it is a failure.
  */
 import { build } from "esbuild";
+import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -220,6 +221,7 @@ globalThis.fetch = async (url) => {
   // Mocked fetch alone previously hid UND_ERR_INVALID_ARG in production.
   process.env.LUKAS_FETCH_ALLOWLIST = "127.0.0.1";
   try {
+    await assert.rejects(realSafeFetch(`http://127.0.0.1:${port}/`, { publicOnly:true, maxWeiterleitungen:0 }));
     const response = await realSafeFetch(`http://127.0.0.1:${port}/`);
     check("Real HTTP retrieval with attached address works", (await response.text()).startsWith("INTERN"));
   } catch (err) {

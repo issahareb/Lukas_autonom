@@ -11,6 +11,163 @@ import * as zod from 'zod';
 
 
 /**
+ * @summary Get the current dashboard reports
+ */
+export const GetHomeMetricsResponse = zod.unknown()
+
+
+/**
+ * @summary Validate a CSV report without storing it
+ */
+export const PreviewHomeFeedParams = zod.object({
+  "feed": zod.enum(['campaigns', 'revenue'])
+})
+
+export const PreviewHomeFeedResponse = zod.unknown()
+
+
+/**
+ * @summary Manage a report or import its complete CSV snapshot
+ */
+export const ChangeHomeFeedParams = zod.object({
+  "feed": zod.enum(['campaigns', 'revenue']),
+  "action": zod.enum(['clear', 'connect', 'disconnect', 'import'])
+})
+
+export const ChangeHomeFeedHeader = zod.object({
+  "If-Match": zod.string()
+})
+
+export const ChangeHomeFeedResponse = zod.unknown()
+
+
+/**
+ * @summary List Personal connections, monitoring state and recent campaign actions
+ */
+export const GetPluginMarketplaceResponse = zod.unknown()
+
+
+/**
+ * @summary Browse active publisher-domain matches from the official MCP Registry
+ */
+export const browseRegistryBodySearchMax = 80;
+
+
+
+export const BrowseRegistryBody = zod.object({
+  "search": zod.string().max(browseRegistryBodySearchMax),
+  "cursor": zod.string().optional()
+})
+
+export const BrowseRegistryResponse = zod.unknown()
+
+
+/**
+ * @summary Begin Google consent or save an encrypted credential
+ */
+export const ConnectPersonalPluginParams = zod.object({
+  "id": zod.enum(['gmail', 'drive', 'google-ads', 'meta-ads', 'higgsfield'])
+})
+
+export const ConnectPersonalPluginBody = zod.object({
+  "key": zod.string().optional(),
+  "account": zod.string().optional()
+})
+
+export const ConnectPersonalPluginResponse = zod.unknown()
+
+
+/**
+ * @summary Delete locally stored credentials and rules
+ */
+export const DisconnectPersonalPluginParams = zod.object({
+  "id": zod.enum(['gmail', 'drive', 'google-ads', 'meta-ads', 'higgsfield'])
+})
+
+export const DisconnectPersonalPluginBody = zod.object({
+  "revision": zod.int()
+})
+
+export const DisconnectPersonalPluginResponse = zod.unknown()
+
+
+/**
+ * @summary Read selected metadata or ad reports without persisting the content
+ */
+export const ReadPersonalPluginParams = zod.object({
+  "id": zod.enum(['gmail', 'drive', 'google-ads', 'meta-ads', 'higgsfield'])
+})
+
+export const ReadPersonalPluginBody = zod.looseObject({
+
+})
+
+export const ReadPersonalPluginResponse = zod.unknown()
+
+
+/**
+ * @summary Prepare a five-minute campaign review without applying changes
+ */
+export const ReviewPersonalPluginParams = zod.object({
+  "id": zod.enum(['gmail', 'drive', 'google-ads', 'meta-ads', 'higgsfield'])
+})
+
+export const ReviewPersonalPluginBody = zod.object({
+  "revision": zod.int(),
+  "plan": zod.object({
+  "id": zod.string(),
+  "operation": zod.enum(['pause', 'resume', 'watch', 'budget']),
+  "cents": zod.int().nullable()
+})
+})
+
+export const ReviewPersonalPluginResponse = zod.unknown()
+
+
+/**
+ * @summary Confirm a single reviewed change or arm a one-time automatic pause
+ */
+export const ConfirmPersonalPluginParams = zod.object({
+  "id": zod.enum(['gmail', 'drive', 'google-ads', 'meta-ads', 'higgsfield'])
+})
+
+export const ConfirmPersonalPluginBody = zod.object({
+  "nonce": zod.string()
+})
+
+export const ConfirmPersonalPluginResponse = zod.unknown()
+
+
+/**
+ * @summary Record a manual outcome check after an uncertain change
+ */
+export const AcknowledgePersonalPluginParams = zod.object({
+  "id": zod.enum(['gmail', 'drive', 'google-ads', 'meta-ads', 'higgsfield'])
+})
+
+export const AcknowledgePersonalPluginBody = zod.object({
+  "event": zod.string(),
+  "checked": zod.literal(true)
+})
+
+export const AcknowledgePersonalPluginResponse = zod.unknown()
+
+
+/**
+ * @summary Disable a pending automatic pause
+ */
+export const UnwatchPersonalPluginParams = zod.object({
+  "id": zod.enum(['gmail', 'drive', 'google-ads', 'meta-ads', 'higgsfield'])
+})
+
+export const UnwatchPersonalPluginBody = zod.object({
+  "revision": zod.int()
+})
+
+export const UnwatchPersonalPluginResponse = zod.unknown()
+
+
+/**
  * @summary List private prototypes, quotas and next-run reservation
  */
 export const listDevelopmentJobsResponseJobsItemUsageItemInputMin = 0;
@@ -2614,16 +2771,22 @@ export const ListMcpServersResponse = zod.object({
 /**
  * @summary Add an MCP server. HTTPS required except for localhost.
  */
-export const createMcpServerBodyNameMax = 80;
+export const createMcpServerBodyOneNameMax = 80;
 
-export const createMcpServerBodyUrlMax = 500;
+export const createMcpServerBodyOneUrlMax = 500;
 
 
 
-export const CreateMcpServerBody = zod.object({
-  "name": zod.string().min(1).max(createMcpServerBodyNameMax),
-  "url": zod.url().max(createMcpServerBodyUrlMax)
+export const CreateMcpServerBody = zod.union([zod.object({
+  "name": zod.string().min(1).max(createMcpServerBodyOneNameMax),
+  "url": zod.url().max(createMcpServerBodyOneUrlMax)
+}),zod.object({
+  "registry": zod.object({
+  "name": zod.string(),
+  "version": zod.string(),
+  "url": zod.url()
 })
+})])
 
 export const createMcpServerResponseAccessRevisionRegExp = new RegExp('^[0-9a-f]{64}$');
 
