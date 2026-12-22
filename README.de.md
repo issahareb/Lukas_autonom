@@ -321,7 +321,8 @@ braucht es 3 komplette Läufe mit festen Einstellungen. Echte Läufe erfordern e
   welche Inhalte Kunden sehen dürfen. Prüfe ältere Einträge gesondert. Bestehende
   Freigaben bleiben beim Update erhalten. Ein Widerruf wirkt für neue Anfragen.
   Bereits versendete Daten lassen sich dadurch nicht zurückholen.
-- **Kosten.** Kostenpflichtige autonome Modellaufrufe brauchen ein aktives [Budgetkonto](docs/engineering/BUDGET.md).
+- **Kosten.** Von sich aus arbeitet Lukas nur kostenpflichtig, wenn du einen [Monatsbetrag](docs/engineering/BUDGET.md#monthly-budget) erlaubst.
+  Bei diesem Betrag hört er auf und meldet wartende Aufträge.
   Alternativ kannst du ein kostenloses lokales Modell freigeben. Direkte Anfragen können weiterhin Geld kosten.
   Richte [Limits beim Anbieter](docs/operations/README.de.md#vor-der-anbieterwahl) separat ein.
 - **Absicherung.** Eine unabhängige Sicherheitsprüfung und eine Wiederherstellungsprobe

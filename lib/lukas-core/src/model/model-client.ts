@@ -6,7 +6,8 @@ import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedM
 import { filterCall } from "../prompt-filter";
 import { normalizeUsage } from "./usage";
 import { usageReceipt } from "../usage/methodology";
-import { observeRequestFrame, recordProviderReceipt, hasCallMeasurement, bookSingleReceipt, recordCallUsage, recordToolSchema, measureModelCall, hasActiveJob, withUsageJob } from "../usage/job";
+import { setTimeout as delay } from "node:timers/promises";
+import { observeRequestFrame, recordHttpStatus, recordProviderReceipt, hasCallMeasurement, bookSingleReceipt, recordCallUsage, recordToolSchema, measureModelCall, hasActiveJob, withUsageJob } from "../usage/job";
 import type OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
 import { logger } from "../logger";
@@ -20,8 +21,10 @@ import { messageTextChars } from "./context-facts.ts";
 import { restrictedView } from "./result-store.ts";
 import { CACHE_SEPARATOR, withoutSeparator, systemBlocks } from "./cache-marker";
 import { checkRoute } from "./route-policy";
+import { effortForTask, fitEffort, reasoningLevels, type Effort } from "./reasoning";
 import { reserveModelAttempt } from "../usage/reservation";
-import { assertSpendingPolicy } from "../usage/spend-policy";
+import { assertSpendingPolicy, usesWorkBudget, WorkBudgetDenied } from "../usage/spend-policy";
+import { estimateTokens, reserveWork, type WorkCharge } from "../usage/work-budget.ts";
 import type { HoldReceipt } from "../usage/hold-receipt.ts";
 import { requestIdFrom, safeRequestId } from "../usage/reconcile.ts";
 import { missingUsageHook, dailyBudgetHooks } from "../hooks";
@@ -63,6 +66,8 @@ export type LukasModelResult = {
 type CallInput = {
   /** Optional operator-approved ceiling. A scoped call has exactly one route and no automatic retries. */
   attemptLimit?: import("../usage/reservation").AttemptLimit;
+  /** Set by callLukasModel once the monthly work budget holds the price of this request. */
+  workCharge?: WorkCharge;
   /*
    * Own provider lock (Enterprise: per customer) Then strictly only this provider, no fallback, no
    * storage with the provider (store: false).
@@ -88,6 +93,10 @@ type CallInput = {
    * OpenRouter (benchmark protocol); the OpenAI path remains at its highest level "high".
    */
   effort?: "low" | "medium" | "high" | "xhigh";
+  /** Level a person chose in the chat. It is sent as chosen, or as the closest one the model has. */
+  fixedEffort?: Effort;
+  /** Chat on automatic: choose the level by task on every provider that offers levels. */
+  adaptiveEffort?: boolean;
   /**
    * Context-level.ts: larger window and less tailoring of old tool outputs.
    */
@@ -517,7 +526,9 @@ function positiveInteger(value: unknown): number | undefined {
 function outputLimit(input: CallInput): number {
   return positiveInteger(input.maxTokens) ??
     positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + input.route.profile.toUpperCase()]) ??
-    positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS) ?? OUTPUT_LIMITS[input.route.profile];
+    positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS) ??
+    // Thinking counts towards the limit.
+    (deep(input) ? Math.max(OUTPUT_LIMITS[input.route.profile], 32000) : OUTPUT_LIMITS[input.route.profile]);
 }
 const STAGES = ["low", "medium", "high"];
 export function reasoningEffort(route: ModelRoute, raise?: string): string | undefined {
@@ -528,6 +539,17 @@ export function reasoningEffort(route: ModelRoute, raise?: string): string | und
   const goal = raise === "xhigh" ? "high" : raise;
   return goal && STAGES.indexOf(goal) > STAGES.indexOf(basis) ? goal : basis;
 }
+/** The level for this request. undefined leaves the decision to the provider. */
+export function requestEffort(input: Pick<CallInput, "route" | "effort" | "fixedEffort" | "adaptiveEffort">): Effort | undefined {
+  const { efforts } = reasoningLevels(input.route);
+  if (input.fixedEffort) return fitEffort(input.fixedEffort, efforts);
+  if (input.route.provider === "openai") return fitEffort(reasoningEffort(input.route, input.effort), efforts);
+  return input.adaptiveEffort ? fitEffort(input.effort ?? effortForTask(input.route.profile), efforts) : undefined;
+}
+/** A deliberately deep request needs more time and room than an ordinary one. */
+const deep = (input: CallInput) => ["high", "xhigh", "max"].includes(input.fixedEffort ?? "");
+const requestTimeout = (input: CallInput, normal: number) => deep(input) ? Math.max(normal, 600_000) : normal;
+
 async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   /*
    * Lukas is a tool agent, and the 5.6 reasoning models do not support Function Tools along with
@@ -552,7 +574,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // different prefixes and should not move each other.
   request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
   if (input.providerKey) request.store = false;
-  const effort = reasoningEffort(input.route, input.effort);
+  const effort = requestEffort(input);
   if (effort) request.reasoning = { effort };
 
   const tools = toResponsesTools(input.tools);
@@ -568,11 +590,11 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }) : openai;
   const options = {
     signal: input.signal,
-    ...(input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+    ...(input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
   };
-  const response: any = input.onDelta
-    ? await openaiStream(client, request, options, input)
-    : await responsesRequest(client, request, options);
+  const response: any = await repeatRefused(!!input.workCharge, input.signal, () => input.onDelta
+    ? openaiStream(client, request, options, input)
+    : responsesRequest(client, request, options));
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
   for (const item of response.output ?? []) {
@@ -624,6 +646,20 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
  * without streaming), follows once the normal individual call.
  */
 let withoutReasoningSummary = false;
+/**
+ * The SDK's own retries also repeat requests that may already have been
+ * billed. Under a budget hold, only a definite refusal is tried again.
+ */
+async function repeatRefused<T>(enabled: boolean, signal: AbortSignal | undefined, send: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await send(); }
+    catch (err) {
+      const status = Number((err as { status?: unknown })?.status);
+      if (!enabled || attempt === 2 || ![429, 500, 503].includes(status)) throw err;
+      await delay(500 * 2 ** attempt, undefined, { signal });
+    }
+  }
+}
 async function responsesRequest(client: any, request: any, options: any) {
   try {
     const pending = client.responses.create(request, options);
@@ -725,6 +761,12 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     body.tool_choice = { type: "auto" };
   }
   if (input.onDelta) body.stream = true;
+  const effort = requestEffort(input);
+  if (effort) body.output_config = { effort };
+  // Without "summarized" the newer models think silently and the chat has nothing to show.
+  if ((input.fixedEffort || input.adaptiveEffort) && reasoningLevels(input.route).adaptive) {
+    body.thinking = { type: "adaptive", display: "summarized" };
+  }
 
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     redirect: "error",
@@ -735,10 +777,11 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
-    signal: modelRequestSignal(input, 180000),
+    signal: modelRequestSignal(input, requestTimeout(input, 180000)),
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
+  recordHttpStatus(response.status);
   if (!response.ok) throw new Error(`Anthropic ${response.status}: ${(await response.text()).slice(0, 1000)}`);
   const data = (input.onDelta
     ? await readAnthropicStream(response.body, safe(input.onDelta))
@@ -782,7 +825,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   checkRoute(input.route, input.dataCategory ?? input.quelle ?? "sonstige", base);
   const url = `${base.replace(/\/+$/, "")}/chat/completions`;
   const key = localApiKey();
-  assertSpendingPolicy(input.quelle, {model:input.route.model,base,key}, !!input.attemptLimit);
+  assertSpendingPolicy(input.quelle, {model:input.route.model,base,key}, !!(input.attemptLimit || input.workCharge));
 
   const body: any = {
     model: input.route.model,
@@ -793,8 +836,9 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   };
   // OpenRouter uses reasoning.effort. Other compatible servers reject unknown fields in part and
   // therefore keep their previous contract.
-  if (input.effort && new URL(base).origin === "https://openrouter.ai") {
-    body.reasoning = { effort: input.effort };
+  const effort = requestEffort(input) ?? input.effort;
+  if (effort && new URL(base).origin === "https://openrouter.ai") {
+    body.reasoning = { effort };
   }
   observeRequestFrame(String(body.model), (body.reasoning as {effort?: string} | undefined)?.effort);
   if (input.tools?.length) body.tools = input.tools;
@@ -807,10 +851,11 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
       ...(key ? { Authorization: `Bearer ${key}` } : {}),
     },
     body: JSON.stringify(body),
-    signal: modelRequestSignal(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000)),
+    signal: modelRequestSignal(input, requestTimeout(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000))),
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
+  recordHttpStatus(response.status);
   let data: any;
   if (input.onDelta && response.ok) {
     data = chatStreamAlsAnswer(await readChatStream(response.body, safe(input.onDelta)));
@@ -867,6 +912,8 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     ...(input.onDelta ? { stream_options: { include_usage: true } } : {}),
   };
   if (input.tools?.length) body.tools = input.tools;
+  const effort = requestEffort(input);
+  if (effort) body.reasoning_effort = effort;
 
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
     redirect:"error",
@@ -876,10 +923,11 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
-    signal: modelRequestSignal(input, 180000),
+    signal: modelRequestSignal(input, requestTimeout(input, 180000)),
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
+  recordHttpStatus(response.status);
   if (!response.ok) {
     const raw = await response.text();
     if (!input.attemptLimit && input.onDelta && response.status === 400 &&
@@ -960,16 +1008,36 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     input.signal?.throwIfAborted();
     checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? localBaseUrl() : undefined);
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
-    assertSpendingPolicy(input.quelle, route.provider === "local" ?
-      {model:route.model,base:localBaseUrl(),key:localApiKey() ?? input.providerKey} : undefined, !!input.attemptLimit);
+    const local = route.provider === "local" ?
+      {model:route.model,base:localBaseUrl(),key:localApiKey() ?? input.providerKey} : undefined;
+    const fromWorkBudget = !input.attemptLimit && usesWorkBudget(input.quelle, local);
+    assertSpendingPolicy(input.quelle, local, !!input.attemptLimit || fromWorkBudget);
     // A replacement model starts from the beginning: the displayed partial text is discarded.
     if (attempts++ > 0) {
       logger.info({ from: input.route.provider, to: route.provider, model: route.model }, "Modellersatz");
       safe(input.onDelta)({ art: "neu" });
     }
-    const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
+    const prepared: CallInput = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
     // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
     let hold: HoldReceipt | undefined;
+    // Every request below, including a repetition, pays from the monthly
+    // budget on its own. The hold uses the exact messages of this route.
+    const fund = async (limit: number) => {
+      if (!fromWorkBudget) return;
+      prepared.workCharge = await reserveWork(route,
+        estimateTokens({ messages: prepared.messages, tools: prepared.tools }), limit).catch(err => {
+        logger.warn({ err }, "Work budget not readable");
+        return undefined;
+      });
+      if (!prepared.workCharge) throw new WorkBudgetDenied();
+      // Cancelled before sending: nothing can have been billed.
+      if (input.signal?.aborted) await prepared.workCharge.settle({ failed: true, unreached: true });
+    };
+    if (fromWorkBudget) {
+      prepared.maxTokens = outputLimit(prepared);
+      await fund(prepared.maxTokens);
+      input.signal?.throwIfAborted();
+    }
     if (input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
       prepared.maxTokens = outputLimit(prepared);
       await reserveModelAttempt(route, prepared.maxTokens, input.attemptLimit, receipt => { hold = receipt; });
@@ -978,7 +1046,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     const calls = (p: CallInput, phase: string) =>
       // Only counters enter the context telemetry, never the customer key or text.
       measureModelCall({ route: p.route, messages: p.messages, tools: p.tools, quelle: p.quelle,
-        hold, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
+        hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
         phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
@@ -999,6 +1067,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
           retrying = true;
           input.signal?.throwIfAborted();
           hold = undefined;
+          await fund(previous);
           if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
             await reserveModelAttempt(route, previous, undefined, receipt => { hold = receipt; });
           }
@@ -1012,6 +1081,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       if (!result || (canRetry && isTruncated(result))) {
         retrying = true;
         hold = undefined;
+        await fund(increased);
         await reserveModelAttempt(route, increased, undefined, receipt => { hold = receipt; });
         input.signal?.throwIfAborted();
         logger.warn({ ...route, previous, increased }, "Cut-off output, one-time repetition");

@@ -1,0 +1,65 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.freigabe-karte { width: min(100%, 620px); padding: 18px; border: 1px solid var(--warn-line); border-radius: 24px; background: var(--hd-raised); box-shadow: var(--hd-shadow); display: grid; gap: 14px; animation: freigabe-auf .32s cubic-bezier(.2, .9, .3, 1) backwards; }
+@keyframes freigabe-auf { from { opacity: 0; transform: translateY(10px); } }
+.freigabe-frage { margin: 0; font-size: 13px; font-weight: 600; color: var(--warn); }
+
+.freigabe-kopf { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.freigabe-kopf > div { min-width: 0; flex: 1; }
+.freigabe-zeichen { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 14px; background: var(--hd-visor); color: var(--hd-lime); }
+.freigabe-kopf h3 { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.35; letter-spacing: -.01em; overflow-wrap: anywhere; color: var(--hd-ink); }
+.freigabe-kopf h3 span { font-weight: 500; color: var(--hd-muted); }
+.freigabe-kopf p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 5px 0 0; font-size: 12px; color: var(--hd-muted); }
+.freigabe-kopf p span { display: inline-flex; align-items: center; gap: 4px; }
+.freigabe-kopf code { font-size: 11px; overflow-wrap: anywhere; opacity: .85; }
+.freigabe-risiko { padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--hd-sunken); }
+.freigabe-risiko[data-stufe="R2"] { background: var(--warn-soft); color: var(--warn); }
+.freigabe-risiko[data-stufe="R3"] { background: var(--bad-soft); color: var(--bad); }
+
+.freigabe-inhalt { min-width: 0; border-radius: 18px; background: var(--hd-sunken); padding: 4px 16px 10px; font-size: 14px; color: var(--hd-ink); }
+.freigabe-inhalt dl { margin: 0; }
+.freigabe-feld { padding: 11px 0; border-bottom: 1px solid var(--hd-line); }
+.freigabe-feld dt { font-size: 12px; color: var(--hd-muted); }
+.freigabe-feld dd { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.freigabe-feld[data-art="zeile"] { display: grid; grid-template-columns: minmax(74px, max-content) minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.freigabe-feld[data-art="zeile"] dd { margin: 0; font-weight: 550; }
+/* A message reads like a message, without a label above it. */
+:is([data-form="mail"], [data-form="nachricht"]) .freigabe-feld[data-art="text"] dt,
+[data-form="nachricht"] .freigabe-feld:last-of-type dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:is([data-form="mail"], [data-form="nachricht"]) .freigabe-feld[data-art="text"] { position: relative; padding: 14px 0; }
+.freigabe-feld[data-art="text"] dd { max-height: 340px; overflow-y: auto; }
+.freigabe-inhalt pre { margin: 0; max-height: 340px; overflow: auto; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.freigabe-text { margin: 10px 0 6px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.freigabe-text a { text-decoration: underline; text-underline-offset: 2px; }
+.freigabe-dienst { margin: 10px 0 2px; font-size: 12px; color: var(--hd-muted); overflow-wrap: anywhere; }
+
+.freigabe-inhalt summary, .freigabe-erledigt > summary { display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; list-style: none; }
+.freigabe-inhalt summary::-webkit-details-marker, .freigabe-erledigt > summary::-webkit-details-marker { display: none; }
+.freigabe-datei { border-bottom: 1px solid var(--hd-line); }
+.freigabe-datei summary { min-height: 44px; font-size: 13px; }
+.freigabe-datei summary span { min-width: 0; font-family: var(--font-mono, ui-monospace, monospace); overflow-wrap: anywhere; }
+.freigabe-datei summary small { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--hd-muted); }
+.freigabe-datei pre { padding: 0 0 14px; }
+:is(.freigabe-datei, .freigabe-erledigt) > summary > svg:last-child { flex-shrink: 0; transition: transform .2s; }
+:is(.freigabe-datei, .freigabe-erledigt)[open] > summary > svg:last-child { transform: rotate(90deg); }
+.freigabe-original summary { min-height: 36px; font-size: 12px; color: var(--hd-muted); }
+.freigabe-original summary:hover { color: var(--hd-ink); }
+.freigabe-original pre { padding-bottom: 8px; }
+
+.freigabe-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
+.freigabe-hinweis { margin: 0; font-size: 12px; line-height: 1.5; color: var(--hd-muted); }
+.freigabe-fehler { margin: 0; font-size: 13px; color: var(--bad); }
+
+.freigabe-erledigt { width: min(100%, 620px); font-size: 13px; color: var(--hd-muted); }
+.freigabe-erledigt > summary { width: fit-content; max-width: 100%; min-height: 36px; padding: 0 12px; border-radius: 999px; background: var(--hd-sunken); color: var(--hd-ink); }
+.freigabe-erledigt > summary small { font-size: 12px; color: var(--hd-muted); white-space: nowrap; }
+.freigabe-erledigt[data-status="denied"] > summary > svg:first-child { color: var(--bad); }
+.freigabe-erledigt:is([data-status="allowed"], [data-status="used"]) > summary > svg:first-child { color: var(--ok); }
+.freigabe-erledigt .freigabe-inhalt { margin-top: 8px; }
+@media (max-width: 480px) {
+  .freigabe-karte { padding: 15px; }
+  /* Recipient, text and buttons fit on one phone screen. */
+  .freigabe-karte .freigabe-feld[data-art="text"] dd, .freigabe-karte pre { max-height: 30vh; }
+  .freigabe-knoepfe > button { flex: 1 1 auto; }
+}
+@media (prefers-reduced-motion: reduce) { .freigabe-karte { animation: none; } }

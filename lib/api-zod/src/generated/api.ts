@@ -622,6 +622,97 @@ export const UpdateLukasBetriebResponse = zod.unknown()
 
 
 /**
+ * @summary Get the monthly budget for work that Lukas starts alone
+ */
+export const GetWorkBudgetResponse = zod.unknown()
+
+
+/**
+ * @summary Approve, change or withdraw the monthly budget. No Lukas tool can call this operation.
+ */
+export const updateWorkBudgetBodyMonthlyUsdMin = 0;
+export const updateWorkBudgetBodyMonthlyUsdMax = 100000;
+
+export const updateWorkBudgetBodyDailyUsdMin = 0;
+export const updateWorkBudgetBodyDailyUsdMax = 100000;
+
+export const updateWorkBudgetBodyRatesInputUsdMin = 0;
+export const updateWorkBudgetBodyRatesInputUsdMax = 10000;
+
+export const updateWorkBudgetBodyRatesOutputUsdMin = 0;
+export const updateWorkBudgetBodyRatesOutputUsdMax = 10000;
+
+
+
+export const UpdateWorkBudgetBody = zod.object({
+  "monthlyUsd": zod.number().min(updateWorkBudgetBodyMonthlyUsdMin).max(updateWorkBudgetBodyMonthlyUsdMax).nullable(),
+  "dailyUsd": zod.number().min(updateWorkBudgetBodyDailyUsdMin).max(updateWorkBudgetBodyDailyUsdMax).nullish(),
+  "rates": zod.record(zod.string(), zod.object({
+  "inputUsd": zod.number().min(updateWorkBudgetBodyRatesInputUsdMin).max(updateWorkBudgetBodyRatesInputUsdMax),
+  "outputUsd": zod.number().min(updateWorkBudgetBodyRatesOutputUsdMin).max(updateWorkBudgetBodyRatesOutputUsdMax)
+})).optional().describe('Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them.')
+})
+
+export const UpdateWorkBudgetResponse = zod.unknown()
+
+
+/**
+ * @summary See the page Lukas has open. Pictures are neither stored nor logged.
+ */
+export const watchBrowserBodySitzungMax = 200;
+
+export const watchBrowserBodyStandMax = 64;
+
+
+
+export const WatchBrowserBody = zod.object({
+  "sitzung": zod.string().min(1).max(watchBrowserBodySitzungMax),
+  "stand": zod.string().max(watchBrowserBodyStandMax).optional().describe('Last picture seen. An unchanged page then comes without one.')
+})
+
+export const WatchBrowserResponse = zod.unknown()
+
+
+/**
+ * @summary Take the browser over from Lukas or hand it back. No Lukas tool can call this operation.
+ */
+export const takeOverBrowserBodySitzungMax = 200;
+
+
+
+export const TakeOverBrowserBody = zod.object({
+  "sitzung": zod.string().min(1).max(takeOverBrowserBodySitzungMax),
+  "an": zod.boolean(),
+  "breite": zod.int().optional(),
+  "hoehe": zod.int().optional()
+})
+
+export const TakeOverBrowserResponse = zod.unknown()
+
+
+/**
+ * @summary Pass clicks, scrolling and keys on to the page while it is taken over. Input is neither stored nor logged.
+ */
+export const controlBrowserBodySitzungMax = 200;
+
+export const controlBrowserBodyStandMax = 64;
+
+export const controlBrowserBodyEingabenMax = 50;
+
+
+
+export const ControlBrowserBody = zod.object({
+  "sitzung": zod.string().min(1).max(controlBrowserBodySitzungMax),
+  "stand": zod.string().max(controlBrowserBodyStandMax).optional(),
+  "eingaben": zod.array(zod.object({
+  "art": zod.enum(['klick', 'scroll', 'text', 'taste', 'waehle', 'gehe', 'neu', 'zurueck'])
+})).min(1).max(controlBrowserBodyEingabenMax)
+})
+
+export const ControlBrowserResponse = zod.unknown()
+
+
+/**
  * @summary List company knowledge entries, optionally filtered by category
  */
 export const listFirmenwissenQueryBereichMax = 40;

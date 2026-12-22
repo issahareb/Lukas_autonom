@@ -3,14 +3,16 @@
 import { apiMessage } from "@/lib/api-message";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Briefcase, Check, Globe, Sparkles, User } from "lucide-react";
+import { ArrowLeft, Briefcase, Check, Globe, Sparkles, User } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { LukasAvatar } from "@/components/lukas-avatar";
+import { LukasStage } from "@/components/lukas-stage";
+import type { Expression } from "@/lib/expression";
 import { MemoryImport, type ImportControls, type ImportState } from "@/components/memory-import";
 import { CompanyKnowledgeImport } from "@/components/company-knowledge-import";
 import { AiLogo } from "@/components/ai-logo";
 import { AiConnect } from "@/components/connect-ai";
 import { MorphButton, type ButtonState } from "@/components/morph-button";
+import { AmountChoice, readAmount, useMoney, useWorkBudget } from "@/components/work-budget";
 import { api, type SetupStatus, type Profile } from "@/lib/lukas-api";
 import { useLanguage, type LanguagePreference } from "@/lib/i18n";
 import "./setup-wizard.css";
@@ -25,7 +27,7 @@ import { AUTHOR, AUTHOR_LINE } from "@/lib/author";
  * all Steps: it changes location, breadth and text (morph), instead of disappearing and reappearing.
  * - Progress is a bar that pulls in a springy manner.
  */
-type Step = "willkommen" | "name" | "art" | "ki" | "erinnerungen" | "firmenwissen" | "fertig";
+type Step = "willkommen" | "name" | "art" | "ki" | "budget" | "erinnerungen" | "firmenwissen" | "fertig";
 
 const SPRING = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as const;
 
@@ -42,8 +44,15 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   const [knowledge, setKnowledge] = useState(setupStatus.firmenwissen);
   const [aiConnected, setAiConnected] = useState(0);
   const [knopf, setKnopf] = useState<ButtonState>("bereit");
+  const [nods, setNods] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const quiet = useReducedMotion();
+  const money = useMoney();
+  const budget = useWorkBudget();
+  const [budgetChoice, setBudgetChoice] = useState<string | null>(null);
+  const currentBudget = budget.data?.monthlyUsd ?? null;
+  const chosenBudget = budgetChoice ?? (currentBudget === null ? null : String(currentBudget));
+  const budgetAmount = chosenBudget === null ? null : readAmount(chosenBudget);
   // The reminder import reports what the main button should do (split, take over) – otherwise it is
   // called "Skippe" or "Next".
   const importControls = useRef<ImportControls>(null);
@@ -52,7 +61,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   useEffect(() => { sessionStorage.removeItem("lukas_einrichtung_weiter"); }, []);
 
   const steps: Step[] = useMemo(
-    () => ["willkommen", "name", "art", "ki", "erinnerungen", ...(profile.art === "selbststaendig" ? (["firmenwissen"] as const) : []), "fertig"],
+    () => ["willkommen", "name", "art", "ki", "budget", "erinnerungen", ...(profile.art === "selbststaendig" ? (["firmenwissen"] as const) : []), "fertig"],
     [profile.art],
   );
   const index = Math.max(0, steps.indexOf(step));
@@ -71,6 +80,13 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
     setKnopf("laedt"); setError(null);
     try { await api("/lukas/profil", { method: "PUT", body: profile }); next(); }
     catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Saving failed")); setKnopf("bereit"); }
+  };
+
+  // Only this click approves the amount. The suggestion alone changes nothing.
+  const approveBudget = async () => {
+    setKnopf("laedt"); setError(null);
+    if (await budget.save({ monthlyUsd: budgetAmount, dailyUsd: budget.data?.dailyUsd ?? null })) { setBudgetChoice(null); next(); }
+    else setKnopf("bereit");
   };
 
   const complete = async () => {
@@ -103,6 +119,10 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
       case "name": return { text: t("Continue"), tun: next, aus: !(profile.name ?? "").trim() };
       case "art": return { text: t("Continue"), tun: () => void intermediateStorage(), aus: !profile.art };
       case "ki": return { text: aiConnected ? t("Continue") : t("Connect later"), tun: next };
+      case "budget":
+        if (budget.data?.separateAccount || (currentBudget && budgetAmount === currentBudget)) return { text: t("Continue"), tun: next };
+        if (chosenBudget === null) return { text: t("Decide later"), tun: next };
+        return { text: budgetAmount ? t("Allow {amount} per month", { amount: money(budgetAmount) }) : t("Continue"), tun: () => void approveBudget(), aus: !budgetAmount };
       case "erinnerungen": return importState.aktion
         ? { text: importState.aktion.text, tun: () => importControls.current?.weiter(), aus: importState.aktion.aus, laedt: importState.laedt }
         : { text: supplied ? t("Continue") : t("Skip"), tun: next };
@@ -116,12 +136,26 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
     da: { opacity: 1, x: 0, scale: 1, filter: "blur(0px)" },
     raus: (r: number) => ({ opacity: 0, x: quiet ? 0 : r * -56, scale: quiet ? 1 : 0.985, filter: quiet ? "none" : "blur(8px)" }),
   };
+  const onStage = step === "willkommen" || step === "fertig";
+
+  // Lukas "asks" every new question: his mouth moves for a moment.
+  const [asks, setAsks] = useState(false);
+  useEffect(() => {
+    if (quiet) return;
+    setAsks(true);
+    const timer = setTimeout(() => setAsks(false), 1100);
+    return () => clearTimeout(timer);
+  }, [step, quiet]);
+  const answered = { willkommen: true, name: !!firstName, art: !!profile.art, ki: aiConnected > 0, budget: !!(budgetAmount || budget.data?.separateAccount), erinnerungen: supplied > 0, firmenwissen: knowledge > 0, fertig: true }[step];
+  const expression: Expression = error || budget.error ? "sad" : step === "fertig" && asks ? "wink" : answered ? "happy" : "curious";
+  const mood = knopf === "laedt" || importState.laedt ? "thinking" : asks && step !== "fertig" ? "speaking" : "idle";
+
   const number = (n: number, optional = false) => optional ? t("Step {n} · optional", { n }) : t("Step {n}", { n });
   const welcome = step === "willkommen";
 
   return (
-    <div className="einrichtung">
-      <div className="einrichtung-licht" aria-hidden="true"><span /><span /><span /></div>
+    <div className="einrichtung" data-ort={onStage ? "full" : "side"}>
+      <LukasStage place={onStage ? "full" : "side"} mood={mood} expression={expression} nod={nods} />
 
       <VoiceChoiceChip wahl={choice} sprache={language} onWahl={setPreference} />
 
@@ -131,23 +165,19 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
             <motion.span className="einrichtung-fortschritt-balken" initial={false} animate={{ scaleX: (index + 1) / steps.length }} transition={SPRING} />
           </div>
 
-          <motion.section layout className="einrichtung-karte" transition={SPRING} aria-live="polite">
+          <section className="einrichtung-karte" aria-live="polite">
             {!welcome && (
-              <motion.div className="einrichtung-kopf" layout="position">
-                <motion.span layoutId="einrichtung-lukas" className="einrichtung-lukas-klein" transition={SPRING}>
-                  <LukasAvatar mood={knopf === "laedt" ? "thinking" : "idle"} expression="happy" />
-                </motion.span>
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.p key={step} className="einrichtung-schritt" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-                    {step === "name" && number(1)}
-                    {step === "art" && number(2)}
-                    {step === "ki" && number(3)}
-                    {step === "erinnerungen" && number(4, true)}
-                    {step === "firmenwissen" && number(5, true)}
-                    {step === "fertig" && t("Done")}
-                  </motion.p>
-                </AnimatePresence>
-              </motion.div>
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.p key={step} className="einrichtung-schritt" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
+                  {step === "name" && number(1)}
+                  {step === "art" && number(2)}
+                  {step === "ki" && number(3)}
+                  {step === "budget" && number(4, true)}
+                  {step === "erinnerungen" && number(5, true)}
+                  {step === "firmenwissen" && number(6, true)}
+                  {step === "fertig" && t("Done")}
+                </motion.p>
+              </AnimatePresence>
             )}
 
             <div className="einrichtung-buehne">
@@ -156,10 +186,6 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                   initial="rein" animate="da" exit="raus" transition={SPRING}>
                   {step === "willkommen" && (
                     <div className="einrichtung-mitte">
-                      <motion.span layoutId="einrichtung-lukas" className="einrichtung-lukas-gross" transition={SPRING}
-                        initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-                        <LukasAvatar expression="happy" />
-                      </motion.span>
                       <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>{t("Hi. I'm Lukas.")}</motion.h1>
                       <motion.p className="einrichtung-text" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}>
                         {t("Your personal assistant. A few quick questions so I can get to know you — takes less than two minutes.")}
@@ -224,6 +250,18 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                     </div>
                   )}
 
+                  {step === "budget" && (
+                    <div className="einrichtung-form">
+                      <h2>{t("How much may I spend on my own?")}</h2>
+                      <p className="einrichtung-text">{t("Scheduled tasks and goals use AI while you are away. Choose the most this may cost per month. I stop at that amount and tell you.")}</p>
+                      {budget.data?.separateAccount
+                        ? <p className="einrichtung-hinweis">{t("A separate spending account is configured on this server. It applies instead of a monthly amount.")}</p>
+                        : <AmountChoice value={chosenBudget} onChange={setBudgetChoice} suggested={budget.data?.suggestedUsd ?? 20} />}
+                      <p className="einrichtung-hinweis">{t("This covers AI costs only, never purchases or transfers. Our chat works without it. Without an amount I do no paid work on my own.")}</p>
+                      {budget.error && <p role="alert" className="ki-fehler">{budget.error}</p>}
+                    </div>
+                  )}
+
                   {step === "erinnerungen" && (
                     <div className="einrichtung-form">
                       <h2>{t("Bring your memories?")}</h2>
@@ -243,13 +281,11 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
 
                   {step === "fertig" && (
                     <div className="einrichtung-mitte">
-                      <motion.div className="einrichtung-erfolg" initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 220, damping: 12, delay: 0.1 }}>
-                        <Check size={34} strokeWidth={3} />
-                      </motion.div>
                       <h2>{firstName ? t("All set, {name}.", { name: firstName }) : t("All set.")}</h2>
                       <ul className="einrichtung-zusammenfassung">
                         {[
                           profile.art === "selbststaendig" ? `${t("Self-employed")}${profile.firma ? ` · ${profile.firma}` : ""}` : t("Personal #2"),
+                          ...(currentBudget ? [t("{amount} per month for autonomous work", { amount: money(currentBudget) })] : []),
                           ...(supplied > 0 ? [t("{n} memories imported", { n: supplied })] : []),
                           ...(knowledge > 0 ? [t("{n} company knowledge entries", { n: knowledge })] : []),
                         ].map((text, i) => (
@@ -268,7 +304,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
               {error && <motion.p role="alert" className="ki-fehler" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>{error}</motion.p>}
             </AnimatePresence>
 
-            <motion.div layout className={`einrichtung-nav ${welcome ? "einrichtung-nav--mitte" : ""}`} transition={SPRING}>
+            <div className={`einrichtung-nav ${welcome ? "einrichtung-nav--mitte" : ""}`}>
               <AnimatePresence initial={false}>
                 {!welcome && (
                   <motion.button key="zurueck" type="button" className="morph-knopf morph-knopf--leise" onClick={back}
@@ -278,11 +314,11 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                 )}
               </AnimatePresence>
               <MorphButton layoutId="einrichtung-haupt" gross={welcome || step === "fertig"} inhaltKey={main.text} label={main.text}
-                zustand={main.laedt ? "laedt" : knopf} disabled={main.aus} onClick={main.tun} okText={t("Here we go!")}>
-                {main.text} <ArrowRight size={17} aria-hidden="true" />
+                auge zustand={main.laedt ? "laedt" : knopf} disabled={main.aus} onClick={() => { setNods(n => n + 1); main.tun(); }} okText={t("Here we go!")}>
+                {main.text}
               </MorphButton>
-            </motion.div>
-          </motion.section>
+            </div>
+          </section>
 
           <footer className="einrichtung-fuss">
             <a href={AUTHOR.portfolio} target="_blank" rel="noopener noreferrer">{language === "en" ? AUTHOR_LINE.replace("Entwickelt von", "Developed by") : AUTHOR_LINE}</a>

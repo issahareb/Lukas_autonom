@@ -30,6 +30,7 @@ import { errorText, diagnoseNetwork } from "./error-message";
 import { recordDebugEvent } from "./debug-log";
 import { routeLukasModel, directRoute, modelRoutingSnapshot, previousRoutingTask, activeRoutingTask } from "./ai/model-router";
 import { callLukasModel, type LukasModelResult } from "./ai/model-client";
+import { SpendingDenied } from "@workspace/lukas-core/usage/spend-policy";
 import { renderLukasVoice } from "./ai/voice-renderer";
 import type { UsageSource } from "./usage-source";
 import { AgentLoop } from "./agent-loop";
@@ -463,6 +464,8 @@ export async function runLukasTurn(opts: {
     } catch (err) {
       opts.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
+      // An ended budget is not a disturbance. The caller reports it in plain words.
+      if (err instanceof SpendingDenied) throw err;
       logger.warn({ err }, "Final round failed");
       /*
        * And then it went to the log, not just the log. Before that, it ended up in Railways Log View

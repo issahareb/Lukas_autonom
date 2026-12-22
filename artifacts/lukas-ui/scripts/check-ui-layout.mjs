@@ -82,6 +82,7 @@ try {
       else if (path === "/api/lukas/einrichtung") body = { eingerichtet: true, profil: { name: "Anna Beispiel", art: "privat", eingerichtet: true }, urheber: { name: "Urheber", portfolio: "https://example.org", portfolioKurz: "example.org", zeile: "Entwickelt von Urheber" }, anbieter: [], bereiche: [], firmenwissen: 0, telefon: { eingerichtet: false } };
       else if (path === "/api/lukas/websites") body = { websites: [{ domain: "beispiel.de", art: "eigen" }] };
       else if (path === "/api/lukas/websites/analytics") body = { site: "beispiel.de", days: 7, fetchedAt: now, summary: { active: 0, sessions: 0, views: 0, seconds: 0, depth: 0 }, pages: [], clicks: [], sections: [], scroll: [], forms: [], exits: [], devices: [], referrers: [], visits: [] };
+      else if (path === "/api/lukas/work-budget") body = { status: "available", separateAccount: false, monthlyUsd: 20, dailyUsd: null, suggestedUsd: 20, spentUsd: 4.2, heldUsd: 0, todayUsd: .8, remainingUsd: 15.8, limitedBy: null, resetsAt: now, waitingJobs: 0, pricesChecked: "2026-12-22", rates: {}, models: [] };
       else if (path === "/api/lukas/verbrauch") body = { stand: now, tageswerte: [], modelle: [], liveModelle: [], guthaben: null };
       else if (path === "/api/lukas/telefon" && method === "POST") { newContact = route.request().postDataJSON(); body = { id: 2, ...newContact }; }
       else if (path === "/api/lukas/telefon") body = { anbieter: "telnyx", bereit: { webhook: true, anrufen: true },
@@ -168,11 +169,15 @@ try {
     const box = await input.boundingBox();
     assert.ok(box && box.y >= 0 && box.y + box.height < height, "Composer remains in the viewport");
     if (width < 768) {
-      assert.equal(await page.locator(".app-tabbar").count(), 0, "No bottom navigation takes chat space");
+      // The operator asked for the bottom navigation to stay: only the keyboard hides it.
+      const tabs = await page.locator(".app-tabbar").boundingBox();
+      const composerBox = await page.locator(".chat-composer").boundingBox();
+      assert.ok(tabs && Math.abs(tabs.y + tabs.height - height) < 2, "Bottom navigation stays in a chat");
+      assert.ok(composerBox.y + composerBox.height <= tabs.y + 1, "Composer sits above the bottom navigation");
       assert.equal(await page.locator(".chat-voice-bar").count(), 0, "No separate voice bar");
       assert.equal(await page.locator(".app-mobile-header").isVisible(), false, "One header in a chat");
       const canvas = await page.locator(".chat-scroll").boundingBox();
-      assert.ok(canvas.height > height * .72, "At least 72% of the viewport belongs to conversation");
+      assert.ok(canvas.height > height * .58, "At least 58% of the viewport belongs to conversation, even with the navigation");
       assert.equal(await page.locator(".chat-composer").getByRole("button", { name: "Sprachchat starten" }).count(), 1);
       await page.getByRole("button", { name: "Menü öffnen" }).click();
       await page.getByRole("dialog").waitFor();

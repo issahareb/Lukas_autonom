@@ -15,6 +15,7 @@ import { newReplies } from "./notify";
 import { trigger, recordRun } from "./autonomy-trigger";
 import { withLock } from "./run-lock";
 import { checkDailyBudget } from "./daily-budget";
+import { workIsFunded } from "./work-budget";
 import { metricsHint, reportAnomalies } from "./metrics";
 import { closeInterruptedRuns, recoveryNotice, recordCheckpoint, delayUntilRecoveryCheck } from "./run-recovery";
 import { goalSummaries, summaryLine } from "./goal-summary";
@@ -188,9 +189,8 @@ async function runFundedCycle(onlyAtInterruption: boolean): Promise<void> {
     return;
   }
 
-  const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
-  if (!(await hasBackgroundBudget())) {
-    logger.info("Autonomous model work paused until a spending account or free loopback route is configured");
+  if (!(await workIsFunded("goals"))) {
+    logger.info("Autonomous model work paused until the operator sets a budget or a free local route");
     return;
   }
   const brief = await briefing();

@@ -1,0 +1,38 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.frage-karte { width: min(100%, 620px); padding: 18px; border: 1px solid var(--hd-line-strong); border-radius: 24px; background: var(--hd-raised); box-shadow: var(--hd-shadow); animation: freigabe-auf .32s cubic-bezier(.2, .9, .3, 1) backwards; }
+.frage-kopf { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 600; color: var(--hd-muted); }
+.frage-stand { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; font-size: 12px; }
+.frage-stand i { width: 14px; height: 4px; border-radius: 9px; background: var(--hd-line-strong); transition: background .25s; }
+.frage-stand i[data-da] { background: var(--hd-ink); }
+.frage-stand i:last-of-type { margin-right: 5px; }
+.frage-karte h3 { margin: 8px 0 14px; font-size: 17px; font-weight: 650; line-height: 1.4; letter-spacing: -.012em; color: var(--hd-ink); overflow-wrap: anywhere; outline: none; }
+
+.frage-antworten { display: grid; gap: 7px; }
+.frage-antworten button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 9px 14px 9px 10px; border: 1px solid transparent; border-radius: 17px; background: var(--hd-sunken); color: var(--hd-ink); text-align: left; transition: background .16s, border-color .16s, transform .16s cubic-bezier(.2, .9, .3, 1); }
+.frage-antworten button:hover:not(:disabled) { border-color: var(--hd-ink); transform: translateX(3px); }
+.frage-antworten button:active:not(:disabled) { transform: scale(.985); }
+.frage-antworten button:disabled { opacity: .6; }
+.frage-nummer { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 11px; background: var(--hd-raised); font-size: 13px; font-weight: 650; color: var(--hd-muted); transition: background .16s, color .16s; }
+.frage-nummer svg { width: 17px; height: 17px; stroke-width: 2.6; }
+.frage-antworten button:is(:hover:not(:disabled), [aria-checked="true"]) .frage-nummer { background: var(--hd-visor); color: var(--hd-lime); }
+.frage-antworten button[aria-checked="true"] { border-color: var(--hd-ink); }
+.frage-wort { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.frage-wort b { display: block; font-size: 15px; font-weight: 600; }
+.frage-wort small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--hd-muted); }
+.frage-antworten em { flex-shrink: 0; padding: 3px 9px; border-radius: 99px; background: var(--hd-lime); color: var(--on-lime); font-size: 11px; font-weight: 650; font-style: normal; }
+
+.frage-eigene { display: flex; align-items: flex-end; gap: 10px; margin-top: 7px; padding: 4px 6px 4px 18px; min-height: 52px; border: 1px solid var(--hd-line-strong); border-radius: 17px; color: var(--hd-muted); }
+.frage-eigene:focus-within { border-color: var(--hd-ink); }
+.frage-eigene > svg { flex-shrink: 0; width: 17px; height: 17px; margin: 0 7px 13px 0; }
+.frage-eigene textarea { flex: 1; min-width: 0; max-height: 180px; padding: 9px 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; font: inherit; font-size: 16px; line-height: 24px; color: var(--hd-ink); }
+.frage-eigene textarea:focus-visible { outline: none; }
+.frage-eigene textarea::placeholder { color: var(--hd-muted); }
+.frage-eigene button { display: grid; place-items: center; flex-shrink: 0; width: 42px; height: 42px; border-radius: 13px; background: var(--hd-visor); color: var(--hd-lime); animation: freigabe-auf .2s backwards; }
+.frage-eigene button svg { width: 19px; height: 19px; }
+.frage-fehler { margin: 10px 0 0; font-size: 13px; color: var(--bad); }
+.frage-fuss { display: flex; justify-content: space-between; gap: 8px; margin: 8px -6px -8px; }
+.frage-fuss button:last-child { margin-left: auto; }
+.frage-erwidert { margin: 0; padding-left: 1.3em; list-style: decimal; }
+@media (max-width: 480px) { .frage-karte { padding: 15px; } }
+@media (prefers-reduced-motion: reduce) { .frage-karte, .frage-eigene button { animation: none; } .frage-antworten button { transition: none; } }

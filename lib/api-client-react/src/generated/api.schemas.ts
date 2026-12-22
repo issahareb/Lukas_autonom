@@ -1083,6 +1083,96 @@ export type LoginLukasOpenrouterBody = { [key: string]: unknown };
  */
 export type UpdateLukasBetriebBody = { [key: string]: unknown };
 
+/**
+ * Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them.
+ */
+export type UpdateWorkBudgetBodyRates = {[key: string]: {
+  /**
+     * @minimum 0
+     * @maximum 10000
+     */
+  inputUsd: number;
+  /**
+     * @minimum 0
+     * @maximum 10000
+     */
+  outputUsd: number;
+}};
+
+export type UpdateWorkBudgetBody = {
+  /**
+     * @minimum 0
+     * @maximum 100000
+     * @nullable
+     */
+  monthlyUsd: number | null;
+  /**
+     * @minimum 0
+     * @maximum 100000
+     * @nullable
+     */
+  dailyUsd?: number | null;
+  /** Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them. */
+  rates?: UpdateWorkBudgetBodyRates;
+};
+
+export type WatchBrowserBody = {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  sitzung: string;
+  /**
+     * Last picture seen. An unchanged page then comes without one.
+     * @maxLength 64
+     */
+  stand?: string;
+};
+
+export type TakeOverBrowserBody = {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  sitzung: string;
+  an: boolean;
+  breite?: number;
+  hoehe?: number;
+};
+
+export type ControlBrowserBodyEingabenItemArt = typeof ControlBrowserBodyEingabenItemArt[keyof typeof ControlBrowserBodyEingabenItemArt];
+
+
+export const ControlBrowserBodyEingabenItemArt = {
+  klick: 'klick',
+  scroll: 'scroll',
+  text: 'text',
+  taste: 'taste',
+  waehle: 'waehle',
+  gehe: 'gehe',
+  neu: 'neu',
+  zurueck: 'zurueck',
+} as const;
+
+export type ControlBrowserBodyEingabenItem = {
+  art: ControlBrowserBodyEingabenItemArt;
+};
+
+export type ControlBrowserBody = {
+  /**
+     * @minLength 1
+     * @maxLength 200
+     */
+  sitzung: string;
+  /** @maxLength 64 */
+  stand?: string;
+  /**
+     * @minItems 1
+     * @maxItems 50
+     */
+  eingaben: ControlBrowserBodyEingabenItem[];
+};
+
 export type ListFirmenwissenParams = {
 /**
  * @maxLength 40

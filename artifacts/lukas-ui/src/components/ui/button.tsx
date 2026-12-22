@@ -3,10 +3,10 @@ import { Slot } from "@radix-ui/react-slot"
 import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
+import "./button.css"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0" +
-" hover-elevate active-elevate-2",
+  "taste inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
@@ -16,10 +16,10 @@ const buttonVariants = cva(
          * now made about the FLAECHE — filled means "this is the main thing here", brightened means
          * "also possible".
          */
-        default: "bg-primary text-primary-foreground",
+        default: "taste--haupt bg-primary text-primary-foreground font-semibold",
         destructive: "bg-destructive/15 text-[color:var(--bad)] hover:bg-destructive/25",
-        outline: "bg-muted/60 hover:bg-muted/60",
-        secondary: "bg-secondary text-secondary-foreground",
+        outline: "taste--neben text-foreground",
+        secondary: "taste--neben text-foreground",
         ghost: "hover:bg-muted/60",
         link: "text-foreground underline-offset-4 hover:underline",
       },

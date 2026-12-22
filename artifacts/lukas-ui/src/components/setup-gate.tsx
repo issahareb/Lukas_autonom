@@ -37,6 +37,9 @@ export function SetupGate({ children }: { children: ReactNode }) {
 
   useEffect(() => { void newLoad(); }, [newLoad]);
 
+  // The handover starts on the same stage. Load it early, so nothing flashes in between.
+  useEffect(() => { if (pending) void import("@/components/handover"); }, [pending]);
+
   if (!checked) return <div className="seite-laedt" aria-label={t("Loading")} />;
 
   return (

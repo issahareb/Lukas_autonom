@@ -140,6 +140,7 @@ export const modelModelClientMessages = {
 
 export const modelModelRouterMessages = {
   filterFallbackRoutesReplacement: "Ersatz fuer ",
+  chosenInChat: "im Chat gewählt",
   reasonRouteLukasContinuationPreviousMandate: "Fortsetzung des bisherigen Auftrags",
   reasonRouteLukasExpenditureCurrentTask: "Aufwand der aktuellen Aufgabe",
   routeLukasModelCurrentCodeRepoArbeit: "laufende Code-/Repo-Arbeit",

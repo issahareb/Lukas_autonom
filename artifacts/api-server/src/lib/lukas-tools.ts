@@ -41,6 +41,7 @@ import { sendSms } from "./sms";
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
 import { completedBrowserPlan } from "./browser-receipt";
 import { operatePage, type Step } from "./browser";
+import { browserServiceConfigured } from "./browser-service";
 import { recordImage, screenshotAllowed } from "./image-storage";
 import { recordGoalWork, goalSummary, summaryLine } from "./goal-summary";
 import { accessFor } from "./credentials";
@@ -434,6 +435,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const { askOperator } = await import('./ask-operator');
       return askOperator(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
     }
+    case "browser_uebergabe": {
+      const { requestHandover } = await import("./browser-view");
+      return requestHandover(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
+    }
     case "lese_website_kennzahlen": {
       const { readWebsiteMetrics } = await import("./website-metrics");
       return await readWebsiteMetrics(input);
@@ -517,7 +522,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     }
     case "plane_dauerauftrag": {
       const { createRecurringJob } = await import("./schedule");
-      try { const a = await createRecurringJob(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
+      try { const a = await createRecurringJob(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); const { scheduleHint } = await import("./work-budget"); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.${await scheduleHint()}`; }
       catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
     }
     case "create_goal": {
@@ -818,6 +823,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       }
 
       const e = await operatePage(session, steps, access);
+      if (e?.uebernommen) return JSON.stringify({ status: "blocked", reason: localizedCopy.operatorHasBrowser });
       // A transport failure can arrive after a submit. Keep the reservation
       // uncertain until reconciled rather than making the plan retryable.
       if (!e || e.fehler) return JSON.stringify({
@@ -1022,7 +1028,7 @@ function sanitizeToolSchema(schema: unknown): Record<string, unknown> {
 /** Initial schemas are task-scoped; discovery can add at most eight exact names.
  * MCP policy tiers are refreshed independently of schema selection.
  */
-export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string; publicResearch?: boolean } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
+export async function allLukasTools(task?: string, discovered?: string[], opts: { stabilKey?: string; publicResearch?: boolean; interactive?: boolean } = {}): Promise<OpenAI.Chat.Completions.ChatCompletionTool[]> {
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
   // Do not reintroduce tools from a previous turn or discovery for an
   // explicit, self-contained chat draft. Keep the workspace contract separate.
@@ -1036,7 +1042,10 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
     ? LUKAS_TOOLS.filter(t => t.type === "function" && workspaceSchemas.has(t.function.name))
     : chooseTools(LUKAS_TOOLS, task);
   // Reuse the stable tool prefix within one conversation.
-  const names = stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean));
+  const names = [...stableToolSet(opts.stabilKey, selectedValue.map(t => t.type === "function" ? t.function.name : "").filter(Boolean))];
+  // Someone sits in front of this conversation, so a question can always become a card. In front, to keep the prefix stable.
+  if (opts.interactive && names.length && !names.includes("frage_betreiber")) names.unshift("frage_betreiber");
+  if (opts.interactive && names.includes("browser_do") && !names.includes("browser_uebergabe") && browserServiceConfigured()) names.push("browser_uebergabe");
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
   const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = names.filter(n => !noSms || n !== "send_sms").flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
   if (!discovered && selected.length === 0) return [];

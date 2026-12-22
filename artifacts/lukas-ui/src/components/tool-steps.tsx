@@ -23,8 +23,16 @@ import {
   Wrench,
   FileText,
   Target,
+  Code2,
+  Phone,
+  MessageSquareText,
+  CalendarClock,
+  BarChart3,
+  BookOpen,
+  HelpCircle,
   type LucideIcon,
 } from "lucide-react";
+import { connectedTool, toolForms, type ToolIcon } from "@/lib/tool-labels";
 
 export type ToolStep = {
   tool: string;
@@ -34,40 +42,26 @@ export type ToolStep = {
   ms: number;
 };
 
-/*
- * Tool names are for Lukas, not the operator. "execute_command" says little to a human; "command
- * executed" says everything. What is not in the list retains its technical name – rather honestly
- * technical than an invented, possibly false description.
- */
-const NAMES: Record<string, { label: string; icon: LucideIcon }> = {
-  execute_command: { label: "Befehl ausgeführt", icon: Terminal },
-  execute_on_host: { label: "Befehl auf dem Server", icon: Terminal },
-  ask_subagent: { label: "Team gefragt", icon: Users },
-  fetch_url: { label: "Seite gelesen", icon: Globe },
-  web_search: { label: "Im Netz gesucht", icon: Search },
-  query_memory: { label: "Im Gedächtnis gesucht", icon: Brain },
-  remember: { label: "Gemerkt", icon: Brain },
-  email_search: { label: "Postfach durchsucht", icon: Mail },
-  email_read: { label: "Mail gelesen", icon: Mail },
-  email_send: { label: "Mail vorbereitet", icon: Mail },
-  generate_image: { label: "Bild erzeugt", icon: ImageIcon },
-  generate_video: { label: "Video erzeugt", icon: ImageIcon },
-  feel: { label: "Gefühlt", icon: Heart },
-  set_expression: { label: "Gesichtsausdruck geändert", icon: Heart },
-  github_read_path: { label: "Datei gelesen", icon: FileText },
-  github_search_code: { label: "Code durchsucht", icon: Search },
-  mcp_find_tool: { label: "Werkzeug gesucht", icon: Search },
-  mcp_call: { label: "Werkzeug benutzt", icon: Wrench },
-  create_goal: { label: "Ziel angelegt", icon: Target },
-  update_goal: { label: "Ziel aktualisiert", icon: Target },
-  save_memory: { label: "Gemerkt", icon: Brain },
-  read_diagnostics: { label: "Diagnose gelesen", icon: Wrench },
-  browse_page: { label: "Seite geöffnet", icon: Globe },
+const ICONS: Record<ToolIcon, LucideIcon> = {
+  terminal: Terminal, users: Users, globe: Globe, search: Search, brain: Brain, mail: Mail, image: ImageIcon,
+  heart: Heart, wrench: Wrench, file: FileText, code: Code2, target: Target, phone: Phone, message: MessageSquareText,
+  calendar: CalendarClock, chart: BarChart3, book: BookOpen, question: HelpCircle,
 };
 
-export function labelForAgent(tool: string, t = translate) {
-  if (!Object.hasOwn(NAMES, tool)) return { label: tool.replace(/^mcp__/, "").replace(/_/g, " "), icon: Wrench };
-  return { ...NAMES[tool], label: t(NAMES[tool].label) };
+/*
+ * Tool names are for Lukas, not the operator. A tool of a connected service that is not in the list
+ * says which service was used; everything else keeps its technical name rather than an invented one.
+ */
+export function labelForAgent(tool: string, t = translate, form: "done" | "running" | "request" = "done") {
+  const known = toolForms(tool);
+  if (known) return { label: t(known[form]), icon: ICONS[known.icon] };
+  const connected = connectedTool(tool);
+  if (!connected) return { label: tool.replace(/_/g, " "), icon: Wrench };
+  const values = { service: connected.service };
+  return {
+    icon: Wrench,
+    label: form === "done" ? t("Used {service}", values) : form === "running" ? t("Using {service}", values) : t("Use {service}", values),
+  };
 }
 
 export function duration(ms: number): string {
@@ -84,14 +78,25 @@ export function duration(ms: number): string {
 export function summarizeToolInput(input: string): string | null {
   try {
     const values = JSON.parse(input) as Record<string, unknown>;
-    for (const keyValue of ["command", "cmd", "frage", "question", "task", "url", "query", "prompt", "path", "title", "titel", "name"]) {
+    for (const keyValue of ["command", "cmd", "frage", "question", "task", "url", "query", "prompt", "path", "title", "titel", "to", "an", "subject", "tool", "name", "repo"]) {
       const value = values[keyValue];
       if (typeof value === "string" && value.trim()) return value.trim();
     }
+    const [first] = Array.isArray(values.paths) ? values.paths : [];
+    if (typeof first === "string") return values.repo ? `${values.repo} · ${first}` : first;
   } catch {
     /* Ignore non-JSON output. */
   }
   return null;
+}
+
+/** The target of a step: its main argument, or the tool's own name for a connected service. */
+export function stepTarget(tool: string, input: string): string | null {
+  const target = summarizeToolInput(input);
+  const connected = toolForms(tool) ? null : connectedTool(tool);
+  if (!connected) return target;
+  const name = connected.name.replace(/[_-]+/g, " ");
+  return target ? `${name} · ${target}` : name;
 }
 
 function Block({ titel: title, text }: { titel: string; text: string }) {
@@ -158,7 +163,7 @@ export function ToolSteps({ steps }: { steps: ToolStep[] }) {
       <div className="flex flex-wrap gap-1.5 mt-2.5">
         {steps.map((step, i) => {
           const { label, icon: Icon } = labelForAgent(step.tool, t);
-          const core = summarizeToolInput(step.input);
+          const core = stepTarget(step.tool, step.input);
           return (
             <button
               key={i}

@@ -10,7 +10,8 @@
 .knowledge-chat-short, .knowledge-filter { display: none; }
 .knowledge-tabs.segmente { flex-wrap: wrap; }
 .knowledge-tabs > button, .knowledge-tabs .segmente-zahl { flex: none; }
-.knowledge-tabs > button[aria-selected="true"] { background: var(--hd-lime); }
+.dark .knowledge-tabs > button[aria-selected="true"] { background: var(--hd-visor); }
+.knowledge-tabs > button[aria-selected="true"] { background: var(--hd-raised); box-shadow: 0 1px 2px #1d1e1b1f, 0 4px 12px -6px #1d1e1b33; }
 .knowledge-entry { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
 .knowledge-entry > div:first-child > p:first-child { font-size: 16px; letter-spacing: -.015em; }
 .knowledge-actions { display: flex; gap: 4px; flex: none; }

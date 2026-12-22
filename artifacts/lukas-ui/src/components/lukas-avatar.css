@@ -1,43 +1,49 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-.lukas-avatar { --robot-accent: #d4ed8a; display:inline-flex; width:36px; height:36px; flex-shrink:0; background:transparent !important; overflow:visible; border:0; box-shadow:none !important; }
+.lukas-avatar { --robot-accent: #d2f36f; display:inline-flex; width:36px; height:36px; flex-shrink:0; background:transparent !important; overflow:visible; border:0; box-shadow:none !important; }
 .lukas-avatar svg { display:block; width:100%; height:100%; overflow:visible; }
 .lukas-head { transform-origin:40px 43px; animation:lukas-bob 7s ease-in-out infinite; }
 .lukas-eye { transform-box:fill-box; transform-origin:center; animation:lukas-blink 6.8s infinite; }
 .lukas-gaze { animation:lukas-look 11s ease-in-out infinite; }
+.lukas-lid { transition:transform .32s cubic-bezier(.2,.8,.2,1), opacity .12s; }
+.lukas-lid[data-off] { opacity:0; transition-delay:0s, .12s; }
+.lukas-freude { opacity:0; transform:scaleY(.2); transition:transform .3s cubic-bezier(.3,1.5,.5,1), opacity .12s; }
+.lukas-freude[data-on] { opacity:1; transform:none; transition-delay:.12s; }
+.lukas-mund { transition:d .32s cubic-bezier(.2,.8,.2,1); }
+.lukas-braue { animation:lukas-braue .28s ease-out; }
+/* Close-up: the face follows --gaze-x/-y (see use-gaze.ts), the glass moves against it. */
+.lukas-avatar--nah :is(.lukas-blick, .lukas-glanz) { transition:transform .28s cubic-bezier(.2,.8,.2,1); }
+.lukas-avatar--nah .lukas-blick { transform:translate(calc(var(--gaze-x, 0) * 4.5px), calc(var(--gaze-y, 0) * 3.5px)); }
+.lukas-avatar--nah .lukas-glanz { transform:translate(calc(var(--gaze-x, 0) * -1.6px), calc(var(--gaze-y, 0) * -1px)); }
+.lukas-avatar--nah svg { transition:transform .5s cubic-bezier(.2,.8,.2,1); transform:rotate(calc(var(--gaze-x, 0) * 3deg)); }
 .lukas-mouth-speaking { display:none; transform-box:fill-box; transform-origin:center; }
 .lukas-avatar[data-mood="speaking"] .lukas-mouth-speaking { display:block; animation:lukas-talk .32s ease-in-out infinite alternate; }
 .lukas-avatar[data-mood="listening"] .lukas-head { animation:lukas-listen 2.5s ease-in-out infinite; }
 .lukas-avatar[data-mood="thinking"] .lukas-gaze { animation:lukas-think 1.8s ease-in-out infinite; }
-.chat-author .lukas-avatar .lukas-head, .chat-author .lukas-avatar .lukas-gaze, .chat-author .lukas-avatar .lukas-eye { animation:none; }
+@keyframes lukas-braue { from {opacity:0; transform:translateY(2px)} }
 @keyframes lukas-blink { 0%,42%,46%,100% {transform:scaleY(1)} 44% {transform:scaleY(.12)} }
 @keyframes lukas-look { 0%,20%,60%,100% {transform:translateX(0)} 27%,40% {transform:translateX(2px)} 70%,80% {transform:translateX(-2px)} }
 @keyframes lukas-bob { 0%,100% {transform:rotate(-3deg)} 50% {transform:rotate(3deg) translateY(-1px)} }
 @keyframes lukas-listen { 0%,100% {transform:rotate(-7deg)} 50% {transform:rotate(-4deg) translateY(-1px)} }
 @keyframes lukas-think { 0%,100% {transform:translate(-2px,-2px)} 50% {transform:translate(2px,-2px)} }
 @keyframes lukas-talk { from {transform:scale(1,.35)} to {transform:scale(.8,1.2)} }
-@media (prefers-reduced-motion:reduce) { .lukas-avatar * {animation:none !important} }
+@media (prefers-reduced-motion:reduce) { .lukas-avatar * {animation:none !important; transition:none !important} }
 
 /* ------ ---- -- ---- --- - --- Transfer after the establishment ---- */
 .uebergabe { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; overflow: hidden; color: var(--hd-ink); cursor: pointer; }
-.uebergabe-grund { position: absolute; inset: 0; background: var(--hd-paper, #f6f5ef); }
+.uebergabe-grund { position: absolute; inset: 0; background: radial-gradient(circle min(80vw, 100dvh) at 50% 42%, var(--hd-stage-light), transparent 72%) var(--hd-stage); }
 .uebergabe--geht { pointer-events: none; }
 .uebergabe-avatar { transition: filter .9s ease; }
 .uebergabe-avatar--fliegt { filter: drop-shadow(0 8px 14px rgb(0 0 0 / .12)); }
 /* Until Lukas lands, there is no double it in the dashboard. */
 html[data-lukas-ankunft="unterwegs"] [data-lukas-landeplatz] { opacity: 0; }
 html[data-lukas-ankunft] [data-lukas-landeplatz] { transition: opacity .18s ease; }
-.uebergabe-licht { position: absolute; inset: 0; overflow: hidden; }
-.uebergabe-licht span { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(90px); opacity: .5; }
-.uebergabe-licht span:nth-child(1) { background: var(--hd-lime, #d7f36b); top: -30vmax; left: -20vmax; animation: einrichtung-treiben 14s ease-in-out infinite alternate; }
-.uebergabe-licht span:nth-child(2) { background: color-mix(in oklch, var(--hd-olive, #6b7a2a) 40%, transparent); bottom: -34vmax; right: -24vmax; animation: einrichtung-treiben 16s ease-in-out infinite alternate-reverse; }
 .uebergabe-mitte { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4vh; padding: 24px; text-align: center; }
 .uebergabe-buehne { position: relative; display: grid; place-items: center; width: min(56vmin, 460px); height: min(56vmin, 460px); }
 .uebergabe-lukas { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
 .uebergabe-avatar { width: min(48vmin, 400px) !important; height: min(48vmin, 400px) !important; filter: drop-shadow(0 30px 50px rgb(0 0 0 / .18)); }
-.uebergabe-welle { position: absolute; inset: 12%; border-radius: 50%; border: 2px solid var(--robot-accent, #c4f042); pointer-events: none; }
-.uebergabe-funke { position: absolute; left: 50%; top: 50%; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--robot-accent, #c4f042); box-shadow: 0 0 12px 3px color-mix(in oklch, var(--robot-accent, #c4f042) 70%, transparent); pointer-events: none; }
-.uebergabe-satz { max-width: 22ch; min-height: 2.6em; font-size: clamp(22px, 3.6vw, 40px); font-weight: 700; letter-spacing: -.02em; line-height: 1.2; text-wrap: balance; }
+.uebergabe-welle { position: absolute; inset: 12%; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--hd-ink) 30%, transparent); pointer-events: none; }
+.uebergabe-funke { position: absolute; left: 50%; top: 50%; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--hd-ink); pointer-events: none; }
+.uebergabe-satz { max-width: 22ch; min-height: 2.6em; font-size: clamp(22px, 3.6vw, 40px); font-weight: 600; letter-spacing: -.035em; line-height: 1.12; text-wrap: balance; }
 .uebergabe-satz span { display: inline-block; white-space: pre; }
-.uebergabe-laedt { font-size: 13px; color: var(--hd-muted); }
-@media (prefers-reduced-motion: reduce) { .uebergabe-licht span { animation: none; } }
+.uebergabe-laedt { font-size: 14px; color: var(--hd-ink); }

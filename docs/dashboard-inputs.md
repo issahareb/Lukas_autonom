@@ -10,14 +10,14 @@ The navigation menu immediately removes its dialog including Fokus-/Klicksperre 
 
 ## Questions
 
-The `frage_betreiber` internal tool provides a structured question for exactly the associated private conversation. A questionnaire offers one to three questions, optionally two to four choices and always free text. The answer goes to the same chat as the next user message. It only contains the selected/entered answers in their original order; the original question text remains assistant context; the original task remains available for tool selection and model routing. A window that is closed later can be opened again; inputs are retained in the event of an error; the same question does not open again after a confirmed answer; passwords and keys are not requested via this window. Telephone questions remain oral; background work continues to use messages.
+The `frage_betreiber` internal tool provides a structured question for exactly the associated private conversation. The card appears inside the conversation and is offered in every dashboard chat. It holds one to three questions, one after the other, with two to four answers each, an optional explanation, a recommendation, several answers where that makes sense, always an own answer and "Lukas decides". The answer goes to the same chat as the next user message. It only contains the selected/entered answers in their original order; the original question text remains assistant context; the original task remains available for tool selection and model routing. Inputs are retained after an error or a reload; the same question does not open again after a confirmed answer; passwords and keys are not requested on this card. Telephone questions remain oral; background work continues to use messages.
 
 Lukas is instructed to use the tool in the event of missing necessary information and reload it specifically when needed. There is no uncertain heuristic that interprets any text with a question mark as an input window.
 
 ## Test tests
 
 - Testing the actual React chat site under StrictMode: Hero handover, one-time Anlegen/Senden, creation error, attachment entry, separate drafts, failed sending without automatic double delivery and response to a structured query.
-- Question component: Close/Reopen, Error Retention, Success and Call Assignment.
+- Question component: tapping, own and combined answers, going back, error retention and call assignment.
 - Backend: question scheme, limited selection, rejection of access data, private call retention and telephone fallback.
 - Real mobile Chromium browser in CI with built interface and local API fixtures. Testing Hero, Menu, Page Switch, Designs, Query and HTTP errors without paid model calls.
 - Existing API, UI, approval, telephony and integration checks remain part of the approval.

@@ -20,7 +20,7 @@ export type SceneValue = {
   eintauchen: (id: string) => void;
   dispose: () => void;
 };
-const BG = 0x0a1017;
+const BG = 0x12140f;
 const VERTEX = `
   attribute vec3 tint; attribute float alpha; varying vec3 vTint; varying float vAlpha;
   void main() { vTint=tint; vAlpha=alpha; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }
@@ -64,7 +64,7 @@ export function createScene(
   const colors = g.knoten.map(
     (k, i) =>
       new THREE.Color(
-        k.art === "identitaet" ? "#d4ed8a" : AREAS[r.regionen[i]].farbe,
+        k.art === "identitaet" ? "#d2f36f" : AREAS[r.regionen[i]].farbe,
       ),
   );
   const bounds = new THREE.Box3().setFromPoints(points);

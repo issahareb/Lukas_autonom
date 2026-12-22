@@ -174,7 +174,7 @@
   padding: 12px 18px 16px;
   overflow-x: auto;
   scrollbar-width: thin;
-  scrollbar-color: #263348 transparent;
+  scrollbar-color: var(--hd-line-strong) transparent;
   border-bottom: 1px solid var(--brain-line);
 }
 .gehirn-regions button {
@@ -1041,12 +1041,12 @@
   border-radius: 0;
 }
 .gehirn-stage {
-  --brain-panel: #151f2a;
-  --brain-ink: #f0f5f7;
-  --brain-muted: #c2ced7;
-  --brain-line: #394654;
-  --brain-accent: #d4ed8a;
-  background: #0a1017;
+  --brain-panel: #12140f;
+  --brain-ink: #f5f6ee;
+  --brain-muted: #c6c9ba;
+  --brain-line: #3b3f34;
+  --brain-accent: #d2f36f;
+  background: #12140f;
   color: var(--brain-ink);
   height: max(380px, 82svh);
 }
@@ -1054,7 +1054,7 @@
 .gehirn-stage .gehirn-label { color: var(--brain-ink); }
 .gehirn-stage .gehirn-label:is(:hover, .is-selected) {
   color: #101710;
-  background: #d4ed8a;
+  background: #d2f36f;
 }
 @media (min-width: 1151px) {
   .gehirn-page[data-view="raum"] .gehirn-workspace:has(.has-selection) {
@@ -1065,12 +1065,8 @@
   }
 }
 
-/*
- * ── App-going ────♠───∞─── ──♠♠──♠∞──♠‰───‰──♠―───―──♠‒─── Strategie─── Edelstein───‒──♠
- * Strategie──♠ ──∞♠──∞ ── ♠── ‒── ∞── ◦───‐───–───•───-───—─── –───­──────, Selected buttons are
- * on Lime and need its typeface — in dark mode, light font on Lime would be hard to read.
- */
-:is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+/* Selected buttons are ink, so they stay readable on the light strip and in dark mode. */
+:is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"] { background: var(--hd-ink); border-color: transparent; color: var(--hd-paper); font-weight: 600; }
 .gehirn-page { background: none; padding-top: 0; }
 .gehirn-page { --kopf-rand: 32px; }
 .gehirn-page > .seitenkopf { margin-inline: calc(-1 * var(--map-gutter, var(--kopf-rand))); padding-inline: var(--map-gutter, var(--kopf-rand)); }
@@ -1088,9 +1084,7 @@
   right: max(14px, var(--map-gutter, 14px));
   border: 1px solid var(--hd-line);
   border-radius: 18px;
-  background: color-mix(in srgb, var(--hd-card) 88%, transparent);
-  backdrop-filter: blur(16px) saturate(140%);
-  -webkit-backdrop-filter: blur(16px) saturate(140%);
+  background: var(--hd-card);
   box-shadow: 0 18px 50px -24px #000c;
   color: var(--hd-ink);
   animation: steuerung-auf var(--dur-slow) var(--ease-out) both;

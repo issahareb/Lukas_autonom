@@ -28,7 +28,23 @@ const observations = new AsyncLocalStorage<(record: MeasuredAttempt) => void>();
 export function withAttemptObserver<T>(observe: (record: MeasuredAttempt) => void, run: () => Promise<T>): Promise<T> {
   return observations.run(observe, run);
 }
-type Measurement = { usage?: Usage; schema?: ToolSchema; nachweis?: Evidence; frame?: RequestFrame };
+type Measurement = { usage?: Usage; schema?: ToolSchema; nachweis?: Evidence; frame?: RequestFrame; httpStatus?: number };
+/** What a request is known to have cost, reported once after it ended. */
+export type AttemptOutcome = { usage?: Usage; reportedUsd?: number; status?: number; failed: boolean; unreached: boolean };
+/** Some compatible interfaces count reasoning tokens in the total only. They
+ * are billed as output, so an unexplained remainder belongs there. */
+function withHiddenOutput(usage: Usage | undefined, total: unknown): Usage | undefined {
+  if (!usage || typeof total !== "number") return usage;
+  const hidden = total - usage.eingabe - usage.ausgabe - (usage.cacheLesen ?? 0) - (usage.cacheSchreiben ?? 0);
+  return hidden > 0 ? { ...usage, ausgabe: usage.ausgabe + hidden } : usage;
+}
+// These failures happen before a request reaches a provider.
+const UNREACHED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+function neverSent(error: unknown): boolean {
+  for (let e = error as { code?: unknown; cause?: unknown } | undefined, depth = 0; e && depth < 5; e = e.cause as typeof e, depth++)
+    if (typeof e.code === "string" && UNREACHED.has(e.code)) return true;
+  return false;
+}
 const call = new AsyncLocalStorage<Measurement>();
 export function observeRequestFrame(model: string, effort: unknown) {
   if (!observations.getStore()) return;
@@ -76,6 +92,8 @@ export function recordProviderReceipt(input: Pick<Evidence,"requestId"|"response
   if ("responseId" in clean) clean.responseId = safeRequestId(clean.responseId);
   c.nachweis = { version: MEASUREMENT_VERSION, revision: measurementRevision(), ...c.nachweis, ...clean };
 }
+/** HTTP status of the latest response, for adapters that throw plain errors. */
+export function recordHttpStatus(status: number): void { const c = call.getStore(); if (c) c.httpStatus = status; }
 export function hasCallMeasurement(): boolean { return Boolean(call.getStore()); }
 export function bookSingleReceipt(model: string, provider: string, source: string, usage: Usage, receipt?: Record<string, unknown>): void {
   // Legacy direct widget calls: receipt-level attribution, explicitly not full attempt coverage.
@@ -104,17 +122,27 @@ export function recordToolSchema(tools: unknown[]): void {
 }
 
 type TextCounts = { inputTextChars: number; compactedTextChars: number; windowTextChars: number };
-export async function measureModelCall<T>(input: { route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[]; hold?: HoldReceipt; textCounts?: TextCounts }, phase: string, fn: () => Promise<T>): Promise<T> {
+export async function measureModelCall<T>(input: { route: { model: string; provider: string; profile?: string }; quelle?: string; messages: any[]; tools?: any[]; hold?: HoldReceipt; textCounts?: TextCounts; settle?: (outcome: AttemptOutcome) => Promise<void> }, phase: string, fn: () => Promise<T>): Promise<T> {
   const a = jobValue.getStore();
   if (!a || a.beendetAt) return withUsageJob(input.quelle ?? "sonstige", undefined, () => measureModelCall(input, phase, fn));
   const attemptId = randomUUID();
-  const c: Measurement = { nachweis: { version: MEASUREMENT_VERSION, revision: measurementRevision(), profil: input.route.profile, ...input.hold } }; const started = new Date(); let status = "ok";
+  const c: Measurement = { nachweis: { version: MEASUREMENT_VERSION, revision: measurementRevision(), profil: input.route.profile, ...input.hold } }; const started = new Date(); let status = "ok"; let failure: unknown;
   const length = (v: unknown) => typeof v === "string" ? v.length : JSON.stringify(v ?? "").length;
   const sum = (role: string) => input.messages.filter(m => m.role === role).reduce((n, m) => n + length(m.content) + (m.tool_calls ? length(m.tool_calls) : 0), 0);
   const context = { systemZeichen: sum("system") + sum("developer"), verlaufZeichen: sum("user") + sum("assistant"), ergebnisZeichen: sum("tool"), schemaZeichen: JSON.stringify(input.tools ?? []).length, werkzeuge: input.tools?.length ?? 0 };
   try { return await call.run(c, fn); }
-  catch (err) { status = "fehler"; throw err; }
+  catch (err) { status = "fehler"; failure = err; throw err; }
   finally {
+    if (input.settle) {
+      const cost = c.nachweis?.usage?.cost, sdkStatus = (failure as { status?: unknown } | undefined)?.status;
+      // Book before the caller continues, so that the next request sees the real
+      // remainder. A failed booking keeps the higher hold.
+      await input.settle({
+        usage: withHiddenOutput(c.usage, c.nachweis?.usage?.total_tokens), failed: status !== "ok", unreached: neverSent(failure),
+        ...(typeof cost === "number" ? { reportedUsd: cost } : {}),
+        status: c.httpStatus ?? (typeof sdkStatus === "number" ? sdkStatus : undefined),
+      }).catch(() => logger.warn("Model cost not settled, the hold stays"));
+    }
     const row = { id: attemptId, auftragId: a.id, rootId: a.rootId, model: input.route.model, provider: input.route.provider,
       quelle: input.quelle ?? a.quelle, phase, status, eingabe: c.usage?.eingabe ?? null, ausgabe: c.usage?.ausgabe ?? null,
       cacheLesen: c.usage?.cacheLesen ?? null, cacheSchreiben: c.usage?.cacheSchreiben ?? null,

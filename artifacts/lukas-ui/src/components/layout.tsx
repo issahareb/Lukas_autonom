@@ -37,7 +37,7 @@ function LukasHeader({ online, offen: pending }: { online: boolean; offen: numbe
       <span className={`lukas-kopf-punkt ${online ? "is-online" : ""}`} aria-hidden="true" />
     </span>
     <span className="lukas-kopf-text">
-      <strong>LUKAS</strong>
+      <strong>Lukas</strong>
       <small aria-live="polite">{text}</small>
     </span>
   </Link>;
@@ -167,8 +167,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="app-route"><ErrorBoundary schluessel={location}>{children}</ErrorBoundary></div>
         </div>
       </main>
-      {/* Im Chat gehört der ganze Platz dem Gespräch; das Menü oben reicht. */}
-      {location !== "/chat" && <nav className="app-tabbar" aria-label={t("Quick navigation")}>
+      {/* Stays on every page, the chat included. Only an open phone keyboard hides it. */}
+      <nav className="app-tabbar" aria-label={t("Quick navigation")}>
         {mobileNavigation.map(id => {
           const b = areas.find(x => x.id === id)!;
           const active = area?.id === id;
@@ -181,7 +181,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <button type="button" onClick={openMenu} className={area && !(mobileNavigation as readonly string[]).includes(area.id) ? "is-current" : ""}>
           <span><LayoutGrid size={20} aria-hidden="true" /></span>{t("More")}
         </button>
-      </nav>}
+      </nav>
       <CommandPalette offen={palette} setOffen={setPalette} abmelden={logout} />
       <Dialog.Root open={more} onOpenChange={setMore}>
         {more && <Dialog.Portal>

@@ -166,7 +166,7 @@ export function AiConnect({ onVerbunden: onConnected, kompakt: compact = false }
             {away === "anmelden" && (
               <div className="kiv-anmelden">
                 <p className="kiv-text">{t("One account, all major models: GPT, Claude, Gemini, Grok, DeepSeek, Llama and more. You only pay for what you use and can revoke access any time in your OpenRouter account.")}</p>
-                <MorphButton gross zustand={login} onClick={() => void loginValue()} laedtText={t("Waiting for sign-in …")} okText={t("Signed in")} inhaltKey="or">
+                <MorphButton gross auge zustand={login} onClick={() => void loginValue()} laedtText={t("Waiting for sign-in …")} okText={t("Signed in")} inhaltKey="or">
                   <AiLogo id="openrouter" groesse={18} /> {t("Sign in with OpenRouter")}
                 </MorphButton>
                 {!compact && (

@@ -48,20 +48,19 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
   border-radius: 14px;
   color: var(--hd-ink);
 }
-.lukas-kopf-bild { position: relative; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 15px; background: var(--hd-paper); border: 1px solid var(--hd-line); transition: background var(--dur) , border-color var(--dur), box-shadow var(--dur); }
-.lukas-kopf-bild .lukas-avatar { width: 38px; height: 38px; }
+.lukas-kopf-bild { position: relative; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 18px; background: var(--hd-stage); transition: box-shadow var(--dur); }
+.lukas-kopf-bild .lukas-avatar { width: 44px; height: 44px; }
 .lukas-kopf[data-mood="thinking"] .lukas-kopf-bild,
 .lukas-kopf[data-mood="speaking"] .lukas-kopf-bild,
-.lukas-kopf[data-mood="listening"] .lukas-kopf-bild { border-color: color-mix(in oklch, var(--hd-lime) 70%, var(--hd-line)); box-shadow: 0 0 0 4px color-mix(in oklch, var(--hd-lime) 28%, transparent); animation: kopf-puls 1.6s var(--ease-in-out) infinite; }
-.lukas-kopf[data-aufmerksam] .lukas-kopf-bild { border-color: color-mix(in oklch, var(--warn) 45%, var(--hd-line)); }
+.lukas-kopf[data-mood="listening"] .lukas-kopf-bild { animation: kopf-puls 1.6s var(--ease-in-out) infinite; }
 .lukas-kopf[data-aufmerksam] .lukas-antenna { animation: antenne 1.4s var(--ease-in-out) infinite; }
 .lukas-kopf-punkt { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border-radius: 50%; background: var(--hd-faint); border: 2px solid var(--hd-card); }
 .lukas-kopf-punkt.is-online { background: #57a26b; }
 .lukas-kopf-text { display: grid; min-width: 0; }
-.lukas-kopf-text strong { font-size: 15px; font-weight: 700; letter-spacing: .12em; }
+.lukas-kopf-text strong { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
 .lukas-kopf-text small { font-size: 12px; color: var(--hd-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color var(--dur); }
 .lukas-kopf[data-aufmerksam] small { color: var(--warn); }
-@keyframes kopf-puls { 50% { box-shadow: 0 0 0 7px color-mix(in oklch, var(--hd-lime) 12%, transparent); } }
+@keyframes kopf-puls { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--hd-lime) 45%, transparent); } }
 @keyframes antenne { 50% { opacity: .35; } }
 
 .app-suche {
@@ -92,27 +91,24 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
   min-height: 42px;
   padding: 0 12px;
   border-radius: 11px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 500;
   color: var(--hd-muted);
   transition: color var(--dur-fast), background var(--dur-fast), transform var(--dur-fast) var(--ease-out);
 }
 .app-sidebar-link:hover { color: var(--hd-ink); background: var(--hd-hover); }
 .app-sidebar-link:active { transform: scale(.98); }
-.app-sidebar-link[aria-current="page"] { color: var(--on-lime); }
+.app-sidebar-link[aria-current="page"] { color: var(--hd-visor-ink); font-weight: 600; }
+.app-sidebar-link[aria-current="page"] > svg { color: var(--hd-lime); }
 .app-sidebar-link[aria-current="page"]:hover { background: transparent; }
 .app-sidebar-link > svg { flex-shrink: 0; }
 .app-sidebar-link > span:not(.nav-pille):not(.app-zahl) { flex: 1; }
-.nav-pille, .tab-pille, .segmente-pille {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--hd-lime);
-  box-shadow: 0 1px 0 #ffffff80 inset, 0 6px 18px -10px color-mix(in oklch, var(--hd-olive) 80%, transparent);
-}
-.nav-pille { view-transition-name: nav-pille; }
-.tab-pille { view-transition-name: tab-pille; }
+/* Where you are is black glass with a lime light, like his visor. */
+.nav-pille, .tab-pille, .segmente-pille { position: absolute; inset: 0; z-index: -1; border-radius: inherit; }
+.nav-pille, .tab-pille { background: var(--hd-visor); animation: pille-ein var(--dur) var(--ease-out); }
+.segmente-pille { background: var(--hd-raised); box-shadow: 0 1px 2px #1d1e1b1f, 0 4px 12px -6px #1d1e1b33; }
+.dark .segmente-pille { background: var(--hd-visor); }
+@keyframes pille-ein { from { opacity: .4; transform: scaleX(.94); } }
 .segmente--bereich .segmente-pille { view-transition-name: bereich-pille; }
 .app-zahl {
   min-width: 22px;
@@ -128,7 +124,7 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
   color: var(--hd-paper);
   animation: zahl-ein var(--dur-slow) var(--ease-spring) both;
 }
-.app-sidebar-link[aria-current="page"] .app-zahl { background: var(--on-lime); color: var(--hd-lime); }
+.app-sidebar-link[aria-current="page"] .app-zahl { background: var(--hd-lime); color: var(--on-lime); }
 @keyframes zahl-ein { from { transform: scale(.4); opacity: 0; } }
 
 .app-sidebar-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 6px 0; border-top: 1px solid var(--hd-line); }
@@ -176,7 +172,7 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
     padding: 6px 8px;
     padding-top: max(6px, env(safe-area-inset-top));
     min-height: 58px;
-    background: color-mix(in oklch, var(--hd-card) 88%, transparent);
+    background: color-mix(in srgb, var(--hd-card) 88%, transparent);
     border-bottom: 1px solid var(--hd-line);
     backdrop-filter: blur(14px) saturate(140%);
     z-index: 20;
@@ -188,7 +184,7 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     padding: 6px 6px max(8px, env(safe-area-inset-bottom));
-    background: color-mix(in oklch, var(--hd-card) 92%, transparent);
+    background: color-mix(in srgb, var(--hd-card) 92%, transparent);
     border-top: 1px solid var(--hd-line);
     backdrop-filter: blur(16px) saturate(140%);
     z-index: 30;
@@ -210,12 +206,13 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
   .app-tabbar :is(a, button) > span { position: relative; isolation: isolate; display: grid; place-items: center; width: 54px; height: 30px; border-radius: 999px; transition: transform var(--dur-fast) var(--ease-out); }
   .app-tabbar :is(a, button):active > span { transform: scale(.9); }
   .app-tabbar [aria-current="page"], .app-tabbar .is-current { color: var(--hd-ink); }
-  .app-tabbar [aria-current="page"] > span { color: var(--on-lime); }
+  .app-tabbar [aria-current="page"] > span { color: var(--hd-lime); }
   .app-tabbar .is-current > span { background: var(--hd-hover); }
   .app-tabbar em { position: absolute; top: -3px; right: 6px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; font: 700 10px/17px var(--app-font-sans); font-style: normal; background: var(--bad); color: #fff; border: 2px solid var(--hd-card); animation: zahl-ein var(--dur-slow) var(--ease-spring) both; }
   .app-shell.keyboard-open .app-tabbar { display: none; }
-  .app-shell:has(.chat-page[data-chat-view="thread"]) { grid-template-rows: minmax(0, 1fr); }
-  .app-shell:has(.chat-page[data-chat-view="thread"]) :is(.app-mobile-header, .app-tabbar) { display: none; }
+  /* A conversation brings its own heading. */
+  .app-shell:has(.chat-page[data-chat-view="thread"]) { grid-template-rows: minmax(0, 1fr) auto; }
+  .app-shell:has(.chat-page[data-chat-view="thread"]) .app-mobile-header { display: none; }
   .app-scroll { scroll-padding-bottom: 18px; }
   .app-shell :is(input, textarea, select) { font-size: 16px; }
 }
@@ -254,7 +251,7 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
 .app-sheet-close { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--hd-hover); color: var(--hd-ink); }
 .app-menu-search { margin-bottom: 18px; }
 .app-menu-groups { display: grid; gap: 18px; }
-.app-menu-groups h3 { color: var(--hd-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .12em; margin-bottom: 6px; }
+.app-menu-groups h3 { color: var(--hd-muted); font-size: 11px; font-weight: 600; margin-bottom: 6px; }
 .app-sheet-grid { display: grid; gap: 2px; }
 .app-sheet-grid a {
   display: flex;
@@ -272,8 +269,8 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
 .app-sheet-grid a > svg:last-child { margin-left: auto; color: var(--hd-faint); }
 .app-sheet-grid a:hover { background: var(--hd-hover); }
 .app-sheet-grid a:active { transform: scale(.98); }
-.app-sheet-grid a[aria-current="page"] { background: var(--hd-lime); color: var(--on-lime); }
-.app-sheet-grid a[aria-current="page"] > svg { color: var(--on-lime); }
+.app-sheet-grid a[aria-current="page"] { background: var(--hd-visor); color: var(--hd-visor-ink); }
+.app-sheet-grid a[aria-current="page"] > svg:first-child { color: var(--hd-lime); }
 .app-sheet-fuss { display: grid; margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--hd-line); }
 .app-sheet-logout { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 12px; border: 0; border-radius: 11px; background: none; color: var(--hd-muted); font-size: 14px !important; }
 .app-sheet-logout:hover { background: var(--hd-hover); color: var(--hd-ink); }
@@ -314,8 +311,9 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
   transition: background var(--dur-fast);
 }
 .palette [cmdk-item] > svg { color: var(--hd-muted); flex-shrink: 0; }
-.palette [cmdk-item][data-selected="true"] { background: var(--hd-lime); color: var(--on-lime); }
-.palette [cmdk-item][data-selected="true"] > svg, .palette [cmdk-item][data-selected="true"] .palette-hinweis { color: var(--on-lime); }
+.palette [cmdk-item][data-selected="true"] { background: var(--hd-visor); color: var(--hd-visor-ink); }
+.palette [cmdk-item][data-selected="true"] > svg { color: var(--hd-lime); }
+.palette [cmdk-item][data-selected="true"] .palette-hinweis { color: var(--hd-visor-muted); }
 .palette-hinweis { margin-left: auto; font-size: 12px; color: var(--hd-faint); }
 .palette-leer { padding: 28px 12px; text-align: center; font-size: 13px; color: var(--hd-muted); }
 
@@ -327,8 +325,11 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
 .app-shell :is(input, textarea, select):focus-visible { outline: 2px solid var(--hd-olive); outline-offset: 2px; }
 
 @media (pointer: coarse) {
-  .app-shell button, .app-sheet button { min-height: 44px; }
-  .app-shell button:not(.home-speak), .app-sheet-close { min-width: 44px; }
+  .app-shell button:not([role="switch"]), .app-sheet button:not([role="switch"]) { min-height: 44px; }
+  .app-shell button:not(.home-speak, [role="switch"]), .app-sheet-close { min-width: 44px; }
+  /* A switch keeps its shape; only the touch area around it grows. */
+  .app-shell button[role="switch"] { position: relative; }
+  .app-shell button[role="switch"]::after { content: ""; position: absolute; inset: -14px -8px; }
 }
 
 /*
@@ -339,11 +340,11 @@ html:has(.app-shell), body:has(.app-shell) { height: 100%; overflow: hidden; bac
  */
 ::view-transition-group(*) { animation-duration: var(--dur-slow); animation-timing-function: var(--ease-out); }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
-::view-transition-group(nav-pille), ::view-transition-group(tab-pille), ::view-transition-group(bereich-pille) { animation-duration: 460ms; animation-timing-function: var(--ease-spring); }
-::view-transition-old(nav-pille), ::view-transition-old(tab-pille), ::view-transition-old(bereich-pille) { display: none; }
-::view-transition-new(nav-pille), ::view-transition-new(tab-pille), ::view-transition-new(bereich-pille) { animation: none; }
+::view-transition-group(bereich-pille) { animation-duration: 460ms; animation-timing-function: var(--ease-spring); }
+::view-transition-old(bereich-pille) { display: none; }
+::view-transition-new(bereich-pille) { animation: none; }
 /* The sliding pill is above the side picture; multiplied, the label remains legible underneath. */
-html:not(.dark)::view-transition-group(nav-pille), html:not(.dark)::view-transition-group(tab-pille), html:not(.dark)::view-transition-group(bereich-pille) { mix-blend-mode: multiply; }
+html:not(.dark)::view-transition-group(bereich-pille) { mix-blend-mode: multiply; }
 ::view-transition-old(seiten-titel), ::view-transition-new(seiten-titel), ::view-transition-old(mobil-titel), ::view-transition-new(mobil-titel) { height: 100%; width: auto; object-fit: none; object-position: left center; }
 
 ::view-transition-old(seite) { animation: vt-aus 160ms var(--ease-in) both; }

@@ -24,7 +24,15 @@ const stand: SetupStatus = {
 
 const next = () => userEvent.click(screen.getByRole("button", { name: /^Weiter/ }));
 
+/** The suggested amount must not be selected. Skipping approves nothing. */
+const laterBudget = async () => {
+  await screen.findByText("Wie viel darf ich allein ausgeben?");
+  expect(screen.queryByRole("radio", { checked: true })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /Später festlegen/ }));
+};
+
 describe("Einrichtung", () => {
+  // Seven animated steps with typed input need more than the default five seconds on a busy machine.
   it("guides self-employed people through all steps and saves the profile on the go", async () => {
     const user = userEvent.setup();
     const calls = serverMock((r) => {
@@ -57,8 +65,10 @@ describe("Einrichtung", () => {
 
     expect(await screen.findByText("Womit soll ich denken?")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: /Später verbinden/ }));
+    await laterBudget();
 
     await screen.findByText("Erinnerungen mitbringen?");
+    expect(calls.some((r) => r.methode === "PUT" && r.pfad === "/lukas/work-budget")).toBe(false);
     const put = calls.find((r) => r.methode === "PUT")!;
     expect(put.pfad).toBe("/lukas/profil");
     expect(put.body).toMatchObject({ name: "Anna Berg", art: "selbststaendig", firma: "Berg Design", website: "https://berg.de" });
@@ -77,7 +87,7 @@ describe("Einrichtung", () => {
     await user.click(screen.getByRole("button", { name: /Zu Lukas/ }));
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(calls.find((r) => r.pfad === "/lukas/einrichtung/abschliessen")).toMatchObject({ methode: "POST", body: { name: "Anna Berg" } });
-  });
+  }, 20_000);
 
   it("does not ask private individuals for company knowledge and does not release the app if rejected", async () => {
     serverMock((r) => (r.pfad === "/lukas/einrichtung/abschliessen" ? { status: 400, body: { error: "Name fehlt" } } : { body: {} }));
@@ -91,6 +101,7 @@ describe("Einrichtung", () => {
     expect(screen.queryByPlaceholderText("Firma (optional)")).not.toBeInTheDocument();
     await next();
     await userEvent.click(await screen.findByRole("button", { name: /Später verbinden/ }));
+    await laterBudget();
     await screen.findByText("Erinnerungen mitbringen?");
     await userEvent.click(screen.getByRole("button", { name: /Überspringen/ }));
 
@@ -102,6 +113,8 @@ describe("Einrichtung", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /Zurück/ }));
     expect(await screen.findByText("Erinnerungen mitbringen?")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Zurück/ }));
+    expect(await screen.findByText("Wie viel darf ich allein ausgeben?")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Zurück/ }));
     expect(await screen.findByText("Womit soll ich denken?")).toBeInTheDocument();
   });
@@ -133,6 +146,7 @@ describe("Einrichtung", () => {
     await screen.findByText("Wie bist du unterwegs?");
     await next();
     await userEvent.click(await screen.findByRole("button", { name: /Später verbinden/ }));
+    await laterBudget();
     await screen.findByText("Erinnerungen mitbringen?");
     await userEvent.click(screen.getByText("ChatGPT"));
     expect(screen.getByRole("button", { name: /Überspringen/ })).toBeInTheDocument();
@@ -145,4 +159,36 @@ describe("Einrichtung", () => {
     expect(await screen.findByText("Alles bereit, Ben.")).toBeInTheDocument();
     expect(screen.getByText("1 Erinnerungen mitgebracht")).toBeInTheDocument();
   });
+
+  it("approves the monthly amount only with an explicit click and stays on the step if saving fails", async () => {
+    let reject = true;
+    const answer = (monthlyUsd: number | null) => ({ body: { status: monthlyUsd ? "available" : "missing", monthlyUsd, dailyUsd: null, suggestedUsd: 20 } });
+    const calls = serverMock((r) => {
+      if (r.pfad !== "/lukas/work-budget") return { body: {} };
+      if (r.methode === "GET") return answer(null);
+      if (reject) return { status: 503, body: { error: "Das Budget konnte nicht gespeichert werden." } };
+      return answer((r.body as { monthlyUsd: number }).monthlyUsd);
+    });
+    const saved = () => calls.filter((r) => r.methode === "PUT" && r.pfad === "/lukas/work-budget").map((r) => r.body);
+    render(<Setup stand={{ ...stand, profil: { name: "Ben", art: "privat", firma: null, branche: null, website: null, ort: null, kontaktEmail: null, telefonOeffentlich: null, ueber: null, eingerichtet: false } }} onFertig={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: /Los geht/ }));
+    await screen.findByPlaceholderText("Dein Name");
+    await next();
+    await screen.findByText("Wie bist du unterwegs?");
+    await next();
+    await userEvent.click(await screen.findByRole("button", { name: /Später verbinden/ }));
+    await userEvent.click(await screen.findByRole("radio", { name: /20.*Vorschlag/ }));
+    expect(saved()).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: /20.* im Monat erlauben/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Das Budget konnte nicht gespeichert werden.");
+    reject = false;
+    await userEvent.click(screen.getByRole("radio", { name: "Eigener Betrag" }));
+    expect(screen.getByRole("button", { name: /^Weiter/ })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Betrag pro Monat in US-Dollar"), "7,50");
+    await userEvent.click(screen.getByRole("button", { name: /7,50.* im Monat erlauben/ }));
+    await screen.findByText("Erinnerungen mitbringen?");
+    expect(saved()).toEqual([{ monthlyUsd: 20, dailyUsd: null }, { monthlyUsd: 7.5, dailyUsd: null }]);
+    await userEvent.click(screen.getByRole("button", { name: /Überspringen/ }));
+    expect(await screen.findByText(/7,50.*im Monat für selbstständige Arbeit/)).toBeInTheDocument();
+  }, 20_000);
 });

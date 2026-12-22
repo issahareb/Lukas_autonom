@@ -97,7 +97,7 @@ function JobCard({ job }: { job: { id: number; requestId?: string | null; status
       {resultUrl && displayStatus === "completed" && (
         <div className="mb-3 rounded-md overflow-hidden bg-black aspect-video relative">
           {job.mediaType === "image" ? (
-            <img src={resultUrl} alt={t("Generated image #2")} className="w-full h-full object-contain" />
+            <img src={resultUrl} alt={t("Generated image")} className="w-full h-full object-contain" />
           ) : (
             <video src={resultUrl} controls className="w-full h-full" />
           )}
@@ -295,21 +295,21 @@ export default function Studio() {
             {/* Step 1: Vision */}
             {step === "vision" && (
               <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-300">
-                <div className="flex gap-3">
-                  <Button
-                    variant={mediaType === "image" ? "default" : "outline"}
+                <div className="segmente studio-medium">
+                  <button
+                    type="button"
+                    aria-pressed={mediaType === "image"}
                     onClick={() => setMediaType("image")}
-                    className="flex-1 gap-2"
                   >
                     <Image className="w-4 h-4" /> {t("Image")}
-                  </Button>
-                  <Button
-                    variant={mediaType === "video" ? "default" : "outline"}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mediaType === "video"}
                     onClick={() => setMediaType("video")}
-                    className="flex-1 gap-2"
                   >
                     <Film className="w-4 h-4" /> Video
-                  </Button>
+                  </button>
                 </div>
 
                 <div className="space-y-2">

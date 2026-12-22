@@ -29,6 +29,7 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/^(?:(?:please|can you|could you)\s+)?(?:remember|save in memory|keep in mind)\s+(?:my|that|this|our|I)\b/i, ["save_memory"]],
   [/\b(?:what (?:do you|can you) (?:remember|know)|recall|remember about|my preferences)\b/i, ["query_memory"]],
   [/\b(?:schedule|create|generate|send|run|prepare)\b.{0,90}\b(?:every (?:weekday|day|week|month|morning|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily|weekly|monthly)\b/i, ["plane_dauerauftrag"]],
+  [/browser_uebergabe|browser.*[uü]bernehm|captcha/i, ["browser_do", "browser_uebergabe"]],
   [/frage_betreiber|r[uü]ckfrag|frage? mich|entscheidungsfrage|auswahlfenster/i, ['frage_betreiber']],
   [WEBSITE_METRICS, ["lese_website_kennzahlen"]],
   [/anfrag|interessent|kunden?anliegen|leads?\b|eingegangen|eingänge|eingange|telefonnotiz|gesprächsnotiz|gespraechsnotiz|(?:anruf|telefonat).*(?:gesagt|wollt|anliegen)|(?:gesagt|wollt|anliegen).*(?:anruf|telefonat)/i, ["lese_anfragen"]],
