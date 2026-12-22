@@ -120,11 +120,11 @@ function extractRoutes(file, text, result = new Set()) {
 
 function serverOperations() {
   const result = new Set();
-  const directory = join(root, "src/routes");
-  for (const file of readdirSync(directory).filter((name) =>
-    name.endsWith(".ts"),
-  )) {
-    extractRoutes(file, readFileSync(join(directory, file), "utf8"), result);
+  for (const source of ["src/routes", "src/plugins"]) {
+    const directory = join(root, source);
+    for (const file of readdirSync(directory).filter(name => name.endsWith(".ts"))) {
+      extractRoutes(file, readFileSync(join(directory, file), "utf8"), result);
+    }
   }
   return result;
 }

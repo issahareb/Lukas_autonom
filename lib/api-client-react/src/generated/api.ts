@@ -28,6 +28,7 @@ import type {
 
 import type {
   AcceptProposalBody,
+  AcknowledgePersonalPluginBody,
   Anhang,
   AnthropicConversation,
   AnthropicConversationInput,
@@ -38,6 +39,7 @@ import type {
   Approval,
   BankrollHistoryResponse,
   Bereitschaft,
+  BrowseRegistryBody,
   CancelScheduledCallback200,
   ChangePhoneInquiries200,
   ChangePhoneInquiriesBody,
@@ -48,8 +50,10 @@ import type {
   ClosePublicLiveSessionBody,
   CodeProposal,
   ConfirmOpenaiGuthabenBody,
+  ConfirmPersonalPluginBody,
   ConnectLukasKiZugangBody,
   ConnectMcpServer200,
+  ConnectPersonalPluginBody,
   CreateDauerauftragBody,
   CreateFirmenwissenBody,
   CreateMcpServerBody,
@@ -75,6 +79,7 @@ import type {
   DevelopmentRevisionRequest,
   DiaryEntry,
   DiaryInput,
+  DisconnectPersonalPluginBody,
   EmotionEvent,
   ErrorResponse,
   ExportSicherung200,
@@ -152,9 +157,11 @@ import type {
   PublicTtsBody,
   PublicTtsGetParams,
   RateAnthropicMessageBody,
+  ReadPersonalPluginBody,
   RejectProposalBody,
   ReplyCorrection,
   ResetLukasPersoenlichBody,
+  ReviewPersonalPluginBody,
   ReviewSmsHold200,
   ReviewSmsHoldBody,
   ReviseProposalBody,
@@ -176,6 +183,7 @@ import type {
   TelefonNummerEingabe,
   TradesResponse,
   TradesSummary,
+  UnwatchPersonalPluginBody,
   UpdateFirmenwissenBody,
   UpdateLukasBetriebBody,
   UpdateLukasModellwahlBody,
@@ -216,6 +224,1099 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetHomeMetricsUrl = () => {
+
+
+
+
+  return `/api/lukas/home-metrics`
+}
+
+/**
+ * @summary Get the current dashboard reports
+ */
+export const getHomeMetrics = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetHomeMetricsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetHomeMetricsQueryKey = () => {
+    return [
+    `/api/lukas/home-metrics`
+    ] as const;
+    }
+
+
+export const getGetHomeMetricsQueryOptions = <TData = Awaited<ReturnType<typeof getHomeMetrics>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeMetrics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetHomeMetricsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getHomeMetrics>>> = ({ signal }) => getHomeMetrics({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getHomeMetrics>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetHomeMetricsQueryResult = NonNullable<Awaited<ReturnType<typeof getHomeMetrics>>>
+export type GetHomeMetricsQueryError = ErrorType<void>
+
+
+export function useGetHomeMetrics<TData = Awaited<ReturnType<typeof getHomeMetrics>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeMetrics>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHomeMetrics>>,
+          TError,
+          Awaited<ReturnType<typeof getHomeMetrics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetHomeMetrics<TData = Awaited<ReturnType<typeof getHomeMetrics>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeMetrics>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getHomeMetrics>>,
+          TError,
+          Awaited<ReturnType<typeof getHomeMetrics>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetHomeMetrics<TData = Awaited<ReturnType<typeof getHomeMetrics>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeMetrics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get the current dashboard reports
+ */
+
+export function useGetHomeMetrics<TData = Awaited<ReturnType<typeof getHomeMetrics>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHomeMetrics>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetHomeMetricsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPreviewHomeFeedUrl = (feed: 'campaigns' | 'revenue',) => {
+
+
+
+
+  return `/api/lukas/home-metrics/${feed}/preview`
+}
+
+/**
+ * @summary Validate a CSV report without storing it
+ */
+export const previewHomeFeed = async (feed: 'campaigns' | 'revenue',
+    previewHomeFeedBody: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getPreviewHomeFeedUrl(feed),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'text/csv', ...getHeaders(options?.headers) },
+    body: JSON.stringify(previewHomeFeedBody)
+  }
+);}
+
+
+
+
+
+export const getPreviewHomeFeedMutationKey = () => ['previewHomeFeed'] as const;
+
+export const getPreviewHomeFeedMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewHomeFeed>>, TError,PreviewHomeFeedMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewHomeFeed>>, TError,PreviewHomeFeedMutationVariables, TContext> => {
+
+const mutationKey = getPreviewHomeFeedMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewHomeFeed>>, PreviewHomeFeedMutationVariables> = (props) => {
+          const {feed,data} = props ?? {};
+
+          return  previewHomeFeed(feed,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewHomeFeedMutationResult = NonNullable<Awaited<ReturnType<typeof previewHomeFeed>>>
+    export type PreviewHomeFeedMutationBody = BodyType<string>
+    export type PreviewHomeFeedMutationError = ErrorType<void>
+    export type PreviewHomeFeedMutationVariables = {feed: 'campaigns' | 'revenue';data: BodyType<string>}
+
+    /**
+ * @summary Validate a CSV report without storing it
+ */
+export const usePreviewHomeFeed = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewHomeFeed>>, TError,PreviewHomeFeedMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewHomeFeed>>,
+        TError,
+        PreviewHomeFeedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPreviewHomeFeedMutationOptions(options), queryClient);
+    }
+
+export const getChangeHomeFeedUrl = (feed: 'campaigns' | 'revenue',
+    action: 'clear' | 'connect' | 'disconnect' | 'import',) => {
+
+
+
+
+  return `/api/lukas/home-metrics/${feed}/${action}`
+}
+
+/**
+ * @summary Manage a report or import its complete CSV snapshot
+ */
+export const changeHomeFeed = async (feed: 'campaigns' | 'revenue',
+    action: 'clear' | 'connect' | 'disconnect' | 'import',
+    changeHomeFeedBody?: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getChangeHomeFeedUrl(feed,action),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'text/csv', ...getHeaders(options?.headers) },
+    body: JSON.stringify(changeHomeFeedBody)
+  }
+);}
+
+
+
+
+
+export const getChangeHomeFeedMutationKey = () => ['changeHomeFeed'] as const;
+
+export const getChangeHomeFeedMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeHomeFeed>>, TError,ChangeHomeFeedMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof changeHomeFeed>>, TError,ChangeHomeFeedMutationVariables, TContext> => {
+
+const mutationKey = getChangeHomeFeedMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeHomeFeed>>, ChangeHomeFeedMutationVariables> = (props) => {
+          const {feed,action,data} = props ?? {};
+
+          return  changeHomeFeed(feed,action,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeHomeFeedMutationResult = NonNullable<Awaited<ReturnType<typeof changeHomeFeed>>>
+    export type ChangeHomeFeedMutationBody = BodyType<string> | undefined
+    export type ChangeHomeFeedMutationError = ErrorType<void>
+    export type ChangeHomeFeedMutationVariables = {feed: 'campaigns' | 'revenue';action: 'clear' | 'connect' | 'disconnect' | 'import';data?: BodyType<string>}
+
+    /**
+ * @summary Manage a report or import its complete CSV snapshot
+ */
+export const useChangeHomeFeed = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeHomeFeed>>, TError,ChangeHomeFeedMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeHomeFeed>>,
+        TError,
+        ChangeHomeFeedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeHomeFeedMutationOptions(options), queryClient);
+    }
+
+export const getGetPluginMarketplaceUrl = () => {
+
+
+
+
+  return `/api/plugins`
+}
+
+/**
+ * @summary List Personal connections, monitoring state and recent campaign actions
+ */
+export const getPluginMarketplace = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetPluginMarketplaceUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPluginMarketplaceQueryKey = () => {
+    return [
+    `/api/plugins`
+    ] as const;
+    }
+
+
+export const getGetPluginMarketplaceQueryOptions = <TData = Awaited<ReturnType<typeof getPluginMarketplace>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginMarketplace>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPluginMarketplaceQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPluginMarketplace>>> = ({ signal }) => getPluginMarketplace({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPluginMarketplace>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPluginMarketplaceQueryResult = NonNullable<Awaited<ReturnType<typeof getPluginMarketplace>>>
+export type GetPluginMarketplaceQueryError = ErrorType<void>
+
+
+export function useGetPluginMarketplace<TData = Awaited<ReturnType<typeof getPluginMarketplace>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginMarketplace>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPluginMarketplace>>,
+          TError,
+          Awaited<ReturnType<typeof getPluginMarketplace>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPluginMarketplace<TData = Awaited<ReturnType<typeof getPluginMarketplace>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginMarketplace>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPluginMarketplace>>,
+          TError,
+          Awaited<ReturnType<typeof getPluginMarketplace>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPluginMarketplace<TData = Awaited<ReturnType<typeof getPluginMarketplace>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginMarketplace>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List Personal connections, monitoring state and recent campaign actions
+ */
+
+export function useGetPluginMarketplace<TData = Awaited<ReturnType<typeof getPluginMarketplace>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginMarketplace>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPluginMarketplaceQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getBrowseRegistryUrl = () => {
+
+
+
+
+  return `/api/plugins/registry`
+}
+
+/**
+ * @summary Browse active publisher-domain matches from the official MCP Registry
+ */
+export const browseRegistry = async (browseRegistryBody: BrowseRegistryBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getBrowseRegistryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(browseRegistryBody)
+  }
+);}
+
+
+
+
+
+export const getBrowseRegistryMutationKey = () => ['browseRegistry'] as const;
+
+export const getBrowseRegistryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof browseRegistry>>, TError,BrowseRegistryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof browseRegistry>>, TError,BrowseRegistryMutationVariables, TContext> => {
+
+const mutationKey = getBrowseRegistryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof browseRegistry>>, BrowseRegistryMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  browseRegistry(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type BrowseRegistryMutationResult = NonNullable<Awaited<ReturnType<typeof browseRegistry>>>
+    export type BrowseRegistryMutationBody = BodyType<BrowseRegistryBody>
+    export type BrowseRegistryMutationError = ErrorType<void>
+    export type BrowseRegistryMutationVariables = {data: BodyType<BrowseRegistryBody>}
+
+    /**
+ * @summary Browse active publisher-domain matches from the official MCP Registry
+ */
+export const useBrowseRegistry = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof browseRegistry>>, TError,BrowseRegistryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof browseRegistry>>,
+        TError,
+        BrowseRegistryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getBrowseRegistryMutationOptions(options), queryClient);
+    }
+
+export const getConnectPersonalPluginUrl = (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',) => {
+
+
+
+
+  return `/api/plugins/${id}/connect`
+}
+
+/**
+ * @summary Begin Google consent or save an encrypted credential
+ */
+export const connectPersonalPlugin = async (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',
+    connectPersonalPluginBody: ConnectPersonalPluginBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getConnectPersonalPluginUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(connectPersonalPluginBody)
+  }
+);}
+
+
+
+
+
+export const getConnectPersonalPluginMutationKey = () => ['connectPersonalPlugin'] as const;
+
+export const getConnectPersonalPluginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectPersonalPlugin>>, TError,ConnectPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof connectPersonalPlugin>>, TError,ConnectPersonalPluginMutationVariables, TContext> => {
+
+const mutationKey = getConnectPersonalPluginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof connectPersonalPlugin>>, ConnectPersonalPluginMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  connectPersonalPlugin(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConnectPersonalPluginMutationResult = NonNullable<Awaited<ReturnType<typeof connectPersonalPlugin>>>
+    export type ConnectPersonalPluginMutationBody = BodyType<ConnectPersonalPluginBody>
+    export type ConnectPersonalPluginMutationError = ErrorType<void>
+    export type ConnectPersonalPluginMutationVariables = {id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield';data: BodyType<ConnectPersonalPluginBody>}
+
+    /**
+ * @summary Begin Google consent or save an encrypted credential
+ */
+export const useConnectPersonalPlugin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectPersonalPlugin>>, TError,ConnectPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof connectPersonalPlugin>>,
+        TError,
+        ConnectPersonalPluginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConnectPersonalPluginMutationOptions(options), queryClient);
+    }
+
+export const getDisconnectPersonalPluginUrl = (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',) => {
+
+
+
+
+  return `/api/plugins/${id}/disconnect`
+}
+
+/**
+ * @summary Delete locally stored credentials and rules
+ */
+export const disconnectPersonalPlugin = async (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',
+    disconnectPersonalPluginBody: DisconnectPersonalPluginBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getDisconnectPersonalPluginUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(disconnectPersonalPluginBody)
+  }
+);}
+
+
+
+
+
+export const getDisconnectPersonalPluginMutationKey = () => ['disconnectPersonalPlugin'] as const;
+
+export const getDisconnectPersonalPluginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectPersonalPlugin>>, TError,DisconnectPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disconnectPersonalPlugin>>, TError,DisconnectPersonalPluginMutationVariables, TContext> => {
+
+const mutationKey = getDisconnectPersonalPluginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disconnectPersonalPlugin>>, DisconnectPersonalPluginMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  disconnectPersonalPlugin(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisconnectPersonalPluginMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectPersonalPlugin>>>
+    export type DisconnectPersonalPluginMutationBody = BodyType<DisconnectPersonalPluginBody>
+    export type DisconnectPersonalPluginMutationError = ErrorType<void>
+    export type DisconnectPersonalPluginMutationVariables = {id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield';data: BodyType<DisconnectPersonalPluginBody>}
+
+    /**
+ * @summary Delete locally stored credentials and rules
+ */
+export const useDisconnectPersonalPlugin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectPersonalPlugin>>, TError,DisconnectPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof disconnectPersonalPlugin>>,
+        TError,
+        DisconnectPersonalPluginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDisconnectPersonalPluginMutationOptions(options), queryClient);
+    }
+
+export const getReadPersonalPluginUrl = (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',) => {
+
+
+
+
+  return `/api/plugins/${id}/read`
+}
+
+/**
+ * @summary Read selected metadata or ad reports without persisting the content
+ */
+export const readPersonalPlugin = async (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',
+    readPersonalPluginBody?: ReadPersonalPluginBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getReadPersonalPluginUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(readPersonalPluginBody)
+  }
+);}
+
+
+
+
+
+export const getReadPersonalPluginMutationKey = () => ['readPersonalPlugin'] as const;
+
+export const getReadPersonalPluginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof readPersonalPlugin>>, TError,ReadPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof readPersonalPlugin>>, TError,ReadPersonalPluginMutationVariables, TContext> => {
+
+const mutationKey = getReadPersonalPluginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof readPersonalPlugin>>, ReadPersonalPluginMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  readPersonalPlugin(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReadPersonalPluginMutationResult = NonNullable<Awaited<ReturnType<typeof readPersonalPlugin>>>
+    export type ReadPersonalPluginMutationBody = BodyType<ReadPersonalPluginBody> | undefined
+    export type ReadPersonalPluginMutationError = ErrorType<void>
+    export type ReadPersonalPluginMutationVariables = {id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield';data?: BodyType<ReadPersonalPluginBody>}
+
+    /**
+ * @summary Read selected metadata or ad reports without persisting the content
+ */
+export const useReadPersonalPlugin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof readPersonalPlugin>>, TError,ReadPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof readPersonalPlugin>>,
+        TError,
+        ReadPersonalPluginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReadPersonalPluginMutationOptions(options), queryClient);
+    }
+
+export const getReviewPersonalPluginUrl = (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',) => {
+
+
+
+
+  return `/api/plugins/${id}/review`
+}
+
+/**
+ * @summary Prepare a five-minute campaign review without applying changes
+ */
+export const reviewPersonalPlugin = async (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',
+    reviewPersonalPluginBody: ReviewPersonalPluginBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getReviewPersonalPluginUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(reviewPersonalPluginBody)
+  }
+);}
+
+
+
+
+
+export const getReviewPersonalPluginMutationKey = () => ['reviewPersonalPlugin'] as const;
+
+export const getReviewPersonalPluginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewPersonalPlugin>>, TError,ReviewPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reviewPersonalPlugin>>, TError,ReviewPersonalPluginMutationVariables, TContext> => {
+
+const mutationKey = getReviewPersonalPluginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reviewPersonalPlugin>>, ReviewPersonalPluginMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  reviewPersonalPlugin(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReviewPersonalPluginMutationResult = NonNullable<Awaited<ReturnType<typeof reviewPersonalPlugin>>>
+    export type ReviewPersonalPluginMutationBody = BodyType<ReviewPersonalPluginBody>
+    export type ReviewPersonalPluginMutationError = ErrorType<void>
+    export type ReviewPersonalPluginMutationVariables = {id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield';data: BodyType<ReviewPersonalPluginBody>}
+
+    /**
+ * @summary Prepare a five-minute campaign review without applying changes
+ */
+export const useReviewPersonalPlugin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reviewPersonalPlugin>>, TError,ReviewPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof reviewPersonalPlugin>>,
+        TError,
+        ReviewPersonalPluginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getReviewPersonalPluginMutationOptions(options), queryClient);
+    }
+
+export const getConfirmPersonalPluginUrl = (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',) => {
+
+
+
+
+  return `/api/plugins/${id}/confirm`
+}
+
+/**
+ * @summary Confirm a single reviewed change or arm a one-time automatic pause
+ */
+export const confirmPersonalPlugin = async (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',
+    confirmPersonalPluginBody: ConfirmPersonalPluginBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getConfirmPersonalPluginUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(confirmPersonalPluginBody)
+  }
+);}
+
+
+
+
+
+export const getConfirmPersonalPluginMutationKey = () => ['confirmPersonalPlugin'] as const;
+
+export const getConfirmPersonalPluginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmPersonalPlugin>>, TError,ConfirmPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmPersonalPlugin>>, TError,ConfirmPersonalPluginMutationVariables, TContext> => {
+
+const mutationKey = getConfirmPersonalPluginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmPersonalPlugin>>, ConfirmPersonalPluginMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  confirmPersonalPlugin(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmPersonalPluginMutationResult = NonNullable<Awaited<ReturnType<typeof confirmPersonalPlugin>>>
+    export type ConfirmPersonalPluginMutationBody = BodyType<ConfirmPersonalPluginBody>
+    export type ConfirmPersonalPluginMutationError = ErrorType<void>
+    export type ConfirmPersonalPluginMutationVariables = {id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield';data: BodyType<ConfirmPersonalPluginBody>}
+
+    /**
+ * @summary Confirm a single reviewed change or arm a one-time automatic pause
+ */
+export const useConfirmPersonalPlugin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmPersonalPlugin>>, TError,ConfirmPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmPersonalPlugin>>,
+        TError,
+        ConfirmPersonalPluginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmPersonalPluginMutationOptions(options), queryClient);
+    }
+
+export const getAcknowledgePersonalPluginUrl = (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',) => {
+
+
+
+
+  return `/api/plugins/${id}/acknowledge`
+}
+
+/**
+ * @summary Record a manual outcome check after an uncertain change
+ */
+export const acknowledgePersonalPlugin = async (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',
+    acknowledgePersonalPluginBody: AcknowledgePersonalPluginBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getAcknowledgePersonalPluginUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(acknowledgePersonalPluginBody)
+  }
+);}
+
+
+
+
+
+export const getAcknowledgePersonalPluginMutationKey = () => ['acknowledgePersonalPlugin'] as const;
+
+export const getAcknowledgePersonalPluginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgePersonalPlugin>>, TError,AcknowledgePersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acknowledgePersonalPlugin>>, TError,AcknowledgePersonalPluginMutationVariables, TContext> => {
+
+const mutationKey = getAcknowledgePersonalPluginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acknowledgePersonalPlugin>>, AcknowledgePersonalPluginMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  acknowledgePersonalPlugin(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcknowledgePersonalPluginMutationResult = NonNullable<Awaited<ReturnType<typeof acknowledgePersonalPlugin>>>
+    export type AcknowledgePersonalPluginMutationBody = BodyType<AcknowledgePersonalPluginBody>
+    export type AcknowledgePersonalPluginMutationError = ErrorType<void>
+    export type AcknowledgePersonalPluginMutationVariables = {id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield';data: BodyType<AcknowledgePersonalPluginBody>}
+
+    /**
+ * @summary Record a manual outcome check after an uncertain change
+ */
+export const useAcknowledgePersonalPlugin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgePersonalPlugin>>, TError,AcknowledgePersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof acknowledgePersonalPlugin>>,
+        TError,
+        AcknowledgePersonalPluginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getAcknowledgePersonalPluginMutationOptions(options), queryClient);
+    }
+
+export const getUnwatchPersonalPluginUrl = (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',) => {
+
+
+
+
+  return `/api/plugins/${id}/unwatch`
+}
+
+/**
+ * @summary Disable a pending automatic pause
+ */
+export const unwatchPersonalPlugin = async (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',
+    unwatchPersonalPluginBody: UnwatchPersonalPluginBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getUnwatchPersonalPluginUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(unwatchPersonalPluginBody)
+  }
+);}
+
+
+
+
+
+export const getUnwatchPersonalPluginMutationKey = () => ['unwatchPersonalPlugin'] as const;
+
+export const getUnwatchPersonalPluginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unwatchPersonalPlugin>>, TError,UnwatchPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unwatchPersonalPlugin>>, TError,UnwatchPersonalPluginMutationVariables, TContext> => {
+
+const mutationKey = getUnwatchPersonalPluginMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unwatchPersonalPlugin>>, UnwatchPersonalPluginMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  unwatchPersonalPlugin(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnwatchPersonalPluginMutationResult = NonNullable<Awaited<ReturnType<typeof unwatchPersonalPlugin>>>
+    export type UnwatchPersonalPluginMutationBody = BodyType<UnwatchPersonalPluginBody>
+    export type UnwatchPersonalPluginMutationError = ErrorType<void>
+    export type UnwatchPersonalPluginMutationVariables = {id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield';data: BodyType<UnwatchPersonalPluginBody>}
+
+    /**
+ * @summary Disable a pending automatic pause
+ */
+export const useUnwatchPersonalPlugin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unwatchPersonalPlugin>>, TError,UnwatchPersonalPluginMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unwatchPersonalPlugin>>,
+        TError,
+        UnwatchPersonalPluginMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUnwatchPersonalPluginMutationOptions(options), queryClient);
+    }
 
 export const getListDevelopmentJobsUrl = () => {
 

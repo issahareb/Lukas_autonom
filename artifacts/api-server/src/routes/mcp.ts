@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesMcpMessages as localizedCopy } from "../locales/de";
+import { createHash } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { db } from "@workspace/db";
 import { mcpServers } from "@workspace/db";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import {
   accessRevision, allowedTools, grantTools, MAX_CATALOG, permittedEndpoint, rotateGrant, TOOL_NAME,
 } from "../lib/mcp-contract";
@@ -15,9 +16,13 @@ import {
   slugify,
   callbackUrl,
 } from "../lib/mcp";
+import { checkListing, registryEnabled } from "../plugins/registry";
 import { logger } from "../lib/logger";
 
 const router = Router();
+const cookieName="__Host-lukas-registry";
+const proof=(state:string)=>createHash("sha256").update(state).digest("base64url");
+const escapeText=(s:string)=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
 
 function registrationId(input: unknown): number {
   if (typeof input !== "string" || !/^[1-9]\d{0,9}$/.test(input)) return NaN;
@@ -63,7 +68,13 @@ const CreateBody = z.object({
 });
 
 router.post("/lukas/mcp", async (req, res) => {
-  const parsed = CreateBody.safeParse(req.body ?? {});
+  const fromRegistry=Object.hasOwn(req.body??{}, "registry");
+  let listing:Awaited<ReturnType<typeof checkListing>>|undefined;
+  if (fromRegistry) {
+    try { listing=await checkListing(req.body.registry); }
+    catch { return void res.status(409).json({error:"Registry listing unavailable"}); }
+  }
+  const parsed = CreateBody.extend({name:z.string().min(1).max(listing?200:80)}).safeParse(listing ?? req.body ?? {});
   if (!parsed.success) {
     return void res.status(400).json({ error: localizedCopy.nameValidUrlAreRequired });
   }
@@ -76,9 +87,10 @@ router.post("/lukas/mcp", async (req, res) => {
     const row = await db.transaction(async tx => {
       // Serialize registration to keep qualified tool names unambiguous.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('lukas:mcp-registration',0))`);
-      const existing = await tx.select({slug:mcpServers.slug}).from(mcpServers);
+      const existing = await tx.select({slug:mcpServers.slug,url:mcpServers.url}).from(mcpServers);
+      if (listing && (!registryEnabled() || existing.some(s=>s.url===listing.url || s.slug===listing.slug))) return;
       const taken = new Set(existing.map(r => r.slug));
-      const base = slugify(parsed.data.name);
+      const base = listing?.slug ?? slugify(parsed.data.name);
       let slug = base;
       for (let i = 2; taken.has(slug); i++) slug = `${base}_${i}`;
       if (!permittedEndpoint(slug,parsed.data.url)) return;
@@ -111,6 +123,11 @@ router.post("/lukas/mcp/:id/connect", async (req, res) => {
     res.json({ status: "connected", tools: tools.length });
   } catch (err) {
     if (err instanceof AuthorizationRequired) {
+      if(err.fromRegistry) {
+        const state=new URL(err.authorizationUrl).searchParams.get("state");
+        if(!state || !callbackUrl().startsWith("https://")) return void res.sendStatus(409);
+        res.cookie(cookieName,proof(state),{secure:true,httpOnly:true,sameSite:"lax",path:"/",maxAge:600000});
+      }
       return void res.json({ status: "authorize", authorizationUrl: err.authorizationUrl });
     }
     const message = err instanceof Error ? err.message : String(err);
@@ -133,14 +150,15 @@ router.post("/lukas/mcp/:id/connect", async (req, res) => {
  * WhatsApp webhook, for the same reason.
  */
 router.get("/lukas/mcp/callback", async (req, res) => {
+  res.set({"Cache-Control":"no-store","Referrer-Policy":"no-referrer"});
   const code = typeof req.query.code === "string" ? req.query.code : undefined;
   const state = typeof req.query.state === "string" ? req.query.state : undefined;
   const oauthError = typeof req.query.error === "string" ? req.query.error : undefined;
 
   const page = (title: string, text: string) =>
-    `<!doctype html><meta charset="utf-8"><title>${title}</title>` +
+    `<!doctype html><meta charset="utf-8"><title>${escapeText(title)}</title>` +
     `<body style="font-family:system-ui;background:#0b0b0d;color:#e7e7ea;padding:2rem;line-height:1.6">` +
-    `<h2>${title}</h2><p>${text}</p>` +
+    `<h2>${escapeText(title)}</h2><p>${escapeText(text)}</p>` +
     localizedCopy.pagePStyleColorAbF;
 
   if (oauthError) {
@@ -159,6 +177,14 @@ router.get("/lukas/mcp/callback", async (req, res) => {
         .send(page(localizedCopy.invalidReturnLine, localizedCopy.thereNoOpenProcessApplication));
     }
 
+    if(row.slug.startsWith("registry-")){
+      if(!(req.headers.cookie??"").split(/;\s*/).includes(cookieName+"="+proof(state)))
+        return void res.sendStatus(400);
+      const consumed=await db.update(mcpServers).set({oauthState:null})
+        .where(and(eq(mcpServers.id,row.id),eq(mcpServers.oauthState,state))).returning({id:mcpServers.id});
+      if(!consumed.length)return void res.sendStatus(400);
+      res.clearCookie(cookieName,{secure:true,httpOnly:true,sameSite:"lax",path:"/"});
+    }
     await connectAndListTools(row.id, code);
     logger.info({ server: row.name }, "MCP server authorized");
     res.send(
@@ -168,9 +194,8 @@ router.get("/lukas/mcp/callback", async (req, res) => {
       ),
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    logger.error({ err }, "MCP callback failed");
-    res.status(400).send(page("Verbindung fehlgeschlagen", message));
+    logger.error("MCP callback failed");
+    res.status(400).send(page("Connection failed", "Review the connection and try again."));
   }
 });
 

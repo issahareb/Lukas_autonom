@@ -286,6 +286,7 @@ export default function Studio() {
 
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
+            <a className="inline-flex items-center gap-2 text-sm underline" href={import.meta.env.BASE_URL+"plugins?app=higgsfield"}>Higgsfield · {t("Manage connection")} <ExternalLink size={15}/></a>
             {catalogError && <>
               <ErrorValue text={t("Could not load the model catalog. Your draft is still here.")} />
               <Button variant="outline" onClick={() => setReload(n => n + 1)}>{t("Reload model catalog")}</Button>

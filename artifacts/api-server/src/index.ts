@@ -3,6 +3,7 @@
 import { indexMessages as localizedCopy } from "./locales/de";
 // Must load first: creates missing secrets before another module reads process.env.
 import { secretStatus, SECRET_FILE } from "./lib/secrets";
+import { startAdWatch } from "./plugins/runtime";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
 import { lockAutoStart } from "./lib/emergency-stop-state";
@@ -210,6 +211,7 @@ const server = app.listen(bind, (err) => {
     startSchedule();
     startAlerts();
     startDailyReport();
+    startAdWatch();
   } else {
     logger.info({ rolle: lukasRole() }, "Role web: no background work in this instance");
   }

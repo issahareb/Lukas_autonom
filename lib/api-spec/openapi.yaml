@@ -24,6 +24,213 @@ tags:
   - name: webhooks
     description: "Provider callbacks for WhatsApp, OAuth, SMS and voice. Excluded from the generated client."
 paths:
+  /lukas/home-metrics:
+    get:
+      operationId: getHomeMetrics
+      tags: [lukas]
+      summary: Get the current dashboard reports
+      security: [{ LukasBearer: [] }]
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /lukas/home-metrics/{feed}/preview:
+    post:
+      operationId: previewHomeFeed
+      tags: [lukas]
+      summary: Validate a CSV report without storing it
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: feed, required: true, schema: { type: string, enum: [campaigns, revenue] } }
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+      responses:
+        "200": { description: "Report preview" }
+        default: { description: Access denied or invalid report }
+  /lukas/home-metrics/{feed}/{action}:
+    post:
+      operationId: changeHomeFeed
+      tags: [lukas]
+      summary: Manage a report or import its complete CSV snapshot
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: feed, required: true, schema: { type: string, enum: [campaigns, revenue] } }
+        - { in: path, name: action, required: true, schema: { type: string, enum: [clear, connect, disconnect, import] } }
+        - { in: header, name: If-Match, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          text/csv:
+            schema: { type: string }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /home-feed/{feed}:
+    post:
+      operationId: pushHomeSnapshot
+      tags: [webhooks]
+      summary: Push a fresh CSV snapshot using a write-only feed token
+      security: [{ HomeFeedBearer: [] }]
+      parameters:
+        - { in: path, name: feed, required: true, schema: { type: string, enum: [campaigns, revenue] } }
+        - { in: header, name: X-Snapshot-Time, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins:
+    get:
+      operationId: getPluginMarketplace
+      tags: [lukas]
+      summary: List Personal connections, monitoring state and recent campaign actions
+      security: [{ LukasBearer: [] }]
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/registry:
+    post:
+      operationId: browseRegistry
+      tags: [lukas]
+      summary: Browse active publisher-domain matches from the official MCP Registry
+      security: [{ LukasBearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [search], properties: { search: { type: string, maxLength: 80 }, cursor: { type: string } } }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/google/callback:
+    get:
+      operationId: finishPluginOAuth
+      tags: [webhooks]
+      summary: Complete one browser-bound authorization
+      security: []
+      parameters:
+        - { in: query, name: state, required: true, schema: { type: string } }
+        - { in: query, name: code, required: true, schema: { type: string } }
+      responses:
+        "303": { description: "Redirect to the marketplace without credentials" }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/{id}/connect:
+    post:
+      operationId: connectPersonalPlugin
+      tags: [lukas]
+      summary: Begin Google consent or save an encrypted credential
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, enum: [gmail, drive, google-ads, meta-ads, higgsfield] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { key: { type: string, writeOnly: true }, account: { type: string } } }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/{id}/disconnect:
+    post:
+      operationId: disconnectPersonalPlugin
+      tags: [lukas]
+      summary: Delete locally stored credentials and rules
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, enum: [gmail, drive, google-ads, meta-ads, higgsfield] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [revision], properties: { revision: { type: integer } } }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/{id}/read:
+    post:
+      operationId: readPersonalPlugin
+      tags: [lukas]
+      summary: Read selected metadata or ad reports without persisting the content
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, enum: [gmail, drive, google-ads, meta-ads, higgsfield] } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/{id}/review:
+    post:
+      operationId: reviewPersonalPlugin
+      tags: [lukas]
+      summary: Prepare a five-minute campaign review without applying changes
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, enum: [gmail, drive, google-ads, meta-ads, higgsfield] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [revision, plan], properties: { revision: { type: integer }, plan: { type: object, required: [id, operation, cents], properties: { id: { type: string }, operation: { type: string, enum: [pause, resume, watch, budget] }, cents: { type: [integer, "null"] } } } } }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/{id}/confirm:
+    post:
+      operationId: confirmPersonalPlugin
+      tags: [lukas]
+      summary: Confirm a single reviewed change or arm a one-time automatic pause
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, enum: [gmail, drive, google-ads, meta-ads, higgsfield] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [nonce], properties: { nonce: { type: string } } }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/{id}/acknowledge:
+    post:
+      operationId: acknowledgePersonalPlugin
+      tags: [lukas]
+      summary: Record a manual outcome check after an uncertain change
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, enum: [gmail, drive, google-ads, meta-ads, higgsfield] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [event, checked], properties: { event: { type: string }, checked: { type: boolean, enum: [true] } } }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/{id}/unwatch:
+    post:
+      operationId: unwatchPersonalPlugin
+      tags: [lukas]
+      summary: Disable a pending automatic pause
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, enum: [gmail, drive, google-ads, meta-ads, higgsfield] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [revision], properties: { revision: { type: integer } } }
+      responses:
+        "200": { description: "Request handled. Check the returned outcome before acting again." }
+        default: { description: "Access denied, stale state, invalid input or provider unavailable" }
   /development:
     get:
       operationId: listDevelopmentJobs
@@ -3224,11 +3431,22 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [name, url]
-              properties:
-                name: { type: string, minLength: 1, maxLength: 80 }
-                url: { type: string, format: uri, maxLength: 500 }
+              oneOf:
+                - type: object
+                  required: [name, url]
+                  properties:
+                    name: { type: string, minLength: 1, maxLength: 80 }
+                    url: { type: string, format: uri, maxLength: 500 }
+                - type: object
+                  required: [registry]
+                  properties:
+                    registry:
+                      type: object
+                      required: [name, version, url]
+                      properties:
+                        name: { type: string }
+                        version: { type: string }
+                        url: { type: string, format: uri }
       responses:
         "201":
           description: "Created but not connected"
@@ -3932,6 +4150,7 @@ paths:
 
 components:
   securitySchemes:
+    HomeFeedBearer: { type: http, scheme: bearer }
     ClickSendReceiptToken:
       type: apiKey
       in: query

@@ -281,6 +281,13 @@
       "when": 1797955200000,
       "tag": "0039_home_metrics",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797958800000,
+      "tag": "0040_personal_plugins",
+      "breakpoints": true
     }
   ]
 }

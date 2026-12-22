@@ -20,14 +20,14 @@ function fail(res: Response, error: unknown) {
 export function homeMetrics(store: Store) {
   const owner = Router();
   const incoming = Router();
-  owner.use("/lukas/home-metrics", (_req, res, next) => {
+  const requireOwner: RequestHandler = (_req, res, next) => {
     res.set("Cache-Control", "no-store");
     if (!process.env.LUKAS_API_TOKEN?.trim()) return void res.sendStatus(503);
     next();
-  });
+  };
 
   // This router must be mounted behind lukasAuth. Never return the stored digest.
-  owner.get("/lukas/home-metrics", async (_req, res) => {
+  owner.get("/lukas/home-metrics", requireOwner, async (_req, res) => {
     try {
       const result = await store.query(
         'SELECT feed, snapshot, received_at AS "receivedAt", token_digest IS NOT NULL AS connected, source_time IS NOT NULL AS synced, revision FROM lukas_home_metrics WHERE feed IN ($1,$2)',
@@ -36,7 +36,7 @@ export function homeMetrics(store: Store) {
     } catch (error) { fail(res, error); }
   });
 
-  owner.post("/lukas/home-metrics/:feed/preview", upload, (req, res) => {
+  owner.post("/lukas/home-metrics/:feed/preview", requireOwner, upload, (req, res) => {
     if (!isFeed(req.params.feed)) return void res.sendStatus(404);
     try { res.json(summarize(req.params.feed, req.body)); }
     catch (error) { fail(res, error); }
@@ -66,7 +66,7 @@ export function homeMetrics(store: Store) {
       res.json({ revision: changed.rows[0].revision, ...(token && { token }) });
     } catch (error) { fail(res, error); }
   };
-  owner.post("/lukas/home-metrics/:feed/:action", (req, res, next) =>
+  owner.post("/lukas/home-metrics/:feed/:action", requireOwner, (req, res, next) =>
     req.params.action === "import" ? upload(req, res, next) : next(), change);
 
   // The only non-owner operation. Authenticate a write-only, single-feed key before parsing CSV.

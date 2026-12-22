@@ -918,6 +918,58 @@ export interface ErrorResponse {
   error: string;
 }
 
+export type BrowseRegistryBody = {
+  /** @maxLength 80 */
+  search: string;
+  cursor?: string;
+};
+
+export type ConnectPersonalPluginBody = {
+  key?: string;
+  account?: string;
+};
+
+export type DisconnectPersonalPluginBody = {
+  revision: number;
+};
+
+export type ReadPersonalPluginBody = { [key: string]: unknown };
+
+export type ReviewPersonalPluginBodyPlanOperation = typeof ReviewPersonalPluginBodyPlanOperation[keyof typeof ReviewPersonalPluginBodyPlanOperation];
+
+
+export const ReviewPersonalPluginBodyPlanOperation = {
+  pause: 'pause',
+  resume: 'resume',
+  watch: 'watch',
+  budget: 'budget',
+} as const;
+
+export type ReviewPersonalPluginBodyPlan = {
+  id: string;
+  operation: ReviewPersonalPluginBodyPlanOperation;
+  /** @nullable */
+  cents: number | null;
+};
+
+export type ReviewPersonalPluginBody = {
+  revision: number;
+  plan: ReviewPersonalPluginBodyPlan;
+};
+
+export type ConfirmPersonalPluginBody = {
+  nonce: string;
+};
+
+export type AcknowledgePersonalPluginBody = {
+  event: string;
+  checked: true;
+};
+
+export type UnwatchPersonalPluginBody = {
+  revision: number;
+};
+
 export type GetScheduledCallbacks200ItemStatus = typeof GetScheduledCallbacks200ItemStatus[keyof typeof GetScheduledCallbacks200ItemStatus];
 
 
@@ -1774,6 +1826,12 @@ export type CreateMcpServerBody = {
   name: string;
   /** @maxLength 500 */
   url: string;
+} | {
+  registry: {
+  name: string;
+  version: string;
+  url: string;
+};
 };
 
 export type UpdateMcpServerBodyRiskTier = typeof UpdateMcpServerBodyRiskTier[keyof typeof UpdateMcpServerBodyRiskTier];

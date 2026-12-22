@@ -176,6 +176,7 @@ export function ReportDialog({ feed, reports, close }: { feed: Feed; reports: Re
       <button type="button" aria-label={t("Close")} disabled={busy} onClick={close}><X size={20}/></button>
     </header>
     {feed === "campaigns" && <p>{t("Reporting only. Lukas cannot change ads or budgets here.")}</p>}
+    {feed === "campaigns" && <a className="underline" href={import.meta.env.BASE_URL+"plugins"}>Google Ads · Meta Ads →</a>}
     {reports.failed && <button onClick={reports.refresh}>{t("Reload")}</button>}
     {source?.snapshot && !preview && <>
       <Summary report={source.snapshot} details/>
