@@ -85,3 +85,28 @@ test("private preview, edits, concurrent updates, revocation and isolated push k
   assert.equal((await edit("clear",4)).status,200);
   assert.equal((await get()).revenue.snapshot,null);
 });
+
+test("feed requests are limited before storage, independently from owner reads", async t => {
+  let queries = 0;
+  const routes = homeMetrics({ query: async () => { queries++; return { rows: [] }; } });
+  const old = process.env.LUKAS_API_TOKEN;
+  process.env.LUKAS_API_TOKEN = "private-owner-test";
+  t.after(() => { if (old === undefined) delete process.env.LUKAS_API_TOKEN; else process.env.LUKAS_API_TOKEN = old; });
+  const app = express();
+  app.use("/api", routes.incoming, lukasAuth, routes.owner);
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const base = "http://127.0.0.1:" + server.address().port + "/api";
+  for (let i=0; i<=30; i++) {
+    const response = await fetch(base+"/home-feed/revenue", {
+      method:"POST", headers:{Authorization:"Bearer lkfeed_"+"a".repeat(64), "X-Real-IP":"192.0.2."+i}
+    });
+    assert.equal(response.status, i===30 ? 429 : 401);
+    await response.text();
+  }
+  assert.equal(queries,30);
+  const res = await fetch(base+"/lukas/home-metrics",{headers:{Authorization:"Bearer private-owner-test"}});
+  assert.equal(res.status,200);
+  assert.equal(queries,31);
+});

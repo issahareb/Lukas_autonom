@@ -2112,6 +2112,7 @@ export const EN: Record<string, string> = {
   "Bitte die Seite neu laden. Der Sprachkanal verwendet jetzt GPT Live.": "Reload this page to use GPT Live for voice.",
   "MCP-Server konnten nicht geladen werden.": "Failed to load MCP servers",
   "Name und gültige URL sind nötig.": "Enter a name and a valid URL.",
+  "Eintrag im MCP-Register nicht verfügbar.": "MCP registry listing unavailable.",
   "Nur https ist erlaubt (außer localhost).": "Only HTTPS is allowed, except for localhost.",
   "MCP-Server konnte nicht angelegt werden.": "Failed to create MCP server",
   "Ungültige Eingabe": "Invalid input",

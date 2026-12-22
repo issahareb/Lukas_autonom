@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { rateLimit } from "express-rate-limit";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Router, type Request, type RequestHandler } from "express";
 import { z } from "zod";
@@ -209,8 +210,19 @@ export function personalPlugins(db: Store, gates: Gates) {
     if (result.rows.length !== 1) throw Error("Conflict");
   }
 
+  const ownerLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 180,
+    keyGenerator: () => "owner",
+  });
+  const callbackLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 30,
+    keyGenerator: () => "oauth",
+  });
   owner.post(
     "/plugins/registry",
+    ownerLimit,
     route(async (req) => {
       await guard();
       return browseRegistry(req.body);
@@ -218,6 +230,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   );
   owner.get(
     "/plugins",
+    ownerLimit,
     route(async () => {
       const rows = (await db.query("SELECT * FROM lukas_personal_plugins", []))
         .rows as unknown as Row[];
@@ -264,7 +277,7 @@ export function personalPlugins(db: Store, gates: Gates) {
     }),
   );
 
-  owner.post("/plugins/:id/connect", async (req, res) => {
+  owner.post("/plugins/:id/connect", ownerLimit, async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!enabled() || !vaultReady()) return void res.sendStatus(503);
     try {
@@ -315,7 +328,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   });
 
   // One fixed redirect, bound to the initiating browser, short-lived state and a PKCE verifier.
-  oauth.get("/plugins/google/callback", async (req, res) => {
+  oauth.get("/plugins/google/callback", callbackLimit, async (req, res) => {
     res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
     let ok = false;
     try {
@@ -362,6 +375,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   });
   owner.post(
     "/plugins/:id/disconnect",
+    ownerLimit,
     route(async (req) => {
       const id = plugin.parse(req.params.id);
       await update(
@@ -375,6 +389,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   );
   owner.post(
     "/plugins/:id/read",
+    ownerLimit,
     route(async (req) => {
       const id = plugin.parse(req.params.id);
       if (!ready(id) || id === "higgsfield") throw Error("Unsupported");
@@ -403,6 +418,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   }
   owner.post(
     "/plugins/:id/review",
+    ownerLimit,
     route(async (req) => {
       const row = await get(plugin.parse(req.params.id));
       if (row.rule || req.body.revision !== row.revision)
@@ -530,6 +546,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   }
   owner.post(
     "/plugins/:id/confirm",
+    ownerLimit,
     route(async (req) => {
       const row = await get(plugin.parse(req.params.id));
       if (
@@ -543,6 +560,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   );
   owner.post(
     "/plugins/:id/acknowledge",
+    ownerLimit,
     route(async (req) => {
       const row = await get(plugin.parse(req.params.id));
       if (
@@ -557,6 +575,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   );
   owner.post(
     "/plugins/:id/unwatch",
+    ownerLimit,
     route(async (req) => {
       const id = plugin.parse(req.params.id);
       await update(

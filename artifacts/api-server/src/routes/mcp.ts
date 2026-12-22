@@ -72,7 +72,7 @@ router.post("/lukas/mcp", async (req, res) => {
   let listing:Awaited<ReturnType<typeof checkListing>>|undefined;
   if (fromRegistry) {
     try { listing=await checkListing(req.body.registry); }
-    catch { return void res.status(409).json({error:"Registry listing unavailable"}); }
+    catch { return void res.status(409).json({error:localizedCopy.registryUnavailable}); }
   }
   const parsed = CreateBody.extend({name:z.string().min(1).max(listing?200:80)}).safeParse(listing ?? req.body ?? {});
   if (!parsed.success) {

@@ -2788,7 +2788,8 @@ export const routesMcpMessages = {
   lacksCodeState: "It lacks code or state.",
   invalidReturnLine: "Invalid return line",
   thereNoOpenProcessApplication: "There is no open process for this application.",
-  nowConnectedLukasHisTools: (value0: string) => `“${value0}” is now connected to Lukas. His tools are now available to him.`,
+  registryUnavailable: "MCP registry listing unavailable.",
+  nowConnectedLukasHisTools: (value0: string) => `“${value0}” is now connected. Review tool permissions in the dashboard.`,
   invalidityEntry: "Invalidity of the entry",
   notFound: "Not found",
 } as const satisfies { [K in keyof typeof import("./de").routesMcpMessages]: typeof import("./de").routesMcpMessages[K] extends string ? string : typeof import("./de").routesMcpMessages[K] };
