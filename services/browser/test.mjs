@@ -138,7 +138,7 @@ test('the operator watches, takes over, signs in and hands back without exposing
     v = await control({ art: 'klick', x: .5, y: 50 / 600 }); assert.equal(v.feld.name, 'E-Mail'); assert.equal(v.feld.geheim, false);
     await Promise.all(['me@', 'example', '.com'].map(text => control({ art: 'text', text })));
     v = await control({ art: 'taste', taste: 'Tab' }); assert.equal(v.feld.geheim, true);
-    await control({ art: 'text', text: 'typed-' }); await control({ art: 'text', text: 'secret-77' });
+    await control({ art: 'text', text: 'typed-' }); await control({ art: 'text', text: '"secret-77' });
     v = await control({ art: 'taste', taste: 'Tab' }); assert.deepEqual(v.feld.optionen, ['DE', 'AT']);
     v = await control({ art: 'waehle', index: 1 }); assert.equal(v.feld.gewaehlt, 1);
     assert.equal((await control({ art: 'taste', taste: 'F12' })).fehler, 'Eingabe nicht ausgeführt.');
@@ -151,12 +151,28 @@ test('the operator watches, takes over, signs in and hands back without exposing
     assert.equal((await engine.run('takeover', { ...s, an: false })).ok, true);
     const after = await operate({ art: 'warte', ms: 1 });
     assert.equal(after.ok, true); assert.match(after.text, /Hello me@example\.com \[geschützt\]/);
-    assert.equal(after.bild, null); assert.doesNotMatch(JSON.stringify(after), /typed-secret-77/);
+    assert.equal(after.bild, null); assert.doesNotMatch(JSON.stringify(after), /secret-77/);
     assert.equal((await engine.run('watch', s)).breite, 1440);
 
     // Taking over in the middle of a plan stops it before the next step.
     const plan = operate({ art: 'warte', ms: 1200 }, { art: 'klicke', wahl: '#pop' });
     await new Promise(r => setTimeout(r, 300)); await engine.run('takeover', { ...s, an: true });
     const stopped = await plan; assert.equal(stopped.ok, false); assert.equal(stopped.schritte.length, 2); assert.match(stopped.schritte[1].info, /übernommen/);
+    assert.equal(stopped.bild, undefined);
+    assert.equal(stopped.text, undefined);
+    await engine.run('takeover', { ...s, an: false });
+    const quick = operate({ art: 'warte', ms: 1200 }, { art: 'klicke', wahl: '#pop' });
+    await new Promise(r => setTimeout(r, 200));
+    await engine.run('takeover', { ...s, an: true });
+    await engine.run('takeover', { ...s, an: false });
+    const interrupted = await quick;
+    assert.equal(interrupted.uebernommen, true);
+    assert.equal(interrupted.schritte[1].ok, false);
+    assert.equal(interrupted.text, undefined);
+    await engine.run('takeover', { ...s, an: true });
+    const pending = control({ art: 'scroll', dx: 0, dy: 1 }, { art: 'scroll', dx: 0, dy: 2 });
+    await engine.run('takeover', { ...s, an: false });
+    await pending;
+    assert.equal((await engine.run('watch', s)).uebernommen, false, 'Queued inputs cannot reclaim control');
   } finally { await engine.close(); await new Promise(resolve => proxy.close(resolve)); await rm(dir, { recursive: true, force: true }); }
 });
