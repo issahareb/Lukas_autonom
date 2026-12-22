@@ -5,7 +5,10 @@
 .lukas-head { transform-origin:40px 43px; animation:lukas-bob 7s ease-in-out infinite; }
 .lukas-eye { transform-box:fill-box; transform-origin:center; animation:lukas-blink 6.8s infinite; }
 .lukas-gaze { animation:lukas-look 11s ease-in-out infinite; }
-.lukas-lid { transition:transform .32s cubic-bezier(.2,.8,.2,1); }
+.lukas-lid { transition:transform .32s cubic-bezier(.2,.8,.2,1), opacity .12s; }
+.lukas-lid[data-off] { opacity:0; transition-delay:0s, .12s; }
+.lukas-freude { opacity:0; transform:scaleY(.2); transition:transform .3s cubic-bezier(.3,1.5,.5,1), opacity .12s; }
+.lukas-freude[data-on] { opacity:1; transform:none; transition-delay:.12s; }
 .lukas-mund { transition:d .32s cubic-bezier(.2,.8,.2,1); }
 .lukas-braue { animation:lukas-braue .28s ease-out; }
 /* Close-up: the face follows --gaze-x/-y (see use-gaze.ts), the glass moves against it. */

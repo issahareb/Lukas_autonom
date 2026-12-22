@@ -359,7 +359,7 @@
 
 /* ── Lukas behind the message bar ──
    The bar covers everything below his visor. --lukas is his full size. */
-.chat-main { --lukas: 78px; --lukas-rechts: 52px; }
+.chat-main { --lukas: 64px; --lukas-rechts: 50px; }
 /* Text above, tools below: files and model on the left, voice and send on the right. */
 .app-shell[data-page="/chat"] .chat-composer { padding: 8px; }
 .chat-page .chat-composer > .chat-input { display: block; width: 100%; padding: 10px 10px 6px; field-sizing: content; }
@@ -376,7 +376,7 @@
   .chat-page .chat-messages > .chat-message--assistant:last-child > .chat-message-meta { padding-right: calc(var(--lukas) + var(--lukas-rechts) - 6px); }
 }
 @media (max-width: 767px) {
-  .chat-main { --lukas: 62px; --lukas-rechts: 40px; }
+  .chat-main { --lukas: 52px; --lukas-rechts: 38px; }
   /* The navigation below already keeps clear of the screen edge. */
   .app-shell[data-page="/chat"] .chat-composer-area { padding-bottom: 10px; }
   .chat-list-voice { padding-bottom: 10px; }

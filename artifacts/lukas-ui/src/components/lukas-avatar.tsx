@@ -20,7 +20,9 @@ const faces = {
   curious:    { eyes: [.8, 1.05], brows: "M24 32L34 32M46 30Q51 25 56 29", mouth: "M35 53Q43 55 48 51Q43 55 35 53Z" },
   sleepy:     { eyes: [.2, .2], brows: "", mouth: "M37 54Q41 53 45 54Q41 53 37 54Z" },
   wink:       { eyes: [1, .13], brows: "M46 31Q51 28 55 31", mouth: "M32 50Q40 62 49 49Q42 53 32 50Z" },
-} satisfies Record<Expression, { eyes: [number, number]; brows: string; mouth: string }>;
+  delighted:  { eyes: [.1, .1], brows: "", mouth: "M31 49Q40 65 50 49Q41 52 31 49Z", arcs: true },
+} satisfies Record<Expression, { eyes: [number, number]; brows: string; mouth: string; arcs?: boolean }>;
+const smiling = new Set<Expression>(["happy", "wink", "delighted"]);
 
 type Props = {
   className?: string;
@@ -78,7 +80,9 @@ export function LukasAvatar({ className = "", mood = "idle", expression = "neutr
                 {face.eyes.map((height, index) => (
                   <g key={index} transform={`translate(${index === 0 ? 29 : 51} 40)`}>
                     {close && <ellipse rx="12" ry="12" fill={paint("glow")} />}
-                    <g className="lukas-lid" style={{ transform: `scaleY(${height})` }}>
+                    {/* Eyes narrowed with joy. */}
+                    <path className="lukas-freude" data-on={"arcs" in face || undefined} d="M-6.2 3.4Q0-7.4 6.2 3.4" fill="none" stroke="var(--robot-accent)" strokeWidth="3.6" strokeLinecap="round" />
+                    <g className="lukas-lid" data-off={"arcs" in face || undefined} style={{ transform: `scaleY(${height})` }}>
                       <rect className="lukas-eye" x="-4.5" y="-6" width="9" height="12" rx="4.5" />
                       {close && height > .5 && <circle className="lukas-eye" cx="-1.4" cy="-2.6" r="1.3" fill="#fbffe9" />}
                     </g>
@@ -87,7 +91,7 @@ export function LukasAvatar({ className = "", mood = "idle", expression = "neutr
               </g>
               <g stroke="var(--robot-accent)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
                 {face.brows && <path key={face.brows} className="lukas-braue" d={face.brows} />}
-                {mood !== "speaking" && <path className="lukas-mund" d={face.mouth} fill={expression === "happy" || expression === "wink" ? "var(--robot-accent)" : "none"} style={{ d: `path("${face.mouth}")` } as CSSProperties} />}
+                {mood !== "speaking" && <path className="lukas-mund" d={face.mouth} fill={smiling.has(expression) ? "var(--robot-accent)" : "none"} style={{ d: `path("${face.mouth}")` } as CSSProperties} />}
               </g>
               <ellipse className="lukas-mouth-speaking" cx="41" cy="53" rx="5" ry="3.5" fill="var(--robot-accent)" />
               <circle cx="22" cy="49" r={close ? 5 : 2} fill={close ? paint("glow") : "var(--robot-accent)"} opacity={close ? .6 : .25} />

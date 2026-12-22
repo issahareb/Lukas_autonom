@@ -53,4 +53,23 @@
 .lukas-peek[data-grip][data-mood="thinking"] [data-side="left"].lukas-peek-fingers span { animation: lukas-peek-drum 1.5s ease-in-out calc(.6s + var(--finger, 0) * .1s) infinite; }
 @keyframes lukas-peek-drum { 0%, 24%, 100% { transform: none; } 10% { transform: scaleY(.62) translateY(-14%); } }
 
-@media (prefers-reduced-motion: reduce) { .lukas-peek :is(div, span) { animation: none !important; transition: none !important; } }
+/* Praise: a few hearts rise once and are gone. */
+.lukas-peek-hearts { right: calc(var(--lukas-rechts) + var(--lukas) * .5); bottom: calc(100% + var(--lukas) * .62); }
+.lukas-peek-hearts svg { position: absolute; width: calc(var(--lukas) * .2); fill: #ff5f76; opacity: 0; animation: lukas-peek-heart 2.1s cubic-bezier(.2, .7, .4, 1) calc(.25s + var(--n) * .24s) both; }
+.lukas-peek-hearts svg:nth-child(1) { --n: 0; --x: -26px; --turn: -14deg; }
+.lukas-peek-hearts svg:nth-child(2) { --n: 1; --x: 10px; --turn: 12deg; width: calc(var(--lukas) * .26); }
+.lukas-peek-hearts svg:nth-child(3) { --n: 2; --x: -9px; --turn: -6deg; width: calc(var(--lukas) * .16); }
+.lukas-peek-hearts svg:nth-child(4) { --n: 3; --x: 24px; --turn: 18deg; width: calc(var(--lukas) * .18); }
+@keyframes lukas-peek-heart {
+  0% { opacity: 0; transform: translate(calc(var(--x) * .35), 14px) scale(.3) rotate(0); }
+  22% { opacity: 1; transform: translate(calc(var(--x) * .8), -2px) scale(1.12) rotate(var(--turn)); }
+  60% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--x), -34px) scale(.86) rotate(calc(var(--turn) * -.6)); }
+}
+/* Insulted: a short shake of the head, and the light turns warm. */
+.lukas-peek[data-reaction="insult"] .lukas-avatar { --robot-accent: #ff9a62; }
+.lukas-peek[data-reaction="insult"] .lukas-avatar svg { animation: lukas-peek-no .55s ease-in-out .15s; }
+@keyframes lukas-peek-no { 20%, 60% { transform: translateX(-4%) rotate(-3deg); } 40%, 80% { transform: translateX(4%) rotate(3deg); } }
+
+@media (prefers-reduced-motion: reduce) { .lukas-peek-hearts svg { opacity: 1; transform: translate(var(--x), -10px); } }
+@media (prefers-reduced-motion: reduce) { .lukas-peek :is(div, span, svg) { animation: none !important; transition: none !important; } }

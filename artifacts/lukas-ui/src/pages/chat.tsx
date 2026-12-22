@@ -32,6 +32,7 @@ import { updatePending } from "@/hooks/use-pending";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
 import { LukasPeek } from "@/components/lukas-peek";
+import { useReaction } from "@/hooks/use-reaction";
 import { MorphButton } from "@/components/morph-button";
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import { useAppNavigation } from "@/components/app-navigation";
@@ -187,6 +188,7 @@ export default function Chat() {
   const voiceRunning = voice.aktiv || voice.status === "verbindet";
   const autoVoice = new URLSearchParams(window.location.search).get("voice") === "auto";
   useEffect(() => { if (autoVoice) void voice.starten(); }, [autoVoice, voice.starten]);
+  const { reaction, react, calm } = useReaction();
   const [faceOverride, setFaceOverride] = useState<{ id: number; expression: Expression } | null>(null);
   const [activeId, setActiveId] = useState<number | null>(() => readHandoff() ? null : lastChat());
   const [input, setInput] = useState(() => readHandoff() ? "" : readDraft(lastChat()));
@@ -534,6 +536,7 @@ export default function Chat() {
     // Files in the message bar belong to the next message, not to an approval.
     if (!approvalId) setPending([]);
     setOptimisticMsg(msg);
+    if (approvalId === undefined && !questionId) react(text);
     setStreaming(true);
     setStreamContent("");
     setStreamError(null);
@@ -624,7 +627,7 @@ export default function Chat() {
             const step = parsed.step as ToolStep;
             if (step.ok && ["set_expression", "mcp_call"].includes(step.tool)) {
               const selected = expressionFromSteps([step]);
-              try { if (JSON.parse(step.result).surface === "lukas-web-chat") setFaceOverride({ id: activeId, expression: selected }); } catch {}
+              try { if (JSON.parse(step.result).surface === "lukas-web-chat") { calm(); setFaceOverride({ id: activeId, expression: selected }); } } catch {}
             }
             setLiveSteps((prev) => [...prev, parsed.step as ToolStep]);
             setLiveHistory((v) => [...withPhase(v, null), { art: "schritt", schritt: step }]);
@@ -699,7 +702,7 @@ export default function Chat() {
       void loadApprovals();
     }
     return confirmed;
-  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals]);
+  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals, react, calm]);
 
   const decideApproval = async (approval: Approval, action: ApprovalAction): Promise<boolean> => {
     try {
@@ -976,7 +979,7 @@ export default function Chat() {
 
                     <div className="chat-composer-platz">
                     {/* He looks over the bar, and ducks while older messages are being read. */}
-                    <LukasPeek expression={face} mood={lukasMood} ducked={!atBottom} />
+                    <LukasPeek expression={face} reaction={reaction} mood={lukasMood} ducked={!atBottom} />
                     <div className="chat-composer" data-voice-active={voiceRunning}>
                       <VoiceStatus voice={voice} />
                       <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder={t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={streaming} className="chat-input" />
