@@ -176,6 +176,7 @@ jobs:
           node --import tsx artifacts/api-server/bench/regression/receipt-claims.mjs
           node --import tsx artifacts/api-server/bench/regression/typed-receipts.mjs
           node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
+          node --import tsx artifacts/api-server/bench/regression/dispatch-language.mjs
           node artifacts/api-server/bench/regression/message-channel.mjs
           node artifacts/api-server/bench/regression/sms-delivery.mjs
           node artifacts/api-server/bench/regression/sms-submission.mjs

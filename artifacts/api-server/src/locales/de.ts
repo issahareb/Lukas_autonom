@@ -18,6 +18,7 @@ export const libActionReceiptsMessages = {
   claimsMessageDelivered: "eine Nachricht sei zugestellt",
   claimsSmsSent: "eine SMS sei versendet",
   claimsSmsRead: "eine SMS sei gelesen",
+  claimsEmailRead: "eine E-Mail sei gelesen",
   claimsCallWasMade: "ein Anruf sei erfolgt",
   claimsRecallPlanned: "ein Rückruf sei eingeplant",
   checkFinalAnswerAmMissingProofThat: "Mir fehlt der Nachweis, dass ",
