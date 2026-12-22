@@ -453,7 +453,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       try {
         const assemble = async (clips: DecodedClip[], signal: AbortSignal) => {
           let index=0;
-          return buildAttachmentParts(pendingAttachments, String(content), async row => {
+          return await buildAttachmentParts(pendingAttachments, String(content), async row => {
             const clip=clips[index++];
             if (!videoRoute || !clip) throw new VideoError("invalid");
             const start = Date.now();
