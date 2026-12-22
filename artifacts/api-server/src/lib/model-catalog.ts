@@ -15,6 +15,7 @@ import {
 import { modelChoiceNow, type ModelChoice, type ChoiceSlot } from "../../../../lib/lukas-core/src/model/model-selection";
 import { automaticChoice, setAutoChoice, autoChoiceNow, type AutoChoice } from "../../../../lib/lukas-core/src/model/auto-selection";
 import { premiumCandidates, setPremiumCandidates, atModelSwitch } from "../../../../lib/lukas-core/src/model/escalation";
+import { catalogRate, setCatalogRates, type Rate } from "@workspace/lukas-core/usage/prices";
 import { logger } from "./logger";
 
 // Every model change due to the premium escalation is also in the server log.
@@ -94,6 +95,11 @@ async function loadModels(providerValue: LukasProvider): Promise<CatalogModel[]>
   const base = localBaseUrl()!.replace(/\/+$/, "");
   const key = localApiKey();
   const data = await getJson(base + "/models", key ? { Authorization: `Bearer ${key}` } : {});
+  // Only OpenRouter publishes binding prices here. Another server's numbers prove nothing.
+  setCatalogRates(isOpenRouterApi(base) ? (data?.data ?? []).flatMap((m: any): [string, Rate][] => {
+    const rate = catalogRate(m?.pricing);
+    return rate ? [["local:" + String(m.id), rate]] : [];
+  }) : []);
   return (data?.data ?? []).map((m: any) => ({ id: String(m.id), name: String(m.name || m.id) }));
 }
 

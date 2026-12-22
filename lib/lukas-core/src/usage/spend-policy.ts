@@ -9,11 +9,19 @@ const scope = new AsyncLocalStorage<{
 }>();
 
 export class SpendingDenied extends Error {
-  constructor() {
-    super(
-      "An active spending account or an explicitly approved free loopback model is required for this work.",
-    );
+  constructor(
+    message = "An active spending account or an explicitly approved free loopback model is required for this work.",
+  ) {
+    super(message);
     this.name = "SpendingDenied";
+  }
+}
+
+/** The monthly work budget is missing or does not cover the next request. */
+export class WorkBudgetDenied extends SpendingDenied {
+  constructor() {
+    super("The monthly budget for autonomous work does not cover this request.");
+    this.name = "WorkBudgetDenied";
   }
 }
 
@@ -69,16 +77,23 @@ function freeRoute(): [string, string] | undefined {
 /** Non-authoritative status for the dashboard and queue consumers. Never
  * use a successful preflight as a substitute for an atomic reservation. */
 export async function backgroundSpending(): Promise<
-  "missing" | "unavailable" | "local" | "available"
+  "missing" | "exhausted" | "unavailable" | "local" | "available"
 > {
   const account = process.env.LUKAS_SPEND_ACCOUNT;
   if (account === undefined) {
     const local = freeRoute();
-    return local &&
+    if (
+      local &&
       process.env.LUKAS_LOCAL_BASE_URL?.trim() === local[1] &&
       !process.env.LUKAS_LOCAL_API_KEY?.trim()
-      ? "local"
-      : "missing";
+    )
+      return "local";
+    try {
+      const { budgetState, workBudget } = await import("./work-budget.ts");
+      return budgetState(await workBudget());
+    } catch {
+      return "unavailable";
+    }
   }
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(account)) return "unavailable";
   try {
@@ -101,9 +116,32 @@ export async function hasBackgroundBudget(): Promise<boolean> {
   return status === "local" || status === "available";
 }
 
+type LocalRoute = { model: string; base?: string; key?: string };
+
+function isFree(local?: LocalRoute): boolean {
+  const pair = freeRoute();
+  return Boolean(
+    local &&
+      !local.key &&
+      pair &&
+      local.model === pair[0] &&
+      local.base === pair[1],
+  );
+}
+
+/** Background work without a provisioned account pays from the monthly work
+ * budget. The caller must hold the price there before contacting a provider. */
+export function usesWorkBudget(source?: string, local?: LocalRoute): boolean {
+  return (
+    process.env.LUKAS_SPEND_ACCOUNT === undefined &&
+    (scope.getStore() !== undefined || background.has(source ?? "")) &&
+    !isFree(local)
+  );
+}
+
 export function assertSpendingPolicy(
   source?: string,
-  local?: { model: string; base?: string; key?: string },
+  local?: LocalRoute,
   approvedLimit = false,
 ): void {
   const entry = scope.getStore();
@@ -119,14 +157,6 @@ export function assertSpendingPolicy(
     process.env.LUKAS_REQUIRE_MODEL_BUDGET !== "true"
   )
     return;
-  const pair = freeRoute();
-  if (
-    local &&
-    !local.key &&
-    pair &&
-    local.model === pair[0] &&
-    local.base === pair[1]
-  )
-    return;
+  if (isFree(local)) return;
   throw new SpendingDenied();
 }

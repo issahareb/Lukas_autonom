@@ -106,6 +106,7 @@ jobs:
         run: |
           node --test scripts/start-local.test.mjs
           node scripts/check-local-start.mjs
+          node scripts/check-first-budget.mjs
 
       # Check security boundaries separately so failures are easier to identify.
 
@@ -193,6 +194,7 @@ jobs:
           node artifacts/api-server/bench/regression/proposal-decisions.mjs
           node artifacts/api-server/bench/agency/run.mjs
           node artifacts/api-server/scripts/check-team-budget.mjs
+          node artifacts/api-server/bench/regression/work-budget.mjs
           node artifacts/api-server/bench/regression/spend-envelopes.mjs
           node artifacts/api-server/bench/regression/direct-spend.mjs
           node --import tsx artifacts/api-server/bench/regression/child-results.mjs

@@ -8,6 +8,7 @@ import { libScheduleMessages as localizedCopy } from "../locales/de";
  * processes execute the same appointment only once.
  */
 import { pool } from "@workspace/db";
+import { SpendingDenied } from "@workspace/lukas-core/usage/spend-policy";
 import { logger } from "./logger";
 import { autoStartBlocked } from "./emergency-stop-state";
 import { nextRun, checkPlan, planText, type Plan } from "./schedule-calculation";
@@ -64,10 +65,28 @@ export async function runRecurringJobs(execute: (a: RecurringJob) => Promise<str
   if (!a) return 0;
   let status: string;
   try { status = (await execute(a)).trim().slice(0, 1500) || localizedCopy.executeRecurringJobsRunWithoutResult; }
-  catch (err) { status = `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500); }
+  catch (err) {
+    status = err instanceof SpendingDenied ? localizedCopy.executeRecurringJobsBudgetEnded
+      : `Fehlgeschlagen: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500);
+  }
   await pool.query("UPDATE lukas_dauerauftraege SET letzter_status=$2 WHERE id=$1", [a.id, status]);
   await pool.query("INSERT INTO lukas_meldungen(betreff, text, dringend) VALUES ($1,$2,false)", [`Dauerauftrag: ${a.titel}`, status]);
   return 1;
+}
+
+/**
+ * One pass of the timer. Without a budget nothing is claimed: a due order
+ * stays due, is reported once and runs once as soon as the budget allows it.
+ */
+export async function runScheduleTick(execute: (a: RecurringJob) => Promise<string>): Promise<number> {
+  if (autoStartBlocked()) return 0;
+  const [{ workIsFunded }, { withLock }, { checkDailyBudget }] = await Promise.all([
+    import("./work-budget"), import("./run-lock"), import("./daily-budget"),
+  ]);
+  if (!(await workIsFunded("schedule")) || !(await checkDailyBudget({ istBetreiber: false })).weiter) return 0;
+  let count = 0;
+  await withLock("dauerauftrag", async () => { count = await runRecurringJobs(execute); });
+  return count;
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -78,14 +97,12 @@ export function startSchedule(): void {
     if (running) return;
     running = true;
     void (async () => {
-      const [{ runLukasTurn }, { withLock }, { checkDailyBudget }] = await Promise.all([import("./lukas-brain"), import("./run-lock"), import("./daily-budget")]);
-      const {hasBackgroundBudget} = await import("@workspace/lukas-core/usage/spend-policy");
-      if (!(await hasBackgroundBudget()) || !(await checkDailyBudget({ istBetreiber: false })).weiter) return;
-      await withLock("dauerauftrag", () => runRecurringJobs(a => runLukasTurn({
+      const { runLukasTurn } = await import("./lukas-brain");
+      await runScheduleTick(a => runLukasTurn({
         quelle: "autonomie", progressKey: "dauerauftrag",
         history: [{ role: "user", content: localizedCopy.historyDurableOrderBetreiberDoneNow(`${planText(a.plan, a.zeitzone)}`, `${a.titel}`, `${a.auftrag}`) }],
         userText: a.auftrag, ohneZieleUndTagebuch: true,
-      })));
+      }));
     })().catch(err => logger.warn({ err: err instanceof Error ? err.message : "unbekannt" }, "Standing order failed"))
       .finally(() => { running = false; });
   };

@@ -2173,6 +2173,7 @@ export const libScheduleMessages = {
   createRecurringJobTitleOrderRequired: "titel und auftrag erforderlich.",
   createRecurringJobNextRun: (value0: string, value1: string) => `${value0}, nächster Lauf ${value1}`,
   executeRecurringJobsRunWithoutResult: "Lauf ohne Ergebnis",
+  executeRecurringJobsBudgetEnded: "Unterbrochen: Das Budget für selbstständige Arbeit reicht für den nächsten Schritt nicht. Bereits Erledigtes bleibt bestehen. Du kannst das Monatsbudget in den Einstellungen erhöhen. Der nächste geplante Lauf bleibt bestehen.",
   historyDurableOrderBetreiberDoneNow: (value0: string, value1: string, value2: string) => `DAUERAUFTRAG von {{BETREIBER}} (${value0}): ${value1}
 
 ${value2}
@@ -2887,4 +2888,28 @@ export const routesWhatsappMessages = {
   receiveVoiceMessageCanT: "\n[Sprachnachricht erhalten — du kannst Audio über diesen Kanal nicht abhören. ",
   sayHonestlyPleaseText: "Sag das ehrlich und bitte um Text.]",
   replyNothingCameOutMeRight: "Da ist bei mir gerade nichts rausgekommen — frag nochmal?",
+} as const;
+
+/** Monthly allowance for work without a waiting person. */
+export const workBudgetMessages = {
+  locale: "de-DE",
+  missingSubject: "Selbstständige Arbeit wartet auf ein Monatsbudget",
+  exhaustedSubject: "Budget für selbstständige Arbeit aufgebraucht",
+  unavailableSubject: "Selbstständige Arbeit pausiert",
+  missingReason: "Du hast noch kein Monatsbudget für Arbeit festgelegt, die ich ohne dich starte. Ohne deine Zusage gebe ich dafür kein Geld aus.",
+  monthReason: (amount: string, reset: string) => `Das Monatsbudget von ${amount} reicht für weitere selbstständige Arbeit nicht mehr. Am ${reset} beginnt der nächste Monat, dann geht es automatisch weiter.`,
+  dayReason: (amount: string) => `Das Tageslimit von ${amount} ist erreicht. Morgen geht es automatisch weiter. Der Tag wechselt um Mitternacht UTC.`,
+  unavailableReason: "Das getrennt eingerichtete Ausgabenkonto ist abgelaufen, gesperrt, aufgebraucht oder nicht erreichbar.",
+  waitingJobs: (titles: string) => `Diese Daueraufträge sind fällig und warten:\n${titles}`,
+  waitingGoals: "Die Arbeit an deinen Zielen wartet.",
+  next: "Den Betrag legst du unter Einstellungen → Budget für selbstständige Arbeit fest. Er gilt nur für KI-Kosten, nicht für Käufe oder Überweisungen. Der Chat mit mir läuft unabhängig davon weiter. Sobald das Budget reicht, hole ich fällige Daueraufträge einmal nach.",
+  unavailableNext: "Bitte prüfe das Ausgabenkonto auf dem Server. Der Chat mit mir läuft unabhängig davon weiter.",
+  scheduleMissing: "Achtung: Der Betreiber hat noch kein Monatsbudget für selbstständige Arbeit festgelegt. Bis dahin läuft der Dauerauftrag nicht. Sag das deutlich und verweise auf Einstellungen → Budget für selbstständige Arbeit. Du kannst das Budget nicht selbst setzen.",
+  schedulePaused: "Achtung: Das Budget für selbstständige Arbeit reicht gerade nicht. Der Dauerauftrag läuft erst, wenn wieder Budget vorhanden ist. Sag das deutlich. Du kannst das Budget nicht selbst ändern.",
+} as const;
+
+export const routesWorkBudgetMessages = {
+  notReadable: "Das Budget konnte nicht geladen werden.",
+  notSaved: "Das Budget konnte nicht gespeichert werden.",
+  invalid: "Bitte gib gültige Beträge in US-Dollar ein.",
 } as const;

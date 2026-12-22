@@ -11,6 +11,7 @@ import { CompanyKnowledgeImport } from "@/components/company-knowledge-import";
 import { AiLogo } from "@/components/ai-logo";
 import { AiConnect } from "@/components/connect-ai";
 import { MorphButton, type ButtonState } from "@/components/morph-button";
+import { AmountChoice, readAmount, useMoney, useWorkBudget } from "@/components/work-budget";
 import { api, type SetupStatus, type Profile } from "@/lib/lukas-api";
 import { useLanguage, type LanguagePreference } from "@/lib/i18n";
 import "./setup-wizard.css";
@@ -25,7 +26,7 @@ import { AUTHOR, AUTHOR_LINE } from "@/lib/author";
  * all Steps: it changes location, breadth and text (morph), instead of disappearing and reappearing.
  * - Progress is a bar that pulls in a springy manner.
  */
-type Step = "willkommen" | "name" | "art" | "ki" | "erinnerungen" | "firmenwissen" | "fertig";
+type Step = "willkommen" | "name" | "art" | "ki" | "budget" | "erinnerungen" | "firmenwissen" | "fertig";
 
 const SPRING = { type: "spring", stiffness: 260, damping: 30, mass: 0.9 } as const;
 
@@ -44,6 +45,12 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   const [knopf, setKnopf] = useState<ButtonState>("bereit");
   const [error, setError] = useState<string | null>(null);
   const quiet = useReducedMotion();
+  const money = useMoney();
+  const budget = useWorkBudget();
+  const [budgetChoice, setBudgetChoice] = useState<string | null>(null);
+  const currentBudget = budget.data?.monthlyUsd ?? null;
+  const chosenBudget = budgetChoice ?? (currentBudget === null ? null : String(currentBudget));
+  const budgetAmount = chosenBudget === null ? null : readAmount(chosenBudget);
   // The reminder import reports what the main button should do (split, take over) – otherwise it is
   // called "Skippe" or "Next".
   const importControls = useRef<ImportControls>(null);
@@ -52,7 +59,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
   useEffect(() => { sessionStorage.removeItem("lukas_einrichtung_weiter"); }, []);
 
   const steps: Step[] = useMemo(
-    () => ["willkommen", "name", "art", "ki", "erinnerungen", ...(profile.art === "selbststaendig" ? (["firmenwissen"] as const) : []), "fertig"],
+    () => ["willkommen", "name", "art", "ki", "budget", "erinnerungen", ...(profile.art === "selbststaendig" ? (["firmenwissen"] as const) : []), "fertig"],
     [profile.art],
   );
   const index = Math.max(0, steps.indexOf(step));
@@ -71,6 +78,13 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
     setKnopf("laedt"); setError(null);
     try { await api("/lukas/profil", { method: "PUT", body: profile }); next(); }
     catch (e) { setError(e instanceof Error ? apiMessage(e.message, t) : t("Saving failed")); setKnopf("bereit"); }
+  };
+
+  // Only this click approves the amount. The suggestion alone changes nothing.
+  const approveBudget = async () => {
+    setKnopf("laedt"); setError(null);
+    if (await budget.save({ monthlyUsd: budgetAmount, dailyUsd: budget.data?.dailyUsd ?? null })) { setBudgetChoice(null); next(); }
+    else setKnopf("bereit");
   };
 
   const complete = async () => {
@@ -103,6 +117,10 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
       case "name": return { text: t("Continue"), tun: next, aus: !(profile.name ?? "").trim() };
       case "art": return { text: t("Continue"), tun: () => void intermediateStorage(), aus: !profile.art };
       case "ki": return { text: aiConnected ? t("Continue") : t("Connect later"), tun: next };
+      case "budget":
+        if (budget.data?.separateAccount || (currentBudget && budgetAmount === currentBudget)) return { text: t("Continue"), tun: next };
+        if (chosenBudget === null) return { text: t("Decide later"), tun: next };
+        return { text: budgetAmount ? t("Allow {amount} per month", { amount: money(budgetAmount) }) : t("Continue"), tun: () => void approveBudget(), aus: !budgetAmount };
       case "erinnerungen": return importState.aktion
         ? { text: importState.aktion.text, tun: () => importControls.current?.weiter(), aus: importState.aktion.aus, laedt: importState.laedt }
         : { text: supplied ? t("Continue") : t("Skip"), tun: next };
@@ -142,8 +160,9 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                     {step === "name" && number(1)}
                     {step === "art" && number(2)}
                     {step === "ki" && number(3)}
-                    {step === "erinnerungen" && number(4, true)}
-                    {step === "firmenwissen" && number(5, true)}
+                    {step === "budget" && number(4, true)}
+                    {step === "erinnerungen" && number(5, true)}
+                    {step === "firmenwissen" && number(6, true)}
                     {step === "fertig" && t("Done")}
                   </motion.p>
                 </AnimatePresence>
@@ -224,6 +243,18 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                     </div>
                   )}
 
+                  {step === "budget" && (
+                    <div className="einrichtung-form">
+                      <h2>{t("How much may I spend on my own?")}</h2>
+                      <p className="einrichtung-text">{t("Scheduled tasks and goals use AI while you are away. Choose the most this may cost per month. I stop at that amount and tell you.")}</p>
+                      {budget.data?.separateAccount
+                        ? <p className="einrichtung-hinweis">{t("A separate spending account is configured on this server. It applies instead of a monthly amount.")}</p>
+                        : <AmountChoice value={chosenBudget} onChange={setBudgetChoice} suggested={budget.data?.suggestedUsd ?? 20} />}
+                      <p className="einrichtung-hinweis">{t("This covers AI costs only, never purchases or transfers. Our chat works without it. Without an amount I do no paid work on my own.")}</p>
+                      {budget.error && <p role="alert" className="ki-fehler">{budget.error}</p>}
+                    </div>
+                  )}
+
                   {step === "erinnerungen" && (
                     <div className="einrichtung-form">
                       <h2>{t("Bring your memories?")}</h2>
@@ -250,6 +281,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                       <ul className="einrichtung-zusammenfassung">
                         {[
                           profile.art === "selbststaendig" ? `${t("Self-employed")}${profile.firma ? ` · ${profile.firma}` : ""}` : t("Personal #2"),
+                          ...(currentBudget ? [t("{amount} per month for autonomous work", { amount: money(currentBudget) })] : []),
                           ...(supplied > 0 ? [t("{n} memories imported", { n: supplied })] : []),
                           ...(knowledge > 0 ? [t("{n} company knowledge entries", { n: knowledge })] : []),
                         ].map((text, i) => (

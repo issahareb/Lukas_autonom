@@ -3,6 +3,7 @@
 import { libMemoryRetrievalMessages as localizedCopy } from "../locales/de";
 import { prioritizeReferences } from "@workspace/lukas-core/agent/work-references";
 import { reserveDirectAttempt, SpendingDenied } from "@workspace/lukas-core/usage/direct-spend";
+import { estimateTokens, type EmbeddingCharge } from "@workspace/lukas-core/usage/work-budget";
 import { searchApproved } from "../../../../lib/lukas-core/src/agent/memory-relevance";
 import { queryWords, prepareMemoryQuery, stem } from "./memory-relevance";
 import { projectMemory } from "./project-context";
@@ -54,7 +55,9 @@ async function embed(texts: string[], background = false): Promise<number[][] | 
   if (!key || texts.length === 0) return null;
   try {
     const input = texts.slice(0, 128).map(cleanKnowledge);
-    await reserveDirectAttempt("voyage", VOYAGE_MODEL, input.length, "memory", background);
+    let charge: EmbeddingCharge | undefined;
+    await reserveDirectAttempt("voyage", VOYAGE_MODEL, input.length, "memory", background,
+      { inputTokens: estimateTokens(input), held: (value) => { charge = value; } });
     const res = await fetch("https://api.voyageai.com/v1/embeddings", {
       redirect: "error",
       method: "POST",
@@ -66,7 +69,8 @@ async function embed(texts: string[], background = false): Promise<number[][] | 
       logger.warn({ status: res.status }, "Voyage embedding failed");
       return null;
     }
-    const data = (await res.json()) as { data?: Array<{ index?: number; embedding: number[] }> };
+    const data = (await res.json()) as { data?: Array<{ index?: number; embedding: number[] }>; usage?: { total_tokens?: number } };
+    await charge?.settle(data.usage?.total_tokens);
     if (!Array.isArray(data.data) || data.data.length !== input.length) return null;
     const vectors: number[][] = [];
     for (const item of data.data) {

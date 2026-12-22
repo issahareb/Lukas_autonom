@@ -1031,6 +1031,39 @@ export type LoginLukasOpenrouterBody = { [key: string]: unknown };
  */
 export type UpdateLukasBetriebBody = { [key: string]: unknown };
 
+/**
+ * Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them.
+ */
+export type UpdateWorkBudgetBodyRates = {[key: string]: {
+  /**
+     * @minimum 0
+     * @maximum 10000
+     */
+  inputUsd: number;
+  /**
+     * @minimum 0
+     * @maximum 10000
+     */
+  outputUsd: number;
+}};
+
+export type UpdateWorkBudgetBody = {
+  /**
+     * @minimum 0
+     * @maximum 100000
+     * @nullable
+     */
+  monthlyUsd: number | null;
+  /**
+     * @minimum 0
+     * @maximum 100000
+     * @nullable
+     */
+  dailyUsd?: number | null;
+  /** Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them. */
+  rates?: UpdateWorkBudgetBodyRates;
+};
+
 export type ListFirmenwissenParams = {
 /**
  * @maxLength 40

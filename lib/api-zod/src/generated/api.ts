@@ -465,6 +465,41 @@ export const UpdateLukasBetriebResponse = zod.unknown()
 
 
 /**
+ * @summary Get the monthly budget for work that Lukas starts alone
+ */
+export const GetWorkBudgetResponse = zod.unknown()
+
+
+/**
+ * @summary Approve, change or withdraw the monthly budget. No Lukas tool can call this operation.
+ */
+export const updateWorkBudgetBodyMonthlyUsdMin = 0;
+export const updateWorkBudgetBodyMonthlyUsdMax = 100000;
+
+export const updateWorkBudgetBodyDailyUsdMin = 0;
+export const updateWorkBudgetBodyDailyUsdMax = 100000;
+
+export const updateWorkBudgetBodyRatesInputUsdMin = 0;
+export const updateWorkBudgetBodyRatesInputUsdMax = 10000;
+
+export const updateWorkBudgetBodyRatesOutputUsdMin = 0;
+export const updateWorkBudgetBodyRatesOutputUsdMax = 10000;
+
+
+
+export const UpdateWorkBudgetBody = zod.object({
+  "monthlyUsd": zod.number().min(updateWorkBudgetBodyMonthlyUsdMin).max(updateWorkBudgetBodyMonthlyUsdMax).nullable(),
+  "dailyUsd": zod.number().min(updateWorkBudgetBodyDailyUsdMin).max(updateWorkBudgetBodyDailyUsdMax).nullish(),
+  "rates": zod.record(zod.string(), zod.object({
+  "inputUsd": zod.number().min(updateWorkBudgetBodyRatesInputUsdMin).max(updateWorkBudgetBodyRatesInputUsdMax),
+  "outputUsd": zod.number().min(updateWorkBudgetBodyRatesOutputUsdMin).max(updateWorkBudgetBodyRatesOutputUsdMax)
+})).optional().describe('Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them.')
+})
+
+export const UpdateWorkBudgetResponse = zod.unknown()
+
+
+/**
  * @summary List company knowledge entries, optionally filtered by category
  */
 export const listFirmenwissenQueryBereichMax = 40;

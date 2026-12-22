@@ -119,9 +119,10 @@ Eine kopierte Information kann länger bestehen oder den Kontext wechseln.
   Ein positiver Grenzwert kann weitere autonome Starts verhindern. Direkte
   Betreiberanfragen bleiben davon ausgenommen. Setze bei einem kostenpflichtigen
   lokalen Vermittler `LUKAS_LOCAL_BILLABLE=true`.
-- Kostenpflichtige autonome Modellaufrufe brauchen `LUKAS_SPEND_ACCOUNT` und ein aktives
-  Datenbankkonto mit Guthaben, Ablaufzeit und [Grenzen je Modell](../engineering/BUDGET.md).
-  Bei einem Abbruch bleibt die Reservierung bestehen. Mit `LUKAS_FREE_LOCAL_ROUTE`
+- Kostenpflichtige autonome Modellaufrufe brauchen einen [Monatsbetrag](../engineering/BUDGET.md#monthly-budget),
+  den du in den Einstellungen erlaubst. Für feste Grenzen je Modell setzt du `LUKAS_SPEND_ACCOUNT`
+  und richtest ein [getrenntes Konto](../engineering/BUDGET.md#provisioning-a-dedicated-account) ein.
+  Bei unklaren Kosten bleibt die Reservierung bestehen. Mit `LUKAS_FREE_LOCAL_ROUTE`
   kannst du ein kostenloses lokales Modell freigeben. Mit `LUKAS_REQUIRE_MODEL_BUDGET=true`
   verlangst du die Freigabe auch für interaktive Modellanfragen.
 - Setze getrennte Anbieter- und Infrastrukturlimits. Direkte API-Clients, Telefonie

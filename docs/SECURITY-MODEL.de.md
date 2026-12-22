@@ -215,8 +215,8 @@ für etwas, das es nicht ist.
 4. **Tokenlimits und Geldbeträge sind verschiedene Grenzen.** Das
    Zugbudget `LUKAS_TURN_TOKEN_BUDGET` und der Tageszähler erfassen
    Verbrauch. Mit `LUKAS_TAGESBUDGET_STOPP` lässt sich eine zusätzliche
-   Sperre setzen. Bezahlte autonome Arbeit braucht ein eingerichtetes
-   Ausgabenkonto mit Obergrenzen. Für interaktive Anfragen lässt sich
+   Sperre setzen. Bezahlte autonome Arbeit braucht einen
+   von dir erlaubten Monatsbetrag oder ein eigenes Ausgabenkonto. Für interaktive Anfragen lässt sich
    das ebenfalls über `LUKAS_REQUIRE_MODEL_BUDGET=true` verlangen.
    Setze zusätzlich Limits beim Anbieter. Siehe die
    [Ausgabenregeln](engineering/BUDGET.md).

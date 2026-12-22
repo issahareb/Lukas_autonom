@@ -20,6 +20,7 @@ import phoneRouter from "./phone";
 import telefonAnfragenRouter from "./phone-enquiries";
 import notstoppRouter from "./emergency-stop";
 import plaeneRouter from "./plans";
+import workBudgetRouter from "./work-budget";
 
 import websiteAnalyticsRouter from "./website-analytics";
 import einrichtungRouter from "./setup-wizard";
@@ -52,6 +53,7 @@ router.use(mcpRouter);
 router.use(telefonAnfragenRouter);
 router.use(notstoppRouter);
 router.use(plaeneRouter);
+router.use(workBudgetRouter);
 router.use(rueckrufRouter);
 router.use(phoneRouter);
 

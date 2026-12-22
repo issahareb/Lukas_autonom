@@ -543,7 +543,7 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt, anbieterWechselErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
+        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt, anbieterWechselErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
         "401": { description: "Sign-in required" }
     put:
       operationId: updateLukasBetrieb
@@ -560,6 +560,49 @@ paths:
         "200": { description: "Saved settings in GET format" }
         "400": { description: "Invalid value" }
         "401": { description: "Sign-in required" }
+  /lukas/work-budget:
+    get:
+      operationId: getWorkBudget
+      tags: [lukas]
+      summary: "Get the monthly budget for work that Lukas starts alone"
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: "status, separateAccount, monthlyUsd, dailyUsd, suggestedUsd, spentUsd, heldUsd, todayUsd, remainingUsd, limitedBy, resetsAt, waitingJobs, models with the price in use, rates and pricesChecked. monthlyUsd is null until the operator approves an amount." }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Budget not readable" }
+    put:
+      operationId: updateWorkBudget
+      tags: [lukas]
+      summary: "Approve, change or withdraw the monthly budget. No Lukas tool can call this operation."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [monthlyUsd]
+              properties:
+                monthlyUsd: { type: [number, "null"], minimum: 0, maximum: 100000 }
+                dailyUsd: { type: [number, "null"], minimum: 0, maximum: 100000 }
+                rates:
+                  type: object
+                  description: "Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them."
+                  additionalProperties:
+                    type: object
+                    additionalProperties: false
+                    required: [inputUsd, outputUsd]
+                    properties:
+                      inputUsd: { type: number, minimum: 0, maximum: 10000 }
+                      outputUsd: { type: number, minimum: 0, maximum: 10000 }
+      responses:
+        "200": { description: "Saved budget in GET format" }
+        "400": { description: "Invalid amount or price" }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Budget not saved" }
   /lukas/firmenwissen:
     get:
       operationId: listFirmenwissen

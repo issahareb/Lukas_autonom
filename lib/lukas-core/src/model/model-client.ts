@@ -6,7 +6,8 @@ import { containsMedia, mediaForRoute, MediaError, onlyTextModel, isUnsupportedM
 import { filterCall } from "../prompt-filter";
 import { normalizeUsage } from "./usage";
 import { usageReceipt } from "../usage/methodology";
-import { observeRequestFrame, recordProviderReceipt, hasCallMeasurement, bookSingleReceipt, recordCallUsage, recordToolSchema, measureModelCall, hasActiveJob, withUsageJob } from "../usage/job";
+import { setTimeout as delay } from "node:timers/promises";
+import { observeRequestFrame, recordHttpStatus, recordProviderReceipt, hasCallMeasurement, bookSingleReceipt, recordCallUsage, recordToolSchema, measureModelCall, hasActiveJob, withUsageJob } from "../usage/job";
 import type OpenAI from "openai";
 import { openai } from "@workspace/integrations-openai-ai";
 import { logger } from "../logger";
@@ -21,7 +22,8 @@ import { restrictedView } from "./result-store.ts";
 import { CACHE_SEPARATOR, withoutSeparator, systemBlocks } from "./cache-marker";
 import { checkRoute } from "./route-policy";
 import { reserveModelAttempt } from "../usage/reservation";
-import { assertSpendingPolicy } from "../usage/spend-policy";
+import { assertSpendingPolicy, usesWorkBudget, WorkBudgetDenied } from "../usage/spend-policy";
+import { estimateTokens, reserveWork, type WorkCharge } from "../usage/work-budget.ts";
 import type { HoldReceipt } from "../usage/hold-receipt.ts";
 import { requestIdFrom, safeRequestId } from "../usage/reconcile.ts";
 import { missingUsageHook, dailyBudgetHooks } from "../hooks";
@@ -63,6 +65,8 @@ export type LukasModelResult = {
 type CallInput = {
   /** Optional operator-approved ceiling. A scoped call has exactly one route and no automatic retries. */
   attemptLimit?: import("../usage/reservation").AttemptLimit;
+  /** Set by callLukasModel once the monthly work budget holds the price of this request. */
+  workCharge?: WorkCharge;
   /*
    * Own provider lock (Enterprise: per customer) Then strictly only this provider, no fallback, no
    * storage with the provider (store: false).
@@ -568,11 +572,11 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }) : openai;
   const options = {
     signal: input.signal,
-    ...(input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+    ...(input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
   };
-  const response: any = input.onDelta
-    ? await openaiStream(client, request, options, input)
-    : await responsesRequest(client, request, options);
+  const response: any = await repeatRefused(!!input.workCharge, input.signal, () => input.onDelta
+    ? openaiStream(client, request, options, input)
+    : responsesRequest(client, request, options));
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
   for (const item of response.output ?? []) {
@@ -624,6 +628,20 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
  * without streaming), follows once the normal individual call.
  */
 let withoutReasoningSummary = false;
+/**
+ * The SDK's own retries also repeat requests that may already have been
+ * billed. Under a budget hold, only a definite refusal is tried again.
+ */
+async function repeatRefused<T>(enabled: boolean, signal: AbortSignal | undefined, send: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await send(); }
+    catch (err) {
+      const status = Number((err as { status?: unknown })?.status);
+      if (!enabled || attempt === 2 || ![429, 500, 503].includes(status)) throw err;
+      await delay(500 * 2 ** attempt, undefined, { signal });
+    }
+  }
+}
 async function responsesRequest(client: any, request: any, options: any) {
   try {
     const pending = client.responses.create(request, options);
@@ -739,6 +757,7 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
+  recordHttpStatus(response.status);
   if (!response.ok) throw new Error(`Anthropic ${response.status}: ${(await response.text()).slice(0, 1000)}`);
   const data = (input.onDelta
     ? await readAnthropicStream(response.body, safe(input.onDelta))
@@ -782,7 +801,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   checkRoute(input.route, input.dataCategory ?? input.quelle ?? "sonstige", base);
   const url = `${base.replace(/\/+$/, "")}/chat/completions`;
   const key = localApiKey();
-  assertSpendingPolicy(input.quelle, {model:input.route.model,base,key}, !!input.attemptLimit);
+  assertSpendingPolicy(input.quelle, {model:input.route.model,base,key}, !!(input.attemptLimit || input.workCharge));
 
   const body: any = {
     model: input.route.model,
@@ -811,6 +830,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
+  recordHttpStatus(response.status);
   let data: any;
   if (input.onDelta && response.ok) {
     data = chatStreamAlsAnswer(await readChatStream(response.body, safe(input.onDelta)));
@@ -880,6 +900,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
+  recordHttpStatus(response.status);
   if (!response.ok) {
     const raw = await response.text();
     if (!input.attemptLimit && input.onDelta && response.status === 400 &&
@@ -960,16 +981,36 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     input.signal?.throwIfAborted();
     checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? localBaseUrl() : undefined);
     if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
-    assertSpendingPolicy(input.quelle, route.provider === "local" ?
-      {model:route.model,base:localBaseUrl(),key:localApiKey() ?? input.providerKey} : undefined, !!input.attemptLimit);
+    const local = route.provider === "local" ?
+      {model:route.model,base:localBaseUrl(),key:localApiKey() ?? input.providerKey} : undefined;
+    const fromWorkBudget = !input.attemptLimit && usesWorkBudget(input.quelle, local);
+    assertSpendingPolicy(input.quelle, local, !!input.attemptLimit || fromWorkBudget);
     // A replacement model starts from the beginning: the displayed partial text is discarded.
     if (attempts++ > 0) {
       logger.info({ from: input.route.provider, to: route.provider, model: route.model }, "Modellersatz");
       safe(input.onDelta)({ art: "neu" });
     }
-    const prepared = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
+    const prepared: CallInput = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
     // Refusal must not trigger fallback. Each permitted fallback pays its own reservation.
     let hold: HoldReceipt | undefined;
+    // Every request below, including a repetition, pays from the monthly
+    // budget on its own. The hold uses the exact messages of this route.
+    const fund = async (limit: number) => {
+      if (!fromWorkBudget) return;
+      prepared.workCharge = await reserveWork(route,
+        estimateTokens({ messages: prepared.messages, tools: prepared.tools }), limit).catch(err => {
+        logger.warn({ err }, "Work budget not readable");
+        return undefined;
+      });
+      if (!prepared.workCharge) throw new WorkBudgetDenied();
+      // Cancelled before sending: nothing can have been billed.
+      if (input.signal?.aborted) await prepared.workCharge.settle({ failed: true, unreached: true });
+    };
+    if (fromWorkBudget) {
+      prepared.maxTokens = outputLimit(prepared);
+      await fund(prepared.maxTokens);
+      input.signal?.throwIfAborted();
+    }
     if (input.attemptLimit || process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
       prepared.maxTokens = outputLimit(prepared);
       await reserveModelAttempt(route, prepared.maxTokens, input.attemptLimit, receipt => { hold = receipt; });
@@ -978,7 +1019,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     const calls = (p: CallInput, phase: string) =>
       // Only counters enter the context telemetry, never the customer key or text.
       measureModelCall({ route: p.route, messages: p.messages, tools: p.tools, quelle: p.quelle,
-        hold, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
+        hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
         phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)
         : route.provider === "local" ? await callLocal(p)
@@ -999,6 +1040,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
           retrying = true;
           input.signal?.throwIfAborted();
           hold = undefined;
+          await fund(previous);
           if (process.env.LUKAS_SPEND_ACCOUNT !== undefined) {
             await reserveModelAttempt(route, previous, undefined, receipt => { hold = receipt; });
           }
@@ -1012,6 +1054,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       if (!result || (canRetry && isTruncated(result))) {
         retrying = true;
         hold = undefined;
+        await fund(increased);
         await reserveModelAttempt(route, increased, undefined, receipt => { hold = receipt; });
         input.signal?.throwIfAborted();
         logger.warn({ ...route, previous, increased }, "Cut-off output, one-time repetition");

@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch";
 import { Error as ErrorValue } from "@/components/page";
 import { api } from "@/lib/lukas-api";
 import { useLanguage, useT } from "@/lib/i18n";
+import { BUDGET_CHANGED } from "@/components/work-budget";
 
 /*
  * Operation: heartbeat, resting rate and optional premium escalation. Heartbeat = how often Lukas
@@ -16,7 +17,7 @@ import { useLanguage, useT } from "@/lib/i18n";
  * to work anyway.
  */
 export type RuntimeAnswer = {
-  autonomousSpending?: "missing" | "unavailable" | "local" | "available";
+  autonomousSpending?: "missing" | "exhausted" | "unavailable" | "local" | "available";
   betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean; anbieterWechselErlaubt?: boolean };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
   ruhetakt: { minuten: number; quelle: "variable" | "dashboard" };
@@ -42,7 +43,11 @@ function useRuntime() {
   const [saving, setSaving] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   useEffect(() => {
-    api<RuntimeAnswer>("/lukas/betrieb").then(setData).catch((e) => setError(e instanceof Error ? apiMessage(e.message, t) : t("Error")));
+    const load = () => api<RuntimeAnswer>("/lukas/betrieb").then(setData).catch((e) => setError(e instanceof Error ? apiMessage(e.message, t) : t("Error")));
+    void load();
+    // The budget card on the same page decides whether background work is paused.
+    window.addEventListener(BUDGET_CHANGED, load);
+    return () => window.removeEventListener(BUDGET_CHANGED, load);
   }, []);
   const set = async (field: string, valuesValue: Partial<RuntimeAnswer["betrieb"]>) => {
     setSaving(field); setError(null); setSaved(null);
@@ -179,7 +184,7 @@ export function HeartbeatSetting() {
   const idleValue: number | "herz" = idleRaw === 0 ? 0 : idleRaw <= heart ? "herz" : (IDLE.find((r) => r.min === idleRaw)?.min ?? "herz");
   const next = timeText(data?.naechsterHerzschlag, locale);
   const funding = data?.autonomousSpending;
-  const paused = funding === "missing" || funding === "unavailable";
+  const paused = funding === "missing" || funding === "exhausted" || funding === "unavailable";
   const heartOptions = HEART.some((h) => h.min === heart) ? HEART : [...HEART, { min: heart, de: `${heart} min` }].sort((a, b) => a.min - b.min);
 
   return (
@@ -196,11 +201,17 @@ export function HeartbeatSetting() {
       {paused && (
         <div className="mb-4 rounded-xl border border-border bg-muted/50 p-3 text-sm" role="status">
           <p>{funding === "missing"
-            ? t("No model budget is configured. Paid background work is paused.")
+            ? t("No monthly budget is set. Paid background work is paused.")
+            : funding === "exhausted"
+            ? t("The budget for autonomous work does not cover another run right now.")
             : t("No funded model route is available. Check the account, balance, expiry and route limits.")}</p>
-          <a className="mt-2 inline-flex font-medium underline underline-offset-4" href="https://github.com/issahareb/Lukas_autonom/blob/main/docs/engineering/BUDGET.md" target="_blank" rel="noopener noreferrer">
-            {t("Set up a budget")}
-          </a>
+          {funding === "unavailable" ? (
+            <a className="mt-2 inline-flex font-medium underline underline-offset-4" href="https://github.com/issahareb/Lukas_autonom/blob/main/docs/engineering/BUDGET.md" target="_blank" rel="noopener noreferrer">
+              {t("About the spending account")}
+            </a>
+          ) : (
+            <a className="mt-2 inline-flex font-medium underline underline-offset-4" href="#work-budget">{t("Set the budget")}</a>
+          )}
         </div>
       )}
       {funding === "local" && <p className="mb-3 text-sm text-muted-foreground">{t("Background work can use only the approved free local model.")}</p>}

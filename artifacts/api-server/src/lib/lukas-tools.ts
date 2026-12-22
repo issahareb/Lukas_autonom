@@ -517,7 +517,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     }
     case "plane_dauerauftrag": {
       const { createRecurringJob } = await import("./schedule");
-      try { const a = await createRecurringJob(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.`; }
+      try { const a = await createRecurringJob(input as { titel: unknown; auftrag: unknown; plan: unknown; zeitzone?: unknown }); const { scheduleHint } = await import("./work-budget"); return `Dauerauftrag #${a.id} "${a.titel}" angelegt: ${a.text}.${await scheduleHint()}`; }
       catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
     }
     case "create_goal": {

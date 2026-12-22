@@ -113,9 +113,10 @@ A copied fact may outlive that window or move into another context.
   `LUKAS_TAGESBUDGET_STOPP` defaults to 0 (off). A positive threshold can stop
   later autonomous starts. Direct operator requests are exempt from this stop.
   Set `LUKAS_LOCAL_BILLABLE=true` for a paid local proxy.
-- Paid autonomous model work requires `LUKAS_SPEND_ACCOUNT` and an active database
-  account with funds, an expiry and [per-route ceilings](../engineering/BUDGET.md).
-  Interrupted attempts keep their holds. An operator can name a single free
+- Paid autonomous model work requires a [monthly amount](../engineering/BUDGET.md#monthly-budget)
+  approved in the settings. For fixed ceilings per route, set `LUKAS_SPEND_ACCOUNT`
+  and provision a [dedicated account](../engineering/BUDGET.md#provisioning-a-dedicated-account).
+  Requests with unknown cost keep their reservation. An operator can name a single free
   loopback route in `LUKAS_FREE_LOCAL_ROUTE`. To require authorization for
   interactive model requests too, set `LUKAS_REQUIRE_MODEL_BUDGET=true`.
 - Set separate provider and infrastructure limits. Direct API clients, telephony

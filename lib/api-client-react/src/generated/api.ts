@@ -183,6 +183,7 @@ import type {
   UpdateMcpServerBody,
   UpdateTelefonAnfrage200,
   UpdateTelefonAnfrageBody,
+  UpdateWorkBudgetBody,
   UploadAttachmentsBody,
   Wartendes,
   Zugang,
@@ -2806,6 +2807,195 @@ export const useUpdateLukasBetrieb = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getUpdateLukasBetriebMutationOptions(options), queryClient);
+    }
+
+export const getGetWorkBudgetUrl = () => {
+
+
+
+
+  return `/api/lukas/work-budget`
+}
+
+/**
+ * @summary Get the monthly budget for work that Lukas starts alone
+ */
+export const getWorkBudget = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetWorkBudgetUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWorkBudgetQueryKey = () => {
+    return [
+    `/api/lukas/work-budget`
+    ] as const;
+    }
+
+
+export const getGetWorkBudgetQueryOptions = <TData = Awaited<ReturnType<typeof getWorkBudget>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkBudget>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWorkBudgetQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWorkBudget>>> = ({ signal }) => getWorkBudget({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWorkBudget>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetWorkBudgetQueryResult = NonNullable<Awaited<ReturnType<typeof getWorkBudget>>>
+export type GetWorkBudgetQueryError = ErrorType<void>
+
+
+export function useGetWorkBudget<TData = Awaited<ReturnType<typeof getWorkBudget>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkBudget>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkBudget>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkBudget>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkBudget<TData = Awaited<ReturnType<typeof getWorkBudget>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkBudget>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getWorkBudget>>,
+          TError,
+          Awaited<ReturnType<typeof getWorkBudget>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetWorkBudget<TData = Awaited<ReturnType<typeof getWorkBudget>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkBudget>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get the monthly budget for work that Lukas starts alone
+ */
+
+export function useGetWorkBudget<TData = Awaited<ReturnType<typeof getWorkBudget>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getWorkBudget>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetWorkBudgetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateWorkBudgetUrl = () => {
+
+
+
+
+  return `/api/lukas/work-budget`
+}
+
+/**
+ * @summary Approve, change or withdraw the monthly budget. No Lukas tool can call this operation.
+ */
+export const updateWorkBudget = async (updateWorkBudgetBody: UpdateWorkBudgetBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getUpdateWorkBudgetUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(updateWorkBudgetBody)
+  }
+);}
+
+
+
+
+
+export const getUpdateWorkBudgetMutationKey = () => ['updateWorkBudget'] as const;
+
+export const getUpdateWorkBudgetMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateWorkBudget>>, TError,UpdateWorkBudgetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateWorkBudget>>, TError,UpdateWorkBudgetMutationVariables, TContext> => {
+
+const mutationKey = getUpdateWorkBudgetMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateWorkBudget>>, UpdateWorkBudgetMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateWorkBudget(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateWorkBudgetMutationResult = NonNullable<Awaited<ReturnType<typeof updateWorkBudget>>>
+    export type UpdateWorkBudgetMutationBody = BodyType<UpdateWorkBudgetBody>
+    export type UpdateWorkBudgetMutationError = ErrorType<void>
+    export type UpdateWorkBudgetMutationVariables = {data: BodyType<UpdateWorkBudgetBody>}
+
+    /**
+ * @summary Approve, change or withdraw the monthly budget. No Lukas tool can call this operation.
+ */
+export const useUpdateWorkBudget = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateWorkBudget>>, TError,UpdateWorkBudgetMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateWorkBudget>>,
+        TError,
+        UpdateWorkBudgetMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateWorkBudgetMutationOptions(options), queryClient);
     }
 
 export const getListFirmenwissenUrl = (params?: ListFirmenwissenParams,) => {

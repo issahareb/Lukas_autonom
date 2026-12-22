@@ -2221,6 +2221,7 @@ export const libScheduleMessages = {
   createRecurringJobTitleOrderRequired: "Title and Order Required.",
   createRecurringJobNextRun: (value0: string, value1: string) => `${value0}, next run ${value1}`,
   executeRecurringJobsRunWithoutResult: "Run without result",
+  executeRecurringJobsBudgetEnded: "Interrupted: the budget for autonomous work does not cover the next step. Finished steps remain in place. You can raise the monthly budget in Settings. The next scheduled run stays planned.",
   historyDurableOrderBetreiberDoneNow: (value0: string, value1: string, value2: string) => `DURABLE ORDER of {{BETREIBER}} (${value0}): ${value1}
 
 ${value2}
@@ -2936,3 +2937,26 @@ export const routesWhatsappMessages = {
   sayHonestlyPleaseText: "Say this honestly and please text.",
   replyNothingCameOutMeRight: "Nothing came out of me right now — ask again?",
 } as const satisfies { [K in keyof typeof import("./de").routesWhatsappMessages]: typeof import("./de").routesWhatsappMessages[K] extends string ? string : typeof import("./de").routesWhatsappMessages[K] };
+
+export const workBudgetMessages = {
+  locale: "en-US",
+  missingSubject: "Autonomous work is waiting for a monthly budget",
+  exhaustedSubject: "The budget for autonomous work is used up",
+  unavailableSubject: "Autonomous work is paused",
+  missingReason: "You have not set a monthly budget for work that I start without you. I do not spend money on it without your approval.",
+  monthReason: (amount: string, reset: string) => `The monthly budget of ${amount} no longer covers further autonomous work. The next month starts on ${reset}, then work continues automatically.`,
+  dayReason: (amount: string) => `The daily limit of ${amount} has been reached. Work continues automatically tomorrow. The day changes at midnight UTC.`,
+  unavailableReason: "The separately provisioned spending account has expired, is locked, used up or cannot be reached.",
+  waitingJobs: (titles: string) => `These scheduled tasks are due and waiting:\n${titles}`,
+  waitingGoals: "Work on your goals is waiting.",
+  next: "Set the amount under Settings → Budget for autonomous work. It covers AI costs only, not purchases or transfers. Our chat keeps working regardless. Once the budget allows it, I run each due task once.",
+  unavailableNext: "Please check the spending account on the server. Our chat keeps working regardless.",
+  scheduleMissing: "Note: the operator has not set a monthly budget for autonomous work yet. The scheduled task does not run until then. Say so clearly and point to Settings → Budget for autonomous work. You cannot set the budget yourself.",
+  schedulePaused: "Note: the budget for autonomous work is currently too low. The scheduled task runs once there is budget again. Say so clearly. You cannot change the budget yourself.",
+} as const satisfies { [K in keyof typeof import("./de").workBudgetMessages]: typeof import("./de").workBudgetMessages[K] extends string ? string : typeof import("./de").workBudgetMessages[K] };
+
+export const routesWorkBudgetMessages = {
+  notReadable: "The budget could not be loaded.",
+  notSaved: "The budget could not be saved.",
+  invalid: "Please enter valid amounts in US dollars.",
+} as const satisfies { [K in keyof typeof import("./de").routesWorkBudgetMessages]: typeof import("./de").routesWorkBudgetMessages[K] extends string ? string : typeof import("./de").routesWorkBudgetMessages[K] };
