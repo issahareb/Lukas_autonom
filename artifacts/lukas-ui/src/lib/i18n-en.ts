@@ -2334,7 +2334,6 @@ export const EN: Record<string, string> = {
   "Jetzt ein Foto machen": "Take a photo now",
   "PDF, Text und andere Dokumente, je bis 20 MB": "PDF, text and other documents, up to 20 MB each",
   "Dateien oder Plugins hinzufügen": "Add files or plugins",
-  "Plugins": "Plugins",
   "Plugins konnten nicht geladen oder geändert werden. Bitte versuche es erneut.": "Could not load or change plugins. Please try again.",
   "Noch kein Plugin verbunden.": "No plugin connected yet.",
   "In allen Gesprächen aktiv": "Active in all conversations",
