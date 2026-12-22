@@ -17,6 +17,7 @@ export const apiErrorKeys = new Map<string, string>([
   ["Invalid attachment ID.","Die Anhangs-ID ist ungültig."],
   ["Maximum 128 MiB per video or batch and 20 MiB per other file.","Maximal 128 MiB pro Video und Upload, 20 MiB pro anderer Datei."],
   ["Select up to five files at a time.","Wähle höchstens fünf Dateien auf einmal."],
+  ["Too many requests. Try again shortly.","Zu viele Anfragen — kurz warten."],
   ["Upload failed","Upload fehlgeschlagen"],
   ["Invalid SMS ID.", "Ungültige SMS-ID."],
   ["No matching open notification.", "Kein passender offener Hinweis."],

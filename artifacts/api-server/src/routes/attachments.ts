@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesAttachmentsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import { attachmentContent, positiveId, previewable } from "../lib/attachment-content";
 import multer from "multer";
 import { randomUUID } from "node:crypto";
@@ -85,7 +86,18 @@ function receiveFiles(directory: string) {
   return multer({ storage, limits: { fileSize: MAX_VIDEO_BYTES, files: 5, fields: 0, parts: 6 } }).array("files", 5);
 }
 
-router.post("/attachments/:conversationId", async (req, res) => {
+// This is an authenticated single-owner route. Share the allowance across
+// conversations and reject excess uploads before DB access or temporary files.
+const uploadLimit = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  keyGenerator: () => "owner-uploads",
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { code: "UPLOAD_RATE", error: "Too many requests. Try again shortly." },
+});
+
+router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
   let directory: string | undefined;
   try {
     const conversationId = positiveId(req.params.conversationId);

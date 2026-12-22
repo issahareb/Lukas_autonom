@@ -46,6 +46,7 @@ Set `LUKAS_VIDEO_MAX_REQUESTS` to a nonnegative integer for an optional ceiling 
 
 ## Limits and failure handling
 
+- Personal chat accepts 20 upload attempts per minute per server process, shared across conversations. Further attempts return HTTP 429 and a Retry-After header. Downloads and seeking remain available.
 - Five attachments per upload, up to 128 MiB per video and per upload in total. Other attachments retain their 20 MiB limit. Check reverse proxy limits and timeouts separately. The server stores large videos in PostgreSQL chunks after migration `0042_attachment_chunks.sql`. Include the chunks in storage and backup planning.
 - One video stream excluding cover images, up to four audio tracks, 600 seconds, 36,000 frames, and 33,554,432 source pixels per frame. Temporary media processing also has per-process time limits. Final evidence is capped at 180,000 characters per video. A model or the configured turn limits can stop processing earlier.
 - An absent track is reported as absent. Unsupported audio, partial frame responses, a metadata/count mismatch, unreadable media, cancellation or exhausted limits stop the review. No partial timeline is presented as complete. Provider observation requests have no automatic fallback or retries. Resubmitting can incur fresh costs.

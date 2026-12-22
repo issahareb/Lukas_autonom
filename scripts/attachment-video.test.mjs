@@ -242,5 +242,21 @@ test(
     assert.equal((await upload([note, clip])).status, 500);
     assert.equal((await pool.query("SELECT count(*)::int AS n FROM lukas_attachment_chunks")).rows[0].n, 0);
     assert.equal((await (await fetch(url + "1")).json()).length, 1);
+    // Rejected POSTs count too. Changing the conversation cannot reset the
+    // owner allowance. GETs remain usable during the cooldown.
+    let limited;
+    for (let i = 0; i <= 20; i++) {
+      const probe = await fetch(url + "0", { method: "POST" });
+      if (probe.status === 429) { limited = probe; break; }
+      assert.equal(probe.status, 400);
+      await probe.text();
+    }
+    assert.ok(limited);
+    assert.ok(Number(limited.headers.get("retry-after")) > 0);
+    assert.equal((await limited.json()).code, "UPLOAD_RATE");
+    assert.equal((await upload([note], 2)).status, 429);
+    const untouched = await fetch(url + "2");
+    assert.equal(untouched.status, 200);
+    assert.deepEqual(await untouched.json(), []);
   },
 );
