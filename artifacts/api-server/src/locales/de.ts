@@ -1894,7 +1894,7 @@ Dieser Link stammt aus fremden Inhalten. Die Antwort landet in Lukas' Kontext.`,
   checkPolicyNotExecutedAuthorisationWouldToo: "Nicht ausgeführt. Die Freigabe wäre zu groß, um alle Angaben anzuzeigen. Bitte kürze die Eingabe.",
   checkPolicyAuthorisationHasAlreadyBeenUsed: "Diese Freigabe wurde bereits verwendet. Für eine Wiederholung ist ein neuer Auftrag nötig.",
   checkPolicyNotRunningClassifiedRequiresBetreibers: (value0: string, value1: string) => `NICHT ausgeführt — "${value0}" ist als ${value1} eingestuft und braucht {{BETREIBERS}} ausdrückliche Freigabe. `,
-  checkPolicyRequestNowDashboardUnderApprovals: (value0: string) => `Eine Anfrage (#${value0}) liegt jetzt im Dashboard unter "Freigaben". `,
+  checkPolicyRequestNowDashboardUnderApprovals: (value0: string) => `Eine Anfrage (#${value0}) liegt jetzt im Dashboard unter "Freigaben". In einem Dashboard-Chat steht sie dort zusätzlich als Karte mit Vorschau. `,
   checkPolicySayBetreiberWhatReUp: "Sag {{BETREIBER}}, was du vorhast und warum, und bitte ihn, es dort freizugeben. ",
   checkPolicyNotTryCircumventViaAnother: "Versuche NICHT, das über ein anderes Tool zu umgehen.",
 } as const;
@@ -2619,6 +2619,7 @@ export const middlewaresSafeguardsMessages = {
 } as const;
 
 export const routesAnthropicMessages = {
+  chosenModelNotConnected: "Dieses Modell ist nicht mehr verbunden. Wähle im Chat ein anderes oder „Auto“.",
   idInvalid: "id ungültig",
   answerNotFound: "Antwort nicht gefunden",
   assessmentNotStored: "Bewertung nicht gespeichert",

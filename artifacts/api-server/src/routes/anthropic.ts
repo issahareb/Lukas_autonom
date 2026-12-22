@@ -3,7 +3,7 @@
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
 import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe } from "../locales/de";
-import { libSmsMessages as smsEn, dayMessages as dayEn } from "../locales/en";
+import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn } from "../locales/en";
 import { parseDayCommand, saveDayReply } from "../lib/day-briefing";
 import { parseSmsStatusQuestion } from "../lib/sms-status-question";
 import { saveSmsStatusReply } from "../lib/sms-status-read";
@@ -41,8 +41,11 @@ import { extractVideoFrames } from "../lib/video-frames";
 import { markCurrentInput } from "../lib/memory-evidence";
 import { operatorName } from "../lib/operator";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
-import { routeLukasModel, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
-import { callLukasModel } from "../lib/ai/model-client";
+import { chosenRoute, routeLukasModel, directRoute, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
+import { isEffort } from "../../../../lib/lukas-core/src/model/reasoning";
+import { isModelSpec } from "../../../../lib/lukas-core/src/model/model-selection";
+import { providerConnected } from "../lib/model-catalog";
+import { callLukasModel, requestEffort, type LukasModelResult } from "../lib/ai/model-client";
 import type { StreamDelta } from "../../../../lib/lukas-core/src/model/stream";
 import { selfImage } from "../lib/self-image";
 import { MAX_NEXT_HINTS, NEXT_HINT, worksUnfinished } from "../lib/resume-work";
@@ -56,6 +59,9 @@ import { AgentLoop } from "../lib/agent-loop";
 import { withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
 import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
+import { approvedCall } from "../lib/approved-call";
+import { createThoughtTranslator, thoughtLanguage, translationMessages } from "../lib/thought-language";
+import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
 
@@ -310,6 +316,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       return void res.status(400).json({ error: "Invalid attachment selection." });
     }
     const selected: number[] = attachmentIds ?? [];
+    // Model and thinking level from the message bar. Missing or "auto": Lukas decides by task.
+    const { modell: wantedModel = "auto", denktiefe: wantedEffort = "auto" } = req.body;
+    if (wantedEffort !== "auto" && !isEffort(wantedEffort)) return void res.status(400).json({ error: "Invalid thinking level." });
+    if (wantedModel !== "auto" && (!isModelSpec(wantedModel) || !providerConnected(wantedModel))) {
+      return void res.status(400).json({ error: (req.body.sprache === "en" ? english : localizedCopy).chosenModelNotConnected });
+    }
+    const chosenModel: string | undefined = wantedModel === "auto" ? undefined : wantedModel.trim();
+    const fixedEffort = isEffort(wantedEffort) ? wantedEffort : undefined;
     try { markJob(String(content), req.body.fallstudie); }
     catch { jobStatus("abgebrochen"); return void res.status(400).json({ error: localizedCopy.invalidCaseStudySeriesCase }); }
     res.setHeader("X-Lukas-Auftrag", currentJobId() ?? "");
@@ -503,22 +517,47 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let roundsThoughts: string[] = [];
     const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
     const answerStream=createVerifiedStream(receiptBook,delta=>send({delta}));
-    const reasoningStream=createVerifiedStream(receiptBook,reasoning=>send({denken: reasoning}));
+    // Thoughts appear in the language of the dashboard.
+    const language = thoughtLanguage(req.body.sprache);
+    let currentRoute: ReturnType<typeof routeLukasModel> | undefined;
+    const thoughts = createThoughtTranslator({
+      language,
+      send: reasoning => send({ denken: reasoning }),
+      translate: async (text, target) => {
+        // Thoughts can hold private details: never hand them to another provider.
+        const small = directRoute("fast");
+        const route = currentRoute && currentRoute.provider !== small.provider ? currentRoute : small;
+        const result = await callLukasModel({
+          quelle: "ausgabe", route, messages: translationMessages(text, target), maxTokens: 2000,
+          signal: AbortSignal.timeout(12_000),
+        });
+        return result.toolCalls.length || !reviewComplete(result.finishReason) ? "" : result.content;
+      },
+    });
+    const translations: Array<Promise<void>> = [];
+    const reasoningStream=createVerifiedStream(receiptBook,reasoning=>thoughts.append(reasoning));
     const streamDeltas = (d: StreamDelta) => {
       // A secret may span arbitrary delta boundaries. Only emit the masked
       // complete answer in isolated mode. Progress and done events remain.
       if (isolated) return;
-      if (d.art === "neu") {answerStream.reset();reasoningStream.reset();roundsThoughts=[];send({ neustart: true });}
+      if (d.art === "neu") {answerStream.reset();reasoningStream.reset();thoughts.reset();roundsThoughts=[];send({ neustart: true });}
       else if (d.art === "denken") { if (d.text) { roundsThoughts.push(d.text); reasoningStream.append(d.text); } }
       else if (d.text) answerStream.append(d.text);
     };
     const thoughtsStore = (intermediateText?: string) => {
       if (isolated || (imageMissing && !sentImage)) return;
-      const text = [roundsThoughts.join("").trim(), intermediateText?.trim() ?? ""].filter(Boolean).join("\n\n");
+      const result = (thinking: string) => {
+        const text = [thinking.trim(), intermediateText?.trim() ?? ""].filter(Boolean).join("\n\n");
+        const checked = text && checkFinalAnswer(text,outcomes,"",receiptBook);
+        return checked.length > 8000 ? checked.slice(0, 8000) + "\n\n[…]" : checked;
+      };
+      const text = result(roundsThoughts.join(""));
       roundsThoughts = [];
+      const translated = thoughts.round();
       if (text) {
-        const checked=checkFinalAnswer(text,outcomes,"",receiptBook);
-        stepsValue.push({ tool: "gedanke", input: "", result: checked.length > 8000 ? checked.slice(0, 8000) + "\n\n[…]" : checked, ok: true, ms: 0 });
+        const step: ToolStep = { tool: "gedanke", input: "", result: text, ok: true, ms: 0 };
+        stepsValue.push(step);
+        if (translated) translations.push(translated.then(done => { step.result = result(done) || step.result; }, () => undefined));
       }
     };
 
@@ -535,8 +574,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let sentImage = false;
     const failedAttempts = new FailedAttempts();
     let offeredTools = await allLukasTools(routingTask, undefined, { stabilKey: `chat-${convId}`, publicResearch: guided });
-    while (loop.canContinue() && !stoppedValue()) {
-      const iteration = loop.nextRound();
+    // Allowed on the card in this chat: run exactly that action first, then let the model go on.
+    const approved = await approvedCall(req.body.freigabe, convId);
+    if (approved) offeredTools = mergeDiscoveredTools(offeredTools, await allLukasTools(undefined, [approved.tool]), blockedTools);
+    /** The task sets the profile. A model chosen by hand replaces only the model. */
+    const routeNow = (iteration: number) => {
       const route = routeLukasModel({
         userText: routingInput,
         previousUserText: routingTask,
@@ -545,18 +587,27 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         usedTools,
         iteration,
       });
+      return chosenModel ? chosenRoute(chosenModel, route.profile) : route;
+    };
+    const depth = () => fixedEffort ? { fixedEffort }
+      : { adaptiveEffort: true, ...(failedRounds >= 2 ? { effort: "high" as const } : {}) };
+    while (loop.canContinue() && !stoppedValue()) {
+      const iteration = loop.nextRound();
+      const route = routeNow(iteration);
       // Heavy task and allowed by the operator: the strongest model for the rest of the train.
-      const premium = escalatedRoute(route, { fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
+      const premium = chosenModel ? null : escalatedRoute(route, { fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
       if (premium) {
         const spec = `${premium.provider}:${premium.model}`;
         if (escalatedOn !== spec) {
           escalatedOn = spec;
           logger.info({ conversationId: convId, von: `${route.provider}:${route.model}`, auf: spec, grund: premium.reason }, "Escalation to premium model");
-          stepsValue.push({ tool: "gedanke", input: "", result: localizedCopy.heavyTaskSwitch(`${premium.reason.replace(/^Eskalation \(|\)$/g, "")}`, `${spec}`), ok: true, ms: 0 });
-          send({ denken: localizedCopy.denkenChangeTaskHard(`${spec}`) });
+          stepsValue.push({ tool: "gedanke", input: "", result: (language === "en" ? english : localizedCopy).heavyTaskSwitch(`${premium.reason.replace(/^Eskalation \(|\)$/g, "")}`, `${spec}`), ok: true, ms: 0 });
+          send({ denken: (language === "en" ? english : localizedCopy).denkenChangeTaskHard(`${spec}`) });
         }
       }
       const roundsRoute = premium ?? route;
+      currentRoute = roundsRoute;
+      const replay = approved && iteration === 1 ? approved : null;
       // Do not stream a direct sight claim before the omission guard runs.
       const onDelta = imagesSeen && onlyTextModel(roundsRoute) ? undefined : streamDeltas;
 
@@ -566,11 +617,17 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       send({ runde: iteration });
       answerStream.reset();
       reasoningStream.reset();
-      const result = await withChatCancellation(convId, signal => callLukasModel({
+      const result: LukasModelResult | undefined = replay ? {
+        content: "", finishReason: "tool_calls", route: roundsRoute,
+        toolCalls: [{ id: `call_approval_${replay.id}`, name: replay.tool, arguments: JSON.stringify(replay.input) }],
+      } : await withChatCancellation(convId, signal => callLukasModel({
         signal,
         quelle: "chat",
         cacheKey: `lukas-${convId}`,
         route: roundsRoute,
+        // A chosen model is never replaced silently.
+        allowFallback: !chosenModel,
+        ...depth(),
         tools: receiptChecked ? correction.tools : offeredTools,
         messages: convo,
         onDelta: receiptChecked ? undefined : onDelta,
@@ -592,7 +649,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const used = result.route ?? roundsRoute;
       if (result.ausgelasseneWerkzeugbilder) imageMissing = true;
       if (result.sentImage) sentImage = true;
-      send({ modell: `${used.provider}:${used.model}` });
+      if (!replay) send({
+        modell: `${used.provider}:${used.model}`, denktiefe: requestEffort({ route: used, ...depth() }) ?? null,
+        auto: { modell: !chosenModel, denktiefe: !fixedEffort },
+      });
 
       loop.recordUsage(result.usage);
       // The correction request exists solely to fix wording. Even a provider
@@ -615,7 +675,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           if(decision.status==="correct"){
             receiptChecked = true;
             lastRound=result.content;
-            send({ neustart: true });
+            send({ neustart: true, phase: "pruefen" });
             logger.warn({ conversationId: convId, unbelegt: decision.missing, usedTools }, "Unverified action claim: read-only correction");
             recordDebugEvent("erfolgsbeleg", `Unbelegt: ${decision.missing.join(", ")}`);
             convo.push({ role: "assistant", content: result.content });
@@ -671,9 +731,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const toolMessages = await runToolBatch(result.toolCalls, async (toolCall) => {
         let message: OpenAI.Chat.Completions.ChatCompletionMessageParam;
         usedTools.push(toolCall.name);
-        send({ tool: protectWorkspaceText(toolCall.name) });
-
         const checked = validateToolCall(toolCall, offeredTools, failedAttempts);
+        // Same masking as the finished step, so the running line can already say what it works on.
+        const running = toolStep(toolCall.name, "error" in checked ? {} : checked.input, "", true, 0);
+        send({ tool: running.tool, input: running.input });
+
         if ("error" in checked) {
           await finishWorkStep(toolCall, checked.error);
           stepsValue.push(showStep(toolCall.name, {}, checked.error, false, 0, send));
@@ -869,14 +931,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           signal,
           quelle: "chat",
           cacheKey: `lukas-${convId}`,
-          route: routeLukasModel({
-            userText: routingInput,
-            previousUserText: routingTask,
-            hasAttachments: pendingAttachments.length > 0 || imagesSeen,
-            attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
-            usedTools,
-            iteration: loop.roundCount,
-          }),
+          route: routeNow(loop.roundCount),
+          allowFallback: !chosenModel,
+          ...depth(),
           messages: completionMessages(convo),
         }), loop.remainingMs());
         if (stoppedValue()) return await saveStoppedTurn();
@@ -942,6 +999,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     thoughtsStore();
     const sourceReport = sources?.review(answer, guided);
     if (sourceReport) stepsValue.push(sourceReport);
+    // The answer is already on the screen. Give running translations a moment, then save as is.
+    if (translations.length) await Promise.race([Promise.all(translations), new Promise(done => setTimeout(done, 6000))]);
     await db.insert(messages).values({
       conversationId: convId,
       role: "assistant",

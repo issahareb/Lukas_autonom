@@ -166,7 +166,7 @@ export async function readAnthropicStream(body: ReadableStream<Uint8Array> | nul
       const block = erg.content[e.index];
       if (block?.type === "tool_use") {
         try { block.input = json[e.index] ? JSON.parse(json[e.index]) : (block.input ?? {}); } catch { block.input = {}; }
-      }
+      } else if (block?.type === "thinking") onDelta({ art: "denken", text: "\n\n" });
     } else if (typeValue === "message_delta") {
       if (e.delta?.stop_reason) erg.stop_reason = e.delta.stop_reason;
       for (const [k, v] of Object.entries(e.usage ?? {})) if (v != null) erg.usage[k] = v;

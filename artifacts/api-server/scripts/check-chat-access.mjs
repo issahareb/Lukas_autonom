@@ -52,6 +52,7 @@ const modules = {
     export const conversations={name:'conversations',id:'id'};
     export const messages={name:'messages',conversationId:'conversationId',createdAt:'createdAt'};
     export const attachments={name:'attachments',conversationId:'conversationId',messageId:'messageId'};
+    export const approvals={name:'approvals',id:'id',conversationId:'conversationId',status:'status'};
     const state=globalThis.__chatAccessCheck;
     function chain(result){const c={then:(a,b)=>Promise.resolve(result).then(a,b)};
       for(const name of ['where','orderBy','limit','returning']) c[name]=()=>c; return c;}
@@ -93,7 +94,8 @@ export const withUsageJob=(_q,_id,fn)=>fn();
   'attachments': 'export const attachmentKind=()=>"text";',
   'video-frames': 'export const extractVideoFrames=async()=>({ok:false});',
   'conversation-memory': 'export const rememberAssistantMessage=()=>{}; export const rememberUserMessage=()=>{};',
-  'model-client': 'export const callLukasModel=input=>globalThis.__chatAccessCheck.model(input);',
+  'model-client': `export const callLukasModel=input=>globalThis.__chatAccessCheck.model(input);
+    export const requestEffort=()=>'medium';`,
   'voice-renderer': 'export const renderLukasVoice=async input=>input.draft;',
 };
 try {

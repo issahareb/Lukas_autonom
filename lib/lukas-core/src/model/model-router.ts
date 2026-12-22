@@ -177,6 +177,10 @@ export function routeLukasModel(input: RouteInput): ModelRoute {
   logger.info({ ...route, iteration: input.iteration ?? 0 }, "Lukas model route");
   return route;
 }
+/** A model somebody picked by hand. The task still sets the profile, and with it limits and tools. */
+export function chosenRoute(spec: string, profile: ModelProfile): ModelRoute {
+  return parseModelSpec(spec, profile, localizedCopy.chosenInChat);
+}
 export function routeLukasVoiceModel(): ModelRoute {
   return resolve(parseModelSpec(voiceField().spec, "fast", "optionale Ausgabepolitur"));
 }

@@ -15,13 +15,20 @@ import {
 import { modelChoiceNow, type ModelChoice, type ChoiceSlot } from "../../../../lib/lukas-core/src/model/model-selection";
 import { automaticChoice, setAutoChoice, autoChoiceNow, type AutoChoice } from "../../../../lib/lukas-core/src/model/auto-selection";
 import { premiumCandidates, setPremiumCandidates, atModelSwitch } from "../../../../lib/lukas-core/src/model/escalation";
+import { levelsFromAnthropic, levelsFromOpenRouter, reasoningLevels, setReasoningLevels, type Effort } from "../../../../lib/lukas-core/src/model/reasoning";
 import { catalogRate, setCatalogRates, type Rate } from "@workspace/lukas-core/usage/prices";
 import { logger } from "./logger";
 
 // Every model change due to the premium escalation is also in the server log.
 atModelSwitch((w) => logger.info({ modellWechsel: w }, "Model change through escalation"));
 
-export type CatalogModel = { id: string; name: string };
+export type CatalogModel = {
+  id: string; name: string;
+  /** Thinking levels a person can choose. Missing: the model has none. */
+  denken?: Effort[];
+  /** The provider says this model cannot call tools, so it cannot work as Lukas. */
+  ohneWerkzeuge?: true;
+};
 export type CatalogProvider = {
   id: LukasProvider;
   name: string;
@@ -79,6 +86,7 @@ async function loadModels(providerValue: LukasProvider): Promise<CatalogModel[]>
     const data = await getJson("https://api.anthropic.com/v1/models?limit=1000", {
       "x-api-key": env("ANTHROPIC_API_KEY")!, "anthropic-version": "2023-06-01",
     });
+    setReasoningLevels("anthropic", (data?.data ?? []).map((m: any) => [String(m.id), levelsFromAnthropic(m.capabilities)]));
     return (data?.data ?? []).map((m: any) => ({ id: String(m.id), name: String(m.display_name || m.id) }));
   }
   if (providerValue === "google") {
@@ -100,7 +108,13 @@ async function loadModels(providerValue: LukasProvider): Promise<CatalogModel[]>
     const rate = catalogRate(m?.pricing);
     return rate ? [["local:" + String(m.id), rate]] : [];
   }) : []);
-  return (data?.data ?? []).map((m: any) => ({ id: String(m.id), name: String(m.name || m.id) }));
+  if (isOpenRouterApi(base)) {
+    setReasoningLevels("local", (data?.data ?? []).map((m: any) => [String(m.id), levelsFromOpenRouter(m.reasoning)]));
+  }
+  return (data?.data ?? []).map((m: any) => ({
+    id: String(m.id), name: String(m.name || m.id),
+    ...(Array.isArray(m.supported_parameters) && !m.supported_parameters.includes("tools") ? { ohneWerkzeuge: true as const } : {}),
+  }));
 }
 
 function providerList(): Array<Omit<CatalogProvider, "modelle">> {
@@ -153,7 +167,10 @@ async function loadCatalog(newValue: boolean): Promise<CatalogProvider[]> {
     const hits = cache.get(keyIdentifier);
     if (!newValue && hits && hits.bis > Date.now()) return { ...a, modelle: hits.modelle };
     try {
-      const modelsValue = (await loadModels(a.id)).sort((x, y) => y.id.localeCompare(x.id, "en", { numeric: true }));
+      const modelsValue = (await loadModels(a.id)).map(model => {
+        const { efforts } = reasoningLevels({ provider: a.id, model: model.id });
+        return efforts.length ? { ...model, denken: efforts } : model;
+      }).sort((x, y) => y.id.localeCompare(x.id, "en", { numeric: true }));
       cache.set(keyIdentifier, { bis: Date.now() + CACHE_MS, modelle: modelsValue });
       return { ...a, modelle: modelsValue };
     } catch (err) {

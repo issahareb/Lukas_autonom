@@ -21,6 +21,7 @@ import { messageTextChars } from "./context-facts.ts";
 import { restrictedView } from "./result-store.ts";
 import { CACHE_SEPARATOR, withoutSeparator, systemBlocks } from "./cache-marker";
 import { checkRoute } from "./route-policy";
+import { effortForTask, fitEffort, reasoningLevels, type Effort } from "./reasoning";
 import { reserveModelAttempt } from "../usage/reservation";
 import { assertSpendingPolicy, usesWorkBudget, WorkBudgetDenied } from "../usage/spend-policy";
 import { estimateTokens, reserveWork, type WorkCharge } from "../usage/work-budget.ts";
@@ -92,6 +93,10 @@ type CallInput = {
    * OpenRouter (benchmark protocol); the OpenAI path remains at its highest level "high".
    */
   effort?: "low" | "medium" | "high" | "xhigh";
+  /** Level a person chose in the chat. It is sent as chosen, or as the closest one the model has. */
+  fixedEffort?: Effort;
+  /** Chat on automatic: choose the level by task on every provider that offers levels. */
+  adaptiveEffort?: boolean;
   /**
    * Context-level.ts: larger window and less tailoring of old tool outputs.
    */
@@ -521,7 +526,9 @@ function positiveInteger(value: unknown): number | undefined {
 function outputLimit(input: CallInput): number {
   return positiveInteger(input.maxTokens) ??
     positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + input.route.profile.toUpperCase()]) ??
-    positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS) ?? OUTPUT_LIMITS[input.route.profile];
+    positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS) ??
+    // Thinking counts towards the limit.
+    (deep(input) ? Math.max(OUTPUT_LIMITS[input.route.profile], 32000) : OUTPUT_LIMITS[input.route.profile]);
 }
 const STAGES = ["low", "medium", "high"];
 export function reasoningEffort(route: ModelRoute, raise?: string): string | undefined {
@@ -532,6 +539,17 @@ export function reasoningEffort(route: ModelRoute, raise?: string): string | und
   const goal = raise === "xhigh" ? "high" : raise;
   return goal && STAGES.indexOf(goal) > STAGES.indexOf(basis) ? goal : basis;
 }
+/** The level for this request. undefined leaves the decision to the provider. */
+export function requestEffort(input: Pick<CallInput, "route" | "effort" | "fixedEffort" | "adaptiveEffort">): Effort | undefined {
+  const { efforts } = reasoningLevels(input.route);
+  if (input.fixedEffort) return fitEffort(input.fixedEffort, efforts);
+  if (input.route.provider === "openai") return fitEffort(reasoningEffort(input.route, input.effort), efforts);
+  return input.adaptiveEffort ? fitEffort(input.effort ?? effortForTask(input.route.profile), efforts) : undefined;
+}
+/** A deliberately deep request needs more time and room than an ordinary one. */
+const deep = (input: CallInput) => ["high", "xhigh", "max"].includes(input.fixedEffort ?? "");
+const requestTimeout = (input: CallInput, normal: number) => deep(input) ? Math.max(normal, 600_000) : normal;
+
 async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   /*
    * Lukas is a tool agent, and the 5.6 reasoning models do not support Function Tools along with
@@ -556,7 +574,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   // different prefixes and should not move each other.
   request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
   if (input.providerKey) request.store = false;
-  const effort = reasoningEffort(input.route, input.effort);
+  const effort = requestEffort(input);
   if (effort) request.reasoning = { effort };
 
   const tools = toResponsesTools(input.tools);
@@ -743,6 +761,12 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     body.tool_choice = { type: "auto" };
   }
   if (input.onDelta) body.stream = true;
+  const effort = requestEffort(input);
+  if (effort) body.output_config = { effort };
+  // Without "summarized" the newer models think silently and the chat has nothing to show.
+  if ((input.fixedEffort || input.adaptiveEffort) && reasoningLevels(input.route).adaptive) {
+    body.thinking = { type: "adaptive", display: "summarized" };
+  }
 
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     redirect: "error",
@@ -753,7 +777,7 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
-    signal: modelRequestSignal(input, 180000),
+    signal: modelRequestSignal(input, requestTimeout(input, 180000)),
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
@@ -812,8 +836,9 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   };
   // OpenRouter uses reasoning.effort. Other compatible servers reject unknown fields in part and
   // therefore keep their previous contract.
-  if (input.effort && new URL(base).origin === "https://openrouter.ai") {
-    body.reasoning = { effort: input.effort };
+  const effort = requestEffort(input) ?? input.effort;
+  if (effort && new URL(base).origin === "https://openrouter.ai") {
+    body.reasoning = { effort };
   }
   observeRequestFrame(String(body.model), (body.reasoning as {effort?: string} | undefined)?.effort);
   if (input.tools?.length) body.tools = input.tools;
@@ -826,7 +851,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
       ...(key ? { Authorization: `Bearer ${key}` } : {}),
     },
     body: JSON.stringify(body),
-    signal: modelRequestSignal(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000)),
+    signal: modelRequestSignal(input, requestTimeout(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000))),
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
@@ -887,6 +912,8 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
     ...(input.onDelta ? { stream_options: { include_usage: true } } : {}),
   };
   if (input.tools?.length) body.tools = input.tools;
+  const effort = requestEffort(input);
+  if (effort) body.reasoning_effort = effort;
 
   const response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
     redirect:"error",
@@ -896,7 +923,7 @@ async function callGoogle(input: CallInput): Promise<LukasModelResult> {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
-    signal: modelRequestSignal(input, 180000),
+    signal: modelRequestSignal(input, requestTimeout(input, 180000)),
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });

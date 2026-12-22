@@ -1894,7 +1894,7 @@ This link is from foreign content, and the answer ends up in Lukas' context.`,
   checkPolicyNotExecutedAuthorisationWouldToo: "Not executed. The authorisation would be too large to show all the information.",
   checkPolicyAuthorisationHasAlreadyBeenUsed: "This authorisation has already been used and a new order is required for a repetition.",
   checkPolicyNotRunningClassifiedRequiresBetreibers: (value0: string, value1: string) => `NOT running — "${value0}" is classified as ${value1} and requires {{BETREIBERS}} explicit approval. `,
-  checkPolicyRequestNowDashboardUnderApprovals: (value0: string) => `A request (#${value0}) is now in the dashboard under "Approvals". `,
+  checkPolicyRequestNowDashboardUnderApprovals: (value0: string) => `A request (#${value0}) is now in the dashboard under "Approvals". In a dashboard chat it is also shown there as a card with a preview. `,
   checkPolicySayBetreiberWhatReUp: "Say {{BETREIBER}} what you’re up to and why, and ask him to release it there. ",
   checkPolicyNotTryCircumventViaAnother: "DO NOT try to circumvent this via another tool.",
 } as const satisfies { [K in keyof typeof import("./de").libPolicyMessages]: typeof import("./de").libPolicyMessages[K] extends string ? string : typeof import("./de").libPolicyMessages[K] };
@@ -2667,6 +2667,7 @@ export const middlewaresSafeguardsMessages = {
 } as const satisfies { [K in keyof typeof import("./de").middlewaresSafeguardsMessages]: typeof import("./de").middlewaresSafeguardsMessages[K] extends string ? string : typeof import("./de").middlewaresSafeguardsMessages[K] };
 
 export const routesAnthropicMessages = {
+  chosenModelNotConnected: "This model is no longer connected. Choose another one in the chat, or “Auto”.",
   idInvalid: "id invalid",
   answerNotFound: "Answer not found",
   assessmentNotStored: "Assessment not stored",
