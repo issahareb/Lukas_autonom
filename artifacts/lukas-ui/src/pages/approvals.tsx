@@ -141,6 +141,7 @@ export default function Approvals() {
       {pending.length === 0 && filter === "offen" && !search && !loading && !error && (
         <EmptyState
           icon={ShieldCheck}
+          miene="happy"
           titel={t("Nothing pending")}
           hinweis={t("No requests need your approval right now. Actions that need your permission will appear here.")}
         />

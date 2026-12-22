@@ -910,7 +910,7 @@ export default function Chat() {
               </>
             ) : (
               <div className="chat-welcome">
-                <div className="chat-welcome-symbol" aria-hidden="true"><MessageSquare size={30} strokeWidth={1.3} /></div>
+                <LukasAvatar close expression="happy" className="chat-welcome-lukas" />
                 <span className="chat-kicker">{t("Room for your ideas")}</span>
                 <h2>{t("Great things start")}<br />{t("with a conversation.")}</h2>
                 <p>{t("Organize your thoughts, make plans and find the next step together.")}</p>

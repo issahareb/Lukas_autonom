@@ -37,7 +37,7 @@ function LukasHeader({ online, offen: pending }: { online: boolean; offen: numbe
       <span className={`lukas-kopf-punkt ${online ? "is-online" : ""}`} aria-hidden="true" />
     </span>
     <span className="lukas-kopf-text">
-      <strong>LUKAS</strong>
+      <strong>Lukas</strong>
       <small aria-live="polite">{text}</small>
     </span>
   </Link>;

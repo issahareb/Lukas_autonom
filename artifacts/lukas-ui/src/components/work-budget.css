@@ -4,8 +4,8 @@
 .work-budget-amounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
 .work-budget-amount { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; min-height: 56px; padding: 8px 10px; border-radius: 14px; border: 1.5px solid var(--hd-line); background: var(--hd-raised); font-size: 14.5px; font-weight: 600; transition: border-color .2s, background .2s; }
 .work-budget-amount:hover { border-color: var(--hd-line-strong); }
-.work-budget-amount[aria-checked="true"] { border-color: var(--hd-olive); background: var(--hd-lime-soft); }
-.work-budget-amount:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.work-budget-amount[aria-checked="true"] { border-color: var(--hd-ink); background: var(--hd-raised); box-shadow: inset 0 0 0 1px var(--hd-ink), var(--hd-shadow); }
+.work-budget-amount:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .work-budget-amount small { font-size: 12px; font-weight: 500; color: var(--hd-muted); }
 .work-budget-field { display: grid; gap: 6px; max-width: 280px; margin-top: 14px; font-size: 13.5px; font-weight: 500; }
 .work-budget-choice .work-budget-field { margin-top: 0; }
@@ -17,7 +17,7 @@
 .work-budget-figure strong { font-size: 22px; font-variant-numeric: tabular-nums; }
 .work-budget-bar { display: flex; height: 8px; overflow: hidden; border-radius: 99px; background: var(--hd-line); }
 .work-budget-bar-spent { background: var(--hd-olive); }
-.work-budget-bar-held { background: color-mix(in oklch, var(--hd-olive) 40%, transparent); }
+.work-budget-bar-held { background: color-mix(in srgb, var(--hd-olive) 40%, transparent); }
 .work-budget-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--hd-muted); }
 .work-budget-note { margin-top: 16px; font-size: 13.5px; line-height: 1.5; color: var(--hd-muted); }
 .work-budget-prices { margin-top: 16px; font-size: 13.5px; line-height: 1.5; }

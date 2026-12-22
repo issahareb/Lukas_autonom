@@ -82,6 +82,7 @@ try {
       else if (path === "/api/lukas/einrichtung") body = { eingerichtet: true, profil: { name: "Anna Beispiel", art: "privat", eingerichtet: true }, urheber: { name: "Urheber", portfolio: "https://example.org", portfolioKurz: "example.org", zeile: "Entwickelt von Urheber" }, anbieter: [], bereiche: [], firmenwissen: 0, telefon: { eingerichtet: false } };
       else if (path === "/api/lukas/websites") body = { websites: [{ domain: "beispiel.de", art: "eigen" }] };
       else if (path === "/api/lukas/websites/analytics") body = { site: "beispiel.de", days: 7, fetchedAt: now, summary: { active: 0, sessions: 0, views: 0, seconds: 0, depth: 0 }, pages: [], clicks: [], sections: [], scroll: [], forms: [], exits: [], devices: [], referrers: [], visits: [] };
+      else if (path === "/api/lukas/work-budget") body = { status: "available", separateAccount: false, monthlyUsd: 20, dailyUsd: null, suggestedUsd: 20, spentUsd: 4.2, heldUsd: 0, todayUsd: .8, remainingUsd: 15.8, limitedBy: null, resetsAt: now, waitingJobs: 0, pricesChecked: "2026-12-22", rates: {}, models: [] };
       else if (path === "/api/lukas/verbrauch") body = { stand: now, tageswerte: [], modelle: [], liveModelle: [], guthaben: null };
       else if (path === "/api/lukas/telefon" && method === "POST") { newContact = route.request().postDataJSON(); body = { id: 2, ...newContact }; }
       else if (path === "/api/lukas/telefon") body = { anbieter: "telnyx", bereit: { webhook: true, anrufen: true },

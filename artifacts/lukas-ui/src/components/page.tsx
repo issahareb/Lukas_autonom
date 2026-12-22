@@ -4,6 +4,8 @@ import { useT } from "@/lib/i18n";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
+import type { Expression } from "@/lib/expression";
+import { LukasAvatar } from "./lukas-avatar";
 import { PageHeader } from "./page-header";
 
 export function Page({
@@ -95,24 +97,24 @@ export function Chip({
   );
 }
 
-/** Nothing there. With a sentence that says why — not just "No data." */
+/** Nothing there. Lukas says why, and what happens next. */
 export function EmptyState({
-  icon: Icon,
   titel: titleValue,
   hinweis: hint,
+  miene: expression = "curious",
 }: {
-  icon: LucideIcon;
+  miene?: Expression;
+  /** Kept for callers. Lukas himself is the picture now. */
+  icon?: LucideIcon;
   titel: string;
   hinweis?: string;
 }) {
   return (
-    <div className="workspace-empty rise flex flex-col items-center py-12 text-center">
-      <span className="flex h-16 w-16 items-center justify-center rounded-full bg-muted/60">
-        <Icon className="h-7 w-7 text-muted-foreground/50" />
-      </span>
-      <p className="mt-4 font-medium">{titleValue}</p>
+    <div className="workspace-empty rise flex flex-col items-center text-center">
+      <LukasAvatar close expression={expression} />
+      <p className="mt-3 text-lg font-semibold tracking-tight">{titleValue}</p>
       {hint && (
-        <p className="mt-1.5 max-w-sm text-sm text-pretty text-muted-foreground">{hint}</p>
+        <p className="mt-1.5 max-w-md text-[15px] leading-relaxed text-pretty text-muted-foreground">{hint}</p>
       )}
     </div>
   );

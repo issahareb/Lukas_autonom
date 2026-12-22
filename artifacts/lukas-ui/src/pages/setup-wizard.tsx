@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, ArrowRight, Briefcase, Check, Globe, Sparkles, User } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { LukasAvatar } from "@/components/lukas-avatar";
+import { LukasStage } from "@/components/lukas-stage";
+import type { Expression } from "@/lib/expression";
 import { MemoryImport, type ImportControls, type ImportState } from "@/components/memory-import";
 import { CompanyKnowledgeImport } from "@/components/company-knowledge-import";
 import { AiLogo } from "@/components/ai-logo";
@@ -134,12 +135,26 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
     da: { opacity: 1, x: 0, scale: 1, filter: "blur(0px)" },
     raus: (r: number) => ({ opacity: 0, x: quiet ? 0 : r * -56, scale: quiet ? 1 : 0.985, filter: quiet ? "none" : "blur(8px)" }),
   };
+  const onStage = step === "willkommen" || step === "fertig";
+
+  // Lukas "asks" every new question: his mouth moves for a moment.
+  const [asks, setAsks] = useState(false);
+  useEffect(() => {
+    if (quiet) return;
+    setAsks(true);
+    const timer = setTimeout(() => setAsks(false), 1100);
+    return () => clearTimeout(timer);
+  }, [step, quiet]);
+  const answered = { willkommen: true, name: !!firstName, art: !!profile.art, ki: aiConnected > 0, budget: !!(budgetAmount || budget.data?.separateAccount), erinnerungen: supplied > 0, firmenwissen: knowledge > 0, fertig: true }[step];
+  const expression: Expression = error || budget.error ? "sad" : step === "fertig" && asks ? "wink" : answered ? "happy" : "curious";
+  const mood = knopf === "laedt" || importState.laedt ? "thinking" : asks && step !== "fertig" ? "speaking" : "idle";
+
   const number = (n: number, optional = false) => optional ? t("Step {n} · optional", { n }) : t("Step {n}", { n });
   const welcome = step === "willkommen";
 
   return (
-    <div className="einrichtung">
-      <div className="einrichtung-licht" aria-hidden="true"><span /><span /><span /></div>
+    <div className="einrichtung" data-ort={onStage ? "full" : "side"}>
+      <LukasStage place={onStage ? "full" : "side"} mood={mood} expression={expression} />
 
       <VoiceChoiceChip wahl={choice} sprache={language} onWahl={setPreference} />
 
@@ -149,24 +164,19 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
             <motion.span className="einrichtung-fortschritt-balken" initial={false} animate={{ scaleX: (index + 1) / steps.length }} transition={SPRING} />
           </div>
 
-          <motion.section layout className="einrichtung-karte" transition={SPRING} aria-live="polite">
+          <section className="einrichtung-karte" aria-live="polite">
             {!welcome && (
-              <motion.div className="einrichtung-kopf" layout="position">
-                <motion.span layoutId="einrichtung-lukas" className="einrichtung-lukas-klein" transition={SPRING}>
-                  <LukasAvatar mood={knopf === "laedt" ? "thinking" : "idle"} expression="happy" />
-                </motion.span>
-                <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.p key={step} className="einrichtung-schritt" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
-                    {step === "name" && number(1)}
-                    {step === "art" && number(2)}
-                    {step === "ki" && number(3)}
-                    {step === "budget" && number(4, true)}
-                    {step === "erinnerungen" && number(5, true)}
-                    {step === "firmenwissen" && number(6, true)}
-                    {step === "fertig" && t("Done")}
-                  </motion.p>
-                </AnimatePresence>
-              </motion.div>
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.p key={step} className="einrichtung-schritt" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}>
+                  {step === "name" && number(1)}
+                  {step === "art" && number(2)}
+                  {step === "ki" && number(3)}
+                  {step === "budget" && number(4, true)}
+                  {step === "erinnerungen" && number(5, true)}
+                  {step === "firmenwissen" && number(6, true)}
+                  {step === "fertig" && t("Done")}
+                </motion.p>
+              </AnimatePresence>
             )}
 
             <div className="einrichtung-buehne">
@@ -175,10 +185,6 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                   initial="rein" animate="da" exit="raus" transition={SPRING}>
                   {step === "willkommen" && (
                     <div className="einrichtung-mitte">
-                      <motion.span layoutId="einrichtung-lukas" className="einrichtung-lukas-gross" transition={SPRING}
-                        initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
-                        <LukasAvatar expression="happy" />
-                      </motion.span>
                       <motion.h1 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>{t("Hi. I'm Lukas.")}</motion.h1>
                       <motion.p className="einrichtung-text" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45 }}>
                         {t("Your personal assistant. A few quick questions so I can get to know you — takes less than two minutes.")}
@@ -274,9 +280,6 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
 
                   {step === "fertig" && (
                     <div className="einrichtung-mitte">
-                      <motion.div className="einrichtung-erfolg" initial={{ scale: 0, rotate: -30 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 220, damping: 12, delay: 0.1 }}>
-                        <Check size={34} strokeWidth={3} />
-                      </motion.div>
                       <h2>{firstName ? t("All set, {name}.", { name: firstName }) : t("All set.")}</h2>
                       <ul className="einrichtung-zusammenfassung">
                         {[
@@ -300,7 +303,7 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
               {error && <motion.p role="alert" className="ki-fehler" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>{error}</motion.p>}
             </AnimatePresence>
 
-            <motion.div layout className={`einrichtung-nav ${welcome ? "einrichtung-nav--mitte" : ""}`} transition={SPRING}>
+            <div className={`einrichtung-nav ${welcome ? "einrichtung-nav--mitte" : ""}`}>
               <AnimatePresence initial={false}>
                 {!welcome && (
                   <motion.button key="zurueck" type="button" className="morph-knopf morph-knopf--leise" onClick={back}
@@ -313,8 +316,8 @@ export default function Setup({ stand: setupStatus, onFertig: onDone }: { stand:
                 zustand={main.laedt ? "laedt" : knopf} disabled={main.aus} onClick={main.tun} okText={t("Here we go!")}>
                 {main.text} <ArrowRight size={17} aria-hidden="true" />
               </MorphButton>
-            </motion.div>
-          </motion.section>
+            </div>
+          </section>
 
           <footer className="einrichtung-fuss">
             <a href={AUTHOR.portfolio} target="_blank" rel="noopener noreferrer">{language === "en" ? AUTHOR_LINE.replace("Entwickelt von", "Developed by") : AUTHOR_LINE}</a>

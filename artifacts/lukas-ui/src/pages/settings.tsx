@@ -90,8 +90,8 @@ export default function Settings() {
         <Card><LanguageSelect /></Card>
 
         <Card>
-          <div className="flex items-start justify-between gap-3">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-[1_1_260px]">
               <p className="font-semibold">{t("Profile")}</p>
               <p className="text-sm text-muted-foreground">{t("This is what Lukas knows about you. Your company, website and contact details are also used in website chat and phone calls.")}</p>
             </div>
