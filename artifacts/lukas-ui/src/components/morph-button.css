@@ -1,0 +1,103 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/*
+ * The key button is a piece of Lukas: black glass like his visor, and one of his
+ * eyes as the arrow. The eye is closed while something is missing and opens as
+ * soon as the step can go on.
+ */
+.morph-knopf {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 999px;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color .3s ease, color .3s ease, box-shadow .3s ease;
+}
+.morph-knopf--gross { height: 50px; padding: 0 26px; font-size: 15.5px; }
+.morph-knopf:disabled { cursor: not-allowed; }
+.morph-knopf:focus-visible { outline: 2px solid var(--hd-olive); outline-offset: 3px; }
+.morph-knopf-inhalt { display: inline-flex; align-items: center; gap: 8px; }
+
+.morph-knopf--haupt {
+  background: linear-gradient(180deg, #34372f, #171915 58%, #11130f);
+  color: #f6f7ef;
+  box-shadow: inset 0 1px 0 #ffffff2e, inset 0 0 0 1px #ffffff12, 0 1px 2px #00000040, 0 12px 24px -12px #000000a6;
+}
+/* Light on the glass. It follows the pointer, or sits where a finger presses. */
+.morph-knopf--haupt::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(110px circle at var(--licht-x, 80%) var(--licht-y, 50%), #d2f36f70, transparent 72%);
+  opacity: 0;
+  transition: opacity .35s ease;
+}
+.morph-knopf--haupt:active:not(:disabled)::before { opacity: 1; transition-duration: .05s; }
+.morph-knopf--haupt:disabled { background: color-mix(in srgb, var(--hd-ink) 13%, transparent); color: color-mix(in srgb, var(--hd-ink) 62%, transparent); box-shadow: none; }
+.morph-knopf--haupt[aria-busy="true"] { background: linear-gradient(180deg, #34372f, #171915 58%, #11130f); color: #f6f7ef; cursor: progress; }
+.dark .morph-knopf--haupt:not(:disabled) { box-shadow: inset 0 1px 0 #ffffff38, inset 0 0 0 1px #ffffff24, 0 12px 24px -12px #000; }
+.morph-knopf--haupt.is-ok { background: var(--hd-lime); color: var(--on-lime); }
+
+.morph-knopf--auge { padding-right: 7px; gap: 16px; }
+.taste-auge { display: grid; place-items: center; flex: none; width: 38px; height: 38px; }
+.morph-knopf--gross .taste-auge { width: 36px; height: 36px; }
+.taste-auge-lid {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 40%;
+  background: #d2f36f;
+  color: #1d1e1b;
+  box-shadow: 0 0 16px -2px #d2f36f99;
+  animation: auge-auf .5s cubic-bezier(.3, 1.4, .5, 1);
+  transition: transform .28s var(--ease-out), background .28s, box-shadow .28s, border-radius .28s;
+}
+/* The same glint as in his eyes. */
+.taste-auge-lid::after { content: ""; position: absolute; top: 15%; left: 16%; width: 24%; height: 17%; border-radius: 50%; background: #fff; opacity: .85; transition: opacity .2s; }
+.taste-auge-lid > svg { position: absolute; inset: 0; margin: auto; transition: transform .38s cubic-bezier(.3, .9, .3, 1), opacity .2s; }
+.taste-auge-lid > svg + svg { transform: translateX(-190%); }
+.morph-knopf:disabled:not([aria-busy="true"]) .taste-auge-lid { transform: scaleY(.13); background: color-mix(in srgb, var(--hd-ink) 45%, transparent); box-shadow: none; animation: none; }
+.morph-knopf:disabled:not([aria-busy="true"]) .taste-auge-lid :is(svg, svg + svg) { opacity: 0; }
+.morph-knopf:disabled:not([aria-busy="true"]) .taste-auge-lid::after { opacity: 0; }
+.morph-knopf[aria-busy="true"] .taste-auge-lid { border-radius: 50%; }
+.morph-knopf.is-ok .taste-auge-lid { background: var(--on-lime); color: #d2f36f; box-shadow: none; }
+.morph-knopf.is-ok .taste-auge-lid::after { opacity: 0; }
+.morph-knopf--auge:active:not(:disabled) .taste-auge-lid { transform: scaleY(.62); transition-duration: .07s; }
+
+@media (hover: hover) {
+  .morph-knopf--haupt:hover:not(:disabled)::before { opacity: 1; }
+  .morph-knopf--haupt:hover:not(:disabled) { box-shadow: inset 0 1px 0 #ffffff40, inset 0 0 0 1px #d2f36f40, 0 1px 2px #00000040, 0 18px 32px -14px #000000b8; }
+  .morph-knopf--auge:hover:not(:disabled) .taste-auge-lid { box-shadow: 0 0 26px 0 #d2f36fcc; }
+  .morph-knopf--auge:hover:not(:disabled) .taste-auge-lid > svg:first-child:nth-last-child(2) { transform: translateX(190%); }
+  .morph-knopf--auge:hover:not(:disabled) .taste-auge-lid > svg + svg { transform: none; }
+}
+
+.morph-knopf--umriss { background: var(--hd-raised); color: var(--hd-ink); box-shadow: inset 0 0 0 1px var(--hd-line-strong), 0 1px 2px #1d1e1b14; }
+.morph-knopf--umriss:disabled, .morph-knopf--leise:disabled { opacity: .5; }
+.morph-knopf--leise { background: transparent; color: var(--hd-muted); }
+.morph-knopf--leise > svg { transition: transform .3s var(--ease-out); }
+.morph-knopf--leise:active { background: var(--hd-hover); color: var(--hd-ink); }
+.morph-knopf--leise:active > .lucide-arrow-left { transform: translateX(-4px); }
+@media (hover: hover) {
+  .morph-knopf--leise:hover:not(:disabled) { color: var(--hd-ink); background: var(--hd-hover); }
+  .morph-knopf--leise:hover > .lucide-arrow-left { transform: translateX(-4px); }
+  .morph-knopf--umriss:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--hd-ink), 0 6px 14px -8px #1d1e1b66; }
+}
+@keyframes auge-auf { 0% { transform: scaleY(.13); } 55% { transform: scaleY(1.12); } 72% { transform: scaleY(.55); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .morph-knopf, .morph-knopf *, .morph-knopf::before { animation: none !important; transition: none !important; }
+  .morph-knopf .animate-spin { animation: spin 1.6s linear infinite !important; }
+}

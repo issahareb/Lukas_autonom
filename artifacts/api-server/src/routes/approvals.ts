@@ -20,9 +20,15 @@ const serialize = (r: typeof approvals.$inferSelect) => ({
 /** Open and last decision approvals. */
 router.get("/lukas/approvals", async (req, res) => {
   try {
+    // The chat only asks for the requests of its own conversation.
+    const conversation = req.query.conversation === undefined ? null : Number(req.query.conversation);
+    if (conversation !== null && (!Number.isSafeInteger(conversation) || conversation < 1 || conversation > 2147483647)) {
+      return void res.status(400).json({ error: "Invalid conversation" });
+    }
     const rows = await db
       .select()
       .from(approvals)
+      .where(conversation === null ? undefined : eq(approvals.conversationId, conversation))
       .orderBy(desc(approvals.createdAt))
       .limit(50);
     res.json(rows.map(serialize));

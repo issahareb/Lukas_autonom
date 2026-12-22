@@ -228,6 +228,8 @@ export type Step = {
 
 export type OperationResult = {
   ok: boolean;
+  /** The operator has the wheel. None of the steps ran. */
+  uebernommen?: boolean;
   fehler?: string;
   url?: string;
   titel?: string;

@@ -60,6 +60,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     else if(path.includes('rueckruf'))data=[];
     else if(path==='/api/lukas/gehirn')data={stand:stamp,zahlen:{},knoten:[{id:'identity',art:'identitaet',titel:'Lukas',text:'Synthetischer Test',gewicht:1,daten:{}},{id:'memory',art:'erinnerung',titel:'Testnotiz',text:'Gesprächsnotiz',gewicht:.5,daten:{}},{id:'goal',art:'ziel',titel:'Testziel',text:'Helle Oberflächen',gewicht:.5,daten:{}}],kanten:[{von:'identity',nach:'memory',art:'kennt',gewicht:.7},{von:'memory',nach:'goal',art:'verbindet',gewicht:.7}]};
     else if(path==='/api/lukas/kennzahlen')data={reihe:[],auffaelligkeiten:[],jetzt:{freigabenOffen:0,meldungenOffen:0},schlechtesteWerkzeuge:[]};
+    else if(path==='/api/lukas/work-budget')data={status:'available',separateAccount:false,monthlyUsd:20,dailyUsd:null,suggestedUsd:20,spentUsd:4.2,heldUsd:0,todayUsd:.8,remainingUsd:15.8,limitedBy:null,resetsAt:stamp,waitingJobs:0,pricesChecked:'2026-12-22',rates:{},models:[]};
     else if(path==='/api/lukas/verbrauch')data={stand:stamp,tageswerte:[],modelle:[],liveModelle:[],guthaben:null};
     else if(path==='/api/lukas/einrichtung')data={eingerichtet:true,profil:{name:'Anna Beispiel',art:'privat',eingerichtet:true},urheber:{name:'Urheber',portfolio:'https://example.org',portfolioKurz:'example.org',zeile:'Entwickelt von Urheber'},anbieter:[],bereiche:[],firmenwissen:0,telefon:{eingerichtet:false}};
     else if(path==='/api/lukas/websites')data={websites:[{domain:'beispiel.de',art:'eigen'}]};

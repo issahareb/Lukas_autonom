@@ -6,13 +6,13 @@ export function browserServiceConfigured(): boolean {
   return Boolean(process.env.LUKAS_BROWSER_URL?.trim());
 }
 
-export async function browserServiceCall<T>(operation: "render" | "operate" | "search" | "search-independent" | "healthz", input?: unknown): Promise<T> {
+export async function browserServiceCall<T>(operation: "render" | "operate" | "search" | "search-independent" | "healthz" | "watch" | "takeover" | "control", input?: unknown): Promise<T> {
   const endpoint = process.env.LUKAS_BROWSER_URL?.trim();
   const token = process.env.LUKAS_BROWSER_TOKEN?.trim();
   if (!endpoint || !token) throw new Error(localizedCopy.browserServiceCallRailwayBrowserNotFullyConfigured);
   const base = new URL(endpoint);
   if (!["http:", "https:"].includes(base.protocol) || base.username || base.password) throw new Error(localizedCopy.browserServiceCallInvalidBrowserConfiguration);
-  const controller = AbortSignal.timeout(operation === "healthz" ? 10000 : 165000);
+  const controller = AbortSignal.timeout(operation === "healthz" ? 10000 : ["watch", "takeover", "control"].includes(operation) ? 45000 : 165000);
   try {
     const response = await fetch(new URL(`/${operation}`, base), {
       method: operation === "healthz" ? "GET" : "POST",

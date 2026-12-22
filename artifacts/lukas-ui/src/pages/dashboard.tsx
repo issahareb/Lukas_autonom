@@ -21,6 +21,7 @@ import {
   Paperclip,
   Phone,
   Target,
+  Wallet,
   X,
 } from "lucide-react";
 import { motion, type Variants } from "framer-motion";
@@ -32,6 +33,7 @@ import { morphSource } from "@/lib/transition";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
 import { NeedsAttention } from "@/components/pending-actions";
 import { EmergencyStop } from "@/components/emergency-stop";
+import { useMoney, useWorkBudget, type WorkBudgetAnswer } from "@/components/work-budget";
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import "./dashboard.css";
 import { HomeWidgets } from "@/components/home-widgets";
@@ -76,7 +78,7 @@ function HomeCharacter({ mood }: { mood: LukasMood }) {
       document.removeEventListener("visibilitychange", restart);
     };
   }, [mood]);
-  return <LukasAvatar mood={mood} expression={mood === "idle" ? idleFaces[frame].expression : mood === "speaking" ? "neutral" : "curious"} />;
+  return <LukasAvatar close mood={mood} expression={mood === "idle" ? idleFaces[frame].expression : mood === "speaking" ? "neutral" : "curious"} />;
 }
 
 function gruss(name: string | null | undefined, now = new Date()) {
@@ -106,6 +108,7 @@ export default function Dashboard() {
   const website = useWebsiteStatus();
   const setup = useSetup();
   const usage = useUsageStatus();
+  const budget = useWorkBudget().data;
   // The card and its count must refer to the same successful inbox response.
   const [pendingCount, setPendingCount] = useState<number | null>(null);
   const pendingValue = pendingCount ?? 0;
@@ -134,7 +137,7 @@ export default function Dashboard() {
   }
   /* The clicked tile passes its icon to the head of the target page. */
   const opening = (path: string) => (e: React.MouseEvent<HTMLElement>) => {
-    morphSource(e.currentTarget.closest(".kachel")?.querySelector(".kachel-symbol") ?? null);
+    morphSource(e.currentTarget.closest(".kachel, .zelle")?.querySelector(".kachel-symbol") ?? null);
     navigate(path);
   };
   const status = data?.status,
@@ -166,7 +169,7 @@ export default function Dashboard() {
         <div className="home-character" data-lukas-landeplatz="" role="img" aria-label={mood === "speaking" ? t("Lukas is speaking") : mood === "listening" ? t("Lukas is listening") : mood === "thinking" ? t("Lukas is connecting") : t("Lukas is waiting")}><HomeCharacter mood={mood} /></div>
         <div className="cockpit-kopf-text">
           <p className="cockpit-gruss">{gruss(setup.stand?.profil?.name)}</p>
-          <h1>{language.aktiv ? t("I’m all ears.") : <>{t("What shall we work on today")}<span>?</span></>}</h1>
+          <h1>{language.aktiv ? t("I’m all ears.") : <>{t("What shall we work on today")}?</>}</h1>
           <p className="home-voice-state" aria-live="polite">{voiceText}{latestActive && !language.aktiv ? t(" · last active {v1}", { v1: latestActive }) : ""}</p>
         </div>
         <div className="home-composer">
@@ -202,6 +205,16 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+        {language.aktiv && lastLine && (
+          <p className="home-transcript">
+            <span>{lastLine.role === "user" ? t("You") : "Lukas"}</span>
+            {lastLine.text}
+          </p>
+        )}
+        {language.fehler && <p className="home-voice-error" role="alert">{language.fehler}</p>}
+      </section>
+
+      <div className="cockpit-leiste">
         {!text && !language.aktiv && language.status !== "verbindet" && (
           <div className="home-day">
             <button type="button" onClick={showDay}>
@@ -212,14 +225,8 @@ export default function Dashboard() {
             {dayBlocked && <p role="alert">{t("Open the unfinished chat first.")}</p>}
           </div>
         )}
-        {language.aktiv && lastLine && (
-          <p className="home-transcript">
-            <span>{lastLine.role === "user" ? t("You") : "Lukas"}</span>
-            {lastLine.text}
-          </p>
-        )}
-        {language.fehler && <p className="home-voice-error" role="alert">{language.fehler}</p>}
-      </section>
+        <EmergencyStop />
+      </div>
 
       {isError && (
         <div className="home-fetch-error" role="alert">
@@ -228,6 +235,7 @@ export default function Dashboard() {
         </div>
       )}
 
+      {budget && <BudgetCell budget={budget} onClick={opening("/einstellungen")} />}
       <HomeWidgets pending={pendingCount} phone={phone} hasGoals={!!goals.length} showDay={showDay}
         inbox={
         <motion.section variants={cocket} className="kachel kachel--wartet" data-leer={pendingCount === 0 || undefined} aria-labelledby="k-wartet">
@@ -237,7 +245,6 @@ export default function Dashboard() {
             {pendingValue > 0 && <span className="kachel-zaehler"><NumberValue wert={pendingValue} /></span>}
             <button type="button" className="kachel-mehr" onClick={opening("/approvals")} aria-label={t("Open inbox")}><ArrowUpRight size={17} /></button>
           </header>
-          <EmergencyStop />
           <div className="home-pending"><NeedsAttention kompakt onCount={setPendingCount} /></div>
         </motion.section>
         }
@@ -354,5 +361,27 @@ export default function Dashboard() {
         }}
       />
     </div>
+  );
+}
+
+/** What Lukas may still spend on his own. Unknown answers show no cell instead of a wrong number. */
+function BudgetCell({ budget, onClick }: { budget: WorkBudgetAnswer; onClick: (event: React.MouseEvent<HTMLElement>) => void }) {
+  const { t } = useLanguage();
+  const money = useMoney();
+  const { status, monthlyUsd: limit, spentUsd: spent } = budget;
+  if (budget.separateAccount || !["available", "exhausted", "missing"].includes(status)) return null;
+  const known = status !== "missing" && typeof limit === "number" && typeof spent === "number";
+  return (
+    <button type="button" className="zelle" onClick={onClick}>
+      <span className="zelle-kopf">
+        <span className="kachel-symbol"><Wallet size={16} aria-hidden="true" /></span>
+        <span className="kachel-titel">{t("Autonomous work")}</span>
+      </span>
+      <span className="kachel-wert">{known ? money(spent) : "–"}</span>
+      <span className="kachel-text">{!known ? t("Set the budget")
+        : status === "exhausted" ? (budget.limitedBy === "day" ? t("Daily limit reached, Lukas is pausing") : t("Used up for this month, Lukas is pausing"))
+          : t("of {amount} this month", { amount: money(limit) })}</span>
+      {known && <span className="zelle-balken" data-voll={status === "exhausted" || undefined} aria-hidden="true"><i style={{ transform: `scaleX(${limit > 0 ? Math.min(1, spent / limit) : 1})` }} /></span>}
+    </button>
   );
 }

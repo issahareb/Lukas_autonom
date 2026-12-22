@@ -33,6 +33,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   skill_lesen: "R0",
   lies_ergebnis: "R0",
   frage_betreiber: 'R0',
+  // Shows a card. Only the person at the dashboard can take the wheel.
+  browser_uebergabe: 'R0',
   telefon_status: "R0",
   telefon_einrichtung: "R0",
   telefon_kontakte: "R0",
@@ -468,6 +470,32 @@ function preview(tool: string, input: Record<string, unknown>): string {
     return localizedCopy.previewPageLinkForeignContentAnswer(`${how}`, `${input.url}`);
   }
   return JSON.stringify(input, null, 2);
+}
+
+/**
+ * Reads the arguments back from the text a person approved. Anything that does not lead to exactly
+ * the same text again is refused, so nothing can run that was not on the screen.
+ */
+export function argumentsFromPreview(tool: string, text: string): Record<string, unknown> | null {
+  const same = (input: Record<string, unknown>) => preview(tool, input) === text ? input : null;
+  const mail = tool === "email_send" ? /^An: {6}(.*)\nBetreff: (.*)\n\n([\s\S]*)$/.exec(text) : null;
+  if (mail) return same({ to: mail[1], subject: mail[2], body: mail[3] });
+  if (tool === "fetch_url" || tool === "browse_page") {
+    for (const [url] of text.matchAll(/https?:\/\/\S+/g)) if (same({ url })) return { url };
+  }
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return null; }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  // A connected service shows its registration beside the arguments.
+  if (keys.length === 2 && record.connector && typeof record.connector === "object" &&
+      record.arguments && typeof record.arguments === "object" && !Array.isArray(record.arguments)) {
+    return record.arguments as Record<string, unknown>;
+  }
+  // Orders carry their own contract and are never replayed from text.
+  if (record.provider && record.order) return null;
+  return same(record);
 }
 
 export type PolicyDecision =

@@ -11,3 +11,12 @@ The Chromium process does not receive any service keys in its environment, and i
 `web_search` is also available without a search keyword. If the direct DuckDuckGo search fails or does not deliver readable hits, Bing, Google and DuckDockGo are tried in the browser until verifiable hits are present. CAPTCHA/Anmeldeschranken is not bypassed; missing verified results are reported as errors; this does not repair a foreign MCP server.
 
 Exams: `npm test --prefix services/browser` launches real Chromium against controlled HTML fixtures (JS, multi-appearance forms, session isolation, persistence, secret handling). `check-browser-service.mjs` checks API routing, provider error searches, and the exclusion of SSH fallbacks.
+
+## Watching and taking over
+
+While Lukas works in the browser, the chat shows the page live. "Take the wheel" opens it at full size: clicks, scrolling and keys go straight to the page, a phone gets the phone layout, sign-in windows are followed automatically. Lukas asks for this himself with `browser_uebergabe` when a sign-in without a stored credential, a code, a captcha, a payment confirmation or personal details are needed. He never solves a captcha.
+
+- Only the dashboard can watch or operate (`/api/lukas/browser/sicht`, `/uebernahme`, `/eingabe`, behind the same sign-in as the rest). Lukas has no tool that leads there.
+- As long as someone is at the wheel, Lukas' own steps in that session do not run; a plan already running stops before its next step. The hold ends with "Done", or five minutes after the last input.
+- Pictures and keystrokes are neither stored nor logged and never reach the model. What was typed into password, code or card fields is removed from every later page text, and the session sends Lukas no more screenshots. Text typed into ordinary fields stays visible to him as part of the page.
+- The browser service needs the version with `/watch`, `/takeover` and `/control`. With an older one, or the VPS adapter, the chat simply shows no live view.

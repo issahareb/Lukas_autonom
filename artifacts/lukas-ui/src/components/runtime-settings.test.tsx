@@ -67,9 +67,19 @@ describe("Herzschlag", () => {
   it("explains an unfunded background worker in German without promising an execution", async () => {
     server(stand({}, {autonomousSpending:"missing"}));
     render(<LanguageProvider start="de"><HeartbeatSetting /></LanguageProvider>);
-    expect(await screen.findByText(/Kein Modellbudget/)).toBeInTheDocument();
+    expect(await screen.findByText(/Kein Monatsbudget/)).toBeInTheDocument();
     expect(screen.queryByText(/Nächster Herzschlag/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link",{name:/Budget einrichten/})).toHaveAttribute("href",expect.stringContaining("BUDGET.md"));
+    expect(screen.getByRole("link",{name:/Budget festlegen/})).toHaveAttribute("href","#work-budget");
+  });
+  it("shows a used-up budget and updates once the budget card saves a new amount", async () => {
+    let funding: RuntimeAnswer["autonomousSpending"] = "exhausted";
+    serverMock(() => ({ body: stand({}, { autonomousSpending: funding }) }));
+    render(<LanguageProvider start="en"><HeartbeatSetting /></LanguageProvider>);
+    expect(await screen.findByText(/does not cover another run/)).toBeInTheDocument();
+    funding = "available";
+    window.dispatchEvent(new Event("lukas:work-budget"));
+    expect(await screen.findByText(/Next heartbeat/)).toBeInTheDocument();
+    expect(screen.queryByText(/does not cover another run/)).not.toBeInTheDocument();
   });
   it("distinguishes an exhausted account from the free local mode", async () => {
     server(stand({}, {autonomousSpending:"unavailable"}));

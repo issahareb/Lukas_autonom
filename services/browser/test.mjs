@@ -108,3 +108,71 @@ test('ambiguous targets stop the plan before any click or fill in either DOM ord
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('the operator watches, takes over, signs in and hands back without exposing what was typed', async () => {
+  const dir = await mkdtemp(tmpdir() + '/lukas-takeover-');
+  const login = `<html><head><meta name="viewport" content="width=device-width"></head><body style="margin:0"><script>let n=0;const show=()=>document.title=innerWidth+" "+n;addEventListener("load",show);addEventListener("resize",()=>{if(innerWidth===last)n++;last=innerWidth;show()});let last=innerWidth</script><form onsubmit="event.preventDefault();document.querySelector('#out').textContent='Hello '+mail.value+' '+pw.value;this.hidden=true">
+    <label>E-Mail<input id="mail" style="display:block;width:100%;height:80px"></label><input id="pw" type="password" autocomplete="current-password" style="display:block;width:100%;height:80px"><select id="land" style="display:block;width:100%;height:80px"><option>DE</option><option>AT</option></select><button>Go</button></form>
+    <button id="pop" onclick="window.open('https://93.184.216.34/popup')">Window</button><div id="out"></div></body></html>`;
+  const proxy = await startProxy();
+  const engine = createEngine(proxy.address().port, dir, c => c.route('https://93.184.216.34/**', r => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('popup') ? '<title>Popup</title><button onclick="window.close()" style="width:100%;height:300px">Done</button>' : login })));
+  const s = { sitzung: 'shop' }, control = (...eingaben) => engine.run('control', { ...s, eingaben });
+  const operate = (...schritte) => engine.run('operate', { ...s, schritte });
+  try {
+    assert.deepEqual(await engine.run('watch', s), { ok: true, offen: false }, 'Watching never opens a session');
+    assert.equal((await operate({ art: 'oeffne', url: 'https://93.184.216.34/' })).ok, true);
+    let v = await engine.run('watch', s);
+    assert.equal(v.breite, 1440); assert.ok(v.bild); assert.equal(v.uebernommen, false); assert.equal(v.feld, null);
+    assert.equal((await engine.run('watch', { ...s, stand: v.stand })).gleich, true);
+    assert.deepEqual(await control({ art: 'klick', x: .5, y: .5 }), { ok: false, abgelaufen: true }, 'No input without a takeover');
+
+    v = await engine.run('takeover', { ...s, an: true, breite: 390, hoehe: 600 });
+    assert.equal(v.breite, 390); assert.equal(v.uebernommen, true);
+    // Looking must not disturb the page: phone width stays, and no picture makes it lay itself out again.
+    await Promise.all(Array.from({ length: 6 }, () => engine.run('watch', s)));
+    v = await engine.run('watch', s); const jpeg = Buffer.from(v.bild, 'base64'); let at = 2; while (jpeg[at + 1] < 0xc0 || jpeg[at + 1] > 0xc2) at += 2 + jpeg.readUInt16BE(at + 2);
+    assert.equal(jpeg.readUInt16BE(at + 7), 780, 'Twice the pixels for a phone');
+    v = await engine.run('watch', s); assert.match(v.titel, /^390 [01]$/);
+    assert.deepEqual(await operate({ art: 'klicke', wahl: '#pop' }), { ok: false, uebernommen: true }, 'Lukas waits');
+
+    v = await control({ art: 'klick', x: .5, y: 50 / 600 }); assert.equal(v.feld.name, 'E-Mail'); assert.equal(v.feld.geheim, false);
+    await Promise.all(['me@', 'example', '.com'].map(text => control({ art: 'text', text })));
+    v = await control({ art: 'taste', taste: 'Tab' }); assert.equal(v.feld.geheim, true);
+    await control({ art: 'text', text: 'typed-' }); await control({ art: 'text', text: '"secret-77' });
+    v = await control({ art: 'taste', taste: 'Tab' }); assert.deepEqual(v.feld.optionen, ['DE', 'AT']);
+    v = await control({ art: 'waehle', index: 1 }); assert.equal(v.feld.gewaehlt, 1);
+    assert.equal((await control({ art: 'taste', taste: 'F12' })).fehler, 'Eingabe nicht ausgeführt.');
+    await control({ art: 'taste', taste: 'Shift+Tab' }, { art: 'taste', taste: 'Enter' });
+    v = await control({ art: 'klick', x: .1, y: 10 / 600 }); assert.equal(v.titel, 'Popup', 'The operator follows a sign-in window');
+    v = await control({ art: 'klick', x: .5, y: .2 }); await new Promise(r => setTimeout(r, 200));
+    assert.notEqual((await engine.run('watch', s)).titel, 'Popup');
+    assert.equal((await control({ art: 'gehe', url: 'http://127.0.0.1/' })).fehler, 'Eingabe nicht ausgeführt.');
+
+    assert.equal((await engine.run('takeover', { ...s, an: false })).ok, true);
+    const after = await operate({ art: 'warte', ms: 1 });
+    assert.equal(after.ok, true); assert.match(after.text, /Hello me@example\.com \[geschützt\]/);
+    assert.equal(after.bild, null); assert.doesNotMatch(JSON.stringify(after), /secret-77/);
+    assert.equal((await engine.run('watch', s)).breite, 1440);
+
+    // Taking over in the middle of a plan stops it before the next step.
+    const plan = operate({ art: 'warte', ms: 1200 }, { art: 'klicke', wahl: '#pop' });
+    await new Promise(r => setTimeout(r, 300)); await engine.run('takeover', { ...s, an: true });
+    const stopped = await plan; assert.equal(stopped.ok, false); assert.equal(stopped.schritte.length, 2); assert.match(stopped.schritte[1].info, /übernommen/);
+    assert.equal(stopped.bild, undefined);
+    assert.equal(stopped.text, undefined);
+    await engine.run('takeover', { ...s, an: false });
+    const quick = operate({ art: 'warte', ms: 1200 }, { art: 'klicke', wahl: '#pop' });
+    await new Promise(r => setTimeout(r, 200));
+    await engine.run('takeover', { ...s, an: true });
+    await engine.run('takeover', { ...s, an: false });
+    const interrupted = await quick;
+    assert.equal(interrupted.uebernommen, true);
+    assert.equal(interrupted.schritte[1].ok, false);
+    assert.equal(interrupted.text, undefined);
+    await engine.run('takeover', { ...s, an: true });
+    const pending = control({ art: 'scroll', dx: 0, dy: 1 }, { art: 'scroll', dx: 0, dy: 2 });
+    await engine.run('takeover', { ...s, an: false });
+    await pending;
+    assert.equal((await engine.run('watch', s)).uebernommen, false, 'Queued inputs cannot reclaim control');
+  } finally { await engine.close(); await new Promise(resolve => proxy.close(resolve)); await rm(dir, { recursive: true, force: true }); }
+});

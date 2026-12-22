@@ -14,6 +14,7 @@ import { AiConnect } from "@/components/connect-ai";
 import { LanguageSelect } from "@/components/language-select";
 import { useLanguage, useT } from "@/lib/i18n";
 import { HeartbeatSetting, PremiumToggle } from "@/components/runtime-settings";
+import { WorkBudgetSetting } from "@/components/work-budget";
 import { useSetup } from "@/components/setup-gate";
 import { api, downloadExport, type Profile } from "@/lib/lukas-api";
 import "./setup-wizard.css";
@@ -89,8 +90,8 @@ export default function Settings() {
         <Card><LanguageSelect /></Card>
 
         <Card>
-          <div className="flex items-start justify-between gap-3">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-[1_1_260px]">
               <p className="font-semibold">{t("Profile")}</p>
               <p className="text-sm text-muted-foreground">{t("This is what Lukas knows about you. Your company, website and contact details are also used in website chat and phone calls.")}</p>
             </div>
@@ -124,6 +125,10 @@ export default function Settings() {
           <ModelSelection />
           <PremiumToggle />
         </Card>
+
+        <div id="work-budget" className="scroll-mt-6">
+          <Card><WorkBudgetSetting /></Card>
+        </div>
 
         <Card>
           <HeartbeatSetting />

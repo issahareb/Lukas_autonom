@@ -4,10 +4,14 @@ import { libAskOperatorMessages as localizedCopy } from "../locales/de";
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
+const text = z.string().trim().min(1).max(160);
 const questionSchema = z.object({
   frage: z.string().trim().min(3).max(500),
-  optionen: z.array(z.string().trim().min(1).max(160)).min(2).max(4).optional(),
-});
+  // Plain strings are the older form. Saved conversations still contain it.
+  optionen: z.array(z.union([text, z.object({ text, erklaerung: z.string().trim().max(200).optional() })])).min(2).max(4).optional(),
+  empfohlen: z.number().int().min(1).max(4).optional(),
+  mehrfach: z.boolean().optional(),
+}).refine(f => !f.empfohlen || f.empfohlen <= (f.optionen?.length ?? 0));
 const schema = z.object({ fragen: z.array(questionSchema).min(1).max(3) });
 /** Ordinary decisions only. Credentials belong in the dedicated access UI. */
 export function askOperator(input: unknown, conversationId?: number, byTelephone = false): string {

@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { ToolStep } from "@/components/tool-steps";
 export const expressions = ["neutral", "happy", "sad", "angry", "frustrated", "surprised", "curious", "sleepy", "wink"] as const;
-export type Expression = typeof expressions[number];
+/** Lukas can choose from the list himself. "delighted" is his answer to praise. */
+export type Expression = typeof expressions[number] | "delighted";
 export function expressionFromSteps(steps: ToolStep[], fallback: Expression = "neutral"): Expression {
   let current = fallback;
   for (const step of steps) {

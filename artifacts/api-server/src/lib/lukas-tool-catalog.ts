@@ -14,7 +14,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   { type: 'function', function: {
     name: 'frage_betreiber',
     description: localizedCopy.necessaryQueriesInputWindowPrivate,
-    parameters: { type: 'object', properties: { fragen: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { frage: { type: 'string', minLength: 3, maxLength: 500 }, optionen: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'string', maxLength: 160 } } }, required: ['frage'], additionalProperties: false } } }, required: ['fragen'], additionalProperties: false },
+    parameters: { type: 'object', properties: { fragen: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object', properties: { frage: { type: 'string', minLength: 3, maxLength: 500 }, optionen: { type: 'array', minItems: 2, maxItems: 4, items: { type: 'object', properties: { text: { type: 'string', maxLength: 160 }, erklaerung: { type: 'string', maxLength: 200, description: localizedCopy.optionExplanation } }, required: ['text'], additionalProperties: false } }, empfohlen: { type: 'integer', minimum: 1, maximum: 4, description: localizedCopy.optionRecommended }, mehrfach: { type: 'boolean', description: localizedCopy.optionSeveral } }, required: ['frage'], additionalProperties: false } } }, required: ['fragen'], additionalProperties: false },
   } },
   {
     type: "function", function: {
@@ -776,6 +776,23 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           timeoutSeconds: { type: "integer", description: "Timeout in Sekunden, Standard 60, max 280" },
         },
         required: ["command"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "browser_uebergabe",
+      description: localizedCopy.handoverDescription,
+      parameters: {
+        type: "object",
+        properties: {
+          sitzung: { type: "string", description: localizedCopy.handoverSession },
+          grund: { type: "string", maxLength: 300, description: localizedCopy.handoverReason },
+          art: { type: "string", enum: ["anmeldung", "code", "captcha", "zahlung", "angaben"] },
+        },
+        required: ["sitzung", "grund", "art"],
+        additionalProperties: false,
       },
     },
   },

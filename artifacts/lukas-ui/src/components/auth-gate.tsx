@@ -5,9 +5,10 @@ import { useT } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { LukasStage } from "@/components/lukas-stage";
+import { MorphButton } from "@/components/morph-button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { TerminalSquare, Loader2, Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 
 const STORAGE_KEY = "lukas_token";
 
@@ -57,23 +58,20 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 
   if (status === "checking") {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-background text-foreground">
-        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
-      </div>
+      <div className="seite-laedt" aria-label={t("Loading")} />
     );
   }
 
   if (status === "login") {
+    // He closes his eyes while a hidden code is typed.
+    const expression = error ? "sad" : tokenInput ? (reveal ? "curious" : "sleepy") : "happy";
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-background text-foreground p-4">
-        <Card className="w-full max-w-sm">
-          <CardHeader className="items-center text-center">
-            <TerminalSquare className="w-8 h-8 text-foreground mb-2" />
-            <CardTitle className="text-2xl">Lukas</CardTitle>
-            <CardDescription>{t("Enter your access code to continue")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="mb-4"><LanguageSelect /></div>
+      <div className="anmeldung">
+        <LukasStage place="side" mood={submitting ? "thinking" : "idle"} expression={expression} />
+        <main className="anmeldung-form">
+          <div>
+            <h1>{t("Sign in to Lukas")}</h1>
+            <p>{t("Enter your access code to continue")}</p>
             <form onSubmit={handleSubmit} className="space-y-3">
               <div className="relative">
                 <Input
@@ -107,12 +105,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
                   <AlertDescription>{t(error)}</AlertDescription>
                 </Alert>
               )}
-              <Button type="submit" className="w-full" disabled={submitting || !tokenInput.trim()}>
-                {submitting ? t("Checking…") : t("Sign in")}
-              </Button>
+              <MorphButton type="submit" auge gross className="anmeldung-knopf" zustand={submitting ? "laedt" : "bereit"} disabled={!tokenInput.trim()} laedtText={t("Checking…")} inhaltKey="anmelden">
+                {t("Sign in")}
+              </MorphButton>
             </form>
-          </CardContent>
-        </Card>
+          </div>
+          <LanguageSelect />
+        </main>
       </div>
     );
   }

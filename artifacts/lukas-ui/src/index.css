@@ -64,19 +64,28 @@
 :root {
   color-scheme: light;
   /* Pallet: paper, ink, lime. Everything else is derived. */
-  --hd-paper: #f3f1eb;
-  --hd-card: #fbfaf6;
+  --hd-paper: #f1f1ea;
+  --hd-card: #fcfcf8;
   --hd-raised: #ffffff;
   --hd-ink: #1d1e1b;
   --hd-muted: #575950;
   --hd-faint: #85877c;
-  --hd-line: #dcdad0;
-  --hd-line-strong: #c9c8bc;
-  --hd-lime: #d4ed8a;
-  --hd-lime-soft: #eef7d2;
+  --hd-line: #dedfd4;
+  --hd-line-strong: #c8cabc;
+  --hd-lime: #d2f36f;
+  --hd-lime-soft: #eff9d3;
   --hd-olive: #4f642b;
   --on-lime: #1d1e1b;
   --hd-hover: #1d1e1b0a;
+  --hd-sunken: #e8e9e0;
+  /* From his face: black glass marks where you are, lime marks Lukas and the next action. */
+  --hd-visor: #1a1c18;
+  --hd-visor-ink: #f3f4ec;
+  --hd-visor-muted: #aeb1a3;
+  --hd-stage: #d2f36f;
+  --hd-stage-light: #eefcbe;
+  --hd-stage-line: #1d1e1b14;
+  --hd-stage-shadow: #4c611f59;
   --hd-shadow: 0 1px 2px #1d1e1b0d, 0 8px 28px -12px #1d1e1b26;
   --hd-shadow-lg: 0 2px 6px #1d1e1b14, 0 24px 60px -20px #1d1e1b40;
   --ok: #2f6b45;
@@ -114,11 +123,11 @@
   --popover-border: var(--hd-line);
   --primary: var(--hd-lime);
   --primary-foreground: var(--on-lime);
-  --secondary: #e9e7df;
+  --secondary: #e3e5d9;
   --secondary-foreground: var(--hd-ink);
-  --muted: #ebe9e1;
+  --muted: #e8e9e0;
   --muted-foreground: var(--hd-muted);
-  --accent: #e6e8dc;
+  --accent: #e3e5d9;
   --accent-foreground: var(--hd-ink);
   --destructive: var(--bad);
   --destructive-foreground: #fff;
@@ -147,10 +156,18 @@
   --hd-faint: #7d7f73;
   --hd-line: #2b2d27;
   --hd-line-strong: #3a3d35;
-  --hd-lime: #cfe884;
-  --hd-lime-soft: #cfe88414;
+  --hd-lime: #cbec6b;
+  --hd-lime-soft: #cbec6b17;
   --hd-olive: #b9d872;
   --hd-hover: #ffffff0b;
+  --hd-sunken: #0c0d0b;
+  --hd-visor: #2a2d25;
+  --hd-visor-ink: #f3f4ec;
+  --hd-visor-muted: #aeb1a3;
+  --hd-stage: #1c2114;
+  --hd-stage-light: #46561f;
+  --hd-stage-line: #d2f36f1f;
+  --hd-stage-shadow: #0009;
   --hd-shadow: 0 1px 2px #0006, 0 10px 30px -14px #000c;
   --hd-shadow-lg: 0 2px 8px #0008, 0 28px 70px -22px #000;
   --ok: #8fd3a5;
@@ -190,7 +207,7 @@
     overflow-x: clip;
   }
   ::selection {
-    background: color-mix(in oklch, var(--blue) 40%, transparent);
+    background: color-mix(in srgb, var(--blue) 40%, transparent);
     color: var(--foreground);
   }
 }
@@ -232,7 +249,7 @@
     background: linear-gradient(
       160deg,
       color-mix(in oklch, var(--card) 92%, white 3%),
-      color-mix(in oklch, var(--card) 96%, transparent)
+      color-mix(in srgb, var(--card) 96%, transparent)
     );
     border: 1px solid var(--border);
     border-radius: var(--radius-xl);
@@ -243,8 +260,8 @@
   }
   .card-soft:hover {
     transform: translateY(-2px);
-    border-color: color-mix(in oklch, var(--primary) 35%, transparent);
-    box-shadow: 0 8px 30px -12px color-mix(in oklch, var(--primary) 30%, transparent);
+    border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+    box-shadow: 0 8px 30px -12px color-mix(in srgb, var(--primary) 30%, transparent);
   }
   .rise {
     animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
@@ -271,7 +288,7 @@
   .druck { transition: transform var(--dur-fast) var(--ease-out); }
   .druck:active { transform: scale(.97); }
   .glass {
-    background: color-mix(in oklch, var(--card) 55%, transparent);
+    background: color-mix(in srgb, var(--card) 55%, transparent);
     backdrop-filter: blur(16px) saturate(140%);
     -webkit-backdrop-filter: blur(16px) saturate(140%);
     border: 1px solid var(--border);
@@ -330,7 +347,7 @@
     border-radius: 50%;
     background: radial-gradient(
       circle at 50% 50%,
-      color-mix(in oklch, var(--primary) 70%, transparent) 0%,
+      color-mix(in srgb, var(--primary) 70%, transparent) 0%,
       transparent 68%
     );
     opacity: calc(0.14 + var(--pegel) * 0.62);
@@ -388,15 +405,3 @@
   }
 }
 
-/* ------ ---- ---- Morph button: Glide width and content instead of jumping ---- -- --- */
-.morph-knopf { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; transition: background-color .25s ease, color .25s ease, box-shadow .25s ease, opacity .2s ease; will-change: transform; }
-.morph-knopf--gross { height: 50px; padding: 0 26px; font-size: 15.5px; }
-.morph-knopf--haupt { background: var(--hd-ink, hsl(var(--primary))); color: var(--hd-paper, hsl(var(--primary-foreground))); box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 6px 18px -6px rgb(0 0 0 / .35); }
-.morph-knopf--haupt:hover:not(:disabled) { box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 10px 26px -8px rgb(0 0 0 / .4); }
-.morph-knopf--umriss { border: 1px solid var(--hd-line-strong, hsl(var(--border))); background: var(--hd-raised, transparent); color: inherit; }
-.morph-knopf--leise { background: transparent; color: var(--hd-muted, hsl(var(--muted-foreground))); }
-.morph-knopf--leise:hover:not(:disabled) { color: var(--hd-ink, hsl(var(--foreground))); background: var(--hd-hover, hsl(var(--muted))); }
-.morph-knopf.is-ok { background: var(--ok, #2f9e44); color: #fff; }
-.morph-knopf:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
-.morph-knopf:focus-visible { outline: 2px solid var(--hd-olive, hsl(var(--ring))); outline-offset: 3px; }
-.morph-knopf-inhalt { display: inline-flex; align-items: center; gap: 8px; }

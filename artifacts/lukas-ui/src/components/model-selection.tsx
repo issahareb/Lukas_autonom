@@ -18,7 +18,7 @@ import { AiLogo } from "@/components/ai-logo";
  */
 export type Provider = {
   id: string; name: string; verbunden: boolean; schluessel: string;
-  modelle: Array<{ id: string; name: string }>; fehler?: string;
+  modelle: Array<{ id: string; name: string; denken?: Array<"low" | "medium" | "high" | "xhigh" | "max">; ohneWerkzeuge?: true }>; fehler?: string;
 };
 export type Slot = { platz: string; gewaehlt?: string; gilt?: string; quelle?: string; aktiv?: string };
 type Answer = { anbieter?: Provider[]; wahl?: Record<string, string>; plaetze?: Slot[] };

@@ -105,9 +105,7 @@ export function Handover({ vorname: firstName, onEnde: onEnd }: { vorname?: stri
       transition={{ duration: quiet ? 0.4 : 0.8, ease: [0.4, 0, 0.2, 1] }}
       onClick={() => setPhase("gehen")}>
       <motion.div className="uebergabe-grund" aria-hidden="true"
-        animate={{ opacity: go ? 0 : 1 }} transition={{ duration: 0.75, ease: [0.4, 0, 0.2, 1] }}>
-        <div className="uebergabe-licht"><span /><span /></div>
-      </motion.div>
+        animate={{ opacity: go ? 0 : 1 }} transition={{ duration: 0.75, ease: [0.4, 0, 0.2, 1] }} />
 
       <div className="uebergabe-mitte">
         <div className="uebergabe-buehne">
@@ -129,7 +127,7 @@ export function Handover({ vorname: firstName, onEnde: onEnd }: { vorname?: stri
           ))}
 
           <motion.div className="uebergabe-lukas"
-            initial={quiet ? { opacity: 0 } : { scale: 0.32, y: "18vh", opacity: 0 }}
+            initial={quiet ? { opacity: 0 } : { scale: 0.86, y: "-6vh", opacity: 1 }}
             animate={
               go && flight ? { x: flight.x, y: flight.y, scale: flight.scale, opacity: 1 }
                 : go ? { scale: quiet ? 1 : 0.5, y: quiet ? 0 : "-8vh", opacity: 0 }
@@ -144,7 +142,7 @@ export function Handover({ vorname: firstName, onEnde: onEnd }: { vorname?: stri
               animate={!quiet && phase !== "kommen" && !go ? { y: [0, -10, 0] } : { y: 0 }}
               transition={go ? { duration: 0.35 } : { duration: 3.2, repeat: Infinity, ease: "easeInOut" }}>
               {/* Grinsen statt Sprechmund: der runde Sprechmund wirkte wie Erschrecken. */}
-              <LukasAvatar mood="idle" expression={expressionValue} className={`uebergabe-avatar${flight ? " uebergabe-avatar--fliegt" : ""}`} />
+              <LukasAvatar close mood="idle" expression={expressionValue} className={`uebergabe-avatar${flight ? " uebergabe-avatar--fliegt" : ""}`} />
             </motion.div>
           </motion.div>
         </div>

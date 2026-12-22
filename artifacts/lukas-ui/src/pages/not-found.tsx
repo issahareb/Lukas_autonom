@@ -20,7 +20,7 @@ export default function NotFound() {
         className="pointer-events-none fixed inset-x-0 bottom-0 h-[40vh] opacity-40"
         style={{
           background:
-            "radial-gradient(120% 100% at 50% 130%, color-mix(in oklch, var(--primary) 45%, transparent) 0%, transparent 70%)",
+            "radial-gradient(120% 100% at 50% 130%, color-mix(in srgb, var(--primary) 45%, transparent) 0%, transparent 70%)",
         }}
       />
       <div className="relative flex flex-col items-center text-center">

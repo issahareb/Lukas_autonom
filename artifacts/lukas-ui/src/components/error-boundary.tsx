@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { t as translate } from "@/lib/i18n";
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { AlertTriangle } from "lucide-react";
+import { LukasAvatar } from "@/components/lukas-avatar";
 
 /*
  * The limit where a mistake stops. WHY THAT IS — and why not earlier. React grinds down the WHOLE
@@ -53,10 +53,8 @@ export class ErrorBoundary extends Component<
     return (
       <div className="flex h-full items-center justify-center px-6">
         <div className="flex max-w-md flex-col items-center text-center">
-          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
-            <AlertTriangle className="h-7 w-7 text-destructive" />
-          </span>
-          <h1 className="mt-5 text-xl font-semibold tracking-tight">{translate("This page ran into a problem")}</h1>
+          <LukasAvatar close expression="sad" className="!h-40 !w-40" />
+          <h1 className="mt-3 text-2xl font-semibold tracking-tight">{translate("This page ran into a problem")}</h1>
           <p className="mt-2 text-sm text-pretty text-muted-foreground">
             {translate("The rest of Lukas is still available from the menu. Check Diagnostics and the browser console for details.")}
           </p>
@@ -70,7 +68,7 @@ export class ErrorBoundary extends Component<
           <button
             type="button"
             onClick={() => this.setState({ fehler: null })}
-            className="mt-5 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground transition-transform hover:scale-105"
+            className="mt-5 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground"
           >
             {translate("Try again")}
           </button>

@@ -7,6 +7,8 @@ export const apiErrorKeys = new Map<string, string>([
   ["Invalid MCP tool grant","Ungültige Werkzeugfreigabe"],
   ["MCP registration conflict","Diese MCP-Verbindung ist schon belegt."],
   ["Invalid ID.", "Ungültige ID."],
+  ["Invalid thinking level.", "Ungültige Denktiefe."],
+  ["Invalid conversation", "Ungültiges Gespräch"],
   ["Invalid conversation or message.","Der Chat oder die Nachricht ist ungültig."],
   ["Invalid attachment selection.","Die Auswahl der Anhänge ist ungültig."],
   ["Select the files to send or send an empty attachmentIds list.","Wähle die Anhänge für diese Nachricht aus. Sende für reinen Text eine leere Liste in attachmentIds."],
@@ -101,6 +103,9 @@ export const apiErrorKeys = new Map<string, string>([
   ["Failed to fetch", "Verbindung zum Server fehlgeschlagen."],
   ["Load failed", "Verbindung zum Server fehlgeschlagen."],
   ["No stream", "Kein Antwortstream verfügbar."],
+  ["No browser service is set up for the live view.", "Für die Live-Ansicht ist kein Browserdienst eingerichtet."],
+  ["The browser is not responding right now.", "Der Browser antwortet gerade nicht."],
+  ["Invalid browser input.", "Ungültige Eingabe für den Browser."],
   ["Network request failed", "Verbindung zum Server fehlgeschlagen."],
 ]);
 
