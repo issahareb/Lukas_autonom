@@ -58,11 +58,14 @@ export function callbackUrl(): string {
 
 /** Turning a name into a stable slug usable in the tool name. */
 export function slugify(name: string): string {
+  // Collapse separators before trimming. At most one underscore can occur
+  // at either boundary, even if the 24-character cutoff lands on one.
   const base = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 24).replace(/_+$/, "");
+    .replace(/^_/, "")
+    .slice(0, 24)
+    .replace(/_$/, "");
   return base || "server";
 }
 

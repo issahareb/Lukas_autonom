@@ -410,6 +410,12 @@ test("Registry registration with real router and database grants no tools", asyn
     .find((s) => s.includes('CREATE TABLE "lukas_mcp_servers"'));
   await pool.query(sql);
   await pool.query((await migration("0031_connector_scope")).split("--> statement-breakpoint")[0]);
+  const { slugify } = await import("../src/lib/mcp.ts");
+  assert.equal(slugify("___Higgsfield // STUDIO__"), "higgsfield_studio");
+  assert.equal(slugify("a".repeat(23) + " / b"), "a".repeat(23));
+  assert.equal(slugify("a".repeat(24) + "b"), "a".repeat(24));
+  assert.equal(slugify("_".repeat(100_000)), "server");
+  assert.equal(slugify("!!!"), "server");
   const mcp = (await import("../src/routes/mcp.ts")).default;
   const app = express();
   app.use(express.json());
