@@ -5,17 +5,18 @@ import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { attachmentContent, positiveId, previewable } from "../lib/attachment-content";
 import multer from "multer";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { CHUNKED_VIDEO, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, storeVideo, videoBytes, videoHeader } from "../lib/attachment-video";
+import { beginUpload, scratchAvailable, videoQuota, selectionError } from "../lib/media-capacity";
+import { checkedInline, CHUNKED_VIDEO, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, storeVideo, videoBytes, videoHeader } from "../lib/attachment-video";
 import { db } from "@workspace/db";
 import { attachments, conversations } from "@workspace/db";
-import { eq, isNull, and } from "drizzle-orm";
+import { eq, isNull, and, sql } from "drizzle-orm";
 import { logger } from "../lib/logger";
 import { recordDebugEvent } from "../lib/debug-log";
 
@@ -59,15 +60,17 @@ const metadata = {
   mimeType: attachments.mimeType, sizeBytes: attachments.sizeBytes, createdAt: attachments.createdAt,
 };
 
-function receiveFiles(directory: string) {
+function receiveFiles(directory: string, hashes: Map<string,string>) {
   let total = 0;
   const storage: multer.StorageEngine = {
     _handleFile(_req, file, done) {
       const path = join(directory, randomUUID());
+      const hash = createHash("sha256");
       let size = 0;
       const limit = attachmentKind(file.mimetype, file.originalname) === "video" ? MAX_VIDEO_BYTES : MAX_UPLOAD_BYTES;
       const count = new Transform({
         transform(chunk: Buffer, _encoding, callback) {
+          hash.update(chunk);
           size += chunk.length;
           total += chunk.length;
           // Drain the part on overflow without writing any more private data.
@@ -75,8 +78,11 @@ function receiveFiles(directory: string) {
         },
       });
       pipeline(file.stream, count, createWriteStream(path, { mode: 0o600, flags: "wx" })).then(
-        () => size > limit || total > MAX_VIDEO_BYTES
-          ? done(new multer.MulterError("LIMIT_FILE_SIZE")) : done(null, { path, size }),
+        () => {
+          if (size > limit || total > MAX_VIDEO_BYTES) return done(new multer.MulterError("LIMIT_FILE_SIZE"));
+          hashes.set(path, hash.digest("hex"));
+          done(null, { path, size });
+        },
         done,
       );
     },
@@ -97,7 +103,12 @@ const uploadLimit = rateLimit({
   message: { code: "UPLOAD_RATE", error: "Too many requests. Try again shortly." },
 });
 
+class StorageFull extends Error {}
 router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
+  const release = beginUpload();
+  if (!release) return void res.set("Retry-After","5").status(429).json({
+    code:"UPLOAD_BUSY", error:"Too many requests. Try again shortly.",
+  });
   let directory: string | undefined;
   try {
     const conversationId = positiveId(req.params.conversationId);
@@ -106,8 +117,12 @@ router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
       return void res.status(413).json(tooLarge);
     const [conv] = await db.select({ id: conversations.id }).from(conversations).where(eq(conversations.id, conversationId));
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
+    if (!await scratchAvailable(512 * 1024 * 1024)) return void res.status(507).json({
+      code:"UPLOAD_TEMP",error:"Temporary storage is low. Try again later.",
+    });
+    const hashes = new Map<string,string>();
     directory = await mkdtemp(join(tmpdir(), "lukas-attachments-"));
-    const receive = receiveFiles(directory);
+    const receive = receiveFiles(directory, hashes);
     await new Promise<void>((resolve, reject) => receive(req, res, err => err ? reject(err) : resolve()));
     const files = (req.files as Express.Multer.File[] | undefined) ?? [];
     if (!files.length) return void res.status(400).json({ error: localizedCopy.noFileReceived });
@@ -125,24 +140,46 @@ router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
       if (large && !type.startsWith("video/")) return void res.status(413).json(tooLarge);
       types.push(type);
     }
+    const videos = files.filter((_, i) => types[i].startsWith("video/"));
+    if (videos.length > 1) return void res.status(413).json({code:"VIDEO_SELECTION", error:selectionError});
     const rows = await db.transaction(async tx => {
+      if (videos.length) {
+        // Serialize the quota decision and commit across replicas. Read under READ COMMITTED
+        // after acquiring the lock so concurrent uploads cannot consume the same slot.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(187493, 191)`);
+        // Explicit opt-in only. A sent message is never an expiry candidate.
+        const days = process.env.LUKAS_VIDEO_DRAFT_DAYS ?? "";
+        if (/^[1-9]\d{0,3}$/.test(days)) {
+          await tx.execute(sql`DELETE FROM lukas_attachments WHERE message_id IS NULL
+            AND mime_type LIKE 'video/%' AND created_at < now() - make_interval(days => ${Number(days)}::int)`);
+        }
+        const [usage] = await tx.select({bytes:sql<string>`coalesce(sum(${attachments.sizeBytes}),0)`})
+          .from(attachments).where(sql`${attachments.mimeType} LIKE 'video/%'`);
+        const used = Number(usage.bytes);
+        if (!Number.isSafeInteger(used) || used < 0 || used + videos[0].size > videoQuota()) throw new StorageFull();
+      }
       const uploaded = [];
       for (const [i, file] of files.entries()) {
         const large = file.size > MAX_UPLOAD_BYTES;
+        const videoSha256 = types[i].startsWith("video/") ? hashes.get(file.path) : null;
+        if (videoSha256 === undefined) throw Error("Missing video digest");
         const [row] = await tx.insert(attachments).values({
-          conversationId, filename: file.originalname, mimeType: types[i], sizeBytes: file.size,
+          conversationId, videoSha256, filename: file.originalname, mimeType: types[i], sizeBytes: file.size,
           data: large ? CHUNKED_VIDEO : (await readFile(file.path)).toString("base64"),
         }).returning(metadata);
         if (large) await storeVideo(tx, row.id, file.path, file.size);
         uploaded.push(row);
       }
       return uploaded;
-    });
+    }, {isolationLevel:"read committed"});
     res.status(201).json(rows.map(({ id, filename, mimeType, sizeBytes, createdAt }) => ({
       id, filename, mimeType, sizeBytes, kind: attachmentKind(mimeType, filename),
       url: `/api/attachments/file/${id}`, createdAt: createdAt.toISOString(),
     })));
   } catch (error) {
+    if (error instanceof StorageFull) return void res.status(507).json({
+      code:"VIDEO_STORAGE",error:"Video storage is full. Review stored clips before uploading more.",
+    });
     if (error instanceof multer.MulterError) {
       if (error.code === "LIMIT_FILE_SIZE") return void res.status(413).json(tooLarge);
       return void res.status(400).json({ code: "UPLOAD_FILES", error: "Select up to five files at a time." });
@@ -155,6 +192,7 @@ router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
   } finally {
     if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 2 })
       .catch(() => logger.warn("Attachment cleanup failed"));
+    release();
   }
 });
 
@@ -189,7 +227,7 @@ router.get("/attachments/file/:id", async (req, res) => {
       await pipeline(Readable.from(videoBytes(row, start, end)), res);
       return;
     }
-    res.send(Buffer.from(row.data, "base64"));
+    res.send(Buffer.from(checkedInline(row), "base64"));
   } catch (err) {
     if (res.destroyed || res.headersSent) return void res.destroy();
     logger.error({ err }, "Attachment fetch error");

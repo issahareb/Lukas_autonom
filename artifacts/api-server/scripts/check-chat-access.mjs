@@ -92,7 +92,7 @@ export const withUsageJob=(_q,_id,fn)=>fn();
   'logger': 'export const logger={info(){},warn(){},error(){}};',
   'debug-log': 'export const recordDebugEvent=()=>{};',
   'attachments': 'export const attachmentKind=()=>"text";',
-  'attachment-video': 'export const CHUNKED_VIDEO="video-chunks",videoBytes=()=>{throw Error()};',
+  'attachment-video': 'export const checkedInline=()=>{throw Error()},CHUNKED_VIDEO="video-chunks",videoBytes=()=>{throw Error()};',
   'conversation-memory': 'export const rememberAssistantMessage=()=>{}; export const rememberUserMessage=()=>{};',
   'model-client': `export const callLukasModel=input=>globalThis.__chatAccessCheck.model(input);
     export const requestEffort=()=>'medium';`,

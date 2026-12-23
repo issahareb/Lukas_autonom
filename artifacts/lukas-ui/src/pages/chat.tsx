@@ -473,12 +473,16 @@ export default function Chat() {
       if (selected.length > 5) throw new Error(countError);
       if (selected.reduce((sum, f) => sum + f.size, 0) > 128 * 1024 * 1024 ||
           selected.some(f => !isVideo(f) && f.size > 20 * 1024 * 1024)) throw new Error(sizeError);
+      if (selected.filter(isVideo).length + pending.filter(f => f.kind === "video").length > 1 ||
+          pending.reduce((n,f) => n + f.sizeBytes, 0) + selected.reduce((n,f) => n + f.size, 0) > 128*1024*1024)
+        throw new Error(t("Send one video at a time and at most 128 MiB of attachments per message."));
       setUploadingVideo(selected.some(isVideo));
       const form = new FormData();
       selected.forEach((f) => form.append("files", f));
       const res = await fetch(`${BASE}/api/attachments/${activeId}`, { method: "POST", headers: authHeaders(), body: form });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        if (body?.code === "VIDEO_SELECTION") throw new Error(body.error);
         if (res.status === 413) throw new Error(sizeError);
         if (body?.code === "UPLOAD_FILES") throw new Error(countError);
         throw new Error(body?.detail || body?.error || t("Upload failed ({v1})", { v1: res.status }));

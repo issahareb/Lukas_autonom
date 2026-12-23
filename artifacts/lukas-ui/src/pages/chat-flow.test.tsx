@@ -143,6 +143,20 @@ describe("Real chat site: navigation and input",()=>{
     expect(await screen.findByText(/alle Bilder und Tonspuren/)).toHaveTextContent("Kosten");
     expect(screen.queryByRole("alert")).toBeNull();
   });
+  it("counts previous uploads when enforcing one video and 128 MiB per turn",async()=>{
+    const user=userEvent.setup();
+    const {container}=render(<Chat/>);
+    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    const input=container.querySelector<HTMLInputElement>("input[type=file]")!;
+    const clip=Object.defineProperty(new File(["test"],"clip.MOV",{type:"video/quicktime"}),"size",{value:128*1024*1024});
+    await user.upload(input,clip);
+    await screen.findByRole("combobox",{name:"Videoanalyse"});
+    for(const file of [new File(["x"],"two.mp4",{type:"video/mp4"}),new File(["x"],"note.txt",{type:"text/plain"})]){
+      await user.upload(input,file);
+      expect(await screen.findByRole("alert")).toHaveTextContent("pro Nachricht");
+    }
+    expect(vi.mocked(fetch).mock.calls.filter(([url,init])=>String(url).endsWith("/attachments/51") && init?.method==="POST")).toHaveLength(1);
+  });
   it.each(["overview","precision","detail","classic"])("sends the video setting %s only with the selected clip",async mode=>{
     const user=userEvent.setup();
     const {container}=render(<Chat/>);

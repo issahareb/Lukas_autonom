@@ -129,7 +129,7 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
       !/web|internet|recherch|quelle|öffnungszeit|wetter/i.test(text.replace(/websites?/gi, ""))) names.delete("web_search");
   if (/anfrag|postfach|posteingang/i.test(text) && !/https?:|\burl\b|verlink|webseite.*(?:les|prüf|pruef)/i.test(text)) names.delete("fetch_url");
   if (omitSmsSend(text)) names.delete("send_sms");
-  return tools.filter(t => t.type === "function" && names.has(t.function.name));
+  return tools.filter(t => t.type === "function" && commandAvailable(t.function.name) && names.has(t.function.name));
 }
 
 /*
@@ -140,11 +140,18 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
  * input, so some additional definitions are cheaper than a new prefix. Above the upper limit, the
  * set starts again so that the selection remains sharp.
  */
+function commandAvailable(name: string) {
+  if (process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() !== "disabled") return true;
+  if (["execute_command","execute_on_host","reset_sandbox"].includes(name)) return false;
+  return !!process.env.LUKAS_BROWSER_URL?.trim() || !["browse_page","browser_do"].includes(name);
+}
+
 const STABILE_SENTENCES = new Map<string, string[]>();
 const MAX_SENTENCES = 500;
 export function stableToolSet(key: string | undefined, selected: string[], max = Number(process.env.LUKAS_STABILE_WERKZEUGE_MAX ?? 24)): string[] {
+  selected = selected.filter(commandAvailable);
   if (!key || selected.length === 0) return selected;
-  const before = STABILE_SENTENCES.get(key) ?? [];
+  const before = (STABILE_SENTENCES.get(key) ?? []).filter(commandAvailable);
   const newValue = selected.filter(n => !before.includes(n));
   let sentence = [...before, ...newValue];
   if (sentence.length > max) sentence = selected;
@@ -166,7 +173,7 @@ export function mergeDiscoveredTools(
   blocked: Set<string>,
 ) {
   const names = new Set(current.filter(t => t.type === "function").map(t => t.function.name));
-  return [...current, ...loaded.filter(t => t.type === "function" && !blocked.has(t.function.name) && !names.has(t.function.name))];
+  return [...current, ...loaded.filter(t => t.type === "function" && commandAvailable(t.function.name) && !blocked.has(t.function.name) && !names.has(t.function.name))];
 }
 
 // Preserve the established export and the wire-level tool identifiers.

@@ -17,7 +17,9 @@ import { logger } from "./logger";
  * LUKAS_SANDBOX_IMAGE selects the container image.
  */
 
-export type ExecutionBackend = "docker" | "ssh" | "host";
+export type ExecutionBackend = "docker" | "ssh" | "host" | "disabled";
+
+const DISABLED = "Command execution is disabled. No remote or local host will be used.";
 
 const IDLE_MS = 15 * 60 * 1000;
 const MAX_OUTPUT = 12000;
@@ -37,7 +39,7 @@ const lastUsed = new Map<string, number>();
 export function executionBackend(): ExecutionBackend {
   const value = (process.env.LUKAS_EXECUTION_BACKEND ?? "docker").trim().toLowerCase();
   if (value === "" || value === "docker") return "docker";
-  if (value === "ssh" || value === "host") return value;
+  if (value === "disabled" || value === "ssh" || value === "host") return value;
   if (value === "e2b") {
     throw new Error(
       localizedCopy.executionBackendLukasExecutionBackendEB +
@@ -146,6 +148,7 @@ export function sshExec(
   timeoutMs: number,
   stdin?: string,
 ): Promise<{ stdout: string; stderr: string; code: number }> {
+  if (executionBackend() === "disabled") return Promise.reject(new Error(DISABLED));
   const cfg = requireSshConfig();
 
   /*
@@ -364,6 +367,7 @@ export async function executeCommand(
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 280);
   const backend = executionBackend();
 
+  if (backend === "disabled") throw Error(DISABLED);
   if (backend === "host") {
     return formatResult(await nsenterExec(command, timeout * 1000), timeout);
   }
@@ -389,6 +393,7 @@ export async function executeCommand(
 // The tool dispatcher handles approval. Check transport permissions again
 // just before contacting the remote host, including on the Docker backend.
 export async function executeOnHost(command: string, timeoutSeconds = 120): Promise<string> {
+  if (executionBackend() === "disabled") throw Error(DISABLED);
   if (directSshBlocked("execute_on_host")) throw new Error(DIRECT_SSH_DENIAL);
   if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 600);
@@ -417,6 +422,7 @@ export async function resetSandbox(conversationId: number): Promise<string> {
  * is full — each conversation creates one.
  */
 export async function cleanupIdleSandboxes(): Promise<void> {
+  if (!isIsolatedBackend()) return;
   try {
     // Names instead of IDs: only by name can we find the container in lastUsed again.
     const list = await sshExec(
