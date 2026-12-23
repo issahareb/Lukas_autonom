@@ -280,11 +280,23 @@ router.get("/lukas/sicherung/export", async (req: Request, res: Response) => {
     "Cache-Control": "no-store",
   });
   let aborted = false;
-  req.on("close", () => { aborted = true; });
+  res.once("close", () => { aborted = true; });
   try {
     const exportSummary = await writeExport(async (part) => {
       if (aborted) throw new Error("Download abgebrochen");
-      if (!res.write(part)) await new Promise<void>((ok) => res.once("drain", () => ok()));
+      if (!res.write(part)) await new Promise<void>((ok, fail) => {
+        const finish = (error?: Error) => {
+          clearTimeout(timer);
+          res.off("close", closed);
+          res.off("drain", drained);
+          if (error) fail(error); else ok();
+        };
+        const closed = () => finish(Error("Export interrupted"));
+        const drained = () => finish();
+        const timer = setTimeout(closed, 30_000);
+        res.once("close", closed);
+        res.once("drain", drained);
+      });
     });
     logger.info(exportSummary, "Lukas export created");
     res.end();

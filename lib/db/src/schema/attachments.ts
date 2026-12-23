@@ -23,6 +23,7 @@ export const attachments = pgTable("lukas_attachments", {
   mimeType: text("mime_type").notNull(),
   sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
   data: text("data").notNull(),
+  videoSha256: text("video_sha256"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -36,6 +37,7 @@ export type InsertAttachment = z.infer<typeof insertAttachmentSchema>;
 
 export const attachmentChunks = pgTable("lukas_attachment_chunks", {
   attachmentId: integer("attachment_id").notNull().references(() => attachments.id, { onDelete: "cascade" }),
+  chunkSha256: text("chunk_sha256"),
   part: integer("part").notNull(),
   data: text("data").notNull(),
 }, t => [primaryKey({ columns: [t.attachmentId, t.part] })]);

@@ -183,7 +183,8 @@ const server = app.listen(bind, (err) => {
     })().catch(() => logger.warn("Telephony configuration check failed"));
   }
 
-  if (!isolatedWorker && process.env.LUKAS_BACKGROUND_PAUSED === "true" && process.env.LUKAS_PAUSE_VPS_BACKGROUND === "true") {
+  if (!isolatedWorker && process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() !== "disabled" &&
+      process.env.LUKAS_BACKGROUND_PAUSED === "true" && process.env.LUKAS_PAUSE_VPS_BACKGROUND === "true") {
     // Fixed operational helper: uses existing SSH credentials without exposing them.
     execFile(process.execPath, [join(__dirname, "../scripts/pause-vps-background.mjs")],
       { timeout: 95_000, maxBuffer: 131072 }, (error, stdout, stderr) => {

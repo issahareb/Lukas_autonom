@@ -41,7 +41,8 @@ import { VideoError, type DecodedClip } from "../lib/video-frames";
 import { videoPlan } from "../lib/video-plan";
 import { reviewVideo, videoAllowance, withVideoBatch, type VideoProgress } from "../lib/video-review";
 import { markExternalContent } from "../lib/policy";
-import { CHUNKED_VIDEO, videoBytes } from "../lib/attachment-video";
+import { fitsMessage, reviewQueue, scratchAvailable, selectionError } from "../lib/media-capacity";
+import { checkedInline, CHUNKED_VIDEO, videoBytes } from "../lib/attachment-video";
 import { markCurrentInput } from "../lib/memory-evidence";
 import { operatorName } from "../lib/operator";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
@@ -283,6 +284,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
    */
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let runningId: number | null = null;
+  let releaseReview: (() => void) | null = null;
+  function endReview() { releaseReview?.(); releaseReview = null; }
   try {
     const convId = Number(req.params.id);
     const { content, attachmentIds } = req.body ?? {};
@@ -360,6 +363,27 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       const events = [{ savedMessageId: reply.user }, { content: reply.answer }, { done: true }];
       return void res.end(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(""));
     }
+    // Look up immutable metadata only. Never fetch inline payloads for a rejected selection.
+    let needsReview = false;
+    if (selected.length) {
+      const files = await db.select({
+        sizeBytes: attachmentsTable.sizeBytes, mimeType: attachmentsTable.mimeType, filename: attachmentsTable.filename,
+      }).from(attachmentsTable).where(and(pending, inArray(attachmentsTable.id, selected)));
+      if (files.length !== selected.length) {
+        jobStatus("abgebrochen");
+        return void res.status(409).json({error:"Some files are no longer available. Review your selection before sending."});
+      }
+      const sizes = files.map(f => ({sizeBytes:f.sizeBytes,video:attachmentKind(f.mimeType,f.filename)==="video"}));
+      if (!fitsMessage(sizes)) {
+        jobStatus("abgebrochen");
+        return void res.status(413).json({error:selectionError});
+      }
+      needsReview = sizes.some(f => f.video);
+      if (needsReview && !videoAllowance()(1)) {
+        jobStatus("abgebrochen");
+        return void res.status(429).json({error:"Video analysis is disabled by the request limit."});
+      }
+    }
     let mediaInterrupted = false;
     const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
@@ -396,6 +420,18 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (!res.writableEnded) res.write(": ping\n\n");
     }, 10000);
 
+    if (needsReview) {
+      const copy = req.body.sprache === "en" ? english : localizedCopy;
+      res.write("data: " + JSON.stringify({videoProgress:copy.videoWaiting}) + "\n\n");
+      const admitted = await withChatCancellation(convId, async signal => {
+        releaseReview = await reviewQueue.acquire(signal);
+        if (!releaseReview) return false;
+        if (!await scratchAvailable()) throw Error(copy.videoStorage);
+        return true;
+      }, loop.remainingMs());
+      if (!admitted) throw Error(admitted === false ? copy.videoBusy : copy.videoStopped);
+    }
+
     const saveMessage = async (target: Pick<typeof db, "insert">) => {
       const [row] = await target.insert(messages)
         .values({ conversationId: convId, role: "user", content }).returning();
@@ -408,6 +444,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             .where(and(pending, inArray(attachmentsTable.id, selected))).returning();
           if (linked.length !== selected.length)
             throw Error("Some files are no longer available. Review your selection before sending.");
+          const actual = linked.map(f => ({sizeBytes:f.sizeBytes,video:attachmentKind(f.mimeType,f.filename)==="video"}));
+          if (!fitsMessage(actual) || actual.some(f => f.video) !== needsReview) throw Error(selectionError);
           const byId = new Map(linked.map(file => [file.id, file]));
           return { userMessage, pendingAttachments: selected.map(id => byId.get(id)!) };
         })
@@ -483,7 +521,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         const parts=hasVideo
           ? await withChatCancellation(convId,signal=>withVideoBatch(
-              videoFiles.map(row=>()=>row.data===CHUNKED_VIDEO ? videoBytes(row) : row.data),
+              videoFiles.map(row=>()=>row.data===CHUNKED_VIDEO ? videoBytes(row) : checkedInline(row)),
               plan,videoRoute!,signal,videoAllowance(),clips=>assemble(clips,signal)),loop.remainingMs())
           : await assemble([],new AbortController().signal);
         if (!parts) throw new VideoError("budget");
@@ -500,7 +538,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
           steps:stepsValue.length ? stepsValue : null});
         if (!res.writableEnded && !res.destroyed) res.write("data: " + JSON.stringify({content:answer}) + "\n\n");
         return true;
-      }
+      } finally { endReview(); }
     }
 
     const internalDraftPieces: string[] = [];
@@ -1079,6 +1117,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       }
     }
   } finally {
+    endReview();
     if (heartbeat) clearInterval(heartbeat);
     // Must happen in the middle of the train in the event of a crash, otherwise the conversation is
     // considered busy forever and the client asks for eternally.

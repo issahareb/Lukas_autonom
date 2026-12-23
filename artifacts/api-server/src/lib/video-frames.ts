@@ -23,7 +23,7 @@ function executable(candidate: string): boolean {
   }
 }
 
-function resolveFfmpeg(): string | null {
+export function resolveFfmpeg(): string | null {
   const configured = process.env.FFMPEG_BIN?.trim();
   if (configured) return executable(configured) ? configured : null;
   const name = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";

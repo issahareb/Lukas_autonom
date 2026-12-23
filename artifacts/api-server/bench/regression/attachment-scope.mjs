@@ -120,6 +120,24 @@ if (!process.argv[2]) {
         assert.equal(outbound.length,before);
         assert.equal((await q("SELECT * FROM lukas_messages WHERE conversation_id=1")).rowCount,0);
       });
+      await check("split uploads and zero budget stop before saving, decoding or dispatch",async()=>{
+        const before=outbound.length;
+        const ids=(await q(`INSERT INTO lukas_attachments(conversation_id,filename,mime_type,size_bytes,data)
+          VALUES (2,'full.mov','video/quicktime',134217728,'@video-chunks:1'),
+                 (2,'other.mov','video/quicktime',4,'AAAAAA==') RETURNING id`)).rows.map(f=>f.id);
+        try {
+          assert.match(await send(2,ids),/one video at a time/);
+          assert.match(await send(2,[ids[0],foreign.id]),/128 MiB/);
+          process.env.LUKAS_VIDEO_MAX_REQUESTS="0";
+          assert.match(await send(2,[ids[0]]),/disabled by the request limit/);
+          assert.equal((await q("SELECT 1 FROM lukas_messages WHERE conversation_id=2")).rowCount,0);
+          assert.equal((await q("SELECT 1 FROM lukas_attachments WHERE id=ANY($1) AND message_id IS NULL",[ids])).rowCount,2);
+          assert.equal(outbound.length,before);
+        } finally {
+          delete process.env.LUKAS_VIDEO_MAX_REQUESTS;
+          await q("DELETE FROM lukas_attachments WHERE id=ANY($1)",[ids]);
+        }
+      });
       await check("only the chosen attachment reaches its message and the provider",async()=>{
         const reply=await send(1,[chosen.id]);
         assert.match(reply,/savedMessageId/);
