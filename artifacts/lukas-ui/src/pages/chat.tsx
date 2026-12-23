@@ -218,6 +218,19 @@ export default function Chat() {
   const [streamContent, setStreamContent] = useState("");
   const [pending, setPending] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [videoProgress, setVideoProgress] = useState("");
+  const [videoMode,setVideoMode]=useState("overview");
+  const [videoAt,setVideoAt]=useState("");
+  const [videoRegion,setVideoRegion]=useState("center");
+  const hasVideo=pending.some(file=>file.kind==="video");
+  useEffect(()=>{
+    if (!hasVideo && !streaming) {
+      setVideoMode("overview");
+      setVideoAt("");
+      setVideoRegion("center");
+    }
+  },[hasVideo,streaming,activeId]);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [optimisticMsg, setOptimisticMsg] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -449,15 +462,29 @@ export default function Chat() {
   };
 
   const handleFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !activeId) return;
+    if (!files || files.length === 0 || !activeId || uploading || streaming) return;
     setUploading(true);
     setUploadError(null);
     try {
+      const selected = Array.from(files);
+      const isVideo = (f: File) => f.type.startsWith("video/") || /\.(mp4|mov|webm|avi|mkv|m4v)$/i.test(f.name);
+      const sizeError = t("Maximum 128 MiB per video or batch and 20 MiB per other file.");
+      const countError = t("Select up to five files at a time.");
+      if (selected.length > 5) throw new Error(countError);
+      if (selected.reduce((sum, f) => sum + f.size, 0) > 128 * 1024 * 1024 ||
+          selected.some(f => !isVideo(f) && f.size > 20 * 1024 * 1024)) throw new Error(sizeError);
+      if (selected.filter(isVideo).length + pending.filter(f => f.kind === "video").length > 1 ||
+          pending.reduce((n,f) => n + f.sizeBytes, 0) + selected.reduce((n,f) => n + f.size, 0) > 128*1024*1024)
+        throw new Error(t("Send one video at a time and at most 128 MiB of attachments per message."));
+      setUploadingVideo(selected.some(isVideo));
       const form = new FormData();
-      Array.from(files).forEach((f) => form.append("files", f));
+      selected.forEach((f) => form.append("files", f));
       const res = await fetch(`${BASE}/api/attachments/${activeId}`, { method: "POST", headers: authHeaders(), body: form });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        if (body?.code === "VIDEO_SELECTION") throw new Error(body.error);
+        if (res.status === 413) throw new Error(sizeError);
+        if (body?.code === "UPLOAD_FILES") throw new Error(countError);
         throw new Error(body?.detail || body?.error || t("Upload failed ({v1})", { v1: res.status }));
       }
       const uploaded = (await res.json()) as Attachment[];
@@ -466,6 +493,7 @@ export default function Chat() {
       setUploadError(err instanceof Error ? apiMessage(err.message, t) : t("Upload failed"));
     } finally {
       setUploading(false);
+      setUploadingVideo(false);
     }
   };
 
@@ -491,6 +519,7 @@ export default function Chat() {
     }
     abortRef.current?.abort();
     abortRef.current = null;
+    setVideoProgress("");
     setStreaming(false);
     setStreamContent("");
     setOptimisticMsg(null);
@@ -502,6 +531,12 @@ export default function Chat() {
   const handleSend = useCallback(async (provided?: string, questionId?: string, approvalId?: number): Promise<boolean> => {
     const text = typeof provided === 'string' ? provided : input;
     if ((!text.trim() && pending.length === 0) || !activeId || streaming || uploading || sendLock.current) return false;
+    const at=videoAt.trim().replace(",",".");
+    if (!approvalId && hasVideo && videoMode==="detail" && at &&
+        (!/^\d+(?:\.\d+)?$/.test(at) || Number(at)>600)) {
+      setUploadError(t("Enter a time between 0 and 600 seconds."));
+      return false;
+    }
     sendLock.current = true;
     let confirmed = false;
     const preserveDraft = provided !== undefined && text !== input;
@@ -548,6 +583,7 @@ export default function Chat() {
     if (!approvalId) setPending([]);
     setOptimisticMsg(msg);
     if (approvalId === undefined && !questionId) react(text);
+    setVideoProgress("");
     setStreaming(true);
     setStreamContent("");
     setStreamError(null);
@@ -569,6 +605,10 @@ export default function Chat() {
         },
         body: JSON.stringify({
           content: msg, attachmentIds: approvalId ? [] : pending.map(file => file.id), sprache: activeLanguage(),
+          ...(!approvalId && hasVideo ? {
+            videoMode,
+            ...(videoMode==="detail" ? {videoRegion,...(at ? {videoAt:Number(at)} : {})} : {}),
+          } : {}),
           ...(choice.modell === "auto" ? {} : { modell: choice.modell }),
           ...(choice.denktiefe === "auto" ? {} : { denktiefe: choice.denktiefe }),
           ...(approvalId ? { freigabe: approvalId } : {}),
@@ -610,6 +650,7 @@ export default function Chat() {
           if (!parsed) continue;
           if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
           // Answer is created token by token; "content" is the verified final version and replaces it.
+          if (typeof parsed.videoProgress === 'string') setVideoProgress(parsed.videoProgress);
           if (parsed.runde) setLiveHistory((v) => withPhase(v, "denken"));
           if (parsed.modell) setUsedModel({ modell: String(parsed.modell), denktiefe: (parsed.denktiefe as UsedModel["denktiefe"]) ?? null });
           if (parsed.delta) {
@@ -700,6 +741,7 @@ export default function Chat() {
       document.removeEventListener("visibilitychange", duringReturn);
       sendLock.current = false;
       if (abortRef.current === controller) abortRef.current = null;
+      setVideoProgress("");
       setStreaming(false);
       setStreamContent("");
       setOptimisticMsg(null);
@@ -713,7 +755,7 @@ export default function Chat() {
       void loadApprovals();
     }
     return confirmed;
-  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals, react, calm]);
+  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals, react, calm, videoMode, videoAt, videoRegion, hasVideo, t]);
 
   const decideApproval = async (approval: Approval, action: ApprovalAction): Promise<boolean> => {
     try {
@@ -932,6 +974,7 @@ export default function Chat() {
 
                     {streaming && (
                       <Bubble own={false}>
+                        {videoProgress && <p role="status" className="mb-2 text-sm text-muted-foreground">{videoProgress}</p>}
                         <WorkHistory eintraege={liveHistory} live aktuellesWerkzeug={liveTool} seit={liveSince} gefragt={new Set(openApprovals.map(a => a.tool))} />
                         {streamContent && (
                           <div className="chat-streaming-content">
@@ -995,8 +1038,39 @@ export default function Chat() {
                             </div>
                           );
                         })}
-                        {uploading && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {t("uploading…")}</div>}
-                        {uploadError && <div className="text-xs text-destructive">{uploadError}</div>}
+                        {uploading && <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {uploadingVideo ? t("Uploading video…") : t("uploading…")}</div>}
+                        {hasVideo && <div className="w-full min-w-0 space-y-2 text-xs">
+                          <label className="block font-medium">{t("Review mode for video")}
+                            <select className="mt-1 block w-full min-w-0 rounded-lg bg-muted p-2 text-base" value={videoMode}
+                              onChange={e=>{setVideoMode(e.target.value); setUploadError(null);}}>
+                              <option value="overview">{t("Overview · sampled frames")}</option>
+                              <option value="precision">{t("Precision · every frame")}</option>
+                              <option value="detail">{t("Detail · crop")}</option>
+                              <option value="classic">{t("Classic · smaller batches")}</option>
+                            </select>
+                          </label>
+                          {videoMode==="detail" && <div className="flex flex-wrap gap-2">
+                            <label className="min-w-0 flex-1">{t("Playback second")}
+                              <input className="mt-1 block w-full rounded-lg bg-muted p-2 text-base" inputMode="decimal" maxLength={10}
+                                placeholder={t("Largest change")} value={videoAt} onChange={e=>{setVideoAt(e.target.value);setUploadError(null);}} />
+                            </label>
+                            <label className="min-w-0 flex-1">{t("Crop position")}
+                              <select className="mt-1 block w-full rounded-lg bg-muted p-2 text-base" value={videoRegion}
+                                onChange={e=>setVideoRegion(e.target.value)}>
+                                <option value="center">{t("Middle of frame")}</option>
+                                <option value="top">{t("Upper area")}</option>
+                                <option value="bottom">{t("Lower area")}</option>
+                                <option value="left">{t("Left area")}</option>
+                                <option value="right">{t("Right area")}</option>
+                              </select>
+                            </label>
+                          </div>}
+                          <p className="text-muted-foreground">{videoMode==="classic" || videoMode==="precision"
+                            ? t("Sending starts a review of every frame and audio track. Multiple model requests may incur costs.")
+                            : t("Lukas reviews selected frames and all audio tracks. Brief events may be missed. Sending may incur costs.")}
+                            {videoMode==="detail" && " "+t("Lukas also checks a frame and a crop from the original.")}</p>
+                        </div>}
+                        {uploadError && <div role="alert" className="text-xs text-destructive">{uploadError}</div>}
                       </div>
                     )}
 

@@ -118,6 +118,7 @@ LUKAS_DOMAIN=app.example.org \
 
 - **[Plugins entdecken](artifacts/lukas-ui/PLUGINS.md).** Durchsuche das offizielle MCP-Register, prüfe die Domain und gib Werkzeuge einzeln frei. Integriert sind Metadaten aus Gmail und Drive, Higgsfield im Studio sowie Google Ads und Meta Ads. Kampagnenänderungen sind standardmäßig aus.
 - **[Startseite anpassen](artifacts/lukas-ui/HOME_WIDGETS.md).** Sortiere Widgets, öffne Vorschläge und prüfe Einnahmen und Werbekennzahlen per CSV oder optionaler automatischer Übertragung. Die Karten können keine Anzeigen oder Budgets ändern.
+- **[Video analysieren](docs/engineering/VIDEO-ANALYSIS.md).** Hänge im persönlichen Chat bis zu 128 MiB an. Wähle eine Bildauswahl, alle Bilder oder eine Detailansicht mit Ausschnitt. Lukas übergibt jede Tonspur vollständig und zeigt den Fortschritt für Bild und Ton. Dabei können viele kostenpflichtige Modellaufrufe entstehen.
 - **[Quellen prüfen](docs/engineering/RESEARCH.md).** Starte einen privaten Chat mit `/research` oder `/recherche` und einer öffentlichen Frage.
   Du siehst, welche Seiten gelesen wurden, welche Links nur Suchtreffer waren und ob ein Zitat im Auszug steht.
   Es können Modellkosten entstehen. Ein passendes Zitat allein beweist keine Aussage.
@@ -333,7 +334,7 @@ braucht es 3 komplette Läufe mit festen Einstellungen. Echte Läufe erfordern e
 
 Die [Hinweise zu Auslieferung, Quellcode und Videoanalyse](DISTRIBUTION.md)
 beschreiben die Bezugswege je Version. Bei einer direkten npm-Installation
-FFmpeg separat installieren und im PATH bereitstellen oder FFMPEG_BIN auf
+FFmpeg und FFprobe zusammen installieren und im PATH bereitstellen oder FFMPEG_BIN auf
 den absoluten Programmpfad setzen. Die Standardcontainer bringen das
 Debian-Paket und dessen FFmpeg-Quellarchiv mit.
 

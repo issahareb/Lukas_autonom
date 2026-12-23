@@ -150,6 +150,13 @@ jobs:
           node --input-type=module -e 'import {portfolio} from "./artifacts/api-server/bench/business/portfolio.mjs"; console.log(JSON.stringify(portfolio))' > "$RUNNER_TEMP/tasks.json"
           python3 -B artifacts/api-server/bench/business/check-gold.py "$RUNNER_TEMP/tasks.json"
 
+      - name: Prepare system video tools for offline media tests
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
       - name: Untrusted sources, approval scopes and restart isolation
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
@@ -205,7 +212,10 @@ jobs:
           node --import tsx artifacts/api-server/bench/regression/business-calendar.mjs
           node --import tsx artifacts/api-server/bench/regression/mail-coverage.mjs
           node artifacts/api-server/bench/regression/mail-delivery.mjs
-          node artifacts/api-server/bench/regression/attachment-scope.mjs
+          command -v ffmpeg
+          command -v ffprobe
+          LUKAS_TEST_VIDEO=1 node artifacts/api-server/bench/regression/attachment-scope.mjs
+          FFMPEG_BIN="$(command -v ffmpeg)" LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs scripts/video-modes.test.mjs scripts/attachment-video.test.mjs scripts/media-capacity.test.mjs
           node artifacts/api-server/bench/regression/workspace-evidence.mjs
           node artifacts/api-server/bench/regression/workspace-bridge.mjs
           node artifacts/api-server/bench/regression/workspace-clock.mjs
@@ -304,6 +314,7 @@ jobs:
           fi
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node services/enterprise/backup.test.mjs
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres PATH="/usr/lib/postgresql/16/bin:$PATH" node lib/db/backup-probe.test.mjs
+          ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres PATH="/usr/lib/postgresql/16/bin:$PATH" node artifacts/api-server/bench/regression/video-storage.mjs
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node artifacts/api-server/bench/regression/archive-recovery.mjs --expanded
 
       - name: Phone memory on PostgreSQL

@@ -8,6 +8,7 @@ import { libBackupMessages as localizedCopy } from "../locales/de";
  * The private API requires an operator token. Reset also needs confirmation
  * and runs inside one transaction.
  */
+import type { PoolClient } from "pg";
 import { pool } from "@workspace/db";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { insertRevisionIn } from "./skill-revisions";
@@ -26,7 +27,7 @@ const EXPORT_TABLES = [
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
   "lukas_goals", "lukas_ziel_arbeit", "lukas_diary", "lukas_status", "lukas_emotions", "lukas_character", "lukas_autonomie_stand",
   "lukas_skills", "lukas_subagents", "lukas_dauerauftraege", "lukas_code_proposals", "lukas_meldungen", "lukas_approvals",
-  "lukas_conversations", "lukas_messages", "lukas_attachments", "lukas_arbeitsfortschritt", "lukas_lauf_schritte", "lukas_media_jobs",
+  "lukas_conversations", "lukas_messages", "lukas_attachments", "lukas_attachment_chunks", "lukas_arbeitsfortschritt", "lukas_lauf_schritte", "lukas_media_jobs",
   "lukas_phone_inbox_settings", "lukas_telefon_nummern", "lukas_telefon_anrufe", "lukas_telefon_gedaechtnis", "lukas_telefon_anfragen", "lukas_rueckrufe", "lukas_sms",
   "lukas_mcp_servers", "lukas_aktionen", "lukas_notstopp", "lukas_versand",
   "lukas_work_budget", "lukas_work_charges", "lukas_tageskosten", "lukas_verbrauch_auftraege", "lukas_verbrauch_abnahmen", "lukas_verbrauch_berichte",
@@ -39,21 +40,21 @@ const SECRET_COLUMNS: Record<string, string[]> = {
 
 /** What's going to be deleted when you're sitting back. Children in front of parents. */
 export const PERSONAL_TABLES = [
-  "lukas_arbeitsfortschritt", "lukas_attachments", "lukas_messages", "lukas_conversations", "lukas_lauf_schritte",
+  "lukas_arbeitsfortschritt", "lukas_attachment_chunks", "lukas_attachments", "lukas_messages", "lukas_conversations", "lukas_lauf_schritte",
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
   "lukas_ziel_arbeit", "lukas_goals", "lukas_diary", "lukas_emotions", "lukas_character", "lukas_status", "lukas_autonomie_stand",
   "lukas_skills", "lukas_subagents", "lukas_meldungen", "lukas_media_jobs", "lukas_telefon_gedaechtnis",
 ] as const;
 
-async function existingTables(): Promise<Set<string>> {
-  const r = await pool.query<{ table_name: string }>(
+async function existingTables(client: Pick<PoolClient, "query"> = pool): Promise<Set<string>> {
+  const r = await client.query<{ table_name: string }>(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()",
   );
   return new Set(r.rows.map((x) => x.table_name));
 }
 
-async function columns(table: string): Promise<string[]> {
-  const r = await pool.query<{ column_name: string }>(
+async function columns(client: PoolClient, table: string): Promise<string[]> {
+  const r = await client.query<{ column_name: string }>(
     "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 ORDER BY ordinal_position",
     [table],
   );
@@ -68,7 +69,21 @@ const ident = (n: string) => `"${n.replace(/"/g, '""')}"`;
  * does not end up.
  */
 export async function writeExport(write: (part: string) => void | Promise<void>): Promise<{ tabellen: number; zeilen: number }> {
-  const present = await existingTables();
+  const client = await pool.connect();
+  try {
+    // All pages, including attachment metadata and chunks, share a single MVCC snapshot.
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const result = await exportSnapshot(client, write);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally { client.release(); }
+}
+
+async function exportSnapshot(client: PoolClient, write: (part: string) => void | Promise<void>) {
+  const present = await existingTables(client);
   let lines = 0;
   let tables = 0;
   await write(`{"format":${JSON.stringify(EXPORT_FORMAT)},"version":${EXPORT_VERSION},"erstelltAm":${JSON.stringify(new Date().toISOString())},` +
@@ -77,23 +92,24 @@ export async function writeExport(write: (part: string) => void | Promise<void>)
   let firstTable = true;
   for (const t of EXPORT_TABLES) {
     if (!present.has(t)) continue;
-    const cols = await columns(t);
+    const cols = await columns(client,t);
     if (!cols.length) continue;
     await write(`${firstTable ? "" : ","}${JSON.stringify(t)}:[`);
     firstTable = false;
     tables++;
     let firstLine = true;
-    const hatId = cols.includes("id");
-    for (let offset = 0; ; offset += 2000) {
-      const r = await pool.query(
-        `SELECT ${cols.map(ident).join(",")} FROM ${ident(t)} ${hatId ? "ORDER BY id" : ""} LIMIT 2000 OFFSET ${offset}`,
+    const order = t === "lukas_attachment_chunks" ? "ORDER BY attachment_id, part" : cols.includes("id") ? "ORDER BY id" : "";
+    const page = t === "lukas_attachment_chunks" ? 4 : t === "lukas_attachments" ? 1 : 2000;
+    for (let offset = 0; ; offset += page) {
+      const r = await client.query(
+        `SELECT ${cols.map(ident).join(",")} FROM ${ident(t)} ${order} LIMIT ${page} OFFSET ${offset}`,
       );
       for (const row of r.rows) {
         await write((firstLine ? "" : ",") + JSON.stringify(row));
         firstLine = false;
         lines++;
       }
-      if (r.rows.length < 2000) break;
+      if (r.rows.length < page) break;
     }
     await write("]");
   }

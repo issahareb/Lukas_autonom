@@ -24,7 +24,11 @@ beforeEach(()=>{
   const prior=readHandoff();if(prior)clearHandoff(prior.id);
   sessionStorage.clear();state.messages=[];state.create.mockReset().mockResolvedValue({id:55});state.invalidate.mockReset();sent=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
-    if(String(url).endsWith('/attachments/51') && init?.method==='POST')return Response.json([{id:88,filename:'note.txt',mimeType:'text/plain',sizeBytes:4,kind:'text'}]);
+    if(String(url).endsWith('/attachments/51') && init?.method==='POST'){
+      const file=(init.body as FormData).get("files") as File;
+      const video=file.name==="clip.MOV";
+      return Response.json([{id:88,filename:file.name,mimeType:video?"video/quicktime":"text/plain",sizeBytes:file.size,kind:video?"video":"text"}]);
+    }
     if(String(url).endsWith('/attachments/51'))return Response.json([{id:12,filename:'other.txt',mimeType:'text/plain',sizeBytes:34,kind:'text',messageId:null}]);
     if(String(url).endsWith('/messages')){
       sent.push({url:String(url),content:JSON.parse(String(init?.body)).content});
@@ -117,6 +121,63 @@ describe("Real chat site: navigation and input",()=>{
     expect(posts[0].url).toBe('/api/anthropic/conversations/51/messages/8/feedback');
     expect(JSON.parse(posts[0].body)).toEqual({gut:false,notiz:'Shop kostet 1490'});
     expect(screen.getByRole('button',{name:'Gute Antwort'})).toBeDisabled();
+  });
+  it.each([["large.mov","video/quicktime",129],["large.pdf","application/pdf",21]] as const)(
+    "rejects oversized %s before upload, then accepts a 100 MiB iPhone video", async (name,type,mib) => {
+    const user = userEvent.setup();
+    const {container} = render(<Chat/>);
+    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    const input=container.querySelector<HTMLInputElement>('input[type=file]')!;
+    const fixture = (n:string,t:string,size:number) =>
+      Object.defineProperty(new File(["test"],n,{type:t}), "size", {value:size*1024*1024});
+    const uploads = () => vi.mocked(fetch).mock.calls.filter(([url,init])=>String(url).endsWith('/attachments/51') && init?.method==="POST");
+    await user.upload(input,fixture(name,type,mib));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Maximal 128 MiB");
+    expect(uploads()).toHaveLength(0);
+    await user.upload(input,fixture('clip.MOV','',100));
+    await waitFor(()=>expect(uploads()).toHaveLength(1));
+    const mode=await screen.findByRole("combobox",{name:"Videoanalyse"});
+    expect(mode).toHaveValue("overview");
+    expect(await screen.findByText(/ausgewählte Bilder und alle Tonspuren/)).toHaveTextContent("Kosten");
+    await user.selectOptions(mode,"precision");
+    expect(await screen.findByText(/alle Bilder und Tonspuren/)).toHaveTextContent("Kosten");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("counts previous uploads when enforcing one video and 128 MiB per turn",async()=>{
+    const user=userEvent.setup();
+    const {container}=render(<Chat/>);
+    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    const input=container.querySelector<HTMLInputElement>("input[type=file]")!;
+    const clip=Object.defineProperty(new File(["test"],"clip.MOV",{type:"video/quicktime"}),"size",{value:128*1024*1024});
+    await user.upload(input,clip);
+    await screen.findByRole("combobox",{name:"Videoanalyse"});
+    for(const file of [new File(["x"],"two.mp4",{type:"video/mp4"}),new File(["x"],"note.txt",{type:"text/plain"})]){
+      await user.upload(input,file);
+      expect(await screen.findByRole("alert")).toHaveTextContent("pro Nachricht");
+    }
+    expect(vi.mocked(fetch).mock.calls.filter(([url,init])=>String(url).endsWith("/attachments/51") && init?.method==="POST")).toHaveLength(1);
+  });
+  it.each(["overview","precision","detail","classic"])("sends the video setting %s only with the selected clip",async mode=>{
+    const user=userEvent.setup();
+    const {container}=render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.upload(container.querySelector<HTMLInputElement>("input[type=file]")!,new File(["test"],"clip.MOV",{type:"video/quicktime"}));
+    const select=await screen.findByRole("combobox",{name:"Videoanalyse"});
+    await user.selectOptions(select,mode);
+    if(mode==="detail") {
+      const field=screen.getByRole("textbox",{name:"Sekunde im Video"});
+      await user.type(field,"601");
+      await user.click(screen.getByRole("button",{name:"Senden"}));
+      expect(sent).toHaveLength(0);
+      await user.clear(field);
+      await user.type(field,"12,5");
+      await user.selectOptions(screen.getByRole("combobox",{name:"Position des Ausschnitts"}),"right");
+    }
+    await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"Review{enter}");
+    await waitFor(()=>expect(sent).toHaveLength(1));
+    const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith("/messages"))!;
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",
+      videoMode:mode,...(mode==="detail"?{videoRegion:"right",videoAt:12.5}:{})});
   });
   it.each([true,false])("sends the visible attachment IDs only, including an explicit empty list (file %s)",async selected=>{
     const user=userEvent.setup();

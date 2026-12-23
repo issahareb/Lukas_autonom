@@ -9,16 +9,15 @@ or permission to remove attribution.
 
 Docker and Enterprise install Debian's FFmpeg by default. The Nixpacks and
 Railpack configurations request the system package for Railway. For a native npm installation,
-install FFmpeg separately. Put the executable on PATH or set FFMPEG_BIN to
+install FFmpeg with FFprobe in the same directory. Put FFmpeg on PATH or set FFMPEG_BIN to
 an absolute executable path. An invalid explicit setting stops frame extraction
 with a visible diagnostic. An empty setting uses PATH. No runtime downloader
-is used. The existing limit of eight JPEGs and the analysis timeouts remain.
+is used. See [video and audio analysis](docs/engineering/VIDEO-ANALYSIS.md) for model selection, request counts and timeouts.
 
 For a separate installation that supplies its own binary, build with
 `docker build --build-arg LUKAS_VIDEO=external -t lukas-external .`.
-Mount a compatible executable and any required runtime libraries, and set
-FFMPEG_BIN inside the container. Without the program only frame extraction
-is unavailable. Do not mount the Docker socket or pass an untrusted executable.
+Mount both executables and any required runtime libraries, and set
+FFMPEG_BIN inside the container. Without these programs the chat cannot analyze videos. Do not mount the Docker socket or pass an untrusted executable.
 
 ## Access to sources
 
