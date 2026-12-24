@@ -8,6 +8,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolate } from "./local-only.mjs";
+import "tsx/esm";
 
 isolate();
 const { resolveMedia, publicLink, mediaLocation } = await import("../../src/lib/media-source.ts");
