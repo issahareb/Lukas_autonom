@@ -24,12 +24,12 @@ if(!phase) {
     await db.query("CREATE TABLE fixture_effects(id text PRIMARY KEY, attempts integer NOT NULL)");
     for(const mode of ["send","restart"]) {
       runInFixture(url,["--import","tsx",fileURLToPath(import.meta.url),mode]);
-      const total=cases.length*2;
+      const total=cases.length*2+1;
       assert.deepEqual((await db.query("SELECT count(*)::int AS n,max(attempts) AS m FROM fixture_effects")).rows,[{n:total,m:1}]);
       assert.deepEqual((await db.query("SELECT status,count(*)::int AS n FROM lukas_aktionen GROUP BY status")).rows,
         [{status:"unklar",n:total}]);
     }
-    console.log("PASS",cases.length*2,"lost replies, no duplicates during concurrent retries or after worker restart");
+    console.log("PASS",cases.length*2+1,"lost replies, no duplicates during concurrent retries or after worker restart");
   });
 } else {
   assert(["send","restart"].includes(phase));
@@ -42,7 +42,7 @@ if(!phase) {
   const server=createServer(async (req,res)=>{
     const id=req.url.slice(1);
     await pool.query("INSERT INTO fixture_effects VALUES($1,1) ON CONFLICT(id) DO UPDATE SET attempts=fixture_effects.attempts+1",[id]);
-    if(id.startsWith("close")) return res.destroy();
+    if(id==="operate" || id.startsWith("close")) return res.destroy();
     res.writeHead(200,{"content-type":"application/json"});
     res.write('{"status":');
     // Keep the response incomplete until the client abandons it.
@@ -50,6 +50,13 @@ if(!phase) {
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   try {
+    const {browserServiceCall}=await import("../../src/lib/browser-service.ts");
+    process.env.LUKAS_BROWSER_URL="http://127.0.0.1:"+server.address().port;
+    process.env.LUKAS_BROWSER_TOKEN="synthetic".repeat(5);
+    const plan={sitzung:"rpc",schritte:[{art:"klicke",wahl:"submit"}]};
+    const operate=()=>withActionLedger("browser_do",plan,1,()=>browserServiceCall("operate",plan));
+    if(phase==="send") await assert.rejects(operate(),{name:"UnconfirmedAction"});
+    await operate();
     for(const [tool,args] of cases) for(const fault of ["close","stall"]) {
       assert(needsActionLedger(tool));
       const input={...args,fault,...(tool==="email_send"?{subject:fault}:{})};

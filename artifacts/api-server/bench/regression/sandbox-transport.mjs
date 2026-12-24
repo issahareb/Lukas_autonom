@@ -8,7 +8,7 @@ import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
-import { tmpdir, userInfo } from "node:os";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { isolate } from "./local-only.mjs";
 
@@ -22,8 +22,10 @@ isolate();
 const user=userInfo();
 assert.notEqual(user.uid,0);
 assert.match(user.username,/^[a-zA-Z0-9_-]+$/);
-const dir=await mkdtemp(join(tmpdir(),"lukas-ssh-"));
+// StrictModes checks ancestors up to the home directory. Avoid shared /tmp.
+const dir=await mkdtemp(join(user.homedir,".lukas-ssh-"));
 let server;
+let diagnostic="";
 try {
   assert.match(dir,/^\/[\w./-]+$/);
   for(const name of ["host","client"])
@@ -43,7 +45,7 @@ try {
     const timer=setTimeout(()=>reject(Error("Local sshd did not start")),5000);
     let output="";
     server.stderr.on("data",chunk=>{
-      output+=chunk;
+      output+=chunk; diagnostic=output.slice(-450);
       if(output.includes("Server listening")) {clearTimeout(timer);resolve();}
     });
     server.once("exit",()=>{clearTimeout(timer);reject(Error(output.slice(-300)));});
@@ -92,6 +94,9 @@ try {
       for(const id of ids) await resetSandbox(id);
     }
   }
+} catch(error) {
+  if(diagnostic) console.error(diagnostic);
+  throw error;
 } finally {
   if(server?.pid && server.exitCode===null && !server.signalCode) {
     const exit=once(server,"exit");
