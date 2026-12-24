@@ -118,6 +118,7 @@ LUKAS_DOMAIN=app.example.org \
 
 - **[Plugins entdecken](artifacts/lukas-ui/PLUGINS.md).** Durchsuche das offizielle MCP-Register, prüfe die Domain und gib Werkzeuge einzeln frei. Integriert sind Metadaten aus Gmail und Drive, Higgsfield im Studio sowie Google Ads und Meta Ads. Kampagnenänderungen sind standardmäßig aus.
 - **[Startseite anpassen](artifacts/lukas-ui/HOME_WIDGETS.md).** Sortiere Widgets, öffne Vorschläge und prüfe Einnahmen und Werbekennzahlen per CSV oder optionaler automatischer Übertragung. Die Karten können keine Anzeigen oder Budgets ändern.
+- **[Medien sichern oder umwandeln](docs/engineering/MEDIA-EXPORT.md).** Füge im persönlichen Chat einen öffentlichen Videolink ein oder hänge einen eigenen Clip an. Speichere das Original, MP3, M4A oder MP4 ohne Modellaufruf. Bei YouTube, TikTok und Instagram muss eine direkt zugängliche Datei zum Download freigegeben sein.
 - **[Video analysieren](docs/engineering/VIDEO-ANALYSIS.md).** Hänge im persönlichen Chat bis zu 128 MiB an. Wähle eine Bildauswahl, alle Bilder oder eine Detailansicht mit Ausschnitt. Lukas übergibt jede Tonspur vollständig und zeigt den Fortschritt für Bild und Ton. Dabei können viele kostenpflichtige Modellaufrufe entstehen.
 - **[Quellen prüfen](docs/engineering/RESEARCH.md).** Starte einen privaten Chat mit `/research` oder `/recherche` und einer öffentlichen Frage.
   Du siehst, welche Seiten gelesen wurden, welche Links nur Suchtreffer waren und ob ein Zitat im Auszug steht.

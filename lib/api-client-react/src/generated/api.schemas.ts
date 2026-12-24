@@ -1858,6 +1858,23 @@ bot?: string;
 limit?: number;
 };
 
+export type ExportPrivateMediaBody = {
+  format: 'mp3' | 'm4a' | 'mp4' | 'original';
+  authorized: true;
+  /**
+     * @maxLength 8192
+     * @pattern ^https:[/][/]
+     */
+  url: string;
+} | {
+  format: 'mp3' | 'm4a' | 'mp4' | 'original';
+  authorized: true;
+  /** @minimum 1 */
+  conversationId: number;
+  /** @minimum 1 */
+  attachmentId: number;
+};
+
 export type UploadAttachmentsBody = {
   /** @maxItems 5 */
   files: (Blob | File)[];

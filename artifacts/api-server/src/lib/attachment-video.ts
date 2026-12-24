@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { attachmentChunks, db } from "@workspace/db";
 import { createHash } from "node:crypto";
-import { MAX_VIDEO_BYTES } from "./media-capacity";
+import { MAX_VIDEO_BYTES, mediaHeader } from "./media-capacity";
 import { and, eq } from "drizzle-orm";
 import { open } from "node:fs/promises";
 
@@ -21,14 +21,7 @@ export const CHUNKED_VIDEO = "@video-chunks:1";
 const block = 768 * 1024; // 1 MiB per full Base64 row
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-export async function videoHeader(file: string) {
-  const handle = await open(file, "r");
-  try {
-    const buffer = Buffer.alloc(96);
-    const { bytesRead } = await handle.read(buffer);
-    return buffer.subarray(0, bytesRead);
-  } finally { await handle.close(); }
-}
+export const videoHeader = mediaHeader;
 
 export async function storeVideo(tx: Transaction, attachmentId: number, path: string, size: number) {
   const handle = await open(path, "r");

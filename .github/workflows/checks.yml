@@ -161,6 +161,8 @@ jobs:
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: |
+          node --import tsx --test artifacts/api-server/bench/regression/media-export.test.mjs
+          node artifacts/api-server/bench/regression/media-export-sql.mjs
           node artifacts/api-server/scripts/check-source-marks.mjs
           node artifacts/api-server/bench/regression/approval-sql.mjs
           node artifacts/api-server/bench/regression/host-command-policy.mjs

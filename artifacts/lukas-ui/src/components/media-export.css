@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.media-export {
+  margin-bottom: 10px;
+  padding: 6px 14px 12px;
+  border: 1px solid var(--hd-line-strong);
+  border-radius: 20px;
+  background: var(--hd-card);
+  color: var(--hd-ink);
+  overflow-wrap: anywhere;
+}
+.media-export-head,
+.media-export-row,
+.media-export p,
+.media-export button,
+.media-export a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.media-export-head {
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+}
+.media-export-head span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.media-export-head button {
+  font-weight: 400;
+  color: var(--hd-muted);
+  text-decoration: underline;
+  flex-shrink: 0;
+  min-height: 38px;
+}
+.media-export-row {
+  flex-wrap: wrap;
+}
+.media-export-row:has(select) {
+  display: grid;
+  grid-template-columns: minmax(0, 0.88fr) minmax(0, 1.12fr);
+}
+.media-export-row > select + button {
+  padding: 0 6px;
+  gap: 5px;
+}
+.media-export-row > select {
+  width: 100%;
+  min-width: 0;
+}
+.media-export-row > * {
+  min-height: 44px;
+  border-radius: 14px;
+  padding: 0 12px;
+  justify-content: center;
+  flex: 1 1 auto;
+  background: var(--hd-sunken);
+  font-size: 14px;
+  font-weight: 600;
+}
+.media-export-row select {
+  max-width: 100%;
+  font-size: 16px;
+}
+.media-export-row a,
+.media-export-row select + button {
+  background: #d7f284;
+  color: #20211e;
+}
+.media-export p {
+  margin: 8px 0 0;
+  color: var(--hd-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.media-export p[role="alert"] {
+  color: var(--destructive);
+  font-size: 14px;
+}
