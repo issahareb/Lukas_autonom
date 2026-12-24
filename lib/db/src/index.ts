@@ -25,6 +25,10 @@ if (!process.env.DATABASE_URL) {
  */
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  // Legacy action and delivery timestamps have no zone. The ledger reads
+  // these as UTC. Set the same clock before lending out *each* connection,
+  // including new clients after a database restart. pg-pool awaits this.
+  onConnect: async (client) => { await client.query("SET TIME ZONE 'UTC'"); },
   max: Number(process.env.DATABASE_POOL_MAX ?? 20),
   connectionTimeoutMillis: 10_000,
   idleTimeoutMillis: 30_000,

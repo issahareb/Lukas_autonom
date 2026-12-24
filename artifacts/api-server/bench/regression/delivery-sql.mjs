@@ -5,8 +5,17 @@ import {fileURLToPath} from "node:url";
 import {withPostgres,runInFixture,privateUrl} from "./postgres.mjs";
 
 if (process.argv[2] !== "worker") {
-  await withPostgres(async (_db, url) => console.log(runInFixture(url,
-    ["--import","tsx",fileURLToPath(import.meta.url),"worker"]).trim().split("\n").at(-1)));
+  const zones=process.argv.includes("--zones") ? ["UTC","Europe/Berlin","America/New_York"] : [null];
+  for (const zone of zones) {
+    await withPostgres(async (db,url) => {
+      if(zone) {
+        const name=privateUrl(url).pathname.slice(1);
+        await db.query(`ALTER DATABASE "${name}" SET timezone TO '${zone}'`);
+      }
+      console.log(zone ?? "default", runInFixture(url,
+        ["--import","tsx",fileURLToPath(import.meta.url),"worker"]).trim().split("\n").at(-1));
+    });
+  }
 } else {
   privateUrl(process.env.DATABASE_URL);
   const {pool} = await import("@workspace/db");
@@ -16,6 +25,10 @@ if (process.argv[2] !== "worker") {
   let sent = 0;
   const send = async () => { sent++; return "accepted"; };
   try {
+    const sessions = await Promise.all([pool.connect(),pool.connect()]);
+    try {
+      for(const client of sessions) assert.equal((await client.query("SHOW timezone")).rows[0].TimeZone,"UTC");
+    } finally {for(const client of sessions) client.release();}
     // All reads start before the first insert is visible.
     const lock = await pool.connect();
     await lock.query("BEGIN");
@@ -34,6 +47,8 @@ if (process.argv[2] !== "worker") {
     }
     await Promise.all(requests);
     results.push(sent);
+    assert.equal((await deliver("email","same",send)).wiederholung,true);
+    assert.equal(sent,1);
     await deliver("email","dangling",async () => {throw Error("lost acknowledgement");}).catch(()=>{});
     await q("UPDATE lukas_versand SET created_at=now()-interval '1 hour'");
     const replay = await deliver("email","dangling",send);

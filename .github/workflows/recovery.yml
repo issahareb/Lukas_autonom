@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/recovery.yml
       - artifacts/api-server/bench/regression/*recovery*
+      - artifacts/api-server/bench/regression/sandbox-transport.mjs
+      - artifacts/api-server/src/lib/code-sandbox.ts
       - services/enterprise/backup.mjs
       - lib/db/migrations/**
   workflow_dispatch:
@@ -68,3 +70,20 @@ jobs:
         env:
           DIGEST: ${{ needs.produce.outputs.digest }}
         run: bash artifacts/api-server/bench/regression/fresh-recovery.sh verify "$RUNNER_TEMP/transfer/fixture.json" "$DIGEST"
+  transport:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Run Docker backend through disposable loopback OpenSSH
+        run: |
+          test -x /usr/sbin/sshd
+          docker pull python:3.12-slim
+          node --import tsx artifacts/api-server/bench/regression/sandbox-transport.mjs --docker
