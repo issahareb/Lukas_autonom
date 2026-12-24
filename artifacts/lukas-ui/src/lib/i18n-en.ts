@@ -5,6 +5,12 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "MP3 exportieren": "Export MP3",
+  "MP3 wird exportiert…": "Exporting MP3…",
+  "MP3 speichern": "Save MP3",
+  "Keine lesbare Tonspur gefunden.": "No readable audio track.",
+  "Die Tonspur ist länger als zehn Minuten.": "The audio track exceeds ten minutes.",
+  "MP3-Export derzeit nicht verfügbar. Versuch es später erneut.": "MP3 export unavailable. Try again later.",
   "Videoanalyse": "Review mode for video",
   "Überblick · Bildauswahl": "Overview · sampled frames",
   "Präzision · alle Bilder": "Precision · every frame",

@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { beginUpload, scratchAvailable, videoQuota, selectionError } from "../lib/media-capacity";
+import { exportMp3, VideoError } from "../lib/video-frames";
+import { reviewQueue, beginUpload, scratchAvailable, videoQuota, selectionError } from "../lib/media-capacity";
 import { checkedInline, CHUNKED_VIDEO, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, storeVideo, videoBytes, videoHeader } from "../lib/attachment-video";
 import { db } from "@workspace/db";
 import { attachments, conversations } from "@workspace/db";
@@ -193,6 +194,46 @@ router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
     if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 2 })
       .catch(() => logger.warn("Attachment cleanup failed"));
     release();
+  }
+});
+
+// The same owner authentication as uploads. Both IDs must match, even for
+// pending files. This route never submits a chat message or starts a model.
+router.post("/attachments/:conversationId/:id/mp3", uploadLimit, async (req, res) => {
+  const id = positiveId(req.params.id);
+  const conversationId = positiveId(req.params.conversationId);
+  res.set("Cache-Control", "private, no-store");
+  if (!conversationId || !id) return void res.sendStatus(400);
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  res.once("close", cancel);
+  let release: (() => void) | null = null;
+  try {
+    release = await reviewQueue.acquire(controller.signal);
+    if (!release) return void res.sendStatus(429);
+    if (!await scratchAvailable(256 * 1024 * 1024)) return void res.sendStatus(507);
+    const [row] = await db.select().from(attachments).where(and(
+      eq(attachments.id, id), eq(attachments.conversationId, conversationId),
+    ));
+    if (!row) return void res.sendStatus(404);
+    if (!row.mimeType.startsWith("video/") || row.sizeBytes > MAX_VIDEO_BYTES)
+      return void res.sendStatus(415);
+    const source = row.data === CHUNKED_VIDEO ? videoBytes(row) : checkedInline(row);
+    const bytes = await exportMp3(source, controller.signal);
+    if (!res.destroyed) res.set({
+      "Content-Type": "audio/mpeg",
+      "Content-Disposition": 'attachment; filename="audio-' + id + '.mp3"',
+      "X-Content-Type-Options": "nosniff",
+    }).send(bytes);
+  } catch (error) {
+    if (res.destroyed || res.headersSent) return;
+    if (error instanceof VideoError) return void res.sendStatus(
+      error.code === "limits" ? 413 : error.code === "decoder" ? 503 : 422,
+    );
+    res.sendStatus(500);
+  } finally {
+    res.off("close", cancel);
+    release?.();
   }
 });
 

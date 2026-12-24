@@ -410,3 +410,36 @@ export async function withDecodedVideo<T>(
     await rm(dir, { recursive: true, force: true });
   }
 }
+
+// Export an uploaded track without a model, SSH, a user-supplied path or URL.
+// A 192 kb/s CBR stream gives a bounded output. Reject long tracks instead of
+// handing back the first ten minutes as if they were the complete recording.
+export async function exportMp3(video: string | AsyncIterable<Buffer>, signal: AbortSignal): Promise<Buffer> {
+  signal.throwIfAborted();
+  const binary = resolveFfmpeg();
+  if (!binary) throw new VideoError("decoder");
+  const dir = await mkdtemp(path.join(tmpdir(), "lukas-mp3-"));
+  try {
+    const input = path.join(dir, "upload");
+    const output = path.join(dir, "track.mp3");
+    await writeFile(input, typeof video === "string" ? Buffer.from(video, "base64") : video, { mode: 0o600, signal });
+    const { stdout } = await execFileAsync(binary, [
+      "-nostdin", "-v", "error", "-xerror", "-abort_on", "empty_output",
+      ...inputOptions, "-i", input, "-map", "0:a:0", "-vn", "-sn", "-dn",
+      "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "1",
+      "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "192k",
+      "-t", String(MAX_SECONDS + 1), "-fs", "16000000", "-progress", "pipe:1", output,
+    ], { signal, timeout: 90000, killSignal: "SIGKILL", maxBuffer: 512 * 1024,
+      env: { LC_ALL: "C", SystemRoot: process.env.SystemRoot } });
+    const duration = Number([...stdout.matchAll(/^out_time_us=(\d+)/gm)].at(-1)?.[1]);
+    if (!(duration > 0)) throw new VideoError("audio");
+    if (duration > (MAX_SECONDS + 0.1) * 1e6 || (await stat(output)).size >= 16000000)
+      throw new VideoError("limits");
+    return await readFile(output, { signal });
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error instanceof VideoError ? error : new VideoError("audio");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}

@@ -57,6 +57,54 @@ type Attachment = {
   url: string;
 };
 
+function Mp3Export({ file, conversationId }: { file: Attachment; conversationId: number }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [download, setDownload] = useState("");
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => { request.current?.abort(); }, []);
+  useEffect(() => () => { if (download) URL.revokeObjectURL(download); }, [download]);
+  const start = async () => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError("");
+    setBusy(true);
+    try {
+      const token = localStorage.getItem("lukas_token");
+      const response = await fetch(`${BASE}/api/attachments/${conversationId}/${file.id}/mp3`, {
+        method: "POST", signal: controller.signal, redirect: "error",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "audio/mpeg") {
+        setError(response.status === 422 ? t("No readable audio track.") :
+          response.status === 413 ? t("The audio track exceeds ten minutes.") :
+          t("MP3 export unavailable. Try again later."));
+        return;
+      }
+      const audio = await response.blob();
+      if (!audio.size) throw new Error();
+      if (!controller.signal.aborted) setDownload(URL.createObjectURL(audio));
+    } catch {
+      if (!controller.signal.aborted) setError(t("MP3 export unavailable. Try again later."));
+    } finally {
+      request.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+  const style = "inline-flex min-h-11 items-center gap-2 rounded-xl bg-muted px-3 text-sm font-medium";
+  return <div className="flex flex-wrap items-center gap-2">
+    {download ? <a className={style} href={download} download={file.filename.replace(/\.[^.]+$/, "") + ".mp3"}>
+      <ArrowDown size={16} aria-hidden="true" />{t("Save MP3")}
+    </a> : <button type="button" className={style} onClick={start} disabled={busy}>
+      {busy ? <Loader2 className="animate-spin" size={16} /> : <AudioLines size={16} />}
+      {busy ? t("Exporting MP3…") : t("Export MP3")}
+    </button>}
+    {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
+  </div>;
+}
+
 function attachmentIcon(kind: Attachment["kind"]) {
   if (kind === "image") return ImageIcon;
   if (kind === "video") return Film;
@@ -990,8 +1038,8 @@ export default function Chat() {
                                     />
                                   </a>
                                 ) : (
+                                  <Fragment key={a.id}>
                                   <a
-                                    key={a.id}
                                     href={`${BASE}${a.url}`}
                                     target="_blank"
                                     rel="noreferrer"
@@ -1001,6 +1049,8 @@ export default function Chat() {
                                     <span className="truncate max-w-[180px]">{a.filename}</span>
                                     <span className="text-muted-foreground text-xs">{formatSize(a.sizeBytes)}</span>
                                   </a>
+                                  {a.kind === "video" && activeId && <Mp3Export file={a} conversationId={activeId} />}
+                                  </Fragment>
                                 );
                               })}
                             </div>
@@ -1086,6 +1136,8 @@ export default function Chat() {
                         })}
                         {uploading && <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {uploadingVideo ? t("Uploading video…") : t("uploading…")}</div>}
                         {hasVideo && <div className="w-full min-w-0 space-y-2 text-xs">
+                          {activeId && pending.filter(a => a.kind === "video").map(a =>
+                            <Mp3Export key={a.id} file={a} conversationId={activeId} />)}
                           <label className="block font-medium">{t("Review mode for video")}
                             <select className="mt-1 block w-full min-w-0 rounded-lg bg-muted p-2 text-base" value={videoMode}
                               onChange={e=>{setVideoMode(e.target.value); setUploadError(null);}}>

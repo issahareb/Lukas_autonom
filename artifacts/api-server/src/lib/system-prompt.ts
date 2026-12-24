@@ -39,6 +39,11 @@ function executionContextText(): string {
    * sandbox while his commands were running in a Docker container on the droplet.
    */
   const backend = (process.env.LUKAS_EXECUTION_BACKEND ?? "docker").trim().toLowerCase();
+  if (backend === "disabled") {
+    return "Shell execution and the VPS sandbox are disabled. Do not retry commands or infer a source permission error. " +
+      "For an MP3, explain that the user can attach a video in chat and tap Export MP3 before sending. " +
+      "The export uses the first audio track, requires an uploaded file and does not run a model. Never claim a file was created without evidence.";
+  }
   if (backend === "ssh") {
     return localizedCopy.executionContextTextExecutionEnvironmentExecuteCommandDirectly;
   }

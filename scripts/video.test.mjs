@@ -6,14 +6,16 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reviewVideo, videoAllowance } from "../artifacts/api-server/src/lib/video-review.ts";
-import { withDecodedVideo } from "../artifacts/api-server/src/lib/video-frames.ts";
+import { exportMp3, resolveFfmpeg, withDecodedVideo } from "../artifacts/api-server/src/lib/video-frames.ts";
 
 test("video extraction: explicit, PATH, missing, invalid and recovered", async (t) => {
   const temp = mkdtempSync(join(tmpdir(), "lukas frames "));
   t.after(() => rmSync(temp, { recursive: true, force: true }));
   const restore = { ...process.env };
   t.after(() => {
-    process.env = restore;
+    process.env.PATH = restore.PATH;
+    if (restore.FFMPEG_BIN === undefined) delete process.env.FFMPEG_BIN;
+    else process.env.FFMPEG_BIN = restore.FFMPEG_BIN;
   });
   const signal = new AbortController().signal;
   const result = () => withDecodedVideo("AA==", signal, async () => assert.fail());
@@ -55,6 +57,8 @@ test("video extraction: explicit, PATH, missing, invalid and recovered", async (
     { timeout: 20000 },
   );
   const data = readFileSync(clip).toString("base64");
+  process.env.FFMPEG_BIN = ffmpeg;
+  await assert.rejects(exportMp3(data, signal), { code: "audio" });
   const bin = join(temp, "ffmpeg");
   symlinkSync(ffmpeg, bin);
   for (const explicit of [true, false]) {
@@ -328,4 +332,26 @@ test("per-turn request cap covers every attachment and refuses an unaffordable c
   await reviewVideo(clip, opt);
   await assert.rejects(reviewVideo(clip, opt), { code: "budget" });
   assert.equal(requests.length, 2);
+});
+
+test("MP3 export from an uploaded video needs no server key, shell or model", {
+  skip: process.env.LUKAS_TEST_VIDEO !== "1",
+}, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "lukas mp3 "));
+  t.after(() => rmSync(dir, {recursive:true, force:true}));
+  const file = join(dir, "upload.mov");
+  const ffmpeg = resolveFfmpeg();
+  assert.ok(ffmpeg);
+  execFileSync(ffmpeg, ["-loglevel","error","-f","lavfi","-i","color=s=128x72:d=1",
+    "-f","lavfi","-i","anullsrc=r=44100:cl=stereo:d=1","-c:v","mpeg4","-c:a","pcm_s16le",file]);
+  const source = readFileSync(file);
+  const signal = new AbortController().signal;
+  async function* chunks() { yield source.subarray(0, 1000); yield source.subarray(1000); }
+  const audio = await exportMp3(chunks(), signal);
+  assert.ok(audio.length > 20000);
+  assert.equal(audio.subarray(0,3).toString(), "ID3");
+  assert.deepEqual(await exportMp3(source.toString("base64"),signal),audio);
+  execFileSync(ffmpeg, ["-v","error","-xerror","-f","mp3","-i","pipe:0","-f","null","-"], {input:audio});
+  await assert.rejects(exportMp3("AA==",signal), {code:"audio"});
+  await assert.rejects(exportMp3(source.toString("base64"), AbortSignal.abort()), {name:"AbortError"});
 });
