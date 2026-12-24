@@ -161,8 +161,6 @@ jobs:
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: |
-          node --import tsx --test artifacts/api-server/bench/regression/media-export.test.mjs
-          node artifacts/api-server/bench/regression/media-export-sql.mjs
           node artifacts/api-server/scripts/check-source-marks.mjs
           node artifacts/api-server/bench/regression/approval-sql.mjs
           node artifacts/api-server/bench/regression/host-command-policy.mjs
@@ -218,6 +216,8 @@ jobs:
           command -v ffprobe
           LUKAS_TEST_VIDEO=1 node artifacts/api-server/bench/regression/attachment-scope.mjs
           FFMPEG_BIN="$(command -v ffmpeg)" LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs scripts/video-modes.test.mjs scripts/attachment-video.test.mjs scripts/media-capacity.test.mjs
+          node --import tsx --test artifacts/api-server/bench/regression/media-export.test.mjs
+          node artifacts/api-server/bench/regression/media-export-sql.mjs
           node artifacts/api-server/bench/regression/workspace-evidence.mjs
           node artifacts/api-server/bench/regression/workspace-bridge.mjs
           node artifacts/api-server/bench/regression/workspace-clock.mjs
