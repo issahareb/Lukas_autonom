@@ -83,6 +83,7 @@ import type {
   DisconnectPersonalPluginBody,
   EmotionEvent,
   ErrorResponse,
+  ExportPrivateMediaBody,
   ExportSicherung200,
   GeneratedPrompt,
   GetBrain200,
@@ -13578,6 +13579,95 @@ export const useStopConversation = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getStopConversationMutationOptions(options), queryClient);
+    }
+
+export const getExportPrivateMediaUrl = () => {
+
+
+
+
+  return `/api/media/export`
+}
+
+/**
+ * Returns a temporary file from one public HTTPS source or one pending video in its original conversation. No model or chat history is involved.
+ * @summary Download or convert authorized media in the owner dashboard
+ */
+export const exportPrivateMedia = async (exportPrivateMediaBody: ExportPrivateMediaBody, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<Blob>(getExportPrivateMediaUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(exportPrivateMediaBody)
+  }
+);}
+
+
+
+
+
+export const getExportPrivateMediaMutationKey = () => ['exportPrivateMedia'] as const;
+
+export const getExportPrivateMediaMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportPrivateMedia>>, TError,ExportPrivateMediaMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof exportPrivateMedia>>, TError,ExportPrivateMediaMutationVariables, TContext> => {
+
+const mutationKey = getExportPrivateMediaMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof exportPrivateMedia>>, ExportPrivateMediaMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  exportPrivateMedia(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExportPrivateMediaMutationResult = NonNullable<Awaited<ReturnType<typeof exportPrivateMedia>>>
+    export type ExportPrivateMediaMutationBody = BodyType<ExportPrivateMediaBody>
+    export type ExportPrivateMediaMutationError = ErrorType<void>
+    export type ExportPrivateMediaMutationVariables = {data: BodyType<ExportPrivateMediaBody>}
+
+    /**
+ * @summary Download or convert authorized media in the owner dashboard
+ */
+export const useExportPrivateMedia = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportPrivateMedia>>, TError,ExportPrivateMediaMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof exportPrivateMedia>>,
+        TError,
+        ExportPrivateMediaMutationVariables,
+        TContext
+      > => {
+      return useMutation(getExportPrivateMediaMutationOptions(options), queryClient);
     }
 
 export const getListAttachmentsUrl = (conversationId: number,) => {

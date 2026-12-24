@@ -314,6 +314,9 @@ function basisTier(tool: string): RiskTier {
     return DEFAULT_RISK;
   }
 
+  // Even an isolated Railway VM can incur charges. Keep the approval for this exact command.
+  if (tool === "execute_command" && process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() === "railway") return "R2";
+
   // Non-isolated commands follow the same host policy as execute_on_host.
   if (tool === "execute_on_host") return hostTier();
 

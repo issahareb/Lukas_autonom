@@ -94,6 +94,8 @@ if (!process.argv[2]) {
       assert.equal((await checkPolicy("execute_on_host",input,1)).allow,true);
       assert.equal((await checkPolicy("execute_on_host",input,1)).allow,false);
     });
+    const {checkRailway} = await import("./railway-command.mjs");
+    await checkRailway({ check, q, labels, executeCommand, executeOnHost, checkPolicy, riskFor });
   } finally {await pool.end();}
   assert.deepEqual(failures, [], "Host command authorization");
 }

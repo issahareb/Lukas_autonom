@@ -113,6 +113,7 @@ LUKAS_DOMAIN=app.example.org \
 
 - **[Explore plugins](artifacts/lukas-ui/PLUGINS.md).** Browse compatible remote services in the official MCP Registry. Check the publisher domain, connect and grant individual tools. Built-in panels cover Gmail and Drive metadata, Higgsfield Studio, Google Ads and Meta Ads. Campaign changes are off by default.
 - **[Customize home](artifacts/lukas-ui/HOME_WIDGETS.md).** Reorder widgets, open suggestions, and review revenue and ad performance from CSV files or an optional scheduled feed. The cards cannot change ads or budgets.
+- **[Save or convert media](docs/engineering/MEDIA-EXPORT.md).** Paste a public video link or attach your own clip in Personal chat. Save the original, MP3, M4A or MP4 without a model call. YouTube, TikTok and Instagram links require a permitted, directly accessible media file.
 - **[Review a video](docs/engineering/VIDEO-ANALYSIS.md).** Attach up to 128 MiB in Personal chat. Choose sampled frames, all frames or a detailed crop. Lukas includes the full audio tracks and shows progress for both picture and sound. Model charges can add up quickly.
 - **[Check sources](docs/engineering/RESEARCH.md).** Start a private chat with `/research` or `/recherche` and a public question.
   See which pages were read, which links came only from search, and whether a quote appears in the

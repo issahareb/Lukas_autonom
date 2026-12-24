@@ -1,0 +1,271 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { ArrowDownToLine, Loader2, Share, X } from "lucide-react";
+import { currentLocale, useT } from "@/lib/i18n";
+import "./media-export.css";
+
+type Target = "original" | "mp3" | "mp4" | "m4a";
+type Selection = {
+  source: { url: string } | { attachmentId: number; conversationId: number };
+  label: string;
+  format: Target;
+  direct: boolean;
+};
+
+// Only the visible owner composer can start an export. Never scan messages,
+// replies, tool output or an automatically resumed approval for executable URLs.
+export function mediaSelection(
+  text: string,
+  id: number | null,
+  files: { id: number; filename: string; kind: string }[],
+): Selection | null {
+  if (!id || text.length > 10000) return null;
+  const links = text.match(/https?:\/\/[^\s<>"\u201c\u201d]+/gi) ?? [];
+  if (links.length > 1 || (links.length && files.length)) return null;
+  const words = (links.length ? text.replace(links[0]!, "") : text).trim();
+  const match = words.match(/\b(mp3|m4a|mp4)\b/i);
+  const format = (match?.[1]?.toLowerCase() ?? "original") as Target;
+  const command =
+    /\b(?:download\w*|convert\w*|extract\w*|save|herunterlad\w*|runterlad\w*|umwandel\w*|konvertier\w*|speicher\w*|export\w*|extrahier\w*|(?:herunter|runter))\b/i.test(
+      words,
+    );
+  const short =
+    !!match && /^(?:als|in|to|as|please|bitte)?\s*(mp3|mp4|m4a)[\s.!?]*(please|bitte)?[.!?]*$/i.test(words);
+  // A retry only applies to one explicit media URL in the current draft.
+  // Never recover a URL or a format from an earlier conversation turn.
+  const retry =
+    links.length === 1 &&
+    /^(?:bitte\s+)?(?:probier(?:e)?(?:\s+es)?|versuch(?:e)?(?:\s+es)?)\s+noch\s*mal[.!?]*$|^(?:please\s+)?(?:try\s+again|retry)[.!?]*$/i.test(words);
+  const direct =
+    words.length < 250 &&
+    (command || short || retry) &&
+    !/\b(?:nicht|kein\w*|nie|ohne|statt|never|avoid|no|not|don.t|do\s+not|erklär\w*|analys\w*|summari\w*|explain|how|why|warum|wie)\b/i.test(
+      words,
+    );
+  if (!direct && words) return null;
+  if (
+    !match &&
+    !/\b(?:reels?|videos?|audio|clips?|musikvideo|media|medien|tonspur|soundtrack|filme?)\b/i.test(words) &&
+    /\b(?:pdf|documents?|dokument\w*|csv|excel|zip|files?|datei\w*|images?|bilder?|fotos?|photos?)\b/i.test(
+      words,
+    )
+  )
+    return null;
+  if (files.length === 1 && files[0].kind === "video")
+    return {
+      source: { conversationId: id, attachmentId: files[0].id },
+      label: files[0].filename,
+      format: match ? format : "mp3",
+      direct,
+    };
+  if (links.length !== 1) return null;
+  try {
+    const raw = links[0]!.replace(/[,.!)\]]+$/, "");
+    const page = new URL(raw);
+    if (page.username || page.password) return null;
+    if (
+      !match &&
+      !/(^|\.)(?:instagram\.com|instagr\.am|tiktok\.com|youtube\.com|youtu\.be)$/i.test(page.hostname) &&
+      !/\.(mp3|mp4|m4a|webm|mov|avi|mkv|wav|flac|ogg)$/i.test(page.pathname) &&
+      !/\b(?:reels?|videos?|audio|clips?|media|medien|tonspur|filme?)\b/i.test(words)
+    )
+      return null;
+    return { source: { url: raw }, label: page.hostname, format, direct };
+  } catch {
+    return null;
+  }
+}
+
+const errors: Record<string, string> = {
+  SOURCE_BLOCKED: "Use a public HTTPS link without login details or a custom port.",
+  SOURCE_MISSING: "This file is unavailable or the link has expired.",
+  SOURCE_BUSY: "The site is limiting downloads. Try again later.",
+  SOURCE_DENIED: "The site did not allow this download. Upload your own video instead.",
+  PAGE_UNAVAILABLE: "No accessible media file on this page. Use a direct file link or upload your own video.",
+  SOURCE_FAILED: "Could not reach the media source. Check the link or upload the video.",
+  INVALID_MEDIA: "The file could not be decoded. Try a complete video or audio file.",
+  INCOMPLETE: "The media is incomplete. No file was saved.",
+  MEDIA_LIMIT: "The media exceeds the limits. Use a smaller file up to 128 MiB and 10 minutes.",
+  NO_AUDIO: "This video has no audio track. Choose MP4 or the original.",
+  NO_VIDEO: "This file contains no video. Choose MP3 or M4A.",
+  NO_ENCODER: "FFmpeg and FFprobe are required on the server.",
+  STOPPED: "The emergency stop is active.",
+  NOT_FOUND: "This video is no longer available as a draft in this chat.",
+  BUSY: "Media processing is busy. Please try again shortly.",
+  TIMEOUT: "The export timed out. Try a shorter clip.",
+  STORAGE: "The server has too little temporary space.",
+  AUTH: "Please sign in again to export media.",
+};
+const failure = "The file could not be prepared. Your draft is still here.";
+type Result = { file: File; href: string };
+const formats: Target[] = ["mp3", "m4a", "mp4", "original"];
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+export function MediaExport({
+  selection,
+  headers,
+  action,
+  onChat,
+  onDone,
+  onLocked,
+}: {
+  selection: Selection;
+  headers: () => Record<string, string>;
+  action: RefObject<HTMLButtonElement | null>;
+  onChat: () => void;
+  onDone: () => void;
+  onLocked: (value: boolean) => void;
+}) {
+  const t = useT();
+  const [format, setFormat] = useState(selection.format);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+  const running = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      running.current?.abort();
+    },
+    [],
+  );
+  useEffect(() => {
+    onLocked(busy || !!result);
+    return () => onLocked(false);
+  }, [busy, result, onLocked]);
+  useEffect(
+    () => () => {
+      if (result) URL.revokeObjectURL(result.href);
+    },
+    [result],
+  );
+
+  async function start() {
+    if (running.current || result) return;
+    const controller = new AbortController();
+    running.current = controller;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(base + "/api/media/export", {
+        method: "POST",
+        headers: { ...headers(), "Content-Type": "application/json" },
+        body: JSON.stringify({ ...selection.source, format, authorized: true }),
+        signal: controller.signal,
+        redirect: "error",
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const code = res.status === 401 ? "AUTH" : body?.code;
+        if (!controller.signal.aborted) setError(Object.hasOwn(errors, code) ? errors[code] : failure);
+        return;
+      }
+      const filename = res.headers
+        .get("content-disposition")
+        ?.match(/^attachment; filename="(lukas-media\.[a-z0-9]{2,5})"$/)?.[1];
+      const size = Number(res.headers.get("content-length"));
+      const type = res.headers.get("content-type")?.split(";", 1)[0];
+      if (
+        !filename ||
+        !Number.isSafeInteger(size) ||
+        size <= 0 ||
+        size > 128 * 1024 * 1024 ||
+        (format !== "original" && !filename.endsWith("." + format)) ||
+        type !==
+          { mp3: "audio/mpeg", mp4: "video/mp4", m4a: "audio/mp4", original: "application/octet-stream" }[
+            format
+          ]
+      )
+        throw Error();
+      const blob = await res.blob();
+      if (blob.size !== size) throw Error();
+      if (controller.signal.aborted) return;
+      const file = new File([blob], filename, { type });
+      setResult({ file, href: URL.createObjectURL(file) });
+    } catch {
+      if (!controller.signal.aborted) setError(failure);
+    } finally {
+      running.current = null;
+      setBusy(false);
+    }
+  }
+  async function share(file: File) {
+    try {
+      await navigator.share({ files: [file] });
+    } catch (err) {
+      if ((err as Error)?.name !== "AbortError") setError("Sharing failed. Use the download button.");
+    }
+  }
+
+  const size =
+    result &&
+    (result.file.size < 1048576
+      ? Math.max(1, Math.round(result.file.size / 1024)) + " KB"
+      : (result.file.size / 1048576).toLocaleString(currentLocale(), { maximumFractionDigits: 1 }) + " MB");
+  return (
+    <section className="media-export" aria-label={t("Media export")}>
+      <div className="media-export-head">
+        <span>{result ? result.file.name : selection.label}</span>
+        {busy ? (
+          <button type="button" onClick={() => running.current?.abort()}>
+            {t("Cancel")}
+          </button>
+        ) : result ? (
+          <button type="button" aria-label={t("Close export")} onClick={onDone}>
+            <X size={17} />
+          </button>
+        ) : (
+          <button type="button" onClick={onChat}>
+            {t("Use chat instead")}
+          </button>
+        )}
+      </div>
+      {busy ? (
+        <p role="status">
+          <Loader2 size={16} className="animate-spin" />
+          {t("Preparing file without a model…")}
+        </p>
+      ) : result ? (
+        <div className="media-export-row">
+          <a href={result.href} download={result.file.name}>
+            <ArrowDownToLine size={17} />
+            {t("Save file")} · {size}
+          </a>
+          {typeof navigator.share === "function" && navigator.canShare?.({ files: [result.file] }) && (
+            <button type="button" onClick={() => void share(result.file)}>
+              <Share size={16} />
+              {t("Share file")}
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="media-export-row">
+            <select
+              aria-label={t("Export format")}
+              value={format}
+              onChange={(event) => {
+                setFormat(event.target.value as Target);
+                setError("");
+              }}
+            >
+              {formats.map((value) => (
+                <option key={value} value={value}>
+                  {value === "original" ? t("Original file") : value.toUpperCase()}
+                </option>
+              ))}
+            </select>
+            <button type="button" ref={action} onClick={() => void start()}>
+              <ArrowDownToLine size={17} />
+              {format === "original" ? t("Get file") : t("Create {format}", { format: format.toUpperCase() })}
+            </button>
+          </div>
+          <p>{t("Only media you own or may download. No model call.")}</p>
+        </>
+      )}
+      {error && <p role="alert">{t(error)}</p>}
+    </section>
+  );
+}

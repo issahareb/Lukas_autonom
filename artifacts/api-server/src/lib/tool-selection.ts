@@ -141,7 +141,12 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
  * set starts again so that the selection remains sharp.
  */
 function commandAvailable(name: string) {
-  if (process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() !== "disabled") return true;
+  const backend = process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase();
+  if (backend === "railway") {
+    if (name === "execute_on_host" || name === "reset_sandbox") return false;
+    return !!process.env.LUKAS_BROWSER_URL?.trim() || !["browse_page","browser_do"].includes(name);
+  }
+  if (backend !== "disabled") return true;
   if (["execute_command","execute_on_host","reset_sandbox"].includes(name)) return false;
   return !!process.env.LUKAS_BROWSER_URL?.trim() || !["browse_page","browser_do"].includes(name);
 }

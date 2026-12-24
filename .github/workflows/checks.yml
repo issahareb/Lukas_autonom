@@ -216,6 +216,8 @@ jobs:
           command -v ffprobe
           LUKAS_TEST_VIDEO=1 node artifacts/api-server/bench/regression/attachment-scope.mjs
           FFMPEG_BIN="$(command -v ffmpeg)" LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs scripts/video-modes.test.mjs scripts/attachment-video.test.mjs scripts/media-capacity.test.mjs
+          node --import tsx --test artifacts/api-server/bench/regression/media-export.test.mjs
+          node artifacts/api-server/bench/regression/media-export-sql.mjs
           node artifacts/api-server/bench/regression/workspace-evidence.mjs
           node artifacts/api-server/bench/regression/workspace-bridge.mjs
           node artifacts/api-server/bench/regression/workspace-clock.mjs

@@ -18,7 +18,7 @@ try{
   const page=await browser.newPage({locale:'de-DE',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>localStorage.setItem('lukas_token','local-browser-fixture'));
-  let next=40,creates=0;const convos=[];const sent=[];
+  let next=40,creates=0;const convos=[];const sent=[];let exportsRequested=0;
   await page.route('**/api/**',async route=>{
     const req=route.request(),u=new URL(req.url());let body={};
     if(/\/healthz?$/.test(u.pathname))body={status:'ok'};
@@ -37,6 +37,11 @@ try{
         return route.fulfill({contentType:'text/event-stream',body:`${steps.map(step=>'data: '+JSON.stringify({step})+'\n\n').join('')}data: ${JSON.stringify({content:answer.content})}\n\ndata: {"done":true}\n\n`});
       }body=c;
     }
+    if(u.pathname.endsWith('/media/export')) {
+      exportsRequested++;
+      assert.deepEqual(req.postDataJSON(),{format:"mp3",url:"https://youtu.be/abcdefghijk",authorized:true});
+      return route.fulfill({headers:{"content-type":"audio/mpeg","content-disposition":'attachment; filename="lukas-media.mp3"',"content-length":"3"},body:Buffer.from([1,2,3])});
+    }
     if(u.pathname.includes('/attachments/'))body=[];
     if(u.pathname.endsWith('/wartet'))body={meldungen:[],freigaben:[],gesamt:{meldungen:0,freigaben:0}};
     return route.fulfill({json:body});
@@ -46,6 +51,35 @@ try{
   await page.goto(base);await page.getByRole('textbox',{name:'Frage an Lukas'}).fill('Hero-Anfrage vollständig');await page.getByRole('button',{name:'Senden',exact:true}).click();
   await page.getByRole('textbox',{name:'Nachricht an Lukas'}).waitFor();await page.getByText('Gespeicherte Testantwort',{exact:true}).waitFor();
   assert.equal(creates,1);assert.equal(sent.length,1);assert.equal(sent[0].content,'Hero-Anfrage vollständig');
+  const composer=page.getByRole('textbox',{name:'Nachricht an Lukas'});
+  await composer.fill('https://youtu.be/abcdefghijk Kannst du das Video downloaden und in MP3 konvertieren?');
+  const media=page.getByRole('region',{name:'Medienexport'});
+  await media.waitFor();
+  assert.equal(exportsRequested,0);
+  for (const [width,height] of [[390,844],[320,520],[1280,790]]) {
+    await page.setViewportSize({width,height});
+    await page.waitForTimeout(100);
+    const box=await media.boundingBox();
+    assert.ok(box && box.x>=0 && box.x+box.width<=width+1 && box.y>=0 && box.y+box.height<=height,'Media controls stay in view');
+    assert.equal(await media.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await composer.fill('https://youtu.be/abcdefghijk probier nochmal');
+  await media.waitFor();
+  assert.equal(await media.locator('select').inputValue(), 'original');
+  assert.equal(exportsRequested,0);
+  await media.locator('select').selectOption('mp3');
+  await media.getByRole('button',{name:'MP3 erstellen'}).tap();
+  const link=media.getByRole('link',{name:/Datei sichern/});
+  await link.waitFor();
+  const downloaded=page.waitForEvent('download');
+  await link.tap();
+  assert.equal((await downloaded).suggestedFilename(),'lukas-media.mp3');
+  assert.equal(exportsRequested,1);
+  assert.equal(sent.length,1);
+  await media.getByRole('button',{name:'Export schließen'}).tap();
+  assert.equal(await composer.inputValue(),'');
+  console.log('PASS mobile media export: one click, no model, private file download and no horizontal overflow');
   const navigate=async label=>{await page.getByRole('button',{name:'Menü öffnen',exact:true}).click();await page.getByRole('dialog').getByRole('link',{name:label,exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});assert.notEqual(await page.evaluate(()=>document.body.style.pointerEvents),'none');};
   for(let i=0;i<5;i++)await navigate('Chat');
   await page.getByRole('textbox',{name:'Nachricht an Lukas'}).fill('Entwurf bleibt');await navigate('Übersicht');await navigate('Chat');

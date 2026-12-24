@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { statfs } from "node:fs/promises";
+import { open, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 const MiB = 1024 * 1024;
@@ -75,3 +75,12 @@ export class ReviewQueue {
   }
 }
 export const reviewQueue = new ReviewQueue();
+
+export async function mediaHeader(file: string) {
+  const handle = await open(file, "r");
+  try {
+    const buffer = Buffer.alloc(96);
+    const { bytesRead } = await handle.read(buffer);
+    return buffer.subarray(0, bytesRead);
+  } finally { await handle.close(); }
+}

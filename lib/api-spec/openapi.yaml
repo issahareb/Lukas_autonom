@@ -3336,6 +3336,54 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OkAntwort" }
         "400": { description: "Invalid ID" }
+  /media/export:
+    post:
+      operationId: exportPrivateMedia
+      tags: [anthropic]
+      summary: Download or convert authorized media in the owner dashboard
+      description: Returns a temporary file from one public HTTPS source or one pending video in its original conversation. No model or chat history is involved.
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [format, authorized, url]
+                  properties:
+                    format: { type: string, enum: [mp3, m4a, mp4, original] }
+                    authorized: { type: boolean, enum: [true] }
+                    url: { type: string, format: uri, maxLength: 8192, pattern: "^https:[/][/]" }
+                - type: object
+                  additionalProperties: false
+                  required: [format, authorized, conversationId, attachmentId]
+                  properties:
+                    format: { type: string, enum: [mp3, m4a, mp4, original] }
+                    authorized: { type: boolean, enum: [true] }
+                    conversationId: { type: integer, minimum: 1 }
+                    attachmentId: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: A private file for immediate download
+          content:
+            application/octet-stream: { schema: { type: string, format: binary } }
+            audio/mpeg: { schema: { type: string, format: binary } }
+            audio/mp4: { schema: { type: string, format: binary } }
+            video/mp4: { schema: { type: string, format: binary } }
+        "400": { description: Invalid request or unsafe URL }
+        "401": { description: Authentication required }
+        "404": { description: Draft not found }
+        "409": { description: Emergency stop active }
+        "413": { description: Media exceeds resource limits }
+        "422": { description: Unavailable or unusable media }
+        "429": { description: Export capacity reached }
+        "502": { description: Media request failed }
+        "503": { description: System encoder unavailable }
+        "504": { description: Export timed out }
+        "507": { description: Insufficient temporary storage }
   /attachments/{conversationId}:
     get:
       operationId: listAttachments

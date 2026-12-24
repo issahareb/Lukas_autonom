@@ -2704,6 +2704,32 @@ export const StopConversationResponse = zod.object({
 
 
 /**
+ * Returns a temporary file from one public HTTPS source or one pending video in its original conversation. No model or chat history is involved.
+ * @summary Download or convert authorized media in the owner dashboard
+ */
+export const exportPrivateMediaBodyOneUrlMax = 8192;
+
+
+export const exportPrivateMediaBodyOneUrlRegExp = new RegExp('^https:[/][/]');
+
+
+
+
+export const ExportPrivateMediaBody = zod.union([zod.object({
+  "format": zod.enum(['mp3', 'm4a', 'mp4', 'original']),
+  "authorized": zod.literal(true),
+  "url": zod.url().max(exportPrivateMediaBodyOneUrlMax).regex(exportPrivateMediaBodyOneUrlRegExp)
+}),zod.object({
+  "format": zod.enum(['mp3', 'm4a', 'mp4', 'original']),
+  "authorized": zod.literal(true),
+  "conversationId": zod.int().min(1),
+  "attachmentId": zod.int().min(1)
+})])
+
+export const ExportPrivateMediaResponse = zod.unknown()
+
+
+/**
  * @summary List conversation attachments
  */
 export const ListAttachmentsParams = zod.object({

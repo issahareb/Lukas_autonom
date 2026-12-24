@@ -20,7 +20,11 @@ import { authorHint } from "../../../../lib/lukas-core/src/author";
 const CONTINUITY_PROMPT = localizedCopy.identityContinuityRulesNotTransactable;
 
 function executionContext(): string {
-  return executionContextText();
+  const execution = executionContextText();
+  if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") return execution;
+  return execution + " In Personal chat, media export is a separate user action. Never use a shell, VPS or browser for media downloads. " +
+    "For permitted media, suggest pasting one public HTTPS link or attaching one video and typing MP3, M4A or MP4 in the same draft. " +
+    "The user must start the export and save the result. Do not claim a download succeeded or diagnose an SSH failure without evidence.";
 }
 
 function executionContextText(): string {
@@ -44,6 +48,12 @@ function executionContextText(): string {
   }
   if (backend === "host") {
     return localizedCopy.executionContextTextImplementingEnvironmentExecuteCommandDirectly;
+  }
+  if (backend === "railway") {
+    return "Railway runs each approved command in a fresh, offline, unprivileged Node.js sandbox. No persistent files, SSH or host access. Never put secrets in commands.";
+  }
+  if (backend && backend !== "docker") {
+    return "Shell execution is unavailable. Do not retry commands or suggest changing SSH credentials.";
   }
   return localizedCopy.executionContextTextImplementingEnvironmentExecuteCommandRuns;
 }

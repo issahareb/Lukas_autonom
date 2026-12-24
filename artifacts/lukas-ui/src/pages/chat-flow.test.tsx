@@ -498,3 +498,136 @@ describe("Real chat site: navigation and input",()=>{
     expect(screen.getByRole('link',{name:'Plugins verwalten'})).toHaveAttribute('href','/mcp');
   });
 });
+
+describe("Private media actions in the composer", () => {
+  const request = "https://youtu.be/abcdefghijk?si=test Kannst du das Video downloaden und in mp3 konvertieren?";
+  const exports = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/media/export"));
+  it("keeps the pasted source local until an explicit action, then saves a checked MP3 without sending chat text", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn(()=>"blob:owner-test"), revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL=create;static revokeObjectURL=revoke; });
+    const prior = globalThis.fetch;
+    vi.stubGlobal("fetch",vi.fn(async (url:string, init?:RequestInit) => {
+      if(String(url).endsWith("/media/export")) return new Response(new Uint8Array([1,2,3]),{
+        headers:{"Content-Type":"audio/mpeg","Content-Disposition":'attachment; filename="lukas-media.mp3"',"Content-Length":"3"}
+      });
+      return prior(url,init);
+    }));
+    render(<StrictMode><Chat/></StrictMode>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    const input=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
+    await user.click(input);
+    await user.paste(request);
+    expect(screen.getByRole("button",{name:"MP3 erstellen"})).toBeVisible();
+    expect(exports()).toHaveLength(0);
+    await user.click(screen.getByRole("button",{name:"Medienexport starten"}));
+    const file=await screen.findByRole("link",{name:/Datei sichern/});
+    expect(file).toHaveAttribute("download","lukas-media.mp3");
+    expect(file).toHaveAttribute("href","blob:owner-test");
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(exports()).toHaveLength(1);
+    expect(JSON.parse(String(exports()[0][1]?.body))).toEqual({format:"mp3",url:"https://youtu.be/abcdefghijk?si=test",authorized:true});
+    expect(sent).toHaveLength(0);
+    await user.click(screen.getByLabelText("Export schließen"));
+    expect(revoke).toHaveBeenCalledWith("blob:owner-test");
+    expect(input).toHaveValue("");
+    vi.unstubAllGlobals();
+  });
+  it("never fetches a handoff without owner action, surfaces inaccessible pages and permits a normal chat", async () => {
+    const user=userEvent.setup();
+    queueChat(request,"send");
+    const prior=globalThis.fetch;
+    vi.stubGlobal("fetch",vi.fn(async (url:string, init?:RequestInit)=>{
+      if(String(url).endsWith("/media/export")) return Response.json({code:"PAGE_UNAVAILABLE"},{status:422});
+      return prior(url,init);
+    }));
+    render(<StrictMode><Chat/></StrictMode>);
+    await screen.findByRole("button",{name:"MP3 erstellen"});
+    expect(exports()).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    await user.selectOptions(screen.getByRole("combobox",{name:"Zielformat"}),"m4a");
+    await user.click(screen.getByRole("button",{name:"M4A erstellen"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("direkten Dateilink");
+    expect(sent).toHaveLength(0);
+    await user.click(screen.getByRole("button",{name:"Im Chat fragen"}));
+    await user.click(screen.getByRole("button",{name:"Senden"}));
+    await waitFor(()=>expect(sent).toHaveLength(1));
+    expect(exports()).toHaveLength(1);
+  });
+  it("uses only the selected unsent clip, handles missing sound and preserves the draft",async()=>{
+    const user=userEvent.setup();
+    const prior=globalThis.fetch;
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(String(url).endsWith("/media/export")) return Response.json({code:"NO_AUDIO"},{status:422});
+      return prior(url,init);
+    }));
+    const {container}=render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.upload(container.querySelector<HTMLInputElement>("input[type=file]")!,new File(["test"],"clip.MOV",{type:"video/quicktime"}));
+    await screen.findByRole("combobox",{name:"Videoanalyse"});
+    await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"als mp3{enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("keine Tonspur");
+    expect(sent).toHaveLength(0);
+    expect(exports()).toHaveLength(1);
+    expect(JSON.parse(String(exports()[0][1]?.body))).toEqual({authorized:true,format:"mp3",conversationId:51,attachmentId:88});
+    expect(screen.getByText("clip.MOV",{selector:"span"})).toBeVisible();
+  });
+
+  it("aborts an in-flight export, rejects a truncated retry and never submits a fallback chat",async()=>{
+    const user=userEvent.setup();
+    const prior=globalThis.fetch;
+    let interrupted=false;
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(!String(url).endsWith("/media/export"))return prior(url,init);
+      if(!interrupted) return new Promise<Response>((_,reject)=>{
+        init?.signal?.addEventListener("abort",()=>{interrupted=true;reject(new DOMException("Aborted","AbortError"));});
+      });
+      return new Response(new Uint8Array([0]),{headers:{"Content-Type":"audio/mpeg",
+        "Content-Disposition":'attachment; filename="lukas-media.mp3"',"Content-Length":"5000"}});
+    }));
+    render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole("textbox",{name:"Nachricht an Lukas"}));
+    await user.paste(request);
+    await user.click(screen.getByRole("button",{name:"MP3 erstellen"}));
+    await user.click(screen.getByRole("button",{name:"Abbrechen"}));
+    expect(interrupted).toBe(true);
+    await user.click(await screen.findByRole("button",{name:"MP3 erstellen"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Entwurf");
+    expect(screen.queryByRole("link",{name:/Datei sichern/})).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+  it("offers a local share file only after a click and never runs suggestions for questions or denials",async()=>{
+    const user=userEvent.setup();
+    const share=vi.fn().mockResolvedValue(undefined);
+    const prior=globalThis.fetch;
+    vi.stubGlobal("URL",class extends URL{static createObjectURL=()=>"blob:fixture";static revokeObjectURL=vi.fn();});
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(!String(url).endsWith("/media/export"))return prior(url,init);
+      return new Response(new Uint8Array([1,2]),{headers:{"Content-Type":"audio/mpeg",
+        "Content-Disposition":'attachment; filename="lukas-media.mp3"',"Content-Length":"2"}});
+    }));
+    Object.defineProperties(navigator,{share:{value:share,configurable:true},canShare:{value:()=>true,configurable:true}});
+    try{
+      render(<Chat/>);
+      await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+      const input=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
+      for(const text of ["Bitte nicht herunterladen","Erkläre MP3","How do I convert this to MP3?","Summarize this video"]){
+        await user.click(input);
+        await user.paste(text+" https://www.instagram.com/reel/example/");
+        expect(screen.queryByRole("region",{name:"Medienexport"})).toBeNull();
+        await user.clear(input);
+      }
+      await user.paste("https://www.tiktok.com/@studio/video/1234 Als mp3");
+      await user.click(screen.getByRole("button",{name:"MP3 erstellen"}));
+      const button=await screen.findByRole("button",{name:"Datei teilen"});
+      expect(share).not.toHaveBeenCalled();
+      await user.click(button);
+      expect(share).toHaveBeenCalledTimes(1);
+      expect(share.mock.calls[0][0].files[0].name).toBe("lukas-media.mp3");
+      expect(sent).toHaveLength(0);
+    }finally{
+      Reflect.deleteProperty(navigator,"share");Reflect.deleteProperty(navigator,"canShare");vi.unstubAllGlobals();
+    }
+  });
+});
