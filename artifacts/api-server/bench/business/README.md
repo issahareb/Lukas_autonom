@@ -36,3 +36,26 @@ The first command validates receipt handling and function continuations. The sec
 Use a dedicated key supplied via the environment as XAI_API_KEY. Verify account restrictions and pricing first. Set GROK_BUDGET_MICROUSD to the explicitly authorized run ceiling in millionths of a dollar. The script requires the additional --allow-paid flag on run.py and an unused report path. Supply a trusted local report directory. Avoid overlapping runs. The budget tracks this single process only. Reconcile all outstanding reservations before authorizing a restart.
 
 The [API reference](https://docs.grok.com/developers/rest-api-reference/inference/responses) limits visible tokens only. Reasoning and tool calls can cost extra. The pilot conservatively reserves the entire [500,000-token context](https://docs.grok.com/developers/grok-4-7) at the [higher standard output price](https://docs.grok.com/developers/pricing) of USD 12 per million, or USD 6 per call. Four calls per pair require USD 24 of available headroom. The journal only releases an unused reservation after validating the exact model and cost in provider ticks or nano-USD. Amounts round up to the nearest microdollar for budget accounting. It stops on missing receipts, ambiguous failures and redirects. A local estimate cannot guarantee an account-wide provider cap. Check prices and limit the dedicated account separately before a live run.
+
+### Offline business regression record
+
+From the repository root, install the locked workspaces with `npm ci`, run
+`npm run typecheck:libs`, then `npm ci --prefix services/browser` and
+`services/browser/node_modules/.bin/playwright install --with-deps chromium`.
+Run `node artifacts/api-server/bench/business/offline.mjs` in a clean checkout.
+Capture stdout outside the checkout. The Business fixtures workflow archives
+this JSON even when a suite fails. Costs for inference and provider calls are
+zero. Setup downloads packages and Chromium.
+
+The report covers the 20 pre-existing amount keys, context corrections,
+unsupported claims, typed action receipts and actual Chromium handover using
+intercepted pages. A missing browser fails the report. Each suite has one
+attempt. Times include process startup. A suite is a regression check, not a
+model task. Do not average these booleans into a benchmark score or compare
+them with live agents. Independent reviewers should keep the raw report,
+record the runner and verify the revision before signing off.
+
+The dashboard rule preview matches visible pending single-recipient native
+emails and version 2 configured EUR purchase previews for the entered merchant
+and account. The cap applies to the submitted total in cents. This view
+cannot validate invoices or authorize payments. It saves no rules.

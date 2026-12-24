@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { RulePreview } from "@/components/rule-preview";
 import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -132,6 +133,7 @@ export default function Approvals() {
         <div className="workspace-stat"><CheckCheck /><div><strong>{(loading || error) && !rows.length ? "–" : rows.filter(r => r.status === "allowed" || r.status === "used").length}</strong><span>{t("Approved")}</span></div></div>
         <div className="workspace-stat"><History /><div><strong>{(loading || error) && !rows.length ? "–" : rest.length}</strong><span>{t("In history")}</span></div></div>
       </div>}
+      {!error && filter !== "verlauf" && pending.length > 0 && <RulePreview pending={shownPending} />}
       <div className="workspace-filters" aria-label={t("Filter approvals")}>
         {([{ key: "offen", label: t("Pending"), count: pending.length }, { key: "verlauf", label: t("History"), count: rest.length }, { key: "alle", label: t("All"), count: rows.length }] as const).map(item => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => changeFilter(item.key)}>{item.label}<span>{item.count}</span></button>)}
         <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search approvals")} placeholder={t("Search actions or details")} value={search} onChange={e => { setSearch(e.target.value); setLimit(20); }} /></label>
@@ -157,6 +159,7 @@ export default function Approvals() {
           <motion.div
             key={r.id}
             data-testid={`approval-${r.id}`}
+            id={`review-${r.id}`}
             layout
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
