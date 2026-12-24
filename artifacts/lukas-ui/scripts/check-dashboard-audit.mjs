@@ -103,6 +103,49 @@ try{
   // desktop in SwiftShader can stall ordinary form interactions on CI.
   browser=await chromium.launch({headless:true,executablePath:process.env.AUDIT_CHROMIUM||undefined,
     args:['--no-sandbox','--use-angle=swiftshader-webgl','--enable-unsafe-swiftshader']});
+  await check("Home widgets wrap long text inside the scrollable phone viewport and desktop columns", async () => {
+    const {page,context,errors}=await fixture({width:390,height:844});
+    try {
+      const focus = "Die vollständige Projektliste mit allen Prüfergebnissen und der jeweiligen Herkunft der Dokumente überprüfen. " + "Projektplan".repeat(12);
+      const note = "Anfrage zum Liefertermin und zu den voraussichtlichen Kosten. ".repeat(9);
+      await page.route("**/api/lukas/dashboard", route => route.fulfill({ json: {
+        status:{...status, obsession:focus}, recentDiary:[],recentMemories:[],
+        activeGoals:[{id:7,title:"Project".repeat(36),progress:focus}],mediaJobs:[],recentEmotions:[],character:null
+      } }));
+      await page.route("**/api/lukas/status", route => route.fulfill({json:{...status,obsession:focus}}));
+      await page.route("**/api/telefon/anfragen**", route => route.fulfill({ json:{
+        rows:[{zusammenfassung:note, created_at:stamp}],total:33,limit:20,offset:0
+      }}));
+      await page.goto(base);
+      await page.locator(".home-focus h3").filter({hasText:focus}).waitFor({timeout:6000});
+      await page.locator(".kachel-zitat").waitFor({timeout:5000});
+      await page.evaluate(()=>document.fonts.ready);
+      const assertLayout = async (width, columns) => {
+        await page.setViewportSize({width,height:844});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+        const layout = await page.evaluate(() => {
+          const grid = document.querySelector(".personal-grid");
+          const scroll = grid.closest(".app-scroll");
+          const bounds = scroll.getBoundingClientRect();
+          const cards = [...grid.children];
+          const elements = [document.documentElement,scroll,grid,...cards,...grid.querySelectorAll(".home-focus h3,.home-goal-copy,.home-goal-copy > *")];
+          const overflow = elements.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className || el.tagName);
+          const displaced = cards.filter(el=>{
+            const rect=el.getBoundingClientRect();
+            return rect.left < bounds.left - 1 || rect.right > bounds.right + 1;
+          }).map(el=>el.className);
+          return {overflow,displaced,columns:getComputedStyle(grid).gridTemplateColumns.split(" ").length};
+        });
+        assert.deepEqual(layout,{overflow:[],displaced:[],columns},`Home at ${width}px: ${JSON.stringify(layout)}`);
+      };
+      for (const width of [390,320,430,1440]) await assertLayout(width,width>720?2:1);
+      await page.locator(".ideas-toggle").click();
+      await page.locator(".home-controls button").click();
+      await page.locator(".home-editor").waitFor();
+      await assertLayout(320,1);
+      assert.deepEqual(errors,[]);
+    } finally { await context.close(); }
+  });
   await check("WebGL 2 draws and reads a known pixel", async () => {
     const page=await browser.newPage();
     try {

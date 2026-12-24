@@ -1,6 +1,24 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-.home-page .personal-grid.cockpit-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+/* Let the available column size the widgets, including native buttons in WebKit. */
+.home-page .personal-grid.cockpit-raster {
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+}
+.personal-grid > :is(.kachel, .home-ideas) {
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.personal-grid :is(.home-ideas, .ideas-preview div, .home-goal-list, .home-goal-copy, .kachel-eintrag > span) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.personal-grid :is(.home-goal, .home-focus h3, .home-goal-copy, .kachel-eintrag, .home-ideas button) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .home-page .personal-grid.cockpit-raster > .kachel { grid-column: span 1; grid-row: auto; }
 .home-page .personal-grid.cockpit-raster > :is(.kachel--wartet, .home-ideas, :last-child:nth-child(odd)) { grid-column: 1 / -1; }
 .home-controls { display: flex; justify-content: flex-end; margin-top: 12px; }
@@ -52,6 +70,12 @@
 .report-upload:focus-within { outline: 2px solid currentColor; }
 @media (max-width: 720px) {
   .home-page .personal-grid.cockpit-raster { grid-template-columns: minmax(0,1fr); }
+  .personal-grid .kachel-zitat {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
   .home-page .home-editor { padding: 14px; }
   .home-editor > div > span { font-size: 14px; }
   .home-dialog { padding-inline: 16px; }
