@@ -39,6 +39,9 @@ function executionContextText(): string {
    * sandbox while his commands were running in a Docker container on the droplet.
    */
   const backend = (process.env.LUKAS_EXECUTION_BACKEND ?? "docker").trim().toLowerCase();
+  if (backend === "railway") {
+    return "Railway runs each approved command in a fresh, offline, unprivileged Node.js sandbox. No persistent files, SSH or host access. Never put secrets in commands. Use the private chat export panel for media.";
+  }
   if (backend === "ssh") {
     return localizedCopy.executionContextTextExecutionEnvironmentExecuteCommandDirectly;
   }

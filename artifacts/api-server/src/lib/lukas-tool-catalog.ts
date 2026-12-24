@@ -768,7 +768,9 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     function: {
       name: "execute_command",
       description:
-        localizedCopy.runAnyShellCommandOwn,
+        process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() === "railway"
+          ? "Run one command in a fresh offline Railway sandbox with Node.js. Temporary files are discarded. No SSH or host access."
+          : localizedCopy.runAnyShellCommandOwn,
       parameters: {
         type: "object",
         properties: {

@@ -787,6 +787,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         ctx.conversationId,
         String(input.command),
         typeof input.timeoutSeconds === "number" ? input.timeoutSeconds : 60,
+        ctx.signal,
       );
     }
     case "browser_do": {
