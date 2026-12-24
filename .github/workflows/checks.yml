@@ -302,6 +302,7 @@ jobs:
           node services/enterprise/sso-server.test.mjs
           node services/enterprise/actions.test.mjs
           node services/enterprise/graph.test.mjs
+          node services/enterprise/google-market.test.mjs
           node services/enterprise/connector-contract.test.mjs
           node services/enterprise/connector-contract.test.mjs --local
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres node artifacts/api-server/bench/regression/connector-storage.mjs

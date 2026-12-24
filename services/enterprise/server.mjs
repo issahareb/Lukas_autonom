@@ -8,6 +8,7 @@ import { catalogs } from "./models.mjs";
 import { employeePanel, panelOrigins } from "./panel.mjs";
 import { preflight } from "./preflight.mjs";
 import { workspace, schema, invalidate } from "./workspace.mjs";
+import { googleMarketplace, googleSchema } from "./google-market.mjs";
 import { pluginStore } from "./plugins.mjs";
 import { entraConfig, createEntra, schema as identitySchema, guid } from "./identity.mjs";
 import http from "node:http";
@@ -231,6 +232,7 @@ const policy = async () =>
 await q(schema);
 await q(setup);
 const plugins = pluginStore(q);
+await q(googleSchema);
 async function transaction(fn) {
   const c = await pool.connect();
   try {
@@ -288,6 +290,7 @@ async function body(req, max = 200000) {
   }
   return Buffer.concat(chunks).toString("utf8");
 }
+const google = googleMarketplace({ q, demo, sso, json, body, tokenAuth });
 const registry = await catalogs({
   providerHelp,
   excludedModels,
@@ -1009,6 +1012,8 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
+    if (path === "/api/plugins/google/callback" && req.method === "GET")
+      return await google.callback(req, res);
     if (path === "/api/logout" && req.method === "POST") {
       if (sso) {
         if (req.headers["x-lukas-request"] !== "1") return json(res, 403, { error: "Zugriff verweigert" });
@@ -1021,6 +1026,8 @@ const server = http.createServer(async (req, res) => {
       path === "/api/state" && req.method === "GET",
     );
     if (!user) return json(res, 401, { error: "Anmeldung erforderlich" });
+    if (path === "/api/plugins/google" && req.method === "POST")
+      return await google.handle(req, res, user);
     if (path.startsWith("/api/panel/")) return await panel.handle(path, req, res, user);
     if (path === "/api/development" || path.startsWith("/api/development/")) {
       const subpath = path.slice("/api/development".length);
@@ -1101,6 +1108,7 @@ const server = http.createServer(async (req, res) => {
         user,
         demo,
         actions: actionList,
+        google: await google.view(user),
         development: enterpriseDeveloper(user),
         agents: user.agents.map((x) => ({ id: x, ...AGENTS[x] })),
         catalog: managesPeople(user)

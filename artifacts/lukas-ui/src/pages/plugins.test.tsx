@@ -149,7 +149,13 @@ it("only submits public search on request and rechecks the exact listing before 
   await user.type(await screen.findByRole("searchbox"), "Example");
   expect(calls).toEqual([""]);
   await user.click(screen.getByText("Search the registry"));
-  await user.click(await screen.findByText("Review connection"));
+  const review = await screen.findByText("Review connection");
+  const card = review.closest("article")!;
+  expect(card.firstElementChild).toHaveTextContent("Example");
+  expect(within(card).getByText("example.com")).toBeVisible();
+  expect(within(card).queryByText(/com.example\/service/)).toBeNull();
+  await user.click(review);
+  expect(within(card).getByText("com.example/service · 1")).toBeVisible();
   expect(screen.getByText(/zero tools/)).toBeVisible();
   expect(calls).toEqual(["", "/registry"]);
   await user.click(screen.getByText("Add to my plugins"));

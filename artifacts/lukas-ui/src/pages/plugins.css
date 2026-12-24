@@ -310,6 +310,7 @@
   text-align: center;
 }
 .registry-item {
+  overflow-wrap: anywhere;
   min-width: 0;
   background: var(--hd-card);
   border-radius: 18px;
@@ -319,7 +320,8 @@
   gap: 8px;
 }
 .registry-item b {
-  font-weight: 600;
+  color: var(--hd-muted);
+  font-weight: 500;
   font-size: 14px;
 }
 .registry-item p {

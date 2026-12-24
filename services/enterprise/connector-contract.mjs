@@ -11,6 +11,8 @@ export const operations = Object.freeze({
   documents: read("knowledge", "granted documents", "document IDs", "local"),
   localMcp: read("mcp", "in-memory document lookup", "document IDs", "local"),
   remoteMcp: read("mcp", "registered HTTPS origin, path, tool and argument", "bounded text records"),
+  gmail: read("gmail", "Google OAuth and Gmail inbox metadata", "message IDs"),
+  drive: read("drive", "Google OAuth and Drive file metadata", "file IDs"),
   inbox: read("mail", "configured TLS mailbox on port 993", "message UIDs"),
   outlook: read("mail", "bound Graph mailbox", "Graph message IDs"),
   sharepoint: read("project", "bound SharePoint site and list", "Graph item IDs"),

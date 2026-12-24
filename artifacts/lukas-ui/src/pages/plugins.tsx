@@ -7,6 +7,7 @@ import {
   Check,
   ChevronRight,
   Film,
+  Globe,
   FolderOpen,
   Mail,
   Megaphone,
@@ -829,19 +830,23 @@ function Directory({
               const linked = status.servers.find((s) => s.url === entry.url);
               return (
                 <article className="registry-item" key={entry.name + entry.url}>
-                  <b>
-                    <ShieldCheck size={16} /> {entry.domain}
+                  <strong dir="auto">
+                    {entry.title === entry.name.split("/")[1]
+                      ? entry.title.replace(/[-_]+/g, " ")
+                      : entry.title || entry.domain}
+                  </strong>
+                  <b dir="ltr">
+                    <Globe size={15} aria-hidden="true" /> {entry.domain}
                   </b>
-                  <strong>{entry.title}</strong>
-                  <small>
-                    {entry.name} · {entry.version}
-                  </small>
                   <p>{entry.description}</p>
                   {linked || saved === entry.url ? (
                     <Link href="/mcp">{t("Manage connection")} →</Link>
                   ) : review === entry ? (
                     <>
-                      <code>
+                      <small dir="ltr">
+                        {entry.name} · {entry.version}
+                      </small>
+                      <code dir="ltr">
                         {entry.type} · {entry.url}
                       </code>
                       <p>

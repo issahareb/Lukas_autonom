@@ -33,8 +33,8 @@ const version = (id: AdId) => {
     return null;
   return value;
 };
-export function callback() {
-  const origin = new URL(process.env.LUKAS_PUBLIC_URL || "");
+export function callback(site = process.env.LUKAS_PUBLIC_URL || "") {
+  const origin = new URL(site);
   if (
     origin.protocol !== "https:" ||
     origin.username ||
@@ -62,12 +62,17 @@ export function ready(id: Plugin) {
   );
 }
 
-export function googleUrl(id: GoogleId, state: string, challenge: string) {
+export function googleUrl(
+  id: GoogleId,
+  state: string,
+  challenge: string,
+  site?: string,
+) {
   return (
     "https://accounts.google.com/o/oauth2/v2/auth?" +
     new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID!,
-      redirect_uri: callback(),
+      redirect_uri: callback(site),
       response_type: "code",
       access_type: "offline",
       prompt: "consent select_account",
@@ -121,11 +126,16 @@ async function googleToken(parameters: Record<string, string>) {
       }),
     );
 }
-export async function exchange(id: GoogleId, code: string, verifier: string) {
+export async function exchange(
+  id: GoogleId,
+  code: string,
+  verifier: string,
+  site?: string,
+) {
   const result = await googleToken({
     code,
     code_verifier: verifier,
-    redirect_uri: callback(),
+    redirect_uri: callback(site),
     grant_type: "authorization_code",
   });
   if (result.scope !== googleScopes[id] || !result.refresh_token)
@@ -144,7 +154,8 @@ export async function session(access: Access) {
   return { ...access, key: result.access_token };
 }
 
-export async function readGoogle(access: Access) {
+export async function readGoogle(access: Access, check?: () => Promise<void>) {
+  await check?.();
   const headers = { Authorization: "Bearer " + access.key };
   if (access.id === "drive") {
     const params = new URLSearchParams({
@@ -193,6 +204,7 @@ export async function readGoogle(access: Access) {
       .parse(list).messages ?? [];
   return Promise.all(
     messages.map(async ({ id }) => {
+      await check?.();
       const data = await providerJson(
         base +
           "/" +
