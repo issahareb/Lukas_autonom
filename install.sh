@@ -418,6 +418,24 @@ fi
 curl -fsSL "https://raw.githubusercontent.com/$REPO/$COMMIT/docker-compose.yml" -o "$lock/compose" ||
   fail "Unable to download docker-compose.yml. Check your connection to GitHub." "Docker-Compose-Datei nicht geladen. Prüfe die Verbindung zu GitHub."
 
+# The installer directory is not a checkout. Pin the browser source in
+# the saved Compose file itself so rollback restores the right revision.
+if grep -q '^      context: ./services/browser$' "$lock/compose"; then
+  browser_source="https://github.com/$REPO.git#$COMMIT:services/browser"
+  awk -v url="$browser_source" -v tag="lukas-browser:$COMMIT" '
+    $0 == "      context: ./services/browser" {
+      print "      context: " url
+      print "    image: " tag
+      print "    pull_policy: never"
+      next
+    }
+    {print}
+  ' "$lock/compose" > "$lock/env.next"
+  mv "$lock/env.next" "$lock/compose"
+  $DOCKER build -t "lukas-browser:$COMMIT" "$browser_source" ||
+    fail "Browser build failed. Existing installation unchanged." "Browser-Build fehlgeschlagen. Installation unverändert."
+fi
+
 if [ "$FIRST_INSTALL" = 1 ]; then
   info "Creating .env with random secrets" "Erzeuge .env mit zufälligen Geheimnissen"
   {

@@ -299,3 +299,22 @@ gemeinsam bei gestopptem Betrieb. PGlite-Verbindungen teilen eine Sitzung.
 Nutze PostgreSQL für parallele Instanzen.
 
 [Offline-Prüfungen](../engineering/OFFLINE-REVIEW.de.md) · [Mitwirken](../../CONTRIBUTING.md) · [Sicherheitsmeldungen](../../SECURITY.md) · [Glossar](../GLOSSARY.md)
+
+## Browser in Personal Compose
+
+Compose startet Playwright mit einem eigenen Chromium-Prozess, separaten
+Profilen, einer Bereitschaftsprüfung und einem eigenen Netz. Der Browser
+veröffentlicht keinen Port. Nur die API gehört sowohl diesem Netz als auch
+dem Datenbanknetz an. Der Browser hat Internetzugang. Der Installer baut
+ihn aus demselben Git-Stand wie die API. Im Repository baut
+`docker compose up --build -d` beide Dienste. Plane beim ersten Start
+zusätzlichen Platz und Zeit für Chromium ein.
+
+Ein eigenes Volume enthält das zufällige RPC-Token. Nur das Startskript
+des Browsers schreibt es, die API erhält Lesezugriff. Eine explizite
+`LUKAS_BROWSER_URL` in lukas.env behält den externen Dienst und dessen
+eigenes Token bei. Der mitgelieferte Dienst startet trotzdem. Teile das
+Profilvolume nie zwischen Installationen. Es kann Anmeldungen enthalten
+und ist von der Datensicherung des Installers ausgenommen. Widerrufe alte
+Sitzungen nach einer Wiederherstellung und melde dich erneut an. Stoppe vor
+einem Wechsel des Token-Volumes die Dienste und behalte die Datenbankvolumes.
