@@ -300,3 +300,15 @@ service still starts. Never share the profiles volume between installations.
 It can hold signed-in sessions and is outside the installer's data backup.
 After recovery, invalidate old sessions and sign in again. Stop the stack
 before rotating the shared token volume and keep database volumes intact.
+
+### Research before an action
+
+With the browser service configured, a public read can use
+`browser_do` with `{"publicRead":true,"schritte":[{"art":"oeffne","url":"https://example.org/"}]}`.
+Optionally append one `{"art":"scrolle","anzahl":2}` step (1–20).
+This follows the existing `browse_page` policy, including checks for email
+links. It uses a fresh profile and returns text. Do not supply login links
+or secret URLs. Public pages still run scripts and make network requests.
+The service rejects a mixed read and action. Submit a separate exact plan
+with a named session for interactive work. Inspect every step before
+approving. A click, keystroke or form entry can already have an effect.

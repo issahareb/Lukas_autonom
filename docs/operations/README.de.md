@@ -318,3 +318,16 @@ Profilvolume nie zwischen Installationen. Es kann Anmeldungen enthalten
 und ist von der Datensicherung des Installers ausgenommen. Widerrufe alte
 Sitzungen nach einer Wiederherstellung und melde dich erneut an. Stoppe vor
 einem Wechsel des Token-Volumes die Dienste und behalte die Datenbankvolumes.
+
+### Recherche vor einer Aktion
+
+Mit dem Browserdienst kann `browser_do` eine öffentliche Seite in einem
+frischen Profil lesen. Verwende dafür
+`{"publicRead":true,"schritte":[{"art":"oeffne","url":"https://example.org/"}]}`.
+Optional folgt ein Schritt `{"art":"scrolle","anzahl":2}` (1–20).
+Es gelten die Regeln von `browse_page`, auch für Links aus E-Mails.
+Keine Anmelde- oder Geheimlinks verwenden. Webseiten können weiterhin
+Skripte ausführen und Anfragen senden. Gemischte Lese- und Aktionspläne
+werden abgelehnt. Für interaktive Schritte einen eigenen Plan mit benannter
+Sitzung anfordern. Jeden Schritt vor der Freigabe prüfen, da bereits ein
+Klick oder eine Tastatureingabe eine Aktion auslösen kann.

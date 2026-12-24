@@ -1,7 +1,5 @@
 name: Personal Compose
 on:
-  push:
-    branches: [codex/p1-personal-browser]
   pull_request:
     paths:
       - docker-compose.yml
@@ -30,12 +28,16 @@ jobs:
           docker compose build
           docker compose up --wait --wait-timeout 240 --pull missing
           curl -fsS http://127.0.0.1:8080/api/healthz >/dev/null
-          test -z "$(docker compose port browser 8080 2>/dev/null || true)"
+          echo "Check port bindings and networks directly on the running containers"
+          browser=$(docker compose ps -q browser)
+          db=$(docker compose ps -q datenbank)
+          docker inspect --format '{{json .NetworkSettings.Ports}}' "$browser" | jq -e 'all(.[]; . == null or length == 0)'
+          docker inspect --format '{{json .NetworkSettings.Networks}}' "$browser" "$db" |
+            jq -se 'length == 2 and (.[0] | length == 1) and (.[1] | length == 1) and ((.[0] | keys) != (.[1] | keys))'
           docker compose exec -T browser node -e '
-            const dns=require("node:dns").promises;
-            if(process.env.DATABASE_URL || process.env.LUKAS_API_TOKEN)process.exit(1);
-            dns.lookup("datenbank").then(()=>process.exit(1),err=>{if(err.code!=="ENOTFOUND")throw err})'
+            if(process.env.DATABASE_URL || process.env.LUKAS_API_TOKEN)process.exit(1)'
           probe() {
+            echo "Check entrypoint, service health and authorization"
             docker compose exec -T lukas sh scripts/container-entrypoint.sh node -e '
               const url=process.env.LUKAS_BROWSER_URL, token=process.env.LUKAS_BROWSER_TOKEN;
               if(url!=="http://browser:8080" || token?.length!==64) process.exit(1);

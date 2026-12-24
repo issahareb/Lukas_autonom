@@ -51,6 +51,8 @@ test('real Chromium: JS, multi-call state, secret redaction, persistence and iso
     const render=await engine.run('render',{url:'https://93.184.216.34/',scrolls:0});assert.equal(render.ok,true);assert.match(render.text,/JS READY/);
     let r=await engine.run('operate',{sitzung:'first',schritte:[{art:'oeffne',url:'https://93.184.216.34/'},{art:'tippe',wahl:'#name',text:'kept across calls'}]});assert.equal(r.ok,true);assert.ok(r.bild);
     r=await engine.run('operate',{sitzung:'first',schritte:[{art:'klicke',wahl:'#save'}]});assert.equal(r.ok,true);assert.match(r.text,/kept across calls/);
+    const detached=await engine.run('render',{url:'https://93.184.216.34/',scrolls:1,sitzung:'first'});
+    assert.equal(detached.ok,true);assert.match(detached.text,/JS READY/);assert.doesNotMatch(detached.text,/kept across calls/);
     r=await engine.run('operate',{sitzung:'second',schritte:[{art:'oeffne',url:'https://93.184.216.34/'}]});assert.doesNotMatch(r.text,/kept across calls/);
     r=await engine.run('operate',{sitzung:'secret',zugang:{PASSWORT:'never-expose-this-secret'},schritte:[{art:'oeffne',url:'https://93.184.216.34/'},{art:'tippe',wahl:'#name',text:'{{PASSWORT}}'},{art:'klicke',wahl:'#save'}]});assert.equal(r.ok,true);assert.equal(r.bild,null);assert.doesNotMatch(JSON.stringify(r),/never-expose-this-secret/);
     r=await engine.run('operate',{sitzung:'first',schritte:[{art:'klicke',wahl:'#missing'},{art:'tippe',wahl:'#name',text:'must not run'}]});assert.equal(r.ok,false);assert.equal(r.schritte.length,1);

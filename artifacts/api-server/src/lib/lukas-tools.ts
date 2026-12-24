@@ -342,6 +342,32 @@ export async function executeLukasTool(
     if (input.server !== undefined) throw Error("An external destination cannot refer to a built-in tool");
     return executeLukasTool(String(input.tool), (input.args ?? {}) as Record<string, unknown>, ctx);
   }
+  if (name === "browser_do") {
+    // Snapshot the complete plan before any asynchronous approval or ledger work.
+    input = structuredClone(input);
+    if (Object.hasOwn(input, "publicRead") && input.publicRead !== false) {
+      // This is a separate, disposable render. Never promote a rejected read to
+      // an operation, open a saved profile or forward any caller-supplied extras.
+      const steps = input.schritte;
+      const invalid = () => new Error("Public browsing accepts one HTTPS open and an optional scroll, without a session.");
+      if (input.publicRead !== true || Object.keys(input).length !== 2 ||
+          !Array.isArray(steps) || steps.length < 1 || steps.length > 2) throw invalid();
+      const [open, scroll] = steps;
+      if (open?.art !== "oeffne" || typeof open.url !== "string" ||
+          Object.keys(open).length !== 2 || !/^https:\/\//i.test(open.url) ||
+          /[\s{}]/.test(open.url)) throw invalid();
+      const url = new URL(open.url);
+      if (url.username || url.password) throw invalid();
+      if (steps.length === 2 && (scroll?.art !== "scrolle" ||
+          Object.keys(scroll).length !== 2 || !Number.isInteger(scroll.anzahl) ||
+          scroll.anzahl < 1 || scroll.anzahl > 20)) throw invalid();
+      if (!browserServiceConfigured()) throw new Error("Public browsing requires the isolated browser service.");
+      // Re-enter the standard reader so email links, external source marks,
+      // cancellation and destination checks still apply to the original URL.
+      return executeLukasTool("browse_page", { url: open.url, scrolls: scroll?.anzahl ?? 0 }, ctx);
+    }
+    if (typeof input.sitzung !== "string" || !input.sitzung.trim()) throw new Error("An interactive plan requires a named browser session.");
+  }
   /*
    * Policy gate. Consciously HERE, in the one place where every tool call has to go — whether it's
    * from dashboard chat, from WhatsApp, or from an autonomous background task. A check that you can
