@@ -172,3 +172,82 @@ test("real VFR, flashed frames, portrait, selected detail image and exact PTS",r
   },videoPlan("detail",0.24,"right"));
   await assert.rejects(withDecodedVideo(createReadStream(file),signal,async()=>assert.fail(),videoPlan("detail",4)),{code:"invalid"});
 });
+
+test("full groups trade only repeated anchors for brief changes in the same second",()=>{
+  for (const seconds of [15,16,17,31,32,33]) {
+    const pts=Array.from({length:seconds*30},(_,i)=>10+i/30);
+    const mean=pts.map(()=>0), local=pts.map(()=>0), hashes=pts.map(()=>"still");
+    for (let i=0;i<pts.length;i+=30) {
+      mean[i+4]=mean[i+5]=local[i+4]=local[i+5]=180;
+      hashes[i+4]="flash";
+      local[i+19]=local[i+23]=24;
+      hashes.fill("overlay",i+19,i+23);
+    }
+    const original=selectFrames(pts,mean,local);
+    const selected=selectFrames(pts,mean,local,hashes);
+    assert.deepEqual(selected,selectFrames(pts,mean,local,hashes));
+    assert.equal(selected.indexes[0],0);
+    assert.equal(selected.indexes.at(-1),pts.length-1);
+    assert.ok(selected.indexes.every((n,i,a)=>!i||a[i-1]<n));
+    for (const size of [16,48])
+      assert.equal(Math.ceil(selected.indexes.length/size),Math.ceil(original.indexes.length/size));
+    for (let i=0;i<pts.length;i+=30) assert.ok(selected.indexes.includes(i+4));
+    assert.ok(selected.indexes.filter(i=>i%30===19).length>=seconds-1);
+    assert.deepEqual(selectFrames(pts,mean,local,pts.map(String)),original);
+    assert.throws(()=>selectFrames(pts,mean,local,[]),/manifest/);
+  }
+});
+
+test("overlay selection respects PTS, existing coverage and the original grid ceiling",()=>{
+  const pts=Array.from({length:30},(_,i)=>i/30);
+  const mean=pts.map(()=>0), local=pts.map(()=>0), hashes=pts.map(()=>"background");
+  mean[4]=mean[5]=80;
+  local[8]=local[10]=22;
+  hashes.fill("popup",8,10);
+  assert.deepEqual(selectFrames(pts,mean,local,hashes).indexes,[0,4,8,29]);
+  const gap=pts.map((t,i)=>i>=10?t+0.2:t);
+  assert.ok(!selectFrames(gap,mean,local,hashes).indexes.includes(8));
+  const more=Array.from({length:60},(_,i)=>i/30);
+  const values=more.map(()=>0), region=more.map(()=>0), background=more.map(()=>"still");
+  values[4]=values[5]=80;
+  region[13]=region[17]=22;
+  background.fill("popup",13,17);
+  const covered=selectFrames(more,values,region,background);
+  assert.ok(covered.indexes.includes(15));
+  assert.ok(!covered.indexes.includes(13));
+  const five=Array.from({length:150},(_,i)=>i/30);
+  const quiet=five.map(()=>0), patch=five.map(()=>0), ids=five.map(()=>"still");
+  for(let i=0;i<150;i+=30){
+    patch[i+2]=60;
+    patch[i+6]=patch[i+8]=30;
+    ids.fill("popup",i+6,i+8);
+  }
+  const picked=selectFrames(five,quiet,patch,ids);
+  assert.equal(picked.indexes.length,16);
+  assert.equal(picked.overflow,0);
+});
+
+test("real full 48-frame request retains small overlays in both sampled modes",real,async t=>{
+  const file=fixture(t);
+  ff(["-f","lavfi","-i","color=c=black:s=480x270:r=30:d=16",
+    "-vf","drawbox=w=iw:h=ih:c=white:t=fill:enable='eq(mod(n,30),4)',"+
+      "drawbox=x=36:y=32:w=28:h=24:c=white:t=fill:enable='between(mod(n,30),19,22)'",
+    "-c:v","mpeg4","-q:v","2",file]);
+  for (const mode of ["overview","detail"]) {
+    const plan=mode==="detail"?videoPlan(mode,1.66,"left"):videoPlan(mode);
+    const signal=new AbortController().signal;
+    await withDecodedVideo(createReadStream(file),signal,async clip=>{
+      const ids=clip.selection.ids;
+      assert.equal(ids.length,48);
+      assert.equal(ids[0],1);assert.equal(ids.at(-1),480);
+      assert.equal(clip.sheets.length,3);
+      assert.equal(ids.filter(n=>n%30===5).length,16);
+      assert.ok(ids.filter(n=>n%30===20).length>=15);
+      const run=mock(signal,plan.sheets);
+      await reviewVideo(clip,run.options);
+      assert.deepEqual(run.labels.map(([id])=>id),ids);
+      assert.equal(run.charges,mode==="detail"?3:1);
+      if (mode==="detail")assert.deepEqual(clip.details.map(d=>d.frame),[50,50]);
+    },plan);
+  }
+});

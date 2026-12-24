@@ -104,9 +104,13 @@ function wavHeader(bytes: number, channels: number) {
   return b;
 }
 
-function readTimes(stdout:string) {
+function readTimes(stdout:string, hashes?:string[]) {
   const values = stdout.split(/\r?\n/).filter(l=>l && !l.startsWith("#"))
-    .map(l=>Number(l.split(",")[2])/1e6);
+    .map(l=>{
+      const fields=l.split(",");
+      if (hashes) hashes.push(fields[5]?.trim() ?? "");
+      return Number(fields[2])/1e6;
+    });
   if (!/^#tb 0:\s+1\/1000000/m.test(stdout) || !values.length ||
       values.some((v,i)=>!Number.isFinite(v) || (i>0 && v<values[i-1]!))) throw new VideoError("invalid");
   if (values.length>MAX_FRAMES || values[values.length-1]!-values[0]!>MAX_SECONDS) throw new VideoError("limits");
@@ -217,12 +221,13 @@ async function decode(dir: string, binary: string, signal: AbortSignal, config: 
       ...manifestArgs,"-map","[thumb]","-fps_mode","passthrough","-frames:v",String(MAX_FRAMES+1),
       "-c:v","rawvideo","-threads","1","-f","rawvideo",temp,
     ],options);
-    const pts=readTimes(result.stdout);
+    const hashes:string[]=[];
+    const pts=readTimes(result.stdout,hashes);
     if (Number(v.nb_frames)>0 && Number(v.nb_frames)!==pts.length) throw new VideoError("invalid");
     source=pts;
     const {mean,local}=await motion(temp,pts.length,signal);
     await rm(temp);
-    const {indexes,overflow}=selectFrames(pts,mean,local);
+    const {indexes,overflow}=selectFrames(pts,mean,local,hashes);
     selection={sourceCount:pts.length,ids:indexes.map(i=>i+1),overflow};
     filter=selectExpression(indexes);
 
