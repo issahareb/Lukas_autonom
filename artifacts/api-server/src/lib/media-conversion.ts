@@ -62,6 +62,7 @@ function originalExtension(format: string, video: boolean, header: Buffer) {
 
 export async function renderMedia(input: string, target: MediaTarget, signal: AbortSignal) {
   signal.throwIfAborted();
+  if (!targets.includes(target)) throw new MediaError("INVALID_REQUEST");
   const binary = resolveFfmpeg();
   if (!binary) throw new MediaError("NO_ENCODER");
   const probe = join(dirname(realpathSync(binary)), process.platform === "win32" ? "ffprobe.exe" : "ffprobe");
@@ -124,7 +125,11 @@ export async function renderMedia(input: string, target: MediaTarget, signal: Ab
       };
     if (target === "mp4" && !source.video) throw new MediaError("NO_VIDEO");
     if (target !== "mp4" && !source.audio) throw new MediaError("NO_AUDIO");
-    const path = join(dir, "export." + target);
+    // Only server-defined filenames enter filesystem and encoder operations.
+    const path =
+      target === "mp3" ? join(dir, "export.mp3") :
+      target === "mp4" ? join(dir, "export.mp4") :
+      join(dir, "export.m4a");
     // Upper bounds are rejection thresholds. Never present a shortened file as a success.
     const optionsByFormat = {
       mp4: [

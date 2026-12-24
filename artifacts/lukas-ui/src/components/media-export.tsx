@@ -52,7 +52,7 @@ export function mediaSelection(
     )
   )
     return null;
-  if (direct && files.length === 1 && files[0].kind === "video")
+  if (files.length === 1 && files[0].kind === "video")
     return {
       source: { conversationId: id, attachmentId: files[0].id },
       label: files[0].filename,

@@ -54,11 +54,12 @@ type RequestData = { format: MediaTarget } & (
 function parameters(body: unknown): RequestData {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new MediaError("INVALID_REQUEST");
   const { format, authorized, url, conversationId, attachmentId } = body as Record<string, unknown>;
-  if (authorized !== true || !targets.includes(format as MediaTarget)) throw new MediaError("INVALID_REQUEST");
+  const target = targets.find((value) => value === format);
+  if (authorized !== true || !target) throw new MediaError("INVALID_REQUEST");
   if (Object.keys(body).length === 3 && typeof url === "string" && url.length > 0 && url.length <= 8192)
-    return { format: format as MediaTarget, url };
+    return { format: target, url };
   if (Object.keys(body).length === 4 && validId(conversationId) && validId(attachmentId))
-    return { format: format as MediaTarget, conversationId, attachmentId };
+    return { format: target, conversationId, attachmentId };
   throw new MediaError("INVALID_REQUEST");
 }
 

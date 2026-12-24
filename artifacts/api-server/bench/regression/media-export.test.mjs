@@ -176,6 +176,9 @@ test("real media conversion verifies duration, filenames and streams, including 
       "mp4",
       path,
     ]);
+    for (const invalid of ["archive", "MP3", null, ["mp3"]]) {
+      await assert.rejects(renderMedia(path, invalid, signal), { code: "INVALID_REQUEST" });
+    }
     for (const [target, codecs] of [
       ["mp3", ["mp3"]],
       ["m4a", ["aac"]],
@@ -183,6 +186,7 @@ test("real media conversion verifies duration, filenames and streams, including 
       ["original", ["h264", "aac"]],
     ]) {
       const result = await renderMedia(path, target, signal);
+      assert.equal(result.path, target === "original" ? path : join(dir, "export." + target));
       const info = JSON.parse(
         execFileSync("ffprobe", [
           "-v",
