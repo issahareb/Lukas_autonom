@@ -216,6 +216,10 @@ export default function Chat() {
   const [streaming, setStreaming] = useState(false);
   useReportLukasState("chat", streaming ? "thinking" : "idle");
   const [streamContent, setStreamContent] = useState("");
+  // Keep the verified reply visible between "done" and the conversation refetch.
+  const [finishedTurn, setFinishedTurn] = useState<{
+    conversation: number; userId: number; prompt: string; answer: string;
+  } | null>(null);
   const [pending, setPending] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   const [videoProgress, setVideoProgress] = useState("");
@@ -249,7 +253,6 @@ export default function Chat() {
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([]);
   // Work history live: thoughts and steps in order (components/work history.tsx).
   const [liveHistory, setLiveHistory] = useState<HistoryEntry[]>([]);
-  const liveTextRef = useRef("");
   const [sentAttachments, setSentAttachments] = useState<Attachment[]>([]);
   const [atBottom, setAtBottom] = useState(true);
 
@@ -417,6 +420,7 @@ export default function Chat() {
       if (transfer.conversationId === undefined) saveHomeDraft(transfer.content);
       clearHandoff(transfer.id); setHandoff(null);
     }
+    setFinishedTurn(null);
     setActiveId(id); setInput(readDraft(id));
     setPending([]); setUploadError(null); setStreamError(null);
     setLiveSteps([]); setPendingOnLateArrival(false); setNavigationError(null);
@@ -581,6 +585,7 @@ export default function Chat() {
     if (!preserveDraft) setInput("");
     // Files in the message bar belong to the next message, not to an approval.
     if (!approvalId) setPending([]);
+    setFinishedTurn(null);
     setOptimisticMsg(msg);
     if (approvalId === undefined && !questionId) react(text);
     setVideoProgress("");
@@ -590,9 +595,27 @@ export default function Chat() {
     setPendingOnLateArrival(false);
     setLiveTool(null);
     setLiveSteps([]);
-    setLiveHistory(withPhase([], "lesen"));
+    // Keep the entire turn in event order, even while the next paint is pending.
+    let history = withPhase([], "lesen");
+    let reply = "";
+    let savedUserId: number | undefined;
+    let verified = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancelPaint = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    const publish = () => {
+      cancelPaint();
+      if (controller.signal.aborted) return;
+      setLiveHistory(history);
+      setStreamContent(reply);
+    };
+    // A fixed window (not a debounce) keeps continuous streams moving.
+    const schedulePaint = () => { timer ??= setTimeout(publish, 200); };
+    controller.signal.addEventListener("abort", cancelPaint, { once: true });
+    setLiveHistory(history);
     setLiveSince(Date.now());
-    liveTextRef.current = "";
     setAtBottom(true);
 
     try {
@@ -638,6 +661,7 @@ export default function Chat() {
       let completionSeen = false;
       while (!done && !controller.signal.aborted) {
         const { value, done: streamDone } = await reader.read();
+        if (controller.signal.aborted) break;
         lastData = Date.now();
         if (streamDone) done = true;
         if (value) puffer += decoder.decode(value, { stream: true });
@@ -649,30 +673,45 @@ export default function Chat() {
           const parsed = parseSseData(lineValue);
           if (!parsed) continue;
           if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
-          // Answer is created token by token; "content" is the verified final version and replaces it.
+          if (typeof parsed.savedMessageId === "number") savedUserId = parsed.savedMessageId;
+          // Only presentation is batched. Confirmations and tool events stay immediate.
           if (typeof parsed.videoProgress === 'string') setVideoProgress(parsed.videoProgress);
-          if (parsed.runde) setLiveHistory((v) => withPhase(v, "denken"));
+          if (parsed.runde) {
+            history = withPhase(history, "denken");
+            schedulePaint();
+          }
           if (parsed.modell) setUsedModel({ modell: String(parsed.modell), denktiefe: (parsed.denktiefe as UsedModel["denktiefe"]) ?? null });
           if (parsed.delta) {
-            if (!liveTextRef.current) setLiveHistory((v) => withPhase(v, "schreiben"));
-            liveTextRef.current += String(parsed.delta); setStreamContent(liveTextRef.current);
+            if (!reply) history = withPhase(history, "schreiben");
+            verified = false;
+            reply += String(parsed.delta);
+            schedulePaint();
           }
           if (parsed.neustart) {
-            liveTextRef.current = ""; setStreamContent("");
-            if (parsed.phase === "pruefen") setLiveHistory((v) => withPhase(v, "pruefen"));
+            reply = "";
+            if (parsed.phase === "pruefen") history = withPhase(history, "pruefen");
+            publish();
           }
-          if (parsed.denken) setLiveHistory((v) => withThought(v, String(parsed.denken)));
+          if (parsed.denken) {
+            history = withThought(history, String(parsed.denken));
+            schedulePaint();
+          }
           if (parsed.zwischen) {
-            // Text of a round, after which tools follow, is an intermediate step.
-            const between = liveTextRef.current.trim();
-            setLiveHistory((v) => withNote(v, between));
-            liveTextRef.current = ""; setStreamContent("");
+            // Include even the text that has not been painted yet.
+            history = withNote(history, reply.trim());
+            reply = "";
+            publish();
           }
-          if (parsed.content) { liveTextRef.current = String(parsed.content); setStreamContent(liveTextRef.current); }
+          if (typeof parsed.content === "string") {
+            verified = true;
+            reply = parsed.content;
+            publish();
+          }
           // Tools are no longer written as "[ name]" in the text — they are their own clickable
           // steps.
           if (parsed.tool) {
-            setLiveHistory((v) => withPhase(v, null));
+            history = withPhase(history, null);
+            publish();
             setLiveTool({ tool: String(parsed.tool), input: String(parsed.input ?? ""), seit: Date.now() });
           }
           if (parsed.step) {
@@ -682,7 +721,8 @@ export default function Chat() {
               try { if (JSON.parse(step.result).surface === "lukas-web-chat") { calm(); setFaceOverride({ id: activeId, expression: selected }); } } catch {}
             }
             setLiveSteps((prev) => [...prev, parsed.step as ToolStep]);
-            setLiveHistory((v) => [...withPhase(v, null), { art: "schritt", schritt: step }]);
+            history = [...withPhase(history, null), { art: "schritt", schritt: step }];
+            publish();
             setLiveTool(null);
             // A stopped step can mean that Lukas needs a yes for it.
             if (!step.ok) void loadApprovals();
@@ -696,6 +736,9 @@ export default function Chat() {
             }
           }
           if (parsed.done) {
+            if (savedUserId !== undefined && verified && reply) {
+              setFinishedTurn({ conversation: activeId, userId: savedUserId, prompt: msg, answer: reply });
+            }
             done = true;
             completionSeen = true;
           }
@@ -737,6 +780,8 @@ export default function Chat() {
         }
       }
     } finally {
+      cancelPaint();
+      controller.signal.removeEventListener("abort", cancelPaint);
       clearInterval(guard);
       document.removeEventListener("visibilitychange", duringReturn);
       sendLock.current = false;
@@ -750,7 +795,6 @@ export default function Chat() {
       // will wander twice there.
       setLiveSteps([]);
       setLiveHistory([]);
-      liveTextRef.current = "";
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
       void loadApprovals();
     }
@@ -839,6 +883,8 @@ export default function Chat() {
     new Set(during(approvals, before ? new Date(before.createdAt).getTime() : 0, new Date(reply.createdAt).getTime()).map(a => a.tool));
   const approvalCards = (rows: Approval[]) => rows.map(a => <ChatApproval key={a.id} approval={a} onDecide={decideApproval} onChange={changeDraft} />);
   const last = allMessages.at(-1);
+  const awaitingRefresh = finishedTurn?.conversation === activeId && (!last || last.id <= finishedTurn.userId)
+    ? finishedTurn : null;
   const candidate = last?.role === 'assistant' ? clarificationFromSteps((last as { steps?: ToolStep[] }).steps ?? [], activeId) : null;
   const question = candidate && !answeredQuestions.has(candidate.id) ? candidate : null;
   // The browser stays in sight while Lukas uses it, and afterwards as long as its page is open.
@@ -897,14 +943,14 @@ export default function Chat() {
               <>
                 <div className="chat-thread-heading">
                   {isMobile && <button type="button" onClick={openMenu} className="app-menu-toggle" aria-label={t("Open menu")} aria-haspopup="dialog"><Menu size={22} /></button>}
-                  <div className="chat-thread-title"><span>Lukas</span><small>{streaming ? t("Thinking …") : voiceRunning ? t("Voice chat active") : activeConv?.title ?? t("Conversation")}</small></div>
+                  <div className="chat-thread-title"><span>Lukas</span><small>{voiceRunning ? t("Voice chat active") : activeConv?.title ?? t("Conversation")}</small></div>
                   {isMobile && <button type="button" onClick={() => selectConversation(null)} className="chat-header-button" aria-label={t("Back to list")} title={t("Conversations")}><MessageSquare size={20} /></button>}
                   <button type="button" onClick={handleNew} disabled={createConvo.isPending || creating || streaming || uploading} className="chat-header-button" aria-label={t("New chat")} title={t("New chat")}><SquarePen size={20} /></button>
                 </div>
 
                 <div ref={scrollRef} onScroll={handleScroll} className="chat-scroll">
                   <div className="chat-messages">
-                    {activeConv && allMessages.length === 0 && !optimisticMsg && !streaming && !pendingOnLateArrival && (
+                    {activeConv && allMessages.length === 0 && !optimisticMsg && !awaitingRefresh && !streaming && !pendingOnLateArrival && (
                       <div className="chat-thread-empty">
                         <span className="chat-kicker">{t("A fresh start")}</span>
                         <h2>{t("What’s on your mind?")}</h2>
@@ -966,6 +1012,12 @@ export default function Chat() {
                     })}
                     {approvalCards(approvalsUntil(last ? new Date(last.createdAt).getTime() : 0, Infinity))}
 
+                    {awaitingRefresh && (
+                      <>
+                        {last?.id !== awaitingRefresh.userId && <Bubble own><OwnText text={awaitingRefresh.prompt} /></Bubble>}
+                        <Bubble own={false}><ChatContent text={awaitingRefresh.answer} /></Bubble>
+                      </>
+                    )}
                     {optimisticMsg && (
                       <Bubble own zeit={t("sending…")} wartet>
                         <OwnText text={optimisticMsg} />
@@ -974,14 +1026,8 @@ export default function Chat() {
 
                     {streaming && (
                       <Bubble own={false}>
-                        {videoProgress && <p role="status" className="mb-2 text-sm text-muted-foreground">{videoProgress}</p>}
-                        <WorkHistory eintraege={liveHistory} live aktuellesWerkzeug={liveTool} seit={liveSince} gefragt={new Set(openApprovals.map(a => a.tool))} />
-                        {streamContent && (
-                          <div className="chat-streaming-content">
-                            <ChatContent text={streamContent} />
-                            <span className="inline-block w-[3px] h-[1.1em] align-[-0.15em] ml-0.5 bg-primary animate-pulse rounded-full" />
-                          </div>
-                        )}
+                        <WorkHistory eintraege={liveHistory} live videoProgress={videoProgress} aktuellesWerkzeug={liveTool} seit={liveSince} gefragt={new Set(openApprovals.map(a => a.tool))} />
+                        {streamContent && <ChatContent text={streamContent} />}
                       </Bubble>
                     )}
 

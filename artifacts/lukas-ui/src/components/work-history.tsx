@@ -56,16 +56,12 @@ function timeText(ms: number): string {
   return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
 }
 
-function lastLine(text: string): string {
-  const lines = text.trim().split(/\n+/).map((z) => z.trim()).filter(Boolean);
-  return (lines[lines.length - 1] ?? "").replace(/^[*_#>\-\s]+|[*_]+$/g, "");
-}
-
 const PHASE_ICON = { lesen: BookOpenText, denken: Sparkles, schreiben: PenLine, pruefen: ShieldCheck } as const;
 
-export function WorkHistory({ eintraege: entries, live = false, dauerMs: durationMs, aktuellesWerkzeug: currentTool, seit: since, gefragt: asked }: {
+export function WorkHistory({ eintraege: entries, live = false, dauerMs: durationMs, aktuellesWerkzeug: currentTool, videoProgress, seit: since, gefragt: asked }: {
   eintraege: HistoryEntry[];
   live?: boolean;
+  videoProgress?: string;
   dauerMs?: number;
   /** Tool that is currently running (still without result). */
   aktuellesWerkzeug?: RunningTool | null;
@@ -84,10 +80,11 @@ export function WorkHistory({ eintraege: entries, live = false, dauerMs: duratio
   const error = entries.filter((e) => e.art === "schritt" && !e.schritt.ok && !waits(e.schritt)).length;
 
   useEffect(() => {
-    if (!live) return;
+    if (!live || !pending) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [live]);
+  }, [live, pending]);
   useEffect(() => {
     if (live && pending && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [entries, currentTool, live, pending]);
@@ -101,13 +98,8 @@ export function WorkHistory({ eintraege: entries, live = false, dauerMs: duratio
     pruefen: running ? t("Checking the reply") : t("Checked the reply"),
   })[phase];
 
-  const last = entries[entries.length - 1];
-  const running = entries.findLast(e => e.art === "phase" && e.ms === undefined);
-  const target = currentTool && stepTarget(currentTool.tool, currentTool.input);
-  const title = live
-    ? currentTool ? `${labelValue(currentTool.tool, t, "running").label}${target ? `: ${target}` : ""}`
-      : (last?.art === "gedanke" && lastLine(last.text)) || (running?.art === "phase" ? phaseText(running.phase, true) : t("Thinking …"))
-    : `${countSteps ? t("Worked") : t("Thought")}${durationMs ? t(" for {v1}", { v1: timeText(durationMs) }) : ""}`;
+  const target = pending && currentTool && stepTarget(currentTool.tool, currentTool.input);
+  const title = live ? t("Working …") : t("Work steps");
 
   return (
     <div className="arbeitsverlauf mb-2 min-w-0" data-live={live || undefined}>
@@ -117,15 +109,17 @@ export function WorkHistory({ eintraege: entries, live = false, dauerMs: duratio
         aria-expanded={pending}
         onClick={() => setPending((o) => !o)}
       >
-        <span className={`truncate ${live ? "text-schimmer" : ""}`}>{title}</span>
-        {live && since !== undefined && <span className="arbeitsverlauf-zahl tabular-nums">{timeText(now - since)}</span>}
-        {!live && countSteps > 0 && <span className="arbeitsverlauf-zahl">· {countSteps} {countSteps === 1 ? t("step") : t("steps")}</span>}
+        <span className="truncate">{title}</span>
         {!live && error > 0 && <span className="arbeitsverlauf-fehler"><AlertTriangle size={12} aria-hidden="true" /> {error}</span>}
         <ChevronRight size={14} className={`shrink-0 transition-transform duration-200 ${pending ? "rotate-90" : ""}`} aria-hidden="true" />
       </button>
 
       {pending && (
         <ol ref={list} className="arbeitsverlauf-liste" aria-label={t("Work steps")}>
+          {live && since !== undefined && (
+            <li className="arbeitsverlauf-phase">{t("Elapsed time")}<span className="arbeitsverlauf-zeit">{timeText(now - since)}</span></li>
+          )}
+          {live && videoProgress && <li className="arbeitsverlauf-gedanke" role="status">{videoProgress}</li>}
           {entries.map((e, i) => {
             if (e.art === "gedanke") return <li key={i} className="arbeitsverlauf-gedanke">{e.text.trim()}</li>;
             if (e.art === "phase") {
@@ -134,7 +128,7 @@ export function WorkHistory({ eintraege: entries, live = false, dauerMs: duratio
               return (
                 <li key={i} className="arbeitsverlauf-phase" data-laeuft={active || undefined}>
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span className={active ? "text-schimmer" : ""}>{phaseText(e.phase, active)}</span>
+                  <span>{phaseText(e.phase, active)}</span>
                   <span className="arbeitsverlauf-zeit">{active ? timeText(now - e.seit) : duration(e.ms!)}</span>
                 </li>
               );
@@ -149,12 +143,19 @@ export function WorkHistory({ eintraege: entries, live = false, dauerMs: duratio
           })}
           {live && currentTool && (
             <li className="arbeitsverlauf-phase" data-laeuft>
-              {(() => { const { icon: Icon, label } = labelValue(currentTool.tool, t, "running"); return <><Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="text-schimmer shrink-0">{label}</span></>; })()}
+              {(() => { const { icon: Icon, label } = labelValue(currentTool.tool, t, "running"); return <><Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="shrink-0">{label}</span></>; })()}
               {target && <span className="min-w-0 truncate">{target}</span>}
               <span className="arbeitsverlauf-zeit">{timeText(now - currentTool.seit)}</span>
             </li>
           )}
-          {!live && <li className="arbeitsverlauf-phase"><Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("Done")}</li>}
+          {!live && (
+            <li className="arbeitsverlauf-phase">
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {t("Done")}
+              {countSteps > 0 && <span>· {countSteps} {countSteps === 1 ? t("step") : t("steps")}</span>}
+              {!!durationMs && <span className="arbeitsverlauf-zeit">{timeText(durationMs)}</span>}
+            </li>
+          )}
         </ol>
       )}
       <StepDetails schritt={details} onClose={() => setDetails(null)} />

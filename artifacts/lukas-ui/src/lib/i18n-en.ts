@@ -742,6 +742,8 @@ export const EN: Record<string, string> = {
 
   // work-history.tsx
   "Denkt nach …": "Thinking …",
+  "Arbeitet …": "Working …",
+  "Bisherige Dauer": "Elapsed time",
   "Gearbeitet": "Worked",
   "Nachgedacht": "Thought",
   " für {v1}": " for {v1}",

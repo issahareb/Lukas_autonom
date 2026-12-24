@@ -335,7 +335,6 @@
 /* Work history (components/work-history.tsx): one line, foldable to the timeline. */
 .arbeitsverlauf-kopf { display: inline-flex; max-width: 100%; min-height: 32px; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted-foreground); padding: 2px 0; }
 .arbeitsverlauf-kopf:hover { color: var(--foreground); }
-.arbeitsverlauf-zahl { flex-shrink: 0; opacity: .8; }
 .arbeitsverlauf-fehler { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; color: var(--destructive); }
 .arbeitsverlauf-liste { position: relative; margin: 8px 0 4px; padding: 2px 0 2px 24px; display: flex; flex-direction: column; gap: 10px; max-height: 420px; overflow-y: auto; }
 .arbeitsverlauf-liste > li { position: relative; }
@@ -353,9 +352,6 @@
 .arbeitsverlauf-phase { display: flex; min-width: 0; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); }
 .arbeitsverlauf-phase[data-laeuft]::before { background: var(--hd-lime); border-color: var(--hd-ink); }
 .arbeitsverlauf-zeit { margin-left: auto; padding-left: 10px; flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
-.text-schimmer { background: linear-gradient(90deg, var(--muted-foreground) 0%, var(--muted-foreground) 35%, var(--foreground) 50%, var(--muted-foreground) 65%, var(--muted-foreground) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: text-schimmer 2.2s linear infinite; }
-@keyframes text-schimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
-@media (prefers-reduced-motion: reduce) { .text-schimmer { animation: none; color: var(--muted-foreground); background: none; } }
 
 /* ── Lukas behind the message bar ──
    The bar covers everything below his visor. --lukas is his full size. */
