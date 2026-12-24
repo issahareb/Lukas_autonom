@@ -90,7 +90,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     sessions.delete(key);
     await state.context.close().catch(() => {});
   }
-  async function session(name) {
+  async function session(name, temporary = false) {
     const key = createHash('sha256').update(name).digest('hex');
     if (sessions.get(key)?.busy) throw new Error('Diese Browsersitzung arbeitet bereits. Nicht parallel wiederholen.');
     if (sessions.has(key)) return sessions.get(key);
@@ -103,8 +103,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     const state = { key, busy: true, used: Date.now(), secrets: new Set(), entered: new Set(), context: null, page: null };
     sessions.set(key, state);
     try {
-      const dir = resolve(dataDir, 'profiles', key);
-      await mkdir(dir, { recursive: true, mode: 0o700 });
+      // A blank userDataDir gives Playwright a fresh temporary profile, removed
+      // on close. Public reads must not accumulate profiles on the login volume.
+      const dir = temporary ? '' : resolve(dataDir, 'profiles', key);
+      if (dir) await mkdir(dir, { recursive: true, mode: 0o700 });
       state.context = await chromium.launchPersistentContext(dir, launch);
       state.context.setDefaultTimeout(10000);
       await state.context.route('**/*', async route => {
@@ -122,8 +124,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       const startupPages = state.context.pages();
       state.page = await state.context.newPage();
       await Promise.all(startupPages.map(page => page.close()));
-      state.lastFile = resolve(dataDir, 'profiles', key, 'last-url.json');
-      try { state.lastUrl = JSON.parse(await readFile(state.lastFile, 'utf8')); } catch {}
+      if (dir) {
+        state.lastFile = resolve(dir, 'last-url.json');
+        try { state.lastUrl = JSON.parse(await readFile(state.lastFile, 'utf8')); } catch {}
+      }
       state.busy = false;
       return state;
     } catch (error) { sessions.delete(key); await state.context?.close().catch(() => {}); throw error; }
@@ -158,7 +162,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     // Suppress pictures for credential-bearing sessions; text is redacted below.
     if (picture && !state.secrets.size && !state.entered.size) image = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
     const url = page.url();
-    if (/^https?:/.test(url) && !state.entered.size && !state.secrets.size) await writeFile(state.lastFile, JSON.stringify(url), { mode: 0o600 });
+    if (state.lastFile && /^https?:/.test(url) && !state.entered.size && !state.secrets.size) await writeFile(state.lastFile, JSON.stringify(url), { mode: 0o600 });
     // Redact values before JSON escaping, without changing property names or image bytes.
     const redact = value => Array.isArray(value) ? value.map(redact) : clean(value, state);
     return { ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, redact(v)])), url: redact(url), bild: image };
@@ -293,7 +297,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
         const own = sessions.get(createHash('sha256').update(name).digest('hex'));
         if (own && held(own)) return { ok: false, uebernommen: true };
       }
-      state = await session(name); state.busy = true;
+      state = await session(name, operation !== 'operate'); state.busy = true;
       const owner = state.owner;
       const interrupted = () => held(state) || state.owner !== owner;
       if (interrupted()) return { ok: false, uebernommen: true };
