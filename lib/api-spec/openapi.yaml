@@ -3384,6 +3384,32 @@ paths:
                 items: { $ref: "#/components/schemas/Anhang" }
         "400": { description: "Invalid ID or missing file" }
         "404": { description: "Conversation not found" }
+  /attachments/{conversationId}/{id}/mp3:
+    post:
+      operationId: exportAttachmentMp3
+      tags: [anthropic]
+      summary: "Export the first audio track of a video from this conversation as MP3"
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: conversationId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: "MP3 audio download"
+          content:
+            audio/mpeg:
+              schema: { type: string, format: binary }
+        "400": { description: "Invalid attachment or conversation ID" }
+        "401": { description: "Authentication required" }
+        "404": { description: "Video not found in this conversation" }
+        "413": { description: "Media limits exceeded" }
+        "415": { description: "Unsupported attachment" }
+        "422": { description: "Invalid video or no decodable audio track" }
+        "429": { description: "Export queue full or rate limit reached" }
+        "500": { description: "Attachment retrieval or export failed" }
+        "503": { description: "Decoder unavailable" }
+        "507": { description: "Insufficient temporary storage" }
   /attachments/file/{id}:
     get:
       operationId: getAttachmentFile

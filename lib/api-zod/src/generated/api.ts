@@ -2752,6 +2752,21 @@ export const UploadAttachmentsResponse = zod.array(UploadAttachmentsResponseItem
 
 
 /**
+ * @summary Export the first audio track of a video from this conversation as MP3
+ */
+
+
+
+
+export const ExportAttachmentMp3Params = zod.object({
+  "conversationId": zod.coerce.number().int().min(1),
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const ExportAttachmentMp3Response = zod.unknown()
+
+
+/**
  * @summary Serve an attachment inline without changing its content
  */
 export const GetAttachmentFileParams = zod.object({

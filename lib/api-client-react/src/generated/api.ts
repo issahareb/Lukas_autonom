@@ -13758,6 +13758,82 @@ export const useUploadAttachments = <TError = ErrorType<void>,
       return useMutation(getUploadAttachmentsMutationOptions(options), queryClient);
     }
 
+export const getExportAttachmentMp3Url = (conversationId: number,
+    id: number,) => {
+
+
+
+
+  return `/api/attachments/${conversationId}/${id}/mp3`
+}
+
+/**
+ * @summary Export the first audio track of a video from this conversation as MP3
+ */
+export const exportAttachmentMp3 = async (conversationId: number,
+    id: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getExportAttachmentMp3Url(conversationId,id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportAttachmentMp3MutationKey = () => ['exportAttachmentMp3'] as const;
+
+export const getExportAttachmentMp3MutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportAttachmentMp3>>, TError,ExportAttachmentMp3MutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof exportAttachmentMp3>>, TError,ExportAttachmentMp3MutationVariables, TContext> => {
+
+const mutationKey = getExportAttachmentMp3MutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof exportAttachmentMp3>>, ExportAttachmentMp3MutationVariables> = (props) => {
+          const {conversationId,id} = props ?? {};
+
+          return  exportAttachmentMp3(conversationId,id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExportAttachmentMp3MutationResult = NonNullable<Awaited<ReturnType<typeof exportAttachmentMp3>>>
+
+    export type ExportAttachmentMp3MutationError = ErrorType<void>
+    export type ExportAttachmentMp3MutationVariables = {conversationId: number;id: number}
+
+    /**
+ * @summary Export the first audio track of a video from this conversation as MP3
+ */
+export const useExportAttachmentMp3 = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportAttachmentMp3>>, TError,ExportAttachmentMp3MutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof exportAttachmentMp3>>,
+        TError,
+        ExportAttachmentMp3MutationVariables,
+        TContext
+      > => {
+      return useMutation(getExportAttachmentMp3MutationOptions(options), queryClient);
+    }
+
 export const getGetAttachmentFileUrl = (id: number,) => {
 
 
