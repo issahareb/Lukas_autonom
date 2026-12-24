@@ -266,32 +266,99 @@ describe("Real chat site: navigation and input",()=>{
     await user.click(screen.getByRole('button',{name:'Senden'}));await waitFor(()=>expect(readHandoff()).toBeNull());
   });
 
-  it("shows the answer live and the work history as a foldable line",async()=>{
+  async function streamingChat() {
     sessionStorage.setItem('lukas_active_chat','51');
-    let write:(t:string)=>void=()=>{};let closeValue=()=>{};
-    vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?Promise.resolve(new Response(new ReadableStream({start(c){const enc=new TextEncoder();write=(t)=>c.enqueue(enc.encode(t));closeValue=()=>c.close();}}),{headers:{'Content-Type':'text/event-stream'}})):Promise.resolve(Response.json([]))));
-    const user=userEvent.setup();render(<Chat/>);
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({start(c){controller=c;}});
+    vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/messages')
+      ? new Response(stream,{headers:{'Content-Type':'text/event-stream'}}) : Response.json([])));
+    const user=userEvent.setup();
+    const view=render(<Chat/>);
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Worauf läufst du?');
     await user.click(screen.getByRole('button',{name:'Senden'}));
-    const p=(o:unknown)=>write(`data: ${JSON.stringify(o)}\n\n`);
-    await waitFor(()=>expect(vi.mocked(fetch).mock.calls.some(([u])=>String(u).endsWith('/messages'))).toBe(true));
+    const p=(event:unknown)=>controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+    const closeValue=()=>controller.close();
     expect(screen.getByRole('button',{name:'Antwort stoppen'})).toBeInTheDocument();
-    p({savedMessageId:9});
-    expect(await screen.findByRole('button',{name:/Liest Gespräch und Gedächtnis/})).toHaveAttribute('aria-expanded','false');
-    p({runde:1});
-    expect(await screen.findByRole('button',{name:/Denkt darüber nach/})).toBeInTheDocument();
-    p({denken:'Ich prüfe mein Selbstbild.'});
-    const header=await screen.findByRole('button',{name:/Ich prüfe mein Selbstbild/});
+    return {user,p,closeValue,view};
+  }
+
+  it("batches tiny deltas in fixed windows and immediately replaces pending text with the verified answer",async()=>{
+    const {p,closeValue}=await streamingChat();
+    vi.useFakeTimers();
+    try {
+      await act(async()=>{ p({delta:'Grü'}); });
+      await act(async()=>{ await vi.advanceTimersByTimeAsync(150); p({delta:'ße aus Essen!'}); });
+      expect(document.querySelector('.chat-rich-text')).toBeNull();
+      await act(async()=>{ await vi.advanceTimersByTimeAsync(50); });
+      expect(screen.getByText('Grüße aus Essen!')).toBeVisible();
+      await act(async()=>{ p({delta:' Veraltet'}); p({content:'Geprüfte Antwort'}); });
+      expect(screen.getByText('Geprüfte Antwort')).toBeVisible();
+      await act(async()=>{ await vi.advanceTimersByTimeAsync(500); });
+      expect(screen.queryByText(/Veraltet/)).toBeNull();
+      expect(screen.getByText('Geprüfte Antwort')).toBeVisible();
+      await act(async()=>{ p({done:true}); closeValue(); });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps the verified turn visible exactly once while the saved conversation catches up",async()=>{
+    const {p,view,closeValue}=await streamingChat();
+    await act(async()=>{
+      p({savedMessageId:9}); p({delta:'Entwurf'}); p({content:'Endfassung'}); p({done:true}); closeValue();
+    });
+    expect(screen.getByText('Endfassung')).toBeVisible();
+    expect(screen.queryByText('Entwurf')).toBeNull();
+    state.messages=[{id:9,role:'user',content:'Worauf läufst du?',createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    expect(screen.getAllByText('Worauf läufst du?')).toHaveLength(1);
+    expect(screen.getByText('Endfassung')).toBeVisible();
+    state.messages=[...state.messages,{id:10,role:'assistant',content:'Endfassung',createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    expect(screen.getAllByText('Endfassung')).toHaveLength(1);
+    expect(screen.getByRole('button',{name:'Gute Antwort'})).toBeVisible();
+  });
+
+  it("preserves pending notes, drops a superseded draft and cancels pending updates on stop",async()=>{
+    const {p,user,closeValue}=await streamingChat();
+    await act(async()=>{ p({delta:'Eine Notiz'}); p({zwischen:true}); p({delta:'Alter Text'}); p({neustart:true}); });
+    expect(screen.queryByText('Eine Notiz')).toBeNull();
+    await user.click(screen.getByRole('button',{name:'Arbeitet …'}));
+    expect(screen.getByText('Eine Notiz')).toBeVisible();
+    expect(screen.queryByText('Alter Text')).toBeNull();
+    await act(async()=>{ p({delta:'Neue Antwort'}); });
+    expect(await screen.findByText('Neue Antwort')).toBeVisible();
+    await act(async()=>{ p({delta:' Rest'}); });
+    await user.click(screen.getByRole('button',{name:'Antwort stoppen'}));
+    await act(async()=>{ closeValue(); });
+    expect(screen.queryByText(/Neue Antwort/)).toBeNull();
+    expect(screen.queryByRole('button',{name:'Arbeitet …'})).toBeNull();
+  });
+
+  it("keeps live details behind a stable, tappable status during every phase",async()=>{
+    const {p,user,closeValue}=await streamingChat();
+    const header=screen.getByRole('button',{name:'Arbeitet …'});
+    expect(header).toHaveAttribute('aria-expanded','false');
+    await act(async()=>{
+      p({savedMessageId:9}); p({runde:1}); p({denken:'Ich prüfe mein Selbstbild.'});
+      p({videoProgress:'Analysiere Bild 42'});
+    });
     p({delta:'Ich schaue '});p({delta:'kurz nach.'});
     expect(await screen.findByText('Ich schaue kurz nach.')).toBeInTheDocument();
-    p({zwischen:true});p({tool:'github_read_path',input:'{"path":"src/x.ts"}'});
-    expect(await screen.findByRole('button',{name:/Liest Code auf GitHub: src\/x\.ts/})).toBeInTheDocument();
+    expect(screen.queryByText(/Ich prüfe mein Selbstbild|Liest Gespräch und Gedächtnis|Analysiere Bild 42/)).toBeNull();
+    await act(async()=>{ p({zwischen:true});p({tool:'github_read_path',input:'{"path":"src/x.ts"}'}); });
+    expect(screen.getByRole('button',{name:'Arbeitet …'})).toBe(header);
+    expect(screen.queryByText(/src\/x\.ts|Liest Code auf GitHub|Ich schaue kurz nach/)).toBeNull();
+    await user.click(header);
+    expect(header).toHaveAttribute('aria-expanded','true');
+    const list=screen.getByRole('list',{name:'Arbeitsschritte'});
+    expect(list).toHaveTextContent('Analysiere Bild 42');
+    expect(list).toHaveTextContent('Liest Code auf GitHub');
+    expect(list).toHaveTextContent('src/x.ts');
+    expect(list).toHaveTextContent(/Ich prüfe mein Selbstbild\.\s+Ich schaue kurz nach\./);
     p({step:{tool:'github_read_path',input:'{"path":"src/x.ts"}',result:'ok',ok:true,ms:300}});
-    await waitFor(()=>expect(screen.queryByText('Ich schaue kurz nach.')).not.toBeInTheDocument());
-    await user.click(screen.getByRole('button',{name:/Denkt nach/}));
-    expect(screen.getByText(/Ich prüfe mein Selbstbild\.\s+Ich schaue kurz nach\./)).toBeInTheDocument();
-    expect(screen.getByRole('button',{name:/Datei gelesen\s*src\/x\.ts/})).toBeInTheDocument();
-    expect(header).toBeDefined();
+    expect(await screen.findByRole('button',{name:/Datei gelesen\s*src\/x\.ts/})).toBeInTheDocument();
+    await user.click(header);
+    expect(list).not.toBeInTheDocument();
+    expect(header).toHaveAttribute('aria-expanded','false');
     p({delta:'Auf '});p({delta:'GPT'});
     expect(await screen.findByText('Auf GPT')).toBeInTheDocument();
     p({neustart:true});p({delta:'Auf Claude'});
@@ -312,11 +379,15 @@ describe("Real chat site: navigation and input",()=>{
       {tool:'mcp_find_tool',input:'{"query":"x"}',result:'nichts',ok:false,ms:30},
       {tool:'gedanke',input:'',result:'Jetzt antworten.',ok:true,ms:0}]}];
     const user=userEvent.setup();render(<Chat/>);
-    const knopf=await screen.findByRole('button',{name:/Gearbeitet für 1 min 5 s\s*· 2 Schritte/});
+    const knopf=await screen.findByRole('button',{name:/^Arbeitsschritte/});
+    expect(knopf).toHaveTextContent(/Arbeitsschritte\s*1$/);
+    expect(screen.queryByText('1 min 5 s')).toBeNull();
     expect(knopf).toHaveAttribute('aria-expanded','false');
     expect(screen.queryByText('Datei gelesen')).not.toBeInTheDocument();
     await user.click(knopf);
     const list=screen.getByRole('list',{name:'Arbeitsschritte'});
+    expect(list).toHaveTextContent('1 min 5 s');
+    expect(list).toHaveTextContent('2 Schritte');
     expect(list.textContent).toMatch(/Erst die Datei lesen\..*Datei gelesen.*Werkzeug gesucht.*Jetzt antworten\..*Fertig/);
   });
 
@@ -325,7 +396,7 @@ describe("Real chat site: navigation and input",()=>{
     vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?new Promise<Response>(()=>{}):Promise.resolve(Response.json([]))));
     const user=userEvent.setup();render(<Chat/>);
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Hallo{enter}');
-    await user.click(await screen.findByRole('button',{name:/Liest Gespräch und Gedächtnis/}));
+    await user.click(await screen.findByRole('button',{name:'Arbeitet …'}));
     expect(screen.getByRole('list',{name:'Arbeitsschritte'})).toHaveTextContent('Liest Gespräch und Gedächtnis');
   });
 
