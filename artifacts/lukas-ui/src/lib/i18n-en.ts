@@ -5,6 +5,13 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "Videoanalyse": "Review mode for video",
+  "Überblick · Bildauswahl": "Overview · sampled frames",
+  "Präzision · alle Bilder": "Precision · every frame",
+  "Details · Bildausschnitt": "Detail · crop",
+  "Klassisch · kleinere Pakete": "Classic · smaller batches",
+  "Lukas prüft ausgewählte Bilder und alle Tonspuren. Kurze Ereignisse können fehlen. Beim Senden können Kosten entstehen.": "Lukas reviews selected frames and all audio tracks. Brief events may be missed. Sending may incur costs.",
+  "Zusätzlich prüft Lukas ein Bild und einen Ausschnitt aus dem Original.": "Lukas also checks a frame and a crop from the original.",
   "Diese Datei ist nicht verfügbar oder der Link ist abgelaufen.": "This file is unavailable or the link has expired.",
   "Die Seite begrenzt Downloads. Versuche es später erneut.": "The site is limiting downloads. Try again later.",
   "Nutze einen öffentlichen HTTPS-Link ohne Zugangsdaten oder eigenen Port.": "Use a public HTTPS link without login details or a custom port.",
@@ -37,13 +44,6 @@ export const EN: Record<string, string> = {
   "{format} erstellen": "Create {format}",
   "Nur eigene oder zum Download freigegebene Medien. Kein Modellaufruf.": "Only media you own or may download. No model call.",
   "Medienexport starten": "Start media export",
-  "Videoanalyse": "Review mode for video",
-  "Überblick · Bildauswahl": "Overview · sampled frames",
-  "Präzision · alle Bilder": "Precision · every frame",
-  "Details · Bildausschnitt": "Detail · crop",
-  "Klassisch · kleinere Pakete": "Classic · smaller batches",
-  "Lukas prüft ausgewählte Bilder und alle Tonspuren. Kurze Ereignisse können fehlen. Beim Senden können Kosten entstehen.": "Lukas reviews selected frames and all audio tracks. Brief events may be missed. Sending may incur costs.",
-  "Zusätzlich prüft Lukas ein Bild und einen Ausschnitt aus dem Original.": "Lukas also checks a frame and a crop from the original.",
   "Sekunde im Video": "Playback second",
   "Stärkste Änderung": "Largest change",
   "Position des Ausschnitts": "Crop position",

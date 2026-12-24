@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { randomUUID } from "node:crypto";
-import { INFRA_RESERVE } from "@workspace/lukas-core/development/project";
-import { uuid } from "@workspace/lukas-core/development/policy";
-import { railwayCommandProvider } from "@workspace/lukas-core/development/railway";
+import { INFRA_RESERVE } from "../../../../lib/lukas-core/src/development/project";
+import { uuid } from "../../../../lib/lukas-core/src/development/policy";
+import { railwayCommandProvider } from "../../../../lib/lukas-core/src/development/railway";
 import { emergencyStopActive } from "./emergency-stop-state";
 
 export function commandScope(env = process.env) {

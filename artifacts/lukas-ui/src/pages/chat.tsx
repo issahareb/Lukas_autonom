@@ -227,19 +227,21 @@ export default function Chat() {
   const [videoMode,setVideoMode]=useState("overview");
   const [videoAt,setVideoAt]=useState("");
   const [videoRegion,setVideoRegion]=useState("center");
-  const hasVideo=pending.some(file=>file.kind==="video");
+  const hasPendingVideo=pending.some(file=>file.kind==="video");
   const exportAction = useRef<HTMLButtonElement>(null);
   const [exportLocked, setExportLocked] = useState(false);
   const [sendNormally, setSendNormally] = useState(false);
   const media = !streaming && !uploading && !sendNormally ? mediaSelection(input, activeId, pending) : null;
+  // Preserve the review settings while a direct export owns the composer.
+  const hasVideo = hasPendingVideo && !media?.direct;
   useEffect(() => setSendNormally(false), [activeId, input, pending]);
   useEffect(()=>{
-    if (!hasVideo && !streaming) {
+    if (!hasPendingVideo && !streaming) {
       setVideoMode("overview");
       setVideoAt("");
       setVideoRegion("center");
     }
-  },[hasVideo,streaming,activeId]);
+  },[hasPendingVideo,streaming,activeId]);
   const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [optimisticMsg, setOptimisticMsg] = useState<string | null>(null);
@@ -542,7 +544,7 @@ export default function Chat() {
     const text = typeof provided === 'string' ? provided : input;
     if ((!text.trim() && pending.length === 0) || !activeId || streaming || uploading || sendLock.current) return false;
     const at=videoAt.trim().replace(",",".");
-    if (!approvalId && hasVideo && videoMode==="detail" && at &&
+    if (!approvalId && hasPendingVideo && videoMode==="detail" && at &&
         (!/^\d+(?:\.\d+)?$/.test(at) || Number(at)>600)) {
       setUploadError(t("Enter a time between 0 and 600 seconds."));
       return false;
@@ -634,7 +636,7 @@ export default function Chat() {
         },
         body: JSON.stringify({
           content: msg, attachmentIds: approvalId ? [] : pending.map(file => file.id), sprache: activeLanguage(),
-          ...(!approvalId && hasVideo ? {
+          ...(!approvalId && hasPendingVideo ? {
             videoMode,
             ...(videoMode==="detail" ? {videoRegion,...(at ? {videoAt:Number(at)} : {})} : {}),
           } : {}),
@@ -805,7 +807,7 @@ export default function Chat() {
       void loadApprovals();
     }
     return confirmed;
-  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals, react, calm, videoMode, videoAt, videoRegion, hasVideo, t]);
+  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals, react, calm, videoMode, videoAt, videoRegion, hasPendingVideo, t]);
 
   const decideApproval = async (approval: Approval, action: ApprovalAction): Promise<boolean> => {
     try {
@@ -1098,7 +1100,7 @@ export default function Chat() {
                           );
                         })}
                         {uploading && <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {uploadingVideo ? t("Uploading video…") : t("uploading…")}</div>}
-                        {hasVideo && !media?.direct && <div className="w-full min-w-0 space-y-2 text-xs">
+                        {hasVideo && <div className="w-full min-w-0 space-y-2 text-xs">
                           <label className="block font-medium">{t("Review mode for video")}
                             <select className="mt-1 block w-full min-w-0 rounded-lg bg-muted p-2 text-base" value={videoMode}
                               onChange={e=>{setVideoMode(e.target.value); setUploadError(null);}}>
