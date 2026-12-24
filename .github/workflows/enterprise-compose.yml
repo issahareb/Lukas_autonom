@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - compose.enterprise.yaml
+      - scripts/business/**
       - compose.demo.yaml
       - services/enterprise/Dockerfile
       - services/enterprise/supervisor.mjs
@@ -43,3 +44,29 @@ jobs:
             const token = require("node:fs").readFileSync("/keys/owner","utf8").trim();
             fetch("http://127.0.0.1:8080/api/state",{headers:{authorization:"Bearer "+token}})
               .then(r=>r.json()).then(data=>{if(data.user.role!=="owner" || data.demo)process.exit(1)})'
+      - name: Verify read adapters and two generated Enterprise installations
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test scripts/business/*.test.mjs
+          root=$(mktemp -d)
+          unset COMPOSE_PROJECT_NAME
+          for spec in "north 8091 7" "south 8092 9"; do
+            read -r tenant port seats <<< "$spec"
+            node scripts/business/tenant.mjs "$root" "$tenant" "$port" "$seats"
+            docker tag ci-regular-enterprise "lukas-tenant-$tenant-enterprise"
+            project() { docker compose -f "$root/$tenant/compose.yaml" "$@"; }
+            project up --no-build --wait --wait-timeout 180
+            curl -fsS "http://127.0.0.1:$port/health" | jq -e '.ok and (.demo == false)'
+            test "$(project exec -T enterprise printenv ENTERPRISE_ACCOUNT_LIMIT)" = "$seats"
+            test "$(project exec -T enterprise printenv LUKAS_REQUIRE_MODEL_BUDGET)" = true
+            project exec -T enterprise cat /keys/owner > "$root/$tenant.owner"
+            project exec -T enterprise cat /keys/plugins > "$root/$tenant.plugins"
+            project exec -T database psql -U enterprise -Atc 'SELECT system_identifier FROM pg_control_system()' > "$root/$tenant.cluster"
+            docker inspect -f '{{range .NetworkSettings.Networks}}{{.NetworkID}}{{end}}' "$(project ps -q database)" > "$root/$tenant.network"
+          done
+          for label in owner plugins cluster network; do
+            test -s "$root/north.$label"
+            test -s "$root/south.$label"
+            if cmp -s "$root/north.$label" "$root/south.$label"; then echo "Shared $label"; exit 1; fi
+          done
