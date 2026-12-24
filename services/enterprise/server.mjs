@@ -233,7 +233,6 @@ await q(schema);
 await q(setup);
 const plugins = pluginStore(q);
 await q(googleSchema);
-const google = googleMarketplace({ q, demo, sso, json, body, tokenAuth });
 async function transaction(fn) {
   const c = await pool.connect();
   try {
@@ -291,6 +290,7 @@ async function body(req, max = 200000) {
   }
   return Buffer.concat(chunks).toString("utf8");
 }
+const google = googleMarketplace({ q, demo, sso, json, body, tokenAuth });
 const registry = await catalogs({
   providerHelp,
   excludedModels,
