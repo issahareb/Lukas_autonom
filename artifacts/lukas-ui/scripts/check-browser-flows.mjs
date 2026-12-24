@@ -64,6 +64,11 @@ try{
     assert.equal(await media.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
   }
   await page.setViewportSize({width:390,height:844});
+  await composer.fill('https://youtu.be/abcdefghijk probier nochmal');
+  await media.waitFor();
+  assert.equal(await media.locator('select').inputValue(), 'original');
+  assert.equal(exportsRequested,0);
+  await media.locator('select').selectOption('mp3');
   await media.getByRole('button',{name:'MP3 erstellen'}).tap();
   const link=media.getByRole('link',{name:/Datei sichern/});
   await link.waitFor();

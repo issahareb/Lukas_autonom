@@ -3,7 +3,7 @@
 ## Save a file on a phone
 
 1. Paste one HTTPS link in a private Personal chat and add “Convert this video to MP3”. You can also attach one video and type “MP3”. Verify the hostname or the selected file before continuing.
-2. Select MP3, M4A, MP4 or the original. Use **Create MP3** (or the corresponding button for your selection) only for media you own or may download. Use **Use chat instead** if you want to discuss the link. Ordinary chat can forward the text to your configured model and incur charges.
+2. If you paste a supported media link with “try again”, choose the format again. Lukas does not look up earlier links or formats. Select MP3, M4A, MP4 or the original. Use **Create MP3** (or the corresponding button for your selection) only for media you own or may download. Use **Use chat instead** if you want to discuss the link. Ordinary chat can forward the text to your configured model and incur charges.
 3. Choose **Save file**, or **Share file** on supported devices. On iOS you can use the share sheet to save to Files. Save before editing the source, switching chats or closing the result. The temporary file is discarded when the panel closes.
 
 The export runs on your Lukas server with no model request. The source host sees a request from that server. A link can itself contain a secret. Avoid credentials and sensitive URLs. Normal draft storage on the device still applies. Uploading a video puts it in the existing private attachment store. Exporting it leaves the draft there until you remove it or send it.

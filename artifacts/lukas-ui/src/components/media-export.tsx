@@ -32,9 +32,14 @@ export function mediaSelection(
     );
   const short =
     !!match && /^(?:als|in|to|as|please|bitte)?\s*(mp3|mp4|m4a)[\s.!?]*(please|bitte)?[.!?]*$/i.test(words);
+  // A retry only applies to one explicit media URL in the current draft.
+  // Never recover a URL or a format from an earlier conversation turn.
+  const retry =
+    links.length === 1 &&
+    /^(?:bitte\s+)?(?:probier(?:e)?(?:\s+es)?|versuch(?:e)?(?:\s+es)?)\s+noch\s*mal[.!?]*$|^(?:please\s+)?(?:try\s+again|retry)[.!?]*$/i.test(words);
   const direct =
     words.length < 250 &&
-    (command || short) &&
+    (command || short || retry) &&
     !/\b(?:nicht|kein\w*|nie|ohne|statt|never|avoid|no|not|don.t|do\s+not|erklär\w*|analys\w*|summari\w*|explain|how|why|warum|wie)\b/i.test(
       words,
     );
