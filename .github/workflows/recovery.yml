@@ -1,7 +1,5 @@
 name: Isolated recovery
 on:
-  push:
-    branches: [codex/p0-recovery-evidence]
   pull_request:
     paths:
       - .github/workflows/recovery.yml
