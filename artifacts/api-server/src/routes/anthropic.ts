@@ -668,6 +668,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const depth = () => fixedEffort ? { fixedEffort }
       : { adaptiveEffort: true, ...(failedRounds >= 2 ? { effort: "high" as const } : {}) };
     while (loop.canContinue() && !stoppedValue()) {
+      if (req.body.freigabe != null && !approved) {
+        lastRound = language === "en" ? "Approval unavailable. Check the action history before retrying."
+          : "Freigabe nicht mehr verfügbar. Prüfe vor einem neuen Versuch den Aktionsverlauf.";
+        stillWorking = false;
+        break;
+      }
       const iteration = loop.nextRound();
       const route = routeNow(iteration);
       // Heavy task and allowed by the operator: the strongest model for the rest of the train.
@@ -841,6 +847,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             turnStartedAt,
             conversationId: convId,
             ownerCallGrant,
+            phoneApprovalId: privateTurn && replay?.tool === "ruf_an" && toolCall.name === "ruf_an" ? replay.id : undefined,
           });
           const staged = isolated && toolCall.name === "mcp_call"
             ? await withChatCancellation(convId,run,loop.remainingMs())
@@ -922,6 +929,20 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       // A partial batch must never be resubmitted as a complete tool exchange.
       if (stopTools()) break;
       convo.push(...toolMessages);
+      if (replay?.tool === "ruf_an") {
+        // Never ask the model to reconstruct, repeat or embellish a confirmed call.
+        const outcome = outcomes.at(-1);
+        let status: unknown;
+        try { if (outcome?.name === "ruf_an") status = JSON.parse(outcome.ergebnis)?.status; }
+        catch { /* Missing structured result is not proof of dispatch. */ }
+        lastRound = status === "started"
+          ? (language === "en" ? "Call initiated. Connection not confirmed." : "Anruf gestartet. Die Verbindung ist noch nicht bestätigt.")
+          : status === "blocked"
+            ? (language === "en" ? "Call blocked. Check the work steps." : "Anruf blockiert. Details findest du in den Arbeitsschritten.")
+            : (language === "en" ? "Call status unclear. Check call history before retrying." : "Anrufstatus unklar. Prüfe vor einem neuen Versuch die Anrufliste.");
+        stillWorking = false;
+        break;
+      }
       const answers = toolMessages.map(message => String(message.content ?? ""));
       const failures = answers.map(text => isFailure(text));
       // Measure time after tool execution so a slow tool cannot leave a stale deadline hint.
@@ -1035,7 +1056,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let fullResponse = interrupted ? checkFinalAnswer(interrupted, outcomes,"",receiptBook) : "";
     if (completion) {
       try {
-        const polished = hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
+        const polished = req.body.freigabe != null && (!approved || approved.tool === "ruf_an") || hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
           signal,
           systemPrompt,
           conversation: convo,
