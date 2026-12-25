@@ -417,6 +417,17 @@ describe("Real chat site: navigation and input",()=>{
     render(<Chat/>);
     return {user:userEvent.setup(),posts};
   }
+  it("resumes a sensitive call once by card ID without offering a blanket grant",async()=>{
+    const {user,posts}=approvalChat([request({tool:"ruf_an",riskTier:"R2",
+      argumentsPreview:JSON.stringify({nummer:"+12025550123",anlass:"Check opening hours"})})]);
+    const card=await screen.findByRole("region",{name:"Freigabe nötig"});
+    expect(card).toHaveTextContent("+12025550123");
+    expect(screen.queryByRole("button",{name:"Für die Aufgabe"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:"Erlauben"}));
+    await waitFor(()=>expect(posts).toHaveLength(2));
+    expect(posts[0].url).toBe("/api/lukas/approvals/41/allow");
+    expect(posts[1].body?.freigabe).toBe(41);
+  });
   it("shows the email that needs approval inside the chat and runs exactly this one after the click",async()=>{
     const {user,posts}=approvalChat([request()]);
     const card=await screen.findByRole('region',{name:'Freigabe nötig'});

@@ -520,6 +520,7 @@ export async function checkPolicy(
   progressKey?: string,
   turnStartedAt?: number,
   connector?: ConnectorReview,
+  phoneApprovalId?: number,
 ): Promise<PolicyDecision> {
   if (directSshBlocked(tool)) return { allow: false, message: DIRECT_SSH_DENIAL };
   const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
@@ -532,6 +533,9 @@ export async function checkPolicy(
   const risk = escalate(minimum, tool, input);
   // Discovery caches may only increase the tier of the live, pinned target.
   const tier = purchase ? "R3" : connector && connector.riskTier > risk ? connector.riskTier : risk;
+  const staleCall = { allow: false as const, message: "Call approval unavailable or changed. Check call history before retrying." };
+  if (phoneApprovalId !== undefined && (tool !== "ruf_an" || !conversationId || conversationId < 1 ||
+      !Number.isSafeInteger(phoneApprovalId) || phoneApprovalId < 1 || connector || !needsApproval(tier))) return staleCall;
   if (!needsApproval(tier)) return { allow: true };
 
   const argumentsPreview = contract ? orderReview(contract, input, afterSource, connector?.scope)
@@ -559,6 +563,20 @@ export async function checkPolicy(
   }
   const now = new Date();
 
+  // A dashboard replay may only consume its own exact card, including a
+  // legacy task card. A stale or concurrent replay cannot create a new card.
+  if (phoneApprovalId !== undefined && conversationId) {
+    const [claimed] = await db.update(approvals)
+      .set({ status: "used", decidedAt: now, verbleibend: 0 })
+      .where(and(
+        eq(approvals.id, phoneApprovalId), eq(approvals.conversationId, conversationId),
+        eq(approvals.tool, "ruf_an"), eq(approvals.argumentsHash, hash),
+        eq(approvals.status, "allowed"), gt(approvals.expiresAt, now),
+        sql`(${approvals.geltung} = 'einmal' OR (${approvals.geltung} = 'auftrag' AND ${approvals.verbleibend} > 0))`,
+      )).returning({ id: approvals.id });
+    return claimed ? { allow: true } : staleCall;
+  }
+
   /*
    * First of all, is there already a permit for this task? Operator once said yes — for the task,
    * not for the single call. As long as the window is running and the number is sufficient, the
@@ -572,7 +590,7 @@ export async function checkPolicy(
   if (!afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
     // Older dashboards could grant a whole-job scope for an outbound draft.
     // Redeem it once, only for the exact recipient and message originally displayed.
-    const exactDraft = tool === "email_send" || tool === "send_sms";
+    const exactDraft = tool === "email_send" || tool === "send_sms" || tool === "ruf_an";
     const [job] = await db
       .update(approvals)
       .set(exactDraft ? { status: "used", decidedAt: now, verbleibend: 0 }

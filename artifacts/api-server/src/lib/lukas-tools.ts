@@ -29,7 +29,8 @@ import { notifyOperator } from "./notify";
 import { startCall } from "./phone";
 import { phoneStatus } from "./phone-status";
 import { phoneContacts } from "./phone-contacts";
-import type { OwnerCallGrant } from "./owner-call-grant";
+import { singleTargetGrant, type OwnerCallGrant } from "./owner-call-grant";
+import { phoneNumber } from "./phone-number";
 import { errorGroups } from "./debug-log";
 import { usageOverview } from "./ai/model-client";
 import { logger } from "./logger";
@@ -325,7 +326,7 @@ async function githubSearchCode(repoInput: string, query: string): Promise<strin
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -364,10 +365,17 @@ export async function executeLukasTool(
   // Resolving a registration can wait for storage. Do not create an approval
   // if the caller cancelled while we were loading the connector.
   ctx.signal?.throwIfAborted();
-  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt, connector);
+  const phoneApprovalId = ctx.ownerDashboard && name === "ruf_an" ? ctx.phoneApprovalId : undefined;
+  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt, connector, phoneApprovalId);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
   if (!decision.allow) return decision.message;
+  if (phoneApprovalId !== undefined) {
+    // Only the exact numeric destination on the atomically redeemed card.
+    const target = typeof input.nummer === "string" && /^[+\d\s()./-]+$/.test(input.nummer)
+      ? phoneNumber(input.nummer) : "";
+    ctx = { ...ctx, ownerCallGrant: target ? singleTargetGrant(target) : undefined };
+  }
   const stage=(nativeReceipt || decision.authorization?.contractHash) ? ctx.receiptBook?.begin(name,input):undefined;
   const publish=(output:string)=>{
     if(stage) {
