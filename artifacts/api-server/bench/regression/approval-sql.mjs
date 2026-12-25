@@ -59,7 +59,7 @@ if (process.argv[2] !== "worker") {
     await q("UPDATE lukas_approvals SET status='allowed', decided_at=now() WHERE id=$1",[dispatchId]);
     const calls=[];
     globalThis.fetch=async (url,opts)=>{
-      assert.match(String(url),/^https:\/\/api.twilio.com\//);
+      assert.equal(String(url),"https://api.twilio.com/2010-04-01/Accounts/fake/Calls.json");
       calls.push(opts.body.get("To"));
       return Response.json({sid:"fixture",to:call.nummer,status:"queued"});
     };
