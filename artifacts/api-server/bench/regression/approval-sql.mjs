@@ -54,6 +54,28 @@ if (process.argv[2] !== "worker") {
     assert.equal((await claim(call,1,legacy)).allow,true);
     assert.equal((await claim(call,1,legacy)).allow,false);
     assert.equal(await count(),2);
+    // Real dispatcher and ledger, with a synthetic destination and no network.
+    const dispatchId=(await checkPolicy("ruf_an",call,1)).approvalId;
+    await q("UPDATE lukas_approvals SET status='allowed', decided_at=now() WHERE id=$1",[dispatchId]);
+    const calls=[];
+    globalThis.fetch=async (url,opts)=>{
+      assert.match(String(url),/^https:\/\/api.twilio.com\//);
+      calls.push(opts.body.get("To"));
+      return Response.json({sid:"fixture",to:call.nummer,status:"queued"});
+    };
+    Object.assign(process.env,{TWILIO_ACCOUNT_SID:"fake",TWILIO_AUTH_TOKEN:"fake",TWILIO_NUMMER:"+12025550144",OPENAI_PROJECT_ID:"fake"});
+    const {executeLukasTool}=await import("../../src/lib/lukas-tools.ts");
+    const {approvedCall}=await import("../../src/lib/approved-call.ts");
+    const replay=await approvedCall(dispatchId,1);
+    const run=()=>executeLukasTool(replay.tool,replay.input,{conversationId:1,ownerDashboard:true,phoneApprovalId:dispatchId});
+    const outputs=await Promise.all([run(),run()]);
+    assert.equal(outputs.filter(v=>v.includes('"started"')).length,1);
+    assert.deepEqual(calls,[call.nummer]);
+    assert.ok(!(await run()).includes('"started"'));
+    assert.equal(calls.length,1);
+    assert.equal(await count(),3);
+    assert.equal(await approvedCall(dispatchId,1),null);
+    console.log("PASS mock outbound call, exactly one dispatch");
     console.log("PASS concurrent request and one-off approval, exact payload, expiry and scope");
   } finally { await pool.end(); }
 }
