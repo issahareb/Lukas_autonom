@@ -2,17 +2,34 @@
 
 English · [Deutsch](README.de.md)
 
-L.U.K.A.S. is a self-hosted AI agent for recurring work. Set a goal, connect
-a model and decide what needs approval. It can follow up on replies, work
-with documents and handle customer enquiries by chat or phone. The dashboard
-shows actions, costs and decisions that need your attention.
+L.U.K.A.S. is a self-hosted AI agent that checks tool calls against [approval rules](artifacts/api-server/src/lib/policy.ts) in code.
+Watch a checkout stop at R3, take over the browser and decide whether the agent can click once.
 
-> **Example** · “Every Monday, check open enquiries against our price list.
-> Draft replies, flag missing prices and wait for me to approve each email.”
+**[Watch the 30-second demo](docs/demo/approval.mp4?raw=true)** · [Try it locally](#try-a-checkout) · [Install](#running-it) · [Results](#benchmark-results) · [Limits](#current-limits)
 
-Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented servers.
+![Pending checkout in the local approval demo](docs/demo/checkout.jpg)
 
-[Install](#running-it) · [Capabilities](#what-it-can-do) · [Results](#benchmark-results) · [Independent review](#independent-review) · [Limits](#current-limits)
+## Try a checkout
+
+From a fresh checkout with Node.js 22.21 or newer and npm 10 or newer, run the following commands. The first two download dependencies. The demo needs no Docker, account, model key or payment details.
+
+```bash
+npm ci --no-audit --no-fund
+npx playwright install chromium
+npm run demo:approval
+```
+
+Open the printed loopback address. Select **Request order → Take over browser** and inspect delivery details. Decline to keep the shop at zero orders or approve once to see a single entry in the [action ledger](artifacts/api-server/src/lib/action-ledger.ts).
+
+The proposal and shop are fixtures. The [demo](scripts/approval-demo/README.md) runs the actual policy, decision routes and Chromium engine with a temporary database. **Email test** compares the same callback proposal before and after a source marker. It exercises a permission check without calling anyone.
+
+[Capabilities](#what-it-can-do) · [Independent review](#independent-review)
+
+## Cost per solved coding task
+
+![Claw-SWE-Bench model cost per solved task and solve rates](docs/demo/costs.png)
+
+**USD 0.0903 per solution** at benchmark rates. First grading counted 270/350 in one self-reported run. Rechecking unchanged patches raised that to 277/350. The other systems show means of three runs. OpenRouter reported USD 16.07 for the same traffic, while benchmark rates give USD 24.37. Both exclude hosting. [Calculation and limitations](docs/benchmark-costs.md)
 
 ## Benchmark results
 

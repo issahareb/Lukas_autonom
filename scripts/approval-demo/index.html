@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+     SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L.U.K.A.S. / Approval demo</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="brand"><i></i>L.U.K.A.S.</div><nav>
+<button id="shopTab">Checkout</button><button id="mailTab">Email test</button></nav>
+<button id="language">DE</button></header>
+<main>
+<section id="scenario">
+<div class="copy">
+<div id="tag"></div>
+<h1 id="title" aria-live="polite"></h1>
+<p id="info"></p>
+<div id="buttons"></div>
+</div>
+<div class="panel">
+<div class="bar"><span id="origin"></span><strong id="owner"></strong></div>
+<div id="screen"><img alt="Folio test shop, notebook duo, €49" id="frame">
+<button id="details" aria-label="Delivery details" hidden></button></div>
+<div id="mail" hidden></div>
+</div>
+</section>
+<div id="evidence"></div>
+<footer><span id="note"></span><button id="reset"></button></footer>
+<p id="error" role="alert"></p>
+</main></body></html>
