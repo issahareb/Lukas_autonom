@@ -271,6 +271,15 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-daily-report-sql.mjs
 
+      - name: Synthetic feedback transfer and company isolation
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: |
+          bash -n scripts/ubuntu-readiness.sh
+          node services/enterprise/build.mjs
+          node artifacts/api-server/bench/regression/company-rehearsal.mjs
+          node artifacts/api-server/bench/regression/learning-transfer.mjs
+          node artifacts/api-server/bench/regression/semantic-storage.mjs
       - name: Memory retrieval, stale facts and abstention
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

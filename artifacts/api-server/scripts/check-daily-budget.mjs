@@ -105,7 +105,10 @@ delete process.env.LUKAS_TAGESBUDGET_STOPP;
 {
   const s = await dailyTotal();
   check("The warning threshold shall be:", s.ueberWarnung === true);
-  check("Without a stop, there is no", s.ueberStopp === false);
+  check("Default stop protects autonomous work", s.stopp === 2_000_000 && !s.ueberStopp);
+  process.env.LUKAS_TAGESBUDGET_STOPP="  ";
+  check("Empty configuration preserves the guard", (await dailyTotal()).stopp === 2_000_000);
+  delete process.env.LUKAS_TAGESBUDGET_STOPP;
   const tor = await budgetTor({ istBetreiber: false });
   check("And the warning alone does not slow down anything", tor.weiter === true);
   check("The message lands in the prompt", /HEUTIGER VERBRAUCH/.test(await budgetHint()));
@@ -150,7 +153,7 @@ delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
   process.env.LUKAS_TAGESBUDGET_STOPP = "0";
   check("disabled limit stays disabled", (await budgetTor()).weiter);
   globalThis.__zeilen = rows;
-  for (const limit of ["invalid","NaN","-1","1.25","Infinity"]) {
+  for (const limit of ["invalid","NaN","-1","1.25","Infinity","0e0","0x0","-0"]) {
     process.env.LUKAS_TAGESBUDGET_STOPP = limit;
     const invalid = await budgetTor();
     check("invalid limit does not silently disable the stop", !invalid.weiter && invalid.stand.problem === "invalid-limit");

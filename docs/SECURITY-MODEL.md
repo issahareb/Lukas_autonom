@@ -43,20 +43,20 @@ The table gives examples. Check `riskFor`, `checkPolicy` and the service-specifi
 | R0 | Read memory, search the web or retrieve a public page | Usually automatic. Reads can introduce untrusted content or disclose data to providers. |
 | R1 | Save a memory, update a goal or run an isolated command | Usually automatic within the configured environment. Some tools require additional checks. |
 | R2 | Send email or SMS, call an unknown tool | Requires applicable authorization. Unknown tools default to R2. |
-| R3 | Interact with a browser using `browser_do` or run a host command under strict host policy | Requires approval. Service restrictions still apply. |
+| R3 | Interact with a browser using `browser_do` or run a host command on any host backend | Requires approval. Service restrictions still apply. |
 
-- Calls and callbacks have additional target checks. An R1 classification does not authorize arbitrary destinations.
+- Calls and callbacks requested by the model require R2 for the exact action and separate destination checks. Caller ID is not proof of identity.
 - Proposing a code change and applying it are separate operations.
 - An MCP server may have effects beyond its description. Review its credentials and configured tier. An unknown target cannot inherit a known low-risk server's permissions.
-- Keep `LUKAS_EXECUTION_BACKEND=docker`, `LUKAS_DIRECT_SSH_COMMANDS=false`, `LUKAS_HOST_EXECUTOR_ENABLED=false` and `LUKAS_HOST_APPROVAL=true` unless the deployment has a documented reason to change them. Enabling host execution can expose files, credentials and databases outside the sandbox. The code and Compose default to R3. Only explicit `LUKAS_HOST_APPROVAL=false` lowers the base tier to R1. Direct SSH commands require explicit opt-in. Check [existing installations](operations/README.md#before-connecting-a-provider) explicitly.
+- Keep `LUKAS_EXECUTION_BACKEND=docker`, `LUKAS_DIRECT_SSH_COMMANDS=false`, `LUKAS_HOST_EXECUTOR_ENABLED=false` and `LUKAS_HOST_APPROVAL=true` unless the deployment has a documented reason to change them. Enabling host execution can expose files, credentials and databases outside the sandbox. R3 is mandatory even if a legacy installation sets the flag to false. Direct SSH commands require explicit opt-in. Check [existing installations](operations/README.md#before-connecting-a-provider) explicitly.
 
 ## Approval records and external content
 
 One-off approvals expire after 30 minutes. The argument hash binds a request to its parameters and scope. Inspect the destination, content and scope before granting access. The server refuses requests whose approval preview exceeds 64 KiB. It renders a simple email as recipient, subject and full body. Additional arguments cause a fallback to JSON. Revise and resubmit a request if the operator cannot review it completely.
 
-Web pages, third-party tools and incoming messages may contain instructions designed to induce an action. For recognized sources, the policy tracks recent exposure in memory. It also stores a timestamp in PostgreSQL for chats with a positive identifier and jobs with a stable progress key. Other reads set a shared PostgreSQL timestamp for unidentified contexts. After a restart this can prompt for extra approval even in another unidentified context. Only the protective marker uses this fallback. It never grants access or combines approval scopes. The window defaults to 30 minutes. Setting `LUKAS_FREMDINHALT_MINUTEN=0` disables the rule.
+Web pages, third-party tools and incoming messages may contain instructions designed to induce an action. For recognized sources, the policy tracks recent exposure in memory. It also stores a timestamp in PostgreSQL for chats with a positive identifier and jobs with a stable progress key. Other reads set a shared PostgreSQL timestamp for unidentified contexts. After a restart this can prompt for extra approval even in another unidentified context. Only the protective marker uses this fallback. It never grants access or combines approval scopes. Chat and job markers have no time expiry. Only the shared fallback and short-lived process cache use the time window. Zero or an invalid value restores the 30-minute default.
 
-During the window, selected R1 operations can rise to R2. Examples include host commands, calls, new subagents and code proposals. An isolated command has a specific exception. A timestamp cannot trace every later use of copied text, summaries, long-term memories or exported data. Treat retrieved material as untrusted even after the timer expires.
+Selected R1 operations such as new subagents and code proposals can rise to R2. Isolated commands have a specific exception. Personal memory search checks marked source chats again and treats unlinked conversation copies and episode summaries conservatively. Copies, exports and transformations outside these paths can still lose their provenance.
 
 Retrieving a recognized external memory or claim in a Personal chat or background turn refreshes the marker before the model sees the results. Reviews should cover copying, summaries and older records without labels. See the [reproduction guide](engineering/ASSURANCE.md).
 
@@ -76,7 +76,7 @@ Self-hosting controls where the application runs. An external model may receive 
 
 Use separate secrets and databases for each installation. Keep the encryption key separate from encrypted backups. Review provider retention and regional processing before sending private data. Check model fallbacks, external tools and embedding routes when selecting [local models](local-models.md).
 
-The daily warning defaults to 2,000,000 tokens per UTC day. `LUKAS_TAGESBUDGET_STOPP` defaults to zero, which disables the stop. A positive threshold can block subsequent work after usage is recorded. In-flight calls and independent providers can still incur charges. Use provider-side spending limits as well. See [spending controls](operations/README.md#spending).
+The daily warning defaults to 1,500,000 tokens per UTC day. The stop defaults to 2,000,000. Explicit `LUKAS_TAGESBUDGET_STOPP=0` disables the stop. This pauses subsequent unattended starts after usage is recorded. Operator turns are exempt. In-flight calls and independent providers can still incur charges. Use provider-side spending limits as well. See [spending controls](operations/README.md#spending).
 
 ## Recovery and verification
 

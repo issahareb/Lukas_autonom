@@ -1,19 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libDailyBudgetMessages as localizedCopy } from "../locales/de";
-/*
- * What was used today — and when it ended. WHY THAT MISSED. There's a budget per TRAIN (work
- * loop.ts): tokens and minutes, then it's supposed to sum up. What didn't exist is a limit per DAY.
- * A train can be disciplined and still run forty-eight times a day; the bill comes from the sum, not
- * the single run. Prices per model change, and to put them firmly here would be to claim a number
- * that is wrong tomorrow. Tokens are what is actually measured. If you want to see euros, you need
- * the guild provider prices. This module measures tokens, not euro amounts. TWO THIRD BANDS, and the
- * second one is intentionally off. WARNING (standard 2 million tokens): from here is a note in the
- * protocol and Lukas gets to read it on the next turn. He continues working. STOP (no default): only
- * when operator sets a number. An agent who stops working at noon because of a default that no one
- * chose would be worse than a high bill — he would silently do nothing more.
- * LUKAS_LOCAL_BILLABLE=true includes the local route in this product's UTC daily count.
- */
+// This UTC token counter pauses new unattended work. Exact financial limits
+// use the separate pre-call reservation ledger. A free local route is exempt
+// unless explicitly configured as billable.
 import { db } from "@workspace/db";
 import { dailyCostsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
@@ -22,15 +12,19 @@ export { noteUnmeasuredUsage };
 import { logger } from "./logger";
 import type { UsageSource } from "./usage-source";
 
-const WARNING = () => Number(process.env.LUKAS_TAGESBUDGET_WARNUNG ?? 2_000_000);
-const STOP = () => Number(process.env.LUKAS_TAGESBUDGET_STOPP ?? 0);
+const WARNING = () => Number(process.env.LUKAS_TAGESBUDGET_WARNUNG ?? 1_500_000);
+const STOP = () => {
+  const raw = process.env.LUKAS_TAGESBUDGET_STOPP?.trim();
+  if (!raw) return 2_000_000;
+  return /^(0|[1-9][0-9]*)$/.test(raw) ? Number(raw) : NaN;
+};
 
 // A later successful read cannot recover a missed asynchronous write. Hold
 // unattended work in this process for the affected UTC day if a limit is set.
 // The independent provider budget remains necessary across process restarts.
 let lastMissingWrite = "";
 
-/** The tag in UTC — same limit as in the protocols. */
+/** The same UTC date is used for accounting and reports. */
 export function today(): string {
   return new Date().toISOString().slice(0, 10);
 }

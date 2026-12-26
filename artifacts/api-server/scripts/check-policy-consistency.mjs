@@ -103,10 +103,11 @@ delete process.env.LUKAS_HOST_APPROVAL;
 check("Both tools follow the switch back", riskFor("execute_command") === riskFor("execute_on_host"));
 globalThis.__isolated = true;
 
-// An explicit false preserves the owner's direct-host choice. A typo must
-// never silently have the same effect. The isolated backend stays independent.
+// No environment setting may lower a host command to sandbox privileges.
+check("Calls require review even for a saved number", riskFor("ruf_an") === "R2");
+check("Scheduled callbacks require review", riskFor("plane_rueckruf") === "R2");
 for (const [value, expected] of [
-  ["false", "R1"], [" False ", "R1"], ["true", "R3"], [" TRUE ", "R3"],
+  ["false", "R3"], [" False ", "R3"], ["true", "R3"], [" TRUE ", "R3"],
   ["", "R3"], ["  ", "R3"], ["1", "R3"], ["treu", "R3"], ["yes", "R3"],
 ]) {
   process.env.LUKAS_HOST_APPROVAL = value;

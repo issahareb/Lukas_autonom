@@ -103,16 +103,10 @@ export const TOOL_RISK: Record<string, RiskTier> = {
    */
   melde_dich_beim_betreiber: "R1",
 
-  /*
-   * Calling is R1, although it looks outwards, and the reason is that the actual lock is elsewhere,
-   * and it can only call permanently shared numbers or a new number with a one-time, targeted task
-   * from the authenticated dashboard chat. The model cannot generate this approval as a tool
-   * parameter; blocked contacts remain blocked. If you were to do this on R2, the operator would
-   * have to share every call in the dashboard, but then he could also check himself, and "Lukas is
-   * logging on" would be pointless.
-   */
-  ruf_an: "R1",
-  plane_rueckruf: "R1",
+  // The model requests an external action. A contact entry alone cannot
+  // authorize it. Contact-level restrictions still apply after review.
+  ruf_an: "R2",
+  plane_rueckruf: "R2",
   rueckruf_status: "R0",
   storniere_rueckruf: "R1",
   telefon_hinweis: "R1",
@@ -144,16 +138,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
    */
   send_sms: "R2",
 
-  // The host tier is evaluated on every call in riskFor(). Caching it here would make
-  // execute_on_host and non-isolated execute_command respond differently to a change.
-  // Keep LUKAS_HOST_APPROVAL=true for explicit approval on every host command.
+  // Host access always requires R3, even with a legacy "false" setting.
 };
-
-// Only explicit opt-out may relax the default for an enabled host backend.
-function hostTier(): RiskTier {
-  const value = process.env.LUKAS_HOST_APPROVAL?.trim().toLowerCase();
-  return value === "false" ? "R1" : "R3";
-}
 
 // Unknown tools require approval until classified.
 export const DEFAULT_RISK: RiskTier = "R2";
@@ -253,9 +239,9 @@ function basisTier(tool: string): RiskTier {
   if (tool === "execute_command" && process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() === "railway") return "R2";
 
   // Non-isolated commands follow the same host policy as execute_on_host.
-  if (tool === "execute_on_host") return hostTier();
+  if (tool === "execute_on_host") return "R3";
 
-  if (tool === "execute_command" && !isIsolatedBackend()) return hostTier();
+  if (tool === "execute_command" && !isIsolatedBackend()) return "R3";
   return TOOL_RISK[tool] ?? DEFAULT_RISK;
 }
 
@@ -531,20 +517,12 @@ export async function checkPolicy(
     return claimed ? { allow: true } : staleCall;
   }
 
-  /*
-   * First of all, is there already a permit for this task? Operator once said yes — for the task,
-   * not for the single call. As long as the window is running and the number is sufficient, the
-   * request is not repeated. Four boundaries, and each one has a reason: - ONLY with entertainment.
-   * In autonomous running there is none, so that never works. A permission from a chat must not
-   * cover a background run at three o'clock at night. - ONLY the same tool. "Yes, generate the
-   * clips" is not permission to send mail. - NIE R3. Money, access data, irreversibles remain
-   * individual. - Counted and temporary, so that she does not drag herself unnoticed into the next
-   * week.
-   */
+  // Job grants are bounded by chat, tool, time and use count. They never
+  // authorize R3 or replace review of an exact outbound draft.
   if (!afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
     // Older dashboards could grant a whole-job scope for an outbound draft.
     // Redeem it once, only for the exact recipient and message originally displayed.
-    const exactDraft = tool === "email_send" || tool === "send_sms" || tool === "ruf_an";
+    const exactDraft = tool === "email_send" || tool === "send_sms" || tool === "ruf_an" || tool === "plane_rueckruf";
     const [job] = await db
       .update(approvals)
       .set(exactDraft ? { status: "used", decidedAt: now, verbleibend: 0 }

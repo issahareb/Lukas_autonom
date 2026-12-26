@@ -4,11 +4,11 @@ import crypto from "node:crypto";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 
-// A recent read of untrusted data raises selected R1 actions to R2.
-// Zero disables the time window. A read can require approval but never grant it.
+// Scoped reads remain marked until the chat or job is removed. Only the
+// in-process cache and the shared anonymous scope use the time window.
 const configuredMinutes = process.env.LUKAS_FREMDINHALT_MINUTEN?.trim();
 const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
-export const FREMD_MINUTES = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
+export const FREMD_MINUTES = Number.isFinite(windowMinutes) && windowMinutes > 0 ? windowMinutes : 30;
 export const EXTERNAL_CONTENT_SOURCES = new Set([
   "attachment_read", "video_review", "external_memory_recall", "firmenwissen_lesen",
   "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
@@ -62,7 +62,8 @@ export async function hasRecentExternalSource(id?: number, progressKey?: string)
   // interrupt the action instead of silently assuming the context is clean.
   const marker = await db.execute(sql`
     SELECT 1 FROM lukas_source_marks WHERE scope = ${scope}
-    AND last_read > clock_timestamp() - (${FREMD_MINUTES}::double precision * interval '1 minute')
+    AND (scope <> 'unattributed' OR
+         last_read > clock_timestamp() - (${FREMD_MINUTES}::double precision * interval '1 minute'))
   `);
   return marker.rows.length > 0;
 }

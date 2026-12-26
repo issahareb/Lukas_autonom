@@ -26,7 +26,7 @@ if(!mode){
   try{
     exec(["lib/db/deploy.mjs"]);
     for(const phase of ["save","check","expired","failure"])exec(["--import","tsx",self,phase]);
-    console.log("PASS PostgreSQL source marks: 15 channels, restart, anonymous and job scopes, expiry, consent isolation, dashboard dispatcher scope, cleanup and DB failure");
+    console.log("PASS PostgreSQL source marks: 15 channels, restart, anonymous expiry, persistent chat and job scopes, consent isolation, dashboard dispatcher scope, cleanup and DB failure");
   }finally{
     await admin.query("DROP DATABASE "+dbName+" WITH (FORCE)");
     await admin.end();
@@ -60,7 +60,7 @@ if(!mode){
       assert.notEqual(unassigned.approvalId,transient.approvalId);
       assert.equal((await checkPolicy("create_subagent",goal,undefined,undefined,"clean-job")).allow,true);
       for(const [n] of channels.entries()){
-        const check=await checkPolicy("execute_on_host",{command:"test-only"},n+1);
+        const check=await checkPolicy("create_subagent",goal,n+1);
         assert.equal(check.allow,false);
       }
       for(const name of ["ruf_an","plane_rueckruf","create_subagent","skill_entwerfen","firmenwissen_speichern"]){
@@ -139,7 +139,9 @@ if(!mode){
       assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=2")).rowCount,0);
     }else if(mode==="expired"){
       assert.equal((await checkPolicy("create_subagent",goal)).allow,true);
-      assert.equal((await checkPolicy("create_subagent",goal,1)).allow,true);
+      assert.equal((await checkPolicy("create_subagent",goal,1)).allow,false);
+      assert.equal((await checkPolicy("create_subagent",goal,-200,undefined,"worker-order")).allow,false);
+      assert.equal((await checkPolicy("create_subagent",goal,99)).allow,true);
       await Promise.all([markExternalContent(1,"web_search"),markExternalContent(1,"email_read")]);
       assert.equal((await query("SELECT 1 FROM lukas_source_marks WHERE conversation_id=1")).rowCount,1);
     }else{

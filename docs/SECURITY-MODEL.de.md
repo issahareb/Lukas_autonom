@@ -117,14 +117,14 @@ hergibt (und umgekehrt).
 | Ins eigene Gedächtnis / Ziele / Tagebuch schreiben | R1 | ✅ | — | umkehrbar, alles in einer eigenen Datenbank |
 | Befehl in der **Container-Sandbox** | R1 | ✅ | — | Container ohne Produktions-Secrets, per `reset_sandbox` wegwerfbar |
 | Subagent fragen / einstellen | R1 | ✅ | — | Subagenten haben nur lesende Werkzeuge, jedes einzeln durchs Gate |
-| Anrufen (`ruf_an`) | R1 mit eigener Zielprüfung | nur bei hinterlegter Erlaubnis | Neue Nummern brauchen einen einmaligen Auftrag aus dem authentifizierten Dashboard-Chat | Die Erlaubnis ist an die Zielnummer gebunden. Gesperrte Kontakte bleiben gesperrt. |
+| Anrufe und Rückrufplanung durch das Modell | R2 | ❌ | Freigabe für den konkreten Auftrag | Nummernprüfung und Sperrlisten bleiben wirksam. Die Rufnummer belegt keine Identität. |
 | Sich bei Anna melden | R1 | ✅ | — | geht nur an Anna |
 | Codeänderung vorschlagen | R1 | ✅ | — | schreibt nur in die eigene Datenbank; geschrieben wird erst nach Klick |
 | **E-Mail versenden** | R2 | ❌ | Dashboard **oder** Annas eindeutige Zustimmung im laufenden Zug | Raus ist raus, und der Absender ist Anna |
 | **SMS versenden** | R2 | ❌ | Dashboard | dito, unmittelbarer |
 | Link **aus einer gelesenen E-Mail** abrufen | R0→**R2** | ❌ | Dashboard | Der kürzeste Weg für eine Einschleusung: Mail gelesen, Link geholt, fremder Text im Kontext |
-| Host-Befehl, `execute_command` ohne Isolation, Anruf, Rückruf, Codevorschlag, neuer Subagent — **nachdem im selben Gespräch fremder Inhalt gelesen wurde** (Websuche, Seite, Browser, Postfach, Anfragen, fremde MCP-Werkzeuge, Subagent) | R1→**R2** für 30 Min. | ❌ | Dashboard **oder** Annas „ja“ im Chat | Eine gelesene Seite darf keinen Befehl auslösen. Ohne Fremdinhalt bleibt alles wie oben; `LUKAS_FREMDINHALT_MINUTEN=0` schaltet die Regel ab |
-| Befehl direkt auf dem Host | R3 mit `LUKAS_HOST_APPROVAL=true` | ❌ | Dashboard | Compose und die Vorlage setzen die Freigabe. Prüfe die wirksame Umgebung. |
+| Codevorschläge und neue Subagenten nach erkanntem Fremdinhalt | R1 → R2 | ❌ | Freigabe | Zugeordnete Chats und Aufträge behalten die Markierung über Neustarts und Zeitfenster hinweg. |
+| Direkte Host- und SSH-Befehle | R3 | ❌ | Einzelfreigabe | Gilt auch bei veraltetem Opt-out. |
 | `execute_command` ohne Container | wie Host | abhängig von der Konfiguration | wie Host | Für gewöhnliche Arbeit den isolierten Container verwenden. |
 | Unbekanntes / neues Werkzeug | **R2** | ❌ | Dashboard | *Fail closed* — wer eine Einstufung vergisst, bekommt eine Freigabepflicht, keine freie Fahrt |
 | Werkzeug eines fremden MCP-Servers | die Stufe, die Anna dem Server gab (unbekannter Server R2) | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
@@ -197,12 +197,12 @@ für etwas, das es nicht ist.
    `LUKAS_DIRECT_SSH_COMMANDS=false` kann Lukas Docker über SSH
    verwalten, während direkte SSH-Befehle gesperrt bleiben.
    `LUKAS_HOST_EXECUTOR_ENABLED=false` sperrt separat den lokalen
-   Zugriff über `nsenter`. Direkte Hostbefehle brauchen standardmäßig R3.
-   Nur `LUKAS_HOST_APPROVAL=false` senkt die Grundstufe auf R1.
-   Nach erkannten fremden Inhalten können solche Befehle im selben
-   Kontext vorübergehend R2 benötigen. Das Zeitfenster beträgt
-   standardmäßig 30 Minuten. `LUKAS_FREMDINHALT_MINUTEN=0` schaltet
-   diese Zusatzprüfung ab. Die Sandbox für `execute_command` schützt
+   Zugriff über `nsenter`. Direkte Hostbefehle brauchen immer R3.
+   Nur der gemeinsame Schutz für nicht zuordenbare Eingaben und der
+   Zwischenspeicher nutzen ein Zeitfenster von standardmäßig 30 Minuten.
+   Null stellt den Standard wieder her. Beim Abruf von Erinnerungen prüft
+   der Server markierte Quellchats erneut und behandelt Zusammenfassungen
+   sowie alte Gesprächskopien vorsichtig. Die Sandbox für `execute_command` schützt
    nicht vor einem separat eingerichteten direkten Hostzugriff.
 2. **Der Sicherheitscode steht im Repository, und das Repository ist
    öffentlich.** Das ist kein Fehler. Was Sicherheit trägt, sind Secrets und
@@ -214,8 +214,9 @@ für etwas, das es nicht ist.
    aber reden. Das ist gewollt.
 4. **Tokenlimits und Geldbeträge sind verschiedene Grenzen.** Das
    Zugbudget `LUKAS_TURN_TOKEN_BUDGET` und der Tageszähler erfassen
-   Verbrauch. Mit `LUKAS_TAGESBUDGET_STOPP` lässt sich eine zusätzliche
-   Sperre setzen. Bezahlte autonome Arbeit braucht einen
+   Verbrauch. Lukas warnt bei 1.500.000 Token pro UTC-Tag und pausiert
+   weitere autonome Starts ab 2.000.000. Direkte Anfragen sind ausgenommen.
+   `LUKAS_TAGESBUDGET_STOPP=0` schaltet die Sperre explizit ab. Bezahlte autonome Arbeit braucht einen
    von dir erlaubten Monatsbetrag oder ein eigenes Ausgabenkonto. Für interaktive Anfragen lässt sich
    das ebenfalls über `LUKAS_REQUIRE_MODEL_BUDGET=true` verlangen.
    Setze zusätzlich Limits beim Anbieter. Siehe die

@@ -14,8 +14,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
-  Check, Copy, Plus, ArrowDownToLine, Trash2, ThumbsUp, ThumbsDown, ArrowUp, MessageSquare, Loader2, ArrowLeft, Search,
-  X, FileText, Film, ImageIcon, File as FileIcon, ArrowDown, Square, Menu, SquarePen, AudioLines, MicOff,
+  Plus, ArrowDownToLine, Trash2, ArrowUp, MessageSquare, Loader2, ArrowLeft, Search,
+  X, FileText, Film, ImageIcon, File as FileIcon, ArrowDown, Square, Menu, SquarePen,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
@@ -35,6 +35,8 @@ import { LukasAvatar } from "@/components/lukas-avatar";
 import { LukasPeek } from "@/components/lukas-peek";
 import { useReaction } from "@/hooks/use-reaction";
 import { MorphButton } from "@/components/morph-button";
+import { Bubble, OwnText } from "@/components/chat-message";
+import { VoiceButton, VoiceStatus } from "@/components/chat-voice";
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import { useAppNavigation } from "@/components/app-navigation";
 import { api } from "@/lib/lukas-api";
@@ -43,7 +45,7 @@ import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
 import { BrowserCard } from "@/components/browser-card";
 import { browserSession, handoverFromSteps, lastSession } from "@/lib/browser-view";
-import { clarificationFromSteps, ClarificationCard, repliedAnswers } from "@/components/clarification";
+import { clarificationFromSteps, ClarificationCard } from "@/components/clarification";
 import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -88,107 +90,6 @@ function relativeDay(iso: string) {
   if (days === 1) return translate("Yesterday");
   if (days < 7) return translate("{v1} days ago", { v1: days });
   return d.toLocaleDateString(currentLocale(), { day: "2-digit", month: "2-digit", year: "2-digit" });
-}
-
-function renderWithLinks(text: string) {
-  return text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
-    /^https?:\/\//.test(part) ? (
-      <a key={i} href={part} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2 break-all hover:opacity-80">
-        {part}
-      </a>
-    ) : <span key={i}>{part}</span>,
-  );
-}
-
-/** Distinct message surfaces with a shared, readable measure. */
-/** An answer to a card shows only what was answered. */
-function OwnText({ text }: { text: string }) {
-  const answers = repliedAnswers(text);
-  return <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">
-    {answers && answers.length > 1 ? <ol className="frage-erwidert">{answers.map((answer, i) => <li key={i}>{renderWithLinks(answer)}</li>)}</ol> : renderWithLinks(answers?.[0] ?? text)}
-  </div>;
-}
-
-function Bubble({
-  own,
-  zeit: timeValue,
-  wartet: pendingValue,
-  copyText,
-  onBewerten: onEvaluate,
-  children,
-}: {
-  own: boolean;
-  zeit?: string;
-  wartet?: boolean;
-  copyText?: string;
-  onBewerten?: (positive: boolean, note: string) => Promise<boolean>;
-  children: React.ReactNode;
-}) {
-  const t = useT();
-  const [assessed, setAssessed] = useState<"gut" | "schlecht" | null>(null);
-  const [savingRating, setSavingRating] = useState(false);
-  const ratingInFlight = useRef(false);
-  const [ratingFailed, setRatingFailed] = useState(false);
-  async function score(positive: boolean) {
-    if (!onEvaluate || assessed || ratingInFlight.current) return;
-    const note = positive ? "" : window.prompt(t("What could be better? (Optional, one sentence is enough)"));
-    // Cancelling and deliberately leaving the optional note blank mean different things.
-    if (note === null) return;
-    ratingInFlight.current = true;
-    setSavingRating(true);
-    setRatingFailed(false);
-    try {
-      if (await onEvaluate(positive, note)) setAssessed(positive ? "gut" : "schlecht");
-      else setRatingFailed(true);
-    } catch {
-      setRatingFailed(true);
-    } finally {
-      ratingInFlight.current = false;
-      setSavingRating(false);
-    }
-  }
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
-  useEffect(() => {
-    if (!copied && !copyError) return;
-    const timer = setTimeout(() => { setCopied(false); setCopyError(false); }, 2500);
-    return () => clearTimeout(timer);
-  }, [copied, copyError]);
-  async function copy() {
-    try { await navigator.clipboard.writeText(copyText ?? ""); setCopied(true); }
-    catch { setCopyError(true); }
-  }
-  return (
-    <div
-      className={`chat-message flex flex-col min-w-0 ${
-        own ? "chat-message--own items-end" : "chat-message--assistant items-start"
-      }`}
-    >
-      <div
-        className={`chat-bubble min-w-0 ${
-          own
-            ? "chat-bubble--own"
-            : "chat-bubble--assistant"
-        }`}
-      >
-        {children}
-      </div>
-      {timeValue && (
-        <div className="chat-message-meta">
-          {pendingValue && <Loader2 className="w-3 h-3 animate-spin" />}
-          <span>{own ? t("You") : "Lukas"}</span><span aria-hidden="true">·</span>{timeValue}
-          {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? t("Copied") : t("Copy message")}>{copied ? <Check size={13} /> : <Copy size={13} />}<span>{copied ? t("Copied") : t("Copy")}</span></button>}
-          {onEvaluate && (
-            <span className="chat-feedback">
-              <button type="button" className="chat-copy" onClick={() => score(true)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "gut"} aria-label={t("Good reply")}><ThumbsUp size={13} /></button>
-              <button type="button" className="chat-copy" onClick={() => score(false)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "schlecht"} aria-label={t("Poor reply")}><ThumbsDown size={13} /></button>
-            </span>
-          )}
-          <span role="status">{copyError ? t("Could not copy") : ratingFailed ? t("Rating was not saved. Please try again.") : assessed ? t("Thanks for your feedback") : ""}</span>
-        </div>
-      )}
-    </div>
-  );
 }
 
 export default function Chat() {
@@ -987,8 +888,8 @@ export default function Chat() {
                       return (
                         <Fragment key={m.id}>
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
-                        <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content}
-                          onBewerten={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
+                        <Bubble own={own} timeValue={chatTime(m.createdAt)} copyText={m.content}
+                          onEvaluate={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
                           {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} gefragt={askedBetween(before, m)} />}
                           {own ? <OwnText text={m.content} /> : <ChatContent text={m.content} />}
                           {!own && <SourceReview steps={storedSteps} />}
@@ -1034,7 +935,7 @@ export default function Chat() {
                       </>
                     )}
                     {optimisticMsg && (
-                      <Bubble own zeit={t("sending…")} wartet>
+                      <Bubble own timeValue={t("sending…")} pendingValue>
                         <OwnText text={optimisticMsg} />
                       </Bubble>
                     )}
@@ -1180,24 +1081,4 @@ export default function Chat() {
       {!activeId && <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>{t("Prefer to talk?")}</span><VoiceButton voice={voice} /></div></div>}
     </div>
   );
-}
-
-
-type VoiceSession = ReturnType<typeof useVoiceSession>;
-function VoiceButton({ voice }: { voice: VoiceSession }) {
-  const t = useT();
-  const running = voice.aktiv || voice.status === "verbindet";
-  return <button type="button" className={"chat-voice-button" + (running ? " is-active" : "")} onClick={running ? voice.beenden : voice.starten} aria-label={voice.status === "verbindet" ? t("Cancel voice connection") : running ? t("End voice chat") : t("Start voice chat")} aria-pressed={running} data-testid={running ? "button-voice-stop" : "button-voice-start"}>
-    {voice.status === "verbindet" ? <Loader2 size={20} className="animate-spin" /> : running ? <MicOff size={20} /> : <AudioLines size={22} />}
-  </button>;
-}
-function VoiceStatus({ voice }: { voice: VoiceSession }) {
-  const t = useT();
-  const running = voice.aktiv || voice.status === "verbindet";
-  if (!running && !voice.fehler && !voice.zeilen.length) return null;
-  const label = voice.status === "verbindet" ? t("Connecting … #2") : voice.status === "spricht" ? t("Lukas is speaking") : voice.aktiv ? t("I’m listening") : t("Voice chat ended");
-  return <div className="chat-voice-details">
-    <div className="chat-voice-status" role="status"><span className={running ? "is-live" : ""} />{voice.fehler || label}</div>
-    {voice.zeilen.length > 0 && <details><summary>{t("Read along")}</summary><div className="chat-voice-transcript">{voice.zeilen.map((line, i) => <p key={i}><strong>{line.role === "user" ? t("You") : "Lukas"}</strong> {line.text}</p>)}</div></details>}
-  </div>;
 }
