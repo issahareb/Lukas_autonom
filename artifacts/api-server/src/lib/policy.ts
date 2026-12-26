@@ -62,12 +62,12 @@ export const TOOL_RISK: Record<string, RiskTier> = {
 
   // R1 — internal write access, reversible
   save_memory: "R1",
-  // Public company knowledge reaches customers: according to third-party content only with permission (FREMDIN Content_GOALS).
+  // Saving company knowledge after an external read requires approval.
   firmenwissen_speichern: "R1",
   skill_entwerfen: "R1",
-  // Gets a foreign SKILL.md, but only creates a draft; active only by operator.
+  // An imported skill remains a draft until the operator activates it.
   skill_importieren: "R1",
-  // A standing order later starts self-contained runs: according to third-party content only with permission (see FREMDINTENZ_ZIELE).
+  // External content must not silently schedule future work.
   plane_dauerauftrag: "R1",
   create_goal: "R1",
   update_goal: "R1",
@@ -103,16 +103,10 @@ export const TOOL_RISK: Record<string, RiskTier> = {
    */
   melde_dich_beim_betreiber: "R1",
 
-  /*
-   * Calling is R1, although it looks outwards, and the reason is that the actual lock is elsewhere,
-   * and it can only call permanently shared numbers or a new number with a one-time, targeted task
-   * from the authenticated dashboard chat. The model cannot generate this approval as a tool
-   * parameter; blocked contacts remain blocked. If you were to do this on R2, the operator would
-   * have to share every call in the dashboard, but then he could also check himself, and "Lukas is
-   * logging on" would be pointless.
-   */
-  ruf_an: "R1",
-  plane_rueckruf: "R1",
+  // The model requests an external action. A contact entry alone cannot
+  // authorize it. Contact-level restrictions still apply after review.
+  ruf_an: "R2",
+  plane_rueckruf: "R2",
   rueckruf_status: "R0",
   storniere_rueckruf: "R1",
   telefon_hinweis: "R1",
@@ -122,38 +116,14 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   lese_anfragen: "R0",
   lese_website_kennzahlen: "R0",
 
-  // A code proposal only writes to our own database — it's written only when Operator clicks
-  // "Accept" in the dashboard. This decision IS approval; a second gate before that would be pure
-  // friction, without anything making it safer. Hence R1.
+  // Applying a saved proposal requires a separate dashboard decision.
   read_code_proposal: "R0",
   propose_code_change: "R1",
 
-  /*
-   * Email delivery: Lukas suggests, operator sends. Reading is free (email_search/email_read is on
-   * R0) — to search and understand the mailbox without asking. But a mail that is out is out. So
-   * every shipment ends up as a draft in the dashboard, with the recipient, subject and text in
-   * plain text, and the operator decides, and this is deliberately NOT the same line as the rest:
-   * otherwise Lukas is allowed to act. This is about mail in operator’s name to third parties, and
-   * the sender is him, not Lukas.
-   */
+  // Review the recipient and the exact message before dispatch.
   email_send: "R2",
-
-  /*
-   * SMS: same idea as mailing, just more immediately, it ends up on a phone, in operator's name, and
-   * there's no picking it up. So R2 — Lukas formulated, operator sends.
-   */
   send_sms: "R2",
-
-  // The host tier is evaluated on every call in riskFor(). Caching it here would make
-  // execute_on_host and non-isolated execute_command respond differently to a change.
-  // Keep LUKAS_HOST_APPROVAL=true for explicit approval on every host command.
 };
-
-// Only explicit opt-out may relax the default for an enabled host backend.
-function hostTier(): RiskTier {
-  const value = process.env.LUKAS_HOST_APPROVAL?.trim().toLowerCase();
-  return value === "false" ? "R1" : "R3";
-}
 
 // Unknown tools require approval until classified.
 export const DEFAULT_RISK: RiskTier = "R2";
@@ -169,13 +139,8 @@ async function requiresSourceApproval(tool: string, id?: number, progressKey?: s
   return hasRecentExternalSource(id,progressKey);
 }
 
-/*
- * Risk levels of the connected MCP servers, according to Kuerzel. riskFor() must remain synchronized
- * — it sits in the hot path of every tool call, and one database query per call would be out of
- * place here. The cache is refreshed by allLukasTools() which reads the connected servers every time
- * it is moved. Only an explicit, known tier can authorize a server without a prompt. The generic
- * dispatcher can select a different server or tool on each call.
- */
+// allLukasTools refreshes the cached tiers of registered MCP servers.
+// An unknown slug cannot inherit authorization from another server.
 const mcpRiskBySlug = new Map<string, RiskTier>();
 
 export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string }>): void {
@@ -253,9 +218,9 @@ function basisTier(tool: string): RiskTier {
   if (tool === "execute_command" && process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() === "railway") return "R2";
 
   // Non-isolated commands follow the same host policy as execute_on_host.
-  if (tool === "execute_on_host") return hostTier();
+  if (tool === "execute_on_host") return "R3";
 
-  if (tool === "execute_command" && !isIsolatedBackend()) return hostTier();
+  if (tool === "execute_command" && !isIsolatedBackend()) return "R3";
   return TOOL_RISK[tool] ?? DEFAULT_RISK;
 }
 
@@ -270,36 +235,15 @@ export function needsApproval(tier: RiskTier): boolean {
   return tier === "R2" || tier === "R3";
 }
 
-/*
- * Tools where an explicit confirmation IN RUNNING MESSAGE replaces dashboard approval, why that's
- * safe: Operator's own unchanged message text of this train is checked. A prompt injection in a read
- * email or web page can't fit in — it's in tool outputs, not what Operator typed. If he says "send
- * this off," it's the same conscious decision as clicking on the dashboard, but without a detour.
- * Why not for everything: R3 (host access) ALWAYS stays with the dashboard approval, where you want
- * to have the exact command in mind, and a casual "make it" in the chat is not sufficient basis for
- * this. If no user train runs (autonomous background task, cron), this abbreviation does not work -
- * then it remains in the approval dashboard.
- */
-/*
- * Twenty-five views and thirty minutes: generous enough for a film from several clips and
- * improvements, tight enough that it doesn't reach the next day. Both are a balance, not a natural
- * constant – therefore adjustable via the environment.
- */
+// A job grant expires on the earlier of its time and usage limits.
 const JOB_CALLS = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
 const JOB_MINUTES = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
 
 const CONSENT_TOOLS = new Set(["email_send"]);
 
-/*
- * Tools from external MCP servers can also be shared via consent in the chat. The reason is the same
- * as with email_send and wears the same here: Operator's own unchanged message text is checked. A
- * prompt injection from a read page is in tool issues, not what he typed. The occasion is handy:
- * "generate me six clips" is ONE decision. Breaking them into six dashboard permits doesn’t make
- * them safer — it just makes them late, and Laestiges clicks away unread at some point. R3 is left
- * out; that checks the condition below, not this list.
- */
+// Check eligibility separately from the exact approval and its conversation.
+// R3 still requires dashboard approval.
 function canApproveInChat(tool: string): boolean {
-  // FREMDINTENT_OBJECTIVES are only available on R2 after foreign content — then operators "yes" in the chat is enough.
   return CONSENT_TOOLS.has(tool) || EXTERNAL_CONTENT_GOALS.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
@@ -531,20 +475,12 @@ export async function checkPolicy(
     return claimed ? { allow: true } : staleCall;
   }
 
-  /*
-   * First of all, is there already a permit for this task? Operator once said yes — for the task,
-   * not for the single call. As long as the window is running and the number is sufficient, the
-   * request is not repeated. Four boundaries, and each one has a reason: - ONLY with entertainment.
-   * In autonomous running there is none, so that never works. A permission from a chat must not
-   * cover a background run at three o'clock at night. - ONLY the same tool. "Yes, generate the
-   * clips" is not permission to send mail. - NIE R3. Money, access data, irreversibles remain
-   * individual. - Counted and temporary, so that she does not drag herself unnoticed into the next
-   * week.
-   */
+  // Job grants are bounded by chat, tool, time and use count. They never
+  // authorize R3 or replace review of an exact outbound draft.
   if (!afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
     // Older dashboards could grant a whole-job scope for an outbound draft.
     // Redeem it once, only for the exact recipient and message originally displayed.
-    const exactDraft = tool === "email_send" || tool === "send_sms" || tool === "ruf_an";
+    const exactDraft = tool === "email_send" || tool === "send_sms" || tool === "ruf_an" || tool === "plane_rueckruf";
     const [job] = await db
       .update(approvals)
       .set(exactDraft ? { status: "used", decidedAt: now, verbleibend: 0 }
@@ -609,15 +545,8 @@ export async function checkPolicy(
     )
     .limit(1);
 
-  /*
-   * A confirmation on the train — but only in response to a question already asked, before that, any
-   * word like "fancy" in Operator's message was enough, and the shipment started. There were two
-   * holes in it: 'No, don't send this yet' contains 'fun', and the consent was not tied to anything
-   * — Lukas was able to use other arguments afterwards. Lukas creates it on the first try and shows
-   * Operator what he wants to send; only Operator's clear "yes, send off" on the next turn will
-   * redeem this request. The verified text is Operator's own unchanged message text, and a prompt
-   * injection from a read mail is in tool outputs, not in it — so it can't trigger anything here.
-   */
+  // Accept the operator's own unambiguous reply to an earlier request.
+  // The pending row must match this tool, conversation and argument hash.
   if (
     pending &&
     (turnStartedAt === undefined || pending.createdAt.getTime() < turnStartedAt) &&

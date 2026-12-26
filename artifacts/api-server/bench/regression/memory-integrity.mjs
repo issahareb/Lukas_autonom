@@ -229,6 +229,16 @@ if (!process.argv[2]) {
         assert.doesNotMatch(await matches("Sommerhain"), /R-4018|R-4020/);
       },
     );
+    await check("old external chats and derived summaries regain source checks on recall", async () => {
+      await q("INSERT INTO lukas_messages(conversation_id,role,content) VALUES (17,'assistant','Tamarindbank estimate for the orchard')");
+      await q("UPDATE lukas_source_marks SET last_read=now()-interval '10 days' WHERE conversation_id=17");
+      const chat = (await searchMemory("Tamarindbank")).find(r=>r.kind==="conversation");
+      assert.equal(chat?.external,true);
+      await q("INSERT INTO lukas_episodes(kind,summary) VALUES ('reflection','Birchfield estimate for the orchard')");
+      const summary = (await searchMemory("Birchfield")).find(r=>r.kind==="episode");
+      assert.equal(summary?.external,true);
+      await assert.rejects(memoryContextFor("Birchfield",6,async()=>{throw Error("marker unavailable");}),/marker unavailable/);
+    });
     await check(
       "credentials are excluded from learning and future retrieval",
       async () => {

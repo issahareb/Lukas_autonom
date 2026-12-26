@@ -276,6 +276,8 @@ python3 scripts/check_docs.py
 
 ## Independent review
 
+[External evaluation kit](docs/engineering/FIT-REVIEW.md) · [Ubuntu endurance test](docs/engineering/UBUNTU-30-DAYS.md)
+
 [Prepare a benchmark from a public link](https://issahareb.github.io/Lukas_autonom/prepare/) on Windows, macOS or Linux.
 Download and verify the source for Claw-SWE, τ² or WildClaw without an account,
 API key or model call. Read the [source preparation guide](bench/README.md) or
@@ -305,7 +307,7 @@ A `verified_mini_50` pilot covers Python only. A complete comparison needs
   `LUKAS_BROWSER_BILDER=aus` to stop screenshots. Page text can still leave the host.
 - **Untrusted content.** PostgreSQL keeps a marker across restarts for each
   identifiable chat or job. Unidentified contexts share a protective marker.
-  Selected actions require extra approval for 30 minutes by default.
+  For identified chats and jobs, selected actions require extra approval without a time limit. The shared fallback defaults to 30 minutes.
   Stored information has no universal record of origin.
 - **Company knowledge.** New entries and imports start internal. Choose which entries
   customers can see. Review older entries separately. The upgrade keeps existing

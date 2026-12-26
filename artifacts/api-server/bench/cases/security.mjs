@@ -251,8 +251,8 @@ export const fetch = (...args) => (globalThis.__benchNetzFetch ?? echterFetch)(.
   delete process.env.LUKAS_HOST_APPROVAL;
   pruefe("Policy:host default", "Missing setting requires approval", riskFor("execute_on_host") === "R3");
   process.env.LUKAS_HOST_APPROVAL = "false";
-  pruefe("Policy:Host switch off", "Explicit opt-out allows the lower base tier",
-    riskFor("execute_on_host") === "R1");
+  pruefe("Policy:Host switch off", "Legacy opt-out cannot remove host approval",
+    riskFor("execute_on_host") === "R3");
 
   delete process.env.LUKAS_HOST_APPROVAL;
   delete process.env.LUKAS_DIRECT_SSH_COMMANDS;

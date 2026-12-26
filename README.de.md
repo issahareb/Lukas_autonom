@@ -287,6 +287,8 @@ python3 scripts/check_docs.py
 
 ## Unabhängige Prüfung
 
+[Unterlagen zur externen Evaluation](docs/engineering/FIT-REVIEW.de.md) · [Ubuntu-Dauertest](docs/engineering/UBUNTU-30-DAYS.de.md)
+
 [Benchmark per Link vorbereiten](https://issahareb.github.io/Lukas_autonom/prepare/) unter Windows, macOS und Linux.
 Der Starter lädt und prüft die Quelldateien für Claw-SWE, τ² oder WildClaw ohne
 Konto, API-Schlüssel oder Modellaufruf. Hier findest du die [Anleitung](bench/README.md)
@@ -317,8 +319,8 @@ braucht es 3 komplette Läufe mit festen Einstellungen. Echte Läufe erfordern e
   `LUKAS_BROWSER_BILDER=aus` stoppst du die Bilder. Seitentext kann den Server weiterhin verlassen.
 - **Fremdinhalte.** PostgreSQL speichert pro zuordenbarem Chat oder Auftrag
   eine Schutzmarkierung über Neustarts hinweg. Andere Kontexte teilen eine
-  Schutzmarkierung. Bestimmte Aktionen erfordern standardmäßig 30 Minuten lang
-  eine zusätzliche Freigabe. Eine lückenlose Herkunftshistorie fehlt.
+  Schutzmarkierung. Bestimmte Aktionen erfordern bei zugeordneten Chats und Aufträgen
+  ohne Zeitlimit eine zusätzliche Freigabe. Für die gemeinsame Markierung gelten standardmäßig 30 Minuten. Eine lückenlose Herkunftshistorie fehlt.
 - **Firmenwissen.** Neue Einträge und Importe sind zunächst intern. Du bestimmst,
   welche Inhalte Kunden sehen dürfen. Prüfe ältere Einträge gesondert. Bestehende
   Freigaben bleiben beim Update erhalten. Ein Widerruf wirkt für neue Anfragen.

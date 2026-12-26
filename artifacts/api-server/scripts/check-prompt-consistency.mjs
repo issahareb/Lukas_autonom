@@ -42,15 +42,15 @@ try {
   const policy = await import(pathToFileURL(out).href);
   const without = policy.riskFor('execute_on_host', {});
   check("Unconfigured host approval defaults to R3", without === "R3");
-  process.env.LUKAS_HOST_APPROVAL="false"; // Exercise explicit legacy opt-out and source escalation.
+  process.env.LUKAS_HOST_APPROVAL="false"; // Legacy values cannot lower host authority.
   if (typeof policy.markiereFremdinhalt === 'function') {
-    check("without third-party content, the host remains free", policy.riskFor('execute_on_host', {}, 4711) === 'R1');
+    check("Direct host commands always require R3", policy.riskFor('execute_on_host', {}, 4711) === 'R3');
     await policy.markiereFremdinhalt(4711, 'memory_search');
-    check("Your own right is not considered a foreigner.", policy.riskFor('execute_on_host', {}, 4711) === 'R1');
+    check("Reading internal memory leaves the host tier unchanged", policy.riskFor('execute_on_host', {}, 4711) === 'R3');
     await policy.markiereFremdinhalt(4711, 'web_search');
     check("Host for third-party content needs approval", policy.needsApproval(policy.riskFor('execute_on_host', {}, 4711)));
     check("Call for third-party content needs approval", policy.needsApproval(policy.riskFor('ruf_an', {}, 4711)));
-    check("Other entertainment remains untroubled", policy.riskFor('execute_on_host', {}, 4712) === 'R1');
+    check("Other chats retain R3", policy.riskFor('execute_on_host', {}, 4712) === 'R3');
     await policy.markiereFremdinhalt(4713, 'mcp__github__get_issue');
     check("Count foreign MCP tools as foreign content", policy.riskFor('propose_code_change', {}, 4713) !== 'R1' || policy.riskFor('propose_code_change', {}) !== 'R1');
     check("Reading tools themselves do not rise", policy.riskFor('web_search', {}, 4711) === policy.riskFor('web_search', {}));

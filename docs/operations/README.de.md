@@ -90,9 +90,10 @@ Ausführungsserver. Mit `LUKAS_EXECUTION_BACKEND=docker` und
 `LUKAS_DIRECT_SSH_COMMANDS=false` bleibt der Docker-Arbeitsbereich nutzbar,
 während direkte SSH-Befehle gesperrt sind. Nur `LUKAS_DIRECT_SSH_COMMANDS=true`
 erlaubt direkte SSH-Befehle. `LUKAS_HOST_EXECUTOR_ENABLED=false` sperrt
-die lokale Hostausführung über `nsenter`. Direkte Hostbefehle brauchen
-standardmäßig eine R3-Freigabe. Nur ein ausdrückliches
-`LUKAS_HOST_APPROVAL=false` senkt die Grundstufe auf R1.
+die lokale Hostausführung über `nsenter`. Direkte Host- und SSH-Befehle brauchen immer R3.
+Auch `LUKAS_HOST_APPROVAL=false` senkt diese Stufe nicht.
+Vom Modell angeforderte Anrufe und Rückrufpläne brauchen R2 für den genauen Auftrag.
+Sperrlisten und Nummernprüfung bleiben wirksam.
 
 **Beim Update** prüfe das SSH-Konto. Ohne `VPS_SSH_USER` verwendet Lukas
 jetzt `lukas-sandbox`. Richte das Konto auf dem getrennten Ausführungsserver
@@ -103,20 +104,20 @@ bleiben erhalten. Zugriff auf den Docker-Socket kann Root-Rechte vermitteln.
 Lesen und interne Aktionen gehören meist zu R0 oder R1. Externe oder kritische
 Aktionen erfordern meist die Freigabe auf R2 oder R3. Prüfe Werkzeug und
 Argumente vor der Freigabe. Nach erkannten fremden Eingaben erfordern bestimmte
-R1-Aktionen zusätzlich eine Freigabe. Das Zeitfenster beträgt standardmäßig
-30 Minuten. `LUKAS_FREMDINHALT_MINUTEN=0` schaltet diese Regel ab. Der
-[Neustarttest](../../artifacts/api-server/scripts/check-source-marks.mjs) umfasst
-Chat-IDs, Auftragsschlüssel und eine gemeinsame PostgreSQL-Markierung für
-nicht zuordenbare Eingaben. Sie kann nur zusätzliche Prüfungen auslösen.
-Erkannte externe Erinnerungen erneuern beim Abruf das Zeitfenster. Kopien
-können ihre Herkunft verlieren. Prüfe vor dem Einsatz die
+R1-Aktionen zusätzlich eine Freigabe. Bei zugeordneten Chats und Aufträgen
+bleibt die Markierung ohne Zeitlimit erhalten. Der
+[Neustarttest](../../artifacts/api-server/scripts/check-source-marks.mjs)
+prüft auch die gemeinsame Markierung anonymer Eingaben. Hier gelten standardmäßig
+30 Minuten. Null setzt den Standard wieder ein. Abgerufene Zusammenfassungen und
+erkannte externe Erinnerungen lösen erneut Schutz aus. Kopien können ihre Herkunft
+verlieren. Prüfe vor dem Einsatz die
 [Datenschutzprofile](../SECURITY-MODEL.de.md).
 
 ### Kosten
 
 - Der [Tageszähler](../../artifacts/api-server/src/lib/daily-budget.ts) erfasst den
   Verbrauch nach Aufrufen. `LUKAS_TAGESBUDGET_WARNUNG` steht standardmäßig auf
-  2.000.000 Token je UTC-Tag. `LUKAS_TAGESBUDGET_STOPP` steht auf 0 (aus).
+  1.500.000 Token je UTC-Tag. `LUKAS_TAGESBUDGET_STOPP` steht auf 2.000.000 (explizit 0 schaltet ihn ab).
   Ein positiver Grenzwert kann weitere autonome Starts verhindern. Direkte
   Betreiberanfragen bleiben davon ausgenommen. Setze bei einem kostenpflichtigen
   lokalen Vermittler `LUKAS_LOCAL_BILLABLE=true`.

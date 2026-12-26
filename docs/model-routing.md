@@ -61,7 +61,7 @@ The 6-/6.1-IDs are listed in the official SDK: https://github.com/openai/openai-
 - Reflection, Moltbook and Studio Prompts use the same client, including provider selection, replacement and consumption recording.
 - The day counter records fresh input, Cache-Lesen/-Schreiben and spend once each. For paid compatible hosting LUKAS_LOCAL_BILLABLE=set true.
 
-The daily budget measures tokens, not euros. Without LUKAS_TAGESBUDGET_STOPP, the daily stop remains deactivated; it pauses autonomous runs, not private user orders. Ongoing turns can cross the threshold. Real-time language and the public portfolio widget have their own model paths. Concrete savings in euros require productive consumption data and current provider prices.
+The daily budget measures tokens, not euros. The default warning is 1,500,000 tokens per UTC day. The default stop is 2,000,000 tokens for unattended starts. Direct operator turns are exempt. An explicit zero disables the stop. Ongoing turns can cross the threshold. Real-time language and the public portfolio widget have their own model paths. Concrete savings in euros require productive consumption data and current provider prices.
 
 ## Verification
 

@@ -66,7 +66,7 @@ async function decide(
     status === "allowed" &&
     existing?.conversationId != null &&
     existing.conversationId > 0 &&
-    !["mcp_call", "email_send", "send_sms", "ruf_an", "firmenwissen_speichern"].includes(existing.tool) &&
+    !["mcp_call", "email_send", "send_sms", "ruf_an", "plane_rueckruf", "firmenwissen_speichern"].includes(existing.tool) &&
     existing?.riskTier !== "R3";
 
   const values = alsJob
