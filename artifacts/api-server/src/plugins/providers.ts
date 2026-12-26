@@ -1,11 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { z } from "zod";
-import {
-  callback,
-  type GoogleApp,
-  type ProviderConfig,
-} from "./provider-settings";
+import type { GoogleApp, ProviderConfig } from "./provider-settings";
+
+export function callback(site = process.env.LUKAS_PUBLIC_URL || "") {
+  const origin = new URL(site);
+  if (
+    origin.protocol !== "https:" ||
+    origin.username ||
+    origin.password ||
+    origin.pathname !== "/" ||
+    origin.search ||
+    origin.hash
+  )
+    throw Error("Origin");
+  return origin.origin + "/api/plugins/google/callback";
+}
 
 export const googleScopes = {
   gmail: "https://www.googleapis.com/auth/gmail.metadata",
@@ -49,12 +59,13 @@ export function googleUrl(
   state: string,
   challenge: string,
   app: GoogleApp,
+  site?: string,
 ) {
   return (
     "https://accounts.google.com/o/oauth2/v2/auth?" +
     new URLSearchParams({
       client_id: app.clientId,
-      redirect_uri: callback(),
+      redirect_uri: callback(site),
       response_type: "code",
       access_type: "offline",
       prompt: "consent select_account",
@@ -113,11 +124,12 @@ export async function exchange(
   code: string,
   verifier: string,
   app: GoogleApp,
+  site?: string,
 ) {
   const result = await googleToken(app, {
     code,
     code_verifier: verifier,
-    redirect_uri: callback(),
+    redirect_uri: callback(site),
     grant_type: "authorization_code",
   });
   if (result.scope !== googleScopes[id] || !result.refresh_token)

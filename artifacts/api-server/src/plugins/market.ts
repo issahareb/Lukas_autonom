@@ -4,11 +4,12 @@ import { rateLimit } from "express-rate-limit";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Router, type Request, type RequestHandler } from "express";
 import { z } from "zod";
-import { callback, providerSettings, saveProvider } from "./provider-settings";
+import { providerSettings, saveProvider } from "./provider-settings";
 import { browseRegistry, registryEnabled } from "./registry";
 import { decrypt, encrypt, vaultReady } from "../lib/vault";
 import {
   adId,
+  callback,
   campaigns,
   changeCampaign,
   digits,

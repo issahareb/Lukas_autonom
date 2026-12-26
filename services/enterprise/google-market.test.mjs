@@ -14,6 +14,7 @@ Object.assign(process.env, {
   GOOGLE_CLIENT_ID: "fixture.apps.googleusercontent.com",
   GOOGLE_CLIENT_SECRET: "test-only",
   ENTERPRISE_URL: "https://alpha.invalid",
+  LUKAS_PUBLIC_URL: "https://unrelated-personal.invalid",
 });
 const { googleMarketplace, googleSchema } = await import("./google-market.mjs");
 const { googleScopes } = await import("./dist/google-provider.mjs");
@@ -30,6 +31,7 @@ globalThis.fetch = async (target, init) => {
   if (u.href === "https://oauth2.googleapis.com/token") {
     assert.equal(init.method, "POST");
     const b = init.body;
+    assert.equal(b.get("client_id"), "fixture.apps.googleusercontent.com");
     assert.equal(b.get("client_secret"), "test-only");
     const auth = b.get("grant_type") === "authorization_code";
     const grant = grants.get(b.get(auth ? "code" : "refresh_token"));
@@ -151,6 +153,7 @@ async function installation(name, sso = false) {
     const url = new URL(reply.data.url),
       p = url.searchParams;
     assert.equal(url.origin, "https://accounts.google.com");
+    assert.equal(p.get("client_id"), "fixture.apps.googleusercontent.com");
     assert.equal(p.get("scope"), googleScopes[kind]);
     assert.equal(p.get("include_granted_scopes"), "false");
     assert.equal(p.get("code_challenge_method"), "S256");

@@ -42,11 +42,14 @@ const requireTrue = (value) => {
 export function googleMarketplace({ q, demo, sso, json, body, tokenAuth }) {
   const site = process.env.ENTERPRISE_URL;
   const client = process.env.GOOGLE_CLIENT_ID?.trim();
+  // Bind both stages of consent and later reads to this installation.
+  // Personal dashboard registrations are never available to Enterprise.
+  const google = { clientId: client, clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() };
   const configured =
     !demo &&
     writable &&
     client &&
-    process.env.GOOGLE_CLIENT_SECRET?.trim() &&
+    google.clientSecret &&
     site &&
     URL.canParse(site) &&
     new URL(site).protocol === "https:" &&
@@ -191,7 +194,7 @@ export function googleMarketplace({ q, demo, sso, json, body, tokenAuth }) {
           browser = random(),
           verifier = random(),
           rev = random();
-        const url = googleUrl(kind, state, digest(verifier), site);
+        const url = googleUrl(kind, state, digest(verifier), google, site);
         await q(
           "DELETE FROM enterprise_google_accounts WHERE user_id=$1 AND deadline<=now() AND secret IS NULL",
           [uid],
@@ -237,7 +240,7 @@ export function googleMarketplace({ q, demo, sso, json, body, tokenAuth }) {
           context(user, kind, row.revision, "pkce"),
         );
         await beforeRequest(kind, live);
-        const refresh = await exchange(kind, returned.code, verifier, site);
+        const refresh = await exchange(kind, returned.code, verifier, google, site);
         requireTrue(await live());
         const saved = await q(
           `UPDATE enterprise_google_accounts a SET secret=$4, verifier=NULL,deadline=NULL,policy=NULL
@@ -278,7 +281,11 @@ export function googleMarketplace({ q, demo, sso, json, body, tokenAuth }) {
             ).rows.length === 1,
         );
       await check();
-      const access = await session({ id: kind, key, account: "" });
+      const access = await session(
+        { id: kind, key, account: "", clientId: client },
+        { google },
+        false,
+      );
       const items = await readGoogle(access, check);
       await check();
       // No deep links to a browser's default Google account. No chat or model input.

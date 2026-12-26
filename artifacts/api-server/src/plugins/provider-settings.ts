@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { z } from "zod";
+import { callback } from "./providers";
 import { decrypt, encrypt, vaultReady } from "../lib/vault";
 
 // Application registration and the operator's grants are different records.
@@ -45,20 +46,6 @@ const dependencies = {
   "google-ads": ["google-ads"],
   "meta-ads": ["meta-ads"],
 };
-
-export function callback(site = process.env.LUKAS_PUBLIC_URL || "") {
-  const origin = new URL(site);
-  if (
-    origin.protocol !== "https:" ||
-    origin.username ||
-    origin.password ||
-    origin.pathname !== "/" ||
-    origin.search ||
-    origin.hash
-  )
-    throw Error("Origin");
-  return origin.origin + "/api/plugins/google/callback";
-}
 
 function serverSettings(id: Target) {
   const env = process.env;
