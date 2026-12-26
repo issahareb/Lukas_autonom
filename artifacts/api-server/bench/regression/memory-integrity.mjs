@@ -214,6 +214,17 @@ if (!process.argv[2]) {
           fresh?.observedAt instanceof Date && /moltbook/i.test(fresh.text),
         );
         assert.ok(!hits.some((row) => row.text.includes("R-4018")));
+        assert.equal(fresh.external,true);
+        const {hasRecentExternalSource}=await import("../../src/lib/policy.ts");
+        const ctx={conversationId:17,ownerDashboard:true};
+        await q("DELETE FROM lukas_source_marks");
+        await dispatch("query_memory",{query:"Sommerhain"},ctx);
+        assert.equal(await hasRecentExternalSource(17),true);
+        assert.equal(await hasRecentExternalSource(18),false);
+        assert.equal((await q("SELECT count(*)::int AS n FROM lukas_source_marks WHERE scope='chat:17'")).rows[0].n,1);
+        await dispatch("save_memory",{content:"Test derivative",category:"fact"},ctx);
+        assert.equal((await q("SELECT category FROM lukas_memories WHERE content='Test derivative'")).rows[0].category,"external");
+        await assert.rejects(memoryContextFor("Sommerhain",6,async()=>{throw Error("marker unavailable");}),/marker unavailable/);
         await q("DELETE FROM lukas_memories WHERE id=$1", [fresh.id]);
         assert.doesNotMatch(await matches("Sommerhain"), /R-4018|R-4020/);
       },

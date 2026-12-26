@@ -10,7 +10,7 @@ import pg from "pg";
 const self=fileURLToPath(import.meta.url);
 const mode=process.argv[2];
 const dbName="source_check_"+randomUUID().replaceAll("-","");
-const channels=["web_search","fetch_url","browse_page","browser_do","email_read","email_search","mcp_call","mcp__documents__read","github_read_path","ask_subagent","lese_anfragen"];
+const channels=["web_search","fetch_url","browse_page","browser_do","email_read","email_search","mcp_call","mcp__documents__read","github_read_path","ask_subagent","lese_anfragen","attachment_read","video_review","external_memory_recall","firmenwissen_lesen"];
 const goal={title:"Use draft",input:"fixture"};
 if(!mode){
   const admin=new pg.Client({connectionString:process.env.ADMIN_DATABASE_URL});
@@ -19,14 +19,14 @@ if(!mode){
   const url=new URL(process.env.ADMIN_DATABASE_URL);
   url.pathname="/"+dbName;
   const exec=(args)=>{
-    const r=spawnSync(process.execPath,args,{env:{PATH:process.env.PATH,DATABASE_URL:url.href,NODE_ENV:"production",LUKAS_HOST_APPROVAL:"false",LUKAS_FREMDINHALT_MINUTEN:"30"},encoding:"utf8",timeout:60000});
+    const r=spawnSync(process.execPath,args,{env:{PATH:process.env.PATH,DATABASE_URL:url.href,NODE_ENV:"production",LUKAS_DIRECT_SSH_COMMANDS:"true",LUKAS_HOST_APPROVAL:"false",LUKAS_FREMDINHALT_MINUTEN:"30"},encoding:"utf8",timeout:60000});
     assert.equal(r.status,0,(r.stderr??"").replaceAll(url.href,"[db]").slice(-1000));
   };
   await admin.query("CREATE DATABASE "+dbName);
   try{
     exec(["lib/db/deploy.mjs"]);
     for(const phase of ["save","check","expired","failure"])exec(["--import","tsx",self,phase]);
-    console.log("PASS PostgreSQL source marks: 11 channels, restart, anonymous and job scopes, expiry, consent isolation, dashboard dispatcher scope, cleanup and DB failure");
+    console.log("PASS PostgreSQL source marks: 15 channels, restart, anonymous and job scopes, expiry, consent isolation, dashboard dispatcher scope, cleanup and DB failure");
   }finally{
     await admin.query("DROP DATABASE "+dbName+" WITH (FORCE)");
     await admin.end();

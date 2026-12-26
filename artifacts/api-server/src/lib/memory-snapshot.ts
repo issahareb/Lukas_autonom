@@ -8,10 +8,11 @@ import {
 import type { MemoryHit } from "./memory-retrieval";
 
 type Table = "memory" | "claim" | "conversation" | "episode";
-type Revision = { table: Table; id: number; fields: unknown[] };
+type Revision = { external?: boolean; table: Table; id: number; fields: unknown[] };
 export function claimRevision(c: Claim): Revision {
   return {
     table: "claim",
+    external: /^(external|moltbook|web|email|mcp|document|browser|url|github)(?:$|[_:-])/i.test(c.sourceType),
     id: c.id,
     fields: [
       c.subject,
@@ -85,6 +86,9 @@ export class EvidenceWindow {
           ),
       )
       .slice(0, limit)
-      .map((hit) => ({ ...hit, text: cleanKnowledge(hit.text) }));
+      .map((hit) => ({
+        ...hit, text: cleanKnowledge(hit.text),
+        ...(this.#sources.get(hit)?.some(source=>source.external) ? { external: true } : {}),
+      }));
   }
 }

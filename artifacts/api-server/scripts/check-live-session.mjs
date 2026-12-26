@@ -397,6 +397,20 @@ try {
     "fake-test-key-do-not-use live_redaction_session https://private.example/token +4915112345678 " + '"private words should stay private"' };
   await assert.rejects(api.acceptLiveSipSession({ sessionId: "live_redaction_session", instructions: "PRIVATE_BACKEND_ONLY", visibility: "private" }), /HTTP 400/);
   const stateMessage = fixture.logs.at(-1).data.message;
+  const priorProfile=process.env.LUKAS_MODEL_PRIVACY;
+  const priorPolicy=process.env.LUKAS_ROUTE_POLICY;
+  try {
+    process.env.LUKAS_MODEL_PRIVACY="restricted";
+    process.env.LUKAS_ROUTE_POLICY=JSON.stringify({speech:["openai-live:gpt-live-1"]});
+    fixture.apiError = { type: "invalid_request_error", message: "Private account name" };
+    await assert.rejects(api.acceptLiveSipSession({ sessionId: "live_redaction_session", instructions: "PRIVATE_BACKEND_ONLY", visibility: "private" }), /HTTP 400/);
+    assert.equal(fixture.logs.at(-1).data.message,"[redacted]");
+  } finally {
+    if (priorProfile === undefined) delete process.env.LUKAS_MODEL_PRIVACY;
+    else process.env.LUKAS_MODEL_PRIVACY=priorProfile;
+    if (priorPolicy === undefined) delete process.env.LUKAS_ROUTE_POLICY;
+    else process.env.LUKAS_ROUTE_POLICY=priorPolicy;
+  }
   assert.match(stateMessage, /The SIP session cannot be accepted in its current state/);
   assert.doesNotMatch(stateMessage, /fake-test-key|live_redaction_session|private.example|491511|private words/);
   fixture.apiError = { type: "invalid_request_error", message: "Cannot start session: " + request.body.session.instructions };

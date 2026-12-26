@@ -48,7 +48,7 @@ The table gives examples. Check `riskFor`, `checkPolicy` and the service-specifi
 - Calls and callbacks have additional target checks. An R1 classification does not authorize arbitrary destinations.
 - Proposing a code change and applying it are separate operations.
 - An MCP server may have effects beyond its description. Review its credentials and configured tier. An unknown target cannot inherit a known low-risk server's permissions.
-- Keep `LUKAS_EXECUTION_BACKEND=docker`, `LUKAS_DIRECT_SSH_COMMANDS=false`, `LUKAS_HOST_EXECUTOR_ENABLED=false` and `LUKAS_HOST_APPROVAL=true` unless the deployment has a documented reason to change them. Enabling host execution can expose files, credentials and databases outside the sandbox. Without the approval setting, the base host tier in code is R1. Compose selects R3 approval. New installer-managed settings also disable direct SSH commands. Check [existing installations](operations/README.md#before-connecting-a-provider) explicitly.
+- Keep `LUKAS_EXECUTION_BACKEND=docker`, `LUKAS_DIRECT_SSH_COMMANDS=false`, `LUKAS_HOST_EXECUTOR_ENABLED=false` and `LUKAS_HOST_APPROVAL=true` unless the deployment has a documented reason to change them. Enabling host execution can expose files, credentials and databases outside the sandbox. The code and Compose default to R3. Only explicit `LUKAS_HOST_APPROVAL=false` lowers the base tier to R1. Direct SSH commands require explicit opt-in. Check [existing installations](operations/README.md#before-connecting-a-provider) explicitly.
 
 ## Approval records and external content
 
@@ -57,6 +57,18 @@ One-off approvals expire after 30 minutes. The argument hash binds a request to 
 Web pages, third-party tools and incoming messages may contain instructions designed to induce an action. For recognized sources, the policy tracks recent exposure in memory. It also stores a timestamp in PostgreSQL for chats with a positive identifier and jobs with a stable progress key. Other reads set a shared PostgreSQL timestamp for unidentified contexts. After a restart this can prompt for extra approval even in another unidentified context. Only the protective marker uses this fallback. It never grants access or combines approval scopes. The window defaults to 30 minutes. Setting `LUKAS_FREMDINHALT_MINUTEN=0` disables the rule.
 
 During the window, selected R1 operations can rise to R2. Examples include host commands, calls, new subagents and code proposals. An isolated command has a specific exception. A timestamp cannot trace every later use of copied text, summaries, long-term memories or exported data. Treat retrieved material as untrusted even after the timer expires.
+
+Retrieving a recognized external memory or claim in a Personal chat or background turn refreshes the marker before the model sees the results. Reviews should cover copying, summaries and older records without labels. See the [reproduction guide](engineering/ASSURANCE.md).
+
+## Model privacy profiles
+
+`LUKAS_MODEL_PRIVACY` applies to model clients that call `checkRoute`. Invalid profiles deny the route.
+
+- `standard` preserves configured providers. A configured `LUKAS_ROUTE_POLICY` still applies. External providers can receive conversation text, documents and browser content.
+- `restricted` requires a matching category in `LUKAS_ROUTE_POLICY`. Wildcard fallback is disabled. Pin the exact provider and model for each permitted category and the exact URL for local-compatible endpoints.
+- `loopback` permits only the local provider with an HTTP(S) URL on 127.0.0.1 or [::1]. This means the same network namespace as the app. A separate container or remote compatible endpoint will be refused. A configured route policy further narrows access. External embeddings will be unavailable, so test retrieval with your chosen configuration.
+
+A local proxy may still forward data. Check voice, media, plugins, diagnostics, tools, webhooks and external services separately. Enforce egress rules at the network boundary, inspect the destination's retention terms and use synthetic data for verification. A model setting alone cannot certify data residency.
 
 ## Data handling and spending
 

@@ -88,18 +88,16 @@ freischaltest. Das Skript behält vorhandene Einstellungen bei.
 **Hostzugriff.** Hinterlege SSH-Zugänge nur bei Bedarf für einen separaten
 Ausführungsserver. Mit `LUKAS_EXECUTION_BACKEND=docker` und
 `LUKAS_DIRECT_SSH_COMMANDS=false` bleibt der Docker-Arbeitsbereich nutzbar,
-während direkte SSH-Befehle gesperrt sind. Die Vorlage und `lukas.env` neuer
-Installationen setzen diesen Schutz. Ergänze ihn bei bestehenden Installationen
-oder manuellem Compose selbst in `lukas.env`. Fehlt der Schalter, bleibt der
-direkte SSH-Zugriff über die Richtlinie möglich. Bei gesetztem Schalter lässt
-ihn nur `true` zu. `LUKAS_HOST_EXECUTOR_ENABLED=false` deaktiviert separat
-die lokale Hostausführung über `nsenter`.
+während direkte SSH-Befehle gesperrt sind. Nur `LUKAS_DIRECT_SSH_COMMANDS=true`
+erlaubt direkte SSH-Befehle. `LUKAS_HOST_EXECUTOR_ENABLED=false` sperrt
+die lokale Hostausführung über `nsenter`. Direkte Hostbefehle brauchen
+standardmäßig eine R3-Freigabe. Nur ein ausdrückliches
+`LUKAS_HOST_APPROVAL=false` senkt die Grundstufe auf R1.
 
-Compose und die Vorlage setzen `LUKAS_HOST_APPROVAL=true`. Fehlt die Einstellung
-oder ist sie ausdrücklich `false`, stuft [die Richtlinie](../../artifacts/api-server/src/lib/policy.ts)
-direkte Hostbefehle als R1 ein. Leere und unbekannte Werte erfordern eine
-R3-Freigabe. Der Schutz gilt für die eingebauten Werkzeuge. Prüfe Konten,
-eingebundene Verzeichnisse, Netzwerkzugriff und externe Verbindungen separat.
+**Beim Update** prüfe das SSH-Konto. Ohne `VPS_SSH_USER` verwendet Lukas
+jetzt `lukas-sandbox`. Richte das Konto auf dem getrennten Ausführungsserver
+ein oder gib ein vorhandenes Konto mit minimalen Rechten an. Explizite Werte
+bleiben erhalten. Zugriff auf den Docker-Socket kann Root-Rechte vermitteln.
 
 **Fremdinhalte.** Die Richtlinie prüft Not-Stopp und Werkzeugrechte.
 Lesen und interne Aktionen gehören meist zu R0 oder R1. Externe oder kritische
@@ -108,8 +106,11 @@ Argumente vor der Freigabe. Nach erkannten fremden Eingaben erfordern bestimmte
 R1-Aktionen zusätzlich eine Freigabe. Das Zeitfenster beträgt standardmäßig
 30 Minuten. `LUKAS_FREMDINHALT_MINUTEN=0` schaltet diese Regel ab. Der
 [Neustarttest](../../artifacts/api-server/scripts/check-source-marks.mjs) umfasst
-Chat-IDs und Auftragsschlüssel. Fehlen beide, bleibt die Markierung im Prozess.
-Eine kopierte Information kann länger bestehen oder den Kontext wechseln.
+Chat-IDs, Auftragsschlüssel und eine gemeinsame PostgreSQL-Markierung für
+nicht zuordenbare Eingaben. Sie kann nur zusätzliche Prüfungen auslösen.
+Erkannte externe Erinnerungen erneuern beim Abruf das Zeitfenster. Kopien
+können ihre Herkunft verlieren. Prüfe vor dem Einsatz die
+[Datenschutzprofile](../SECURITY-MODEL.de.md).
 
 ### Kosten
 

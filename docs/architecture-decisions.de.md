@@ -57,8 +57,8 @@ Risikostufen:
 Die [Werkzeugrichtlinie](../artifacts/api-server/src/lib/policy.ts) bestimmt
 die Stufe zur Laufzeit. E-Mails brauchen eine gültige Freigabe. Die
 [Konfigurationsvorlage](../.env.example) und Docker Compose setzen für direkte
-Hostbefehle `LUKAS_HOST_APPROVAL=true`. Fehlt die Einstellung in einer eigenen
-Installation oder ist sie deaktiviert, können direkte Befehle mit R1 laufen.
+Hostbefehle `LUKAS_HOST_APPROVAL=true`. Auch ohne diese Einstellung gilt R3.
+Nur ein ausdrückliches `false` senkt die Grundstufe auf R1.
 Lesezugriffe auf fremde Inhalte können die Stufe auf R2 erhöhen. Prüfe deshalb
 die tatsächliche Umgebung jeder Instanz. `LUKAS_DIRECT_SSH_COMMANDS=false`
 sperrt direkte SSH-Befehle. Die isolierte Docker-Sandbox bleibt für die übliche

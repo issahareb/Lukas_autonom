@@ -85,17 +85,17 @@ before granting tools. The installer preserves existing operator settings.
 **Host access.** Leave SSH credentials out unless a dedicated execution host
 is required. To use the Docker workspace while blocking direct SSH commands,
 set `LUKAS_EXECUTION_BACKEND=docker` and `LUKAS_DIRECT_SSH_COMMANDS=false`.
-The latter is set in the example and in `lukas.env` for new installations.
-When upgrading or using Compose manually, add it to `lukas.env` yourself.
-Without this setting direct SSH commands remain available to the policy layer.
-Only `true` explicitly enables them. Keep `LUKAS_HOST_EXECUTOR_ENABLED=false`
-to disable the separate local host path through `nsenter`.
+Direct SSH commands require an explicit `LUKAS_DIRECT_SSH_COMMANDS=true`.
+Keep `LUKAS_HOST_EXECUTOR_ENABLED=false` to disable the local `nsenter` path.
+Direct host commands require R3 approval by default. Only an explicit
+`LUKAS_HOST_APPROVAL=false` lowers their base tier to R1. Isolated commands
+retain their existing approval behavior.
 
-Compose and the example set `LUKAS_HOST_APPROVAL=true`. Without that setting
-[the policy](../../artifacts/api-server/src/lib/policy.ts) treats direct host
-commands as R1. An explicit `false` does the same. Blank or unrecognized values
-require R3 approval. This control covers built-in tools. Review shell accounts,
-mounts, network permissions and external connectors separately.
+**Upgrade check.** Review the SSH account before enabling a remote workspace.
+The default `VPS_SSH_USER` is now `lukas-sandbox`. Provision this restricted
+login or specify your dedicated account explicitly. Existing explicit values
+remain in effect. Docker socket access can confer root privileges. Keep the
+execution machine separate and check mounts, network and connector access.
 
 **Untrusted input.** The policy checks the emergency stop and tool permissions.
 Reads and internal actions are generally R0 or R1. External or critical operations
@@ -103,8 +103,11 @@ typically require permission at R2 or R3. Check the tool and arguments before
 approval. After a recognized external read, certain R1 actions require additional
 approval. The default window is 30 minutes. `LUKAS_FREMDINHALT_MINUTEN=0` disables
 this rule. The [restart test](../../artifacts/api-server/scripts/check-source-marks.mjs)
-covers chat IDs and job keys. Without either, the marker lasts only in the process.
-A copied fact may outlive that window or move into another context.
+covers chat IDs, job keys and a shared PostgreSQL marker for unidentified reads.
+Only the protective check uses this shared marker. Recognized external memories
+refresh the window on recall. Copied information may lose its original label.
+Review [model privacy profiles](../SECURITY-MODEL.md)
+before sending real data.
 
 ### Spending
 

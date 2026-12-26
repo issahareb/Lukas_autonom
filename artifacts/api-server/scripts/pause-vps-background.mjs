@@ -36,7 +36,7 @@ if (process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() === "disabled" || 
         });
       });
       try {
-        client.connect({ host, port, username: process.env.VPS_SSH_USER?.trim() || "root",
+        client.connect({ host, port, username: process.env.VPS_SSH_USER?.trim() || "lukas-sandbox",
           privateKey, readyTimeout: 15000, keepaliveInterval: 10000, keepaliveCountMax: 3 });
       } catch { finish(new Error("ssh_connection_failed")); }
     });

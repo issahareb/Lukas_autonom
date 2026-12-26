@@ -385,6 +385,7 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
   check("browser: approved plan", (await checkPolicy("browser_do",plan,1)).allow,true);
   check("browser: cannot replay", (await checkPolicy("browser_do",plan,1)).allow,false);
 
+  process.env.LUKAS_DIRECT_SSH_COMMANDS = "true";
   process.env.LUKAS_HOST_APPROVAL = "true";
   const commandValue = { command: "rm -rf /var/www" };
   globalThis.__zeilen = [];
