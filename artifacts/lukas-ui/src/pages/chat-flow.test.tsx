@@ -282,6 +282,59 @@ describe("Real chat site: navigation and input",()=>{
     return {user,p,closeValue,view};
   }
 
+  it("keeps a terminal error visible after the user message was saved", async () => {
+    const {p, closeValue} = await streamingChat();
+    await act(async () => { p({savedMessageId: 10}); p({error: "Testfehler"}); closeValue(); });
+    expect(await screen.findByText("Testfehler")).toBeVisible();
+    expect(screen.queryByText("Verbindung verloren")).toBeNull();
+  });
+
+  it("targets a stop at the current message only", async () => {
+    const {user,p} = await streamingChat();
+    await act(async () => { p({savedMessageId: 10}); });
+    await user.click(screen.getByRole("button", {name: "Antwort stoppen"}));
+    const key = (suffix: string) => new Headers(vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith(suffix))?.[1]?.headers).get("X-Lukas-Turn");
+    expect(key("/messages")).toHaveLength(36);
+    expect(key("/stop")).toBe(key("/messages"));
+  });
+
+  it("shows a missing response on reopening a saved but unanswered message", async () => {
+    sessionStorage.setItem("lukas_active_chat", "51");
+    state.messages = [{id:10, role:"user", content:"Frage", createdAt:new Date().toISOString()}];
+    render(<Chat/>);
+    expect(await screen.findByText("Die Antwort ist nicht angekommen")).toBeVisible();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("recovers a stored answer on pageshow without resending or stopping server work",async()=>{
+    const {p,view}=await streamingChat();
+    await act(async()=>{p({savedMessageId: 11});});
+    state.messages=[{id:10,role:"assistant",content:"Alt",createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    expect(screen.getByRole("button",{name:"Antwort stoppen"})).toBeVisible();
+    state.invalidate.mockClear();
+    await act(async()=>{window.dispatchEvent(new Event("pageshow"));});
+    expect(state.invalidate).toHaveBeenCalled();
+    state.messages=[...state.messages,{id:11,role:"user",content:"Frage",createdAt:new Date().toISOString()},{id:12,role:"assistant",content:"Gespeichert",createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    await waitFor(()=>expect(screen.queryByRole("button",{name:"Antwort stoppen"})).toBeNull());
+    expect(screen.getAllByText("Gespeichert")).toHaveLength(1);
+    const urls=vi.mocked(fetch).mock.calls.map(([url])=>String(url));
+    expect(urls.filter(url=>url.endsWith("/messages"))).toHaveLength(1);
+    expect(urls.some(url=>url.endsWith("/stop"))).toBe(false);
+  });
+
+  it("reports real progress outside the collapsed steps and clears it on a verified reply",async()=>{
+    const {p,closeValue}=await streamingChat();
+    await act(async()=>{p({tool:"web_search",input:"private"});});
+    expect(screen.getByText("Ich suche im Netz.")).toBeVisible();
+    await act(async()=>{p({step:{tool:"web_search",input:"private",ok:true,result:"private",ms:100}});p({tool:"web_search"});});
+    expect(screen.getByText("Die erste Websuche ist abgeschlossen. Ich suche im Netz.")).toBeVisible();
+    await act(async()=>{p({content:"Ergebnis"});});
+    expect(screen.queryByText(/Ich suche im Netz/)).toBeNull();
+    await act(async()=>{p({done:true});closeValue();});
+  });
+
   it("batches tiny deltas in fixed windows and immediately replaces pending text with the verified answer",async()=>{
     const {p,closeValue}=await streamingChat();
     vi.useFakeTimers();
@@ -318,7 +371,7 @@ describe("Real chat site: navigation and input",()=>{
   });
 
   it("preserves pending notes, drops a superseded draft and cancels pending updates on stop",async()=>{
-    const {p,user,closeValue}=await streamingChat();
+    const {p,user}=await streamingChat();
     await act(async()=>{ p({delta:'Eine Notiz'}); p({zwischen:true}); p({delta:'Alter Text'}); p({neustart:true}); });
     expect(screen.queryByText('Eine Notiz')).toBeNull();
     await user.click(screen.getByRole('button',{name:'Arbeitet …'}));
@@ -328,8 +381,7 @@ describe("Real chat site: navigation and input",()=>{
     expect(await screen.findByText('Neue Antwort')).toBeVisible();
     await act(async()=>{ p({delta:' Rest'}); });
     await user.click(screen.getByRole('button',{name:'Antwort stoppen'}));
-    await act(async()=>{ closeValue(); });
-    expect(screen.queryByText(/Neue Antwort/)).toBeNull();
+    await waitFor(()=>expect(screen.queryByText(/Neue Antwort/)).toBeNull());
     expect(screen.queryByRole('button',{name:'Arbeitet …'})).toBeNull();
   });
 
