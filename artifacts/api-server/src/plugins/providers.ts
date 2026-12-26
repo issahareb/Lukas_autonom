@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { z } from "zod";
+import {
+  callback,
+  type GoogleApp,
+  type ProviderConfig,
+} from "./provider-settings";
 
 export const googleScopes = {
   gmail: "https://www.googleapis.com/auth/gmail.metadata",
@@ -10,7 +15,14 @@ export const googleScopes = {
 export type GoogleId = keyof typeof googleScopes;
 export type AdId = "google-ads" | "meta-ads";
 export type Plugin = GoogleId | "meta-ads" | "higgsfield";
-export type Access = { id: Plugin; key: string; account: string };
+export type Access = {
+  id: Plugin;
+  key: string;
+  account: string;
+  clientId?: string;
+  ads?: ProviderConfig["google-ads"];
+  meta?: ProviderConfig["meta-ads"];
+};
 export const googleId = (id: string): id is GoogleId =>
   Object.hasOwn(googleScopes, id);
 export const adId = (id: string): id is AdId =>
@@ -21,58 +33,28 @@ const token = z
   .min(1)
   .max(8192)
   .regex(/^[!-~]+$/);
-const version = (id: AdId) => {
-  const value =
-    id === "google-ads"
-      ? process.env.GOOGLE_ADS_VERSION
-      : process.env.META_ADS_VERSION;
-  if (
-    !value ||
-    !(id === "google-ads" ? /^v\d{1,3}$/ : /^v\d{1,3}\.0$/).test(value)
-  )
-    return null;
-  return value;
-};
-export function callback(site = process.env.LUKAS_PUBLIC_URL || "") {
-  const origin = new URL(site);
-  if (
-    origin.protocol !== "https:" ||
-    origin.username ||
-    origin.password ||
-    origin.pathname !== "/" ||
-    origin.search ||
-    origin.hash
-  )
-    throw Error("Origin");
-  return origin.origin + "/api/plugins/google/callback";
-}
-export function ready(id: Plugin) {
+export function ready(id: Plugin, config: ProviderConfig) {
   if (id === "higgsfield") return true;
-  if (id === "meta-ads") return Boolean(version(id));
+  if (id === "meta-ads") return !!config[id];
   try {
     callback();
   } catch {
     return false;
   }
-  return Boolean(
-    process.env.GOOGLE_CLIENT_ID?.trim() &&
-    process.env.GOOGLE_CLIENT_SECRET?.trim() &&
-    (id !== "google-ads" ||
-      (version(id) && process.env.GOOGLE_ADS_DEVELOPER_TOKEN?.trim())),
-  );
+  return !!config.google && (id !== "google-ads" || !!config[id]);
 }
 
 export function googleUrl(
   id: GoogleId,
   state: string,
   challenge: string,
-  site?: string,
+  app: GoogleApp,
 ) {
   return (
     "https://accounts.google.com/o/oauth2/v2/auth?" +
     new URLSearchParams({
-      client_id: process.env.GOOGLE_CLIENT_ID!,
-      redirect_uri: callback(site),
+      client_id: app.clientId,
+      redirect_uri: callback(),
       response_type: "code",
       access_type: "offline",
       prompt: "consent select_account",
@@ -108,7 +90,7 @@ export async function providerJson(url: string, init: RequestInit) {
   }
   return JSON.parse(Buffer.concat(parts).toString("utf8")) as unknown;
 }
-async function googleToken(parameters: Record<string, string>) {
+async function googleToken(app: GoogleApp, parameters: Record<string, string>) {
   return z
     .object({
       access_token: token,
@@ -119,8 +101,8 @@ async function googleToken(parameters: Record<string, string>) {
       await providerJson("https://oauth2.googleapis.com/token", {
         method: "POST",
         body: new URLSearchParams({
-          client_id: process.env.GOOGLE_CLIENT_ID!,
-          client_secret: process.env.GOOGLE_CLIENT_SECRET!,
+          client_id: app.clientId,
+          client_secret: app.clientSecret,
           ...parameters,
         }),
       }),
@@ -130,12 +112,12 @@ export async function exchange(
   id: GoogleId,
   code: string,
   verifier: string,
-  site?: string,
+  app: GoogleApp,
 ) {
-  const result = await googleToken({
+  const result = await googleToken(app, {
     code,
     code_verifier: verifier,
-    redirect_uri: callback(site),
+    redirect_uri: callback(),
     grant_type: "authorization_code",
   });
   if (result.scope !== googleScopes[id] || !result.refresh_token)
@@ -143,15 +125,31 @@ export async function exchange(
   return result.refresh_token;
 }
 
-export async function session(access: Access) {
-  if (!googleId(access.id)) return access;
-  const result = await googleToken({
+export async function session(
+  access: Access,
+  config: ProviderConfig,
+  serverClient: boolean,
+): Promise<Access> {
+  if (access.id === "meta-ads") return { ...access, meta: config["meta-ads"] };
+  if (
+    !googleId(access.id) ||
+    !config.google ||
+    (access.clientId
+      ? access.clientId !== config.google.clientId
+      : !serverClient)
+  )
+    throw Error("OAuth client changed");
+  const result = await googleToken(config.google, {
     refresh_token: access.key,
     grant_type: "refresh_token",
   });
   if (result.scope !== undefined && result.scope !== googleScopes[access.id])
     throw Error("Scope");
-  return { ...access, key: result.access_token };
+  return {
+    ...access,
+    key: result.access_token,
+    ads: access.id === "google-ads" ? config["google-ads"] : undefined,
+  };
 }
 
 export async function readGoogle(access: Access, check?: () => Promise<void>) {
@@ -251,24 +249,26 @@ function natural(value: unknown) {
 }
 function campaignApi(access: Access) {
   const { id, account, key } = access;
-  if (!adId(id) || !version(id)) throw Error("Provider");
+  if (!adId(id)) throw Error("Provider");
   digits.parse(account);
   const headers: Record<string, string> = { Authorization: "Bearer " + key };
-  if (id === "meta-ads")
-    return { headers, base: "https://graph.facebook.com/" + version(id) + "/" };
-  headers["developer-token"] = token.parse(
-    process.env.GOOGLE_ADS_DEVELOPER_TOKEN,
-  );
-  if (process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID)
-    headers["login-customer-id"] = digits.parse(
-      process.env.GOOGLE_ADS_LOGIN_CUSTOMER_ID,
-    );
+  if (id === "meta-ads") {
+    if (!access.meta) throw Error("Provider");
+    return {
+      headers,
+      base: "https://graph.facebook.com/" + access.meta.version + "/",
+    };
+  }
+  if (!access.ads) throw Error("Provider");
+  headers["developer-token"] = token.parse(access.ads.developerToken);
+  if (access.ads.manager)
+    headers["login-customer-id"] = digits.parse(access.ads.manager);
   headers["Content-Type"] = "application/json";
   return {
     headers,
     base:
       "https://googleads.googleapis.com/" +
-      version(id) +
+      access.ads.version +
       "/customers/" +
       account +
       "/",

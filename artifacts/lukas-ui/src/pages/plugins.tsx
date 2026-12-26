@@ -19,6 +19,13 @@ import {
   Store,
   X,
 } from "lucide-react";
+import {
+  ProviderSetup,
+  ManageSetup,
+  correctSite,
+  needsSetup,
+  type Setup,
+} from "@/components/provider-setup";
 import { Link } from "wouter";
 import { useLanguage } from "@/lib/i18n";
 import { Page } from "@/components/page";
@@ -111,6 +118,7 @@ type Remote = {
   enabled: boolean;
 };
 type Status = {
+  setup?: Setup;
   registry: boolean;
   servers: Remote[];
   plugins: Connection[];
@@ -215,6 +223,28 @@ function PluginPanel({
   const https =
     location.protocol === "https:" ||
     ["localhost", "127.0.0.1"].includes(location.hostname);
+  const setup = status.setup;
+  const siteMismatch =
+    !!setup && !studio && (google || !connection.ready) && !correctSite(setup);
+  async function saveSetup(target: string, body: Record<string, unknown>) {
+    if (busy) throw Error("Busy");
+    working(true);
+    setError(false);
+    setMessage("");
+    try {
+      await api("/setup/" + target, body);
+      await reload();
+      setMessage(
+        t(
+          body.remove
+            ? "App settings removed."
+            : "Saved. Choose a service to authorize access.",
+        ),
+      );
+    } finally {
+      working(false);
+    }
+  }
   const money = (cents: number | null, currency: string) =>
     cents === null
       ? "—"
@@ -379,25 +409,35 @@ function PluginPanel({
         {!connection.connected &&
           (studio && status.studioEnv ? (
             <p>{t("Manage this key in your server settings.")}</p>
-          ) : !connection.ready || !status.vault || !https ? (
+          ) : !status.vault || !https || siteMismatch ? (
             <div className="plugin-box">
-              <h3>{t("Server setup needed")}</h3>
-              {!https && <p>HTTPS</p>}
-              {!status.vault && <code>LUKAS_TRESOR_SCHLUESSEL</code>}
-              {!connection.ready && google && (
-                <>
-                  <code>
-                    LUKAS_PUBLIC_URL · GOOGLE_CLIENT_ID · GOOGLE_CLIENT_SECRET
-                  </code>
-                  <p>{t("Google redirect URI")}</p>
-                  <code>{location.origin}/api/plugins/google/callback</code>
-                </>
+              {!https && <p>{t("Open this dashboard over HTTPS.")}</p>}
+              {!status.vault && (
+                <p>
+                  {t("The operator must enable the encrypted vault first.")}{" "}
+                  <code>LUKAS_TRESOR_SCHLUESSEL</code>
+                </p>
               )}
-              {id === "google-ads" && (
-                <code>GOOGLE_ADS_VERSION · GOOGLE_ADS_DEVELOPER_TOKEN</code>
+              {siteMismatch && (
+                <p>
+                  {t(
+                    "Open the dashboard at its configured HTTPS address. Check LUKAS_PUBLIC_URL if it differs.",
+                  )}{" "}
+                  <code>{setup?.callback}</code>
+                </p>
               )}
-              {id === "meta-ads" && <code>META_ADS_VERSION</code>}
             </div>
+          ) : !connection.ready && setup ? (
+            <ProviderSetup
+              key={needsSetup(id, setup)}
+              id={id}
+              setup={setup}
+              save={saveSetup}
+            />
+          ) : !connection.ready ? (
+            <p>
+              {t("Update the dashboard and server together to finish setup.")}
+            </p>
           ) : (
             <form onSubmit={connect}>
               {ads && (
@@ -424,7 +464,7 @@ function PluginPanel({
                 </label>
               )}
               <button type="submit" className="primary">
-                {t(google ? "Continue with Google" : "Save encrypted access")}
+                {t(google ? "Connect with Google" : "Save encrypted access")}
               </button>
             </form>
           ))}
@@ -712,6 +752,9 @@ function PluginPanel({
                 )}
               </small>
             ))}
+        {setup && !studio && status.vault && (
+          <ManageSetup id={id} setup={setup} save={saveSetup} />
+        )}
       </fieldset>
     </dialog>
   );
@@ -930,7 +973,11 @@ export default function Plugins() {
           <ShieldCheck size={18} />
           {t("Choose what to connect. Review access before you start.")}
         </div>
-        {connected !== null && (
+        {(connected === "0" ||
+          (connected === "1" &&
+            status?.plugins.some(
+              (item) => item.id === params.get("app") && item.connected,
+            ))) && (
           <p role="status">
             {t(
               connected === "1"
@@ -1001,9 +1048,21 @@ export default function Plugins() {
                     ? state.lastRead
                       ? "Last successful read"
                       : "Configured"
-                    : state.ready && status.vault
-                      ? "Set up"
-                      : "Server setup needed";
+                    : !status.vault
+                      ? "Enable vault"
+                      : id !== "higgsfield" &&
+                          status.setup &&
+                          (id !== "meta-ads" || !state.ready) &&
+                          !correctSite(status.setup)
+                        ? "Check dashboard address"
+                        : state.ready
+                          ? id === "higgsfield" || id === "meta-ads"
+                            ? "Connect"
+                            : "Connect with Google"
+                          : status.setup &&
+                              needsSetup(id, status.setup) === "google"
+                            ? "Set up Google once"
+                            : "Set up";
                 return (
                   <button
                     key={id}

@@ -4,11 +4,11 @@ import { rateLimit } from "express-rate-limit";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Router, type Request, type RequestHandler } from "express";
 import { z } from "zod";
+import { callback, providerSettings, saveProvider } from "./provider-settings";
 import { browseRegistry, registryEnabled } from "./registry";
 import { decrypt, encrypt, vaultReady } from "../lib/vault";
 import {
   adId,
-  callback,
   campaigns,
   changeCampaign,
   digits,
@@ -228,12 +228,25 @@ export function personalPlugins(db: Store, gates: Gates) {
       return browseRegistry(req.body);
     }),
   );
+  owner.post(
+    "/plugins/setup/:provider",
+    ownerLimit,
+    route(async (req) => {
+      await guard();
+      return saveProvider(db, req.params.provider, req.body, req.get("origin"));
+    }),
+  );
   owner.get(
     "/plugins",
     ownerLimit,
     route(async () => {
-      const rows = (await db.query("SELECT * FROM lukas_personal_plugins", []))
-        .rows as unknown as Row[];
+      const { config, publicStatus } = await providerSettings(db);
+      const rows = (
+        await db.query(
+          "SELECT * FROM lukas_personal_plugins WHERE id NOT LIKE 'setup:%'",
+          [],
+        )
+      ).rows as unknown as Row[];
       const tools = await gates.studio().catch(() => []);
       const actions = await db.query(
         "SELECT id,provider,account,campaign,operation,outcome,detail,created_at FROM lukas_campaign_actions ORDER BY created_at DESC LIMIT 20",
@@ -244,6 +257,7 @@ export function personalPlugins(db: Store, gates: Gates) {
         [],
       );
       return {
+        setup: publicStatus,
         registry: registryEnabled(),
         servers: servers.rows,
         vault: vaultReady(),
@@ -257,7 +271,7 @@ export function personalPlugins(db: Store, gates: Gates) {
           const row = rows.find((r) => r.id === id);
           return {
             id,
-            ready: ready(id),
+            ready: ready(id, config),
             connected: !!row?.secret,
             revision: row?.revision ?? 0,
             lastRead: row?.last_read ?? null,
@@ -282,8 +296,10 @@ export function personalPlugins(db: Store, gates: Gates) {
     if (!enabled() || !vaultReady()) return void res.sendStatus(503);
     try {
       const id = plugin.parse(req.params.id);
+      await guard();
+      const { config } = await providerSettings(db);
       if (
-        !ready(id) ||
+        !ready(id, config) ||
         (id === "higgsfield" && process.env.HIGGSFIELD_API_KEY?.trim())
       )
         throw Error("Disabled");
@@ -296,14 +312,29 @@ export function personalPlugins(db: Store, gates: Gates) {
         const state = random(),
           verifier = random(),
           cookie = random();
-        const url = googleUrl(id, state, digest(verifier));
+        if (
+          !config.google ||
+          (req.get("origin") &&
+            req.get("origin") !== new URL(callback()).origin)
+        )
+          throw Error("Site");
+        const clientId = config.google.clientId;
+        const url = googleUrl(id, state, digest(verifier), config.google);
         await update(
           `UPDATE lukas_personal_plugins SET state_digest=$2,verifier=$3,expires_at=now()+interval '10 minutes'
           WHERE id=$1 AND secret IS NULL AND pending IS NULL`,
           [
             id,
             digest(state + ":" + cookie),
-            encrypt(JSON.stringify({ id, account, verifier })),
+            encrypt(
+              JSON.stringify({
+                id,
+                account,
+                verifier,
+                clientId,
+                redirect: callback(),
+              }),
+            ),
           ],
         );
         res.cookie(cookieName, cookie, {
@@ -330,7 +361,7 @@ export function personalPlugins(db: Store, gates: Gates) {
   // One fixed redirect, bound to the initiating browser, short-lived state and a PKCE verifier.
   oauth.get("/plugins/google/callback", callbackLimit, async (req, res) => {
     res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
-    let ok = false;
+    let connectedId: string | null = null;
     try {
       if (!enabled()) throw Error("Disabled");
       const state = z
@@ -344,7 +375,7 @@ export function personalPlugins(db: Store, gates: Gates) {
       if (!cookie) throw Error("Cookie");
       const proof = digest(state + ":" + cookie);
       const result = await db.query(
-        `UPDATE lukas_personal_plugins SET state_digest=NULL,expires_at=NULL,revision=revision+1
+        `UPDATE lukas_personal_plugins SET state_digest=NULL,revision=revision+1
         WHERE state_digest=$1 AND expires_at>now() AND secret IS NULL RETURNING id,verifier,revision`,
         [proof],
       );
@@ -356,22 +387,45 @@ export function personalPlugins(db: Store, gates: Gates) {
         path: "/",
       });
       const row = result.rows[0];
-      const { id, account, verifier } = JSON.parse(
+      const { id, account, verifier, clientId, redirect } = JSON.parse(
         decrypt(String(row.verifier)),
       );
-      if (row.id !== id || !googleId(id) || !ready(id)) throw Error("Invalid");
+      const { config } = await providerSettings(db);
+      if (
+        row.id !== id ||
+        !googleId(id) ||
+        !ready(id, config) ||
+        !config.google ||
+        clientId !== config.google.clientId ||
+        redirect !== callback()
+      )
+        throw Error("Invalid");
       await guard();
-      const key = await exchange(id, bytes(req.query.code), verifier);
-      await update(
-        `UPDATE lukas_personal_plugins SET secret=$2,verifier=NULL,revision=revision+1
-        WHERE id=$1 AND secret IS NULL AND state_digest IS NULL AND revision=$3`,
-        [id, encrypt(JSON.stringify({ id, key, account })), row.revision],
+      const key = await exchange(
+        id,
+        bytes(req.query.code),
+        verifier,
+        config.google,
       );
-      ok = true;
+      await update(
+        `UPDATE lukas_personal_plugins SET secret=$2,verifier=NULL,expires_at=NULL,revision=revision+1
+        WHERE id=$1 AND secret IS NULL AND state_digest IS NULL AND expires_at>now() AND revision=$3`,
+        [
+          id,
+          encrypt(JSON.stringify({ id, key, account, clientId })),
+          row.revision,
+        ],
+      );
+      connectedId = id;
     } catch {
       /* Never echo provider text, authorization codes or credentials. */
     }
-    res.redirect(303, ok ? "/plugins?connected=1" : "/plugins?connected=0");
+    res.redirect(
+      303,
+      connectedId
+        ? "/plugins?connected=1&app=" + encodeURIComponent(connectedId)
+        : "/plugins?connected=0",
+    );
   });
   owner.post(
     "/plugins/:id/disconnect",
@@ -392,10 +446,15 @@ export function personalPlugins(db: Store, gates: Gates) {
     ownerLimit,
     route(async (req) => {
       const id = plugin.parse(req.params.id);
-      if (!ready(id) || id === "higgsfield") throw Error("Unsupported");
+      const { config, publicStatus } = await providerSettings(db);
+      if (!ready(id, config) || id === "higgsfield") throw Error("Unsupported");
       const row = await get(id);
       await guard();
-      const access = await session(open(row));
+      const access = await session(
+        open(row),
+        config,
+        publicStatus.google.source === "server",
+      );
       await guard();
       const data = adId(id)
         ? { campaigns: await campaigns(access), account: access.account }
@@ -408,9 +467,15 @@ export function personalPlugins(db: Store, gates: Gates) {
     }),
   );
   async function current(row: Row, id: string, auto = false) {
-    if (!adId(row.id) || !ready(row.id) || row.pending) throw Error("Blocked");
+    const { config, publicStatus } = await providerSettings(db);
+    if (!adId(row.id) || !ready(row.id, config) || row.pending)
+      throw Error("Blocked");
     await guard(auto);
-    const access = await session(open(row));
+    const access = await session(
+      open(row),
+      config,
+      publicStatus.google.source === "server",
+    );
     await guard(auto);
     const list = await campaigns(access, id);
     if (list.length !== 1 || list[0].id !== id) throw Error("Unknown");

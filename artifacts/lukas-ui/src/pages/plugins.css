@@ -333,3 +333,36 @@
 .registry-item code {
   font-size: 13px;
 }
+
+.plugin-setup ol {
+  list-style: decimal;
+  padding-inline-start: 1.3rem;
+}
+.plugin-setup li + li {
+  margin-top: 8px;
+}
+.plugin-setup code {
+  user-select: all;
+  padding: 10px;
+  background: var(--hd-card);
+  border-radius: 12px;
+}
+.plugin-setup :is(input, a, button, code) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.plugin-setup input[type="file"] {
+  overflow: hidden;
+}
+.plugin-setup summary {
+  padding-block: 10px;
+  cursor: pointer;
+}
+.plugin-setup[open] > button {
+  margin-top: 8px;
+}
+.plugin-panel header {
+  z-index: 1;
+}
