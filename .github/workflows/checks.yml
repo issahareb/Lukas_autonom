@@ -277,8 +277,14 @@ jobs:
         run: |
           bash -n scripts/ubuntu-readiness.sh
           node services/enterprise/build.mjs
-          node artifacts/api-server/bench/regression/company-rehearsal.mjs
-          node artifacts/api-server/bench/regression/learning-transfer.mjs
+          proof=$(mktemp -d)
+          node artifacts/api-server/bench/regression/company-rehearsal.mjs > "$proof/company.jsonl"
+          node artifacts/api-server/bench/regression/learning-transfer.mjs > "$proof/learning.jsonl"
+          node scripts/verify-readiness.mjs "$proof" smoke
+          if node scripts/verify-readiness.mjs "$proof" month 2>/dev/null; then
+            echo "Smoke evidence cannot establish a full month"
+            exit 1
+          fi
           node artifacts/api-server/bench/regression/semantic-storage.mjs
       - name: Memory retrieval, stale facts and abstention
         env:

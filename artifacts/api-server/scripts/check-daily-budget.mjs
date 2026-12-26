@@ -1,13 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/*
- * Check the cost limit per day — and most importantly, it brakes the right thing. There was only one
- * budget per train so far. A train can be disciplined and still run forty-eight times a day; the
- * bill comes from the sum. Three things, and the third is what usually fails: 1 it counts over
- * restarts (database instead of memory); 2 it brakes autonomous runs. It does NOT slow down Anna's
- * own requests, and not the local model. A border that locks out the owner or prevents free work is
- * shut down at the first anger — and then there's no more.
- */
+// Verify cumulative daily accounting, pauses and explicit exemptions.
 import { build } from "esbuild";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -80,7 +73,7 @@ check("Areas remain separate", globalThis.__zeilen.filter(z => z.model === "gpt-
 check("Budget combines the same model across areas", (await dailyTotal()).jeModell.filter(z => z.model === "gpt-5.6").length === 1);
 check("Budget sum includes all areas", (await dailyTotal()).tokens === 2186);
 
-// Strategy skills gemstone — concept structure
+// Free local calls stay outside the billable total.
 {
   const beforeValue = (await dailyTotal()).tokens;
   await recordTag({ provider: "local", model: "lokal", rein: 999999, raus: 999999 });
@@ -116,12 +109,9 @@ delete process.env.LUKAS_TAGESBUDGET_STOPP;
 
 process.env.LUKAS_TAGESBUDGET_STOPP = "1000";
 {
-  check("with set stop, the autonomous barrel is braked", (await budgetTor({ istBetreiber: false })).weiter === false);
-  /*
-   * The most important line: Anna is NOT locked out. A border that hits the owner is switched off at
-   * the first trouble — and then there is no more.
-   */
-  check("Anna's own request continues", (await budgetTor({ istBetreiber: true })).weiter === true);
+  check("The daily stop pauses new autonomous work", (await budgetTor({ istBetreiber: false })).weiter === false);
+  // The token pause exempts direct operator turns.
+  check("Operator requests remain available", (await budgetTor({ istBetreiber: true })).weiter === true);
   check("and the message indicates the number and limit", /1\.000|1000/.test((await budgetTor({ istBetreiber: false })).grund ?? ""));
 }
 
@@ -130,7 +120,7 @@ check("Far below the limit, everything is normal", (await budgetTor({ istBetreib
 delete process.env.LUKAS_TAGESBUDGET_STOPP;
 delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
 
-// Skills Strategy Gemstone — Concept wafer – ÷ • Protein
+// The dashboard still renders if the usage query fails.
 {
   const brokenValue = { get: () => { throw new Error("DB weg"); } };
   globalThis.__zeilen = new Proxy([], brokenValue);
@@ -184,4 +174,4 @@ delete process.env.LUKAS_TAGESBUDGET_WARNUNG;
 }
 
 if (errorValue > 0) process.exit(1);
-console.log("OK — daily budget: counts over restarts, brakes autonomous runs, not Anna and not the local model.");
+console.log("OK — daily budget: cumulative usage, unattended stops and operator exemptions.");

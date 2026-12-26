@@ -5,14 +5,25 @@ import { Check, Copy, ThumbsUp, ThumbsDown, Loader2 } from "lucide-react";
 import { repliedAnswers } from "@/components/clarification";
 import { useT } from "@/lib/i18n";
 
+function webLink(part: string) {
+  if (!/^https?:\/\//i.test(part) || /[<>"'\\\p{Cc}]/u.test(part)) return null;
+  try {
+    const url = new URL(part);
+    if (url.username || url.password) return null;
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function renderWithLinks(text: string) {
-  return text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
-    /^https?:\/\//.test(part) ? (
-      <a key={i} href={part} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2 break-all hover:opacity-80">
-        {part}
-      </a>
-    ) : <span key={i}>{part}</span>,
-  );
+  return text.split(/(https?:\/\/[^\s]+)/gi).map((part, i) => {
+    const href = webLink(part);
+    if (!href) return <span key={i}>{part}</span>;
+    return <a key={i} href={href} target="_blank" rel="noopener noreferrer" className="text-foreground underline underline-offset-2 break-all hover:opacity-80">
+      {part}
+    </a>;
+  });
 }
 
 /** An answer to a card shows only what was answered. */
