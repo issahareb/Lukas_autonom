@@ -1,31 +1,51 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { pool } from "@workspace/db";
+import { db } from "@workspace/db";
+import { sql } from "drizzle-orm";
 
-/** Exact search across live JSONB embeddings. Keep candidate selection inside
- * Postgres, including on installations without a vector extension. The scan
- * costs O(rows × dimensions), but only the best IDs cross the wire.
- */
+/** Return candidate IDs only. Retrieval rechecks the original embedding,
+ * identity, validity and evidence before admitting any result to a prompt.
+ * No DDL or extension installation takes place on a user request. */
 export async function semanticCandidates(query: number[]): Promise<number[]> {
   const norm = Math.sqrt(query.reduce((sum, v) => sum + v * v, 0));
   if (!Number.isFinite(norm) || !norm) return [];
-  const { rows } = await pool.query<{ id: number }>(
-    `SELECT m.id FROM lukas_memories m
-     CROSS JOIN LATERAL (
-       SELECT sum(v * ($1::float8[])[i]) / nullif(sqrt(sum(v * v)),0) AS similarity
-       FROM (
-         SELECT ord::int AS i,
-                CASE WHEN jsonb_typeof(item)='number' THEN item::float8 END AS v
-         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(m.embedding)='array'
-              THEN m.embedding ELSE '[]'::jsonb END) WITH ORDINALITY AS e(item,ord)
-       ) components
-       HAVING count(v) = $2
-     ) ranked
-     WHERE m.gueltig_bis IS NULL AND m.embedding IS NOT NULL
-       AND CASE WHEN jsonb_typeof(m.embedding)='array' THEN jsonb_array_length(m.embedding) END = $2
-       AND ranked.similarity >= 0.72
-     ORDER BY ranked.similarity DESC, m.id DESC LIMIT 40`,
-    [query.map(v => v / norm),query.length],
-  );
-  return rows.map(row => row.id);
+  const normalized = query.map(v => v / norm);
+  return db.transaction(async tx => {
+    // Limit this optional scan, respecting a stricter operator timeout. A
+    // cancelled statement rolls back here, outside other memory lookups.
+    await tx.execute(sql`
+      SELECT set_config('statement_timeout', least(nullif(setting::int,0),2000)::text,true)
+      FROM pg_settings WHERE name = 'statement_timeout'`);
+    const native = await tx.execute(sql`
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid = 'lukas_memories'::regclass
+        AND attname = 'retrieval_vector' AND attgenerated = 's'
+        AND atttypid = to_regtype('public.vector') AND NOT attisdropped`);
+    const result = native.rows.length
+      ? await tx.execute<{id:number}>(sql`
+          SELECT id FROM (
+            SELECT id, CASE WHEN public.vector_dims(retrieval_vector) = ${query.length}
+              THEN retrieval_vector OPERATOR(public.<=>) ${JSON.stringify(normalized)}::public.vector
+            END AS distance
+            FROM lukas_memories WHERE gueltig_bis IS NULL AND retrieval_vector IS NOT NULL
+          ) candidates
+          WHERE distance <= 0.28001
+          ORDER BY distance, id DESC LIMIT 40`)
+      : await tx.execute<{id:number}>(sql`
+          SELECT m.id FROM lukas_memories m
+          CROSS JOIN LATERAL jsonb_to_record(jsonb_build_object('vec',
+            CASE WHEN jsonb_typeof(m.embedding) = 'array' THEN
+              CASE WHEN jsonb_array_length(m.embedding) = ${query.length}
+                AND NOT (m.embedding @? '$[*] ? (@.type() != "number")')
+                THEN m.embedding END
+            END)) AS k(vec float8[])
+          CROSS JOIN LATERAL (
+            SELECT sum(v*w) / nullif(sqrt(sum(v*v)),0) AS similarity
+            FROM unnest(k.vec, ${sql.param(normalized)}::float8[]) AS components(v,w)
+          ) ranked
+          WHERE m.gueltig_bis IS NULL AND jsonb_typeof(m.embedding) = 'array'
+            AND ranked.similarity >= 0.72
+          ORDER BY ranked.similarity DESC, m.id DESC LIMIT 40`);
+    return result.rows.map(row => row.id);
+  });
 }

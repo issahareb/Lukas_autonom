@@ -89,3 +89,39 @@ successful cutover after physical host loss.
 4. Record the reviewer, date, scope, limitations, failures and follow-up
    owner. Report sensitive findings through the [security policy](../../SECURITY.md).
    An external assessor and a real backup custodian must verify their own work.
+
+## Scaling semantic candidate selection
+
+The optional lookup uses a transaction-local statement timeout of at most
+two seconds on PostgreSQL. If it times out, the caller keeps the other
+candidates, including recent vectors, and logs a warning. A relevant older
+record may then be missed. The timeout covers the SQL statement, excluding
+connection wait, embedding generation and the rest of the response.
+
+The portable JSONB path requires no new column. Large installations can
+avoid unpacking every JSON number for every query by using a stored
+pgvector column. Both paths apply cosine similarity and recheck the
+selected records against their current source data. The optional column
+uses more disk and backup space. It also contains sensitive derived data.
+
+1. Test on a disposable PostgreSQL copy with pgvector available in the
+   public schema. Check the real dimensions, malformed vectors, restore
+   environment and reserved maintenance window with the database owner.
+2. Review [the optional DDL](optional-memory-vector.sql). It locks and rewrites
+   the table. The application never installs extensions or executes the file.
+   Deploy it only after backup, restore rehearsal and explicit operator approval.
+   The app detects the generated column automatically. Removing that extra
+   column in a planned maintenance window restores the portable search path.
+3. Rehearse both modes with a loopback test admin URL. The second command
+   creates the extension in a new disposable database and requires the
+   pgvector package on that test server. No product database is involved.
+
+```sh
+node artifacts/api-server/bench/regression/semantic-storage.mjs
+node artifacts/api-server/bench/regression/semantic-storage.mjs --vector
+```
+
+The native fixture uses 10,000 synthetic distractors with 1,024 dimensions.
+It also checks an embedding update, retirement, invalid data and isolation
+of the timeout. The printed time is a single local lookup. Results on real
+hardware and workloads will vary.
