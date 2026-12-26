@@ -61,7 +61,7 @@ if (process.argv[2] !== "worker") {
     globalThis.fetch=async (url,opts)=>{
       assert.equal(String(url),"https://api.twilio.com/2010-04-01/Accounts/fake/Calls.json");
       calls.push(opts.body.get("To"));
-      return Response.json({sid:"fixture",to:call.nummer,status:"queued"});
+      return Response.json({sid:"fixture",to:opts.body.get("To"),status:"queued"});
     };
     Object.assign(process.env,{TWILIO_ACCOUNT_SID:"fake",TWILIO_AUTH_TOKEN:"fake",TWILIO_NUMMER:"+12025550144",OPENAI_PROJECT_ID:"fake"});
     const {executeLukasTool}=await import("../../src/lib/lukas-tools.ts");
@@ -87,7 +87,11 @@ if (process.argv[2] !== "worker") {
     await execute(voiceCall,"another-session");
     await execute(voiceCall,scope,-56);
     assert.equal(calls.length,1);
-    await Promise.all([execute(),execute()]);
+    const {executeVoiceCard}=await import("../../src/lib/lukas-brain.ts");
+    const start=()=>executeVoiceCard(offered,scope,-55,new AbortController().signal);
+    const voiceResults=await Promise.all([start(),start()]);
+    assert.equal(voiceResults.filter(r=>r.includes("Anruf gestartet")).length,1);
+    assert.equal(voiceResults.filter(r=>r.includes("nicht bestätigt") && !r.includes("Anruf gestartet")).length,1);
     assert.deepEqual(calls,[call.nummer,voiceCall.nummer]);
     assert.equal((await q("SELECT status FROM lukas_approvals WHERE id=$1",[offered.id])).rows[0].status,"used");
     const {voiceChallenge,confirmsVoice}=await import("../../src/lib/ai/voice-approval.ts");
