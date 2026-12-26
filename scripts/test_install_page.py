@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+# SPDX-License-Identifier: AGPL-3.0-only
 """Run with Playwright and Chromium. No network or Docker needed."""
 from pathlib import Path
 import os
@@ -32,5 +34,11 @@ with sync_playwright() as pw:
         page.select_option("#access", "local")
         assert "DOMAIN" not in command.inner_text()
         assert "127.0.0.1:443" in page.inner_text("#status")
+        page.evaluate("Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.copied=t}}})")
+        page.click("#copy")
+        assert page.evaluate("window.copied") == command.inner_text()
+        page.evaluate("() => {navigator.clipboard.writeText=async()=>{throw Error()}}")
+        page.click("#copy")
+        assert page.evaluate("getSelection().toString()") == command.inner_text()
         page.close()
     browser.close()
