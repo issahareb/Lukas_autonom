@@ -94,3 +94,25 @@ cover retrieval windows, failed or incomplete data and booking counts.
 PostgreSQL integration tests exercise real storage and roll back synthetic
 analytics events. The tests use simulated models and phone providers.
 End-to-end audio and provider delivery still require a separately approved call.
+
+## Spoken approval in the private dashboard
+
+This is separate from phone access. Only the authenticated private WebRTC session
+can offer a spoken approval. Public widgets and SIP calls never receive that capability.
+Use a private room or headphones. Anyone who can hear the code and reach the
+active microphone could respond. There is no speaker identification.
+
+For a single short call request, SMS, single-recipient email or callback in a
+specified number of minutes, listen to the entire German readback. Verify the
+destination and content. Say **Freigabe** followed by the four digits separately
+within 90 seconds of challenge creation. A bare yes does not authorize anything.
+A different reply ends the spoken attempt. Deny any unwanted pending card in
+the dashboard. Check the action history before retrying an uncertain outcome.
+
+The backend checks the Live output transcript against the review before
+accepting the next delegated input transcript. This cannot prove audible playback.
+Transcription differences, overlapping audio, multiple drafts, unsupported fields,
+long messages and expired codes can require manual review. Use international
+numbers. Callback contacts must already allow calls. Payments, arbitrary plugin
+operations and critical permissions are outside the voice approval list.
+The provider still processes live audio and transcripts.

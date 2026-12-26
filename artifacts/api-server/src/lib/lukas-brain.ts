@@ -65,7 +65,25 @@ function errorReason(err: unknown): string {
   return errorText(err).slice(0, 300);
 }
 
+/** Replay only the server-held draft. Never ask a model to rebuild an approved action. */
+export async function executeVoiceCard(card: import("./ai/voice-approval").VoiceCard, scope: string,
+  conversationId: number, signal: AbortSignal): Promise<string> {
+  const receiptBook = createReceiptBook({task:"voice:"+card.id,actor:"owner"});
+  await executeLukasTool(card.tool,card.input,{voice:{scope,redeem:card.id},conversationId,signal,receiptBook});
+  const proof = receiptBook.current()[0];
+  if (proof && !["accepted","started","scheduled"].includes(proof.status))
+    return "Ergebnis unklar. Bitte vor einem neuen Versuch den Verlauf prüfen.";
+  switch (proof?.kind) {
+    case "call": return "Anruf gestartet. Die Verbindung ist noch nicht bestätigt.";
+    case "sms": return "Der SMS-Dienst hat die Nachricht angenommen. Zustellung noch offen.";
+    case "email": return "Der Mailserver hat die E-Mail angenommen. Zustellung noch offen.";
+    case "callback": return "Der Rückruf wurde eingeplant.";
+    default: return "Ausführung nicht bestätigt. Bitte vor einem neuen Versuch den Verlauf prüfen.";
+  }
+}
+
 export async function runLukasTurn(opts: {
+  voice?: import("./ai/voice-approval").VoiceContext;
   quelle?: UsageSource;
   /** Stable private job scope for restart recovery, e.g. autonomy. */
   progressKey?: string;
@@ -257,6 +275,7 @@ export async function runLukasTurn(opts: {
           lease,
           child,
           receiptBook,
+          voice: opts.voice,
           rawUserMessage: opts.userText,
           turnStartedAt,
           progressKey: opts.progressKey,

@@ -75,6 +75,36 @@ if (process.argv[2] !== "worker") {
     assert.equal(calls.length,1);
     assert.equal(await count(),3);
     assert.equal(await approvedCall(dispatchId,1),null);
+    const voiceCall={...call,nummer:"+12025550125"};
+    let offered;
+    const scope="private-voice-a";
+    await executeLukasTool("ruf_an",voiceCall,{conversationId:-55,voice:{scope,offer:c=>{offered=c;}}});
+    assert.ok(offered?.id);
+    assert.equal(calls.length,1);
+    const execute=(args=voiceCall,session=scope,id=-55)=>executeLukasTool("ruf_an",args,
+      {conversationId:id,voice:{scope:session,redeem:offered.id}});
+    await execute({...voiceCall,anlass:"Another purpose"});
+    await execute(voiceCall,"another-session");
+    await execute(voiceCall,scope,-56);
+    assert.equal(calls.length,1);
+    await Promise.all([execute(),execute()]);
+    assert.deepEqual(calls,[call.nummer,voiceCall.nummer]);
+    assert.equal((await q("SELECT status FROM lukas_approvals WHERE id=$1",[offered.id])).rows[0].status,"used");
+    const {voiceChallenge,confirmsVoice}=await import("../../src/lib/ai/voice-approval.ts");
+    for (const [tool,input] of [["email_send",{to:"a@example.invalid",subject:"Order",body:"Test"}],
+        ["send_sms",{an:voiceCall.nummer,text:"Test"}],["plane_rueckruf",{...voiceCall,in_minuten:10}]]) {
+      const item={id:5,tool,input};
+      const review=voiceChallenge([item]);
+      assert.ok(review);
+      const rows=[{role:"assistant",text:review.review,startMs:0,endMs:100},
+        {role:"user",text:"Freigabe "+review.code,startMs:120,endMs:180}];
+      assert.ok(confirmsVoice(review,rows));
+      assert.ok(!confirmsVoice({...review,expires:0},rows));
+      assert.ok(!confirmsVoice(review,[rows[0],{...rows[1],startMs:50}]));
+      assert.equal(voiceChallenge([item,item]),undefined);
+      assert.equal(voiceChallenge([{...item,input:{...input,hidden:true}}]),undefined);
+      assert.equal(voiceChallenge([{...item,tool:"mcp_call"}]),undefined);
+    }
     console.log("PASS mock outbound call, exactly one dispatch");
     console.log("PASS concurrent request and one-off approval, exact payload, expiry and scope");
   } finally { await pool.end(); }
