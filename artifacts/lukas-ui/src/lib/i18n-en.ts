@@ -5,6 +5,15 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "Freigaberegeln testen": "Preview approval rules",
+  "Hier prüfst du offene Anfragen. Es wird keine Regel gespeichert. Jede Aktion braucht weiterhin deine Freigabe.": "Test pending requests here. No rule is saved and every action still requires approval.",
+  "Die Vorschau zählt E-Mails an einen internen Empfänger oder Bestellungen in Euro mit passendem Händler, Konto und Gesamtbetrag bis zum Limit.": "Match a single internal email recipient or a EUR order with the specified merchant, account and total limit.",
+  "Exakte E-Mail-Domain": "Exact email domain",
+  "Händlerkennung": "Merchant ID",
+  "Konto beim Händler": "Merchant account ID",
+  "Höchstbetrag pro Bestellung in Euro": "Maximum order total in EUR",
+  "Gib einen positiven Betrag mit bis zu zwei Nachkommastellen ein.": "Enter a positive amount with up to two decimal places.",
+  "Passende Anfragen": "Matching requests",
   "Videoanalyse": "Review mode for video",
   "Überblick · Bildauswahl": "Overview · sampled frames",
   "Präzision · alle Bilder": "Precision · every frame",
