@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { libPhoneStatusMessages as localizedCopy } from "../locales/de";
+import { libPhoneMessages, libPhoneStatusMessages as localizedCopy } from "../locales/de";
 import { randomUUID } from "node:crypto";
 import { db, phoneCalls, messages, conversations, type PhoneCall } from "@workspace/db";
 import { and, desc, eq, gte, ilike, lt, or, sql } from "drizzle-orm";
@@ -61,12 +61,15 @@ export async function updateCall(contextId: string, patch: Partial<Pick<PhoneCal
     newValue.ergebnis = callResult(newValue);
     await tx.update(phoneCalls).set({ ...patch, zielStatus: newValue.zielStatus, sipStatus: newValue.sipStatus,
       liveBereit: newValue.liveBereit, ergebnis: newValue.ergebnis, updatedAt: new Date() }).where(eq(phoneCalls.id, old.id));
-    if (old.ergebnis !== newValue.ergebnis && newValue.ergebnis !== "klingelt" && old.conversationId) {
+    // The carrier may report completion before the live session saves its reason.
+    const mailbox = newValue.detail === libPhoneMessages.detailSaveEndMailboxDetectedCallTerminated;
+    const firstMailbox = mailbox && old.detail !== newValue.detail;
+    if ((firstMailbox || old.ergebnis !== newValue.ergebnis) && newValue.ergebnis !== "klingelt" && old.conversationId) {
       // Conversation may have been deleted while the call was running.
       const [chat] = await tx.select({ id: conversations.id }).from(conversations)
         .where(eq(conversations.id, old.conversationId)).for("key share");
       if (chat) await tx.insert(messages).values({ conversationId: chat.id, role: "assistant",
-        content: localizedCopy.updateCallCall(`${old.nummer}`, `${CALL_LABEL[newValue.ergebnis] ?? newValue.ergebnis}`, `${newValue.dauer != null ? ` Dauer: ${newValue.dauer} Sekunden.` : ""}`, `${newValue.ergebnis === "angenommen" ? localizedCopy.possiblyVoicemail : ""}`) });
+        content: localizedCopy.updateCallCall(`${old.nummer}`, `${mailbox ? libPhoneMessages.detailSaveEndMailboxDetectedCallTerminated.replace(/\.$/, "") : CALL_LABEL[newValue.ergebnis] ?? newValue.ergebnis}`, `${newValue.dauer != null ? ` Dauer: ${newValue.dauer} Sekunden.` : ""}`, `${newValue.ergebnis === "angenommen" ? localizedCopy.possiblyVoicemail : ""}`) });
     }
   });
 }
