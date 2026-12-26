@@ -221,7 +221,7 @@ function startManaged(
   }
   if (transport === "sip") state.phone = new PhoneConversation(reason => {
     void terminateSession(state, reason).catch(() => {});
-  });
+  }, options.telefonPeer?.richtung !== "eingehend");
   sessions.set(id, state);
   if (transport === "sip") recordPhoneSession(id, options.telefonKontextId ?? id);
   persistUsage(state);
