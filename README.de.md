@@ -2,18 +2,34 @@
 
 [English](README.md) · Deutsch
 
-L.U.K.A.S. ist ein selbst gehosteter KI-Agent für wiederkehrende Aufgaben.
-Du gibst ihm ein Ziel, verbindest ein Modell und legst fest, was du freigeben
-willst. Er kann Antworten nachverfolgen, Dokumente bearbeiten und Kundenanfragen
-im Chat oder am Telefon betreuen. Im Dashboard siehst du Aktionen, Kosten
-und anstehende Entscheidungen.
+L.U.K.A.S. ist ein selbst gehosteter KI-Agent, der Werkzeugaufrufe anhand von [Freigaberegeln](artifacts/api-server/src/lib/policy.ts) im Code prüft.
+Erlebe, wie die Bestellung bei R3 stoppt, übernimm den Browser und entscheide, ob der Agent einmal klicken darf.
 
-> **Beispiel** · „Gleiche jeden Montag offene Anfragen mit unserer Preisliste ab.
-> Entwirf Antworten, markiere fehlende Preise und warte vor jeder E-Mail auf meine Freigabe.“
+**[30-Sekunden-Demo ansehen](docs/demo/approval.mp4?raw=true)** · [Lokal testen](#testbestellung) · [Installation](#betrieb) · [Ergebnisse](#benchmark-ergebnisse) · [Grenzen](#aktuelle-grenzen)
 
-Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max und gemieteten Servern.
+![Offene Bestellung in der lokalen Freigabedemo](docs/demo/checkout.jpg)
 
-[Installation](#betrieb) · [Funktionen](#was-er-kann) · [Ergebnisse](#benchmark-ergebnisse) · [Unabhängige Prüfung](#unabhängige-prüfung) · [Grenzen](#aktuelle-grenzen)
+## Testbestellung
+
+Führe diese Befehle in einer frischen Kopie des Repositorys mit Node.js 22.21 oder neuer und npm 10 oder neuer aus. Die ersten beiden laden Abhängigkeiten herunter. Du brauchst weder Docker noch Konto, Modellschlüssel oder Zahlungsdaten.
+
+```bash
+npm ci --no-audit --no-fund
+npx playwright install chromium
+npm run demo:approval
+```
+
+Öffne die angezeigte lokale Adresse. Wähle **Bestellung anfragen → Browser übernehmen** und prüfe die Lieferdetails. Bei Ablehnung bleibt der Bestellzähler auf null. Bei einmaliger Freigabe siehst du einen Eintrag im [Aktionsprotokoll](artifacts/api-server/src/lib/action-ledger.ts).
+
+Die Anfrage und der Shop sind vorgegeben. Die [Demo](scripts/approval-demo/README.de.md) nutzt die echte Freigabelogik, die Entscheidungsrouten und Chromium mit einer temporären Datenbank. Der **E-Mail-Test** vergleicht denselben Rückrufvorschlag mit und ohne Quellenmarker. Er prüft die Berechtigung, ohne jemanden anzurufen.
+
+[Funktionen](#was-er-kann) · [Unabhängige Prüfung](#unabhängige-prüfung)
+
+## Kosten pro gelöster Programmieraufgabe
+
+![Claw-SWE-Bench Modellkosten pro gelöster Aufgabe und Lösungsquoten](docs/demo/costs.png)
+
+**0,0903 USD je Lösung** nach Benchmark-Tarif. In einem eigenen Lauf ergab die Erstwertung 270/350. Die Nachprüfung unveränderter Patches erhöhte die Zahl auf 277/350. Für die anderen Systeme stehen Mittelwerte aus drei Läufen. OpenRouter meldete 16,07 USD für dieselben Anfragen. Nach Benchmark-Tarif ergeben sich 24,37 USD. Beides ohne Hosting. [Berechnung und Grenzen](docs/benchmark-costs.md)
 
 ## Benchmark-Ergebnisse
 
