@@ -15,6 +15,16 @@ Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max 
 
 [Installation](#betrieb) · [Funktionen](#was-er-kann) · [Ergebnisse](#benchmark-ergebnisse) · [Unabhängige Prüfung](#unabhängige-prüfung) · [Grenzen](#aktuelle-grenzen)
 
+## Für unabhängige Prüfer und Pilotbetriebe
+
+**Fraunhofer FIT und andere Prüfstellen** · [Prüfvorschlag als PDF auf Deutsch](docs/evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](docs/evaluation/LUKAS-Evaluation-EN.pdf)
+
+**Technische Prüfer** · [Prüfkit mit Protokollen und leeren Bewertungsbögen](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [Prüfablauf und Grenzen](docs/evaluation/README.de.md)
+
+**Pilotbetriebe** · [Mit Zeitaufwand, Fehlern und Kosten den betrieblichen Nutzen prüfen](docs/engineering/BUSINESS-PILOT.md)
+
+Die Unterlagen stammen vom Projektteam. Eine unabhängige Beurteilung durch Fraunhofer FIT steht aus.
+
 ## Benchmark-Ergebnisse
 
 **21. Dezember 2026 · Eigene Messungen.** Der Name führt jeweils zum Bericht.
@@ -116,7 +126,7 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal im Alltag
 
-- **[Plugins entdecken](artifacts/lukas-ui/PLUGINS.md).** Durchsuche das offizielle MCP-Register, prüfe die Domain und gib Werkzeuge einzeln frei. Integriert sind Metadaten aus Gmail und Drive, Higgsfield im Studio sowie Google Ads und Meta Ads. Kampagnenänderungen sind standardmäßig aus.
+- **[Plugins entdecken](artifacts/lukas-ui/PLUGINS.md).** Durchsuche das offizielle MCP-Register, prüfe die Domain und gib Werkzeuge einzeln frei. Integriert sind Metadaten aus Gmail und Drive, Higgsfield im Studio sowie Google Ads und Meta Ads. Kampagnenänderungen sind standardmäßig aus. [Google am iPhone oder PC verbinden · DE/EN](artifacts/lukas-ui/PLUGINS.md#connect-google-on-an-iphone-or-desktop).
 - **[Startseite anpassen](artifacts/lukas-ui/HOME_WIDGETS.md).** Sortiere Widgets, öffne Vorschläge und prüfe Einnahmen und Werbekennzahlen per CSV oder optionaler automatischer Übertragung. Die Karten können keine Anzeigen oder Budgets ändern.
 - **[Medien sichern oder umwandeln](docs/engineering/MEDIA-EXPORT.md).** Füge im persönlichen Chat einen öffentlichen Videolink ein oder hänge einen eigenen Clip an. Speichere das Original, MP3, M4A oder MP4 ohne Modellaufruf. Bei YouTube, TikTok und Instagram muss eine direkt zugängliche Datei zum Download freigegeben sein.
 - **[Video analysieren](docs/engineering/VIDEO-ANALYSIS.md).** Hänge im persönlichen Chat bis zu 128 MiB an. Wähle eine Bildauswahl, alle Bilder oder eine Detailansicht mit Ausschnitt. Lukas übergibt jede Tonspur vollständig und zeigt den Fortschritt für Bild und Ton. Dabei können viele kostenpflichtige Modellaufrufe entstehen.

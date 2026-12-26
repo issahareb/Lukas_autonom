@@ -14,6 +14,16 @@ Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented
 
 [Install](#running-it) · [Capabilities](#what-it-can-do) · [Results](#benchmark-results) · [Independent review](#independent-review) · [Limits](#current-limits)
 
+## For independent reviewers and pilot companies
+
+**Fraunhofer FIT and other evaluators** · [Evaluation proposal in German (PDF)](docs/evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](docs/evaluation/LUKAS-Evaluation-EN.pdf)
+
+**Technical reviewers** · [Review kit with logs and blank score sheets](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [Procedure and limitations](docs/evaluation/README.md)
+
+**Pilot companies** · [Measure time, errors and costs to evaluate business impact](docs/engineering/BUSINESS-PILOT.md)
+
+The project team prepared these materials. Independent evaluation by Fraunhofer FIT remains open.
+
 ## Benchmark results
 
 **21 December 2026 · Self-reported.** Select a benchmark to open its report.
@@ -111,7 +121,7 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal in practice
 
-- **[Explore plugins](artifacts/lukas-ui/PLUGINS.md).** Browse compatible remote services in the official MCP Registry. Check the publisher domain, connect and grant individual tools. Built-in panels cover Gmail and Drive metadata, Higgsfield Studio, Google Ads and Meta Ads. Campaign changes are off by default.
+- **[Explore plugins](artifacts/lukas-ui/PLUGINS.md).** Browse compatible remote services in the official MCP Registry. Check the publisher domain, connect and grant individual tools. Built-in panels cover Gmail and Drive metadata, Higgsfield Studio, Google Ads and Meta Ads. Campaign changes are off by default. [Connect Google on mobile or desktop](artifacts/lukas-ui/PLUGINS.md#connect-google-on-an-iphone-or-desktop).
 - **[Customize home](artifacts/lukas-ui/HOME_WIDGETS.md).** Reorder widgets, open suggestions, and review revenue and ad performance from CSV files or an optional scheduled feed. The cards cannot change ads or budgets.
 - **[Save or convert media](docs/engineering/MEDIA-EXPORT.md).** Paste a public video link or attach your own clip in Personal chat. Save the original, MP3, M4A or MP4 without a model call. YouTube, TikTok and Instagram links require a permitted, directly accessible media file.
 - **[Review a video](docs/engineering/VIDEO-ANALYSIS.md).** Attach up to 128 MiB in Personal chat. Choose sampled frames, all frames or a detailed crop. Lukas includes the full audio tracks and shows progress for both picture and sound. Model charges can add up quickly.

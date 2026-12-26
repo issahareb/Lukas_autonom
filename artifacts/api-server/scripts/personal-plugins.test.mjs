@@ -292,7 +292,7 @@ test("Personal marketplace: local OAuth, provider boundaries and single-use camp
         )
       ).headers.get("location");
     assert.equal(await redirect(""), "/plugins?connected=0");
-    assert.equal(await redirect(cookie), "/plugins?connected=1");
+    assert.equal(await redirect(cookie), "/plugins?connected=1&app=" + id);
     assert.equal(await redirect(cookie), "/plugins?connected=0");
     const data = await call("/" + id + "/read", {});
     assert.doesNotMatch(JSON.stringify(data), /secret-body|private-refresh/);
@@ -409,7 +409,11 @@ test("Registry registration with real router and database grants no tools", asyn
     .split("--> statement-breakpoint")
     .find((s) => s.includes('CREATE TABLE "lukas_mcp_servers"'));
   await pool.query(sql);
-  await pool.query((await migration("0031_connector_scope")).split("--> statement-breakpoint")[0]);
+  await pool.query(
+    (await migration("0031_connector_scope")).split(
+      "--> statement-breakpoint",
+    )[0],
+  );
   const { slugify } = await import("../src/lib/mcp.ts");
   assert.equal(slugify("___Higgsfield // STUDIO__"), "higgsfield_studio");
   assert.equal(slugify("a".repeat(23) + " / b"), "a".repeat(23));
@@ -469,4 +473,187 @@ test("Registry registration with real router and database grants no tools", asyn
   );
   assert.equal(saved.rows.length, 1);
   assert.deepEqual(saved.rows[0].access_contract.allowed, []);
+});
+
+test("Dashboard OAuth installation is owner-only, bound to this site and shared across Google scopes", async (t) => {
+  const local = globalThis.fetch;
+  const original = { ...process.env };
+  const db = new PGlite();
+  const origin = "https://operator.invalid";
+  const callback = origin + "/api/plugins/google/callback";
+  const clientId = "123456789-test.apps.googleusercontent.com";
+  const clientSecret = "GOCSPX-test-only-fixture";
+  for (const name of [
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "GOOGLE_ADS_VERSION",
+    "GOOGLE_ADS_DEVELOPER_TOKEN",
+    "GOOGLE_ADS_LOGIN_CUSTOMER_ID",
+    "META_ADS_VERSION",
+  ])
+    delete process.env[name];
+  Object.assign(process.env, {
+    LUKAS_API_TOKEN: "local-test",
+    LUKAS_TRESOR_SCHLUESSEL: "s".repeat(40),
+    LUKAS_PUBLIC_URL: origin,
+    LUKAS_ISOLATED_WORKSPACE: "",
+  });
+  await db.exec(
+    await readFile(
+      new URL(
+        "../../../lib/db/migrations/0040_personal_plugins.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  await db.exec(
+    "CREATE TABLE lukas_mcp_servers(id integer,name text,url text,status text,enabled boolean,slug text)",
+  );
+  let stop = false;
+  const app = express();
+  app.use(express.json());
+  const mount = () => {
+    const r = personalPlugins(db, {
+      stopped: async () => stop,
+      paused: () => false,
+      studio: async () => [],
+    });
+    app.use("/api", r.oauth, lukasAuth, r.owner);
+  };
+  mount();
+  const server = app.listen(0, "127.0.0.1");
+  t.after(async () => {
+    globalThis.fetch = local;
+    server.close();
+    await db.close();
+    process.env = original;
+  });
+  await once(server, "listening");
+  const base = "http://127.0.0.1:" + server.address().port + "/api/plugins";
+  const auth = {
+    Authorization: "Bearer local-test",
+    Origin: origin,
+    "Content-Type": "application/json",
+  };
+  const post = (path, body, headers = auth) =>
+    local(base + path, { method: "POST", headers, body: JSON.stringify(body) });
+  const status = async () => (await local(base, { headers: auth })).json();
+  const payload = {
+    clientId,
+    clientSecret,
+    redirectUri: callback,
+    revision: 0,
+  };
+  const setup = "/setup/google";
+  const state0 = await status();
+  assert.equal(state0.setup.google.source, "missing");
+  assert.equal(state0.setup.callback, callback);
+  assert.equal((await post(setup, payload, {})).status, 401);
+  assert.equal(
+    (await post(setup, payload, { ...auth, Origin: "https://other.invalid" }))
+      .status,
+    409,
+  );
+  assert.equal(
+    (await post(setup, { ...payload, redirectUri: "https://other.invalid" }))
+      .status,
+    409,
+  );
+  assert.equal(
+    (await post(setup, { ...payload, clientId: "wrong" })).status,
+    400,
+  );
+  stop = true;
+  assert.equal((await post(setup, payload)).status, 409);
+  stop = false;
+  let exchanges = 0;
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url, "https://oauth2.googleapis.com/token");
+    assert.equal(options.body.get("client_secret"), clientSecret);
+    assert.equal(options.body.get("client_id"), clientId);
+    assert.equal(options.body.get("redirect_uri"), callback);
+    exchanges++;
+    return Response.json({
+      scope: googleScopes.gmail,
+      access_token: "access",
+      refresh_token: "held-refresh",
+    });
+  };
+  assert.equal((await post(setup, payload)).status, 200);
+  assert.equal((await post(setup, payload)).status, 409);
+  const state = await status();
+  assert.equal(state.setup.google.source, "dashboard");
+  assert.deepEqual(
+    state.plugins.map((p) => p.ready),
+    [true, true, false, false, true],
+  );
+  // Match the fixture markers even if a credential has been truncated in the response.
+  assert.doesNotMatch(JSON.stringify(state), /123456789-test|GOCSPX/);
+  assert.deepEqual(state.setup.google, { source: "dashboard", revision: 1 });
+  assert.doesNotMatch(
+    JSON.stringify(
+      (await db.query("SELECT secret FROM lukas_personal_plugins")).rows,
+    ),
+    /GOCSPX/,
+  );
+  const erase = { remove: true, revision: state.setup.google.revision };
+  const res = await post("/gmail/connect", {});
+  const cookie = res.headers.get("set-cookie").split(";")[0];
+  const url = new URL((await res.json()).url);
+  assert.equal(url.searchParams.get("client_id"), clientId);
+  assert.equal(url.searchParams.get("scope"), googleScopes.gmail);
+  assert.equal(url.searchParams.get("redirect_uri"), callback);
+  assert.equal(url.searchParams.has("client_secret"), false);
+  assert.equal(exchanges, 0);
+  assert.equal((await post(setup, erase)).status, 409);
+  const finish = () =>
+    local(
+      base +
+        "/google/callback?code=test&state=" +
+        url.searchParams.get("state"),
+      { headers: { cookie }, redirect: "manual" },
+    );
+  assert.equal(
+    (await finish()).headers.get("location"),
+    "/plugins?connected=1&app=gmail",
+  );
+  assert.equal(
+    (await finish()).headers.get("location"),
+    "/plugins?connected=0",
+  );
+  assert.equal(exchanges, 1);
+  assert.equal((await post(setup, erase)).status, 409);
+  const updated = await status();
+  assert.equal(updated.plugins[0].connected, true);
+  assert.equal(updated.plugins[1].connected, false);
+  assert.equal(
+    (await post("/gmail/disconnect", { revision: updated.plugins[0].revision }))
+      .status,
+    200,
+  );
+  assert.equal(
+    (
+      await post("/setup/google-ads", {
+        version: "v23",
+        developerToken: "synthetic-developer",
+        revision: 0,
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await post("/setup/meta-ads", { version: "v25.0", revision: 0 })).status,
+    200,
+  );
+  const ads = await status();
+  assert(ads.plugins.every((p) => p.ready));
+  assert.doesNotMatch(JSON.stringify(ads), /synthetic-developer|GOCSPX/);
+  assert.equal((await post(setup, erase)).status, 200);
+  assert.equal((await post(setup, payload)).status, 409);
+  process.env.GOOGLE_CLIENT_ID = "operator-managed";
+  assert.equal((await status()).setup.google.source, "partial");
+  process.env.GOOGLE_CLIENT_SECRET = "managed";
+  assert.equal((await status()).setup.google.source, "server");
+  assert.equal((await post(setup, { ...payload, revision: 2 })).status, 409);
 });

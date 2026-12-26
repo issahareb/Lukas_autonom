@@ -229,6 +229,23 @@ if (!process.argv[2]) {
         assert.doesNotMatch(await matches("Sommerhain"), /R-4018|R-4020/);
       },
     );
+    await check("copied chat and import origins survive repeated corrections in another scope",async()=>{
+      const {publishMemory}=await import("../../src/lib/memory-revisions.ts");
+      for(const category of ["conversation","import"]){
+        const id=await save("Archipelago original "+category);
+        await q("UPDATE lukas_memories SET category=$1 WHERE id=$2",[category,id]);
+        let previous=id;
+        for(const name of ["first","second"]){
+          const replacement=await publishMemory({content:"Archipelago "+name+" "+category,category:"fact",ersetzt:previous},false);
+          const current=(await q("SELECT id,category FROM lukas_memories WHERE ersetzt_durch IS NULL AND content=$1",["Archipelago "+name+" "+category])).rows[0];
+          assert.equal(current?.category,"external");
+          assert.equal(replacement.replaced,previous);
+          assert.equal(replacement.id,current.id);
+          previous=replacement.id;
+        }
+        assert.equal((await searchMemory("Archipelago",40)).find(row=>row.kind==="memory" && row.id===previous)?.external,true);
+      }
+    });
     await check("old external chats and derived summaries regain source checks on recall", async () => {
       await q("INSERT INTO lukas_messages(conversation_id,role,content) VALUES (17,'assistant','Tamarindbank estimate for the orchard')");
       await q("UPDATE lukas_source_marks SET last_read=now()-interval '10 days' WHERE conversation_id=17");

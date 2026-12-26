@@ -110,10 +110,10 @@ await build({
           "./owner-call-grant", "./phone-number",
           "./browser-receipt", "./tool-selection", "./sms-status-question", "./lukas-tool-catalog", "./read-cache", "./host-command-policy",
           "./workspace-safety", "./workspace-calendar", "./workspace-tools",
-          "./connector-discovery", "./workspace-exports", "./workspace-evidence", "./email-envelope", "./mcp-contract",
+          "./github-tools", "./connector-discovery", "./workspace-exports", "./workspace-evidence", "./email-envelope", "./mcp-contract",
         ]);
         b.onResolve({ filter: /^\.\// }, (args) =>
-          (args.importer.endsWith("lukas-tools.ts") || args.importer.endsWith("connector-discovery.ts")) && !local.has(args.path) ? { path: mock } : undefined,
+          (args.importer.endsWith("lukas-tools.ts") || args.importer.endsWith("github-tools.ts") || args.importer.endsWith("connector-discovery.ts")) && !local.has(args.path) ? { path: mock } : undefined,
         );
       },
     },
@@ -243,7 +243,7 @@ check(
   `Drei Dateien duerfen nicht dreimal so viel Text liefern — sonst wandert die Last nur vom Prompt ins Ergebnis (${many.length} vs. ${singleLength})`,
 );
 
-// A broken path does not tear the others with • — - – ÷ Strategie
+// A failure on one path must preserve the other results.
 const mixed = await executeLukasTool("github_read_path", {
   repo: "lukas",
   paths: ["src/a.ts", "src/kaputt.ts", "src/c.ts"],

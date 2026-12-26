@@ -1,5 +1,7 @@
 # Documentation
 
+**Independent evaluators** · [German PDF for Fraunhofer FIT](evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](evaluation/LUKAS-Evaluation-EN.pdf) · [Evidence and reviewer forms](evaluation/README.md)
+
 For setup, provider access, spending and recovery see the operating guides in
 [English](operations/README.md) and [Deutsch](operations/README.de.md).
 For results, start with [what you can verify offline](benchmarks/README.md).
