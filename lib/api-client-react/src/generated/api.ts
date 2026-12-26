@@ -175,6 +175,7 @@ import type {
   SetNotstoppBody,
   SetPersonalPhoneNumber200,
   SetPersonalPhoneNumberBody,
+  SetPersonalProviderBody,
   SetReplyCorrectionScopeBody,
   SetSkillStatusBody,
   SetupTwilio200,
@@ -698,6 +699,96 @@ export const useBrowseRegistry = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getBrowseRegistryMutationOptions(options), queryClient);
+    }
+
+export const getSetPersonalProviderUrl = (provider: 'google' | 'google-ads' | 'meta-ads',) => {
+
+
+
+
+  return `/api/plugins/setup/${provider}`
+}
+
+/**
+ * Requires the configured HTTPS origin. Use the current setup revision from the marketplace. The server rejects mixed settings, overwrites and changes during authorization.
+ * @summary Register or remove an encrypted app for a disconnected Personal provider
+ */
+export const setPersonalProvider = async (provider: 'google' | 'google-ads' | 'meta-ads',
+    setPersonalProviderBody: SetPersonalProviderBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getSetPersonalProviderUrl(provider),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setPersonalProviderBody)
+  }
+);}
+
+
+
+
+
+export const getSetPersonalProviderMutationKey = () => ['setPersonalProvider'] as const;
+
+export const getSetPersonalProviderMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPersonalProvider>>, TError,SetPersonalProviderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setPersonalProvider>>, TError,SetPersonalProviderMutationVariables, TContext> => {
+
+const mutationKey = getSetPersonalProviderMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setPersonalProvider>>, SetPersonalProviderMutationVariables> = (props) => {
+          const {provider,data} = props ?? {};
+
+          return  setPersonalProvider(provider,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetPersonalProviderMutationResult = NonNullable<Awaited<ReturnType<typeof setPersonalProvider>>>
+    export type SetPersonalProviderMutationBody = BodyType<SetPersonalProviderBody>
+    export type SetPersonalProviderMutationError = ErrorType<void>
+    export type SetPersonalProviderMutationVariables = {provider: 'google' | 'google-ads' | 'meta-ads';data: BodyType<SetPersonalProviderBody>}
+
+    /**
+ * @summary Register or remove an encrypted app for a disconnected Personal provider
+ */
+export const useSetPersonalProvider = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setPersonalProvider>>, TError,SetPersonalProviderMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setPersonalProvider>>,
+        TError,
+        SetPersonalProviderMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetPersonalProviderMutationOptions(options), queryClient);
     }
 
 export const getConnectPersonalPluginUrl = (id: 'gmail' | 'drive' | 'google-ads' | 'meta-ads' | 'higgsfield',) => {

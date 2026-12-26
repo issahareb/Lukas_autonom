@@ -107,6 +107,52 @@ paths:
       responses:
         "200": { description: "Request handled. Check the returned outcome before acting again." }
         default: { description: "Access denied, stale state, invalid input or provider unavailable" }
+  /plugins/setup/{provider}:
+    post:
+      operationId: setPersonalProvider
+      tags: [lukas]
+      summary: Register or remove an encrypted app for a disconnected Personal provider
+      description: Requires the configured HTTPS origin. Use the current setup revision from the marketplace. The server rejects mixed settings, overwrites and changes during authorization.
+      security: [{ LukasBearer: [] }]
+      parameters:
+        - { in: path, name: provider, required: true, schema: { type: string, enum: [google, google-ads, meta-ads] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [revision, clientId, clientSecret, redirectUri]
+                  properties:
+                    revision: { type: integer, minimum: 0 }
+                    clientId: { type: string }
+                    clientSecret: { type: string, writeOnly: true }
+                    redirectUri: { type: string, format: uri }
+                - type: object
+                  additionalProperties: false
+                  required: [revision, version, developerToken]
+                  properties:
+                    revision: { type: integer, minimum: 0 }
+                    version: { type: string }
+                    developerToken: { type: string, writeOnly: true }
+                    manager: { type: string }
+                - type: object
+                  additionalProperties: false
+                  required: [revision, version]
+                  properties:
+                    revision: { type: integer, minimum: 0 }
+                    version: { type: string }
+                - type: object
+                  additionalProperties: false
+                  required: [revision, remove]
+                  properties:
+                    revision: { type: integer, minimum: 0 }
+                    remove: { type: boolean, enum: [true] }
+      responses:
+        "200": { description: "Setup updated without returning credentials" }
+        default: { description: "Access denied, invalid input, stale revision, active connection or managed setting" }
   /plugins/google/callback:
     get:
       operationId: finishPluginOAuth

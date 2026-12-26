@@ -474,8 +474,6 @@ test("Registry registration with real router and database grants no tools", asyn
   assert.equal(saved.rows.length, 1);
   assert.deepEqual(saved.rows[0].access_contract.allowed, []);
 });
-// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
 
 test("Dashboard OAuth installation is owner-only, bound to this site and shared across Google scopes", async (t) => {
   const local = globalThis.fetch;
@@ -590,10 +588,8 @@ test("Dashboard OAuth installation is owner-only, bound to this site and shared 
     state.plugins.map((p) => p.ready),
     [true, true, false, false, true],
   );
-  assert.doesNotMatch(
-    JSON.stringify(state),
-    /GOCSPX|apps.googleusercontent.com/,
-  );
+  assert.equal(JSON.stringify(state).includes(clientId), false);
+  assert.equal(JSON.stringify(state).includes(clientSecret), false);
   assert.doesNotMatch(
     JSON.stringify(
       (await db.query("SELECT secret FROM lukas_personal_plugins")).rows,
