@@ -32,7 +32,7 @@ export function backgroundHere(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export type Event =
   | { art: "notstopp" }
-  | { art: "stopp"; conversationId: number };
+  | { art: "stopp"; conversationId: number; turnKey?: string };
 
 type Envelope = Event & { von: string };
 
@@ -43,8 +43,9 @@ export function readEnvelope(raw: string | undefined): Envelope | null {
     const j = JSON.parse(raw) as Record<string, unknown>;
     if (typeof j.von !== "string") return null;
     if (j.art === "notstopp") return { art: "notstopp", von: j.von };
+    if (j.turnKey !== undefined && (typeof j.turnKey !== "string" || !/^[a-f0-9-]{36}$/i.test(j.turnKey))) return null;
     if (j.art === "stopp" && Number.isInteger(j.conversationId) && (j.conversationId as number) > 0)
-      return { art: "stopp", conversationId: j.conversationId as number, von: j.von };
+      return { art: "stopp", conversationId: j.conversationId as number, ...(typeof j.turnKey === "string" ? { turnKey: j.turnKey } : {}), von: j.von };
   } catch { /* verworfen */ }
   return null;
 }
@@ -70,7 +71,7 @@ export async function sendEvent(e: Event): Promise<void> {
   catch (err) { logger.warn({ err, art: e.art }, "Unsent instance event"); }
 }
 
-export type Recipient = { notstopp: () => unknown; stopp: (conversationId: number) => unknown };
+export type Recipient = { notstopp: () => unknown; stopp: (conversationId: number, turnKey?: string) => unknown };
 
 let listener: pg.Client | null = null;
 let active = false;
@@ -94,7 +95,7 @@ export function startInstanceBus(reception: Recipient, waitingTimeMs = 5_000): v
       if (!u || u.von === INSTANCE_ID) return;
       try {
         if (u.art === "notstopp") void Promise.resolve(reception.notstopp()).catch(() => {});
-        else reception.stopp(u.conversationId);
+        else reception.stopp(u.conversationId, u.turnKey);
       } catch (err) { logger.warn({ err, art: u.art }, "Unprocessed instance event"); }
     });
     try {
