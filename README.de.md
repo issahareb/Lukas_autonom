@@ -2,14 +2,17 @@
 
 [English](README.md) · Deutsch
 
-L.U.K.A.S. ist ein selbst gehosteter KI-Agent für wiederkehrende Aufgaben.
-Du gibst ihm ein Ziel, verbindest ein Modell und legst fest, was du freigeben
-willst. Er kann Antworten nachverfolgen, Dokumente bearbeiten und Kundenanfragen
-im Chat oder am Telefon betreuen. Im Dashboard siehst du Aktionen, Kosten
-und anstehende Entscheidungen.
+**Ein selbst gehosteter KI-Assistent für Kundenanfragen und Aufgaben, die regelmäßig anfallen.**
+L.U.K.A.S. nimmt Anrufe entgegen, prüft Dokumente und bereitet Antworten vor.
+Du wählst das Modell und legst fest, welche Aktionen eine Freigabe brauchen.
+Im Dashboard siehst du die Kosten und offenen Entscheidungen.
 
 > **Beispiel** · „Gleiche jeden Montag offene Anfragen mit unserer Preisliste ab.
 > Entwirf Antworten, markiere fehlende Preise und warte vor jeder E-Mail auf meine Freigabe.“
+
+**Erster Start** · [Installationshilfe herunterladen](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/docs/operations/install.html) und lokal im Browser öffnen.
+Wähle den Zugriff und kopiere den passenden Befehl für [Docker](#betrieb).
+[Telegram für den privaten Chat einrichten](docs/operations/telegram.md) (optional).
 
 Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max und gemieteten Servern.
 

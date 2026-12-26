@@ -2,13 +2,17 @@
 
 English · [Deutsch](README.de.md)
 
-L.U.K.A.S. is a self-hosted AI agent for recurring work. Set a goal, connect
-a model and decide what needs approval. It can follow up on replies, work
-with documents and handle customer enquiries by chat or phone. The dashboard
-shows actions, costs and decisions that need your attention.
+**A self-hosted AI assistant for customer enquiries and recurring work.**
+L.U.K.A.S. takes calls, checks documents and drafts replies. You choose the
+model and decide which actions need approval. The dashboard shows costs
+and decisions waiting for you.
 
 > **Example** · “Every Monday, check open enquiries against our price list.
 > Draft replies, flag missing prices and wait for me to approve each email.”
+
+**First run** · [Download the setup guide](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/docs/operations/install.html) and open the saved file in your browser.
+Choose how to connect and copy the matching [Docker](#running-it) command.
+[Connect Telegram for private chat](docs/operations/telegram.md) (optional).
 
 Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented servers.
 

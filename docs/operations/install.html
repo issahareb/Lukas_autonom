@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>L.U.K.A.S. · Personal</title>
+<style>
+[hidden]{display:none}*{box-sizing:border-box}body{margin:0;background:#0d1924;color:#edf6ff;font:17px/1.5 system-ui}
+main{width:min(42rem,92%);margin:5vh auto}header{color:#86e1cc;letter-spacing:.1em}
+button,input,select{font:inherit;padding:.6rem;border-radius:.5rem;border:1px solid #607885}
+label{display:block;margin:1rem 0}input,select{display:block;width:100%;margin-top:.3rem}
+button{background:#86e1cc;color:#102433;cursor:pointer}header button{float:right;padding:.25rem .65rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#192f41;padding:1rem;border-radius:.6rem}
+button:disabled{opacity:.5}#status{color:#ffd7a3}h1{line-height:1.15}
+</style>
+<main>
+<header>L.U.K.A.S. / PERSONAL <button id="lang">DE</button></header>
+<h1 data-de="Erste Installation">First installation</h1>
+<p data-de="Die Eingaben bleiben im Browser. Du brauchst Docker mit Compose ab 2.24 und Bash. Nutze unter Windows WSL 2 mit Docker Desktop.">Your choices stay in this browser. You need Docker with Compose 2.24 or newer and Bash. On Windows use WSL 2 with Docker Desktop.</p>
+<label><span data-de="Zugriff">Access</span>
+<select id="access"><option value="local" data-de="Nur auf diesem Rechner">This computer only</option><option value="ssh" data-de="Server über SSH-Tunnel">Server via SSH tunnel</option><option value="https" data-de="Öffentliche Domain mit HTTPS">Public domain with HTTPS</option></select></label>
+<label><span data-de="Lokaler Port">Local port</span><input id="port" inputmode="numeric" value="8080"></label>
+<label id="hostRow" hidden><span data-de="Domain ohne https://">Domain without https://</span><input id="host" placeholder="app.example.org" autocomplete="off"></label>
+<p data-de="1. Lade das Skript in einen leeren Ordner und prüfe es vor dem Start.">1. Download into an empty folder and inspect the script before starting.</p>
+<pre>curl -fsSLo install.sh https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/install.sh</pre>
+<p data-de="2. Starte die Installation im selben Ordner. Bewahre den angezeigten Zugangsschlüssel privat auf.">2. Run in the same folder. Keep the displayed sign-in token private.</p>
+<pre id="command"></pre>
+<button id="copy" data-de="Startbefehl kopieren">Copy start command</button>
+<p id="status" role="status"></p>
+</main>
+<script>
+const el = id => document.getElementById(id);
+let de = navigator.language.startsWith('de');
+const say = (en, german) => de ? german : en;
+function render() {
+  document.documentElement.lang = de ? 'de' : 'en';
+  el('lang').textContent = de ? 'EN' : 'DE';
+  document.querySelectorAll('[data-de]').forEach(node => {
+    node.dataset.en ??= node.textContent;
+    node.textContent = de ? node.dataset.de : node.dataset.en;
+  });
+  const mode = el('access').value, https = mode === 'https';
+  const port = el('port').value, host = el('host').value.toLowerCase();
+  el('hostRow').hidden = !https;
+  const validHost = host.length <= 253 && /\.[a-z]{2,63}$/.test(host)
+    && host.split('.').every(s => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s));
+  const ok = /^[1-9]\d{0,4}$/.test(port) && Number(port) <= 65535
+    && (!https || (validHost && !['80','443'].includes(port)));
+  el('copy').disabled = !ok;
+  el('command').textContent = ok ? 'LUKAS_INSTALL_LANG=' + document.documentElement.lang +
+    ' LUKAS_BIND=127.0.0.1 LUKAS_PORT=' + port + (https ? ' LUKAS_DOMAIN=' + host : '') + ' bash install.sh' : '';
+  el('status').textContent = !ok ? say('Check port (1–65535) and domain. HTTPS reserves 80 and 443.', 'Prüfe Port (1–65535) und Domain. HTTPS reserviert 80 und 443.')
+    : https ? say('Set DNS and open ports 80 and 443 before starting. Public address: ', 'Vor dem Start DNS setzen und Ports 80 und 443 öffnen. Öffentlich erreichbar unter ') + 'https://' + host
+    : (mode === 'ssh' ? say('Forward this address in your SSH client. ', 'Leite diese Adresse im SSH-Client weiter. ') : '') + 'http://127.0.0.1:' + port;
+}
+el('lang').onclick = () => { de = !de; render(); };
+for (const id of ['access','host','port']) el(id).oninput = render;
+el('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(el('command').textContent);
+    el('copy').textContent = say('Copied','Kopiert');
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(el('command'));
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    el('copy').textContent = say('Copy selection manually','Auswahl manuell kopieren');
+  }
+};
+render();
+</script>
+</html>
