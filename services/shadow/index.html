@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="de">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>L.U.K.A.S. Desktop</title>
+  <style>
+    body {
+      background: #121711;
+      color: #fafbf5;
+      font: 18px/1.55 system-ui;
+      max-width: 680px;
+      margin: 6vh auto;
+      padding: 20px;
+    }
+    button,
+    input {
+      font: inherit;
+      border: none;
+      border-radius: 12px;
+      padding: 12px;
+      margin: 5px 0;
+    }
+    button {
+      background: #cdf670;
+      cursor: pointer;
+    }
+    #end {
+      background: #ffbcab;
+    }
+    small,
+    summary {
+      color: #cdf670;
+    }
+    output {
+      display: block;
+      padding: 18px 0;
+    }
+    details {
+      border-top: 1px solid #495046;
+      padding: 18px 0;
+    }
+  </style>
+  <small>L.U.K.A.S. &nbsp; / &nbsp; DESKTOP PREVIEW</small>
+  <h1>Windows steuern</h1>
+  <p>
+    Nur in einer privaten Umgebung nutzen. Befehle wirken sofort im aktiven
+    Fenster. Die Spracherkennung deines Browsers kann Audio online verarbeiten.
+  </p>
+  <button id="voice">Mikrofon starten</button>
+  <button id="openApp">Editor öffnen</button>
+  <button id="end">Beenden</button>
+  <output id="state">Not-Aus · Strg + Alt + F8</output>
+  <details open>
+    <summary>Sprachbefehle</summary>
+    <p>
+      „Lukas öffne Editor“ · „Lukas schreibe Hallo Issa“ · „Lukas Maus rechts
+      150“ · „Lukas hoch 50“ · „Lukas Klick“ · „Lukas Doppelklick“ · „Lukas
+      scroll runter“ · „Lukas Fenster wechseln“ · „Lukas Taste Steuerung S“ ·
+      „Lukas Enter“ · „Stopp“
+    </p>
+    Andere Apps über „Lukas Suche“, Namen diktieren, Treffer prüfen und „Lukas
+    Enter“ wählen.
+  </details>
+  <details>
+    <summary>iPhone verbinden · benötigt Server-Erweiterung</summary>
+    Nur eigene L.U.K.A.S.-Adresse und selbst erzeugten Code aus /desktop
+    verwenden.<br /><input id="host" placeholder="https://…" /><input
+      id="pin"
+      placeholder="Kopplungscode"
+    /><button id="pair">Verbinden</button>
+  </details>
+  <script>
+    const key = location.hash.slice(1);
+    history.replaceState(null, "", "/");
+    const $ = (id) => document.getElementById(id),
+      info = $("state");
+    async function send(data) {
+      try {
+        let r = await fetch("/", {
+          method: "POST",
+          headers: { "X-Session": key },
+          body: JSON.stringify(data),
+        });
+        info.textContent = r.ok ? await r.text() : "Bitte EXE neu starten";
+      } catch {
+        info.textContent = "Verbindung beendet";
+        active = false;
+        rec?.abort();
+      }
+    }
+    $("openApp").onclick = () => send({ cmd: "Lukas öffne Editor" });
+    $("end").onclick = () => send({ cmd: "Stopp" });
+    $("pair").onclick = () =>
+      send({ base: $("host").value.trim(), code: $("pin").value.trim() });
+    let active = false,
+      rec;
+    $("voice").onclick = () => {
+      if (active) {
+        active = false;
+        rec.abort();
+        return;
+      }
+      const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!R) {
+        info.textContent = "Keine Spracherkennung in diesem Browser.";
+        return;
+      }
+      rec = new R();
+      rec.lang = "de-DE";
+      rec.continuous = true;
+      rec.onstart = () => {
+        active = true;
+        info.textContent = "Hört zu …";
+        $("voice").textContent = "Mikrofon aus";
+      };
+      rec.onend = () => {
+        active = false;
+        $("voice").textContent = "Mikrofon starten";
+      };
+      rec.onerror = (e) => (info.textContent = "Mikrofon · " + e.error);
+      rec.onresult = (e) => {
+        for (let i = e.resultIndex; i < e.results.length; i++)
+          if (e.results[i].isFinal)
+            send({ cmd: e.results[i][0].transcript.trim() });
+      };
+      rec.start();
+    };
+  </script>
+</html>

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { shadowRelay } from "./shadow";
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
@@ -95,6 +96,9 @@ app.use("/api", phoneWebhookRouter);
 const metrics = homeMetrics(metricsPool);
 app.use("/api", metrics.incoming);
 app.use("/api", marketplace.oauth);
+const shadow = shadowRelay();
+app.post(["/api/shadow/claim", "/api/shadow/wait"], shadow);
+app.post(["/api/shadow/start", "/api/shadow/status", "/api/shadow/send"], lukasAuth, shadow);
 app.use("/api", lukasAuth, marketplace.owner, metrics.owner, router);
 
 // In deployment (railway, etc.), the API server also delivers the built dashboard (lukas-ui) — a
