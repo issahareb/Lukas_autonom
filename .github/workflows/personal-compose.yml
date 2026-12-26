@@ -1,0 +1,54 @@
+name: Personal Compose
+on:
+  pull_request:
+    paths:
+      - docker-compose.yml
+      - services/browser/**
+      - scripts/container-entrypoint.sh
+      - install.sh
+      - .github/workflows/personal-compose.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Start Personal and real Chromium without external credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          export LUKAS_IMAGE=local/lukas-fixture:test POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          trap 'docker compose down --volumes' EXIT
+          docker compose config -q
+          docker compose build
+          docker compose up --wait --wait-timeout 240 --pull missing
+          curl -fsS http://127.0.0.1:8080/api/healthz >/dev/null
+          echo "Check port bindings and networks directly on the running containers"
+          browser=$(docker compose ps -q browser)
+          db=$(docker compose ps -q datenbank)
+          docker inspect --format '{{json .NetworkSettings.Ports}}' "$browser" | jq -e 'all(.[]; . == null or length == 0)'
+          docker inspect --format '{{json .NetworkSettings.Networks}}' "$browser" "$db" |
+            jq -se 'length == 2 and (.[0] | length == 1) and (.[1] | length == 1) and ((.[0] | keys) != (.[1] | keys))'
+          docker compose exec -T browser node -e '
+            if(process.env.DATABASE_URL || process.env.LUKAS_API_TOKEN)process.exit(1)'
+          probe() {
+            echo "Check entrypoint, service health and authorization"
+            docker compose exec -T lukas sh scripts/container-entrypoint.sh node -e '
+              const url=process.env.LUKAS_BROWSER_URL, token=process.env.LUKAS_BROWSER_TOKEN;
+              if(url!=="http://browser:8080" || token?.length!==64) process.exit(1);
+              (async()=>{
+                if(!(await fetch(url+"/healthz")).ok)process.exit(1);
+                const post=auth=>fetch(url+"/invalid",{method:"POST",headers:{authorization:"Bearer "+auth}});
+                if((await post("wrong")).status!==401 || (await post(token)).status!==404)process.exit(1);
+              })()'
+          }
+          probe
+          docker compose up -d --force-recreate --no-deps --wait --wait-timeout 120 browser
+          probe
+          docker compose exec -T -e LUKAS_BROWSER_URL=https://example.invalid -e LUKAS_BROWSER_TOKEN=external lukas sh scripts/container-entrypoint.sh node -e '
+            if(process.env.LUKAS_BROWSER_TOKEN!=="external" || process.env.LUKAS_BROWSER_URL!=="https://example.invalid")process.exit(1)'

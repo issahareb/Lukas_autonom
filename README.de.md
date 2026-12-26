@@ -57,7 +57,7 @@ curl -fsSLo install.sh \
   "$base/install.sh"
 ```
 
-Lies das gespeicherte Skript vor dem Start. Es startet L.U.K.A.S. und PostgreSQL,
+Lies das gespeicherte Skript vor dem Start. Es startet L.U.K.A.S., PostgreSQL und einen separaten Playwright-Dienst,
 erzeugt Zugangsdaten und speichert sie in `.env` unter `$HOME/lukas` oder für
 root unter `/opt/lukas`. Eigene Einstellungen gehören dort in `lukas.env`.
 

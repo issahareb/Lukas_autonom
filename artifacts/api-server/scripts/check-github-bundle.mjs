@@ -25,7 +25,7 @@ export const eq = () => ({});
 export const and = () => ({});
 export const isNull = () => ({});
 export const logger = { warn() {}, info() {}, error() {} };
-export const browserServiceConfigured = () => false; export const requestHandover = () => "";
+export const browserServiceConfigured = () => !!globalThis.__browser; export const requestHandover = () => "";
 
 // Record policy decisions and allow reads unless the fixture specifies a denial.
 export const checkPolicy = async (name, input, conversationId, rawUserMessage) => { globalThis.__policyCalls ??= []; globalThis.__policyCalls.push({name, input, conversationId, rawUserMessage}); return globalThis.__deny === name ? {allow: false, message: "test denied"} : {allow: true}; };
@@ -51,7 +51,7 @@ export const summaryLine = () => "";
 export const setMcpRiskTiers = () => {};
 // Stub the web readers for this bundle.
 export const fetchUrl = async () => "";
-export const browsePage = async () => "";
+export const browsePage = async (...args) => { globalThis.__render = args; return "rendered"; };
 
 // Control the response from GitHub.
 export const githubRequest = async (pfad) => globalThis.__gh(pfad);
@@ -127,6 +127,37 @@ const { executeLukasTool, allLukasTools, withResultStore } = await import(out);
   const draft = "Use only the supplied facts. Draft only. No external actions.";
   assert.deepEqual(await allLukasTools(draft, ["email_send"], history), []);
   assert.ok((await allLukasTools("Search the web for a recipe", undefined, history)).length);
+  const url = "https://example.com/catalog";
+  const open = {art:"oeffne",url};
+  const read = {publicRead:true,schritte:[open,{art:"scrolle",anzahl:2}]};
+  const ctx = {conversationId:7,rawUserMessage:"Look up available products"};
+  await assert.rejects(executeLukasTool("browser_do",read,ctx),/isolated browser/);
+  globalThis.__browser = true;
+  await assert.rejects(executeLukasTool("browser_do",{schritte:[open]},ctx),/named browser session/);
+  const before = globalThis.__policyCalls?.length ?? 0;
+  for (const bad of [
+    {...read,sitzung:"shop"}, {...read,publicRead:"true"}, {...read,zugang:{}},
+    ...["tippe","waehle","klicke","taste","lade_hoch","warte","oeffne"].map(art=>({...read,schritte:[open,{art}]})),
+    ...[0,21,0.5,"1"].map(anzahl=>({...read,schritte:[open,{art:"scrolle",anzahl}]})),
+    {...read,schritte:[{...open,text:"hidden"}]}, {...read,schritte:[open,null]},
+    ...["file:///tmp","https://user:pass@example.org","https://example.org/{{PIN}}"].map(url=>({...read,schritte:[{...open,url}]})),
+  ]) await assert.rejects(executeLukasTool("browser_do",bad,ctx),/Public browsing/);
+  assert.equal(globalThis.__policyCalls?.length ?? 0,before);
+  globalThis.__deny="browse_page";
+  assert.equal(await executeLukasTool("mcp_call",{tool:"browser_do",args:read},ctx),"test denied");
+  assert.equal(globalThis.__render,undefined);
+  assert.deepEqual(globalThis.__policyCalls.at(-1),{name:"browse_page",input:{url,scrolls:2},...ctx});
+  globalThis.__deny=undefined;
+  assert.equal(await executeLukasTool("browser_do",read,ctx),"rendered");
+  assert.deepEqual(globalThis.__render.slice(0,3),[url,0,2]);
+  globalThis.__deny="browser_do";
+  const transaction = {sitzung:"shop",schritte:[{art:"klicke",wahl:"#submit"}]};
+  const pending = executeLukasTool("browser_do",transaction,ctx);
+  transaction.schritte[0].wahl="#changed";
+  assert.equal(await pending,"test denied");
+  assert.equal(globalThis.__policyCalls.at(-1).input.schritte[0].wahl,"#submit");
+  globalThis.__deny=undefined;
+  globalThis.__browser=false;
   // The fake service returns ok:true with no step confirmations.
   const result = await executeLukasTool("browser_do", {
     sitzung: "fixture", schritte: [{art: "klicke", wahl: "#save"}],

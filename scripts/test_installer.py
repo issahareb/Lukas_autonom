@@ -32,7 +32,8 @@ case "$*" in
   *docker-compose.yml*)
     [ "$FAIL" != download ] || exit 1
     while [ "$1" != -o ]; do shift; done
-    echo "fixture $REVISION" > "$2" ;;
+    echo "fixture $REVISION" > "$2"
+    if [ "$BROWSER" = 1 ]; then echo "      context: ./services/browser" >> "$2"; fi ;;
   */api/healthz*) [ "$FAIL" != health ] ;;
   *) exit 99 ;;
 esac
@@ -82,6 +83,7 @@ case "$*" in
          echo lukas_notstopp
          if [ "$FAIL" = changed-at-stop ] && [ -f "$HOME/stopped" ]; then echo changed; fi ;;
     esac ;;
+  'build -t lukas-browser:'*) [ "$FAIL" != browser ] ;;
   'pull '*) [ "$FAIL" != unavailable ] ;;
   'compose '*pull*) exit 0 ;;
   *) exit 98 ;;
@@ -104,6 +106,15 @@ esac
         if not ok:
             self.assertNotIn("synthetic-token", output)
         return output
+
+    def test_pinned_browser_and_failed_browser_update(self):
+        self.invoke(ok=True, BROWSER="1")
+        config = (self.home / "docker-compose.yml").read_text()
+        self.assertIn("Lukas_autonom.git#" + "a"*40 + ":services/browser", config)
+        self.assertIn("image: lukas-browser:" + "a"*40, config)
+        original = self.snapshot()
+        self.invoke(fail="browser", BROWSER="1", revision="b")
+        self.assertEqual(self.snapshot(), original)
 
     def test_errors(self):
         for fail, en, de in [

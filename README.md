@@ -55,7 +55,7 @@ curl -fsSLo install.sh \
   "$base/install.sh"
 ```
 
-Read the saved script before running it. It starts L.U.K.A.S. and PostgreSQL,
+Read the saved script before running it. It starts L.U.K.A.S., PostgreSQL and an isolated Playwright service,
 creates credentials and stores them in `.env` under `$HOME/lukas` or `/opt/lukas`
 for root. Use `lukas.env` in that directory for your own settings.
 

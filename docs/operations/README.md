@@ -283,3 +283,32 @@ Keep `.lukas-daten/postgres.zugang/geheimnisse.json` or the configured
 PGlite connections share a session. Use PostgreSQL for concurrent installations.
 
 [Offline checks](../engineering/OFFLINE-REVIEW.md) · [Contributing](../../CONTRIBUTING.md) · [Security reports](../../SECURITY.md) · [Code glossary](../GLOSSARY.md)
+
+## Browser in Personal Compose
+
+Compose starts Playwright with its own Chromium process, private profiles,
+health check and network. No browser port is published. Only the API joins
+both this network and the database network. The browser has web access.
+The installer builds the browser from the same Git commit as the API.
+A checkout can build both services with `docker compose up --build -d`.
+Allow extra time and disk space for Chromium on first start.
+
+A dedicated volume stores a random RPC token. Only the browser entrypoint
+writes it, and the API mounts it read-only. An explicit `LUKAS_BROWSER_URL`
+in lukas.env keeps your external endpoint and its own token. The included
+service still starts. Never share the profiles volume between installations.
+It can hold signed-in sessions and is outside the installer's data backup.
+After recovery, invalidate old sessions and sign in again. Stop the stack
+before rotating the shared token volume and keep database volumes intact.
+
+### Research before an action
+
+With the browser service configured, a public read can use
+`browser_do` with `{"publicRead":true,"schritte":[{"art":"oeffne","url":"https://example.org/"}]}`.
+Optionally append one `{"art":"scrolle","anzahl":2}` step (1–20).
+This follows the existing `browse_page` policy, including checks for email
+links. It uses a fresh profile and returns text. Do not supply login links
+or secret URLs. Public pages still run scripts and make network requests.
+The service rejects a mixed read and action. Submit a separate exact plan
+with a named session for interactive work. Inspect every step before
+approving. A click, keystroke or form entry can already have an effect.

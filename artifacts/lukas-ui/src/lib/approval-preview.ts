@@ -54,6 +54,17 @@ export function approvalPreview(tool: string, text: string): ApprovalPreview {
   let value: unknown;
   try { value = JSON.parse(text); } catch { return { form: /https?:\/\//.test(text) ? "link" : "text", text, felder: [] }; }
   if (!record(value)) return { form: "text", text, felder: [] };
+  if (tool === "browser_do") {
+    // Preserve all arguments, including unknown ones. Never infer that a
+    // click or keypress is harmless from its label or position in the plan.
+    const fields = Object.entries(value).flatMap(([name, item]) =>
+      name === "schritte" && Array.isArray(item) && item.length
+        ? item.map((step, index): ApprovalField => ({
+            art: "code", name: `schritte [${index + 1}/${item.length}]`, wert: JSON.stringify(step, null, 2),
+          }))
+        : field(name, item));
+    return { form: "felder", felder: fields };
+  }
   const keys = Object.keys(value);
   if (keys.length === 2 && record(value.connector) && record(value.arguments)) {
     const { connector } = value;
