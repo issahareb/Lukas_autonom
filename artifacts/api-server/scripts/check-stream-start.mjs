@@ -64,3 +64,25 @@ check(
 
 if (errorValue > 0) process.exit(1);
 console.log("OK — Chat start: Conduct and Heartbeat are before any preliminary work.");
+
+// Exercise the real stop registry without a provider, server or database.
+const { build } = await import("esbuild");
+const { outputFiles } = await build({entryPoints:["src/lib/chat-work-state.ts"],bundle:true,format:"esm",platform:"node",write:false});
+const work = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
+const { default: assert } = await import("node:assert/strict");
+const first = work.beginDashboardTurn(51, "first");
+work.stopConversationWork(51, "first");
+assert.equal(work.stopWishes.has(51), true);
+first();
+const second = work.beginDashboardTurn(51, "second");
+work.stopConversationWork(51, "first");
+assert.equal(work.stopWishes.has(51), false, "late stop must not cancel the next turn");
+work.stopConversationWork(51, "second");
+assert.equal(work.stopWishes.has(51), true);
+second();
+work.stopConversationWork(52, "early");
+work.beginDashboardTurn(52, "early")();
+assert.equal(work.stopWishes.has(52), true, "stop received before admission");
+work.beginDashboardTurn(52, "later")();
+assert.equal(work.stopWishes.has(52), false);
+console.log("PASS isolated, delayed and early stops");

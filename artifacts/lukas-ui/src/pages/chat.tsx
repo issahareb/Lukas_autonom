@@ -92,6 +92,26 @@ function relativeDay(iso: string) {
   return d.toLocaleDateString(currentLocale(), { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
+// Speak only about observed events. Never copy a tool payload or a model thought into the update.
+function progressMessage(steps: ToolStep[], current: string | undefined, de: boolean) {
+  const searches = steps.filter(s => s.tool === "web_search" && s.ok).length;
+  const last = steps.at(-1);
+  const completed = last && !last.ok ? (de ? "Der letzte Schritt ist fehlgeschlagen." : "The last step failed.")
+    : last?.tool === "telefon_kontakte" ? (de ? "Ich habe die Kontakte geprüft." : "I checked the contacts.")
+    : searches && (last?.tool === "web_search" || current === "web_search")
+      ? (de ? (searches === 1 ? "Die erste Websuche ist abgeschlossen." : `${searches} Websuchen sind abgeschlossen.`)
+        : (searches === 1 ? "The first search is complete." : `${searches} searches are complete.`))
+    : steps.length ? (de ? (steps.length === 1 ? "Der erste Schritt ist abgeschlossen." : `${steps.length} Schritte sind abgeschlossen.`)
+      : (steps.length === 1 ? "The first step is complete." : `${steps.length} steps are complete.`)) : "";
+  const activity = current === "web_search" ? (de ? "Ich suche im Netz." : "I’m searching the web.")
+    : current === "telefon_kontakte" ? (de ? "Ich prüfe die Kontakte." : "I’m checking contacts.")
+    : current === "telefon_status" ? (de ? "Ich prüfe den Anrufstatus." : "I’m checking the call status.")
+    : current === "ruf_an" ? (de ? "Ich bereite den Anruf vor." : "I’m preparing the call.")
+    : current === "fetch_url" || current === "browse_page" ? (de ? "Ich prüfe die Webseite." : "I’m checking the website.")
+    : current ? (de ? "Ich warte auf das Ergebnis." : "I’m waiting for the result.") : "";
+  return [completed, activity].filter(Boolean).join(" ");
+}
+
 export default function Chat() {
   const { t, locale } = useLanguage();
   const qc = useQueryClient();
@@ -167,6 +187,8 @@ export default function Chat() {
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const expectedReply = useRef<{ chat: number; user: number } | null>(null);
+  const turnKey = useRef<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
 
   const { data: convos = [], isLoading: loadingConvos } = useListAnthropicConversations();
@@ -300,9 +322,13 @@ export default function Chat() {
     };
     document.addEventListener("visibilitychange", inspect);
     window.addEventListener("focus", inspect);
+    window.addEventListener("pageshow", inspect);
+    window.addEventListener("online", inspect);
     return () => {
       document.removeEventListener("visibilitychange", inspect);
       window.removeEventListener("focus", inspect);
+      window.removeEventListener("pageshow", inspect);
+      window.removeEventListener("online", inspect);
     };
   }, [activeId, qc]);
 
@@ -316,11 +342,20 @@ export default function Chat() {
     if (activeConv?.laeuft) setPendingOnLateArrival(true);
   }, [activeConv?.laeuft, streaming, pendingOnLateArrival]);
 
-  // When a new answer arrives, the wait is over.
+  // On resume the cache can still end with the PREVIOUS reply. Wait for this turn.
   useEffect(() => {
-    const lastMessage = activeConv?.messages?.[activeConv.messages.length - 1];
-    if (pendingOnLateArrival && lastMessage?.role === "assistant") setPendingOnLateArrival(false);
-  }, [activeConv?.messages, pendingOnLateArrival]);
+    if (activeConv?.laeuft || activeConv?.id !== activeId) return;
+    const last = activeConv?.messages?.at(-1);
+    const expected = expectedReply.current;
+    if (last?.role !== "assistant") return;
+    if (expected?.chat === activeId && last.id <= expected.user) return;
+    if (pendingOnLateArrival) setPendingOnLateArrival(false);
+    if (expected?.chat === activeId) {
+      expectedReply.current = null;
+      // A completed database reply can outlive a frozen Safari stream. Close only the reader.
+      if (streaming) abortRef.current?.abort();
+    }
+  }, [activeConv?.id, activeConv?.messages, activeConv?.laeuft, activeId, streaming, pendingOnLateArrival]);
 
   const selectConversation = (id: number | null) => {
     saveDraft(activeId, input);
@@ -427,7 +462,7 @@ export default function Chat() {
       const token = localStorage.getItem("lukas_token");
       fetch(`${BASE}/api/anthropic/conversations/${activeId}/stop`, {
         method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: { ...(turnKey.current ? { "X-Lukas-Turn": turnKey.current } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       }).catch(() => {});
     }
     abortRef.current?.abort();
@@ -450,6 +485,8 @@ export default function Chat() {
       setUploadError(t("Enter a time between 0 and 600 seconds."));
       return false;
     }
+    expectedReply.current = null;
+    turnKey.current = globalThis.crypto?.randomUUID?.();
     sendLock.current = true;
     let confirmed = false;
     const preserveDraft = provided !== undefined && text !== input;
@@ -475,6 +512,8 @@ export default function Chat() {
     const guard = setInterval(() => finishPendingLine(30000), 5000);
     const duringReturn = () => { if (document.visibilityState === "visible") finishPendingLine(12000); };
     document.addEventListener("visibilitychange", duringReturn);
+    window.addEventListener("pageshow", duringReturn);
+    window.addEventListener("online", duringReturn);
 
     const confirmSaved = () => {
       if (confirmed) return;
@@ -533,6 +572,7 @@ export default function Chat() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(turnKey.current ? { "X-Lukas-Turn": turnKey.current } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
@@ -554,6 +594,7 @@ export default function Chat() {
 
       const reader = response.body?.getReader();
       if (!reader) throw new Error("No stream");
+      controller.signal.addEventListener("abort", () => { void reader.cancel().catch(() => {}); }, { once: true });
       const decoder = new TextDecoder();
 
       // Why is buffered is in lib/sse.ts — it was the reason for the sporadic lack of answers.
@@ -582,7 +623,10 @@ export default function Chat() {
           const parsed = parseSseData(lineValue);
           if (!parsed) continue;
           if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
-          if (typeof parsed.savedMessageId === "number") savedUserId = parsed.savedMessageId;
+          if (typeof parsed.savedMessageId === "number") {
+            savedUserId = parsed.savedMessageId;
+            expectedReply.current = { chat: activeId, user: parsed.savedMessageId };
+          }
           // Only presentation is batched. Confirmations and tool events stay immediate.
           if (typeof parsed.videoProgress === 'string') setVideoProgress(parsed.videoProgress);
           if (parsed.runde) {
@@ -639,9 +683,10 @@ export default function Chat() {
           // An error is visible in the chat, not in the console.
           if (parsed.error) {
             setStreamError(apiMessage(String(parsed.error), t));
+            done = true; completionSeen = true;
             if (!confirmed) {
               if (!preserveDraft) setInput(text);
-              setPending(pending); done = true; completionSeen = true;
+              setPending(pending);
             }
           }
           if (parsed.done) {
@@ -693,6 +738,8 @@ export default function Chat() {
       controller.signal.removeEventListener("abort", cancelPaint);
       clearInterval(guard);
       document.removeEventListener("visibilitychange", duringReturn);
+      window.removeEventListener("pageshow", duringReturn);
+      window.removeEventListener("online", duringReturn);
       sendLock.current = false;
       if (abortRef.current === controller) abortRef.current = null;
       setVideoProgress("");
@@ -798,6 +845,8 @@ export default function Chat() {
   const askedBetween = (before: { createdAt: string } | undefined, reply: { createdAt: string }) =>
     new Set(during(approvals, before ? new Date(before.createdAt).getTime() : 0, new Date(reply.createdAt).getTime()).map(a => a.tool));
   const approvalCards = (rows: Approval[]) => rows.map(a => <ChatApproval key={a.id} approval={a} onDecide={decideApproval} onChange={changeDraft} />);
+  const progress = streaming && !streamContent && !videoProgress
+    ? progressMessage(liveSteps, liveTool?.tool, locale.startsWith("de")) : "";
   const last = allMessages.at(-1);
   const awaitingRefresh = finishedTurn?.conversation === activeId && (!last || last.id <= finishedTurn.userId)
     ? finishedTurn : null;
@@ -942,6 +991,7 @@ export default function Chat() {
 
                     {streaming && (
                       <Bubble own={false}>
+                        {progress && <p role="status" aria-live="polite" className="mb-2 leading-relaxed">{progress}</p>}
                         <WorkHistory eintraege={liveHistory} live videoProgress={videoProgress} aktuellesWerkzeug={liveTool} seit={liveSince} gefragt={new Set(openApprovals.map(a => a.tool))} />
                         {streamContent && <ChatContent text={streamContent} />}
                       </Bubble>
@@ -967,6 +1017,9 @@ export default function Chat() {
                     )}
 
                     {/* Ein Fehler bleibt stehen, bis die naechste Nachricht raus geht. */}
+                    {!streamError && !streaming && !pendingOnLateArrival && !awaitingRefresh && last?.role === "user" && !activeConv?.laeuft && (
+                      <div role="status" className="text-sm text-muted-foreground">{t("The reply did not arrive")}</div>
+                    )}
                     {streamError && !streaming && (
                       <div className="flex min-w-0 animate-in fade-in slide-in-from-left-3 duration-300">
                         <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm border border-destructive/30 bg-destructive/10 px-4 py-3">

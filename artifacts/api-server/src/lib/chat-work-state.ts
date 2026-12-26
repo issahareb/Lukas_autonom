@@ -29,7 +29,28 @@ export async function withChatCancellation<T>(id: number, run: (signal: AbortSig
 }
 const phoneWork = new Map<number, AbortController>();
 
-export function stopConversationWork(id: number): void {
+// A delayed dashboard stop must never cancel the next message in the same chat.
+const activeKeys = new Map<number, string>();
+const earlyStops = new Map<string, number>();
+export function beginDashboardTurn(id: number, key?: string): () => void {
+  stopWishes.delete(id);
+  if (!key) return () => {};
+  activeKeys.set(id, key);
+  const target = id + "/" + key;
+  if ((earlyStops.get(target) ?? 0) > Date.now()) stopWishes.add(id);
+  earlyStops.delete(target);
+  return () => { if (activeKeys.get(id) === key) activeKeys.delete(id); };
+}
+
+export function stopConversationWork(id: number, key?: string): void {
+  if (key && activeKeys.get(id) !== key) {
+    // POST /stop may beat the message through validation or the database lock.
+    const now = Date.now();
+    for (const [target, until] of earlyStops) if (until <= now) earlyStops.delete(target);
+    if (earlyStops.size >= 1024) earlyStops.delete(earlyStops.keys().next().value!);
+    earlyStops.set(id + "/" + key, now + 60_000);
+    return;
+  }
   stopWishes.add(id);
   for (const controller of modelWork.get(id) ?? []) controller.abort();
   phoneWork.get(id)?.abort(new DOMException(localizedCopy.stopConversationWorkStopped, "AbortError"));
