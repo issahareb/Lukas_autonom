@@ -521,6 +521,7 @@ export async function checkPolicy(
   turnStartedAt?: number,
   connector?: ConnectorReview,
   phoneApprovalId?: number,
+  voice?: import("./ai/voice-approval").VoiceContext,
 ): Promise<PolicyDecision> {
   if (directSshBlocked(tool)) return { allow: false, message: DIRECT_SSH_DENIAL };
   const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
@@ -529,7 +530,10 @@ export async function checkPolicy(
     return {allow:false, message:"Name the purchase server explicitly so the order can be reviewed."};
   const contract=purchase ? boundContract(purchase.server,purchase.operation) : null;
   const assessed = riskFor(tool, input, conversationId ?? null);
-  const minimum = afterSource && assessed === "R1" ? "R2" : assessed;
+  const voiceAction = !!voice && ["ruf_an", "email_send", "send_sms", "plane_rueckruf"].includes(tool);
+  if (voice?.redeem !== undefined && (!voiceAction || connector || purchase || !conversationId || conversationId >= 0))
+    return {allow:false, message:"Invalid voice approval scope."};
+  const minimum = (afterSource || voiceAction) && assessed === "R1" ? "R2" : assessed;
   const risk = escalate(minimum, tool, input);
   // Discovery caches may only increase the tier of the live, pinned target.
   const tier = purchase ? "R3" : connector && connector.riskTier > risk ? connector.riskTier : risk;
@@ -553,6 +557,7 @@ export async function checkPolicy(
     scope,
     // Previously issued one-off approvals may have shown only a prefix.
     previewVersion: 2, afterSource, tier, plan: input,
+    ...(voiceAction ? {voiceScope: voice!.scope} : {}),
     ...(connector ? {connectorScope:connector.scope} : {}),
   });
   if (purchase) {
@@ -562,6 +567,20 @@ export async function checkPolicy(
     });
   }
   const now = new Date();
+
+  // Server-only, single-shot voice redemption. No general chat grant, no
+  // transition through allowed, and no fallback to another matching request.
+  if (voice?.redeem !== undefined) {
+    const denied = {allow:false as const, message:"Voice approval unavailable."};
+    if (tier !== "R2" || !conversationId || !voice.scope || phoneApprovalId !== undefined) return denied;
+    const [claimed] = await db.update(approvals)
+      .set({status:"used", decidedAt:now, verbleibend:0})
+      .where(and(eq(approvals.id,voice.redeem),eq(approvals.conversationId,conversationId),
+        eq(approvals.tool,tool),eq(approvals.riskTier,"R2"),eq(approvals.argumentsHash,hash),
+        eq(approvals.status,"pending"),eq(approvals.geltung,"einmal"),gt(approvals.expiresAt,now)))
+      .returning({id:approvals.id});
+    return claimed ? {allow:true} : denied;
+  }
 
   // A dashboard replay may only consume its own exact card, including a
   // legacy task card. A stale or concurrent replay cannot create a new card.
