@@ -588,8 +588,9 @@ test("Dashboard OAuth installation is owner-only, bound to this site and shared 
     state.plugins.map((p) => p.ready),
     [true, true, false, false, true],
   );
-  assert.equal(JSON.stringify(state).includes(clientId), false);
-  assert.equal(JSON.stringify(state).includes(clientSecret), false);
+  // Match the fixture markers even if a credential has been truncated in the response.
+  assert.doesNotMatch(JSON.stringify(state), /123456789-test|GOCSPX/);
+  assert.deepEqual(state.setup.google, { source: "dashboard", revision: 1 });
   assert.doesNotMatch(
     JSON.stringify(
       (await db.query("SELECT secret FROM lukas_personal_plugins")).rows,
