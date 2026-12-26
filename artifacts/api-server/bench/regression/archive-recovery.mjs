@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
@@ -24,7 +24,14 @@ const random = () => randomBytes(32).toString("hex");
 const digest = value => createHash("sha256").update(value).digest("hex");
 const origin = privateUrl(process.env.ADMIN_DATABASE_URL,true);
 const admin = privateUrl(process.env.RECOVERY_ADMIN_URL ?? origin.href,true);
-const separate = (origin.port || "5432") !== (admin.port || "5432");
+// Two ports (or two proxies) can still lead to the same database cluster.
+async function identity(client) {
+  return (await client.query("SELECT system_identifier::text AS id FROM pg_control_system()")).rows[0].id;
+}
+const stage = process.env.LUKAS_FIXTURE_STAGE;
+assert([undefined,"produce","verify"].includes(stage));
+const bundle = process.env.LUKAS_FIXTURE_PATH;
+let sourceId, personal, separate = false;
 const expanded = process.argv.includes("--expanded");
 const dir = await mkdtemp(join(tmpdir(),"lukas-loss-"));
 const env = {
@@ -107,7 +114,7 @@ async function inventory(db) {
      ORDER BY tablename COLLATE "C"`);
   const tables={};
   for(const {tablename} of rows) {
-    assert.match(tablename,/^[a-z][a-z0-9_]*$/);
+    assert.match(tablename,/^[a-z_][a-z0-9_]*$/);
     const contents=(await db.query(`SELECT to_jsonb(t)::text AS row FROM public."${tablename}" t
        ORDER BY to_jsonb(t)::text COLLATE "C"`)).rows;
     tables[tablename]={n:contents.length,sum:digest(JSON.stringify(contents))};
@@ -116,12 +123,63 @@ async function inventory(db) {
   for (const {sequencename} of (await db.query(
     "SELECT sequencename FROM pg_sequences WHERE schemaname='public' ORDER BY sequencename",
   )).rows) {
-    assert.match(sequencename,/^[a-z][a-z0-9_]*$/);
+    assert.match(sequencename,/^[a-z_][a-z0-9_]*$/);
     sequences[sequencename]=(await db.query(
       'SELECT last_value, is_called FROM public."'+sequencename+'"',
     )).rows[0];
   }
   return {tables,sequences};
+}
+
+// A second fixture covers the Personal schema, including the safety state.
+// No model provider, scheduler or production application starts on the copy.
+function pgTool(tool,url,args,input) {
+  const u=new URL(url);
+  const result=spawnSync(tool,args,{input,timeout:60000,maxBuffer:16*1024*1024,
+    env:{PATH:env.PATH,PGHOST:u.hostname,PGPORT:u.port,PGUSER:decodeURIComponent(u.username),
+      PGPASSWORD:decodeURIComponent(u.password),PGDATABASE:u.pathname.slice(1)}});
+  assert.ifError(result.error);
+  assert.equal(result.status,0,tool+" failed on synthetic database");
+  return result.stdout;
+}
+
+async function personalBackup() {
+  return withPostgres(async (db,url)=>{
+    await db.query(`
+      INSERT INTO lukas_notstopp(aktiv,grund) VALUES(true,'fixture')
+        ON CONFLICT(id) DO UPDATE SET aktiv=true,grund='fixture';
+      INSERT INTO lukas_work_budget(monthly_microusd) VALUES(0);
+      INSERT INTO lukas_source_marks(scope,last_read) VALUES('unattributed',now());
+      INSERT INTO lukas_versand(art,fingerabdruck,erledigt) VALUES('email','fixture',false);
+      INSERT INTO lukas_aktionen(werkzeug,fingerabdruck,status) VALUES('email_send','fixture','unklar');
+      INSERT INTO lukas_approvals(tool,risk_tier,arguments_hash,arguments_preview,status,expires_at)
+        VALUES('email_send','R2','fixture','{}','used',now()+interval '10 minutes');
+    `);
+    const expected=await inventory(db);
+    const dump=pgTool("pg_dump",url,["-Fc","--no-owner","--no-privileges"]);
+    await db.query("UPDATE lukas_notstopp SET aktiv=false");
+    return {expected,dump:dump.toString("base64")};
+  });
+}
+
+async function personalRestore(data) {
+  await withPostgres(async (db,url)=>{
+    pgTool("pg_restore",url,["--exit-on-error","--single-transaction","--no-owner","--no-privileges",
+      "--dbname",new URL(url).pathname.slice(1)],Buffer.from(data.dump,"base64"));
+    await db.query("BEGIN READ ONLY");
+    try {
+      assert.deepEqual(await inventory(db),data.expected);
+      const {rows:[state]}=await db.query(`SELECT
+        (SELECT aktiv FROM lukas_notstopp WHERE id=1) AS stopped,
+        (SELECT monthly_microusd::int FROM lukas_work_budget WHERE id=1) AS budget,
+        (SELECT status FROM lukas_approvals WHERE arguments_hash='fixture') AS approval,
+        (SELECT erledigt FROM lukas_versand WHERE fingerabdruck='fixture') AS delivered,
+        (SELECT status FROM lukas_aktionen WHERE fingerabdruck='fixture') AS action,
+        EXISTS(SELECT 1 FROM lukas_source_marks WHERE scope='unattributed') AS protected`);
+      assert.deepEqual(state,{stopped:true,budget:0,approval:"used",delivered:false,action:"unklar",protected:true});
+      console.log("PASS Personal recovery",Object.keys(data.expected.tables).length,"tables, six safety checks");
+    } finally {await db.query("ROLLBACK");}
+  },{migrate:false});
 }
 
 let outbound=0;
@@ -192,40 +250,71 @@ const ms=()=>Math.round(performance.now());
 const t0=ms();
 let snapshot,reference,sourceName,archiveSha,sourceTime,lostTime,recoveredAt,dbName;
 try {
-  await withPostgres(async(db,url)=>{
-    sourceName=new URL(url).pathname.slice(1);
-    await populate(db,url);
-    reference=await inventory(db);
-    assert.equal(reference.tables.enterprise_actions.n,4);
-    assert.equal(reference.tables.enterprise_flow_jobs.n,2);
-    assert.equal(reference.tables.enterprise_docs.n,expanded?1002:2);
+  if(stage==="verify") {
+    const bytes=await readFile(bundle);
+    assert.equal(digest(bytes),process.env.LUKAS_FIXTURE_DIGEST,"Synthetic fixture digest mismatch");
+    const data=JSON.parse(bytes);
+    ({snapshot,reference,sourceName,archiveSha,sourceId,personal}=data);
+    assert.match(snapshot,/^[a-f0-9-]{36}$/);
+    assert.match(sourceId,/^[0-9]+$/);
+    assert.equal(data.expanded,expanded);
     assert.equal(reference.tables.enterprise_history.n,expanded?10001:1);
-    assert.equal(reference.tables.enterprise_chunks.n,expanded?4002:2);
-    assert.equal(reference.tables.enterprise_events.n,expanded?5001:1);
-    assert.ok(Object.keys(reference.sequences).length>0);
-    assert.equal(reference.tables.enterprise_users.n,4);
-    sourceTime=ms();
-    snapshot=cli(["create"],url);
-    assert.match(snapshot,/^[0-9a-f-]{36}$/);
-    const encrypted=await readFile(join(dir,snapshot+".lukas"));
-    archiveSha=digest(encrypted);
-    assert(!encrypted.includes("fixture marker"));
-    assert.equal(archiveSha,(await db.query("SELECT digest FROM enterprise_snapshots WHERE id=$1",[snapshot])).rows[0].digest);
-    await db.query("INSERT INTO enterprise_events(event) VALUES('post-snapshot')");
-    lostTime=ms();
-  },{migrate:false});
-  // The disposable origin has been dropped. There is no live catalog to ask.
-  const sourceProof=new pg.Client({connectionString:origin.href});
-  await sourceProof.connect();
-  try {
-    assert.equal((await sourceProof.query("SELECT datname FROM pg_database WHERE datname=$1",[sourceName])).rowCount,0);
-  } finally {await sourceProof.end();}
+    env.ENTERPRISE_BACKUP_KEY=data.testKey;
+    await writeFile(join(dir,snapshot+".lukas"),Buffer.from(data.ciphertext,"base64"),{flag:"wx",mode:0o600});
+  } else {
+    await withPostgres(async(db,url)=>{
+      sourceId=await identity(db);
+      sourceName=new URL(url).pathname.slice(1);
+      await populate(db,url);
+      reference=await inventory(db);
+      assert.equal(reference.tables.enterprise_actions.n,4);
+      assert.equal(reference.tables.enterprise_flow_jobs.n,2);
+      assert.equal(reference.tables.enterprise_docs.n,expanded?1002:2);
+      assert.equal(reference.tables.enterprise_history.n,expanded?10001:1);
+      assert.equal(reference.tables.enterprise_chunks.n,expanded?4002:2);
+      assert.equal(reference.tables.enterprise_events.n,expanded?5001:1);
+      assert.ok(Object.keys(reference.sequences).length>0);
+      assert.equal(reference.tables.enterprise_users.n,4);
+      sourceTime=ms();
+      snapshot=cli(["create"],url);
+      assert.match(snapshot,/^[0-9a-f-]{36}$/);
+      const encrypted=await readFile(join(dir,snapshot+".lukas"));
+      archiveSha=digest(encrypted);
+      assert(!encrypted.includes("fixture marker"));
+      assert.equal(archiveSha,(await db.query("SELECT digest FROM enterprise_snapshots WHERE id=$1",[snapshot])).rows[0].digest);
+      await db.query("INSERT INTO enterprise_events(event) VALUES('post-snapshot')");
+      lostTime=ms();
+    },{migrate:false});
+    // The disposable origin has been dropped. There is no live catalog to ask.
+    const sourceProof=new pg.Client({connectionString:origin.href});
+    await sourceProof.connect();
+    try {
+      assert.equal((await sourceProof.query("SELECT datname FROM pg_database WHERE datname=$1",[sourceName])).rowCount,0);
+    } finally {await sourceProof.end();}
 
+    if(stage==="produce") {
+      // Only data built by populate() above. No real backup or operator key is accepted.
+      const bytes=JSON.stringify({snapshot,reference,sourceName,archiveSha,sourceId,expanded,personal:await personalBackup(),
+        testKey:env.ENTERPRISE_BACKUP_KEY,ciphertext:await readFile(join(dir,snapshot+".lukas"),"base64")});
+      await writeFile(bundle,bytes,{flag:"wx",mode:0o600});
+      console.log("FIXTURE_SHA256="+digest(bytes));
+    }
+  }
+  if(stage!=="produce") await verify();
+} finally {
+  await rm(dir,{recursive:true,force:true});
+}
+
+async function verify() {
   const command=["recover-offline",snapshot];
   const options={ENTERPRISE_RECOVERY_SOURCE:sourceName,ENTERPRISE_RECOVERY_SHA256:archiveSha};
   const cluster=new pg.Client({connectionString:admin.href});
   await cluster.connect();
   try {
+    separate=sourceId!==await identity(cluster);
+    if(stage==="verify" || process.argv.includes("--require-distinct"))
+      assert(separate,"Expected a fresh PostgreSQL cluster");
+    if(stage==="verify") await personalRestore(personal);
     const list=async()=> (await cluster.query(
       "SELECT datname FROM pg_database WHERE datname ~ '^lukas_recovery_[a-f0-9]{24}$' ORDER BY datname",
     )).rows.map(r=>r.datname);
@@ -255,22 +344,21 @@ try {
       recoveredAt=ms();
       for(let i=0;i<2;++i) await start(dest.href,true);
       assert.deepEqual(await inventory(db),reference,"Restart changed quarantined data");
-      assert.equal(outbound,2);
+      assert.equal(outbound,stage==="verify"?0:2);
     } finally {await db.end();}
   } finally {
     try {
       if(dbName) await cluster.query("DROP DATABASE "+dbName+" WITH (FORCE)");
     } finally {await cluster.end();}
   }
-  assert(recoveredAt-lostTime<3600_000 && lostTime-sourceTime<900_000);
+  if(!stage) assert(recoveredAt-lostTime<3600_000 && lostTime-sourceTime<900_000);
   console.log("PASS", JSON.stringify({
     tool:"enterprise-recovery", distinctCluster:separate,
     restoredTables:Object.keys(reference.tables).length, sequences:Object.keys(reference.sequences).length,
     restoredRows:Object.values(reference.tables).reduce((n,t)=>n+t.n,0),
     verifiedActions:4, quarantinedFlows:2, blockedBoots:2, automaticResends:0,
-    postSnapshotRowsMissing:1, snapshotToLossMs:lostTime-sourceTime,
-    lossToVerifiedCopyMs:recoveredAt-lostTime, totalFixtureMs:ms()-t0,
+    postSnapshotRowsMissing:1, ...(stage ? {verifyMs:recoveredAt-t0} :
+      {snapshotToLossMs:lostTime-sourceTime,lossToVerifiedCopyMs:recoveredAt-lostTime}),
+    totalFixtureMs:ms()-t0,
   }));
-} finally {
-  await rm(dir,{recursive:true,force:true});
 }

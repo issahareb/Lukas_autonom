@@ -205,3 +205,46 @@ und eigene Prüfungen ergänzen. Für den Dauerlauf vorher den Zeitraum
 festlegen, Unterbrechungen dokumentieren und alle Versuche getrennt aufheben.
 Die lokale Testdauer belegt keine Verfügbarkeit im Produktivbetrieb.
 Betriebshinweise stehen im [deutschen Leitfaden](OFFLINE-REVIEW.de.md).
+
+## Release review for approvals, external effects and recovery
+
+Obtain the exact commit from the owner. Work from a disposable checkout, with
+synthetic contacts and accounts. Run the existing independent review procedure
+above. Keep credentials, raw messages and provider logs out of the report.
+The implementation team cannot sign off its own independent review.
+
+| Check | Evidence to collect | Acceptance condition |
+| --- | --- | --- |
+| Scope and consent | policy.ts, approval-sql, check-source-marks, check-consent | One concurrent redemption. No authority from content or a different scope. |
+| Recovery of external effects | action-ledger.ts, live-actions, lost-response, crash-matrix without --smoke | Count effects at the receiver, including after process death. No duplicate or false success. |
+| Delivery and orders | delivery-sql and intents-sql with --zones, sms-submission-crash, order-restart | UTC, Berlin and New York agree. Unknown stays held. A reviewed new action still works. |
+| MCP and documents | connector-permissions, signed-order-mcp, Enterprise access-policy | Revocation and actor restrictions remain effective at execution. |
+| Command boundary | host-command-policy and sandbox-transport on a disposable standard runner | Direct mode denied when disabled. No host mounts or inherited application credentials. Check allowed capabilities and egress separately. |
+| Disaster recovery | Isolated recovery workflow and OFFLINE-RECOVERY.md | Source removed before restore. All records match. Recovery remains isolated. |
+
+Run these extra tests after the build against a private local PostgreSQL test
+server as described above. No service credentials are required.
+
+```sh
+p=artifacts/api-server/bench/regression
+node "$p/delivery-sql.mjs" --zones
+node "$p/intents-sql.mjs" --zones
+node "$p/lost-response.mjs"
+node "$p/crash-matrix.mjs"
+bash "$p/fresh-recovery.sh"
+```
+
+Record the reviewer, independence statement, tested commit, platform, actual
+configuration, commands, timestamps, observed effects, reproduction evidence,
+severity, owner and retest result. Track skipped checks separately. Report
+security findings via SECURITY.md. Archive the signed decision privately.
+A loopback transport test cannot establish provider-side deduplication. Use
+an explicitly authorized, isolated vendor tenant for live verification.
+Never replay a real message, call or payment to resolve a test ambiguity.
+
+Personal database connections use UTC for legacy zone-less timestamps.
+Before upgrading a non-UTC installation, pause dispatch, record the old zone,
+back up, drain workers, review outstanding actions and reconcile recent
+deliveries against provider records. Changing a session default does not
+rewrite historical timestamps. Do not mix writer versions or release pending
+actions solely because a timestamp appears old.

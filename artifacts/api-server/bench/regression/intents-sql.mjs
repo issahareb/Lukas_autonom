@@ -5,14 +5,17 @@ import { fileURLToPath } from "node:url";
 import { withPostgres, runInFixture, privateUrl } from "./postgres.mjs";
 
 if (process.argv[2] !== "worker") {
-  await withPostgres(async (_db, url) =>
-    console.log(
-      runInFixture(url, ["--import", "tsx", fileURLToPath(import.meta.url), "worker"])
-        .trim()
-        .split("\n")
-        .at(-1),
-    ),
-  );
+  const zones=process.argv.includes("--zones") ? ["UTC","Europe/Berlin","America/New_York"] : [null];
+  for (const zone of zones) {
+    await withPostgres(async (db,url) => {
+      if(zone) {
+        const name=privateUrl(url).pathname.slice(1);
+        await db.query(`ALTER DATABASE "${name}" SET timezone TO '${zone}'`);
+      }
+      console.log(zone ?? "default", runInFixture(url,
+        ["--import","tsx",fileURLToPath(import.meta.url),"worker"]).trim().split("\n").at(-1));
+    });
+  }
 } else {
   privateUrl(process.env.DATABASE_URL);
   const { pool } = await import("@workspace/db");

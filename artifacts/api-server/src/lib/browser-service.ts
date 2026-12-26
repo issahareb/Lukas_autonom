@@ -24,6 +24,10 @@ export async function browserServiceCall<T>(operation: "render" | "operate" | "s
     return await response.json() as T;
   } catch {
     // Never retry a form submission or silently route it through SSH.
-    throw new Error(localizedCopy.browserServiceCallRailwayBrowserUnavailableJobInterrupted);
+    const failure = new Error(localizedCopy.browserServiceCallRailwayBrowserUnavailableJobInterrupted);
+    // Keep a machine-readable signal even when the network error is redacted
+    // and localized. A lost response cannot disprove a form submission.
+    if (operation === "operate" || operation === "control") failure.name = "UnconfirmedAction";
+    throw failure;
   }
 }

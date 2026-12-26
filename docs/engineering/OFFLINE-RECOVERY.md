@@ -104,3 +104,34 @@ marker are excluded from the business comparison.
 The timing covers a local restoration to a verified review copy. It excludes
 provisioning infrastructure, acquiring keys, network transfer, human review
 and cutover. It cannot certify production recovery time or data loss.
+
+## Source loss across clean installations
+
+After building Enterprise, run the following as a non-root user on Linux with
+PostgreSQL 16 or 17 client and server binaries on the same major version.
+The harness generates its own loopback databases and random test credentials.
+It ignores existing application URLs. Set `ENTERPRISE_PG_BIN` to the directory
+containing initdb and pg_ctl when pg_config points elsewhere.
+
+```sh
+node services/enterprise/build.mjs
+bash artifacts/api-server/bench/regression/fresh-recovery.sh
+```
+
+The first disposable cluster is shut down and removed before the second is
+initialized. The second server must report a different system identifier.
+The test refuses a damaged transfer before restore. Personal uses a synthetic
+pg_dump, checks all public tables and sequences, and verifies the stop switch,
+zero budget, spent approval, open delivery, unresolved action and source mark.
+Enterprise restores its encrypted archive through recover-offline. It must
+stay read-only and refuse two starts. The original single-cluster test still
+works. Pass `--require-distinct` to archive-recovery.mjs when supplying two
+clusters manually. It requires permission to read pg_control_system().
+
+The Isolated recovery workflow uses separate standard Linux runners for
+production of the synthetic dataset and verification. It checks a digest
+passed separately from the one-day artifact. This fixture includes a dummy
+key and a plaintext Personal dump. Never put real data in it or run the
+verification phase on third-party files. A database dump can execute SQL.
+This tests recovery to inspection only. It excludes external volume contents,
+independent key escrow, live provider reconciliation and traffic cutover.
