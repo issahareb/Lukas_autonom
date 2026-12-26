@@ -88,8 +88,8 @@ for (const w of tools) {
 
 // Keep both directions of the deployed policy covered.
 delete process.env.LUKAS_HOST_APPROVAL;
-check("Without a switch, the legacy Personal host tier is R1", riskFor("execute_on_host") === "R1");
-check("An R1 tool has no approval hint", policyHint("execute_on_host") === "");
+check("Missing host setting defaults to R3", riskFor("execute_on_host") === "R3");
+check("The model sees the default host restriction", commitment.test(policyHint("execute_on_host")));
 process.env.LUKAS_HOST_APPROVAL = "true";
 check("Explicit host approval is R3", riskFor("execute_on_host") === "R3");
 check("The model sees the new tier immediately", commitment.test(policyHint("execute_on_host")));

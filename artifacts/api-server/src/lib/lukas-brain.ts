@@ -157,6 +157,7 @@ export async function runLukasTurn(opts: {
     opts.systemPromptOverride ??
     (await buildSystemPrompt(routingTask.slice(0, 1000), {
       ohneZieleUndTagebuch: opts.ohneZieleUndTagebuch,
+      conversationId, progressKey: opts.progressKey,
       routingTask,
     })) + workProgressContext() + calendarContext(opts.userText)) + (opts.systemPromptExtra ? "\n\n" + opts.systemPromptExtra : "");
   opts.signal?.throwIfAborted();

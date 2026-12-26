@@ -110,10 +110,10 @@ await build({
           "./owner-call-grant", "./phone-number",
           "./browser-receipt", "./tool-selection", "./sms-status-question", "./lukas-tool-catalog", "./read-cache", "./host-command-policy",
           "./workspace-safety", "./workspace-calendar", "./workspace-tools",
-          "./workspace-exports", "./workspace-evidence", "./email-envelope", "./mcp-contract",
+          "./connector-discovery", "./workspace-exports", "./workspace-evidence", "./email-envelope", "./mcp-contract",
         ]);
         b.onResolve({ filter: /^\.\// }, (args) =>
-          args.importer.endsWith("lukas-tools.ts") && !local.has(args.path) ? { path: mock } : undefined,
+          (args.importer.endsWith("lukas-tools.ts") || args.importer.endsWith("connector-discovery.ts")) && !local.has(args.path) ? { path: mock } : undefined,
         );
       },
     },

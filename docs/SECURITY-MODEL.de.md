@@ -197,8 +197,8 @@ für etwas, das es nicht ist.
    `LUKAS_DIRECT_SSH_COMMANDS=false` kann Lukas Docker über SSH
    verwalten, während direkte SSH-Befehle gesperrt bleiben.
    `LUKAS_HOST_EXECUTOR_ENABLED=false` sperrt separat den lokalen
-   Zugriff über `nsenter`. Ohne
-   `LUKAS_HOST_APPROVAL=true` können direkte Hostbefehle auf R1 fallen.
+   Zugriff über `nsenter`. Direkte Hostbefehle brauchen standardmäßig R3.
+   Nur `LUKAS_HOST_APPROVAL=false` senkt die Grundstufe auf R1.
    Nach erkannten fremden Inhalten können solche Befehle im selben
    Kontext vorübergehend R2 benötigen. Das Zeitfenster beträgt
    standardmäßig 30 Minuten. `LUKAS_FREMDINHALT_MINUTEN=0` schaltet
@@ -280,6 +280,16 @@ obwohl derselbe Wert im Text sorgfältig herausgehalten wird. Browser maskieren
 Passwortfelder; ein "Passwort anzeigen"-Schalter hebt das auf.
 
 ---
+
+## Datenschutzprofile
+
+`LUKAS_MODEL_PRIVACY` gilt für Modellzugriffe über `checkRoute`. Ein unbekannter Wert sperrt die Route.
+
+- `standard` behält die konfigurierten Anbieter und Richtlinien bei. Externe Anbieter können Chatverläufe, Dokumente und Browserinhalte erhalten.
+- `restricted` erfordert für jede erlaubte Kategorie einen konkreten Eintrag in `LUKAS_ROUTE_POLICY`. Eine allgemeine Freigabe über einen Platzhalter reicht nicht.
+- `loopback` lässt ausschließlich den lokalen Anbieter mit HTTP(S) auf 127.0.0.1 oder [::1] im selben Netzwerk-Namensraum zu. Externe Einbettungen entfallen. Eine vorhandene Richtlinie gilt zusätzlich.
+
+Prüfe auch Proxys, externe Werkzeuge, Sprache, Medien, Diagnose und Netzwerkregeln. Ein lokaler Proxy kann Daten weiterleiten. Beim Lesen erkannter externer Erinnerungen und Chat-Anhänge setzt Lukas die Markierung für Fremdinhalte erneut. Alte oder kopierte Informationen können ihre Herkunft verlieren.
 
 ## 8. Wie das hier ehrlich bleibt
 

@@ -23,7 +23,9 @@ export async function toolHarness({baselineRef,live=false}={}) {
   const dir=mkdtempSync(resolve('.tool-harness-'));
   const pinned=baselineRef==='0f7e3a0'?JSON.parse(readFileSync('bench/baselines/tool-routing-0f7e3a0.json','utf8')):undefined;
   const fromRepo=path=>pinned?pinned.files[path]:baselineRef?execFileSync('git',['show',`${baselineRef}:artifacts/api-server/${path}`],{encoding:'utf8'}):readLocalizedSource(path);
-  const toolsSource=fromRepo('src/lib/lukas-tools.ts');
+  const dispatcher=fromRepo('src/lib/lukas-tools.ts');
+  const toolsSource=dispatcher.includes("function mcpFindTool(") ? dispatcher :
+    dispatcher+"\n"+fromRepo("src/lib/connector-discovery.ts");
   // Compare selection algorithms using one current schema catalogue. Prompt
   // edits must not invalidate the historical selector or skew byte savings.
   // Keep the pinned source intact for the baseline selection/loading logic.

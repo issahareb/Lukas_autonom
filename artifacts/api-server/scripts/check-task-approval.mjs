@@ -135,7 +135,8 @@ globalThis.__zeilen = [job()];
  * not complete.
  */
 globalThis.__zeilen = [job({ tool: "execute_on_host", riskTier: "R3" })];
-process.env.LUKAS_HOST_APPROVAL = "true";
+process.env.LUKAS_DIRECT_SSH_COMMANDS = "true";
+  process.env.LUKAS_HOST_APPROVAL = "true";
 {
   const e = await checkPolicy("execute_on_host", { command: "rm -rf /" }, 7);
   check("R3 is NOT covered by an order release", e.allow === false);

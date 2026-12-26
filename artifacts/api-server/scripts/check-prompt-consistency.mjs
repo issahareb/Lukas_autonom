@@ -41,7 +41,8 @@ try {
     } }], external: ['drizzle-orm'] });
   const policy = await import(pathToFileURL(out).href);
   const without = policy.riskFor('execute_on_host', {});
-  check(`Host ohne fremde Inhalte = R1 wie im Prompt (ist ${without})`, without === 'R1');
+  check("Unconfigured host approval defaults to R3", without === "R3");
+  process.env.LUKAS_HOST_APPROVAL="false"; // Exercise explicit legacy opt-out and source escalation.
   if (typeof policy.markiereFremdinhalt === 'function') {
     check("without third-party content, the host remains free", policy.riskFor('execute_on_host', {}, 4711) === 'R1');
     await policy.markiereFremdinhalt(4711, 'memory_search');

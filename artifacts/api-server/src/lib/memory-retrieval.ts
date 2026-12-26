@@ -13,6 +13,7 @@ import { projectMemory } from "./project-context";
  * messages remain searchable.
  */
 import { db, pool } from "@workspace/db";
+import { semanticCandidates } from "./semantic-candidates";
 import { rrfNormalized } from "./rrf";
 import {
   memoriesTable,
@@ -43,6 +44,7 @@ import { EvidenceWindow, claimRevision } from "./memory-snapshot";
 const VOYAGE_MODEL = "voyage-3.5-lite";
 
 export type MemoryHit = {
+  external?: boolean;
   kind: "memory" | "claim" | "episode" | "conversation" | "graph";
   id: number;
   text: string;
@@ -52,7 +54,7 @@ export type MemoryHit = {
 
 async function embed(texts: string[], background = false): Promise<number[][] | null> {
   const key = process.env.VOYAGE_API_KEY;
-  if (!key || texts.length === 0) return null;
+  if (!key || texts.length === 0 || process.env.LUKAS_MODEL_PRIVACY?.trim().toLowerCase() === "loopback") return null;
   try {
     const input = texts.slice(0, 128).map(cleanKnowledge);
     let charge: EmbeddingCharge | undefined;
@@ -89,7 +91,8 @@ async function embed(texts: string[], background = false): Promise<number[][] | 
 
 function cosine(a: number[], b: number[]): number {
   let dot = 0, na = 0, nb = 0;
-  const n = Math.min(a.length, b.length);
+  if (!Array.isArray(b) || a.length !== b.length || !b.every(Number.isFinite)) return 0;
+  const n = a.length;
   for (let i = 0; i < n; i++) {
     dot += a[i] * b[i];
     na += a[i] * a[i];
@@ -292,7 +295,12 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   let memories = [...latestMemories, ...keywordMemories.filter((m) => !seenValue.has(m.id))];
   for (const m of memories) seenValue.add(m.id);
   // Full text hits that are neither new nor by keyword (e.g. other word form).
-  const missingMemories = fullText.memories.filter((id) => !seenValue.has(id));
+  const queryVec = (await embed([q]))?.[0] ?? null;
+  const nearest = queryVec ? await semanticCandidates(queryVec).catch(() => {
+    logger.warn("Semantic scan unavailable. Keeping lexical, graph and recent candidates.");
+    return [];
+  }) : [];
+  const missingMemories = [...new Set([...fullText.memories, ...nearest])].filter(id => !seenValue.has(id));
   if (missingMemories.length) memories.push(...await db.select().from(memoriesTable).where(inArray(memoriesTable.id, missingMemories)));
   // Replaced memories (gueltig_bis set) are history, not current knowledge.
   memories = memories.filter((m) => !m.gueltigBis && !isCurrentCopy(m.category, m.content));
@@ -301,8 +309,6 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   const claims = missingClaims.length
     ? [...latestClaims, ...await db.select().from(claimsTable).where(inArray(claimsTable.id, missingClaims))]
     : latestClaims;
-
-  const queryVec = (await embed([q]))?.[0] ?? null;
 
   // Rare question words count more (see Rarity); measured by the loaded memories.
   const weight = lookup.rarity(memories.map((m) => m.content));
@@ -341,7 +347,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       observedAt: m.createdAt,
       text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.externalSourceUnconfirmed : ""}] ${m.content}`,
       score: 0.95 * (m.importance / 10),
-    }, {table:"memory", id:m.id, fields:[m.category,m.content,m.tags]});
+    }, {table:"memory", external:EXTERNAL_ORIGIN.has(m.category), id:m.id, fields:[m.category,m.content,m.tags]});
   }
   for (const e of graphEpisodes) {
     if (!e.summary || !lookup.accepts(e.summary)) continue;
@@ -429,7 +435,7 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
       text: `[Erinnerung|${m.category}${EXTERNAL_ORIGIN.has(m.category) ? localizedCopy.externalSourceUnconfirmed : ""}] ${m.content}`,
       score: rel * 0.9 * (m.importance / 10) * memoryWeight(m.content,
         (Date.now() - m.createdAt.getTime()) / 86400000, complete || supported.has(m.id)),
-    }, {table:"memory", id:m.id, fields:[m.category,m.content,m.tags]});
+    }, {table:"memory", external:EXTERNAL_ORIGIN.has(m.category), id:m.id, fields:[m.category,m.content,m.tags]});
   }
 
   for (const c of claims) {
@@ -518,9 +524,16 @@ export async function searchMemory(query: string, limit = 8): Promise<MemoryHit[
   return evidence.current(prioritizeReferences(q, ranked),limit);
 }
 
-export async function memoryContextFor(query: string, limit = 6): Promise<string> {
+// Mark exposure before releasing recalled material. Provenance comes from
+// the revalidated database records, never from matching rendered text.
+async function renderRecall(query:string, hits:MemoryHit[], onExternal?:()=>Promise<void>) {
+  if (hits.some(hit=>hit.external)) await onExternal?.();
+  return projectMemory(query,hits);
+}
+
+export async function memoryContextFor(query: string, limit = 6, onExternal?:()=>Promise<void>): Promise<string> {
   const hits = await searchMemory(query, limit);
-  return projectMemory(query, hits);
+  return renderRecall(query,hits,onExternal);
 }
 
 /*
@@ -551,8 +564,9 @@ export async function memoryContextWithout(
   query: string,
   limit: number,
   except: Set<number>,
+  onExternal?:()=>Promise<void>,
 ): Promise<string> {
-  if (except.size === 0) return memoryContextFor(query, limit);
+  if (except.size === 0) return memoryContextFor(query, limit, onExternal);
 
   /*
    * BREET HOLEN, then select. If you just cut, you might leave five of eight hits — then the search
@@ -561,7 +575,7 @@ export async function memoryContextWithout(
   const hits = await searchMemory(query, limit + except.size);
   const available = chooseWithoutDuplicate(hits, hits.length, except);
   const remaining = prioritizeReferences(query, available).slice(0, limit);
-  return projectMemory(query, remaining);
+  return renderRecall(query,remaining,onExternal);
 }
 
 // Preserve the existing module API for consumers.
