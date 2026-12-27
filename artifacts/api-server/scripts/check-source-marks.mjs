@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {fixtureReview,withReview} from "../bench/regression/reviewed-connector.mjs";
 
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
@@ -35,7 +36,9 @@ if(!mode){
   const path=new URL(process.env.DATABASE_URL).pathname;
   assert.match(path,/^\/source_check_[a-f0-9]{32}$/);
   const {pool}=await import("@workspace/db");
-  const {markiereFremdinhalt: markExternalContent,checkPolicy,hatFremdinhalt: hatExternalContent,isAffirmation,setMcpRiskTiers}=await import("../src/lib/policy.ts");
+  const {markiereFremdinhalt: markExternalContent,checkPolicy: policyGate,hatFremdinhalt: hatExternalContent,isAffirmation,setMcpRiskTiers}=await import("../src/lib/policy.ts");
+  const connectorFixture = fixtureReview("mock", "lookup");
+  const checkPolicy = withReview(policyGate, connectorFixture);
   const query=(sql,args)=>pool.query(sql,args);
   try {
     if(mode==="save"){

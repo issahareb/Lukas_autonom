@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {fixtureReview,withReview} from "./reviewed-connector.mjs";
 // Real process exits and a separate synthetic seller. No app process gets
 // a private signing key, network access or real merchant credentials.
 import assert from "node:assert/strict";
@@ -56,7 +57,9 @@ async function instance() {
   };
   try {
     if (process.argv[2] === "dispatch") {
-      const { checkPolicy } = await import("../../src/lib/policy.ts");
+      const { checkPolicy: policyGate } = await import("../../src/lib/policy.ts");
+      const connectorFixture = fixtureReview("grocer", "order");
+      const checkPolicy = withReview(policyGate, connectorFixture);
       const tool = "mcp__grocer__order",
         basket = { sku: "juice" + id, quantity: 3, unit: "litre", amountMinor: 400, currency: "EUR" };
       await pool.query("INSERT INTO lukas_conversations(id,title) VALUES($1,'example')", [id]);

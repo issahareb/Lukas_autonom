@@ -149,7 +149,7 @@ export async function executeLukasTool(
   // Keep the reviewed connector input private across asynchronous policy,
   // source and ledger checks. No external reference may mutate its meaning.
   const nativeReceipt = ["email_send","send_sms","ruf_an","plane_rueckruf","storniere_rueckruf"].includes(name);
-  if (nativeReceipt || name === "firmenwissen_speichern" || name === "mcp_call" || name.startsWith("mcp__")) input = structuredClone(input);
+  input = structuredClone(input);
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { db, approvals } from "@workspace/db";
 import { and, eq, gt } from "drizzle-orm";
-import { argumentsFromPreview } from "./policy";
+import { APPROVAL_REVISION, argumentsFromPreview } from "./policy";
 
 export type ApprovedCall = { id: number; tool: string; input: Record<string, unknown> };
 
@@ -14,6 +14,7 @@ export async function approvedCall(id: unknown, conversationId: number): Promise
   if (typeof id !== "number" || !Number.isSafeInteger(id) || id < 1 || id > 2147483647) return null;
   const [row] = await db.select().from(approvals).where(and(
     eq(approvals.id, id),
+    eq(approvals.policyRevision, APPROVAL_REVISION),
     eq(approvals.conversationId, conversationId),
     eq(approvals.status, "allowed"),
     gt(approvals.expiresAt, new Date()),

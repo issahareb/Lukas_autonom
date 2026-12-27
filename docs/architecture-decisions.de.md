@@ -51,11 +51,11 @@ Risikostufen:
 |---|---|---|
 | R0 | nur lesen | `query_memory`, `fetch_url`, `web_search`, `github_*`, `email_search`, `email_read`, `get_trading_stats`, `get_moltbook_activity` |
 | R1 | interne Arbeit | `save_memory`, `create_goal`, `update_goal`, `write_diary`, `feel`, `set_status`, `execute_command` im isolierten Container und `reset_sandbox` |
-| R2 | Außenwirkung oder ungeklärtes Risiko | `email_send`, `send_sms`, Anrufe und Rückrufpläne des Modells, unbekannte Werkzeuge |
+| R2 | Außenwirkung oder ungeklärtes Risiko | `email_send`, `send_sms`, Anrufe und Rückrufpläne des Modells |
 | R3 | besonders kritische Vorgänge | `execute_on_host` und `execute_command` ohne Container |
 
 Die [Werkzeugrichtlinie](../artifacts/api-server/src/lib/policy.ts) bestimmt
-die Stufe zur Laufzeit. E-Mails brauchen eine gültige Freigabe. Die
+die Stufe zur Laufzeit. Unbekannte Werkzeuge werden ohne Freigabekarte gesperrt. E-Mails brauchen eine gültige Freigabe. Die
 [Konfigurationsvorlage](../.env.example) und Docker Compose setzen für direkte
 Hostbefehle `LUKAS_HOST_APPROVAL=true`. Auch bei fehlendem oder falschem Wert gilt R3.
 Fremde Inhalte können ausgewählte interne Vorgänge auf R2 anheben. Prüfe deshalb
