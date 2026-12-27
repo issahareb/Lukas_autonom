@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Routes are provisioned by the operator. Neither the model nor web forms can
 // choose a URL, a tool name or an arbitrary JSON argument object.
+import { guardConnectorData } from "../../lib/lukas-core/src/agent/outbound-data.mjs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { beforeRequest, endpointMap, permit, toolRevision } from "./connector-contract.mjs";
@@ -44,6 +45,7 @@ async function revision(client, entry, signal) {
 }
 
 export async function searchMcp(config, query, authorize) {
+  if (query !== undefined) guardConnectorData(query);
   const check = () => beforeRequest("remoteMcp", authorize);
   await check();
   if (!currentCredential(config, query === undefined)) throw Error("MCP reconnection required");

@@ -1908,6 +1908,9 @@ Komm nach der Begrüßung direkt darauf zu sprechen.`,
 } as const;
 
 export const libPolicyMessages = {
+  unknownToolDenied: "Werkzeug nicht verfügbar. Es wurde keine Freigabe angefordert.",
+  restrictedData: "Übertragung gestoppt. Entferne Zugangsdaten oder Kartendaten und versuche es erneut.",
+  inspectionLimit: "Übertragung gestoppt. Die Eingabe konnte nicht vollständig geprüft werden.",
   policyHintActionNeedsBetreibersApprovalWill: " Diese Aktion braucht {{BETREIBERS}} Freigabe; sie wird angefordert, sobald du sie aufrufst.",
   howPreviewOpeningBrowser: "im Browser öffnen",
   previewPageLinkForeignContentAnswer: (value0: string, value1: string) => `Seite ${value0}: ${value1}

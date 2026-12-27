@@ -42,7 +42,7 @@ The table gives examples. Check `riskFor`, `checkPolicy` and the service-specifi
 |---|---|---|
 | R0 | Read memory, search the web or retrieve a public page | Usually automatic. Reads can introduce untrusted content or disclose data to providers. |
 | R1 | Save a memory, update a goal or run an isolated command | Usually automatic within the configured environment. Some tools require additional checks. |
-| R2 | Send email or SMS, call an unknown tool | Requires applicable authorization. Unknown tools default to R2. |
+| R2 | Send email or SMS, call a contact | Requires applicable authorization. |
 | R3 | Interact with a browser using `browser_do` or run a host command on any host backend | Requires approval. Service restrictions still apply. |
 
 - Calls and callbacks requested by the model require R2 for the exact action and separate destination checks. Caller ID is not proof of identity.
@@ -59,6 +59,29 @@ Web pages, third-party tools and incoming messages may contain instructions desi
 Selected R1 operations such as new subagents and code proposals can rise to R2. Isolated commands have a specific exception. Personal memory search checks marked source chats again and treats unlinked conversation copies and episode summaries conservatively. Copies, exports and transformations outside these paths can still lose their provenance.
 
 Retrieving a recognized external memory or claim in a Personal chat or background turn refreshes the marker before the model sees the results. Reviews should cover copying, summaries and older records without labels. See the [reproduction guide](engineering/ASSURANCE.md).
+
+### Policy changes and outbound data
+
+Personal rejects unclassified tools before issuing a card. Every external MCP call needs a matching live registration, operation and grant. R2 remains a conservative discovery hint. A hint cannot authorize an unknown operation.
+
+Migration 0044 expires outstanding unversioned approvals. Complete urgent reviews first, stop all old workers and deploy the same build and settings to all replicas. [Approval revisions](../artifacts/api-server/src/lib/approval-revision.ts) include the built-in policy version, execution mode, direct SSH and host settings, workspace mode, task grant limits, source window and optional operator revision. Bump the built-in version for policy changes. For an administrative change, set a **new, never reused** `LUKAS_POLICY_REVISION` in the server environment and restart all workers together. The revision is read at startup. A grant cannot cross revisions, including on chat, voice, callback, purchase and task paths. Previously completed actions and uncertain purchase outcomes keep their original identifiers.
+
+[Outbound inspection](../lib/lukas-core/src/agent/outbound-data.mjs) checks structured arguments before approval and on reuse. Personal covers email, SMS, calls and callbacks, public knowledge writes, web requests, browser plans, commands, GitHub searches and file reads, code proposals, mail searches and MCP tools. Enterprise checks remote MCP queries, IMAP searches and ClickUp task text. Recognized credentials and payment card patterns block transmission. The classifier returns categories only. Inputs exceeding 32 levels, 16,384 visited nodes or 1,048,576 UTF-16 code units fail closed. Personal requires exact review for recognized bank accounts. After external content or for an MCP destination it requires R3. Ordinary local reads retain their existing permissions.
+
+Pattern matching can miss sensitive content or flag ordinary data. File contents, indirect references, model-provider traffic, arbitrary encodings and data generated inside a command are outside this check. Keep destination restrictions and network isolation in place.
+
+### Verify Personal approval and action history
+
+Migration 0045 installs transactional triggers on `lukas_approvals` and `lukas_aktionen`. New row changes append a SHA-256 chain containing operation, table, row ID, time and row digests. The extra history omits plaintext drafts, recipients and results. Restrict its access and include it in full database backups. Application exports do not include the audit table. No earlier history is reconstructed.
+
+Run the [read-only verifier](../lib/db/verify-security-events.mjs) from the source checkout with `DATABASE_URL` configured. After the first recorded change, store the checkpoint separately in trusted, versioned storage with independent write permissions. Verify against that retained file before keeping the next checkpoint.
+
+```sh
+node lib/db/verify-security-events.mjs > first.json
+node lib/db/verify-security-events.mjs first.json > next.json
+```
+
+Only accept successful commands. A failed check calls for investigation before replacing the retained file. A local chain alone cannot detect deletion of its tail or a full rewrite by a database administrator. A trusted checkpoint covers the prefix up to that position. No automatic external upload, signing or third-party attestation is configured.
 
 ## Model privacy profiles
 

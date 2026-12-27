@@ -1908,6 +1908,9 @@ Come to speak directly to it after the greeting.`,
 } as const satisfies { [K in keyof typeof import("./de").libPhoneMessages]: typeof import("./de").libPhoneMessages[K] extends string ? string : typeof import("./de").libPhoneMessages[K] };
 
 export const libPolicyMessages = {
+  unknownToolDenied: "Tool unavailable. No approval was requested.",
+  restrictedData: "Transfer blocked. Remove credentials or payment card data before trying again.",
+  inspectionLimit: "Transfer blocked. The input could not be fully inspected.",
   policyHintActionNeedsBetreibersApprovalWill: " This action needs {{BETREIBERS}} approval; it will be requested as soon as you call it.",
   howPreviewOpeningBrowser: "Opening in the browser",
   previewPageLinkForeignContentAnswer: (value0: string, value1: string) => `Page ${value0} : ${value1}

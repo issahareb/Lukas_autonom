@@ -163,6 +163,9 @@ jobs:
         run: |
           node artifacts/api-server/scripts/check-source-marks.mjs
           node artifacts/api-server/bench/regression/approval-sql.mjs
+          node artifacts/api-server/bench/regression/dispatch-guards.mjs
+          node --test artifacts/api-server/bench/regression/outbound-data.test.mjs
+          node artifacts/api-server/bench/regression/security-events.mjs
           node artifacts/api-server/bench/regression/host-command-policy.mjs
           node artifacts/api-server/bench/regression/delivery-sql.mjs
           node artifacts/api-server/bench/regression/live-actions.mjs

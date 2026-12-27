@@ -4,6 +4,7 @@ export * from "./conversations";
 export * from "./messages";
 export * from "./attachments";
 export * from "./approvals";
+export * from "./security-events";
 export * from "./action-intents";
 export * from "./proposals";
 export * from "./mcp";

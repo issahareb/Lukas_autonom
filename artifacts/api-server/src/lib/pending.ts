@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { APPROVAL_REVISION } from "./approval-revision";
+export { APPROVAL_REVISION };
 import { noticeIsStale } from "./notification-status";
 /*
  * What's waiting for Operator. THE ONLASS: Lukas reports when he gets stuck alone — and then stops.
@@ -59,7 +61,7 @@ export async function pending(nowValue = Date.now()): Promise<Pending> {
    * never comes. And it stands at ONE place: the same rule in server and view is the same rule at
    * two places, and at some point in one of them wrong.
    */
-  const pendingValue = rawApprovals.filter((a) => a.expiresAt.getTime() > nowValue);
+  const pendingValue = rawApprovals.filter((a) => a.policyRevision === APPROVAL_REVISION && a.expiresAt.getTime() > nowValue);
 
   return {
     meldungen: notifications.items.map((m) => ({
