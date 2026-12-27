@@ -705,11 +705,10 @@ export default function Chat() {
        * identical from here, and in both cases the question is correct: if the answer comes, it is
        * reloaded; if it does not come, says the logic of patience honestly after its deadline.
        */
-      // reader.cancel() can resolve read() with done:true instead of rejecting.
-      // Route both timeout outcomes through the same draft/recovery handling.
-      if (standstill) controller.signal.throwIfAborted();
-      if (!confirmed && !controller.signal.aborted && !completionSeen) throw new Error(t("Could not confirm that your message was saved. Check the conversation before resending."));
-      if (!completionSeen && !controller.signal.aborted) {
+      if (!completionSeen && (!controller.signal.aborted || standstill)) {
+        // reader.cancel() may resolve with done:true. Restore an unconfirmed
+        // draft via the same error path as a rejected read, even on resume.
+        if (!confirmed) throw new Error(t("Could not confirm that your message was saved. Check the conversation before resending."));
         setStreamError(null);
         setPendingOnLateArrival(true);
       }
