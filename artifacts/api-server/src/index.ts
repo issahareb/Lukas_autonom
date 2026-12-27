@@ -84,7 +84,7 @@ if (!isolatedWorker) await Promise.race([
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
 // Other instances: Reload emergency stop immediately, apply stop a conversation here.
-startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: (id) => stopConversationWork(id) });
+startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: stopConversationWork });
 let sweepingActions = false;
 async function recoverActions() {
   if (sweepingActions) return;

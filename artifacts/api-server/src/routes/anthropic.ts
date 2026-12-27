@@ -60,7 +60,7 @@ import { ensureResultReader } from "../lib/result-reader";
 import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
 import { revokeToolResults } from "../lib/ai/result-store";
 import { AgentLoop } from "../lib/agent-loop";
-import { withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
+import { beginDashboardTurn, withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
 import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
 import { approvedCall } from "../lib/approved-call";
@@ -92,9 +92,11 @@ const router = Router();
 router.post("/anthropic/conversations/:id/stop", (req, res) => {
   const id = parseInt(req.params.id);
   if (!Number.isFinite(id)) return void res.status(400).json({ error: localizedCopy.idInvalid });
-  stopConversationWork(id);
+  const turnKey = req.headers?.["x-lukas-turn"];
+  if (turnKey !== undefined && (typeof turnKey !== "string" || !/^[a-f0-9-]{36}$/i.test(turnKey))) return void res.sendStatus(400);
+  stopConversationWork(id, turnKey);
   // If the train is running on another instance, the stop must also arrive there.
-  void sendEvent({ art: "stopp", conversationId: id });
+  void sendEvent({ art: "stopp", conversationId: id, turnKey });
   logger.info({ conversationId: id }, "Stop from the operator");
   res.json({ ok: true });
 });
@@ -182,11 +184,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
    * ago — just that sporadic. The browser ignores lines that start with ":".
    */
   let heartbeat: ReturnType<typeof setInterval> | null = null;
+  let releaseTurn: (() => void) | undefined;
   let runningId: number | null = null;
   let releaseReview: (() => void) | null = null;
   function endReview() { releaseReview?.(); releaseReview = null; }
   try {
     const convId = Number(req.params.id);
+    const turnKey = req.headers?.["x-lukas-turn"];
+    if (turnKey !== undefined && (typeof turnKey !== "string" || !/^[a-f0-9-]{36}$/i.test(turnKey))) return void res.sendStatus(400);
     const { content, attachmentIds } = req.body ?? {};
     if (!Number.isSafeInteger(convId) || convId < 1 || convId > 2147483647 || String(convId) !== req.params.id ||
         typeof content !== "string" || !content.trim()) return void res.status(400).json({ error: "Invalid conversation or message." });
@@ -287,7 +292,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
     runningId = convId;
-    stopWishes.delete(convId);
+    releaseTurn = beginDashboardTurn(convId, turnKey);
     const loop = new AgentLoop();
     runningTurns.set(convId, Date.now());
 
@@ -895,15 +900,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       jobStatus("abgebrochen");
       workProgressStatus("cancelled");
       stopWishes.delete(convId);
-      if (draft || stepsValue.length) {
-        await db.insert(messages).values({
-          conversationId: convId,
-          role: "assistant",
-          content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(
-            imageMissing ? withImageOmission(draft, sentImage) : draft,outcomes,"",receiptBook)),
-          steps: stepsValue.length ? stepsValue : null,
-        });
-      }
+      // Persist the stop even before the first token or tool step.
+      await db.insert(messages).values({
+        conversationId: convId,
+        role: "assistant",
+        content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(
+          imageMissing ? withImageOmission(draft, sentImage) : draft,outcomes,"",receiptBook)),
+        steps: stepsValue.length ? stepsValue : null,
+      });
       logger.info({ conversationId: convId, usedTools }, "Chat stopped by the operator");
     };
     if (stoppedValue()) return await saveStoppedTurn();
@@ -1045,6 +1049,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (heartbeat) clearInterval(heartbeat);
     // Must happen in the middle of the train in the event of a crash, otherwise the conversation is
     // considered busy forever and the client asks for eternally.
+    releaseTurn?.();
     if (runningId !== null) runningTurns.delete(runningId);
   }
 }));
