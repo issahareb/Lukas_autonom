@@ -9,7 +9,11 @@
  * sequence in the source code, and that's what's recorded here. A test against a running server
  * would need a database, but the order is the whole content of the thing.
  */
-import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
+import { build } from "esbuild";
 import { join } from "node:path";
 
 const source = readFileSync(join(process.cwd(), "src/routes/anthropic.ts"), "utf-8");
@@ -66,22 +70,43 @@ if (errorValue > 0) process.exit(1);
 console.log("OK — Chat start: Conduct and Heartbeat are before any preliminary work.");
 
 // Exercise the real stop registry without a provider, server or database.
-const { build } = await import("esbuild");
-const { outputFiles } = await build({entryPoints:["src/lib/chat-work-state.ts"],bundle:true,format:"esm",platform:"node",write:false});
-const work = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
-const { default: assert } = await import("node:assert/strict");
+// The coverage preloader preserves file-backed bundles and their source maps.
+// A data: import instead leaves a non-file key in V8's source-map-cache, breaking c8.
+const dir = mkdtempSync(join(tmpdir(), "lukas-stream-start-"));
+let work;
+try {
+  const outfile = join(dir, "chat-work-state.mjs");
+  await build({
+    entryPoints: ["src/lib/chat-work-state.ts"],
+    bundle: true, format: "esm", platform: "node", outfile,
+  });
+  work = await import(pathToFileURL(outfile).href);
+} finally {
+  rmSync(dir, { recursive: true, force: true });
+}
+
 const first = work.beginDashboardTurn(51, "first");
 work.stopConversationWork(51, "first");
 assert.equal(work.stopWishes.has(51), true);
 first();
 const second = work.beginDashboardTurn(51, "second");
+let signal;
+const active = work.withChatCancellation(51, async (current) => {
+  signal = current;
+  return "discard after cancellation";
+});
 work.stopConversationWork(51, "first");
+assert.equal(signal.aborted, false, "a delayed stop leaves the new request running");
 assert.equal(work.stopWishes.has(51), false, "late stop must not cancel the next turn");
 work.stopConversationWork(51, "second");
 assert.equal(work.stopWishes.has(51), true);
+assert.equal(signal.aborted, true, "the current stop interrupts the in-flight request");
+assert.equal(await active, undefined, "a cancelled result cannot become a reply");
 second();
 work.stopConversationWork(52, "early");
-work.beginDashboardTurn(52, "early")();
+const releaseEarly = work.beginDashboardTurn(52, "early");
+await work.withChatCancellation(52, () => assert.fail("early stop must prevent the call"));
+releaseEarly();
 assert.equal(work.stopWishes.has(52), true, "stop received before admission");
 work.beginDashboardTurn(52, "later")();
 assert.equal(work.stopWishes.has(52), false);

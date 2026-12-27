@@ -5,10 +5,10 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearHandoff, queueChat, readHandoff } from '@/lib/chat-draft';
-const state = vi.hoisted(() => ({ messages: [] as unknown[], create: vi.fn(), invalidate: vi.fn() }));
+const state = vi.hoisted(() => ({ messages: [] as unknown[], running: false, create: vi.fn(), invalidate: vi.fn() }));
 vi.mock('@workspace/api-client-react', () => ({
   useListAnthropicConversations: () => ({data:[{id:51,title:'Erstes Gespräch',createdAt:'2026-11-07T12:00:00Z'},{id:52,title:'Zweites Gespräch',createdAt:'2026-11-07T13:00:00Z'}]}),
-  useGetAnthropicConversation: (id: number) => ({data:id?{id,title:'Gespräch',messages:state.messages}:undefined}),
+  useGetAnthropicConversation: (id: number) => ({data:id?{id,title:'Gespräch',messages:state.messages,laeuft:state.running}:undefined}),
   useCreateAnthropicConversation: () => ({mutateAsync:state.create,isPending:false}),
   useDeleteAnthropicConversation: () => ({mutateAsync:vi.fn()}),
   getListAnthropicConversationsQueryKey: () => ['conversations'],
@@ -22,7 +22,7 @@ import Chat from './chat';
 let sent: {url:string;content:string}[];
 beforeEach(()=>{
   const prior=readHandoff();if(prior)clearHandoff(prior.id);
-  sessionStorage.clear();state.messages=[];state.create.mockReset().mockResolvedValue({id:55});state.invalidate.mockReset();sent=[];
+  sessionStorage.clear();state.running=false;state.messages=[];state.create.mockReset().mockResolvedValue({id:55});state.invalidate.mockReset();sent=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     if(String(url).endsWith('/attachments/51') && init?.method==='POST'){
       const file=(init.body as FormData).get("files") as File;
@@ -269,7 +269,8 @@ describe("Real chat site: navigation and input",()=>{
   async function streamingChat() {
     sessionStorage.setItem('lukas_active_chat','51');
     let controller!: ReadableStreamDefaultController<Uint8Array>;
-    const stream = new ReadableStream<Uint8Array>({start(c){controller=c;}});
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({start(c){controller=c;}, cancel});
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/messages')
       ? new Response(stream,{headers:{'Content-Type':'text/event-stream'}}) : Response.json([])));
     const user=userEvent.setup();
@@ -279,14 +280,20 @@ describe("Real chat site: navigation and input",()=>{
     const p=(event:unknown)=>controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
     const closeValue=()=>controller.close();
     expect(screen.getByRole('button',{name:'Antwort stoppen'})).toBeInTheDocument();
-    return {user,p,closeValue,view};
+    return {user,p,closeValue,view,cancel,fail:(error:Error)=>controller.error(error)};
+  }
+
+  function expectSingleSend() {
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls.filter(url => url.endsWith("/messages"))).toHaveLength(1);
+    expect(urls.some(url => url.endsWith("/stop"))).toBe(false);
   }
 
   it("keeps a terminal error visible after the user message was saved", async () => {
     const {p, closeValue} = await streamingChat();
     await act(async () => { p({savedMessageId: 10}); p({error: "Testfehler"}); closeValue(); });
     expect(await screen.findByText("Testfehler")).toBeVisible();
-    expect(screen.queryByText("Verbindung verloren")).toBeNull();
+    expect(screen.queryByText("Verbindung war weg")).toBeNull();
   });
 
   it("targets a stop at the current message only", async () => {
@@ -319,9 +326,88 @@ describe("Real chat site: navigation and input",()=>{
     view.rerender(<Chat/>);
     await waitFor(()=>expect(screen.queryByRole("button",{name:"Antwort stoppen"})).toBeNull());
     expect(screen.getAllByText("Gespeichert")).toHaveLength(1);
-    const urls=vi.mocked(fetch).mock.calls.map(([url])=>String(url));
-    expect(urls.filter(url=>url.endsWith("/messages"))).toHaveLength(1);
-    expect(urls.some(url=>url.endsWith("/stop"))).toBe(false);
+    expectSingleSend();
+  });
+
+  it("restores the unconfirmed draft when a frozen mobile reader closes on resume", async () => {
+    const {cancel} = await streamingChat();
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 13_000);
+    try {
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("textbox", {name:"Nachricht an Lukas"})).toHaveValue("Worauf läufst du?");
+      expect(sessionStorage.getItem("lukas_draft_51")).toBe("Worauf läufst du?");
+      expect(screen.getByText(/bevor deine Nachricht bestätigt war/)).toBeVisible();
+      expect(screen.queryByText("Verbindung war weg")).toBeNull();
+      expectSingleSend();
+    } finally { now.mockRestore(); }
+  });
+
+  it("ignores hidden events and resumes a stalled confirmed turn only on return", async () => {
+    const {p, cancel, view} = await streamingChat();
+    await act(async () => { p({savedMessageId: 11}); });
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 13_000);
+    try {
+      state.invalidate.mockClear();
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(state.invalidate).not.toHaveBeenCalled();
+      expect(cancel).not.toHaveBeenCalled();
+      visibility.mockReturnValue("visible");
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Verbindung war weg")).toBeVisible();
+      expect(screen.getByRole("textbox", {name:"Nachricht an Lukas"})).toHaveValue("");
+      expectSingleSend();
+      view.unmount();
+      state.invalidate.mockClear();
+      window.dispatchEvent(new Event("online"));
+      expect(state.invalidate).not.toHaveBeenCalled();
+    } finally { now.mockRestore(); visibility.mockRestore(); }
+  });
+
+  it.each(["eof", "network", "browser abort"])("recovers after %s without replaying the POST", async kind => {
+    const {p, fail, closeValue, view} = await streamingChat();
+    const createdAt = new Date().toISOString();
+    state.messages = [{id:10, role:"assistant", content:"Alte Antwort", createdAt}];
+    view.rerender(<Chat/>);
+    await act(async () => { p({savedMessageId:11}); });
+    await act(async () => {
+      if (kind === "eof") closeValue();
+      else fail(kind === "network" ? new TypeError("Load failed") : new DOMException("Interrupted", "AbortError"));
+    });
+    expect(screen.getByText("Verbindung war weg")).toBeVisible();
+    state.invalidate.mockClear();
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(state.invalidate).toHaveBeenCalledWith({queryKey:["conversations",51]});
+    state.running = true;
+    state.messages = [...state.messages, {id:11, role:"user", content:"Worauf läufst du?", createdAt}];
+    view.rerender(<Chat/>);
+    expect(screen.getByText("Verbindung war weg")).toBeVisible();
+    state.running = false;
+    state.messages = [...state.messages, {id:12, role:"assistant", content:"Nachgeliefert", createdAt}];
+    view.rerender(<Chat/>);
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(screen.queryByText("Verbindung war weg")).toBeNull();
+    expect(screen.getAllByText("Nachgeliefert")).toHaveLength(1);
+    expectSingleSend();
+  });
+
+  it("keeps a responsive stream open across a short app switch", async () => {
+    const {p, cancel, closeValue} = await streamingChat();
+    await act(async () => { p({savedMessageId:11}); });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("online"));
+      p({content:"Noch verbunden"});
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.getByText("Noch verbunden")).toBeVisible();
+    await act(async () => { p({done:true}); closeValue(); });
+    expectSingleSend();
   });
 
   it("reports real progress outside the collapsed steps and clears it on a verified reply",async()=>{

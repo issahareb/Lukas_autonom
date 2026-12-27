@@ -18,10 +18,11 @@ try{
   const page=await browser.newPage({locale:'de-DE',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>localStorage.setItem('lukas_token','local-browser-fixture'));
-  let next=40,creates=0;const convos=[];const sent=[];let exportsRequested=0;
+  let next=40,creates=0;const convos=[];const sent=[];let exportsRequested=0,stops=0;
   await page.route('**/api/**',async route=>{
     const req=route.request(),u=new URL(req.url());let body={};
     if(/\/healthz?$/.test(u.pathname))body={status:'ok'};
+    if(u.pathname.endsWith('/stop'))stops++;
     if(u.pathname.endsWith('/conversations')){
       if(req.method()==='POST'){creates++;body={id:++next,title:'Browsergespräch '+next,createdAt:new Date().toISOString(),messages:[]};convos.push(body);}
       else body=convos;
@@ -32,6 +33,12 @@ try{
         const content=req.postDataJSON().content;sent.push({id:c.id,content});
         if(content==='fixture offline')return route.fulfill({status:503,json:{error:'Senden im Test abgewiesen'}});
         c.messages.push({id:sent.length*2,role:'user',content,createdAt:new Date().toISOString()});
+        if(content==='fixture reconnect'){
+          // The server accepted the prompt, then the SSE stream ended without done.
+          c.laeuft=true;
+          return route.fulfill({contentType:'text/event-stream',
+            body:'data: '+JSON.stringify({savedMessageId:c.messages.at(-1).id})+'\n\n'});
+        }
         const steps=content==='fixture frage'?[{tool:'frage_betreiber',input:'{}',ok:true,ms:1,result:JSON.stringify({surface:'lukas-rueckfrage',id:'fixture-question',conversationId:c.id,fragen:[{frage:'Welche Variante?',optionen:['Erste','Zweite']}]})}]:[];
         const answer={id:sent.length*2+1,role:'assistant',content:steps.length?'Welche Variante?':'Gespeicherte Testantwort',createdAt:new Date().toISOString(),steps};c.messages.push(answer);
         return route.fulfill({contentType:'text/event-stream',body:`${steps.map(step=>'data: '+JSON.stringify({step})+'\n\n').join('')}data: ${JSON.stringify({content:answer.content})}\n\ndata: {"done":true}\n\n`});
@@ -107,5 +114,24 @@ try{
   assert.equal(sent.at(-1).content,'Antwort auf deine Rückfrage:\n1. Antwort: Zweite');
   await page.getByRole('textbox',{name:'Nachricht an Lukas'}).fill('fixture offline');await page.getByRole('button',{name:'Senden',exact:true}).click();await page.getByText('Senden im Test abgewiesen',{exact:true}).waitFor();
   assert.equal(await page.getByRole('textbox',{name:'Nachricht an Lukas'}).inputValue(),'fixture offline');assert.deepEqual(errors,[]);
+  const beforeReconnect=sent.length;
+  await composer.fill('fixture reconnect');
+  await page.getByRole('button',{name:'Senden',exact:true}).tap();
+  const waiting=page.getByText('Verbindung war weg',{exact:true});
+  await waiting.waitFor();
+  await page.context().setOffline(true);
+  await page.waitForFunction(()=>!navigator.onLine);
+  const chat=convos.find(c=>c.id===sent.at(-1).id);
+  chat.messages.push({id:chat.messages.at(-1).id+1,role:'assistant',content:'Antwort nach Netzwechsel',createdAt:new Date().toISOString()});
+  chat.laeuft=false;
+  await page.context().setOffline(false);
+  const recovered=page.getByText('Antwort nach Netzwechsel',{exact:true});
+  await recovered.waitFor();
+  await waiting.waitFor({state:'hidden'});
+  assert.equal(await recovered.count(),1);
+  assert.equal(sent.length,beforeReconnect+1);
+  assert.equal(stops,0);
+  assert.deepEqual(errors,[]);
+  console.log('PASS mobile reconnect: truncated SSE, offline/online, one stored reply, no replay or stop.');
   console.log('PASS mobile browser: Hero creates/sends once, same-route menu closes, navigation unlocks, drafts survive routes, structured answers reach same chat and rejected sends preserve input. No model calls.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

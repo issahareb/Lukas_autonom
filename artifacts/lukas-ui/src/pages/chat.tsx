@@ -705,8 +705,11 @@ export default function Chat() {
        * identical from here, and in both cases the question is correct: if the answer comes, it is
        * reloaded; if it does not come, says the logic of patience honestly after its deadline.
        */
+      // reader.cancel() can resolve read() with done:true instead of rejecting.
+      // Route both timeout outcomes through the same draft/recovery handling.
+      if (standstill) controller.signal.throwIfAborted();
       if (!confirmed && !controller.signal.aborted && !completionSeen) throw new Error(t("Could not confirm that your message was saved. Check the conversation before resending."));
-      if (!completionSeen && (!controller.signal.aborted || standstill)) {
+      if (!completionSeen && !controller.signal.aborted) {
         setStreamError(null);
         setPendingOnLateArrival(true);
       }
@@ -719,8 +722,9 @@ export default function Chat() {
         // Haengende line terminated: waiting for the saved response.
         if (confirmed) { setStreamError(null); setPendingOnLateArrival(true); }
         else setStreamError(t("The connection dropped before your message was confirmed. Check the conversation before sending again."));
-      } else if (err instanceof DOMException && err.name === "AbortError") {
-        // The user pressed Stop.
+      } else if (controller.signal.aborted) {
+        // Local stop, unmount or a recovered reply. A browser AbortError alone
+        // is a transport failure and still needs the normal recovery below.
       } else {
         /*
          * The line is gone — radio gap, screen to, deploy. The server continues to work and saves
