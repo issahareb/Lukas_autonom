@@ -374,7 +374,9 @@ export default function Chat() {
     }
   };
 
-  const handleFiles = async (files: FileList | null) => {
+  const uploadChat = useRef(activeId);
+  useEffect(() => { uploadChat.current = activeId; }, [activeId]);
+  const handleFiles = async (files: FileList | null, exportFormat?: string) => {
     if (!files || files.length === 0 || !activeId || uploading || streaming) return;
     setUploading(true);
     setUploadError(null);
@@ -401,9 +403,12 @@ export default function Chat() {
         throw new Error(body?.detail || body?.error || t("Upload failed ({v1})", { v1: res.status }));
       }
       const uploaded = (await res.json()) as Attachment[];
+      if(uploadChat.current !== activeId) return;
+      if(exportFormat && uploaded.length===1 && uploaded[0].kind==="video")
+        setInput(current => current===input ? (exportFormat==="original" ? "Original" : exportFormat.toUpperCase()) : current);
       setPending((prev) => [...prev, ...uploaded]);
     } catch (err) {
-      setUploadError(err instanceof Error ? apiMessage(err.message, t) : t("Upload failed"));
+      if(uploadChat.current === activeId) setUploadError(err instanceof Error ? apiMessage(err.message, t) : t("Upload failed"));
     } finally {
       setUploading(false);
       setUploadingVideo(false);
@@ -1038,6 +1043,7 @@ export default function Chat() {
 
                     {media && <MediaExport key={JSON.stringify([activeId, media.source, media.format])}
                       selection={media} headers={authHeaders} action={exportAction} onLocked={setExportLocked}
+                      onVideo={(files, format) => void handleFiles(files, format)}
                       onChat={() => setSendNormally(true)} onDone={() => { setInput(""); setSendNormally(true); }} />}
                     <div className="chat-composer-platz">
                     {/* He looks over the bar, and ducks while older messages are being read. */}

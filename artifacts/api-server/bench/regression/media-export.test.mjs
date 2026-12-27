@@ -70,11 +70,11 @@ test("public page adapters only accept a usable, unprotected media object", () =
     mediaLocation('<audio src="/voice.ogg"></audio>', new URL(url)),
     "https://studio.example/voice.ogg",
   );
-  for (const [html, page] of [
-    [yt({ signatureCipher: "hidden" }), youtube],
-    [yt({ ...format, drmFamilies: ["X"] }), youtube],
-    [yt(format, { playabilityStatus: { status: "LOGIN_REQUIRED" } }), youtube],
-    [yt({ ...format, url: "https://other.example/stream" }), youtube],
+  for (const [html, page, code = "PAGE_UNAVAILABLE"] of [
+    [yt({ signatureCipher: "hidden" }), youtube, "NO_DIRECT_TRACK"],
+    [yt({ ...format, drmFamilies: ["X"] }), youtube, "NO_DIRECT_TRACK"],
+    [yt(format, { playabilityStatus: { status: "LOGIN_REQUIRED" } }), youtube, "PAGE_RESTRICTED"],
+    [yt({ ...format, url: "https://other.example/stream" }), youtube, "NO_DIRECT_TRACK"],
     [yt(format, { videoDetails: { videoId: "wrong" } }), youtube],
     [tiktok({ id: "98765" }), tt],
     [tiktok({ privateItem: true }), tt],
@@ -84,7 +84,7 @@ test("public page adapters only accept a usable, unprotected media object", () =
     ['<iframe src="/player">', new URL(url)],
     ["<script>alert(1)</script>", ig],
   ])
-    assert.throws(() => mediaLocation(html, page), { code: "PAGE_UNAVAILABLE" });
+    assert.throws(() => mediaLocation(html, page), { code });
 });
 test("no credentials, nonstandard ports, protected sources, internal hosts or insecure redirects", async () => {
   for (const raw of [
@@ -102,6 +102,16 @@ test("no credentials, nonstandard ports, protected sources, internal hosts or in
     }
     const redirect = (location) => new Response(null, { status: 302, headers: { location } });
     const run = (fn) => resolveMedia(url, dir, signal, fn);
+    await assert.rejects(
+      resolveMedia(
+        "https://youtu.be/abcdefghijk",
+        dir,
+        signal,
+        async () => redirect("https://www.youtube.com/watch?v=otherclip01"),
+        "mp3",
+      ),
+      { code: "SOURCE_BLOCKED" },
+    );
     await assert.rejects(
       run(async () => redirect("http://x.test/file")),
       { code: "SOURCE_BLOCKED" },
@@ -261,5 +271,159 @@ test("each site fixture goes from one share link to an actual downloadable MP3",
       assert.deepEqual(seen, [share, location, media]);
       assert.equal(output.mime, "audio/mpeg");
       assert.ok(output.size > 1000);
+    }
+  }));
+
+const sound = {
+  url: "https://r1.googlevideo.com/audio",
+  mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+  bitrate: 128000,
+};
+const image = {
+  url: "https://r1.googlevideo.com/video",
+  mimeType: 'video/mp4; codecs="avc1"',
+  height: 360,
+};
+const share = new URL("https://youtu.be/abcdefghijk?si=test");
+const separate = (...tracks) => yt(null, { streamingData: { adaptiveFormats: tracks } });
+
+test("audio exports use a complete public audio track without downloading video", () => {
+  for (const target of ["mp3", "m4a"]) {
+    assert.equal(mediaLocation(separate(image, sound), share, target), sound.url);
+    assert.equal(mediaLocation(separate({ ...sound, mimeType: "audio/webm" }), share, target), sound.url);
+    assert.equal(mediaLocation(yt(format), share, target), stream);
+    const both = yt(null, { streamingData: { formats: [format], adaptiveFormats: [sound] } });
+    assert.equal(mediaLocation(both, share, target), sound.url);
+    assert.equal(mediaLocation(both, share, "mp4"), stream);
+    assert.equal(mediaLocation(both, share, "original"), stream);
+  }
+  assert.throws(() => mediaLocation(separate(image, sound), share, "original"), { code: "NO_ORIGINAL" });
+  assert.throws(() => mediaLocation(separate(image), share, "mp3"), { code: "NO_DIRECT_TRACK" });
+  assert.throws(() => mediaLocation(separate(sound), share, "mp4"), { code: "NO_DIRECT_TRACK" });
+});
+
+test("separate tracks retain source, permission, size and protection checks", () => {
+  const page = { streamingData: { adaptiveFormats: [sound, image] } };
+  for (const override of [
+    { videoDetails: { videoId: "abcdefghijk", isPrivate: true } },
+    { videoDetails: { videoId: "abcdefghijk", isLive: true } },
+    { videoDetails: { videoId: "abcdefghijk", isLiveContent: true } },
+    { playabilityStatus: { status: "LOGIN_REQUIRED" } },
+    { streamingData: { adaptiveFormats: [sound], licenseInfos: [{}] } },
+    { microformat: { playerMicroformatRenderer: { category: "Music" } } },
+  ])
+    assert.throws(() => mediaLocation(yt(null, { ...page, ...override }), share, "mp3"), {
+      code: "PAGE_RESTRICTED",
+    });
+  for (const field of [
+    { signatureCipher: "hidden" },
+    { cipher: "hidden" },
+    { drmTrackType: "X" },
+    { drmFamilies: ["X"] },
+    { url: "https://cdn.example.invalid/audio" },
+    { url: "https://r1.googlevideo.com/index.m3u8" },
+    { url: "http://r1.googlevideo.com/track" },
+    { url: "https://127.0.0.1/" },
+    { contentLength: "-1" },
+  ]) {
+    const html = separate({ ...sound, ...field }, image);
+    for (const target of ["mp3", "m4a", "mp4"])
+      assert.throws(() => mediaLocation(html, share, target), { code: "NO_DIRECT_TRACK" });
+  }
+  assert.throws(
+    () =>
+      mediaLocation(
+        separate({ ...image, contentLength: "130000000" }, { ...sound, contentLength: "12000000" }),
+        share,
+        "mp4",
+      ),
+    { code: "MEDIA_LIMIT" },
+  );
+  assert.throws(() => mediaLocation(yt(null, { ...page, videoDetails: { videoId: "other" } }), share, "mp3"), {
+    code: "PAGE_UNAVAILABLE",
+  });
+});
+
+test("synthetic split video and audio export through the real encoders, with redirects checked for each track", async () =>
+  inDirectory(async (dir) => {
+    const make = (source, codec, seconds = 2) =>
+      execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        source,
+        "-t",
+        String(seconds),
+        "-c",
+        codec,
+        "-movflags",
+        "frag_keyframe+empty_moov",
+        "-f",
+        "mp4",
+        "pipe:1",
+      ]);
+    const frames = make("color=s=128x72:r=10", "libx264");
+    const tone = make("sine=frequency=435:sample_rate=44100", "aac");
+    for (const target of ["mp3", "m4a", "mp4", "redirect", "short"]) {
+      const work = await mkdtemp(join(dir, "split-"));
+      const seen = [];
+      const request = async (raw, opts) => {
+        seen.push(raw);
+        assert.equal(opts.publicOnly, true);
+        assert.equal(opts.credentials, "omit");
+        assert.equal(opts.redirect, "manual");
+        assert.equal(opts.signal, signal);
+        if (raw === share.href)
+          return new Response(separate(image, sound), { headers: { "content-type": "text/html" } });
+        if (raw === image.url) return new Response(frames, { headers: { "content-type": "video/mp4" } });
+        assert.equal(raw, sound.url);
+        if (target === "redirect")
+          return new Response(null, { status: 302, headers: { location: "https://other.invalid/file" } });
+        return new Response(target === "short" ? make("anullsrc", "aac", 1) : tone, {
+          headers: { "content-type": "audio/mp4" },
+        });
+      };
+      if (target === "redirect") {
+        await assert.rejects(resolveMedia(share.href, work, signal, request, "mp4"), { code: "SOURCE_BLOCKED" });
+        assert.deepEqual(seen, [share.href, image.url, sound.url]);
+        continue;
+      }
+      const input = await resolveMedia(share.href, work, signal, request, target === "short" ? "mp4" : target);
+      if (target === "short") {
+        await assert.rejects(renderMedia(input, "mp4", signal), { code: "INCOMPLETE" });
+        continue;
+      }
+      const result = await renderMedia(input, target, signal);
+      assert.deepEqual(seen, target === "mp4" ? [share.href, image.url, sound.url] : [share.href, sound.url]);
+      const info = JSON.parse(
+        execFileSync("ffprobe", [
+          "-v",
+          "error",
+          "-show_entries",
+          "stream=codec_name:format=duration",
+          "-of",
+          "json",
+          result.path,
+        ]),
+      );
+      assert.deepEqual(
+        info.streams.map((s) => s.codec_name),
+        target === "mp4" ? ["h264", "aac"] : target === "mp3" ? ["mp3"] : ["aac"],
+      );
+      assert(Math.abs(Number(info.format.duration) - 2) < 0.2);
+      const decoded = execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-i",
+        result.path,
+        "-map",
+        "0:a:0",
+        "-f",
+        "s16le",
+        "pipe:1",
+      ]);
+      assert(decoded.some((b) => b !== 0));
     }
   }));

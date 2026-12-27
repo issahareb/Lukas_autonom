@@ -39,6 +39,7 @@ try{
     }
     if(u.pathname.endsWith('/media/export')) {
       exportsRequested++;
+      if(req.postDataJSON().url==="https://youtu.be/abcdefghijk?si=test") return route.fulfill({status:422,json:{code:"NO_DIRECT_TRACK"}});
       assert.deepEqual(req.postDataJSON(),{format:"mp3",url:"https://youtu.be/abcdefghijk",authorized:true});
       return route.fulfill({headers:{"content-type":"audio/mpeg","content-disposition":'attachment; filename="lukas-media.mp3"',"content-length":"3"},body:Buffer.from([1,2,3])});
     }
@@ -80,6 +81,20 @@ try{
   await media.getByRole('button',{name:'Export schließen'}).tap();
   assert.equal(await composer.inputValue(),'');
   console.log('PASS mobile media export: one click, no model, private file download and no horizontal overflow');
+  await page.setViewportSize({width:320,height:520});
+  await composer.fill("https://youtu.be/abcdefghijk?si=test MP3");
+  await media.getByRole('button',{name:'MP3 erstellen'}).tap();
+  await media.getByText('Eigenes Video auswählen').waitFor();
+  assert.equal(await media.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+  const picked=page.waitForEvent('filechooser');
+  await media.getByText('Eigenes Video auswählen').tap();
+  await (await picked).setFiles([]);
+  assert.equal(sent.length,1);
+  assert.equal(exportsRequested,2);
+  assert.equal(await composer.inputValue(),"https://youtu.be/abcdefghijk?si=test MP3");
+  await composer.fill('');
+  await page.setViewportSize({width:390,height:844});
+  console.log("PASS missing track opens the mobile video picker and preserves the draft on cancel");
   const navigate=async label=>{await page.getByRole('button',{name:'Menü öffnen',exact:true}).click();await page.getByRole('dialog').getByRole('link',{name:label,exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});assert.notEqual(await page.evaluate(()=>document.body.style.pointerEvents),'none');};
   for(let i=0;i<5;i++)await navigate('Chat');
   await page.getByRole('textbox',{name:'Nachricht an Lukas'}).fill('Entwurf bleibt');await navigate('Übersicht');await navigate('Chat');
