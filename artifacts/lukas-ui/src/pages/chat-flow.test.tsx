@@ -565,6 +565,29 @@ describe("Private media actions in the composer", () => {
     await waitFor(()=>expect(sent).toHaveLength(1));
     expect(exports()).toHaveLength(1);
   });
+  it("replaces a failed link with an explicitly chosen private video, keeping the selected target without sending chat", async () => {
+    const user=userEvent.setup();
+    const prior=globalThis.fetch;
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(String(url).endsWith("/media/export")) return Response.json({code:"NO_DIRECT_TRACK"},{status:422});
+      return prior(url,init);
+    }));
+    render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),request);
+    await user.selectOptions(screen.getByRole("combobox",{name:"Zielformat"}),"m4a");
+    await user.click(screen.getByRole("button",{name:"M4A erstellen"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("direkte Datei");
+    const picker=screen.getByLabelText("Eigenes Video auswählen");
+    await user.upload(picker,new File(["test"],"clip.MOV",{type:"video/quicktime"}));
+    const retry=await screen.findByRole("button",{name:"M4A erstellen"});
+    expect(exports()).toHaveLength(1);
+    expect(screen.getByRole("textbox",{name:"Nachricht an Lukas"})).toHaveValue("M4A");
+    await user.click(retry);
+    await waitFor(()=>expect(exports()).toHaveLength(2));
+    expect(JSON.parse(String(exports()[1][1]?.body))).toEqual({authorized:true,format:"m4a",conversationId:51,attachmentId:88});
+    expect(sent).toHaveLength(0);
+  });
   it("uses only the selected unsent clip, handles missing sound and preserves the draft",async()=>{
     const user=userEvent.setup();
     const prior=globalThis.fetch;

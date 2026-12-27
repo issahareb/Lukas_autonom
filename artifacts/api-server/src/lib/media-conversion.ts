@@ -6,7 +6,7 @@ import { stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { MAX_VIDEO_BYTES, mediaHeader } from "./media-capacity";
-import { MediaError } from "./media-source";
+import { MediaError, type MediaInput } from "./media-source";
 import { resolveFfmpeg } from "./video-frames";
 
 const run = promisify(execFile);
@@ -60,7 +60,11 @@ function originalExtension(format: string, video: boolean, header: Buffer) {
   }
 }
 
-export async function renderMedia(input: string, target: MediaTarget, signal: AbortSignal) {
+export async function renderMedia(media: MediaInput, target: MediaTarget, signal: AbortSignal) {
+  const input = typeof media === "string" ? media : media.video;
+  const audioFile = typeof media === "string" ? undefined : media.audio;
+  if (audioFile && (target !== "mp4" || dirname(audioFile) !== dirname(input)))
+    throw new MediaError("INVALID_REQUEST");
   signal.throwIfAborted();
   if (!targets.includes(target)) throw new MediaError("INVALID_REQUEST");
   const binary = resolveFfmpeg();
@@ -116,6 +120,16 @@ export async function renderMedia(input: string, target: MediaTarget, signal: Ab
   }
   try {
     const source = await inspect(input);
+    if (audioFile) {
+      const sound = await inspect(audioFile);
+      if (!source.video || source.audio || !sound.audio || sound.video) throw new MediaError("INVALID_MEDIA");
+      if (source.size + sound.size > MAX_VIDEO_BYTES) throw new MediaError("MEDIA_LIMIT");
+      if (
+        Math.abs(source.duration - sound.duration) > 0.5 ||
+        Math.abs((Number(sound.audio.duration) || sound.duration) - source.duration) > 0.5
+      )
+        throw new MediaError("INCOMPLETE");
+    }
     if (target === "original")
       return {
         path: input,
@@ -127,16 +141,18 @@ export async function renderMedia(input: string, target: MediaTarget, signal: Ab
     if (target !== "mp4" && !source.audio) throw new MediaError("NO_AUDIO");
     // Only server-defined filenames enter filesystem and encoder operations.
     const path =
-      target === "mp3" ? join(dir, "export.mp3") :
-      target === "mp4" ? join(dir, "export.mp4") :
-      join(dir, "export.m4a");
+      target === "mp3"
+        ? join(dir, "export.mp3")
+        : target === "mp4"
+          ? join(dir, "export.mp4")
+          : join(dir, "export.m4a");
     // Upper bounds are rejection thresholds. Never present a shortened file as a success.
     const optionsByFormat = {
       mp4: [
         "-map",
         "0:V:0",
         "-map",
-        "0:a:0?",
+        audioFile ? "1:a:0" : "0:a:0?",
         "-c:v",
         "libx264",
         "-preset",
@@ -168,6 +184,7 @@ export async function renderMedia(input: string, target: MediaTarget, signal: Ab
         ...allowed,
         "-i",
         input,
+        ...(audioFile ? [...allowed, "-i", audioFile] : []),
         "-map_metadata",
         "-1",
         "-map_chapters",
@@ -194,7 +211,9 @@ export async function renderMedia(input: string, target: MediaTarget, signal: Ab
     if (
       Math.abs(result.duration - expected) > 0.5 ||
       (target === "mp4" &&
-        (result.video?.codec_name !== "h264" || (!!source.audio && result.audio?.codec_name !== "aac"))) ||
+        (result.video?.codec_name !== "h264" ||
+          ((!!source.audio || !!audioFile) && result.audio?.codec_name !== "aac") ||
+          (audioFile && Math.abs(Number(result.audio?.duration) - expected) > 0.5))) ||
       (target !== "mp4" && (result.video || result.audio?.codec_name !== (target === "mp3" ? "mp3" : "aac")))
     )
       throw new MediaError("INCOMPLETE");
