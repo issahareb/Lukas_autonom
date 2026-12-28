@@ -5,6 +5,7 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "ChatGPT-Abo": "ChatGPT plan",
   "Nur mit deinem eigenen PC koppeln. Programmstarts und Fensteraktionen am PC bestätigen. Gesprochene Befehle sind auf Deutsch. Der Browser kann Sprache online verarbeiten.": "Pair only with your own PC. Confirm app and window requests on the PC. Voice commands use German. Your browser may process voice online.",
   "Lukas öffne Rechner": "Lukas öffne Rechner",
   "Kopplung beendet": "Pairing ended",

@@ -1109,7 +1109,7 @@ export default function Chat() {
                       <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder={t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={streaming} className="chat-input" />
                       <div className="chat-composer-controls">
                         <PlusMenu onFiles={handleFiles} disabled={streaming || uploading} />
-                        <ModelMenu choice={choice} onChange={setChoice} used={usedModel} disabled={streaming} />
+                        <ModelMenu planDraft={input} choice={choice} onChange={setChoice} used={usedModel} disabled={streaming} />
                         <span className="chat-composer-luft" />
                         <VoiceButton voice={voice} />
                         {streaming ? (

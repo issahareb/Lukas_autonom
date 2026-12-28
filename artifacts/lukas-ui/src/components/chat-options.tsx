@@ -67,7 +67,16 @@ function ProviderSign({ provider }: { provider: Pick<Provider, "id" | "name"> })
 const shortName = (spec: string) => spec.slice(spec.indexOf(":") + 1).split("/").at(-1)!;
 const PER_PROVIDER = 40;
 
-export function ModelMenu({ choice, onChange, used, disabled }: {
+// A draft may cross one SPA navigation only. Never put it in a query
+// parameter, browser storage, or a request before the user submits it.
+let handoff: { draft:string; expires:number } | undefined;
+export function takePlanDraft(){
+  const item=handoff;
+  handoff=undefined;
+  return item && Date.now()<item.expires ? item.draft : "";
+}
+export function ModelMenu({ choice, onChange, used, disabled, planDraft }: {
+  planDraft?:string;
   choice: ChatChoice; onChange: (choice: ChatChoice) => void; used: UsedModel | null; disabled?: boolean;
 }) {
   const t = useT();
@@ -127,6 +136,7 @@ export function ModelMenu({ choice, onChange, used, disabled }: {
             <ChevronRight size={16} aria-hidden="true" />
           </button>
 
+          <Link className="chat-menue-wahl" href="/chatgpt" onClick={()=>{handoff={draft:planDraft || "",expires:Date.now()+5000}}}><Plug size={16} /><strong>{t("ChatGPT plan")}</strong><ChevronRight size={16} /></Link>
           <h3>{t("Thinking depth")}</h3>
           {depths.length === 0 ? <p className="chat-menue-text">{t("This model has no adjustable thinking depth.")}</p> : (
             <div role="radiogroup" aria-label={t("Thinking depth")} className="chat-tiefe">

@@ -384,6 +384,8 @@ jobs:
 
       - name: Shadow relay and browser panel with local fixtures
         run: |
+          node --import tsx --test services/chatgpt/relay.test.mjs
+          (cd services/chatgpt && go vet ./... && go test -race ./...)
           node --import tsx services/shadow/relay.test.mjs
           node --test services/shadow/panel.test.mjs
 
