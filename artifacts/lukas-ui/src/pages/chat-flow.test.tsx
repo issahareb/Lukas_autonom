@@ -3,7 +3,7 @@
 import { StrictMode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearHandoff, queueChat, readHandoff } from '@/lib/chat-draft';
 const state = vi.hoisted(() => ({ messages: [] as unknown[], running: false, create: vi.fn(), invalidate: vi.fn() }));
 vi.mock('@workspace/api-client-react', () => ({
@@ -801,5 +801,154 @@ describe("Private media actions in the composer", () => {
     }finally{
       Reflect.deleteProperty(navigator,"share");Reflect.deleteProperty(navigator,"canShare");vi.unstubAllGlobals();
     }
+  });
+
+  describe("Mobile media transfer", () => {
+    const headers = {
+      "Content-Type": "audio/mp4",
+      "Content-Disposition": 'attachment; filename="lukas-media.m4a"',
+      "Content-Length": "2",
+    };
+    const complete = () => new Response(new Uint8Array([1, 2]), { headers });
+    async function openClip(reply: (init?: RequestInit) => Promise<Response>, canShare = true) {
+      const prior = globalThis.fetch;
+      const create = vi.fn(() => "blob:checked");
+      const revoke = vi.fn();
+      const share = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("URL", class extends URL {
+        static createObjectURL = create;
+        static revokeObjectURL = revoke;
+      });
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+        String(url).endsWith("/media/export") ? reply(init) : prior(url, init)));
+      Object.defineProperties(navigator, {
+        share: { value: share, configurable: true },
+        canShare: { value: () => canShare, configurable: true },
+      });
+      const user = userEvent.setup();
+      const { unmount } = render(<StrictMode><Chat /></StrictMode>);
+      await user.click(screen.getByRole("button", { name: /^Erstes Gespräch\s*Begonnen/ }));
+      await user.upload(screen.getByTestId("input-files"), new File(["fixture"], "clip.MOV", {type:"video/quicktime"}));
+      await screen.findByRole("combobox", { name: "Videoanalyse" });
+      await user.type(screen.getByRole("textbox", { name: "Nachricht an Lukas" }), "M4A");
+      const start = () => user.click(screen.getByRole("button", { name: "M4A erstellen" }));
+      expect(exports()).toHaveLength(0);
+      await start();
+      return { user, share, create, revoke, start, unmount };
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, "share");
+      Reflect.deleteProperty(navigator, "canShare");
+      vi.unstubAllGlobals();
+    });
+
+    async function switchApps(whileHidden: () => void = () => {}) {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      try {
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+          window.dispatchEvent(new Event("pagehide"));
+          whileHidden();
+        });
+        visibility.mockReturnValue("visible");
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+          for (const event of ["pageshow", "focus", "online"]) window.dispatchEvent(new Event(event));
+        });
+      } finally {
+        visibility.mockRestore();
+      }
+    }
+
+    it("reports missing M4A audio and keeps the same draft available for video export", async () => {
+      const {user, create} = await openClip(async () => Response.json({code:"NO_AUDIO"}, {status:422}));
+      expect(await screen.findByRole("alert")).toHaveTextContent("keine Tonspur");
+      expect(create).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText("Eigenes Video auswählen")).toBeNull();
+      await user.selectOptions(screen.getByRole("combobox", {name:"Zielformat"}), "mp4");
+      expect(screen.getByRole("button", {name:"MP4 erstellen"})).toBeEnabled();
+      expect(screen.getByText("clip.MOV", {selector:"span"})).toBeVisible();
+      expect(exports()).toHaveLength(1);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("keeps one pending export across app switches and the file after cancelling Share", async () => {
+      let finish!: (response: Response) => void;
+      const {user, share, revoke, create} = await openClip(() => new Promise(resolve => { finish = resolve; }));
+      await switchApps();
+      expect(exports()).toHaveLength(1);
+      expect(exports()[0][1]?.signal?.aborted).toBe(false);
+      expect(create).not.toHaveBeenCalled();
+      await act(async () => finish(complete()));
+      const link = await screen.findByRole("link", { name: /Datei sichern/ });
+      await switchApps();
+      expect(share).not.toHaveBeenCalled();
+      share.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));
+      const button = screen.getByRole("button", { name: "Datei teilen" });
+      await user.click(button);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(link).toHaveAttribute("href", "blob:checked");
+      expect(revoke).not.toHaveBeenCalled();
+      await user.click(button);
+      expect(share).toHaveBeenCalledTimes(2);
+      expect(share.mock.calls[1][0].files).toEqual([
+        expect.objectContaining({ name: "lukas-media.m4a", type: "audio/mp4", size: 2 }),
+      ]);
+      expect(create).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByLabelText("Export schließen"));
+      expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:checked");
+      expect(exports()).toHaveLength(1);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("retains the unsent draft after losing the body in background and retries only on tap", async () => {
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) { stream = controller; controller.enqueue(new Uint8Array([1])); },
+      });
+      let first = true;
+      const {start, create} = await openClip(async () => {
+        if (!first) return complete();
+        first = false;
+        return new Response(body, {headers});
+      }, false);
+      expect(body.locked).toBe(true);
+      await switchApps(() => stream.error(new TypeError("connection lost")));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Entwurf");
+      expect(screen.getByRole("textbox", { name: "Nachricht an Lukas" })).toHaveValue("M4A");
+      expect(screen.queryByRole("link", { name: /Datei sichern/ })).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+      expect(exports()).toHaveLength(1);
+      await start();
+      expect(await screen.findByRole("link", { name: /Datei sichern/ })).toHaveAttribute("download", "lukas-media.m4a");
+      expect(screen.queryByRole("button", { name: "Datei teilen" })).toBeNull();
+      expect(exports()).toHaveLength(2);
+      expect(exports()[1][1]?.body).toBe(exports()[0][1]?.body);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("discards a late response when the page is destroyed during an export", async () => {
+      let finish!: (response: Response) => void;
+      const {unmount, create} = await openClip(() => new Promise(resolve => { finish = resolve; }));
+      unmount();
+      expect(exports()[0][1]?.signal?.aborted).toBe(true);
+      await act(async () => finish(complete()));
+      expect(create).not.toHaveBeenCalled();
+      expect(exports()).toHaveLength(1);
+      expect(sent).toHaveLength(0);
+    });
+
+    it.each([206, 200])("refuses partial HTTP %i even if the body matches Content-Length", async status => {
+      const {create, share} = await openClip(async () => new Response(new Uint8Array([1, 2]), {
+        status, headers: status === 206 ? headers : { ...headers, "Content-Range": "bytes 0-1/500" },
+      }));
+      expect(screen.queryByRole("link", { name: /Datei sichern/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Datei teilen" })).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent("Entwurf");
+      expect(create).not.toHaveBeenCalled();
+      expect(share).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(0);
+    });
   });
 });
