@@ -382,6 +382,11 @@ jobs:
       - name: Mobile dashboard workflows with local API fixtures
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs
 
+      - name: Shadow relay and browser panel with local fixtures
+        run: |
+          node --import tsx services/shadow/relay.test.mjs
+          node --test services/shadow/panel.test.mjs
+
       - name: Desktop, mobile and failure scenarios
         run: node artifacts/lukas-ui/scripts/check-dashboard-audit.mjs
 
