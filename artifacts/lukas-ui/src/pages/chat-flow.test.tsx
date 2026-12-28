@@ -809,7 +809,13 @@ describe("Private media actions in the composer", () => {
       "Content-Disposition": 'attachment; filename="lukas-media.m4a"',
       "Content-Length": "2",
     };
-    const complete = () => new Response(new Uint8Array([1, 2]), { headers });
+    const complete = () => {
+      const response = new Response(new Uint8Array([1, 2]), { headers });
+      // Keep Blob and File in the same realm as in a browser. Node 22's fetch
+      // returns a native Blob which jsdom's File otherwise converts to text.
+      response.blob = async () => new Blob([await response.arrayBuffer()], { type: headers["Content-Type"] });
+      return response;
+    };
     async function openClip(reply: (init?: RequestInit) => Promise<Response>, canShare = true) {
       const prior = globalThis.fetch;
       const create = vi.fn(() => "blob:checked");
@@ -895,6 +901,8 @@ describe("Private media actions in the composer", () => {
       expect(share.mock.calls[1][0].files).toEqual([
         expect.objectContaining({ name: "lukas-media.m4a", type: "audio/mp4", size: 2 }),
       ]);
+      const shared: File = share.mock.calls[1][0].files[0];
+      expect(Array.from(new Uint8Array(await shared.arrayBuffer()))).toEqual([1, 2]);
       expect(create).toHaveBeenCalledTimes(1);
       await user.click(screen.getByLabelText("Export schließen"));
       expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:checked");
