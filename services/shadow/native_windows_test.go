@@ -76,3 +76,21 @@ func TestLocalLock(t *testing.T) {
 		t.Fatal("unknown application accepted")
 	}
 }
+
+func TestWindowsPreviewHasNoSideEffects(t *testing.T) {
+	// Hold the dispatcher lock. Preview must be independent of native actions.
+	busy.Lock()
+	defer busy.Unlock()
+	if localAction(request{Op: "preview", Cmd: "Kannst du mir den Editor öffnen?"}).Mode != "open" {
+		t.Fatal("preview")
+	}
+	if localAction(request{Op: "preview", Cmd: "Lukas, schreibe mir ein Gedicht in den Editor."}).Mode != "compose" {
+		t.Fatal("draft")
+	}
+	if localAction(request{Op: "preview", Cmd: "Stopp"}).Mode != "stop" {
+		t.Fatal("rehearsal")
+	}
+	if isNotepad(0) || focusEditor(target{}) == "Editor ist im Vordergrund." {
+		t.Fatal("unverified editor")
+	}
+}

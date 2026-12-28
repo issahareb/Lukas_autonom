@@ -14,7 +14,7 @@ type action struct {
 	x, y       int
 }
 
-func parse(s string) action {
+func parseExplicit(s string) action {
 	s = strings.TrimSpace(s)
 	if len(s) > 500 || strings.IndexFunc(s, unicode.IsControl) >= 0 {
 		return action{}

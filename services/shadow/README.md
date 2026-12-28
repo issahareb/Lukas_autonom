@@ -4,6 +4,14 @@
 
 Test on a personal, disposable Windows 10 or 11 desktop without elevated rights. The executable starts a private loopback panel in the default browser. Do not share the launch URL. Stop with Ctrl+Alt+F8, the stop button or the console. Closing a tab does not stop the process. The session ends after ten minutes. The preview has no automatic screen interpretation.
 
+## Voice rehearsal
+
+- Select **Ton prüfen** to check five seconds of local microphone level. A missing signal requires checking Shadow input forwarding, iOS microphone permission and Windows sound input. Dictating into the text field with the iPhone keyboard is a fallback.
+- Enable **Nur testen** before starting recognition. The browser may send audio to its provider. Typed and spoken commands now only show a preview. Other buttons remain active. Interim text never executes. Timing starts at final transcription. Turn rehearsal off and start the mic again for live commands.
+- Say “Kannst du mir den Editor öffnen?” then “Mach ihn wieder groß”. The client checks the window and foreground state. Windows controls focus. Multiple editor windows may require manual selection.
+- “Schreib mir ein kurzes Gedicht in den Editor” previews a labeled, fixed poem. “Schreib in den Editor: Hallo Issa” previews literal text. Only a separate click saves a fresh workspace file and opens it in Notepad. Optional free drafting uses an already available German-capable browser model on explicit request. No model is downloaded. Output is always plain draft text.
+- The local grammar covers supported German requests. It does not interpret the screen. Raw input still requires the activation word and a local grant. Test on a clean desktop.
+
 ## Verify locally
 
 - Start Calculator and Notepad, then refresh windows. A launch request only confirms handoff. Select a visible window, maximize, minimize, restore and bring it forward. Windows can deny focus. Selections expire after two minutes or a refresh.

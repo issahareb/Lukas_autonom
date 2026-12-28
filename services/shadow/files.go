@@ -20,6 +20,7 @@ type entry struct {
 	Folder bool
 }
 type result struct {
+	Mode    string
 	Message string
 	Items   []entry
 	Content string

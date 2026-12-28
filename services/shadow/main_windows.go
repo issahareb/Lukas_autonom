@@ -66,6 +66,8 @@ func perform(a action) string {
 	switch a.kind {
 	case "stop":
 		os.Exit(0)
+	case "editor":
+		return openEditor("", false)
 	case "open":
 		return launch(a.text)
 	case "window":

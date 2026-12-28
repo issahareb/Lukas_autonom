@@ -42,6 +42,12 @@ func run(cmd string) string {
 	return perform(a)
 }
 func localAction(v request) result {
+	if v.Op == "heartbeat" {
+		return result{Mode: "ready"}
+	}
+	if v.Op == "preview" {
+		return preview(v.Cmd)
+	}
 	if !busy.TryLock() {
 		return result{Message: "Beschäftigt"}
 	}
@@ -65,6 +71,9 @@ func localAction(v request) result {
 	}
 	if workspace == nil {
 		return result{Message: "Arbeitsordner nicht verfügbar."}
+	}
+	if v.Op == "saveDraft" {
+		return saveDraft(workspace, v.Text)
 	}
 	return fileAction(workspace, v)
 }

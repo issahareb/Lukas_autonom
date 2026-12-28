@@ -102,10 +102,13 @@ func windowAction(w target, op string) string {
 }
 
 func launch(app string) string {
+	if app == "notepad" {
+		return openEditor("", true)
+	}
 	system := os.Getenv("SystemRoot")
 	var paths []string
 	switch app {
-	case "notepad", "calc", "mspaint", "charmap", "magnify", "osk":
+	case "calc", "mspaint", "charmap", "magnify", "osk":
 		paths = []string{filepath.Join(system, "System32", app+".exe")}
 	case "explorer", "workspace":
 		paths = []string{filepath.Join(system, "explorer.exe")}

@@ -127,6 +127,7 @@
       button {
         font-weight: 600;
         cursor: pointer;
+        color: #20251f;
         background: #f5f6ef;
         border-color: transparent;
         font-size: 15px;
@@ -181,7 +182,7 @@
       }
       .hero input {
         flex: 1;
-        min-width: min(100%, 200px);
+        min-width: 0;
         margin: 0;
       }
       .apps {
@@ -274,21 +275,72 @@
     <main>
       <section class="hero">
         <h1>Dein Shadow-PC</h1>
-        <p>Probiere „Lukas öffne Rechner“ oder wähle eine Aktion unten.</p>
+        <p>„Kannst du mir den Editor öffnen?“ · „Mach ihn wieder groß.“</p>
+        <input
+          id="cmd"
+          aria-label="Befehl"
+          maxlength="500"
+          placeholder="Sprich oder schreib, was du tun möchtest"
+          autocomplete="off"
+        />
         <div class="row">
-          <input
-            id="cmd"
-            aria-label="Befehl"
-            maxlength="500"
-            placeholder="Lukas öffne Paint"
-          /><button id="run" class="primary">Ausführen</button
-          ><button id="voice" class="primary" aria-pressed="false">
-            Mikrofon starten
-          </button>
+          <button id="voice" class="primary" aria-pressed="false">
+            Mikrofon starten</button
+          ><button id="run">Ausführen</button
+          ><button id="probe">Ton prüfen</button>
+        </div>
+        <div class="row" style="margin-top: 12px">
+          <label
+            ><input
+              id="dry"
+              type="checkbox"
+              style="
+                width: 18px;
+                min-height: 18px;
+                vertical-align: middle;
+                margin: 0 6px 0 0;
+              "
+            />Nur testen</label
+          >
+          <meter
+            min="0"
+            max="1"
+            value="0"
+            id="level"
+            aria-label="Mikrofonpegel"
+            hidden
+          ></meter>
+          <span id="timing"></span>
+        </div>
+        <p id="heard" style="margin: 12px 0 0; overflow-wrap: anywhere"></p>
+        <small id="audioStatus" role="status"
+          >Für den ersten Test „Nur testen“ wählen. Erst vollständige Sätze
+          lösen Befehle aus.</small
+        >
+        <small
+          >Die Spracherkennung kann Ton an den Browseranbieter senden. Keine
+          Passwörter diktieren. Die Pegelprüfung bleibt lokal.</small
+        >
+      </section>
+      <section id="paper" hidden>
+        <h2>Entwurf für den Editor</h2>
+        <p id="draftInfo"></p>
+        <textarea
+          id="draft"
+          aria-label="Entwurf"
+          rows="5"
+          placeholder="Text hier diktieren oder eingeben"
+        ></textarea>
+        <div class="row">
+          <button id="saveDraft" class="primary">
+            Als neue Datei im Editor öffnen</button
+          ><button id="compose">Mit lokalem Browsermodell entwerfen</button
+          ><button id="discard">Verwerfen</button>
         </div>
         <small
-          >Spracherkennung kann Audio an deinen Browseranbieter senden. Keine
-          Passwörter diktieren.</small
+          >Speichert nur nach Klick eine neue Textdatei im Lukas Workspace. Das
+          optionale Modell muss bereits im Browser verfügbar sein. Keine
+          automatischen Downloads.</small
         >
       </section>
       <div class="status">
@@ -419,7 +471,12 @@
       function end() {
         closed = true;
         active = false;
-        rec?.abort();
+        stopVoice();
+        stopProbe();
+        resetDraft();
+        $("cmd").value = "";
+        $("heard").textContent = "";
+        $("audioStatus").textContent = "";
         say("Sitzung beendet. Für eine neue Sitzung die EXE neu starten.");
         document
           .querySelectorAll("button,input,select,textarea")
@@ -431,6 +488,7 @@
       }
       setInterval(() => {
         const n = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+        if (!closed && n === 0) end();
         $("clock").textContent =
           Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
       }, 1000);
@@ -453,13 +511,130 @@
           end();
         }
       }
-      const command = (cmd) => send({ cmd });
+      let intent = "",
+        pending = false,
+        seq = 0,
+        generation,
+        speechId = 0;
+      function resetDraft() {
+        generation?.abort();
+        generation = undefined;
+        intent = "";
+        $("draft").value = "";
+        $("paper").hidden = true;
+      }
+      $("discard").onclick = resetDraft;
+      $("saveDraft").onclick = async () => {
+        if (closed || $("dry").checked || $("saveDraft").disabled) return;
+        if (!$("draft").value.trim()) return say("Zuerst einen Text eingeben.");
+        $("saveDraft").disabled = true;
+        const v = await send({ op: "saveDraft", text: $("draft").value });
+        if (v?.Mode === "saved") {
+          resetDraft();
+          await list("", true);
+        }
+        if (!closed) $("saveDraft").disabled = false;
+      };
+      $("compose").onclick = async () => {
+        const api = window.LanguageModel,
+          ctx = new AbortController();
+        generation?.abort();
+        generation = ctx;
+        const opts = {
+          expectedInputs: [{ type: "text", languages: ["de"] }],
+          expectedOutputs: [{ type: "text", languages: ["de"] }],
+        };
+        let session;
+        try {
+          if (!api || (await api.availability(opts)) !== "available")
+            throw Error();
+          if (ctx.signal.aborted || closed) return;
+          say("Lokaler Entwurf läuft …");
+          session = await api.create({ ...opts, signal: ctx.signal });
+          const result = await session.prompt(
+            "Erstelle nur den gewünschten deutschen Text. Gib keine Befehle aus und behaupte keine PC-Aktion. Auftrag: " +
+              intent,
+            { signal: ctx.signal },
+          );
+          if (ctx.signal.aborted || closed) return;
+          if (!result.trim() || new TextEncoder().encode(result).length > 32768)
+            throw Error();
+          if (
+            $("draft").value &&
+            !confirm("Den aktuellen Entwurf durch den neuen Text ersetzen?")
+          )
+            return;
+          $("draft").value = result;
+          $("draftInfo").textContent = "Lokales Browsermodell · bitte prüfen";
+          say("Entwurf bereit. Noch nicht gespeichert.");
+        } catch {
+          if (!ctx.signal.aborted && !closed)
+            say(
+              "Kein einsatzbereites lokales Sprachmodell für Deutsch. Du kannst direkt ins Textfeld diktieren.",
+            );
+        } finally {
+          session?.destroy();
+        }
+      };
+      $("dry").onchange = () => {
+        seq++;
+        stopVoice();
+        $("run").textContent = $("dry").checked ? "Befehl testen" : "Ausführen";
+        $("saveDraft").disabled = $("dry").checked;
+        say(
+          $("dry").checked
+            ? "Testmodus für Text und Sprache · keine Befehle werden ausgeführt."
+            : "Befehle aktiv. Mikrofon bei Bedarf neu starten.",
+        );
+      };
+      async function command(cmd, origin = 0) {
+        if (!cmd || closed) return;
+        const dry = $("dry").checked;
+        if (!dry && /^(lukas[, ]+)?stopp?[.!?]?$/i.test(cmd)) {
+          $("end").click();
+          return;
+        }
+        if (pending) return say("Noch beschäftigt. Warte auf die Rückmeldung.");
+        const tick = performance.now(),
+          mark = seq;
+        pending = true;
+        try {
+          const v = await send({ op: "preview", cmd }, true);
+          if (!v || closed || seq !== mark || (origin && origin !== speechId))
+            return;
+          if (dry || !v.Mode) return say((dry ? "Test · " : "") + v.Message);
+          if (v.Mode === "compose" || v.Mode === "note") {
+            if (!$("paper").hidden && $("draft").value)
+              return say(
+                "Bitte erst den offenen Entwurf speichern oder verwerfen.",
+              );
+            stopVoice();
+            micInfo("Mikrofon aus · Entwurf prüfen.");
+            resetDraft();
+            intent = cmd;
+            $("paper").hidden = false;
+            $("draft").value = v.Content || "";
+            $("compose").hidden = v.Mode !== "compose";
+            $("draftInfo").textContent = v.Content
+              ? v.Message
+              : "Freie Texte benötigen ein lokales Sprachmodell. Alternativ hier diktieren.";
+            $("paper").scrollIntoView({ block: "nearest" });
+            return say("Bitte Entwurf prüfen. Noch nichts gespeichert.");
+          }
+          await send({ cmd });
+        } finally {
+          pending = false;
+          if (!closed)
+            $("timing").textContent =
+              Math.round(performance.now() - tick) + " ms ab Texterkennung";
+        }
+      }
       $("run").onclick = () => command($("cmd").value.trim());
       $("cmd").onkeydown = (e) => {
         if (e.key === "Enter" && !e.repeat) $("run").click();
       };
       $("end").onclick = () => {
-        command("Stopp");
+        void send({ cmd: "Stopp" });
         end();
       };
       for (const [id, title] of Object.entries({
@@ -549,39 +724,209 @@
         send({ base: $("host").value.trim(), code: $("pin").value.trim() });
         $("pin").value = "";
       };
-      $("voice").onclick = () => {
-        if (active) {
-          rec.abort();
+      // A global keyboard stop can terminate the EXE while the browser is still open.
+      let checking = false;
+      setInterval(async () => {
+        if (closed || checking || (!active && !stream)) return;
+        checking = true;
+        try {
+          const r = await fetch("/", {
+            method: "POST",
+            headers: { "X-Session": key, "Content-Type": "application/json" },
+            body: JSON.stringify({ op: "heartbeat" }),
+            signal: AbortSignal.timeout(2500),
+          });
+          if (!r.ok) end();
+        } catch {
+          end();
+        } finally {
+          checking = false;
+        }
+      }, 1500);
+      const micInfo = (s) => {
+        if (!closed) $("audioStatus").textContent = s;
+      };
+      const alternative =
+        "Alternativ das Befehlsfeld antippen, auf dem iPhone die Diktierfunktion der Tastatur verwenden und absenden.";
+      const routing =
+        "iPhone-Mikrofon für Shadow erlauben, in Shadow die Mikrofonweiterleitung und in Windows unter System → Sound den Eingang prüfen.";
+      function micProblem(code) {
+        return (
+          {
+            NotFoundError: routing,
+            "audio-capture": routing,
+            NotReadableError:
+              "Mikrofon belegt oder nicht erreichbar. " + routing,
+            NotAllowedError:
+              "Mikrofon in Windows und für diese Browserseite erlauben.",
+            "not-allowed":
+              "Browserzugriff auf das Mikrofon gesperrt. Berechtigungen prüfen.",
+            "service-not-allowed":
+              "Der Browser lässt seinen Sprachdienst nicht zu.",
+            "no-speech":
+              "Keine Sprache erkannt. Mit „Ton prüfen“ den Eingang testen.",
+            network:
+              "Der Sprachdienst des Browsers ist nicht erreichbar. Versuche Edge oder Chrome.",
+            "language-not-supported":
+              "Der Browser kann Deutsch hier nicht erkennen.",
+          }[code] ||
+          "Spracherkennung nicht verfügbar. Versuche Edge oder Chrome."
+        );
+      }
+      let stream,
+        context,
+        frame,
+        probeId = 0;
+      function stopProbe() {
+        probeId++;
+        cancelAnimationFrame(frame);
+        stream?.getTracks().forEach((t) => t.stop());
+        stream = null;
+        context?.close().catch(() => {});
+        context = null;
+        $("level").hidden = true;
+        $("probe").textContent = "Ton prüfen";
+      }
+      $("probe").onclick = async () => {
+        if (stream) {
+          stopProbe();
+          micInfo("Pegelprüfung beendet.");
           return;
         }
+        stopVoice();
+        const id = ++probeId;
+        micInfo("Mikrofonzugriff erlauben und fünf Sekunden sprechen …");
+        try {
+          const input = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+          });
+          if (id !== probeId || closed) {
+            input.getTracks().forEach((t) => t.stop());
+            return;
+          }
+          stream = input;
+          context = new AudioContext();
+          const analyser = context.createAnalyser();
+          context.createMediaStreamSource(stream).connect(analyser);
+          await Promise.race([
+            context.resume(),
+            new Promise((_, reject) =>
+              setTimeout(() => reject(new Error("Audio timeout")), 2500),
+            ),
+          ]);
+          if (id !== probeId || closed) return;
+          const samples = new Float32Array(analyser.fftSize);
+          $("level").hidden = false;
+          $("probe").textContent = "Prüfung beenden";
+          let peak = 0;
+          setTimeout(() => {
+            if (id !== probeId) return;
+            stopProbe();
+            micInfo(
+              peak > 0.006
+                ? "Ton kommt am PC an. Jetzt Mikrofon starten und einen Satz sprechen."
+                : "Kein deutlicher Pegel. " + routing + " " + alternative,
+            );
+          }, 5000);
+          function measure() {
+            if (id !== probeId) return;
+            analyser.getFloatTimeDomainData(samples);
+            const rms = Math.sqrt(
+              samples.reduce((sum, v) => sum + v * v, 0) / samples.length,
+            );
+            peak = Math.max(peak, rms);
+            $("level").value = Math.min(1, 10 * rms);
+            frame = requestAnimationFrame(measure);
+          }
+          measure();
+        } catch (e) {
+          if (id === probeId) {
+            stopProbe();
+            micInfo(micProblem(e.name) + " " + alternative);
+          }
+        }
+      };
+      function stopVoice() {
+        speechId++;
+        const old = rec;
+        rec = null;
+        active = false;
+        if (old)
+          try {
+            old.abort();
+          } catch {}
+        $("voice").textContent = "Mikrofon starten";
+        $("voice").setAttribute("aria-pressed", "false");
+      }
+      window.addEventListener("pagehide", () => {
+        stopVoice();
+        stopProbe();
+        generation?.abort();
+      });
+      $("voice").onclick = () => {
+        if (active) {
+          stopVoice();
+          micInfo("Mikrofon aus.");
+          return;
+        }
+        stopProbe();
         const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-        if (!R)
-          return say(
-            "Spracherkennung nicht verfügbar. Verwende den Textbefehl.",
-          );
-        rec = new R();
-        rec.lang = "de-DE";
-        rec.continuous = true;
-        rec.onstart = () => {
+        const id = ++speechId;
+        try {
+          rec = new R();
           active = true;
-          say("Hört zu …");
+          const seen = new Set();
+          rec.lang = "de-DE";
+          rec.continuous = true;
+          rec.interimResults = true;
           $("voice").textContent = "Mikrofon aus";
           $("voice").setAttribute("aria-pressed", "true");
-        };
-        rec.onend = () => {
-          active = false;
-          $("voice").textContent = "Mikrofon starten";
-          $("voice").setAttribute("aria-pressed", "false");
-        };
-        rec.onerror = (e) => {
-          if (!closed) say("Mikrofon · " + e.error);
-        };
-        rec.onresult = (e) => {
-          for (let i = e.resultIndex; i < e.results.length; i++)
-            if (e.results[i].isFinal)
-              command(e.results[i][0].transcript.trim());
-        };
-        rec.start();
+          micInfo("Starte Spracherkennung …");
+          rec.onstart = () => {
+            if (id === speechId)
+              micInfo(
+                "Hört zu · Sprich einen Befehl und mache eine kurze Pause.",
+              );
+          };
+          rec.onerror = (e) => {
+            if (id === speechId) {
+              stopVoice();
+              micInfo(micProblem(e.error) + " " + alternative);
+            }
+          };
+          rec.onend = () => {
+            if (id === speechId) {
+              // A browser may finish immediately after sending its final result.
+              // Keep that result valid until an explicit cancellation or restart.
+              rec = null;
+              active = false;
+              $("voice").textContent = "Mikrofon starten";
+              $("voice").setAttribute("aria-pressed", "false");
+              micInfo("Spracherkennung beendet. Bei Bedarf neu starten.");
+            }
+          };
+          rec.onresult = (e) => {
+            if (id !== speechId || closed || !active) return;
+            let finals = [];
+            for (let i = e.resultIndex; i < e.results.length; i++) {
+              const r = e.results[i];
+              if (seen.has(i)) continue;
+              const cmd = r[0].transcript.trim();
+              $("heard").textContent = (r.isFinal ? "Gehört · " : "… ") + cmd;
+              if (r.isFinal) {
+                seen.add(i);
+                finals.push(cmd);
+              }
+            }
+            if (finals.length === 1) command(finals[0], id);
+            if (finals.length > 1)
+              say("Mehrere Sätze erkannt. Bitte einzeln sprechen.");
+          };
+          rec.start();
+        } catch (e) {
+          stopVoice();
+          micInfo(micProblem(e.name) + " " + alternative);
+        }
       };
       list("", true);
     </script>

@@ -79,3 +79,119 @@ test("Local PC panel", { timeout: 90000 }, async (t) => {
       await page.close();
     });
 });
+test(
+  "Speech rehearsal, local mic and confirmed drafts",
+  { timeout: 60000 },
+  async (t) => {
+    const browser = await chromium.launch({
+      executablePath: process.env.BROWSER_EXECUTABLE_PATH || undefined,
+      args: [
+        "--use-fake-ui-for-media-stream",
+        "--use-fake-device-for-media-stream",
+      ],
+    });
+    t.after(() => browser.close());
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    const calls = [],
+      errors = [];
+    page.on("pageerror", (err) => errors.push(err.message));
+    await page.addInitScript(() => {
+      window.SpeechRecognition = class {
+        start() {
+          window.speech = this;
+          this.onstart();
+        }
+        abort() {
+          this.aborted = true;
+        }
+        emit(text, final, index = 0) {
+          const results = [];
+          results[index] = { isFinal: final, 0: { transcript: text } };
+          this.onresult({ resultIndex: index, results });
+        }
+      };
+    });
+    const base = "http://127.0.0.1:7777/";
+    await page.route("**/*", (route) => {
+      const req = route.request();
+      if (req.url() !== base) {
+        errors.push(req.url());
+        return route.abort();
+      }
+      if (req.method() === "GET")
+        return route.fulfill({ contentType: "text/html", body: html });
+      const v = req.postDataJSON();
+      calls.push(v);
+      if (!v.op) return route.fulfill({ body: "Editor ist im Vordergrund." });
+      if (v.op === "preview") {
+        const poem = v.cmd.includes("Gedicht");
+        return route.fulfill({
+          json: poem
+            ? { Mode: "compose", Content: "Zeile eins", Message: "Vorlage" }
+            : { Mode: "open", Message: "Editor öffnen" },
+        });
+      }
+      return route.fulfill({
+        json: { Mode: "saved", Message: "Gespeichert", Items: [] },
+      });
+    });
+    await page.goto(base + "#test-local");
+    await page.click("#probe");
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("#audioStatus")
+          .textContent.includes("Ton kommt"),
+      null,
+      { timeout: 10000 },
+    );
+    assert.ok(await page.isHidden("#level"));
+    await page.check("#dry");
+    await page.click("#voice");
+    await page.evaluate(() => window.speech.emit("Öffne", false));
+    assert.match(await page.innerText("#heard"), /Öffne/);
+    assert.equal(calls.filter((v) => v.cmd).length, 0);
+    await page.evaluate(() => window.speech.emit("Öffne den Editor", true));
+    await page.waitForFunction(() =>
+      document.querySelector("#state").textContent.startsWith("Test ·"),
+    );
+    assert.equal(calls.filter((v) => !v.op).length, 0);
+    await page.uncheck("#dry");
+    await page.evaluate(() => window.speech.emit("Öffne Paint", true, 1));
+    await page.click("#voice");
+    await page.evaluate(() => {
+      window.speech.emit("Öffne den Editor", true);
+      window.speech.emit("Öffne den Editor", true);
+      window.speech.onend();
+    });
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#state").textContent.includes("Vordergrund"),
+      null,
+      { timeout: 4000 },
+    );
+    assert.deepEqual(
+      calls.filter((v) => !v.op),
+      [{ cmd: "Öffne den Editor" }],
+    );
+    await page.click("#voice");
+    await page.evaluate(() =>
+      window.speech.onerror({ error: "audio-capture" }),
+    );
+    assert.match(await page.innerText("#audioStatus"), /Shadow/);
+    await page.click("#voice");
+    await page.evaluate(() =>
+      window.speech.emit("Schreib mir ein kurzes Gedicht in den Editor", true),
+    );
+    await page.waitForSelector("#draft");
+    assert.equal(await page.inputValue("#draft"), "Zeile eins");
+    assert.ok(await page.evaluate(() => window.speech.aborted));
+    assert.ok(!calls.some((v) => v.op === "saveDraft"));
+    await page.click("#saveDraft");
+    await page.waitForSelector("#draft", { state: "hidden" });
+    assert.equal(calls.filter((v) => v.op === "saveDraft").length, 1);
+    assert.deepEqual(errors, []);
+  },
+);
