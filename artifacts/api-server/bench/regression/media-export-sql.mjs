@@ -13,14 +13,17 @@ import { join } from "node:path";
 import { withPostgres, privateUrl, runInFixture } from "./postgres.mjs";
 import { isolate } from "./local-only.mjs";
 if (process.argv[2] !== "worker") {
-  await withPostgres(async (_db, url) => {
-    const report = runInFixture(url, ["--import", "tsx", fileURLToPath(import.meta.url), "worker"], {
-      timeout: 100000,
+  // Use an independent process and DB per scenario to keep the route's real rate limit.
+  for (const [scenario, count] of [["standard", 3], ["disconnect", 1]]) {
+    await withPostgres(async (_db, url) => {
+      const report = runInFixture(url, ["--import", "tsx", fileURLToPath(import.meta.url), "worker", scenario], {
+        timeout: 100000,
+      });
+      const lines = report.split("\n").filter((l) => l.startsWith("PASS"));
+      assert.equal(lines.length, count);
+      console.log(lines.join("\n"));
     });
-    const lines = report.split("\n").filter((l) => l.startsWith("PASS"));
-    assert.equal(lines.length, 3);
-    console.log(lines.join("\n"));
-  });
+  }
 } else {
   const url = privateUrl(process.env.DATABASE_URL);
   isolate();
@@ -54,18 +57,7 @@ if (process.argv[2] !== "worker") {
     assert.ok(reply.status >= 400);
     assert.deepEqual(await reply.json(), { code });
   }
-  try {
-    assert.equal((await send(draft, "bad")).status, 401);
-    await denied({ ...draft, authorized: false }, "INVALID_REQUEST");
-    await denied({ ...remote, format: "mp4;exit" }, "INVALID_REQUEST");
-    await denied({ ...remote, attachmentId: 1, conversationId: 1 }, "INVALID_REQUEST");
-    await denied(remote, "SOURCE_BLOCKED");
-    setEmergencyStopState(true);
-    await denied(draft, "STOPPED");
-    setEmergencyStopState(false);
-    console.log(
-      "PASS owner authentication, source consent, format validation, private URLs and emergency stop",
-    );
+  async function checkExport() {
     const path = join(dir, "silent.mp4");
     execFileSync("ffmpeg", [
       "-v",
@@ -90,6 +82,37 @@ if (process.argv[2] !== "worker") {
     await q(
       "INSERT INTO lukas_attachments(id,conversation_id,filename,mime_type,size_bytes,data,video_sha256) VALUES (1,1,'silent.mp4','video/mp4',$1,$2,$3)",
       [data.length, data.toString("base64"), digest],
+    );
+    if (process.argv[3] === "disconnect") {
+      const response = await send(draft);
+      assert.equal(response.status, 200);
+      const reader = response.body.getReader();
+      const { done, value } = await reader.read();
+      assert.equal(done, false);
+      assert.ok(value.length > 0 && value.length < Number(response.headers.get("content-length")));
+      await reader.cancel();
+      // Waiting for the queue lease also waits for the route's cleanup in finally.
+      const { reviewQueue } = await import("../../src/lib/media-capacity.ts");
+      const release = await reviewQueue.acquire(AbortSignal.timeout(5000));
+      assert.ok(release);
+      release();
+      assert.equal((await readdir(dir)).some((name) => name.startsWith("lukas-export-")), false);
+      const retry = await send({ ...draft, format: "original" });
+      assert.equal(retry.status, 200);
+      assert.deepEqual(Buffer.from(await retry.arrayBuffer()), data);
+      console.log("PASS cancelled MP3 body releases queue and workspace, original draft still downloads");
+      return;
+    }
+    assert.equal((await send(draft, "bad")).status, 401);
+    await denied({ ...draft, authorized: false }, "INVALID_REQUEST");
+    await denied({ ...remote, format: "mp4;exit" }, "INVALID_REQUEST");
+    await denied({ ...remote, attachmentId: 1, conversationId: 1 }, "INVALID_REQUEST");
+    await denied(remote, "SOURCE_BLOCKED");
+    setEmergencyStopState(true);
+    await denied(draft, "STOPPED");
+    setEmergencyStopState(false);
+    console.log(
+      "PASS owner authentication, source consent, format validation, private URLs and emergency stop",
     );
     await denied({ ...draft, conversationId: 2 }, "NOT_FOUND");
     const file = await send(draft);
@@ -138,6 +161,9 @@ if (process.argv[2] !== "worker") {
     console.log(
       "PASS conversation binding, chunk integrity, original download, sent-file exclusion and workspace cleanup",
     );
+  }
+  try {
+    await checkExport();
   } finally {
     server.close();
     server.closeAllConnections();

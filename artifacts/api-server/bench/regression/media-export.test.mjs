@@ -427,3 +427,50 @@ test("synthetic split video and audio export through the real encoders, with red
       assert(decoded.some((b) => b !== 0));
     }
   }));
+
+test("no audio stream rejects both audio targets but still yields a video-only MP4", async () =>
+  inDirectory(async (dir) => {
+    const input = join(dir, "input");
+    execFileSync("ffmpeg", [
+      "-v", "error", "-f", "lavfi", "-i", "color=s=128x72:r=10:d=1",
+      "-an", "-c:v", "libx264", "-f", "mp4", input,
+    ]);
+    for (const target of ["m4a", "mp3"]) {
+      await assert.rejects(renderMedia(input, target, signal), { code: "NO_AUDIO" });
+      assert.deepEqual(await readdir(dir), ["input"]);
+    }
+    const result = await renderMedia(input, "mp4", signal);
+    const { streams } = JSON.parse(execFileSync("ffprobe", [
+      "-v", "error", "-show_entries", "stream=codec_name", "-of", "json", result.path,
+    ]));
+    assert.deepEqual(streams.map((track) => track.codec_name), ["h264"]);
+  }));
+
+for (const interruption of ["stream error", "premature EOF", "partial response"]) {
+  test("split MP4 refuses incomplete second track: " + interruption, async () =>
+    inDirectory(async (dir) => {
+      const seen = [];
+      const request = async (raw) => {
+        seen.push(raw);
+        if (raw === share.href)
+          return new Response(separate(image, sound), { headers: { "content-type": "text/html" } });
+        if (raw === image.url)
+          return new Response(new Uint8Array([1, 2]), { headers: { "content-type": "video/mp4" } });
+        const partial = interruption === "partial response";
+        const body = new ReadableStream({
+          start(controller) { controller.enqueue(new Uint8Array([3])); },
+          pull(controller) {
+            if (interruption === "stream error") controller.error(new TypeError("fixture disconnected"));
+            else controller.close();
+          },
+        });
+        return new Response(body, {
+          status: partial ? 206 : 200,
+          headers: { "content-type": "audio/mp4", "content-length": partial ? "1" : "2" },
+        });
+      };
+      await assert.rejects(resolveMedia(share.href, dir, signal, request, "mp4"), { code: "INCOMPLETE" });
+      assert.deepEqual(seen, [share.href, image.url, sound.url]);
+      assert.equal((await readdir(dir)).some((name) => name.startsWith("export.")), false);
+    }));
+}

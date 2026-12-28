@@ -193,6 +193,11 @@ export function MediaExport({
         }
         return;
       }
+      // A byte range can match its own Content-Length without being the whole export.
+      if (res.status !== 200 || res.headers.has("content-range")) {
+        void res.body?.cancel().catch(() => {});
+        throw Error();
+      }
       const filename = res.headers
         .get("content-disposition")
         ?.match(/^attachment; filename="(lukas-media\.[a-z0-9]{2,5})"$/)?.[1];
