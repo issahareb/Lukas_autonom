@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {fixtureReview,withReview} from "../bench/regression/reviewed-connector.mjs";
 /*
  * A task grant can cover several calls to one tool in the same conversation.
  * Check the count, expiry, tool, conversation and risk tier. R3 actions and
@@ -87,7 +88,9 @@ await build({
   process.exit(1);
 });
 
-const { checkPolicy, setMcpRiskTiers } = await import(`file://${out}`);
+const { checkPolicy: policyGate, setMcpRiskTiers, APPROVAL_REVISION } = await import(`file://${out}`);
+const connectorFixture = fixtureReview("higgsfield", "generate_video");
+const checkPolicy = withReview(policyGate, connectorFixture);
 rmSync(dir, { recursive: true, force: true });
 
 let errorValue = 0;
@@ -106,6 +109,8 @@ const job = (opts = {}) => ({
   tool: WZ,
   riskTier: "R2",
   argumentsHash: "egal",
+  policyRevision: APPROVAL_REVISION,
+  connectorScope: connectorFixture.scope,
   argumentsPreview: "",
   status: "allowed",
   geltung: "auftrag",

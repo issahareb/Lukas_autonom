@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesApprovalsMessages as localizedCopy } from "../locales/de";
+import { APPROVAL_REVISION } from "../lib/approval-revision";
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
@@ -14,7 +15,7 @@ const serialize = (r: typeof approvals.$inferSelect) => ({
   createdAt: r.createdAt.toISOString(),
   decidedAt: r.decidedAt?.toISOString() ?? null,
   expiresAt: r.expiresAt.toISOString(),
-  expired: r.status === "pending" && r.expiresAt.getTime() < Date.now(),
+  expired: r.status === "pending" && (r.policyRevision !== APPROVAL_REVISION || r.expiresAt.getTime() <= Date.now()),
 });
 
 /** Open and last decision approvals. */
@@ -88,6 +89,7 @@ async function decide(
       and(
         eq(approvals.id, id),
         eq(approvals.status, "pending"),
+        eq(approvals.policyRevision, APPROVAL_REVISION),
         gt(approvals.expiresAt, now),
       ),
     )

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { stable } from "@workspace/lukas-core/agent/action-ledger";
 import { contractHash, purchaseContract, type OrderContract } from "@workspace/lukas-core/agent/order-proof";
 import { sql } from "drizzle-orm";
+import { APPROVAL_REVISION } from "./approval-revision";
 import type { PolicyDecision } from "./policy";
 
 export type PurchaseAuthorization = Readonly<{
@@ -40,6 +41,7 @@ type PurchaseRequest = {
   conversationId?: number;
   effectKey: string;
   payloadHash: string;
+  connectorScope: string;
   preview: string;
   ttl: number;
   contract: OrderContract | null;
@@ -76,7 +78,7 @@ export async function authorizePurchase(request: PurchaseRequest): Promise<Polic
         AND i.contract_hash IS NOT DISTINCT FROM ${binding}::text
         AND i.payload_hash=${payloadHash} AND a.arguments_hash=${payloadHash} AND a.tool=${tool}
         AND a.arguments_preview=${preview} AND a.conversation_id IS NOT DISTINCT FROM ${conversationId ?? null}::integer
-        AND a.risk_tier='R3' AND a.geltung='einmal' AND a.status IN ('pending','allowed')
+        AND a.connector_scope=${request.connectorScope} AND a.policy_revision=${APPROVAL_REVISION} AND a.risk_tier='R3' AND a.geltung='einmal' AND a.status IN ('pending','allowed')
         AND a.expires_at>clock_timestamp()
         AND NOT EXISTS (
           SELECT 1 FROM lukas_action_intents p JOIN lukas_action_attempts t ON t.intent_id=p.id
@@ -89,7 +91,7 @@ export async function authorizePurchase(request: PurchaseRequest): Promise<Polic
       if (current?.status === "allowed") {
         const consumed = await tx.execute(sql`
         UPDATE lukas_approvals SET status='used' WHERE id=${current.id}
-        AND status='allowed' AND expires_at>clock_timestamp() RETURNING id`);
+        AND policy_revision=${APPROVAL_REVISION} AND status='allowed' AND expires_at>clock_timestamp() RETURNING id`);
         if (consumed.rows.length) {
           return {
             allow: true,
@@ -105,8 +107,8 @@ export async function authorizePurchase(request: PurchaseRequest): Promise<Polic
       let id = current?.status === "pending" ? Number(current.id) : null;
       if (!id) {
         const draft = await tx.execute(sql`
-        INSERT INTO lukas_approvals(conversation_id,tool,risk_tier,arguments_hash,arguments_preview,status,expires_at)
-        VALUES (${conversationId ?? null},${tool},'R3',${payloadHash},${preview},'pending',
+        INSERT INTO lukas_approvals(conversation_id,tool,risk_tier,arguments_hash,arguments_preview,connector_scope,policy_revision,status,expires_at)
+        VALUES (${conversationId ?? null},${tool},'R3',${payloadHash},${preview},${request.connectorScope},${APPROVAL_REVISION},'pending',
           clock_timestamp()+(${ttl}::int * interval '1 minute')) RETURNING id`);
         id = Number(draft.rows[0].id);
         // A final provider absence is the only way to reuse an intent. One

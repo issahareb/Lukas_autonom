@@ -32,6 +32,9 @@ const status: Record<ExportCode, number> = {
   SOURCE_BUSY: 429,
   SOURCE_FAILED: 502,
   PAGE_UNAVAILABLE: 422,
+  PAGE_RESTRICTED: 422,
+  NO_DIRECT_TRACK: 422,
+  NO_ORIGINAL: 422,
   INCOMPLETE: 422,
   INVALID_MEDIA: 422,
   MEDIA_LIMIT: 413,
@@ -122,7 +125,7 @@ router.post("/media/export", limit, async (req, res) => {
     directory = await mkdtemp(join(tmpdir(), "lukas-export-"));
     const input =
       "url" in request
-        ? await resolveMedia(request.url, directory, signal)
+        ? await resolveMedia(request.url, directory, signal, undefined, request.format)
         : await fromDraft(request.attachmentId, request.conversationId, directory, signal);
     const output = await renderMedia(input, request.format, signal);
     signal.throwIfAborted();

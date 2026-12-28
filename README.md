@@ -2,17 +2,31 @@
 
 English · [Deutsch](README.de.md)
 
-L.U.K.A.S. is a self-hosted AI agent for recurring work. Set a goal, connect
-a model and decide what needs approval. It can follow up on replies, work
-with documents and handle customer enquiries by chat or phone. The dashboard
-shows actions, costs and decisions that need your attention.
+**A self-hosted AI assistant for customer enquiries and recurring work.**
+L.U.K.A.S. takes calls, checks documents and drafts replies. You choose the
+model and decide which actions need approval. The dashboard shows costs
+and decisions waiting for you.
 
 > **Example** · “Every Monday, check open enquiries against our price list.
 > Draft replies, flag missing prices and wait for me to approve each email.”
 
+**First run** · [Download the setup guide](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/docs/operations/install.html) and open the saved file in your browser.
+Choose how to connect and copy the matching [Docker](#running-it) command.
+[Connect Telegram for private chat](docs/operations/telegram.md) (optional).
+
 Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented servers.
 
 [Install](#running-it) · [Capabilities](#what-it-can-do) · [Results](#benchmark-results) · [Independent review](#independent-review) · [Limits](#current-limits)
+
+## For independent reviewers and pilot companies
+
+**Fraunhofer FIT and other evaluators** · [Evaluation proposal in German (PDF)](docs/evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](docs/evaluation/LUKAS-Evaluation-EN.pdf)
+
+**Technical reviewers** · [Review kit with logs and blank score sheets](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [Procedure and limitations](docs/evaluation/README.md)
+
+**Pilot companies** · [Measure time, errors and costs to evaluate business impact](docs/engineering/BUSINESS-PILOT.md)
+
+The project team prepared these materials. Independent evaluation by Fraunhofer FIT remains open.
 
 ## Benchmark results
 
@@ -111,7 +125,7 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal in practice
 
-- **[Explore plugins](artifacts/lukas-ui/PLUGINS.md).** Browse compatible remote services in the official MCP Registry. Check the publisher domain, connect and grant individual tools. Built-in panels cover Gmail and Drive metadata, Higgsfield Studio, Google Ads and Meta Ads. Campaign changes are off by default.
+- **[Explore plugins](artifacts/lukas-ui/PLUGINS.md).** Browse compatible remote services in the official MCP Registry. Check the publisher domain, connect and grant individual tools. Built-in panels cover Gmail and Drive metadata, Higgsfield Studio, Google Ads and Meta Ads. Campaign changes are off by default. [Connect Google on mobile or desktop](artifacts/lukas-ui/PLUGINS.md#connect-google-on-an-iphone-or-desktop).
 - **[Customize home](artifacts/lukas-ui/HOME_WIDGETS.md).** Reorder widgets, open suggestions, and review revenue and ad performance from CSV files or an optional scheduled feed. The cards cannot change ads or budgets.
 - **[Save or convert media](docs/engineering/MEDIA-EXPORT.md).** Paste a public video link or attach your own clip in Personal chat. Save the original, MP3, M4A or MP4 without a model call. YouTube, TikTok and Instagram links require a permitted, directly accessible media file.
 - **[Review a video](docs/engineering/VIDEO-ANALYSIS.md).** Attach up to 128 MiB in Personal chat. Choose sampled frames, all frames or a detailed crop. Lukas includes the full audio tracks and shows progress for both picture and sound. Model charges can add up quickly.

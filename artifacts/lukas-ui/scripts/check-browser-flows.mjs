@@ -18,10 +18,11 @@ try{
   const page=await browser.newPage({locale:'de-DE',viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(()=>localStorage.setItem('lukas_token','local-browser-fixture'));
-  let next=40,creates=0;const convos=[];const sent=[];let exportsRequested=0;
+  let next=40,creates=0;const convos=[];const sent=[];let exportsRequested=0,stops=0;
   await page.route('**/api/**',async route=>{
     const req=route.request(),u=new URL(req.url());let body={};
     if(/\/healthz?$/.test(u.pathname))body={status:'ok'};
+    if(u.pathname.endsWith('/stop'))stops++;
     if(u.pathname.endsWith('/conversations')){
       if(req.method()==='POST'){creates++;body={id:++next,title:'Browsergespräch '+next,createdAt:new Date().toISOString(),messages:[]};convos.push(body);}
       else body=convos;
@@ -32,6 +33,12 @@ try{
         const content=req.postDataJSON().content;sent.push({id:c.id,content});
         if(content==='fixture offline')return route.fulfill({status:503,json:{error:'Senden im Test abgewiesen'}});
         c.messages.push({id:sent.length*2,role:'user',content,createdAt:new Date().toISOString()});
+        if(content==='fixture reconnect'){
+          // The server accepted the prompt, then the SSE stream ended without done.
+          c.laeuft=true;
+          return route.fulfill({contentType:'text/event-stream',
+            body:'data: '+JSON.stringify({savedMessageId:c.messages.at(-1).id})+'\n\n'});
+        }
         const steps=content==='fixture frage'?[{tool:'frage_betreiber',input:'{}',ok:true,ms:1,result:JSON.stringify({surface:'lukas-rueckfrage',id:'fixture-question',conversationId:c.id,fragen:[{frage:'Welche Variante?',optionen:['Erste','Zweite']}]})}]:[];
         const answer={id:sent.length*2+1,role:'assistant',content:steps.length?'Welche Variante?':'Gespeicherte Testantwort',createdAt:new Date().toISOString(),steps};c.messages.push(answer);
         return route.fulfill({contentType:'text/event-stream',body:`${steps.map(step=>'data: '+JSON.stringify({step})+'\n\n').join('')}data: ${JSON.stringify({content:answer.content})}\n\ndata: {"done":true}\n\n`});
@@ -39,6 +46,7 @@ try{
     }
     if(u.pathname.endsWith('/media/export')) {
       exportsRequested++;
+      if(req.postDataJSON().url==="https://youtu.be/abcdefghijk?si=test") return route.fulfill({status:422,json:{code:"NO_DIRECT_TRACK"}});
       assert.deepEqual(req.postDataJSON(),{format:"mp3",url:"https://youtu.be/abcdefghijk",authorized:true});
       return route.fulfill({headers:{"content-type":"audio/mpeg","content-disposition":'attachment; filename="lukas-media.mp3"',"content-length":"3"},body:Buffer.from([1,2,3])});
     }
@@ -80,6 +88,20 @@ try{
   await media.getByRole('button',{name:'Export schließen'}).tap();
   assert.equal(await composer.inputValue(),'');
   console.log('PASS mobile media export: one click, no model, private file download and no horizontal overflow');
+  await page.setViewportSize({width:320,height:520});
+  await composer.fill("https://youtu.be/abcdefghijk?si=test MP3");
+  await media.getByRole('button',{name:'MP3 erstellen'}).tap();
+  await media.getByText('Eigenes Video auswählen').waitFor();
+  assert.equal(await media.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+  const picked=page.waitForEvent('filechooser');
+  await media.getByText('Eigenes Video auswählen').tap();
+  await (await picked).setFiles([]);
+  assert.equal(sent.length,1);
+  assert.equal(exportsRequested,2);
+  assert.equal(await composer.inputValue(),"https://youtu.be/abcdefghijk?si=test MP3");
+  await composer.fill('');
+  await page.setViewportSize({width:390,height:844});
+  console.log("PASS missing track opens the mobile video picker and preserves the draft on cancel");
   const navigate=async label=>{await page.getByRole('button',{name:'Menü öffnen',exact:true}).click();await page.getByRole('dialog').getByRole('link',{name:label,exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});assert.notEqual(await page.evaluate(()=>document.body.style.pointerEvents),'none');};
   for(let i=0;i<5;i++)await navigate('Chat');
   await page.getByRole('textbox',{name:'Nachricht an Lukas'}).fill('Entwurf bleibt');await navigate('Übersicht');await navigate('Chat');
@@ -107,5 +129,24 @@ try{
   assert.equal(sent.at(-1).content,'Antwort auf deine Rückfrage:\n1. Antwort: Zweite');
   await page.getByRole('textbox',{name:'Nachricht an Lukas'}).fill('fixture offline');await page.getByRole('button',{name:'Senden',exact:true}).click();await page.getByText('Senden im Test abgewiesen',{exact:true}).waitFor();
   assert.equal(await page.getByRole('textbox',{name:'Nachricht an Lukas'}).inputValue(),'fixture offline');assert.deepEqual(errors,[]);
+  const beforeReconnect=sent.length;
+  await composer.fill('fixture reconnect');
+  await page.getByRole('button',{name:'Senden',exact:true}).tap();
+  const waiting=page.getByText('Verbindung war weg',{exact:true});
+  await waiting.waitFor();
+  await page.context().setOffline(true);
+  await page.waitForFunction(()=>!navigator.onLine);
+  const chat=convos.find(c=>c.id===sent.at(-1).id);
+  chat.messages.push({id:chat.messages.at(-1).id+1,role:'assistant',content:'Antwort nach Netzwechsel',createdAt:new Date().toISOString()});
+  chat.laeuft=false;
+  await page.context().setOffline(false);
+  const recovered=page.getByText('Antwort nach Netzwechsel',{exact:true});
+  await recovered.waitFor();
+  await waiting.waitFor({state:'hidden'});
+  assert.equal(await recovered.count(),1);
+  assert.equal(sent.length,beforeReconnect+1);
+  assert.equal(stops,0);
+  assert.deepEqual(errors,[]);
+  console.log('PASS mobile reconnect: truncated SSE, offline/online, one stored reply, no replay or stop.');
   console.log('PASS mobile browser: Hero creates/sends once, same-route menu closes, navigation unlocks, drafts survive routes, structured answers reach same chat and rejected sends preserve input. No model calls.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

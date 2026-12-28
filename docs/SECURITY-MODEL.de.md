@@ -126,8 +126,8 @@ hergibt (und umgekehrt).
 | Codevorschläge und neue Subagenten nach erkanntem Fremdinhalt | R1 → R2 | ❌ | Freigabe | Zugeordnete Chats und Aufträge behalten die Markierung über Neustarts und Zeitfenster hinweg. |
 | Direkte Host- und SSH-Befehle | R3 | ❌ | Einzelfreigabe | Gilt auch bei veraltetem Opt-out. |
 | `execute_command` ohne Container | wie Host | abhängig von der Konfiguration | wie Host | Für gewöhnliche Arbeit den isolierten Container verwenden. |
-| Unbekanntes / neues Werkzeug | **R2** | ❌ | Dashboard | *Fail closed* — wer eine Einstufung vergisst, bekommt eine Freigabepflicht, keine freie Fahrt |
-| Werkzeug eines fremden MCP-Servers | die Stufe, die Anna dem Server gab (unbekannter Server R2) | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
+| Unbekanntes Werkzeug | gesperrt | ❌ | keine Freigabekarte | Eine fehlende Einstufung verhindert die Ausführung. |
+| Werkzeug eines fremden MCP-Servers | konfigurierte Stufe bei gültiger Registrierung | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
 
 **Dauerhafte Quellenmarkierung.** Für gespeicherte Chats und interne Aufgaben
 mit festem Schlüssel wird vor dem Zugriff auf externe Quellen die Datenbankzeit
@@ -147,16 +147,32 @@ Bei `mcp_call` kann sich das Ziel mit jedem Aufruf ändern. Wenn eine
 Freigabe erforderlich ist, gilt sie nur für einen Aufruf mit den gezeigten
 Argumenten. Alte Auftragsfreigaben für `mcp_call` verfallen für die Ausführung.
 Für namentlich angegebene MCP-Werkzeuge können befristete Auftragsfreigaben
-weiterhin gelten. Bei einem leeren oder nicht lesbaren Katalog verlangt der
-allgemeine Aufruf mindestens R2. Die Stufe R3 hat weiterhin Vorrang.
+weiterhin gelten. Fehlt die passende Registrierung oder Berechtigung, wird der Aufruf vor der Freigabe gestoppt.
 Die Prüfungen in `check-source-marks.mjs` verwenden getrennte Prozesse,
-eine frische PostgreSQL-Datenbank und elf Quellenarten.
+eine frische PostgreSQL-Datenbank und 15 Quellenarten.
 
 **Im autonomen Lauf** greift die Abkürzung "Zustimmung im Chat" nicht — es
 läuft ja kein Nutzerzug. Ein Agent, der nachts allein arbeitet, darf damit
 weniger als einer, dem Anna zusieht.
 
 ---
+
+### Regelwechsel und Schutz ausgehender Daten
+
+Migration 0044 lässt offene und erteilte Freigaben ohne Regelversion verfallen. Vor dem Update alle alten Prozesse stoppen. Alle Instanzen benötigen dieselbe [Regelversion](../artifacts/api-server/src/lib/approval-revision.ts) und Konfiguration. Für einen administrativen Regelwechsel einen neuen, nie zuvor verwendeten Wert für `LUKAS_POLICY_REVISION` setzen und alle Instanzen zusammen neu starten. Bestehende Aufträge benötigen dann eine neue Freigabe. Ungeklärte Käufe bleiben gesperrt.
+
+Die [Datenprüfung](../lib/lukas-core/src/agent/outbound-data.mjs) blockiert erkannte Zugangsdaten und Kartennummern vor Freigabe und Versand. Sie erfasst in Personal unter anderem E-Mail, SMS, Telefon, Browser, Befehle und MCP. In Enterprise gilt sie für externe MCP-Abfragen, IMAP-Suchen und ClickUp-Aufgaben. Erkannte Bankverbindungen benötigen in Personal eine genaue Einzelprüfung. Nach Fremdinhalten oder bei MCP-Zielen gilt dafür R3. Dateiinhalte, beliebige Kodierungen, Modellverkehr und Daten, die erst im ausgeführten Befehl entstehen, sind damit nicht vollständig abgedeckt.
+
+### Änderungen an Freigaben und Aktionen prüfen
+
+Migration 0045 protokolliert neue Änderungen in Personal mit einer SHA-256-Kette. Sie enthält Zeit, Tabelle, Vorgang, Datensatz-ID und Prüfsummen. Eine vollständige Datenbanksicherung enthält die Kette. Der Anwendungsexport lässt sie aus. Mit gesetzter `DATABASE_URL` kann der Betreiber nach dem ersten Eintrag einen Prüfstand erzeugen und später gegen eine separat verwahrte Kopie prüfen.
+
+```sh
+node lib/db/verify-security-events.mjs > erster-stand.json
+node lib/db/verify-security-events.mjs erster-stand.json > naechster-stand.json
+```
+
+Nur erfolgreiche Prüfungen übernehmen. Den bisherigen Prüfstand unabhängig von der Datenbank schreibgeschützt aufbewahren. Er schützt die Nachweisbarkeit bis zu seiner Position. Wer die Datenbank vollständig kontrolliert, kann eine rein lokale Kette neu schreiben oder am Ende kürzen. Eine automatische externe Verankerung ist nicht eingerichtet.
 
 ## 5. Die Angriffe, gegen die etwas steht
 

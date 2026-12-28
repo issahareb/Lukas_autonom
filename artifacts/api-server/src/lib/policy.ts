@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libPolicyMessages as localizedCopy } from "../locales/de";
+import { APPROVAL_REVISION } from "./approval-revision";
 import crypto from "node:crypto";
+import { classifyOutboundData } from "../../../../lib/lukas-core/src/agent/outbound-data.mjs";
+export { APPROVAL_REVISION };
 import {
   FREMD_MINUTES, durableSourceScope, sourceCacheKey,
   EXTERNAL_CONTENT_SOURCES, hasExternalContent, hasRecentExternalSource, isExternalContentSource, markExternalContent
@@ -80,6 +83,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // will land directly on the droplet — then riskFor() will automatically upgrade to R3 at the
   // bottom.
   execute_command: "R1",
+  execute_on_host: "R3",
   reset_sandbox: "R1",
 
   /*
@@ -125,7 +129,31 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   send_sms: "R2",
 };
 
-// Unknown tools require approval until classified.
+// Risk hints are not a grant. Only classified built-ins and resolved connector
+// tools can reach a handler. The workspace helpers are absent in production.
+function classifiedTool(name: string, input: Record<string, unknown>, connector?: ConnectorReview) {
+  if (name === "mcp_call" || name.startsWith("mcp__")) {
+    // A name, a cached risk tier or a model-supplied "connector" field cannot
+    // replace the live registration and permission check in connectorFor.
+    if (!connector?.scope || !connector.slug || !connector.tool) return false;
+    const qualified = "mcp__" + connector.slug + "__" + connector.tool;
+    if (name !== "mcp_call") return name === qualified;
+    const requested = typeof input.tool === "string" ? input.tool.trim() : "";
+    return (input.server === undefined || input.server === connector.slug) &&
+      (requested === connector.tool || requested === qualified);
+  }
+  return !connector && (Object.hasOwn(TOOL_RISK, name) ||
+    (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" &&
+      (name === "check_schedule" || name === "check_observation")));
+}
+
+const OUTBOUND_TOOLS = new Set([
+  "email_send", "send_sms", "ruf_an", "plane_rueckruf", "browser_do", "browse_page",
+  "fetch_url", "web_search", "execute_command", "execute_on_host", "propose_code_change",
+  "github_read_path", "github_search_code", "email_search", "mcp_call",
+]);
+
+// Default for discovery and hints only.
 export const DEFAULT_RISK: RiskTier = "R2";
 
 export const EXTERNAL_CONTENT_GOALS = new Set([
@@ -218,10 +246,8 @@ function basisTier(tool: string): RiskTier {
   if (tool === "execute_command" && process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() === "railway") return "R2";
 
   // Non-isolated commands follow the same host policy as execute_on_host.
-  if (tool === "execute_on_host") return "R3";
-
   if (tool === "execute_command" && !isIsolatedBackend()) return "R3";
-  return TOOL_RISK[tool] ?? DEFAULT_RISK;
+  return Object.hasOwn(TOOL_RISK, tool) ? TOOL_RISK[tool]! : DEFAULT_RISK;
 }
 
 // Recompute the hint from the same policy that will enforce approval.
@@ -281,7 +307,7 @@ async function chatConsent(
   // select IDs here since previews can contain private recipient details.
   const pending = await db.select({ id: approvals.id }).from(approvals)
     .where(and(eq(approvals.conversationId, conversationId),
-      eq(approvals.status, "pending"), gt(approvals.expiresAt, now)))
+      eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.status, "pending"), gt(approvals.expiresAt, now)))
     .limit(2);
   return pending.length === 1 && pending[0]!.id === id;
 }
@@ -306,7 +332,7 @@ export function escalate(
    */
   const fetch = tool === "fetch_url" || tool === "browse_page";
   if (fetch && typeof input.url === "string" && isLinkFromEmail(input.url)) {
-    logger.info({ tool, url: input.url }, "Link is from an email — approval required");
+    logger.info({ tool }, "Link is from an email — approval required");
     return "R2";
   }
   return tier;
@@ -402,10 +428,20 @@ export async function checkPolicy(
   phoneApprovalId?: number,
   voice?: import("./ai/voice-approval").VoiceContext,
 ): Promise<PolicyDecision> {
+  if (!classifiedTool(tool, input, connector)) return {allow:false, message:localizedCopy.unknownToolDenied};
   if (directSshBlocked(tool)) return { allow: false, message: DIRECT_SSH_DENIAL };
-  const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
+  const outbound = OUTBOUND_TOOLS.has(tool) || tool.startsWith("mcp__") ||
+    (tool === "firmenwissen_speichern" && input.oeffentlich === true);
+  // Scan before creating, displaying or redeeming any approval, including
+  // automatic reads and payloads under an existing multi-call grant.
+  const data = outbound ? classifyOutboundData(input) : "ordinary";
+  if (data === "restricted" || data === "uninspectable")
+    return {allow:false, message:data === "restricted" ? localizedCopy.restrictedData : localizedCopy.inspectionLimit};
+  const financial = data === "financial";
+  const afterSource = financial ? await hasRecentExternalSource(conversationId, progressKey)
+    : await requiresSourceApproval(tool, conversationId, progressKey);
   const purchase = purchaseEffect(tool, input);
-  if (purchase && !purchase.server)
+  if (purchase && (!connector || !purchase.server))
     return {allow:false, message:"Name the purchase server explicitly so the order can be reviewed."};
   const contract=purchase ? boundContract(purchase.server,purchase.operation) : null;
   const assessed = riskFor(tool, input, conversationId ?? null);
@@ -415,7 +451,9 @@ export async function checkPolicy(
   const minimum = (afterSource || voiceAction) && assessed === "R1" ? "R2" : assessed;
   const risk = escalate(minimum, tool, input);
   // Discovery caches may only increase the tier of the live, pinned target.
-  const tier = purchase ? "R3" : connector && connector.riskTier > risk ? connector.riskTier : risk;
+  const effective = connector && connector.riskTier > risk ? connector.riskTier : risk;
+  const tier = purchase || (financial && (afterSource || connector)) ? "R3"
+    : financial && !needsApproval(effective) ? "R2" : effective;
   const staleCall = { allow: false as const, message: "Call approval unavailable or changed. Check call history before retrying." };
   if (phoneApprovalId !== undefined && (tool !== "ruf_an" || !conversationId || conversationId < 1 ||
       !Number.isSafeInteger(phoneApprovalId) || phoneApprovalId < 1 || connector || !needsApproval(tier))) return staleCall;
@@ -435,14 +473,15 @@ export async function checkPolicy(
   const hash = contract ? orderReviewHash(tool, scope, argumentsPreview) : hashArguments(tool, {
     scope,
     // Previously issued one-off approvals may have shown only a prefix.
-    previewVersion: 2, afterSource, tier, plan: input,
+    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: input,
     ...(voiceAction ? {voiceScope: voice!.scope} : {}),
     ...(connector ? {connectorScope:connector.scope} : {}),
   });
-  if (purchase) {
+  if (purchase && connector) {
     return authorizePurchase({
       contract, tool, scope:durableSourceScope(conversationId, progressKey), conversationId,
       effectKey:purchase.key, payloadHash:hash, preview:argumentsPreview, ttl:APPROVAL_TTL_MINUTES,
+      connectorScope:connector.scope,
     });
   }
   const now = new Date();
@@ -455,7 +494,7 @@ export async function checkPolicy(
     const [claimed] = await db.update(approvals)
       .set({status:"used", decidedAt:now, verbleibend:0})
       .where(and(eq(approvals.id,voice.redeem),eq(approvals.conversationId,conversationId),
-        eq(approvals.tool,tool),eq(approvals.riskTier,"R2"),eq(approvals.argumentsHash,hash),
+        eq(approvals.tool,tool),eq(approvals.riskTier,"R2"),eq(approvals.policyRevision,APPROVAL_REVISION),eq(approvals.argumentsHash,hash),
         eq(approvals.status,"pending"),eq(approvals.geltung,"einmal"),gt(approvals.expiresAt,now)))
       .returning({id:approvals.id});
     return claimed ? {allow:true} : denied;
@@ -468,7 +507,7 @@ export async function checkPolicy(
       .set({ status: "used", decidedAt: now, verbleibend: 0 })
       .where(and(
         eq(approvals.id, phoneApprovalId), eq(approvals.conversationId, conversationId),
-        eq(approvals.tool, "ruf_an"), eq(approvals.argumentsHash, hash),
+        eq(approvals.tool, "ruf_an"), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
         eq(approvals.status, "allowed"), gt(approvals.expiresAt, now),
         sql`(${approvals.geltung} = 'einmal' OR (${approvals.geltung} = 'auftrag' AND ${approvals.verbleibend} > 0))`,
       )).returning({ id: approvals.id });
@@ -477,7 +516,7 @@ export async function checkPolicy(
 
   // Job grants are bounded by chat, tool, time and use count. They never
   // authorize R3 or replace review of an exact outbound draft.
-  if (!afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
+  if (!financial && !afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
     // Older dashboards could grant a whole-job scope for an outbound draft.
     // Redeem it once, only for the exact recipient and message originally displayed.
     const exactDraft = tool === "email_send" || tool === "send_sms" || tool === "ruf_an" || tool === "plane_rueckruf";
@@ -490,6 +529,7 @@ export async function checkPolicy(
           eq(approvals.tool, tool),
           eq(approvals.conversationId, conversationId),
           eq(approvals.geltung, "auftrag"),
+          eq(approvals.policyRevision, APPROVAL_REVISION),
           ...(exactDraft ? [eq(approvals.argumentsHash, hash)] : []),
           ...(connector ? [eq(approvals.connectorScope, connector.scope)] : []),
           eq(approvals.status, "allowed"),
@@ -519,7 +559,7 @@ export async function checkPolicy(
     .set({ status: "used", decidedAt: now })
     .where(
       and(
-        eq(approvals.argumentsHash, hash),
+        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
         eq(approvals.status, "allowed"),
         eq(approvals.geltung, "einmal"),
         gt(approvals.expiresAt, now),
@@ -538,7 +578,7 @@ export async function checkPolicy(
     .from(approvals)
     .where(
       and(
-        eq(approvals.argumentsHash, hash),
+        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
         eq(approvals.status, "pending"),
         gt(approvals.expiresAt, now),
       ),
@@ -568,7 +608,7 @@ export async function checkPolicy(
      */
     // The generic dispatcher has no stable tool identity. A confirmation
     // only covers the exact server, tool and arguments shown to the user.
-    const alsJob = tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
+    const alsJob = !financial && tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
     const [confirmed] = await db
       .update(approvals)
       .set(
@@ -583,7 +623,7 @@ export async function checkPolicy(
           : { status: "used", decidedAt: now },
       )
       .where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending"),
-        eq(approvals.argumentsHash, hash), gt(approvals.expiresAt, new Date())))
+        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), gt(approvals.expiresAt, new Date())))
       .returning();
     if (confirmed) {
       logger.info(
@@ -598,7 +638,7 @@ export async function checkPolicy(
   // to a used draft must never mint another pending copy for a later sibling.
   if (!pending && rawUserMessage && isAffirmation(rawUserMessage) && tier === "R2") {
     const [consumed] = await db.select({ id: approvals.id }).from(approvals)
-      .where(and(eq(approvals.argumentsHash, hash), eq(approvals.status, "used"), gt(approvals.expiresAt, now)))
+      .where(and(eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), eq(approvals.status, "used"), gt(approvals.expiresAt, now)))
       .limit(1);
     if (consumed) return {
       allow: false, approvalId: consumed.id,
@@ -611,7 +651,7 @@ export async function checkPolicy(
     // Never use a request discovered here to authorize the current turn.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"approval:" + hash}, 0))`);
     const [existing] = await tx.select().from(approvals)
-      .where(and(eq(approvals.argumentsHash, hash), eq(approvals.status, "pending"),
+      .where(and(eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), eq(approvals.status, "pending"),
         gt(approvals.expiresAt, new Date())))
       .limit(1);
     if (existing) return existing;
@@ -622,6 +662,7 @@ export async function checkPolicy(
           tool,
           riskTier: tier,
           argumentsHash: hash,
+          policyRevision: APPROVAL_REVISION,
           connectorScope: connector?.scope ?? null,
           argumentsPreview,
           status: "pending",
