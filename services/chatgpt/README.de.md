@@ -9,8 +9,17 @@ Für Nutzer einer eigenen, selbst betriebenen Open-Source-Installation. Du kanns
 1. Dashboard, Server und Connect müssen aus derselben Version stammen. Du brauchst eine einzelne API-Instanz mit LUKAS_API_TOKEN und HTTPS. HTTP ist nur auf localhost oder 127.0.0.1 erlaubt. Verwende ausschließlich deine eigene, vertrauenswürdige Installation. Sie kann Aufgaben übermitteln und die Ergebnisse sehen.
 2. Öffne die geprüfte LUKAS-Connect-Datei auf deinem Rechner mit normalen Benutzerrechten. Lass den Betriebssystemschutz eingeschaltet. Alternativ kannst du unter Windows, macOS oder Linux mit Go ab Version 1.26 im Verzeichnis `services/chatgpt` den Befehl `go run .` ausführen.
 3. Öffne **Einstellungen → KI-Verbindungen → ChatGPT-Abo** oder das Modellmenü im Chat. Wähle **Kopplung starten**. Kopiere den privaten Kopplungstext innerhalb von fünf Minuten vollständig in Connect. Gib ihn niemals weiter. Prüfe die angezeigte Lukas-Adresse und bestätige mit **ja**. Übernimm keine fremden Kopplungstexte.
-4. Melde dich auf diesem Rechner direkt bei OpenAI an und prüfe die Berechtigung zur Abo-Nutzung. Lass Connect geöffnet. Wähle im Dashboard das Modell, prüfe den Text und drücke **Mit Abo starten**. Nur dieser Text geht an das Modell. Bestehende Chats, Automatiken und API-Konfiguration bleiben unverändert. Der Abo-Auftrag hat keinen Zugriff auf Browser, Werkzeuge, Anhänge oder frühere Chats.
+4. Melde dich auf diesem Rechner direkt bei OpenAI an und prüfe die Berechtigung zur Abo-Nutzung. Lass Connect geöffnet. Wähle im Dashboard das Modell, prüfe den Text und drücke **Mit Abo starten**. Nur dieser Text geht an das Modell. Die Automatik ist anfangs ausgeschaltet. Der Abo-Auftrag hat keinen Zugriff auf Browser, Werkzeuge, Anhänge oder frühere Chats.
 5. Behalte den Tab für das Ergebnis. Der Auftrag läuft weiter, während das iPhone schläft. Kopiere das Ergebnis vor dem nächsten Auftrag. Trennen löscht das Ergebnis. Strg+C beendet Connect. Nach einem unerwarteten Abbruch kannst du den Zugang in ChatGPT widerrufen.
+
+## Abo-Automatik im Chat
+
+Nach der Kopplung kannst du **Abo-Automatik im Chat** einschalten. Das gewählte Abo-Modell gilt für diesen Tab. Öffne **Zum Chat** und belasse Modell und Denktiefe auf **Auto**. Prüfe den Hinweis über der Eingabe vor dem Senden.
+
+- „Schreibe ein Gedicht über Schnee“ geht als einzelner Text an das Abo. Auf der Abo-Seite kannst du den Auftrag abbrechen oder das Ergebnis kopieren. Es erscheint separat vom Chatverlauf.
+- Bei „Schick eine SMS“, Anhängen, einem fest gewählten Modell oder unklaren Aufträgen fragt Lukas vor dem normalen Chatversand nach. Hier können API-Kosten entstehen. Die üblichen Aktionsfreigaben bleiben bestehen.
+- Bei aktivierter Automatik öffnet die Startseite gewöhnliche Texte als Entwurf im Chat. `/heute` bleibt lokal. Sprachmodus, Hintergrundaufträge, laufende Werkzeugketten und Antworten auf Freigaben verwenden weiterhin ihre bisherigen Wege und können Kosten verursachen.
+- Die Zuordnung nutzt einfache deutsche und englische Sprachmuster und kann sich irren. Bei einer Störung öffne zuerst die Abo-Seite und prüfe den Status. Lukas wiederholt den Auftrag nicht automatisch. Nach Ablauf kannst du die pausierte Automatik ausschalten und neu koppeln.
 
 ## Grenzen und Datenschutz
 

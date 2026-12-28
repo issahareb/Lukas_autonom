@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { localBriefing, planPreference } from "./plan-session";
 export type ChatHandoff = { id: string; content: string; mode: 'send' | 'draft'; conversationId?: number; attempted?: boolean };
 const HANDOFF = 'lukas_chat_handoff';
 let fallback: ChatHandoff | null = null;
 const get = (key: string) => { try { return sessionStorage.getItem(key); } catch { return null; } };
 const put = (key: string, value: string | null) => { try { value === null ? sessionStorage.removeItem(key) : sessionStorage.setItem(key, value); } catch { /* In-memory handoff still works when storage is unavailable. */ } };
 export function queueChat(content: string, mode: ChatHandoff['mode']): ChatHandoff {
+  // The home screen and command palette have no route preview.
+  if (mode === "send" && planPreference() && !localBriefing(content)) mode = "draft";
   const item = { id: crypto.randomUUID(), content, mode };
   saveHandoff(item); return item;
 }

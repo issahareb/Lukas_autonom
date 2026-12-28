@@ -41,6 +41,42 @@ beforeEach(()=>{
   HTMLElement.prototype.scrollTo=vi.fn();
 });
 describe("Real chat site: navigation and input",()=>{
+  it("keeps a home prompt as a draft until the route is visible and never charges on a failed plan handoff", async () => {
+    sessionStorage.setItem("lukas.plan.automatic", "sample");
+    sessionStorage.setItem("lukas.plan.session", JSON.stringify({key:"controller"}));
+    const text = "Schreib ein Gedicht über Schnee";
+    queueChat(text, "send");
+    render(<StrictMode><Chat/></StrictMode>);
+    const box = await screen.findByRole("textbox",{name:"Nachricht an Lukas"});
+    expect(box).toHaveValue(text);
+    expect(await screen.findByText(/nur dieser Text/)).toBeVisible();
+    const dispatches = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/plan/dispatch"));
+    expect(dispatches()).toHaveLength(0);
+    await userEvent.setup().click(screen.getByRole("button",{name:"Senden"}));
+    await screen.findByText(/Abo-Auftrag unbestätigt/);
+    expect(dispatches()).toHaveLength(1);
+    expect(JSON.parse(String(dispatches()[0][1]?.body))).toEqual({
+      prompt:text, key:"controller", model:"sample", id:expect.any(String),previous:null,
+    });
+    expect(box).toHaveValue(text);
+    expect(sent).toHaveLength(0);
+  });
+  it("asks before ordinary API use and keeps the local day command available", async () => {
+    sessionStorage.setItem("lukas.plan.automatic","sample");
+    const confirm = vi.fn(()=>false);
+    vi.stubGlobal("confirm",confirm);
+    queueChat("Ruf Peter an", "send");
+    render(<Chat/>);
+    const user = userEvent.setup();
+    const box = await screen.findByRole("textbox",{name:"Nachricht an Lukas"});
+    await user.click(screen.getByRole("button",{name:"Senden"}));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(sent).toHaveLength(0);
+    await user.clear(box);
+    await user.type(box,"/heute{enter}");
+    await waitFor(()=>expect(sent.map(m=>m.content)).toEqual(["/heute"]));
+    expect(confirm).toHaveBeenCalledOnce();
+  });
   it("opens a new chat from the hero input and sends exactly once, also under StrictMode",async()=>{
     queueChat('Meine unveränderte Hero-Anfrage','send');
     render(<StrictMode><Chat/></StrictMode>);
