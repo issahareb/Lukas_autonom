@@ -76,11 +76,9 @@ func windowAction(w target, op string) string {
 		return "Zielfenster gewählt."
 	}
 	if op == "focus" {
-		if call("IsIconic", h) != 0 {
-			call("ShowWindowAsync", h, 9)
-			time.Sleep(90 * time.Millisecond)
+		if !reveal(w) {
+			return "Fenster erkannt, aber noch nicht im Vordergrund."
 		}
-		call("SetForegroundWindow", h)
 	} else if show := map[string]uintptr{"minimize": 6, "maximize": 3, "restore": 9}[op]; show != 0 {
 		call("ShowWindowAsync", h, show)
 	} else {
@@ -94,6 +92,17 @@ func windowAction(w target, op string) string {
 		maximized := call("IsZoomed", h) != 0
 		if (op == "focus" && call("GetForegroundWindow") == h && !minimized) || (op == "minimize" && minimized) || (op == "maximize" && maximized && !minimized) || (op == "restore" && !minimized && !maximized) {
 			chosen = w
+			if !minimized {
+				if _, ok := visibleRect(h); !ok {
+					break
+				}
+				if op == "focus" {
+					markWindow(h)
+					if !w.valid() || call("GetForegroundWindow") != h {
+						break
+					}
+				}
+			}
 			return "Fensterzustand bestätigt."
 		}
 		time.Sleep(40 * time.Millisecond)
@@ -135,9 +144,40 @@ func launch(app string) string {
 		}
 		cmd := exec.Command(p, args...)
 		if cmd.Start() == nil {
+			pid := uint32(cmd.Process.Pid)
 			go cmd.Wait()
-			return "Start an Windows übergeben. Über Fenster aktualisieren prüfen."
+			if app != "workspace" {
+				for i := 0; i < 12; i++ {
+					time.Sleep(65 * time.Millisecond)
+					if w := windowForProcess(pid); w.valid() {
+						return windowAction(w, "focus")
+					}
+				}
+			}
+			return "Start angefordert. Vordergrund nicht bestätigt. Bitte Fenster aktualisieren."
 		}
 	}
 	return "Nicht installiert oder Start blockiert."
+}
+
+// A fresh executable may hand off to another process. Never guess by title.
+var launchPID uint32
+var launchTarget target
+var processVisitor = syscall.NewCallback(func(h, _ uintptr) uintptr {
+	if windowPID(h) != launchPID || call("IsWindowVisible", h) == 0 || call("GetWindow", h, 4) != 0 {
+		return 1
+	}
+	title := make([]uint16, 256)
+	if call("GetWindowTextW", h, uintptr(unsafe.Pointer(&title[0])), 256) == 0 {
+		return 1
+	}
+	launchTarget = target{h, launchPID, syscall.UTF16ToString(title), time.Now().Add(2 * time.Minute)}
+	return 0
+})
+
+func windowForProcess(pid uint32) target {
+	launchPID = pid
+	launchTarget = target{}
+	call("EnumWindows", processVisitor, 0)
+	return launchTarget
 }

@@ -32,6 +32,17 @@ func run(cmd string) string {
 		return "Beschäftigt"
 	}
 	defer busy.Unlock()
+	phase("")
+	defer phase("")
+	if a.kind == "compose" || a.kind == "" {
+		if negative.MatchString(strings.ToLower(cmd)) {
+			return "Auftrag nicht eindeutig. Nichts ausgeführt."
+		}
+		return goal(cmd)
+	}
+	if a.kind == "note" && workspace != nil {
+		return saveDraft(workspace, a.text).Message
+	}
 	if a.kind == "lock" {
 		armedUntil = time.Time{}
 		return "Eingabe gesperrt."
@@ -43,10 +54,17 @@ func run(cmd string) string {
 }
 func localAction(v request) result {
 	if v.Op == "heartbeat" {
-		return result{Mode: "ready"}
+		return stateSnapshot()
 	}
 	if v.Op == "preview" {
-		return preview(v.Cmd)
+		r := preview(v.Cmd)
+		if c := connection.Load(); c != nil && c.ai && (r.Mode == "compose" || r.Mode == "note" || r.Mode == "") {
+			if negative.MatchString(strings.ToLower(v.Cmd)) || len(v.Cmd) > 500 {
+				return result{Message: "Auftrag unklar. Nichts ausgeführt."}
+			}
+			return result{Mode: "goal", Message: "Gekoppeltes Modell · Auftrag prüfen und lokal ausführen"}
+		}
+		return r
 	}
 	if !busy.TryLock() {
 		return result{Message: "Beschäftigt"}
@@ -81,6 +99,8 @@ func localAction(v request) result {
 var deviceKey = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func remote(base, code string) {
+	defer connection.Store(nil)
+	defer phase("Kopplung beendet. Für eine neue Kopplung EXE neu starten.")
 	client := http.Client{Timeout: 24 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for i := 0; ; i++ {
 		path := "wait"
@@ -93,6 +113,7 @@ func remote(base, code string) {
 		}
 		var v struct {
 			Key, Cmd string
+			AI       bool
 			At       int64
 		}
 		err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 2048)).Decode(&v)
@@ -105,6 +126,8 @@ func remote(base, code string) {
 				break
 			}
 			code = v.Key
+			connection.Store(&link{base, code, v.AI})
+			phase("")
 			continue
 		}
 		if v.Cmd != "" && time.Now().UnixMilli()-v.At < 3000 && time.Now().UnixMilli()-v.At >= -2000 {
@@ -114,25 +137,11 @@ func remote(base, code string) {
 			}
 			// The relay cannot read local files or window titles. Never translate
 			// remote input into raw pointer, keystroke or arbitrary text events.
-			if !remoteAllowed(a) {
-				fmt.Println("Nur Programmstart und Fenstersteuerung über die Kopplung.")
+			if !remoteAllowed(a) && !(a.kind == "compose" && connection.Load().ai) {
+				phase("Diesen Auftrag bitte lokal am PC geben.")
 				continue
 			}
-			if !busy.TryLock() {
-				continue
-			}
-			prompt := "Einmalige Anfrage vom gekoppelten Gerät:\n" + v.Cmd
-			if a.kind == "window" {
-				if !chosen.valid() {
-					busy.Unlock()
-					continue
-				}
-				prompt += "\nZielfenster: " + chosen.title
-			}
-			if consent(prompt+"\n\nDiese Aktion jetzt zulassen?") && time.Now().UnixMilli()-v.At < 30000 {
-				fmt.Println(perform(a))
-			}
-			busy.Unlock()
+			confirmRemote(a, v.Cmd, v.At)
 		}
 	}
 	fmt.Println("Fernsteuerung beendet. Für eine neue Kopplung neu starten.")
@@ -188,11 +197,12 @@ func serve() {
 			return
 		}
 		origin := "https://" + u.Host
-		if !consent("Nur mit deinem eigenen LUKAS-Server verbinden! " + origin + " darf bis zu 10 Minuten Programmstarts und Fensteraktionen anfragen. Jede Aktion wird am PC bestätigt. Strg+Alt+F8 beendet die App. Zulassen?") {
+		if !consent("Nur mit deinem eigenen LUKAS-Server verbinden! " + origin + " darf für 10 Minuten Anfragen schicken. Fernaufträge einzeln am PC bestätigen. Bei aktivierter KI werden auch freie Befehle an das Modell übertragen, können Kosten verursachen, Programme öffnen und neue Textdateien anlegen. Keine Geheimnisse diktieren. Strg+Alt+F8 beendet die App. Zulassen?") {
 			paired.Unlock()
 			fmt.Fprint(w, "Kopplung abgelehnt.")
 			return
 		}
+		phase("Verbinde …")
 		go remote(origin, v.Code)
 		fmt.Fprint(w, "Kopplung gestartet. Status am Handy prüfen.")
 	})

@@ -275,6 +275,7 @@
     <main>
       <section class="hero">
         <h1>Dein Shadow-PC</h1>
+        <p id="connection">Lokale Steuerung · KI nicht gekoppelt</p>
         <p>„Kannst du mir den Editor öffnen?“ · „Mach ihn wieder groß.“</p>
         <input
           id="cmd"
@@ -318,10 +319,30 @@
           lösen Befehle aus.</small
         >
         <small
-          >Die Spracherkennung kann Ton an den Browseranbieter senden. Keine
-          Passwörter diktieren. Die Pegelprüfung bleibt lokal.</small
+          >Mit „Installiere …“ erhältst du eine Paketfreigabe. Downloads aus
+          WinGet können Speicherplatz verbrauchen. Die Spracherkennung kann Ton
+          an den Browseranbieter senden. Keine Passwörter diktieren. Die
+          Pegelprüfung bleibt lokal.</small
         >
       </section>
+      <details>
+        <summary>Mit meinem Lukas verbinden</summary>
+        <p>
+          Auf dem iPhone die Lukas-Adresse mit /desktop öffnen. Modell
+          aktivieren und Kopplung starten. Hier die eigene HTTPS-Adresse und den
+          Einmalcode eingeben. Bis zu 10 KI-Aufträge pro Sitzung. Das Modell
+          erhält nur den Befehlstext. Kosten können entstehen.
+        </p>
+        <label for="host">Eigene Lukas-Adresse</label
+        ><input id="host" placeholder="https://…" autocomplete="off" />
+        <label for="pin">Einmalcode von /desktop</label
+        ><input
+          id="pin"
+          maxlength="16"
+          spellcheck="false"
+          autocomplete="off"
+        /><button id="pair">Verbinden</button>
+      </details>
       <section id="paper" hidden>
         <h2>Entwurf für den Editor</h2>
         <p id="draftInfo"></p>
@@ -433,22 +454,6 @@
           rechts 60“ · „Lukas Klick“ · „Lukas scroll runter“ · „Lukas Fenster
           wechseln“
         </p>
-      </details>
-      <details>
-        <summary>Optional mit dem iPhone koppeln</summary>
-        <p>
-          Benötigt eine eigene aktivierte Shadow-Erweiterung. Nur Programmstarts
-          und Aktionen am ausgewählten Fenster. Bestätigung am PC erforderlich.
-        </p>
-        <label for="host">Eigene Lukas-Adresse</label
-        ><input id="host" placeholder="https://…" autocomplete="off" />
-        <label for="pin">Einmalcode von /desktop</label
-        ><input
-          id="pin"
-          maxlength="16"
-          spellcheck="false"
-          autocomplete="off"
-        /><button id="pair">Verbinden</button>
       </details>
     </main>
     <footer>
@@ -621,6 +626,7 @@
             $("paper").scrollIntoView({ block: "nearest" });
             return say("Bitte Entwurf prüfen. Noch nichts gespeichert.");
           }
+          say(v.Message + " …");
           await send({ cmd });
         } finally {
           pending = false;
@@ -725,9 +731,10 @@
         $("pin").value = "";
       };
       // A global keyboard stop can terminate the EXE while the browser is still open.
-      let checking = false;
+      let checking = false,
+        lastPhase = "";
       setInterval(async () => {
-        if (closed || checking || (!active && !stream)) return;
+        if (closed || checking) return;
         checking = true;
         try {
           const r = await fetch("/", {
@@ -736,7 +743,26 @@
             body: JSON.stringify({ op: "heartbeat" }),
             signal: AbortSignal.timeout(2500),
           });
-          if (!r.ok) end();
+          if (!r.ok) {
+            end();
+            return;
+          }
+          const reply = await r.json();
+          if (!closed) {
+            $("connection").textContent =
+              reply.Mode === "ai"
+                ? "Lukas verbunden · Modell aktiv"
+                : reply.Mode === "paired"
+                  ? "Gekoppelt · KI aus"
+                  : "Lokale Steuerung · KI nicht gekoppelt";
+            if (
+              reply.Message &&
+              reply.Message !== "heartbeat" &&
+              (pending || reply.Message !== lastPhase)
+            )
+              say(reply.Message);
+            lastPhase = reply.Message;
+          }
         } catch {
           end();
         } finally {

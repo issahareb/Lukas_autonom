@@ -12,6 +12,7 @@ export const EN: Record<string, string> = {
   "Übertragung fehlgeschlagen. Auf Shadow prüfen.": "Delivery failed. Check your Shadow PC.",
   "Spracherkennung nicht verfügbar": "Speech recognition unavailable",
   "Desktop-Dienst nicht verfügbar": "Desktop service unavailable",
+  "Mein eingerichtetes Schnellmodell für bis zu 10 Aufträge nutzen. Kann Kosten verursachen. Nur Befehlstext übertragen. Neue Textdateien im lokalen Arbeitsordner zulassen.": "Use my configured fast model for up to 10 requests. May incur charges. Send command text only. Allow new text files in the local workspace.",
   "Kopplung starten": "Start pairing",
   "PC bereit": "PC ready",
   "90 Sekunden gültig": "Valid for 90 seconds",

@@ -66,6 +66,11 @@ func perform(a action) string {
 	switch a.kind {
 	case "stop":
 		os.Exit(0)
+	case "download", "install":
+		if g, ok := softwareGoal(a.text); ok && g.install == (a.kind == "install") {
+			return packageRun(g)
+		}
+		return "Paketauftrag unklar."
 	case "editor":
 		return openEditor("", false)
 	case "open":

@@ -16,6 +16,7 @@ type Mic = {
 export default function Desktop() {
   const { t } = useLanguage();
   const [pair, setPair] = useState({ key: "", code: "" });
+  const [ai, setAI] = useState(false);
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState("");
   const [listening, setListening] = useState(false);
@@ -27,7 +28,7 @@ export default function Desktop() {
         "Content-Type": "application/json",
         Authorization: "Bearer " + localStorage.getItem("lukas_token"),
       },
-      body: JSON.stringify({ key: pair.key, cmd }),
+      body: JSON.stringify({ key: pair.key, cmd, ai: path === "start" && ai }),
     });
     if (!response.ok) throw Error();
     return response.json();
@@ -99,15 +100,28 @@ export default function Desktop() {
         )}
       </p>
       {!pair.key ? (
-        <button
-          onClick={() =>
-            void api("start")
-              .then(setPair)
-              .catch(() => setMessage(t("Desktop-Dienst nicht verfügbar")))
-          }
-        >
-          {t("Kopplung starten")}
-        </button>
+        <>
+          <label className="flex items-start gap-3">
+            <input
+              type="checkbox"
+              checked={ai}
+              onChange={(e) => setAI(e.target.checked)}
+            />
+            {t(
+              "Use my configured fast model for up to 10 requests. May incur charges. Send command text only. Allow new text files in the local workspace.",
+            )}
+          </label>
+          <button
+            className="rounded-full bg-primary text-primary-foreground px-5 py-3"
+            onClick={() =>
+              void api("start")
+                .then(setPair)
+                .catch(() => setMessage(t("Desktop-Dienst nicht verfügbar")))
+            }
+          >
+            {t("Kopplung starten")}
+          </button>
+        </>
       ) : (
         <>
           <p>

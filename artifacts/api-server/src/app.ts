@@ -97,7 +97,7 @@ const metrics = homeMetrics(metricsPool);
 app.use("/api", metrics.incoming);
 app.use("/api", marketplace.oauth);
 const shadow = shadowRelay();
-app.post(["/api/shadow/claim", "/api/shadow/wait"], shadow);
+app.post(["/api/shadow/claim", "/api/shadow/wait", "/api/shadow/plan"], shadow);
 app.post(["/api/shadow/start", "/api/shadow/status", "/api/shadow/send"], lukasAuth, shadow);
 app.use("/api", lukasAuth, marketplace.owner, metrics.owner, router);
 

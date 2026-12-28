@@ -94,3 +94,18 @@ func TestWindowsPreviewHasNoSideEffects(t *testing.T) {
 		t.Fatal("unverified editor")
 	}
 }
+
+func TestLimeWindow(t *testing.T) {
+	var p, q point
+	call("GetCursorPos", uintptr(unsafe.Pointer(&p)))
+	if !glide(point{120, 120}) || !hasMarker {
+		t.Fatal("no layered pointer")
+	}
+	call("GetCursorPos", uintptr(unsafe.Pointer(&q)))
+	if p != q {
+		t.Fatal("user pointer moved")
+	}
+	if _, ok := visibleRect(0); ok {
+		t.Fatal("missing window treated as visible")
+	}
+}

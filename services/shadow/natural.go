@@ -27,6 +27,13 @@ func parse(s string) action {
 	}
 	plain := strings.Join(strings.Fields(s), " ")
 	t := strings.TrimRight(strings.ToLower(plain), ".!?")
+	if g, ok := softwareGoal(t); ok {
+		kind := "download"
+		if g.install {
+			kind = "install"
+		}
+		return action{kind: kind, text: t}
+	}
 	if t == "stop" || t == "stopp" {
 		return action{kind: "stop"}
 	}
@@ -71,7 +78,7 @@ func parse(s string) action {
 
 func preview(s string) result {
 	a := parse(s)
-	label := map[string]string{"open": "Programm öffnen", "window": "Fenster steuern", "editor": "Editor anzeigen", "stop": "Sitzung beenden", "lock": "Eingabe sperren", "note": "Text im Editor vorbereiten", "compose": "Textentwurf vorbereiten", "type": "Text ins aktive Fenster tippen", "keys": "Tastenkombination", "wheel": "Scrollen", "move": "Maus bewegen", "click": "Mausklick", "find": "Windows-Suche"}[a.kind]
+	label := map[string]string{"download": "WinGet-Paket nur herunterladen", "install": "Paket ermitteln und Installation bestätigen lassen", "open": "Programm öffnen", "window": "Fenster steuern", "editor": "Editor anzeigen", "stop": "Sitzung beenden", "lock": "Eingabe sperren", "note": "Text im Editor vorbereiten", "compose": "Textentwurf vorbereiten", "type": "Text ins aktive Fenster tippen", "keys": "Tastenkombination", "wheel": "Scrollen", "move": "Maus bewegen", "click": "Mausklick", "find": "Windows-Suche"}[a.kind]
 	if label == "" {
 		return result{Message: "Nicht eindeutig. Versuche „Öffne bitte den Editor“ oder „Schreibe in den Editor: Hallo“."}
 	}
