@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelModelRouterMessages as localizedCopy } from "../locales/de.ts";
 import { logger } from "../logger";
+import { inferenceMode, EUROPE_API, loopbackEndpoint } from "./inference-mode";
 import { modelChoiceNow } from "./model-selection";
 import { autoChoiceNow } from "./auto-selection";
 
@@ -74,17 +75,28 @@ function configured(profile: ModelProfile, reason: string): ModelRoute {
 export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 /** Own OpenAI-compatible endpoint; without own endpoint, but with OpenRouter key: OpenRouter. */
 export function localBaseUrl(): string | undefined {
-  return nonEmpty(process.env.LUKAS_LOCAL_BASE_URL) ?? (nonEmpty(process.env.OPENROUTER_API_KEY) ? OPENROUTER_BASE_URL : undefined);
+  const mode = inferenceMode();
+  if (mode === "invalid") return undefined;
+  if (mode === "europe") return nonEmpty(process.env.OPENROUTER_API_KEY) ? EUROPE_API : undefined;
+  const base = nonEmpty(process.env.LUKAS_LOCAL_BASE_URL);
+  if (mode === "local") return base && loopbackEndpoint(base) ? base : undefined;
+  return base ?? (nonEmpty(process.env.OPENROUTER_API_KEY) ? OPENROUTER_BASE_URL : undefined);
 }
 /** Only the canonical HTTPS API can inherit the shared OpenRouter credential. */
 export function isOpenRouterApi(base: string | undefined): boolean {
-  return base?.replace(/\/+$/, "") === OPENROUTER_BASE_URL;
+  const api = base?.replace(/\/+$/, "");
+  return api === OPENROUTER_BASE_URL || api === EUROPE_API;
 }
 export function localApiKey(): string | undefined {
+  if (!localBaseUrl()) return undefined;
+  if (inferenceMode() === "europe") return nonEmpty(process.env.OPENROUTER_API_KEY);
   return nonEmpty(process.env.LUKAS_LOCAL_API_KEY) ??
     (isOpenRouterApi(localBaseUrl()) ? nonEmpty(process.env.OPENROUTER_API_KEY) : undefined);
 }
 export function providerAvailable(provider: LukasProvider): boolean {
+  const mode = inferenceMode();
+  if (mode === "invalid") return false;
+  if (mode === "europe" || mode === "local") return provider === "local" && !!localBaseUrl();
   if (provider === "openai") return true;
   if (provider === "anthropic") return Boolean(nonEmpty(process.env.ANTHROPIC_API_KEY));
   if (provider === "local") return Boolean(localBaseUrl());

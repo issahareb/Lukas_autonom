@@ -21,7 +21,7 @@ export type Provider = {
   modelle: Array<{ id: string; name: string; denken?: Array<"low" | "medium" | "high" | "xhigh" | "max">; ohneWerkzeuge?: true }>; fehler?: string;
 };
 export type Slot = { platz: string; gewaehlt?: string; gilt?: string; quelle?: string; aktiv?: string };
-type Answer = { anbieter?: Provider[]; wahl?: Record<string, string>; plaetze?: Slot[] };
+type Answer = { inferenceMode?: "global" | "europe" | "local" | "restricted" | "invalid"; anbieter?: Provider[]; wahl?: Record<string, string>; plaetze?: Slot[] };
 
 const TASKS: Array<{ platz: string; name: string; hilfe: string }> = [
   { platz: "fast", name: "Schnelle Antworten", hilfe: "Kurze Fragen, Danke, Definitionen" },
@@ -92,13 +92,22 @@ export function ModelSelection() {
           {t("Choose which AI Lukas uses. Set the API key with your host, such as Railway, and select the model here.")}
         </p>
       </div>
+      {data?.inferenceMode && (
+        <p className="text-sm font-medium" role="status">
+          {data.inferenceMode === "europe" ? t("Model routing · Europe (including UK and Switzerland)") :
+            data.inferenceMode === "local" ? t("Model routing · Local server only") :
+            data.inferenceMode === "global" ? t("Model routing · Global") :
+            data.inferenceMode === "restricted" ? t("Model routing · Custom rules") :
+            t("Model routing blocked · Invalid configuration")}
+        </p>
+      )}
       {error && <ErrorValue text={error} />}
 
       <ul className="flex flex-wrap gap-2" aria-label={t("Provider")}>
         {provider.map((a) => (
           <li key={a.id} className={`rounded-full border px-3 py-1 text-xs ${a.verbunden ? "border-[color:var(--ok)]/40 text-[color:var(--ok)]" : "text-muted-foreground"}`}
             title={a.verbunden ? a.fehler ?? t("{v1} models", { v1: a.modelle.length }) : t("Disconnected. Set {v1} with your host", { v1: a.schluessel })}>
-            <AiLogo id={a.id === "local" ? "openrouter" : a.id} groesse={13} className="mr-1 inline align-[-2px]" />{a.name}{a.verbunden ? <Check size={12} className="ml-1 inline" /> : null}
+            <AiLogo id={a.id === "local" && a.name.startsWith("OpenRouter") ? "openrouter" : a.id} groesse={13} className="mr-1 inline align-[-2px]" />{a.name}{a.verbunden ? <Check size={12} className="ml-1 inline" /> : null}
             {!a.verbunden && <span> · {a.schluessel} {t("missing")}</span>}
             {a.verbunden && a.fehler && <span> {t("· Could not retrieve list")}</span>}
           </li>

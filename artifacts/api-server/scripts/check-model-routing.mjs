@@ -293,6 +293,54 @@ try {
   equal("Werkzeugbild behaelt beide Ergebnisse", withScreenshot.filter((m) => m.role === "tool").length, 2);
   process.env.LUKAS_CONTEXT_MAX_CHARS = "NaN";
   equal("Ungueltiges Kontextlimit", fitLukasContext(messages), messages);
+  reset();
+  const eu = "https://eu.openrouter.ai/api/v1";
+  const previousFetch = globalThis.fetch;
+  const sent = [];
+  let status = 200;
+  globalThis.fetch = async (url, init) => {
+    sent.push([String(url), init.redirect, init.headers.Authorization, JSON.parse(init.body).reasoning]);
+    return Response.json({ choices: [{ message: { content: "fixture" } }] }, { status });
+  };
+  try {
+    Object.assign(process.env, {
+      LUKAS_MODEL_PRIVACY: "europe", LUKAS_LOCAL_BASE_URL: base, LUKAS_LOCAL_API_KEY: "private",
+      OPENROUTER_API_KEY: "regional", LUKAS_CROSS_PROVIDER: "true",
+      LUKAS_MODEL_FALLBACK_FAST: "openai:forbidden", LUKAS_MODEL_FAST: "local:vendor/model",
+    });
+    for (const bad of [base, undefined, "https://openrouter.ai/api/v1", eu + "?q=1", eu + "/other",
+      eu.replace("ai/", "ai.invalid/"), eu.replace("https:", "http:")])
+      assert.throws(() => checkRoute(local, "chat", bad));
+    for (const provider of ["openai","anthropic","google","openai-live","voyage","elevenlabs-tts","higgsfield"])
+      assert.throws(() => checkRoute({ ...local, provider }, "chat", eu));
+    process.env.LUKAS_ROUTE_POLICY = JSON.stringify({ chat: [["local:fixture", eu]] });
+    checkRoute(local, "chat", eu);
+    assert.throws(() => checkRoute(local, "enterprise", eu));
+    delete process.env.LUKAS_ROUTE_POLICY;
+    equal("European reply", (await call("fast", { effort: "high", fixedEffort: "high" })).content, "fixture");
+    equal("Regional key and reasoning", sent, [[eu + "/chat/completions", "error", "Bearer regional", { effort: "high" }]]);
+    status = 503;
+    await assert.rejects(call());
+    equal("No external fallback", globalThis.__requests, []);
+    equal("Only regional requests", sent.map(x => x[0]), Array(2).fill(eu + "/chat/completions"));
+    delete process.env.OPENROUTER_API_KEY;
+    await assert.rejects(call());
+    await assert.rejects(call("fast", { route: { ...directRoute("fast"), provider: "openai" }, providerKey: "custom" }));
+    equal("Missing regional key blocks before fetch", sent.length, 2);
+    status = 200;
+    process.env.OPENROUTER_API_KEY = "regional";
+    process.env.LUKAS_MODEL_PRIVACY = "local";
+    process.env.LUKAS_MODEL_FAST = "local:my-model";
+    await call();
+    equal("Local endpoint and separate credential", sent.at(-1).slice(0,3), [base + "/chat/completions", "error", "Bearer private"]);
+    for (const bad of ["", eu, "http://127.0.0.1@outside.test/v1", base+"?token", base+"#x"]) {
+      process.env.LUKAS_LOCAL_BASE_URL = bad;
+      await assert.rejects(call());
+    }
+    equal("No local escape", sent.length, 3);
+    process.env.LUKAS_MODEL_PRIVACY = "global";
+    checkRoute({provider:"openai",model:"fixture"}, "chat");
+  } finally { globalThis.fetch = previousFetch; }
   console.log("OK — " + checks + " Routing-/Kostenpruefungen: Profile, Request-Payloads, Fallback, Sperre, Politur, Buchhaltung, Kontext.");
 } finally {
   for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k];

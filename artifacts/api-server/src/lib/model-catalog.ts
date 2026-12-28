@@ -12,6 +12,7 @@ import {
   isOpenRouterApi, directRoute, localApiKey, localBaseUrl, profileField, voiceField,
   type LukasProvider, type ModelProfile, type ModelSource,
 } from "./ai/model-router";
+import { inferenceMode } from "@workspace/lukas-core/model/inference-mode";
 import { modelChoiceNow, type ModelChoice, type ChoiceSlot } from "../../../../lib/lukas-core/src/model/model-selection";
 import { automaticChoice, setAutoChoice, autoChoiceNow, type AutoChoice } from "../../../../lib/lukas-core/src/model/auto-selection";
 import { premiumCandidates, setPremiumCandidates, atModelSwitch } from "../../../../lib/lukas-core/src/model/escalation";
@@ -119,6 +120,15 @@ async function loadModels(providerValue: LukasProvider): Promise<CatalogModel[]>
 
 function providerList(): Array<Omit<CatalogProvider, "modelle">> {
   const local = localBaseUrl();
+  const mode = inferenceMode();
+  if (mode === "invalid") return [];
+  if (mode === "europe" || mode === "local") {
+    const europe = mode === "europe";
+    return [{
+      id: "local", name: europe ? "OpenRouter Europe" : "Loopback",
+      verbunden: !!local, schluessel: europe ? "OPENROUTER_API_KEY" : "LUKAS_LOCAL_BASE_URL",
+    }];
+  }
   const openrouter = isOpenRouterApi(local);
   return [
     { id: "openai", name: "OpenAI", verbunden: !!env("AI_INTEGRATIONS_OPENAI_API_KEY"), schluessel: "AI_INTEGRATIONS_OPENAI_API_KEY" },
