@@ -8,10 +8,11 @@ import {
 import type { MemoryHit } from "./memory-retrieval";
 
 type Table = "memory" | "claim" | "conversation" | "episode";
-type Revision = { table: Table; id: number; fields: unknown[] };
+type Revision = { external?: boolean; table: Table; id: number; fields: unknown[] };
 export function claimRevision(c: Claim): Revision {
   return {
     table: "claim",
+    external: /^(external|moltbook|web|email|mcp|document|browser|url|github|reflection|import|tool|attachment)(?:$|[_:-])/i.test(c.sourceType),
     id: c.id,
     fields: [
       c.subject,
@@ -53,15 +54,18 @@ export class EvidenceWindow {
       kind: Table;
       id: number;
       fields: unknown[];
+      untrusted: boolean;
     }>(
       `
-      SELECT 'memory' AS kind,id,json_build_array(category,content,tags) AS fields
+      SELECT 'memory' AS kind,id,json_build_array(category,content,tags) AS fields,
+        category IN ('conversation','external','moltbook','import') AS untrusted
       FROM lukas_memories WHERE id=ANY($1::int[]) AND gueltig_bis IS NULL AND ersetzt_durch IS NULL
-      UNION ALL SELECT 'claim',id,json_build_array(subject,predicate,value,status,source_type,source_id,evidence_level,confidence)
+      UNION ALL SELECT 'claim',id,json_build_array(subject,predicate,value,status,source_type,source_id,evidence_level,confidence),false
       FROM lukas_claims WHERE id=ANY($2::int[]) AND status IN ('verified','corroborated','unverified','contradicted')
-      UNION ALL SELECT 'conversation',id,json_build_array(conversation_id,role,content)
+      UNION ALL SELECT 'conversation',id,json_build_array(conversation_id,role,content),
+        EXISTS(SELECT 1 FROM lukas_source_marks sm WHERE sm.scope='chat:'||lukas_messages.conversation_id::text)
       FROM lukas_messages WHERE id=ANY($3::int[]) AND role IN ('user','assistant')
-      UNION ALL SELECT 'episode',id,json_build_array(kind,summary)
+      UNION ALL SELECT 'episode',id,json_build_array(kind,summary),true
       FROM lukas_episodes WHERE id=ANY($4::int[])`,
       [
         [...ids.memory],
@@ -70,6 +74,9 @@ export class EvidenceWindow {
         [...ids.episode],
       ],
     );
+    // Summaries and old chat copies lack complete lineage. Require the same
+    // protections as a marked source without promoting them to verified facts.
+    const untrusted = new Set(rows.filter(r => r.untrusted).map(r => r.kind + ":" + r.id));
     const current = new Map(
       rows.map((r) => [r.kind + ":" + r.id, JSON.stringify(r.fields)]),
     );
@@ -85,6 +92,9 @@ export class EvidenceWindow {
           ),
       )
       .slice(0, limit)
-      .map((hit) => ({ ...hit, text: cleanKnowledge(hit.text) }));
+      .map((hit) => ({
+        ...hit, text: cleanKnowledge(hit.text),
+        ...(this.#sources.get(hit)?.some(source => source.external || untrusted.has(source.table + ":" + source.id)) ? { external: true } : {}),
+      }));
   }
 }

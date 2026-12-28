@@ -4,6 +4,7 @@
 // before contacting a provider. If a call is accepted but the reply is lost,
 // the operator must check the outcome before another attempt. The approval
 // still covers the full input, including a recipient's display name.
+import { APPROVAL_REVISION } from "./approval-revision";
 import { randomUUID } from "node:crypto";
 import { db, pool, actionsTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -67,10 +68,13 @@ async function lockAuthorizedIntent(client: PoolClient, order: Purchase, convers
     SELECT i.id, CASE WHEN r.approval_id IS NULL THEN 1 ELSE 2 END AS ordinal
     FROM lukas_approvals a LEFT JOIN lukas_action_retries r ON r.approval_id=a.id
     JOIN lukas_action_intents i ON i.approval_id=a.id OR i.id=r.intent_id
-    WHERE i.principal='owner' AND i.scope=$1 AND a.id=$2
+    WHERE i.principal='owner' AND i.scope=$1 AND a.id=$2 AND a.policy_revision=$10
       AND i.contract_hash IS NOT DISTINCT FROM $9::text
       AND i.payload_hash=$3 AND a.arguments_hash=$3 AND i.effect_key=$4
-      AND a.tool=$5 AND CASE WHEN i.contract_hash IS NULL THEN a.arguments_preview::jsonb
+      AND a.tool=$5 AND a.connector_scope IS NOT NULL
+      AND CASE WHEN i.contract_hash IS NULL THEN a.arguments_preview::jsonb->'connector'->>'scope'
+        ELSE a.arguments_preview::jsonb->>'connectorScope' END = a.connector_scope
+      AND CASE WHEN i.contract_hash IS NULL THEN a.arguments_preview::jsonb->'arguments'
         ELSE a.arguments_preview::jsonb->'order' END = $6::jsonb
       AND a.conversation_id IS NOT DISTINCT FROM $7::integer
       AND a.status='used' AND a.risk_tier='R3' AND a.geltung='einmal' AND a.expires_at>clock_timestamp()
@@ -100,6 +104,7 @@ async function lockAuthorizedIntent(client: PoolClient, order: Purchase, convers
       conversation ?? null,
       keys,
       approval.contractHash,
+      APPROVAL_REVISION,
     ],
   );
   return result.rows[0] ?? null;

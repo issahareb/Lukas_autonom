@@ -87,6 +87,16 @@ const changed = async (endpoints,k) => {
 };
 
 if (!disabled) {
+  await test("sensitive values never reach remote search or task creation",async()=>{
+    clear();
+    const config = await connect();
+    clear();
+    const query = "Bearer " + "synthetic".repeat(4);
+    await assert.rejects(searchMcp(config,query,authorize), /Transfer blocked/);
+    await assert.rejects(executeSource({...request, agent:"mail",tool:"search_mail",query,authorize}), /Transfer blocked/);
+    await assert.rejects(KINDS.clickup_task.execute({list_id:"1",name:"Draft",description:query},project), /Transfer blocked/);
+    assert.deepEqual(calls,[]);
+  });
   await test("the registration and the live read contract bind every query",async()=>{
     clear();
     assert.deepEqual(available,["Catalog"]);

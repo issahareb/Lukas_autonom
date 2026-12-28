@@ -65,7 +65,7 @@ function executionContextText(): string {
  */
 export async function buildSystemPrompt(
   userQuery?: string,
-  opts: { ohneZieleUndTagebuch?: boolean; routingTask?: string } = {},
+  opts: { ohneZieleUndTagebuch?: boolean; routingTask?: string; conversationId?: number | null; progressKey?: string } = {},
 ): Promise<string> {
   // A dedicated workspace keeps the shared instructions and host checks.
   // Never query personal accounts, goals, diary, mood or prior proposals.
@@ -120,7 +120,10 @@ export async function buildSystemPrompt(
   const relevantContext = userQuery
     ? await import("./memory-retrieval")
         .then(({ memoryContextWithout }) =>
-          memoryContextWithout(userQuery, 6, new Set()),
+          memoryContextWithout(userQuery, 6, new Set(), async () => {
+            const { markExternalContent } = await import("./source-exposure");
+            await markExternalContent(opts.conversationId, "external_memory_recall", opts.progressKey);
+          }),
         )
         .then((block) =>
           block

@@ -74,7 +74,7 @@ await build({
   logLevel: "silent",
 });
 
-const { wartendes: pending } = await import(`file://${out}`);
+const { wartendes: pending, APPROVAL_REVISION } = await import(`file://${out}`);
 rmSync(dir, { recursive: true, force: true });
 
 let errorValue = 0;
@@ -87,6 +87,7 @@ const approval = (id, minutesUntilExpiry, tool = "email_send") => ({
   id,
   tool,
   riskTier: "R3",
+  policyRevision: APPROVAL_REVISION,
   argumentsPreview: `an: "kunde${id}@example.com"`,
   status: "pending",
   createdAt: new Date(NOW - id * 1000),
@@ -105,6 +106,7 @@ const notice = (id, urgent, alterMin, subject = `Betreff ${id}`) => ({
 globalThis.__meldungen = [];
 globalThis.__freigaben = [
   approval(1, 30),        // gültig
+  { ...approval(100, 30), policyRevision:"retired" },
   approval(2, -5),        // vor fünf Minuten abgelaufen
   approval(3, -1440),     // gestern
   approval(4, 60),        // gültig

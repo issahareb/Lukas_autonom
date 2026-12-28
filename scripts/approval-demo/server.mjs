@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { createEngine } from "../../services/browser/engine.mjs";
 import { startPglite } from "../../lib/db/pglite.mjs";
 
@@ -160,23 +161,51 @@ async function start() {
   async function sourceTest() {
     const clean = await conversation(),
       marked = await conversation();
-    const args = { grund: "Catalog query" };
-    assert.ok((await checkPolicy("plane_rueckruf", args, clean)).allow);
-    // Simulate the read signal and a fixed tool proposal. No mailbox, model or call.
+    const proposal = { name: "Catalog review", task: "Compare two notebooks" };
+    const callback = { grund: "Catalog query" };
+    async function pending(tool, args, chat) {
+      const decision = await checkPolicy(tool, args, chat);
+      assert.ok(!decision.allow && decision.approvalId);
+      const row = await approval(decision.approvalId);
+      assert.equal(row.tier, "R2");
+      assert.equal(row.status, "pending");
+      return row;
+    }
+    const before = await pending("plane_rueckruf", callback, clean);
+    assert.ok((await checkPolicy("create_subagent", proposal, clean)).allow);
     await markExternalContent(marked, "email_read");
-    const result = await checkPolicy("plane_rueckruf", args, marked);
-    assert.ok(!result.allow && result.approvalId);
+    const after = await pending("plane_rueckruf", callback, marked);
+    assert.notEqual(before.id, after.id);
+    const row = await pending("create_subagent", proposal, marked);
     const [mark] = await query(
       "SELECT scope FROM lukas_source_marks WHERE conversation_id=$1",
       [marked],
     );
     assert.equal(mark.scope, "chat:" + marked);
-    const row = await approval(result.approvalId);
-    assert.equal(row.tier, "R2");
-    assert.ok((await checkPolicy("plane_rueckruf", args, clean)).allow);
+    assert.ok((await checkPolicy("create_subagent", proposal, clean)).allow);
+    // Compare the same auto-read with ordinary text and a synthetic credential.
+    const ordinary = await checkPolicy(
+      "web_search",
+      { query: "Catalog" },
+      marked,
+    );
+    const restricted = await checkPolicy(
+      "web_search",
+      { query: "Bearer " + "fixture".repeat(4) },
+      marked,
+    );
+    assert.ok(ordinary.allow && !restricted.allow && !restricted.approvalId);
+    const [count] = await query(
+      "SELECT count(*)::int AS n FROM lukas_aktionen WHERE unterhaltung IN ($1,$2)",
+      [clean, marked],
+    );
+    assert.equal(count.n, 0);
     state.source = {
       scope: mark.scope,
-      clean: riskFor("plane_rueckruf", args, clean),
+      clean: riskFor("create_subagent", proposal, clean),
+      callbacks: [before.tier, after.tier],
+      credentialBlocked: !restricted.allow,
+      actions: count.n,
       ...row,
     };
   }
@@ -276,15 +305,28 @@ async function start() {
     });
     next();
   });
-  for (const name of ["index.html", "style.css", "app.js"])
-    app.get(name === "index.html" ? "/" : "/" + name, (_, res) =>
-      res.sendFile(file(name)),
-    );
-  app.get("/font.woff2", (_, res) =>
-    res.sendFile(
-      file("../../artifacts/lukas-ui/public/fonts/manrope-latin.woff2"),
-    ),
+  // One loopback reviewer. Serve only immutable assets read once at startup.
+  app.use(
+    rateLimit({
+      windowMs: 60000,
+      limit: 120,
+      standardHeaders: "draft-7",
+      legacyHeaders: false,
+    }),
   );
+  for (const [path, name, mime] of [
+    ["/", "index.html", "text/html"],
+    ["/style.css", "style.css", "text/css"],
+    ["/app.js", "app.js", "application/javascript"],
+    [
+      "/font.woff2",
+      "../../artifacts/lukas-ui/public/fonts/manrope-latin.woff2",
+      "font/woff2",
+    ],
+  ]) {
+    const bytes = await readFile(file(name));
+    app.get(path, (_, res) => res.type(mime).send(bytes));
+  }
   app.post("/step", express.json({ limit: 512 }), async (req, res) => {
     if (req.get("origin") !== local(server) || !req.is("application/json"))
       return res.sendStatus(403);

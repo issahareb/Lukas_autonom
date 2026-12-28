@@ -40,7 +40,7 @@ try {
   a.pool.on("error", () => {}); b.pool.on("error", () => {});
   assert.notEqual(a.INSTANZ_ID, b.INSTANZ_ID);
 
-  const recipient = (m) => ({ notstopp: () => m.ladeNotstopp(), stopp: (id) => m.stopConversationWork(id) });
+  const recipient = (m) => ({ notstopp: () => m.ladeNotstopp(), stopp: m.stopConversationWork });
   a.starteInstanzBus(recipient(a), 200); b.starteInstanzBus(recipient(b), 200);
   assert.ok(await wait(() => a.instanzBusVerbunden() && b.instanzBusVerbunden()), "Both instances are with");
 
@@ -59,6 +59,21 @@ try {
   a.stopConversationWork(42); await a.sendeEreignis({ art: "stopp", conversationId: 42 });
   assert.ok(await wait(() => b.stoppWuensche.has(42)), "Stop arrives at B");
   assert.ok(a.stoppWuensche.has(42), "A has it locally");
+
+  // A late stop sent by a different instance must not cancel the next mobile turn.
+  const previous = "00000000-0000-4000-8000-000000000001";
+  const current = "00000000-0000-4000-8000-000000000002";
+  const release = b.beginDashboardTurn(43, current);
+  await a.sendEvent({ art: "stopp", conversationId: 43, turnKey: previous });
+  // NOTIFY preserves commit order. Wait for a marker instead of relying on a sleep.
+  await a.sendEvent({ art: "stopp", conversationId: 44 });
+  assert.ok(await wait(() => b.stopWishes.has(44)), "marker received");
+  assert.equal(b.stopWishes.has(43), false, "old key ignored");
+  await a.sendEvent({ art: "stopp", conversationId: 43, turnKey: current });
+  assert.ok(await wait(() => b.stopWishes.has(43)), "matching key stops the turn");
+  release();
+  b.stopWishes.delete(43);
+  b.stopWishes.delete(44);
 
   // Strangers on the Channel
   const fremd = new pg.Client({ connectionString: url.toString() }); await fremd.connect();

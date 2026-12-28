@@ -36,6 +36,10 @@ export function ownerCallGrantFromMessage(raw: string): OwnerCallGrant | undefin
   if (/\b(?:nur\s+ein\s+beispiel\w*|beispielsatz|kein\s+(?:echter\s+)?auftrag)\b/iu.test(tail)) return undefined;
   const target = phone[0].replace(/[^0-9]/g, "").replace(/^00/, "");
   if (!/^[1-9][0-9]{6,14}$/.test(target)) return undefined;
+  return singleTargetGrant(target);
+}
+
+export function singleTargetGrant(target: string): OwnerCallGrant {
   let used = false;
   return (number: string): boolean => {
     const normalized = number.replace(/[^0-9]/g, "").replace(/^00/, "");

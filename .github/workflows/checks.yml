@@ -163,6 +163,9 @@ jobs:
         run: |
           node artifacts/api-server/scripts/check-source-marks.mjs
           node artifacts/api-server/bench/regression/approval-sql.mjs
+          node artifacts/api-server/bench/regression/dispatch-guards.mjs
+          node --test artifacts/api-server/bench/regression/outbound-data.test.mjs
+          node artifacts/api-server/bench/regression/security-events.mjs
           node artifacts/api-server/bench/regression/host-command-policy.mjs
           node artifacts/api-server/bench/regression/delivery-sql.mjs
           node artifacts/api-server/bench/regression/live-actions.mjs
@@ -271,6 +274,21 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-daily-report-sql.mjs
 
+      - name: Synthetic feedback transfer and company isolation
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: |
+          bash -n scripts/ubuntu-readiness.sh
+          node services/enterprise/build.mjs
+          proof=$(mktemp -d)
+          node artifacts/api-server/bench/regression/company-rehearsal.mjs > "$proof/company.jsonl"
+          node artifacts/api-server/bench/regression/learning-transfer.mjs > "$proof/learning.jsonl"
+          node scripts/verify-readiness.mjs "$proof" smoke
+          if node scripts/verify-readiness.mjs "$proof" month 2>/dev/null; then
+            echo "Smoke evidence cannot establish a full month"
+            exit 1
+          fi
+          node artifacts/api-server/bench/regression/semantic-storage.mjs
       - name: Memory retrieval, stale facts and abstention
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
@@ -344,6 +362,9 @@ jobs:
 
       - name: Install the integration browser
         run: npx playwright install --with-deps chromium
+
+      - name: Local reviewer demo with real policy and synthetic checkout
+        run: node --test scripts/approval-demo/demo.test.mjs
 
       - name: Benchmark link picker and offline download page
         run: node bench/check-page.mjs

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { ArrowDownToLine, Loader2, Share, X } from "lucide-react";
+import { ArrowDownToLine, Loader2, Share, Upload, X } from "lucide-react";
 import { currentLocale, useT } from "@/lib/i18n";
 import "./media-export.css";
 
@@ -36,20 +36,27 @@ export function mediaSelection(
   // Never recover a URL or a format from an earlier conversation turn.
   const retry =
     links.length === 1 &&
-    /^(?:bitte\s+)?(?:probier(?:e)?(?:\s+es)?|versuch(?:e)?(?:\s+es)?)\s+noch\s*mal[.!?]*$|^(?:please\s+)?(?:try\s+again|retry)[.!?]*$/i.test(words);
+    /^(?:bitte\s+)?(?:probier(?:e)?(?:\s+es)?|versuch(?:e)?(?:\s+es)?)\s+noch\s*mal[.!?]*$|^(?:please\s+)?(?:try\s+again|retry)[.!?]*$/i.test(
+      words,
+    );
   const direct =
     words.length < 250 &&
     (command || short || retry) &&
     !/\b(?:nicht|kein\w*|nie|ohne|statt|never|avoid|no|not|don.t|do\s+not|erklär\w*|analys\w*|summari\w*|explain|how|why|warum|wie)\b/i.test(
       words,
     );
+  if (files.length === 1 && files[0].kind === "video" && /^original$/i.test(words))
+    return {
+      source: { conversationId: id, attachmentId: files[0].id },
+      label: files[0].filename,
+      format: "original",
+      direct: true,
+    };
   if (!direct && words) return null;
   if (
     !match &&
     !/\b(?:reels?|videos?|audio|clips?|musikvideo|media|medien|tonspur|soundtrack|filme?)\b/i.test(words) &&
-    /\b(?:pdf|documents?|dokument\w*|csv|excel|zip|files?|datei\w*|images?|bilder?|fotos?|photos?)\b/i.test(
-      words,
-    )
+    /\b(?:pdf|documents?|dokument\w*|csv|excel|zip|files?|datei\w*|images?|bilder?|fotos?|photos?)\b/i.test(words)
   )
     return null;
   if (files.length === 1 && files[0].kind === "video")
@@ -82,6 +89,9 @@ const errors: Record<string, string> = {
   SOURCE_MISSING: "This file is unavailable or the link has expired.",
   SOURCE_BUSY: "The site is limiting downloads. Try again later.",
   SOURCE_DENIED: "The site did not allow this download. Upload your own video instead.",
+  PAGE_RESTRICTED: "This video has playback or export restrictions. Use an authorized original file.",
+  NO_DIRECT_TRACK: "YouTube did not provide a usable direct file for this format.",
+  NO_ORIGINAL: "The video and audio are separate. Choose MP4 to combine them or MP3 or M4A for audio.",
   PAGE_UNAVAILABLE: "No accessible media file on this page. Use a direct file link or upload your own video.",
   SOURCE_FAILED: "Could not reach the media source. Check the link or upload the video.",
   INVALID_MEDIA: "The file could not be decoded. Try a complete video or audio file.",
@@ -109,6 +119,7 @@ export function MediaExport({
   onChat,
   onDone,
   onLocked,
+  onVideo,
 }: {
   selection: Selection;
   headers: () => Record<string, string>;
@@ -116,11 +127,13 @@ export function MediaExport({
   onChat: () => void;
   onDone: () => void;
   onLocked: (value: boolean) => void;
+  onVideo: (files: FileList, format: Target) => void;
 }) {
   const t = useT();
   const [format, setFormat] = useState(selection.format);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [offerUpload, setOfferUpload] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const running = useRef<AbortController | null>(null);
 
@@ -146,6 +159,7 @@ export function MediaExport({
     const controller = new AbortController();
     running.current = controller;
     setBusy(true);
+    setOfferUpload(false);
     setError("");
     try {
       const res = await fetch(base + "/api/media/export", {
@@ -159,7 +173,24 @@ export function MediaExport({
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         const code = res.status === 401 ? "AUTH" : body?.code;
-        if (!controller.signal.aborted) setError(Object.hasOwn(errors, code) ? errors[code] : failure);
+        if (!controller.signal.aborted) {
+          setError(Object.hasOwn(errors, code) ? errors[code] : failure);
+          setOfferUpload(
+            "url" in selection.source &&
+              [
+                "PAGE_UNAVAILABLE",
+                "PAGE_RESTRICTED",
+                "NO_DIRECT_TRACK",
+                "NO_ORIGINAL",
+                "SOURCE_DENIED",
+                "SOURCE_BUSY",
+                "SOURCE_MISSING",
+                "SOURCE_FAILED",
+                "INCOMPLETE",
+                "INVALID_MEDIA",
+              ].includes(code),
+          );
+        }
         return;
       }
       const filename = res.headers
@@ -174,9 +205,7 @@ export function MediaExport({
         size > 128 * 1024 * 1024 ||
         (format !== "original" && !filename.endsWith("." + format)) ||
         type !==
-          { mp3: "audio/mpeg", mp4: "video/mp4", m4a: "audio/mp4", original: "application/octet-stream" }[
-            format
-          ]
+          { mp3: "audio/mpeg", mp4: "video/mp4", m4a: "audio/mp4", original: "application/octet-stream" }[format]
       )
         throw Error();
       const blob = await res.blob();
@@ -266,6 +295,23 @@ export function MediaExport({
         </>
       )}
       {error && <p role="alert">{t(error)}</p>}
+      {error && offerUpload && !busy && !result && (
+        <>
+          <label className="media-export-pick">
+            <Upload size={16} aria-hidden="true" />
+            {t("Choose your own video")}
+            <input
+              type="file"
+              accept="video/*,.mov,.mp4,.m4v,.mkv,.webm,.avi"
+              onChange={(event) => {
+                const files = event.currentTarget.files;
+                if (files?.length === 1) onVideo(files, format);
+              }}
+            />
+          </label>
+          <p>{t("Replaces the link with a private draft. Review it before exporting.")}</p>
+        </>
+      )}
     </section>
   );
 }

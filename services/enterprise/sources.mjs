@@ -4,6 +4,7 @@ import { lexicalRelevance, searchApproved } from "./dist/knowledge.mjs";
 import { searchMcp, localMcp } from "./mcp.mjs";
 // Read-only enterprise connectors. Credentials are supplied by the operator,
 // never by the model, and no production Lukas tools or credentials are loaded.
+import { guardConnectorData } from "../../lib/lukas-core/src/agent/outbound-data.mjs";
 import { ImapFlow } from "imapflow";
 import { beforeRequest } from "./connector-contract.mjs";
 import { simpleParser } from "mailparser";
@@ -174,6 +175,7 @@ function ranked(records, query, limit = 5) {
     .map((x) => x.r);
 }
 async function searchMail(query, env, authorize) {
+  guardConnectorData(query);
   await beforeRequest("inbox", authorize);
   if (!connectionStatus(env).mail)
     return { status: "not_connected", records: [] };

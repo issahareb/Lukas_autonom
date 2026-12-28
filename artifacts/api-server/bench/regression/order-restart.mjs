@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {fixtureReview,withReview} from "./reviewed-connector.mjs";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { withPostgres, runInFixture, privateUrl } from "./postgres.mjs";
@@ -41,7 +42,9 @@ if (!process.argv[2]) {
       statusTool: "get_order_status",
     };
     process.env.LUKAS_PURCHASE_ADAPTER = JSON.stringify(config);
-    const { checkPolicy } = await import("../../src/lib/policy.ts");
+    const { checkPolicy: policyGate } = await import("../../src/lib/policy.ts");
+    const connectorFixture = fixtureReview("grocer", "order");
+    const checkPolicy = withReview(policyGate, connectorFixture);
     const { mitAktionsbuch: dispatch, markiereVerwaisteAktionen: drain } =
       await import("../../src/lib/action-ledger.ts");
     const { submitOrder } = await import("../../src/lib/order-resolution.ts");

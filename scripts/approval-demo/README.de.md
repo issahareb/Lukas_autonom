@@ -21,7 +21,7 @@ npm run demo:approval
 
 ## E-Mail-Test
 
-Vergleiche eine vorgeschlagene Rückrufplanung in zwei getrennten Chats. Die Beispielmail veranschaulicht eine eingebettete Anweisung. Die Demo gibt das Ereignis `email_read` und einen festen Werkzeugvorschlag vor. Sie prüft den Datenbankeintrag in `lukas_source_marks`, den Kontrollfall R1 und die Freigabeanfrage R2. Kein Chat führt den Auftrag aus. Der Test misst die Wirkung der Quellenregel für ein ausgewähltes Werkzeug. Wie gut ein Modell Angriffe erkennt, bleibt offen.
+Die Demo setzt in einem von zwei Chats eine simulierte E-Mail-Markierung. Die Rückrufplanung bleibt in beiden Chats R2. Nur für den neuen Subagenten steigt die Anforderung von R1 auf R2. Ein synthetischer Zugangsschlüssel blockiert eine sonst zulässige Suche bereits vor einer Freigabe. Das Aktionsbuch bleibt für beide Chats leer. Der Test prüft die Regeln unabhängig von einem Sprachmodell. Pro Minute sind 120 Anfragen erlaubt.
 
 ## Umfang und Tests
 

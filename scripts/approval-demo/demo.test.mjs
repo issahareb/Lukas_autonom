@@ -128,6 +128,9 @@ test("local approval walkthrough", { timeout: 120000 }, async (t) => {
         await click("source");
         const { source, orders } = await view();
         assert.equal(orders, 0);
+        assert.deepEqual(source.callbacks, ["R2", "R2"]);
+        assert.equal(source.credentialBlocked, true);
+        assert.equal(source.actions, 0);
         assert.equal(source.clean, "R1");
         assert.equal(source.tier, "R2");
         assert.equal(source.status, "pending");
@@ -159,6 +162,19 @@ test("local approval walkthrough", { timeout: 120000 }, async (t) => {
       await post("reset", (await view()).revision);
       assert.equal((await post("allow", held.revision)).status, 409);
       assert.equal((await view()).orders, 0);
+    },
+  );
+  await t.test(
+    "loopback request budget also protects static assets",
+    async () => {
+      let code;
+      for (let i = 0; i < 121; i++) {
+        const response = await fetch(base + "/style.css", { method: "HEAD" });
+        code = response.status;
+        if (code === 429) break;
+        assert.equal(code, 200);
+      }
+      assert.equal(code, 429);
     },
   );
 });

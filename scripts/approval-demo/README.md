@@ -21,7 +21,7 @@ Open the printed address on the same machine. On Linux, install the Playwright s
 
 ## Email test
 
-Compare a proposed callback in two separate chats. The example email illustrates an embedded instruction. The harness directly supplies the `email_read` event and a fixed tool proposal. It verifies the stored `lukas_source_marks` row, the R1 control and the R2 approval request. Neither chat executes the action. This measures a source-based rule for a selected tool, not a model's ability to detect an attack.
+The demo marks one of two chats with a synthetic email read. Callbacks require R2 in both chats. Creating a subagent rises from R1 to R2 in the marked chat. A synthetic credential blocks an otherwise permitted search before approval. Neither chat produces an action ledger entry. This tests deterministic rules in isolation from model behavior. The loopback server allows 120 requests per minute.
 
 ## Scope and checks
 
