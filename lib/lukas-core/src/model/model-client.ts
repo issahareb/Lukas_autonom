@@ -15,7 +15,7 @@ import { trackUsageWrite, type UsageSource } from "../usage/source";
 import { fitContextWithStats, moveDynamicContextAfterHistory } from "./context-window";
 import type { ContextSetting } from "./context-tier";
 import type { ModelRoute } from "./model-router";
-import { fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
+import { isOpenRouterApi, fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { compactToolResults } from "./compact";
 import { messageTextChars } from "./context-facts.ts";
 import { restrictedView } from "./result-store.ts";
@@ -857,7 +857,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   // OpenRouter uses reasoning.effort. Other compatible servers reject unknown fields in part and
   // therefore keep their previous contract.
   const effort = requestEffort(input) ?? input.effort;
-  if (effort && new URL(base).origin === "https://openrouter.ai") {
+  if (effort && isOpenRouterApi(base)) {
     body.reasoning = { effort };
   }
   observeRequestFrame(String(body.model), (body.reasoning as {effort?: string} | undefined)?.effort);

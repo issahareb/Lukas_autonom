@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelRoutePolicyMessages as localizedCopy } from "../locales/de.ts";
+import { inferenceMode, EUROPE_API, loopbackEndpoint } from "./inference-mode.ts";
 import { parseStrictJson } from "../agent/strict-json.ts";
 
 // Only trusted application code assigns a category. User prompts cannot relax it.
@@ -8,15 +9,14 @@ export function checkRoute(route: {model: string; provider: string}, category: s
   const raw = process.env.LUKAS_ROUTE_POLICY;
 
   const denied = () => new Error(localizedCopy.deniedCheckRouteModelPolicyRefusesRoute);
-  const profile = process.env.LUKAS_MODEL_PRIVACY?.trim().toLowerCase() ?? "standard";
-  if (profile === "loopback") {
-    if (route.provider !== "local" || !base) throw denied();
-    const url = new URL(base);
-    if (!["http:","https:"].includes(url.protocol) || !["127.0.0.1","[::1]"].includes(url.hostname) ||
-        url.username || url.password || url.search || url.hash) throw denied();
+  const profile = inferenceMode();
+  if (profile === "local") {
+    if (route.provider !== "local" || !base || !loopbackEndpoint(base)) throw denied();
+  } else if (profile === "europe") {
+    if (route.provider !== "local" || base !== EUROPE_API) throw denied();
   } else if (profile === "restricted") {
     if (raw === undefined) throw denied();
-  } else if (profile !== "standard") throw denied();
+  } else if (profile !== "global") throw denied();
   if (raw === undefined) return;
   const parsed = parseStrictJson(raw);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw denied();

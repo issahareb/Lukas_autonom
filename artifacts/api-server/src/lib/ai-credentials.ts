@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { inferenceMode, loopbackEndpoint, EUROPE_API } from "@workspace/lukas-core/model/inference-mode";
+import { modelRoutePolicyMessages } from "@workspace/lukas-core/locales/de";
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
 import { libAiCredentialsMessages as localizedCopy } from "../locales/de";
 /*
@@ -116,8 +118,17 @@ function basis(url: string): string {
   return url.trim().replace(/\/+$/, "");
 }
 
+function assertSetupProvider(id: AiAccessId, base?: string) {
+  const mode = inferenceMode();
+  if (mode === "invalid" || (mode === "europe" && id !== "openrouter") ||
+      (mode === "local" && (id !== "endpunkt" || !base || !loopbackEndpoint(base)))) {
+    throw new CredentialError(modelRoutePolicyMessages.deniedCheckRouteModelPolicyRefusesRoute);
+  }
+}
+
 /** Check an access without storing it. Provides the number of models. */
 export async function checkAccess(id: AiAccessId, keyValue: string | undefined, basisUrl?: string): Promise<number> {
+  assertSetupProvider(id, basisUrl);
   const key = keyValue?.trim() ?? "";
   try {
     if (id === "openai") return await modelsRetrieve(`${basis(process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ?? "https://api.openai.com/v1")}/models`, { Authorization: `Bearer ${key}` });
@@ -127,7 +138,7 @@ export async function checkAccess(id: AiAccessId, keyValue: string | undefined, 
       // /models is public on OpenRouter — the key is checked on /key.
       const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${key}` }, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
       await checkResponse(res);
-      return await modelsRetrieve("https://openrouter.ai/api/v1/models", {});
+      return await modelsRetrieve((inferenceMode() === "europe" ? EUROPE_API : "https://openrouter.ai/api/v1") + "/models", {});
     }
     if (!basisUrl) throw new Error(localizedCopy.checkAccessAddressEndpointMissing);
     return await modelsRetrieve(`${basis(basisUrl)}/models`, key ? { Authorization: `Bearer ${key}` } : {});
@@ -297,6 +308,7 @@ export async function openRouterLogin(code: unknown, verifier: unknown): Promise
   if (typeof code !== "string" || !/^[\w-]{8,512}$/.test(code)) throw new CredentialError(localizedCopy.openrouterLoginInvalidDeclarationCode);
   if (typeof verifier !== "string" || !/^[\w.~-]{43,128}$/.test(verifier)) throw new CredentialError(localizedCopy.openrouterLoginInvalidRegistrationVerifier);
   if (!vaultReady()) throw new CredentialError(localizedCopy.openrouterLoginSignUpPossibleSoonHoster);
+  assertSetupProvider("openrouter");
   const res = await fetch("https://openrouter.ai/api/v1/auth/keys", {
     method: "POST", headers: { "Content-Type": "application/json" }, redirect: "error",
     body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: "S256" }),

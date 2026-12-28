@@ -23,6 +23,7 @@ import { logger } from "../lib/logger";
 import { runtimeOverview } from "../lib/runtime-settings";
 import { backgroundSpending } from "@workspace/lukas-core/usage/spend-policy";
 import { CredentialError as AccessError, aiCredentialsOverview, openRouterLogin, searchLocal, disconnectAi, connectAi } from "../lib/ai-credentials";
+import { inferenceMode } from "@workspace/lukas-core/model/inference-mode";
 import { providerConnected, modelCatalog, modelSlots } from "../lib/model-catalog";
 import { CHOICE_SLOTS, isModelSpec, modelChoiceNow } from "../../../../lib/lukas-core/src/model/model-selection";
 
@@ -48,7 +49,7 @@ router.get("/lukas/modelle", async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
     const provider = await modelCatalog(req.query.neu === "1");
-    res.json({ anbieter: provider, wahl: modelChoiceNow(), plaetze: modelSlots() });
+    res.json({ inferenceMode: inferenceMode(), anbieter: provider, wahl: modelChoiceNow(), plaetze: modelSlots() });
   } catch (err) { errorForAgent(res, err, 500); }
 });
 
