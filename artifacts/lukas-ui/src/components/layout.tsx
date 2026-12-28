@@ -103,6 +103,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
     };
   }, []);
   const logout = () => {
+    const planSession = sessionStorage.getItem("lukas.plan.session");
+    sessionStorage.removeItem("lukas.plan.session");
+    if (planSession) {
+      try {
+        void fetch(import.meta.env.BASE_URL+"api/plan/disconnect", {
+          method: "POST", keepalive: true,
+          headers: {"Content-Type":"application/json", Authorization:"Bearer "+localStorage.getItem("lukas_token")},
+          body: JSON.stringify({ key: JSON.parse(planSession).key }),
+        }).catch(() => undefined);
+      } catch { /* Corrupt local session was already discarded. */ }
+    }
     localStorage.removeItem("lukas_token");
     window.location.reload();
   };

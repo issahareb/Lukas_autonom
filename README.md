@@ -13,6 +13,7 @@ and decisions waiting for you.
 **First run** · [Download the setup guide](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/docs/operations/install.html) and open the saved file in your browser.
 Choose how to connect and copy the matching [Docker](#running-it) command.
 [Connect Telegram for private chat](docs/operations/telegram.md) (optional).
+[Connect a ChatGPT plan in the dashboard](services/chatgpt/README.md) (text task preview).
 
 Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented servers.
 

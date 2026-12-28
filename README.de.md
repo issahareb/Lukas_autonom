@@ -13,6 +13,7 @@ Im Dashboard siehst du die Kosten und offenen Entscheidungen.
 **Erster Start** · [Installationshilfe herunterladen](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/docs/operations/install.html) und lokal im Browser öffnen.
 Wähle den Zugriff und kopiere den passenden Befehl für [Docker](#betrieb).
 [Telegram für den privaten Chat einrichten](docs/operations/telegram.md) (optional).
+[ChatGPT-Abo im Dashboard verbinden](services/chatgpt/README.de.md) (Vorschau für Textaufträge).
 
 Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max und gemieteten Servern.
 

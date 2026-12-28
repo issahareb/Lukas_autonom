@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { planJobs } from "./plan-jobs";
 import { shadowRelay } from "./shadow";
 import express, { type Express } from "express";
 import cors from "cors";
@@ -96,6 +97,9 @@ app.use("/api", phoneWebhookRouter);
 const metrics = homeMetrics(metricsPool);
 app.use("/api", metrics.incoming);
 app.use("/api", marketplace.oauth);
+const subscriptions = planJobs();
+app.post(["/api/plan/claim", "/api/plan/poll", "/api/plan/finish"], subscriptions);
+app.post(["/api/plan/start", "/api/plan/status", "/api/plan/submit", "/api/plan/cancel", "/api/plan/disconnect"], lukasAuth, subscriptions);
 const shadow = shadowRelay();
 app.post(["/api/shadow/claim", "/api/shadow/wait", "/api/shadow/plan"], shadow);
 app.post(["/api/shadow/start", "/api/shadow/status", "/api/shadow/send"], lukasAuth, shadow);
