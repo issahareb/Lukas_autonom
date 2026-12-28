@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import {fixtureReview,withReview} from "./reviewed-connector.mjs";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { withPostgres, runInFixture, privateUrl } from "./postgres.mjs";
@@ -19,7 +20,9 @@ if (process.argv[2] !== "worker") {
 } else {
   privateUrl(process.env.DATABASE_URL);
   const { pool } = await import("@workspace/db");
-  const { checkPolicy, setMcpRiskTiers, riskFor } = await import("../../src/lib/policy.ts");
+  const { checkPolicy: policyGate, setMcpRiskTiers, riskFor } = await import("../../src/lib/policy.ts");
+  const connectorFixture = fixtureReview("shop", "place_order");
+  const checkPolicy = withReview(policyGate, connectorFixture);
   const { mitAktionsbuch: dispatch, klaereAktion: review } = await import("../../src/lib/action-ledger.ts");
   const q = (sql, args) => pool.query(sql, args);
   const tool = "mcp__shop__place_order",

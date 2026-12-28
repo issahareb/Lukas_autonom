@@ -123,6 +123,16 @@ initialized. The second server must report a different system identifier.
 The test refuses a damaged transfer before restore. Personal uses a synthetic
 pg_dump, checks all public tables and sequences, and verifies the stop switch,
 zero budget, spent approval, open delivery, unresolved action and source mark.
+Before accepting the Personal copy, the verifier compares the audit chain
+against a separate position and digest from the source. It must also reject
+a wrong digest. After the read-only checks, the test removes the final event
+in the disposable fixture and requires verification to fail. Never perform
+that negative test on a real backup or production database. The separate
+job output and dump use the same CI provider. Production needs an
+[independently retained checkpoint](../SECURITY-MODEL.md#retaining-a-checkpoint-on-an-independent-host)
+corresponding to the snapshot. A newer checkpoint can reveal lost work
+when verifying an older backup. Investigate before allowing traffic.
+
 Enterprise restores its encrypted archive through recover-offline. It must
 stay read-only and refuse two starts. The original single-cluster test still
 works. Pass `--require-distinct` to archive-recovery.mjs when supplying two

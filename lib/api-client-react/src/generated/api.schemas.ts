@@ -924,6 +924,28 @@ export type BrowseRegistryBody = {
   cursor?: string;
 };
 
+export type SetPersonalProviderBody = {
+  /** @minimum 0 */
+  revision: number;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+} | {
+  /** @minimum 0 */
+  revision: number;
+  version: string;
+  developerToken: string;
+  manager?: string;
+} | {
+  /** @minimum 0 */
+  revision: number;
+  version: string;
+} | {
+  /** @minimum 0 */
+  revision: number;
+  remove: true;
+};
+
 export type ConnectPersonalPluginBody = {
   key?: string;
   account?: string;

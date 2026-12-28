@@ -1,29 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { RATING } from "./experience-kind";
-import { prepareMemoryQuery } from "@workspace/lukas-core/agent/memory-relevance";
+import { prepareMemoryQuery } from "./memory-relevance";
+import { projectsInText } from "./project-aliases";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { libLearningMessages as localizedCopy } from "../locales/de";
-/*
- * Learn from what actually happened. What was there before. A closed loop — but only for Moltbook:
- * recordAction writes an action with strategy, recordActionOutcome checks if a response came,
- * evaluateStrategies calculates success rates, and the Moltbook worker reads it back next time. This
- * is real learning: action, measurement of outcome, change of behavior. WHAT HAS HAPPENED.
- * Everything else. There are exactly four types of action (comment, post, reply, upvote), and the
- * concept of success is response rate and engagement. Lukas clicks through pages, executes commands,
- * searches, reads repositories, read code — and never see if it worked, and the next time he tries
- * the same thing again, which is here, the same loop, just in general. Three rules that distinguish
- * them from a notebook: 1.She KOSTS NOTHING. No model call. The output of a tool starts to fall
- * anyway; it just doesn't get thrown away. A lesson that a model has to think about is first deleted
- * when saving — and then it learns nothing again. 2 THEY CAN DO NOT THINK ANYTHING. What's happened
- * is stored: Tool, context, successful yes/no, first line of error. No interpretation that will be
- * read later as fact. 3.SHE MUST AMEND something. An experience that is only in a table is not
- * learning. Therefore, the result goes back to the system prompt — and only where it changes (see
- * teachtext()). WHAT THE CONTEXT IS. "browser_do failed three times" does not help anyone.
- * "blowser_Do on higgsfield.ai failed three times, always on 'button not found'" is an experience
- * from which something follows. The context therefore comes from the arguments: domain, repository,
- * the first word of a command.
- */
+// Learn from observed outcomes without an extra model call. Context is
+// deliberately coarse (domain, repository or program). Only repeated
+// failures and current operator feedback belong in future prompts.
 import { db } from "@workspace/db";
 import { experiencesTable, type Experience } from "@workspace/db";
 import { and, desc, eq, gte, ne, sql } from "drizzle-orm";
@@ -315,10 +299,20 @@ export async function operatorCorrectionsText(limitValue = 6, query = ""): Promi
   // Management and recall share one window. An older note outside the list
   // cannot silently fill a slot when the operator pauses a recent note.
   const { corrections } = await listReplyCorrections();
-  const terms = query.trim() ? prepareMemoryQuery(query.slice(0, 4000)) : null;
+  const task = query.slice(0, 4000);
+  const terms = task.trim() ? prepareMemoryQuery(task) : null;
+  const projects = projectsInText(task);
+  // A shared word such as "invoice" is not authority to transfer customer
+  // preferences. Only use project-specific notes for that single identity.
+  const relevant = (note:string) => {
+    if (!terms?.accepts(note)) return false;
+    const owners = projectsInText(note);
+    return !owners.length || (owners.length === 1 && projects.length === 1 && owners[0].id === projects[0].id);
+  };
   const seen = new Set<string>();
   const unique = corrections.filter(({ note, mode }) => {
-    if (mode !== "recent" && (mode !== "topic" || !terms?.accepts(note))) return false;
+    if (mode !== "recent" && (mode !== "topic" || !relevant(note))) return false;
+    if (projects.length && projectsInText(note).some(p=>!projects.some(t=>t.id===p.id))) return false;
     if (!note || seen.has(note)) return false;
     seen.add(note);
     return true;
@@ -332,7 +326,7 @@ export async function operatorCorrectionsText(limitValue = 6, query = ""): Promi
   if (terms && unique.length > limit) {
     const weight = terms.rarity(unique.map(row => row.note));
     const topical = unique
-      .filter(row => terms.accepts(row.note))
+      .filter(row => relevant(row.note))
       .map(row => ({ row, score: terms.score(row.note, weight) }))
       .sort((a, b) => b.score - a.score)
       .slice(0, Math.min(2, limit))

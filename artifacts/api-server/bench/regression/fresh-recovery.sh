@@ -35,22 +35,25 @@ start_server() {
 }
 fixture() {
   env -i PATH="$PATH" HOME="$scratch" TMPDIR="$scratch" TZ=UTC ADMIN_DATABASE_URL="$admin" \
-    LUKAS_FIXTURE_STAGE="$1" LUKAS_FIXTURE_PATH="$bundle" LUKAS_FIXTURE_DIGEST="${2:-}" \
+    LUKAS_FIXTURE_ANCHOR="${anchor:-}" LUKAS_FIXTURE_STAGE="$1" LUKAS_FIXTURE_PATH="$bundle" LUKAS_FIXTURE_DIGEST="${2:-}" \
     node "$bench/archive-recovery.mjs" --expanded
 }
 if [[ "$mode" != verify ]]; then
   start_server source
-  fixture produce
+  fixture produce | tee "$scratch/source-result"
   stop_server
   rm -rf -- "$scratch/source"
   echo 'PASS source cluster removed'
 fi
 if [[ "$mode" != produce ]]; then
   expected=${3:-}
+  anchor=${4:-}
   if [[ "$mode" == both ]]; then
+    anchor=$(sed -n 's/^AUDIT_CHECKPOINT=//p' "$scratch/source-result")
     expected=$(sha256sum "$bundle" | cut -d' ' -f1)
   fi
   [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || exit 2
+  [[ "$anchor" =~ ^[1-9][0-9]{0,18}:[0-9a-f]{64}$ ]] || exit 2
   start_server target
   if fixture verify "$(printf '0%.0s' {1..64})" >"$scratch/rejection" 2>&1; then
     echo 'Digest mismatch accepted' >&2

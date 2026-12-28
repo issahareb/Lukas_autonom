@@ -85,32 +85,36 @@ before granting tools. The installer preserves existing operator settings.
 **Host access.** Leave SSH credentials out unless a dedicated execution host
 is required. To use the Docker workspace while blocking direct SSH commands,
 set `LUKAS_EXECUTION_BACKEND=docker` and `LUKAS_DIRECT_SSH_COMMANDS=false`.
-The latter is set in the example and in `lukas.env` for new installations.
-When upgrading or using Compose manually, add it to `lukas.env` yourself.
-Without this setting direct SSH commands remain available to the policy layer.
-Only `true` explicitly enables them. Keep `LUKAS_HOST_EXECUTOR_ENABLED=false`
-to disable the separate local host path through `nsenter`.
+Direct SSH commands require an explicit `LUKAS_DIRECT_SSH_COMMANDS=true`.
+Keep `LUKAS_HOST_EXECUTOR_ENABLED=false` to disable the local `nsenter` path.
+Direct SSH and host commands always require R3 approval. A legacy
+`LUKAS_HOST_APPROVAL=false` cannot lower it. Isolated commands retain their existing policy.
+Model requests for calls and callback scheduling need R2 approval for the exact request.
+Number restrictions still apply.
 
-Compose and the example set `LUKAS_HOST_APPROVAL=true`. Without that setting
-[the policy](../../artifacts/api-server/src/lib/policy.ts) treats direct host
-commands as R1. An explicit `false` does the same. Blank or unrecognized values
-require R3 approval. This control covers built-in tools. Review shell accounts,
-mounts, network permissions and external connectors separately.
+**Upgrade check.** Review the SSH account before enabling a remote workspace.
+The default `VPS_SSH_USER` is now `lukas-sandbox`. Provision this restricted
+login or specify your dedicated account explicitly. Existing explicit values
+remain in effect. Docker socket access can confer root privileges. Keep the
+execution machine separate and check mounts, network and connector access.
 
 **Untrusted input.** The policy checks the emergency stop and tool permissions.
 Reads and internal actions are generally R0 or R1. External or critical operations
 typically require permission at R2 or R3. Check the tool and arguments before
 approval. After a recognized external read, certain R1 actions require additional
-approval. The default window is 30 minutes. `LUKAS_FREMDINHALT_MINUTEN=0` disables
-this rule. The [restart test](../../artifacts/api-server/scripts/check-source-marks.mjs)
-covers chat IDs and job keys. Without either, the marker lasts only in the process.
-A copied fact may outlive that window or move into another context.
+approval. Identified chats and jobs retain the marker across restarts without a timer.
+The [restart test](../../artifacts/api-server/scripts/check-source-marks.mjs)
+also checks the shared anonymous marker. Its default window is 30 minutes.
+Zero restores this default. Retrieved summaries and recognized external memories
+trigger protection again. Copied information may lose its original label.
+Review [model privacy profiles](../SECURITY-MODEL.md)
+before sending real data.
 
 ### Spending
 
 - The [daily counter](../../artifacts/api-server/src/lib/daily-budget.ts) records usage
-  after calls. `LUKAS_TAGESBUDGET_WARNUNG` defaults to 2,000,000 tokens per UTC day.
-  `LUKAS_TAGESBUDGET_STOPP` defaults to 0 (off). A positive threshold can stop
+  after calls. `LUKAS_TAGESBUDGET_WARNUNG` defaults to 1,500,000 tokens per UTC day.
+  `LUKAS_TAGESBUDGET_STOPP` defaults to 2,000,000 (explicit 0 disables it). This can stop
   later autonomous starts. Direct operator requests are exempt from this stop.
   Set `LUKAS_LOCAL_BILLABLE=true` for a paid local proxy.
 - Paid autonomous model work requires a [monthly amount](../engineering/BUDGET.md#monthly-budget)

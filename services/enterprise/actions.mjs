@@ -4,6 +4,7 @@
 // authorize it. The shared ledger reserves that exact proposal and holds
 // uncertain outcomes for review before any repeat. ClickUp writes are
 // restricted to the configured task lists.
+import { guardConnectorData } from "../../lib/lukas-core/src/agent/outbound-data.mjs";
 import { createHash, randomUUID } from "node:crypto";
 
 export const PROCESS = randomUUID();
@@ -90,6 +91,7 @@ export const KINDS = {
         throw Error("Datum ungültig");
       for (const k of Object.keys(args))
         if (!["list_id", "name", "description", "due_date"].includes(k)) throw Error("Unbekanntes Feld " + k.slice(0, 30));
+      guardConnectorData({name, description});
       return { list_id: list, name, ...(description ? { description } : {}), ...(due ? { due_date: due } : {}) };
     },
     summary: (p) => `ClickUp-Aufgabe „${p.name}“ in Liste ${p.list_id}` + (p.due_date ? `, fällig ${p.due_date}` : ""),

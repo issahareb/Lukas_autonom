@@ -41,7 +41,7 @@ const stubSources = {
   "../live-usage": 'export async function saveLiveUsage(input) { globalThis.__liveSessionTest.usage.push(input); }',
   "../logger": 'const record = (data, message) => globalThis.__liveSessionTest.logs.push({data, message}); export const logger = { info: record, warn: record, error: record };',
   "./voice-session": 'export const voiceModel = () => process.env.LUKAS_LIVE_MODEL || "gpt-live-1"; export const liveVoice = () => process.env.LUKAS_LIVE_VOICE || "cedar"; export const phoneLiveVoice = () => process.env.LUKAS_TELEFON_LIVE_VOICE || liveVoice();',
-  "../lukas-brain": 'export async function runLukasTurn(options) { const fixture = globalThis.__liveSessionTest; fixture.calls.push(options); return fixture.backend ? await fixture.backend(options) : fixture.answer; }',
+  "../lukas-brain": 'export async function executeVoiceCard(card,scope,id) {globalThis.__liveSessionTest.dispatched.push({card,scope,id});return "OK";} export async function runLukasTurn(options) { const fixture = globalThis.__liveSessionTest; fixture.calls.push(options); return fixture.backend ? await fixture.backend(options) : fixture.answer; }',
 };
 await build({
   stdin: { contents: 'export * from "./src/lib/ai/live-session.ts"; export { aktuellerAnruf } from "./src/lib/current-call.ts";', resolveDir: resolve(dirname(fileURLToPath(import.meta.url)), ".."), loader: "ts" },
@@ -127,8 +127,32 @@ try {
   assert.equal(fixture.requests.length, beforeWrongToken);
   input(socket, "Wie geht es meinem Projekt?"); delegate(socket, "private_one"); await settle();
   assert.equal(fixture.calls.at(-1).tools, undefined);
-  assert.equal(fixture.calls.at(-1).systemPromptOverride, "PRIVATE_BACKEND_ONLY");
+  assert.ok(fixture.calls.at(-1).systemPromptOverride.startsWith("PRIVATE_BACKEND_ONLY\nFor calls"));
   assert.ok(fixture.calls.at(-1).conversationId < 0);
+  const voiceTurn=fixture.calls.at(-1);
+  assert.ok(voiceTurn.voice.scope);
+  fixture.dispatched=[];
+  const draft={id:77,tool:"ruf_an",input:{nummer:"+12025550123",anlass:"Öffnungszeiten"}};
+  fixture.backend=async opts=>{opts.voice.offer(draft);return "Model answer";};
+  async function review(label,reply,edit=text=>text) {
+    input(socket,"Ruf dort an");delegate(socket,label);await settle();
+    const text=socket.sent.filter(e=>e.delegation_id===label).map(e=>e.content).join("");
+    assert.ok(text.includes(draft.input.nummer));
+    const code=text.split("ist ").at(-1).replaceAll(" ","");
+    assert.match(code,/^\d{4}$/);
+    socket.emit({type:"session.output_transcript.delta",event_id:"read_"+ ++serial,delta:edit(text),start_ms:serial*10,end_ms:serial*10+10});
+    input(socket,reply(code)); delegate(socket,label+"_reply"); await settle();
+    return code;
+  }
+  await review("ambiguous",()=>"Ja");
+  await review("cancel",code=>"Freigabe "+code+" aber nicht jetzt");
+  await review("wrong",()=>"Freigabe 0000");
+  await review("modified",code=>"Freigabe "+code,t=>t.replace("0123","0124"));
+  assert.equal(fixture.dispatched.length,0);
+  const used=await review("approved",code=>"Freigabe "+code);
+  input(socket,"Freigabe "+used);delegate(socket,"repeat");await settle();
+  assert.deepEqual(fixture.dispatched,[{card:draft,scope:voiceTurn.voice.scope,id:voiceTurn.conversationId}]);
+  fixture.backend=null;
   assert.equal(await api.closeLiveSession(first.sessionId, first.closeToken), true);
   const ownerCloseLog = fixture.logs.find(entry => entry.data.sessionId === first.sessionId && entry.message === "GPT Live Session Ended");
   assert.equal(ownerCloseLog.data.reason, "client_closed");
@@ -146,6 +170,7 @@ try {
   delegate(publicSocket, "public_one"); delegate(publicSocket, "public_one"); await settle();
   assert.equal(fixture.calls.length, callsBefore + 1);
   const publicCall = fixture.calls.at(-1);
+  assert.equal(publicCall.voice, undefined);
   assert.equal(publicCall.userText, "Was kostet das?");
   assert.ok(!publicCall.userText.includes("Erlaubnis") && !publicCall.userText.includes("UNTRUSTED_METADATA"));
   assert.deepEqual(publicCall.tools, []); assert.ok(publicCall.systemPromptOverride.includes("keine Werkzeuge"));
@@ -372,6 +397,20 @@ try {
     "fake-test-key-do-not-use live_redaction_session https://private.example/token +4915112345678 " + '"private words should stay private"' };
   await assert.rejects(api.acceptLiveSipSession({ sessionId: "live_redaction_session", instructions: "PRIVATE_BACKEND_ONLY", visibility: "private" }), /HTTP 400/);
   const stateMessage = fixture.logs.at(-1).data.message;
+  const priorProfile=process.env.LUKAS_MODEL_PRIVACY;
+  const priorPolicy=process.env.LUKAS_ROUTE_POLICY;
+  try {
+    process.env.LUKAS_MODEL_PRIVACY="restricted";
+    process.env.LUKAS_ROUTE_POLICY=JSON.stringify({speech:["openai-live:gpt-live-1"]});
+    fixture.apiError = { type: "invalid_request_error", message: "Private account name" };
+    await assert.rejects(api.acceptLiveSipSession({ sessionId: "live_redaction_session", instructions: "PRIVATE_BACKEND_ONLY", visibility: "private" }), /HTTP 400/);
+    assert.equal(fixture.logs.at(-1).data.message,"[redacted]");
+  } finally {
+    if (priorProfile === undefined) delete process.env.LUKAS_MODEL_PRIVACY;
+    else process.env.LUKAS_MODEL_PRIVACY=priorProfile;
+    if (priorPolicy === undefined) delete process.env.LUKAS_ROUTE_POLICY;
+    else process.env.LUKAS_ROUTE_POLICY=priorPolicy;
+  }
   assert.match(stateMessage, /The SIP session cannot be accepted in its current state/);
   assert.doesNotMatch(stateMessage, /fake-test-key|live_redaction_session|private.example|491511|private words/);
   fixture.apiError = { type: "invalid_request_error", message: "Cannot start session: " + request.body.session.instructions };

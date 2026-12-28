@@ -73,7 +73,7 @@ function requireSshConfig(): { host: string; user: string; key: string; port: nu
   }
   return {
     host: host.trim(),
-    user: process.env.VPS_SSH_USER?.trim() || "root",
+    user: process.env.VPS_SSH_USER?.trim() || "lukas-sandbox",
     key: key.trim().replace(/\\n/g, "\n") + "\n",
     port: Number(process.env.VPS_SSH_PORT ?? 22),
   };

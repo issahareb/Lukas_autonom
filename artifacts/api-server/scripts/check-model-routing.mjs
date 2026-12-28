@@ -50,6 +50,23 @@ try {
   process.env.LUKAS_ROUTE_POLICY = '{"private":[],"private":["openai:fixture"]}';
   assert.throws(() => checkRoute({provider:"openai",model:"fixture"}, "private"));
   delete process.env.LUKAS_ROUTE_POLICY;
+  process.env.LUKAS_MODEL_PRIVACY="restricted";
+  assert.throws(()=>checkRoute(local,"private",base));
+  process.env.LUKAS_ROUTE_POLICY=JSON.stringify({"*":["openai:fixture"],private:[["local:fixture",base]]});
+  assert.throws(()=>checkRoute({provider:"openai",model:"fixture"},"other"));
+  checkRoute(local,"private",base);
+  process.env.LUKAS_MODEL_PRIVACY="loopback";
+  assert.throws(()=>checkRoute({provider:"openai",model:"fixture"},"other"));
+  delete process.env.LUKAS_ROUTE_POLICY;
+  for (const endpoint of [undefined,"https://example.org/v1","http://127.0.0.1@example.org/","file:///tmp/test"])
+    assert.throws(()=>checkRoute(local,"private",endpoint));
+  for (const provider of ["voyage","openai-live","openai","higgsfield"])
+    assert.throws(()=>checkRoute({provider,model:"fixture"},"private",base));
+  checkRoute(local,"private",base);
+  checkRoute(local,"private","http://[::1]:11434/v1");
+  process.env.LUKAS_MODEL_PRIVACY="typo";
+  assert.throws(()=>checkRoute(local,"private",base));
+  delete process.env.LUKAS_MODEL_PRIVACY;
   for (const f of JSON.parse(readFileSync("bench/fixtures/routing.json", "utf8"))) {
     const actual = routeLukasModel({ userText: f.text, ...f }).profile;
     ok("Bestehender Fall: " + f.text.slice(0, 90) + " -> " + actual, [f.soll, ...(f.auchOk ?? [])].includes(actual));
@@ -174,8 +191,9 @@ try {
     // Dispatcher plus execution (since the action book two functions in a row).
     const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function runToolImplementation(", start));
     assert.ok(start >= 0 && end > start);
-    const binding = source.indexOf("async function connectorFor(");
-    const bindingEnd = source.indexOf("\n}\n", binding);
+    const connectors = readLocalizedSource("src/lib/connector-discovery.ts");
+    const binding = connectors.indexOf("async function connectorFor(");
+    const bindingEnd = connectors.indexOf("\n}\n", binding);
     assert.ok(binding >= 0 && bindingEnd > binding);
     const toolEntry = join(dir, "tool-abort.mjs");
     await build({
@@ -190,7 +208,7 @@ try {
           'const canCacheRead = () => false; const readOnce = (_n, _i, load) => load(); const invalidateReads = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           'const resolveConnector = (...args) => globalThis.__resolveConnector(...args);',
-          source.slice(binding, bindingEnd + 3),
+          connectors.slice(binding, bindingEnd + 3),
           source.slice(start, end + 3),
         ].join("\n"), loader: "ts", resolveDir: process.cwd(),
       },

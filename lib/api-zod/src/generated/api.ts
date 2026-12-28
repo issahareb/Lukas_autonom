@@ -63,6 +63,45 @@ export const BrowseRegistryResponse = zod.unknown()
 
 
 /**
+ * Requires the configured HTTPS origin. Use the current setup revision from the marketplace. The server rejects mixed settings, overwrites and changes during authorization.
+ * @summary Register or remove an encrypted app for a disconnected Personal provider
+ */
+export const SetPersonalProviderParams = zod.object({
+  "provider": zod.enum(['google', 'google-ads', 'meta-ads'])
+})
+
+export const setPersonalProviderBodyOneRevisionMin = 0;
+
+export const setPersonalProviderBodyTwoRevisionMin = 0;
+
+export const setPersonalProviderBodyThreeRevisionMin = 0;
+
+export const setPersonalProviderBodyFourRevisionMin = 0;
+
+
+
+export const SetPersonalProviderBody = zod.union([zod.object({
+  "revision": zod.int().min(setPersonalProviderBodyOneRevisionMin),
+  "clientId": zod.string(),
+  "clientSecret": zod.string(),
+  "redirectUri": zod.url()
+}),zod.object({
+  "revision": zod.int().min(setPersonalProviderBodyTwoRevisionMin),
+  "version": zod.string(),
+  "developerToken": zod.string(),
+  "manager": zod.string().optional()
+}),zod.object({
+  "revision": zod.int().min(setPersonalProviderBodyThreeRevisionMin),
+  "version": zod.string()
+}),zod.object({
+  "revision": zod.int().min(setPersonalProviderBodyFourRevisionMin),
+  "remove": zod.literal(true)
+})])
+
+export const SetPersonalProviderResponse = zod.unknown()
+
+
+/**
  * @summary Begin Google consent or save an encrypted credential
  */
 export const ConnectPersonalPluginParams = zod.object({

@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
+import conversationHistory from "./conversation-history";
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
 import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe } from "../locales/de";
 import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn } from "../locales/en";
@@ -23,14 +23,13 @@ import { Router } from "express";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { conversations, messages, attachments as attachmentsTable } from "@workspace/db";
-import { eq, desc, asc, and, isNull, inArray } from "drizzle-orm";
+import { eq, asc, and, isNull, inArray } from "drizzle-orm";
 import { ResearchSources, researchMode, researchGuidance } from "../lib/research-sources";
 import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { takeImages, invalidateOldImages } from "../lib/image-storage";
 import { withImageOmission, onlyTextModel, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
-import { recordExperience, recordRating } from "../lib/learning";
-import { reviewFromChatRating } from "../lib/usage-case-study";
+import { recordExperience } from "../lib/learning";
 import { feelTool } from "../lib/emotion-engine";
 import { maybeReflect } from "../lib/reflection";
 import { buildSystemPrompt } from "../lib/system-prompt";
@@ -61,7 +60,7 @@ import { ensureResultReader } from "../lib/result-reader";
 import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
 import { revokeToolResults } from "../lib/ai/result-store";
 import { AgentLoop } from "../lib/agent-loop";
-import { withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
+import { beginDashboardTurn, withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
 import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
 import { approvedCall } from "../lib/approved-call";
@@ -93,9 +92,11 @@ const router = Router();
 router.post("/anthropic/conversations/:id/stop", (req, res) => {
   const id = parseInt(req.params.id);
   if (!Number.isFinite(id)) return void res.status(400).json({ error: localizedCopy.idInvalid });
-  stopConversationWork(id);
+  const turnKey = req.headers?.["x-lukas-turn"];
+  if (turnKey !== undefined && (typeof turnKey !== "string" || !/^[a-f0-9-]{36}$/i.test(turnKey))) return void res.sendStatus(400);
+  stopConversationWork(id, turnKey);
   // If the train is running on another instance, the stop must also arrive there.
-  void sendEvent({ art: "stopp", conversationId: id });
+  void sendEvent({ art: "stopp", conversationId: id, turnKey });
   logger.info({ conversationId: id }, "Stop from the operator");
   res.json({ ok: true });
 });
@@ -129,107 +130,7 @@ function showStep(
   return stepValue;
 }
 
-router.get("/anthropic/conversations", async (_req, res) => {
-  try {
-    const rows = await db.select().from(conversations).orderBy(desc(conversations.createdAt));
-    res.json(rows.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })));
-  } catch {
-    res.status(500).json({ error: "Failed to get conversations" });
-  }
-});
-
-router.post("/anthropic/conversations", async (req, res) => {
-  try {
-    const { title } = req.body;
-    if (!title) return void res.status(400).json({ error: "title required" });
-    const [row] = await db.insert(conversations).values({ title }).returning();
-    res.status(201).json({ ...row, createdAt: row.createdAt.toISOString() });
-  } catch {
-    res.status(500).json({ error: "Failed to create conversation" });
-  }
-});
-
-router.get("/anthropic/conversations/:id", async (req, res) => {
-  try {
-    const id = parseInt(req.params.id);
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
-    if (!conv) return void res.status(404).json({ error: "Conversation not found" });
-    const msgs = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.conversationId, id))
-      .orderBy(asc(messages.createdAt));
-    const since = runningTurns.get(id);
-    res.json({
-      ...conv,
-      createdAt: conv.createdAt.toISOString(),
-      messages: msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
-      // So that the surface can continue to ask, instead of giving up after two minutes while Lukas
-      // is still working.
-      laeuft: since !== undefined,
-      laeuftSeit: since !== undefined ? new Date(since).toISOString() : null,
-    });
-  } catch {
-    res.status(500).json({ error: "Failed to get conversation" });
-  }
-});
-
-router.delete("/anthropic/conversations/:id", async (req, res) => {
-  try {
-    const id = parseInt(req.params.id);
-    const [conv] = await db.select().from(conversations).where(eq(conversations.id, id));
-    if (!conv) return void res.status(404).json({ error: "Conversation not found" });
-    await db.delete(conversations).where(eq(conversations.id, id));
-    res.status(204).end();
-  } catch {
-    res.status(500).json({ error: "Failed to delete conversation" });
-  }
-});
-
-/*
- * Operator's thumb on a response. Only on Lukas' own responses in this conversation; the note at
- * "down" lands as a correction in the prompt (lib/learning.ts, operatorcorrection text).
- */
-router.post("/anthropic/conversations/:id/messages/:messageId/feedback", async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    const messageId = Number(req.params.messageId);
-    const positive = req.body?.gut;
-    if (!privateKnowledgeAllowed()) return void res.sendStatus(403);
-    // Both recall and the separate job review consume the same sanitized copy.
-    const note = typeof req.body?.notiz === "string" ? cleanKnowledge(req.body.notiz) : "";
-    if (!Number.isSafeInteger(id) || id < 1 || id > 2147483647 ||
-        !Number.isSafeInteger(messageId) || messageId < 1 || messageId > 2147483647 || typeof positive !== "boolean") {
-      return void res.status(400).json({ error: "gut (boolean) erforderlich" });
-    }
-    const [msg] = await db.select().from(messages).where(eq(messages.id, messageId));
-    if (!msg || msg.conversationId !== id || msg.role !== "assistant") {
-      return void res.status(404).json({ error: localizedCopy.answerNotFound });
-    }
-    await recordRating({ conversationId: id, messageId, gut: positive, notiz: note });
-    // In addition, count as acceptance of the order; if this fails, the evaluation remains stored anyway.
-    await reviewFromChatRating(id, messageId, msg.createdAt, positive, note)
-      .catch(err => logger.warn({ kind: err instanceof Error ? err.name : "unknown" }, "Acceptance not booked"));
-    res.status(204).end();
-  } catch (err) {
-    logger.warn({ kind: err instanceof Error ? err.name : "unknown" }, "Assessment not stored");
-    res.status(500).json({ error: localizedCopy.assessmentNotStored });
-  }
-});
-
-router.get("/anthropic/conversations/:id/messages", async (req, res) => {
-  try {
-    const id = parseInt(req.params.id);
-    const msgs = await db
-      .select()
-      .from(messages)
-      .where(eq(messages.conversationId, id))
-      .orderBy(asc(messages.createdAt));
-    res.json(msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })));
-  } catch {
-    res.status(500).json({ error: "Failed to get messages" });
-  }
-});
+router.use(conversationHistory);
 
 type AttachmentRow = typeof attachmentsTable.$inferSelect;
 
@@ -283,11 +184,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
    * ago — just that sporadic. The browser ignores lines that start with ":".
    */
   let heartbeat: ReturnType<typeof setInterval> | null = null;
+  let releaseTurn: (() => void) | undefined;
   let runningId: number | null = null;
   let releaseReview: (() => void) | null = null;
   function endReview() { releaseReview?.(); releaseReview = null; }
   try {
     const convId = Number(req.params.id);
+    const turnKey = req.headers?.["x-lukas-turn"];
+    if (turnKey !== undefined && (typeof turnKey !== "string" || !/^[a-f0-9-]{36}$/i.test(turnKey))) return void res.sendStatus(400);
     const { content, attachmentIds } = req.body ?? {};
     if (!Number.isSafeInteger(convId) || convId < 1 || convId > 2147483647 || String(convId) !== req.params.id ||
         typeof content !== "string" || !content.trim()) return void res.status(400).json({ error: "Invalid conversation or message." });
@@ -388,7 +292,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const finished = await withWorkProgress(`conversation:${convId}`, String(content), async () => {
     // From here he works – regardless of whether the line holds.
     runningId = convId;
-    stopWishes.delete(convId);
+    releaseTurn = beginDashboardTurn(convId, turnKey);
     const loop = new AgentLoop();
     runningTurns.set(convId, Date.now());
 
@@ -466,7 +370,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const privateTurn = process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && !req.body.fallstudie;
     const guided = privateTurn && researchMode(content);
     const sources = privateTurn ? new ResearchSources() : null;
-    const systemPrompt = await buildSystemPrompt(routingTask.slice(0, 1000), { routingTask }) + workProgressContext()
+    const systemPrompt = await buildSystemPrompt(routingTask.slice(0, 1000), {
+      routingTask, conversationId: convId,
+    }) + workProgressContext()
       + (guided ? researchGuidance(content) : "");
 
     let expression = "neutral";
@@ -487,6 +393,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // Do not resolve a missing vision configuration to a different provider for private uploads.
     const videoRoute = hasVideo ? chosenRoute(chosenModel ?? profileField("vision").spec, "vision") : undefined;
     if (pendingAttachments.length > 0) {
+      // Uploaded documents, images and transcripts may contain third-party instructions.
+      await markExternalContent(convId, "attachment_read");
       let status = "";
       try {
         const assemble = async (clips: DecodedClip[], signal: AbortSignal) => {
@@ -668,6 +576,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const depth = () => fixedEffort ? { fixedEffort }
       : { adaptiveEffort: true, ...(failedRounds >= 2 ? { effort: "high" as const } : {}) };
     while (loop.canContinue() && !stoppedValue()) {
+      if (req.body.freigabe != null && !approved) {
+        lastRound = language === "en" ? "Approval unavailable. Check the action history before retrying."
+          : "Freigabe nicht mehr verfügbar. Prüfe vor einem neuen Versuch den Aktionsverlauf.";
+        stillWorking = false;
+        break;
+      }
       const iteration = loop.nextRound();
       const route = routeNow(iteration);
       // Heavy task and allowed by the operator: the strongest model for the rest of the train.
@@ -841,6 +755,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             turnStartedAt,
             conversationId: convId,
             ownerCallGrant,
+            phoneApprovalId: privateTurn && replay?.tool === "ruf_an" && toolCall.name === "ruf_an" ? replay.id : undefined,
           });
           const staged = isolated && toolCall.name === "mcp_call"
             ? await withChatCancellation(convId,run,loop.remainingMs())
@@ -922,6 +837,20 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       // A partial batch must never be resubmitted as a complete tool exchange.
       if (stopTools()) break;
       convo.push(...toolMessages);
+      if (replay?.tool === "ruf_an") {
+        // Never ask the model to reconstruct, repeat or embellish a confirmed call.
+        const outcome = outcomes.at(-1);
+        let status: unknown;
+        try { if (outcome?.name === "ruf_an") status = JSON.parse(outcome.ergebnis)?.status; }
+        catch { /* Missing structured result is not proof of dispatch. */ }
+        lastRound = status === "started"
+          ? (language === "en" ? "Call initiated. Connection not confirmed." : "Anruf gestartet. Die Verbindung ist noch nicht bestätigt.")
+          : status === "blocked"
+            ? (language === "en" ? "Call blocked. Check the work steps." : "Anruf blockiert. Details findest du in den Arbeitsschritten.")
+            : (language === "en" ? "Call status unclear. Check call history before retrying." : "Anrufstatus unklar. Prüfe vor einem neuen Versuch die Anrufliste.");
+        stillWorking = false;
+        break;
+      }
       const answers = toolMessages.map(message => String(message.content ?? ""));
       const failures = answers.map(text => isFailure(text));
       // Measure time after tool execution so a slow tool cannot leave a stale deadline hint.
@@ -971,15 +900,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       jobStatus("abgebrochen");
       workProgressStatus("cancelled");
       stopWishes.delete(convId);
-      if (draft || stepsValue.length) {
-        await db.insert(messages).values({
-          conversationId: convId,
-          role: "assistant",
-          content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(
-            imageMissing ? withImageOmission(draft, sentImage) : draft,outcomes,"",receiptBook)),
-          steps: stepsValue.length ? stepsValue : null,
-        });
-      }
+      // Persist the stop even before the first token or tool step.
+      await db.insert(messages).values({
+        conversationId: convId,
+        role: "assistant",
+        content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(
+          imageMissing ? withImageOmission(draft, sentImage) : draft,outcomes,"",receiptBook)),
+        steps: stepsValue.length ? stepsValue : null,
+      });
       logger.info({ conversationId: convId, usedTools }, "Chat stopped by the operator");
     };
     if (stoppedValue()) return await saveStoppedTurn();
@@ -1035,7 +963,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let fullResponse = interrupted ? checkFinalAnswer(interrupted, outcomes,"",receiptBook) : "";
     if (completion) {
       try {
-        const polished = hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
+        const polished = req.body.freigabe != null && (!approved || approved.tool === "ruf_an") || hasVideo || loop.remainingMs() < 15000 ? completion : await withChatCancellation(convId, signal => renderLukasVoice({
           signal,
           systemPrompt,
           conversation: convo,
@@ -1121,6 +1049,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     if (heartbeat) clearInterval(heartbeat);
     // Must happen in the middle of the train in the event of a crash, otherwise the conversation is
     // considered busy forever and the client asks for eternally.
+    releaseTurn?.();
     if (runningId !== null) runningTurns.delete(runningId);
   }
 }));

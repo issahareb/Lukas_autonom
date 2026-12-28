@@ -2,18 +2,31 @@
 
 [English](README.md) · Deutsch
 
-L.U.K.A.S. ist ein selbst gehosteter KI-Agent für wiederkehrende Aufgaben.
-Du gibst ihm ein Ziel, verbindest ein Modell und legst fest, was du freigeben
-willst. Er kann Antworten nachverfolgen, Dokumente bearbeiten und Kundenanfragen
-im Chat oder am Telefon betreuen. Im Dashboard siehst du Aktionen, Kosten
-und anstehende Entscheidungen.
+**Ein selbst gehosteter KI-Assistent für Kundenanfragen und Aufgaben, die regelmäßig anfallen.**
+L.U.K.A.S. nimmt Anrufe entgegen, prüft Dokumente und bereitet Antworten vor.
+Du wählst das Modell und legst fest, welche Aktionen eine Freigabe brauchen.
+Im Dashboard siehst du die Kosten und offenen Entscheidungen.
 
 > **Beispiel** · „Gleiche jeden Montag offene Anfragen mit unserer Preisliste ab.
 > Entwirf Antworten, markiere fehlende Preise und warte vor jeder E-Mail auf meine Freigabe.“
 
+**Erster Start** · [Installationshilfe herunterladen](https://raw.githubusercontent.com/issahareb/Lukas_autonom/main/docs/operations/install.html) und lokal im Browser öffnen.
+Wähle den Zugriff und kopiere den passenden Befehl für [Docker](#betrieb).
+[Telegram für den privaten Chat einrichten](docs/operations/telegram.md) (optional).
+
 Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max und gemieteten Servern.
 
 [Installation](#betrieb) · [Funktionen](#was-er-kann) · [Ergebnisse](#benchmark-ergebnisse) · [Unabhängige Prüfung](#unabhängige-prüfung) · [Grenzen](#aktuelle-grenzen)
+
+## Für unabhängige Prüfer und Pilotbetriebe
+
+**Fraunhofer FIT und andere Prüfstellen** · [Prüfvorschlag als PDF auf Deutsch](docs/evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](docs/evaluation/LUKAS-Evaluation-EN.pdf)
+
+**Technische Prüfer** · [Prüfkit mit Protokollen und leeren Bewertungsbögen](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [Prüfablauf und Grenzen](docs/evaluation/README.de.md)
+
+**Pilotbetriebe** · [Mit Zeitaufwand, Fehlern und Kosten den betrieblichen Nutzen prüfen](docs/engineering/BUSINESS-PILOT.md)
+
+Die Unterlagen stammen vom Projektteam. Eine unabhängige Beurteilung durch Fraunhofer FIT steht aus.
 
 ## Benchmark-Ergebnisse
 
@@ -116,7 +129,7 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal im Alltag
 
-- **[Plugins entdecken](artifacts/lukas-ui/PLUGINS.md).** Durchsuche das offizielle MCP-Register, prüfe die Domain und gib Werkzeuge einzeln frei. Integriert sind Metadaten aus Gmail und Drive, Higgsfield im Studio sowie Google Ads und Meta Ads. Kampagnenänderungen sind standardmäßig aus.
+- **[Plugins entdecken](artifacts/lukas-ui/PLUGINS.md).** Durchsuche das offizielle MCP-Register, prüfe die Domain und gib Werkzeuge einzeln frei. Integriert sind Metadaten aus Gmail und Drive, Higgsfield im Studio sowie Google Ads und Meta Ads. Kampagnenänderungen sind standardmäßig aus. [Google am iPhone oder PC verbinden · DE/EN](artifacts/lukas-ui/PLUGINS.md#connect-google-on-an-iphone-or-desktop).
 - **[Startseite anpassen](artifacts/lukas-ui/HOME_WIDGETS.md).** Sortiere Widgets, öffne Vorschläge und prüfe Einnahmen und Werbekennzahlen per CSV oder optionaler automatischer Übertragung. Die Karten können keine Anzeigen oder Budgets ändern.
 - **[Medien sichern oder umwandeln](docs/engineering/MEDIA-EXPORT.md).** Füge im persönlichen Chat einen öffentlichen Videolink ein oder hänge einen eigenen Clip an. Speichere das Original, MP3, M4A oder MP4 ohne Modellaufruf. Bei YouTube, TikTok und Instagram muss eine direkt zugängliche Datei zum Download freigegeben sein.
 - **[Video analysieren](docs/engineering/VIDEO-ANALYSIS.md).** Hänge im persönlichen Chat bis zu 128 MiB an. Wähle eine Bildauswahl, alle Bilder oder eine Detailansicht mit Ausschnitt. Lukas übergibt jede Tonspur vollständig und zeigt den Fortschritt für Bild und Ton. Dabei können viele kostenpflichtige Modellaufrufe entstehen.
@@ -287,6 +300,8 @@ python3 scripts/check_docs.py
 
 ## Unabhängige Prüfung
 
+[Unterlagen zur externen Evaluation](docs/engineering/FIT-REVIEW.de.md) · [Ubuntu-Dauertest](docs/engineering/UBUNTU-30-DAYS.de.md)
+
 [Benchmark per Link vorbereiten](https://issahareb.github.io/Lukas_autonom/prepare/) unter Windows, macOS und Linux.
 Der Starter lädt und prüft die Quelldateien für Claw-SWE, τ² oder WildClaw ohne
 Konto, API-Schlüssel oder Modellaufruf. Hier findest du die [Anleitung](bench/README.md)
@@ -317,8 +332,8 @@ braucht es 3 komplette Läufe mit festen Einstellungen. Echte Läufe erfordern e
   `LUKAS_BROWSER_BILDER=aus` stoppst du die Bilder. Seitentext kann den Server weiterhin verlassen.
 - **Fremdinhalte.** PostgreSQL speichert pro zuordenbarem Chat oder Auftrag
   eine Schutzmarkierung über Neustarts hinweg. Andere Kontexte teilen eine
-  Schutzmarkierung. Bestimmte Aktionen erfordern standardmäßig 30 Minuten lang
-  eine zusätzliche Freigabe. Eine lückenlose Herkunftshistorie fehlt.
+  Schutzmarkierung. Bestimmte Aktionen erfordern bei zugeordneten Chats und Aufträgen
+  ohne Zeitlimit eine zusätzliche Freigabe. Für die gemeinsame Markierung gelten standardmäßig 30 Minuten. Eine lückenlose Herkunftshistorie fehlt.
 - **Firmenwissen.** Neue Einträge und Importe sind zunächst intern. Du bestimmst,
   welche Inhalte Kunden sehen dürfen. Prüfe ältere Einträge gesondert. Bestehende
   Freigaben bleiben beim Update erhalten. Ein Widerruf wirkt für neue Anfragen.

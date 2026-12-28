@@ -13,6 +13,7 @@ import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import {verifySecurityEvents} from "../../../../lib/db/verify-security-events.mjs";
 import { privateUrl, withPostgres } from "./postgres.mjs";
 import { createActions } from "../../../../services/enterprise/actions.mjs";
 import {
@@ -155,6 +156,10 @@ async function personalBackup() {
       INSERT INTO lukas_approvals(tool,risk_tier,arguments_hash,arguments_preview,status,expires_at)
         VALUES('email_send','R2','fixture','{}','used',now()+interval '10 minutes');
     `);
+    const checkpoint=await verifySecurityEvents(db);
+    assert.equal(checkpoint.position,"2");
+    // Sent as a separate job output. Never use a checkpoint from the dump.
+    console.log("AUDIT_CHECKPOINT="+checkpoint.position+":"+checkpoint.digest);
     const expected=await inventory(db);
     const dump=pgTool("pg_dump",url,["-Fc","--no-owner","--no-privileges"]);
     await db.query("UPDATE lukas_notstopp SET aktiv=false");
@@ -163,9 +168,15 @@ async function personalBackup() {
 }
 
 async function personalRestore(data) {
+  const anchor=process.env.LUKAS_FIXTURE_ANCHOR;
+  assert.match(anchor??"",/^[1-9][0-9]{0,18}:[a-f0-9]{64}$/,"Missing audit checkpoint");
+  const [position,digest]=anchor.split(":");
+  const checkpoint={version:1,position,digest};
   await withPostgres(async (db,url)=>{
     pgTool("pg_restore",url,["--exit-on-error","--single-transaction","--no-owner","--no-privileges",
       "--dbname",new URL(url).pathname.slice(1)],Buffer.from(data.dump,"base64"));
+    assert.deepEqual(await verifySecurityEvents(db,checkpoint),checkpoint);
+    await assert.rejects(verifySecurityEvents(db,{...checkpoint,digest:"0".repeat(64)}),/Checkpoint mismatch/);
     await db.query("BEGIN READ ONLY");
     try {
       assert.deepEqual(await inventory(db),data.expected);
@@ -177,8 +188,12 @@ async function personalRestore(data) {
         (SELECT status FROM lukas_aktionen WHERE fingerabdruck='fixture') AS action,
         EXISTS(SELECT 1 FROM lukas_source_marks WHERE scope='unattributed') AS protected`);
       assert.deepEqual(state,{stopped:true,budget:0,approval:"used",delivered:false,action:"unklar",protected:true});
-      console.log("PASS Personal recovery",Object.keys(data.expected.tables).length,"tables, six safety checks");
+      assert.equal(data.expected.tables.lukas_security_events.n,Number(position));
     } finally {await db.query("ROLLBACK");}
+    // Corrupt only the disposable local fixture, after all read-only checks.
+    await db.query("DELETE FROM lukas_security_events WHERE position=$1",[position]);
+    await assert.rejects(verifySecurityEvents(db,checkpoint),/Missing checkpoint/);
+    console.log("PASS Personal recovery",Object.keys(data.expected.tables).length,"tables, six safety checks, separate checkpoint, mismatch and truncation detected");
   },{migrate:false});
 }
 

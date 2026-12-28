@@ -230,6 +230,16 @@ try{
           }
           return route.fulfill({json:path.endsWith("/wartet") ? {meldungen:[notice],freigaben:[],gesamt:{meldungen:1,freigaben:0}} : [notice]});
         });
+        // A notification opens a new document. Pause its entrance before
+        // the application mounts so both endpoints are checked at any speed.
+        await page.addInitScript(()=>{
+          document.addEventListener("readystatechange",()=>{
+            const style=document.createElement("style");
+            style.id="audit-first-frame";
+            style.textContent='[role="dialog"][data-state="open"] { animation-play-state: paused !important; }';
+            document.head.append(style);
+          },{once:true});
+        });
         await page.goto(base+screen);
         const link=page.getByRole("link",{name:de ? "SMS prüfen" : "Review SMS", exact:true});
         await link.waitFor();
@@ -247,6 +257,9 @@ try{
           assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
           assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
         };
+        await within();
+        await page.locator("#audit-first-frame").evaluate(el=>el.remove());
+        await dialog.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
         await within();
         await button.click();
         await dialog.getByText(de ? /Status unverändert/ : /Status unchanged/).waitFor();

@@ -28,7 +28,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@types/ssh2": "^1.15.5",
     "@workspace/api-zod": "*",
     "@workspace/db": "*",
     "@workspace/integrations-openai-ai": "*",
@@ -61,6 +60,7 @@
     "@types/node": "^25.3.3",
     "@types/nodemailer": "^7.0.12",
     "@types/pg": "^8.20.0",
+    "@types/ssh2": "^1.15.5",
     "@types/ws": "^8.18.2",
     "c8": "^12.0.0",
     "esbuild": "^0.28.2",
