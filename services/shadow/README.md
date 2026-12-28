@@ -1,17 +1,30 @@
-# L.U.K.A.S. Desktop Preview
+# L.U.K.A.S. Desktop for Windows x64
 
-Windows x64. ZIP vollständig entpacken und LUKAS.exe als normaler Benutzer starten. Der Standardbrowser öffnet eine lokale Seite. Im leeren Testdesktop „Editor öffnen“ ausprobieren. Für Sprache ein funktionierendes Windows-Mikrofon und einen Browser mit deutscher Web Speech API verwenden. „Mikrofon starten“, „Lukas öffne Editor“, dann „Lukas schreibe Hallo Issa“. Bei unterbrochener Erkennung Mikrofon erneut starten. Für andere Programme „Lukas Suche“, „Lukas schreibe Word“, Treffer prüfen, „Lukas Enter“. Bei aktivem Programm „Lukas Taste Steuerung S“, „Lukas rechts 100“ oder „Lukas Klick“. Immer nur einen Befehl sprechen und das Ergebnis prüfen.
+[German quick start and safety notes](README.de.md)
 
-Strg+Alt+F8 oder Schließen der Konsole beendet den Prozess. Schließen des Browser-Tabs reicht nicht. Automatisches Ende nach 10 Minuten. Keine erhöhten Rechte. Keine Passwörter diktieren. Browser-Spracherkennung kann Audiodaten an Anbieter senden. Andere Personen und Hintergrundton können Befehle auslösen. Keine automatische Bildschirmanalyse. Vorher ungesicherte Dokumente schließen. Nicht auf produktiven Geräten einsetzen.
+Test on a personal, disposable Windows 10 or 11 desktop without elevated rights. The executable starts a private loopback panel in the default browser. Do not share the launch URL. Stop with Ctrl+Alt+F8, the stop button or the console. Closing a tab does not stop the process. The session ends after ten minutes. The preview has no automatic screen interpretation.
 
-## Optionaler Einzelbenutzer-Test
-Nur auf eigener vertrauenswürdiger HTTPS-Instanz mit einer API-Replik, LUKAS_API_TOKEN und LUKAS_SHADOW=1. Frontend und API aus demselben Branch bereitstellen. Auf dem Handy angemeldet /desktop öffnen. Kopplung starten und innerhalb von 90 Sekunden Adresse und Einmalcode auf dem PC eingeben. Dialog prüfen. Server und eingeloggter Bediener können den PC über Tastatur und Maus weitreichend steuern. Nur eigene Server koppeln. Keine Warteschlange, kein automatisches Wiederholen. Weiterleitung bestätigt keine Ausführung. Keine Integration in den normalen KI-Chat. Sitzungsende am PC kontrollieren.
+## Verify locally
 
-## Build
-Go 1.24.4, im Verzeichnis services/shadow unter Linux:
+- Start Calculator and Notepad, then refresh windows. A launch request only confirms handoff. Select a visible window, maximize, minimize, restore and bring it forward. Windows can deny focus. Selections expire after two minutes or a refresh.
+- Create Test.txt, copy it to Second.txt, then rename that copy to Third.txt. Check the content in Explorer. Existing names must be rejected. Local file operations are limited to small UTF-8 .txt files and one subdirectory in the user profile's Lukas Workspace. Rename uses an exclusive hard link and removal of the earlier name on a compatible filesystem. An interruption may leave both names.
+- Optional German voice input can send audio to the browser provider. Never dictate secrets. Local mouse and keyboard commands require a separate 60-second grant. Switch to an empty editor before dictating “Lukas schreibe Hallo”. These actions affect the foreground window and pointer and can reach beyond the file workspace. Keep other voices and untrusted audio away. Say “Lukas Eingabe sperren” to disarm.
+
+## Optional relay
+
+Disabled by default. Requires a single trusted API replica with LUKAS_API_TOKEN and LUKAS_SHADOW=1, the matching dashboard at /desktop and HTTPS. Use a fresh code within 90 seconds, verify the host and confirm on the PC. This build only accepts fixed launch commands and selected-window requests after local confirmation. It does not send titles or file contents through the relay. The controller may request a stop. A relayed message is not a receipt. Do not enable the relay for older clients that allowed unrestricted remote input. Pairing is unnecessary for the standalone test.
+
+## Build and verify
+
+Use Go 1.25 or newer. From services/shadow run:
 
     go test ./...
     GOOS=windows GOARCH=amd64 go vet ./...
-    GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o LUKAS.exe .
+    GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags="-s -w" -o LUKAS.exe .
 
-Relay-Test im Repository nach npm ci mit Node 24: node services/shadow/relay.test.mjs
+With npm ci in the repo root, use Node 24 and Playwright Chromium for the local tests:
+
+    node --import tsx services/shadow/relay.test.mjs
+    node --test services/shadow/panel.test.mjs
+
+The panel tests use synthetic Windows responses. They do not prove native input, Windows focus, installed application availability, microphone behavior or hotkey delivery through Shadow. Verify these on the actual PC before relying on them.

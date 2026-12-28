@@ -5,6 +5,19 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "Nur mit deinem eigenen PC koppeln. Programmstarts und Fensteraktionen am PC bestätigen. Gesprochene Befehle sind auf Deutsch. Der Browser kann Sprache online verarbeiten.": "Pair only with your own PC. Confirm app and window requests on the PC. Voice commands use German. Your browser may process voice online.",
+  "Lukas öffne Rechner": "Lukas öffne Rechner",
+  "Kopplung beendet": "Pairing ended",
+  "Anfrage weitergeleitet. Ausführung am PC prüfen.": "Request relayed. Check the result on your PC.",
+  "Übertragung fehlgeschlagen. Auf Shadow prüfen.": "Delivery failed. Check your Shadow PC.",
+  "Spracherkennung nicht verfügbar": "Speech recognition unavailable",
+  "Desktop-Dienst nicht verfügbar": "Desktop service unavailable",
+  "Kopplung starten": "Start pairing",
+  "PC bereit": "PC ready",
+  "90 Sekunden gültig": "Valid for 90 seconds",
+  "Mikrofon aus": "Stop microphone",
+  "Mikrofon starten": "Start microphone",
+  "Verbindung beenden": "Disconnect",
   "Videoanalyse": "Review mode for video",
   "Überblick · Bildauswahl": "Overview · sampled frames",
   "Präzision · alle Bilder": "Precision · every frame",

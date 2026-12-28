@@ -5,7 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -50,13 +50,14 @@ func press(keys []uint16, unicode bool) bool {
 	}
 	return call("SendInput", uintptr(len(list)), uintptr(unsafe.Pointer(&list[0])), 40) == uintptr(len(list))
 }
-func stopKey() {
+func stopKey(ready chan<- bool) {
 	runtime.LockOSThread()
 	if call("RegisterHotKey", 0, 1, 3, 0x77) == 0 {
 		fmt.Println("Strg+Alt+F8 belegt. Abbruch.")
 		time.Sleep(5 * time.Second)
 		os.Exit(1)
 	}
+	ready <- true
 	var msg [64]byte
 	call("GetMessageW", uintptr(unsafe.Pointer(&msg)), 0, 0x312, 0x312)
 	os.Exit(0)
@@ -66,9 +67,9 @@ func perform(a action) string {
 	case "stop":
 		os.Exit(0)
 	case "open":
-		if exec.Command(os.Getenv("SystemRoot")+"\\System32\\"+a.text+".exe").Start() != nil {
-			return "Start fehlgeschlagen"
-		}
+		return launch(a.text)
+	case "window":
+		return windowAction(chosen, a.text)
 	case "find":
 		if !press([]uint16{91, 83}, false) {
 			return "Suche blockiert"
@@ -111,4 +112,22 @@ func perform(a action) string {
 	}
 	return "An Windows übergeben"
 }
-func main() { call("SetProcessDPIAware"); go stopKey(); serve() }
+
+var workspace *os.Root
+
+func main() {
+	call("SetProcessDPIAware")
+	ready := make(chan bool)
+	go stopKey(ready)
+	<-ready
+	if home, err := os.UserHomeDir(); err == nil && filepath.IsAbs(home) {
+		if root, err := os.OpenRoot(home); err == nil {
+			const name = "Lukas Workspace"
+			if err := root.Mkdir(name, 0700); (err == nil || os.IsExist(err)) && safeDir(root, name) {
+				workspace, _ = root.OpenRoot(name)
+			}
+			root.Close()
+		}
+	}
+	serve()
+}

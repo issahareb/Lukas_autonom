@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef, useState } from "react";
+import { useLanguage } from "@/lib/i18n";
 type Mic = {
   lang: string;
   continuous: boolean;
@@ -13,6 +14,7 @@ type Mic = {
   }) => void;
 };
 export default function Desktop() {
+  const { t } = useLanguage();
   const [pair, setPair] = useState({ key: "", code: "" });
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState("");
@@ -57,12 +59,12 @@ export default function Desktop() {
       if (v.closed) {
         setPair({ key: "", code: "" });
         setReady(false);
-        setMessage("Kopplung beendet");
+        setMessage(t("Kopplung beendet"));
         return;
       }
-      setMessage("Weitergeleitet · " + cmd);
+      setMessage(t("Anfrage weitergeleitet. Ausführung am PC prüfen."));
     } catch {
-      setMessage("Übertragung fehlgeschlagen. Auf Shadow prüfen.");
+      setMessage(t("Übertragung fehlgeschlagen. Auf Shadow prüfen."));
     }
   }
   function listen() {
@@ -85,35 +87,40 @@ export default function Desktop() {
       m.start();
       setListening(true);
     } catch {
-      setMessage("Spracherkennung nicht verfügbar");
+      setMessage(t("Spracherkennung nicht verfügbar"));
     }
   }
   return (
     <main className="p-6 max-w-xl mx-auto space-y-4">
       <h1 className="text-2xl">Shadow PC</h1>
       <p>
-        Nur mit deinem eigenen PC koppeln. Befehle wirken im aktiven Fenster.
-        Der Browser kann Sprache online verarbeiten.
+        {t(
+          "Nur mit deinem eigenen PC koppeln. Programmstarts und Fensteraktionen am PC bestätigen. Gesprochene Befehle sind auf Deutsch. Der Browser kann Sprache online verarbeiten.",
+        )}
       </p>
       {!pair.key ? (
         <button
           onClick={() =>
             void api("start")
               .then(setPair)
-              .catch(() => setMessage("Desktop-Dienst nicht verfügbar"))
+              .catch(() => setMessage(t("Desktop-Dienst nicht verfügbar")))
           }
         >
-          Kopplung starten
+          {t("Kopplung starten")}
         </button>
       ) : (
         <>
           <p>
             {ready
-              ? "PC bereit"
-              : location.origin + " · " + pair.code + " · 90 Sekunden gültig"}
+              ? t("PC bereit")
+              : location.origin +
+                " · " +
+                pair.code +
+                " · " +
+                t("90 Sekunden gültig")}
           </p>
           <button disabled={!ready && !listening} onClick={listen}>
-            {listening ? "Mikrofon aus" : "Mikrofon starten"}
+            {listening ? t("Mikrofon aus") : t("Mikrofon starten")}
           </button>
           <form
             onSubmit={(e) => {
@@ -121,16 +128,17 @@ export default function Desktop() {
               const field = e.currentTarget.elements.namedItem(
                 "cmd",
               ) as HTMLInputElement;
+              if (!ready) return;
               void send(field.value);
               field.value = "";
             }}
           >
             <input
               name="cmd"
-              placeholder="Lukas öffne Editor"
+              placeholder={t("Lukas öffne Rechner")}
               className="border rounded p-2 bg-transparent"
             />
-            <button disabled={!ready}> Senden</button>
+            <button disabled={!ready}>{t("Senden")}</button>
           </form>
           <button
             className="text-red-500"
@@ -139,7 +147,7 @@ export default function Desktop() {
               void send("Stopp");
             }}
           >
-            Verbindung beenden
+            {t("Verbindung beenden")}
           </button>
         </>
       )}

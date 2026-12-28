@@ -1,130 +1,589 @@
 <!doctype html>
 <html lang="de">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width, initial-scale=1"
-  /><title>L.U.K.A.S. Desktop</title>
-  <style>
-    body {
-      background: #121711;
-      color: #fafbf5;
-      font: 18px/1.55 system-ui;
-      max-width: 680px;
-      margin: 6vh auto;
-      padding: 20px;
-    }
-    button,
-    input {
-      font: inherit;
-      border: none;
-      border-radius: 12px;
-      padding: 12px;
-      margin: 5px 0;
-    }
-    button {
-      background: #cdf670;
-      cursor: pointer;
-    }
-    #end {
-      background: #ffbcab;
-    }
-    small,
-    summary {
-      color: #cdf670;
-    }
-    output {
-      display: block;
-      padding: 18px 0;
-    }
-    details {
-      border-top: 1px solid #495046;
-      padding: 18px 0;
-    }
-  </style>
-  <small>L.U.K.A.S. &nbsp; / &nbsp; DESKTOP PREVIEW</small>
-  <h1>Windows steuern</h1>
-  <p>
-    Nur in einer privaten Umgebung nutzen. Befehle wirken sofort im aktiven
-    Fenster. Die Spracherkennung deines Browsers kann Audio online verarbeiten.
-  </p>
-  <button id="voice">Mikrofon starten</button>
-  <button id="openApp">Editor öffnen</button>
-  <button id="end">Beenden</button>
-  <output id="state">Not-Aus · Strg + Alt + F8</output>
-  <details open>
-    <summary>Sprachbefehle</summary>
-    <p>
-      „Lukas öffne Editor“ · „Lukas schreibe Hallo Issa“ · „Lukas Maus rechts
-      150“ · „Lukas hoch 50“ · „Lukas Klick“ · „Lukas Doppelklick“ · „Lukas
-      scroll runter“ · „Lukas Fenster wechseln“ · „Lukas Taste Steuerung S“ ·
-      „Lukas Enter“ · „Stopp“
-    </p>
-    Andere Apps über „Lukas Suche“, Namen diktieren, Treffer prüfen und „Lukas
-    Enter“ wählen.
-  </details>
-  <details>
-    <summary>iPhone verbinden · benötigt Server-Erweiterung</summary>
-    Nur eigene L.U.K.A.S.-Adresse und selbst erzeugten Code aus /desktop
-    verwenden.<br /><input id="host" placeholder="https://…" /><input
-      id="pin"
-      placeholder="Kopplungscode"
-    /><button id="pair">Verbinden</button>
-  </details>
-  <script>
-    const key = location.hash.slice(1);
-    history.replaceState(null, "", "/");
-    const $ = (id) => document.getElementById(id),
-      info = $("state");
-    async function send(data) {
-      try {
-        let r = await fetch("/", {
-          method: "POST",
-          headers: { "X-Session": key },
-          body: JSON.stringify(data),
-        });
-        info.textContent = r.ok ? await r.text() : "Bitte EXE neu starten";
-      } catch {
-        info.textContent = "Verbindung beendet";
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lukas · Desktop</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f4f4ed;
+        color: #20251f;
+        font:
+          16px/1.48 "Segoe UI",
+          system-ui,
+          sans-serif;
+      }
+      main,
+      header,
+      footer {
+        max-width: 980px;
+        margin: auto;
+        padding: 20px;
+      }
+      header,
+      .row,
+      .status,
+      .title {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      header,
+      .title {
+        justify-content: space-between;
+      }
+      header {
+        padding-bottom: 0;
+      }
+      strong {
+        font-size: 20px;
+        letter-spacing: -0.7px;
+      }
+      b {
+        font-weight: 600;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .mark {
+        background: #242a23;
+        color: #dafa81;
+        padding: 7px 12px;
+        border-radius: 13px;
+        font-weight: bold;
+        letter-spacing: 3px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0 0 12px;
+      }
+      h1 {
+        font-size: clamp(28px, 5vw, 39px);
+        letter-spacing: -1.6px;
+        line-height: 1.15;
+      }
+      h2 {
+        font-size: 21px;
+        letter-spacing: -0.45px;
+      }
+      p,
+      small,
+      footer {
+        color: #5d645b;
+      }
+      small,
+      .hint {
+        font-size: 14px;
+      }
+      .grid,
+      .apps {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+      }
+      section,
+      details,
+      .status {
+        background: #fff;
+        border: 1px solid #e1e4da;
+        border-radius: 23px;
+        padding: 22px;
+        min-width: 0;
+        margin-bottom: 16px;
+      }
+      .hero {
+        background: #232921;
+        color: white;
+      }
+      .hero p,
+      .hero small {
+        color: #d8dfce;
+      }
+      .hero small {
+        display: block;
+        margin-top: 12px;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+        border: 1px solid #dfe3d8;
+        min-height: 44px;
+        background: white;
+        border-radius: 13px;
+        padding: 10px 14px;
+        max-width: 100%;
+      }
+      button {
+        font-weight: 600;
+        cursor: pointer;
+        background: #f5f6ef;
+        border-color: transparent;
+        font-size: 15px;
+      }
+      button:hover {
+        border-color: #717b63;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      input,
+      textarea,
+      select {
+        width: 100%;
+        margin: 5px 0 10px;
+        min-width: 0;
+        color: #1b211a;
+      }
+      input::placeholder {
+        color: #696e68;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      textarea:focus-visible {
+        outline: 3px solid #74a13c;
+      }
+      .primary {
+        background: #d6f780;
+        color: #22281c;
+      }
+      .danger {
+        background: #ffdfd8;
+        color: #832d22;
+      }
+      .status {
+        background: #ecf6d5;
+        padding: 13px 18px;
+        font-size: 15px;
+        position: sticky;
+        top: 6px;
+        z-index: 1;
+        overflow-wrap: anywhere;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 10px;
+        background: #568120;
+        flex-shrink: 0;
+      }
+      .hero input {
+        flex: 1;
+        min-width: min(100%, 200px);
+        margin: 0;
+      }
+      .apps {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 7px;
+      }
+      .apps button {
+        padding: 9px 5px;
+        overflow-wrap: anywhere;
+      }
+      summary {
+        font-weight: 600;
+        cursor: pointer;
+      }
+      details[open] summary {
+        margin-bottom: 14px;
+      }
+      .row > * {
+        flex: 1 1 auto;
+      }
+      label {
+        font-weight: 600;
+        font-size: 14px;
+      }
+      textarea {
+        display: block;
+        min-height: 120px;
+        resize: vertical;
+      }
+      .files {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+        gap: 22px;
+      }
+      #folder {
+        font-size: 14px;
+        overflow-wrap: anywhere;
+      }
+      #voice[aria-pressed="true"] {
+        background: #ffdfd8;
+      }
+      #items {
+        height: 170px;
+      }
+      #items option {
+        padding: 4px;
+      }
+      footer {
+        padding-top: 0;
+        font-size: 14px;
+      }
+      @media (max-width: 750px) {
+        .grid,
+        .files {
+          grid-template-columns: 1fr;
+          gap: 0;
+        }
+        main,
+        header,
+        footer {
+          padding: 14px;
+        }
+        section,
+        details {
+          padding: 17px;
+        }
+        header small {
+          display: none;
+        }
+        .apps button {
+          font-size: 14px;
+        }
+        header {
+          padding-bottom: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="mark" aria-hidden="true">●●</span
+        ><strong>Lukas Desktop</strong>
+      </div>
+      <div class="row">
+        <small id="clock">10:00</small
+        ><button id="end" class="danger">Stopp · Strg + Alt + F8</button>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>Dein Shadow-PC</h1>
+        <p>Probiere „Lukas öffne Rechner“ oder wähle eine Aktion unten.</p>
+        <div class="row">
+          <input
+            id="cmd"
+            aria-label="Befehl"
+            maxlength="500"
+            placeholder="Lukas öffne Paint"
+          /><button id="run" class="primary">Ausführen</button
+          ><button id="voice" class="primary" aria-pressed="false">
+            Mikrofon starten
+          </button>
+        </div>
+        <small
+          >Spracherkennung kann Audio an deinen Browseranbieter senden. Keine
+          Passwörter diktieren.</small
+        >
+      </section>
+      <div class="status">
+        <span class="dot"></span
+        ><output id="state" aria-live="polite"
+          >Lokal bereit · Sitzung endet nach zehn Minuten.</output
+        >
+      </div>
+      <div class="grid">
+        <section>
+          <h2>Programme</h2>
+          <p class="hint">
+            Direkt auf diesem PC starten. Office und Browser müssen installiert
+            sein.
+          </p>
+          <div id="apps" class="apps"></div>
+        </section>
+        <section>
+          <h2>Fenster</h2>
+          <p class="hint">
+            Liste nur auf diesem PC. Aktualisieren hebt die Auswahl auf.
+          </p>
+          <div class="row">
+            <button id="refresh">Fenster aktualisieren</button>
+          </div>
+          <select id="windows" aria-label="Zielfenster">
+            <option value="">Bitte aktualisieren</option>
+          </select>
+          <div class="row" id="actions">
+            <button data-op="focus">Anzeigen</button
+            ><button data-op="minimize">Minimieren</button
+            ><button data-op="maximize">Maximieren</button
+            ><button data-op="restore">Wiederherstellen</button>
+          </div>
+        </section>
+      </div>
+      <section>
+        <div class="title">
+          <h2>Arbeitsordner</h2>
+          <button id="folder">Im Explorer zeigen ↗</button>
+        </div>
+        <p class="hint">
+          Lukas Workspace im Benutzerprofil · Textdateien bis 32 KB · Kein
+          Überschreiben oder Löschen.
+        </p>
+        <div class="files">
+          <div>
+            <label for="items">Dateien und Ordner</label>
+            <select id="items" size="6"></select>
+            <div class="row">
+              <button id="read">Öffnen</button
+              ><button id="home">Zum Anfang</button
+              ><button id="reload">Aktualisieren</button>
+            </div>
+          </div>
+          <div>
+            <label for="name">Neuer Name ab Arbeitsordner</label>
+            <input
+              id="name"
+              placeholder="Test.txt oder Notizen/Test.txt"
+              maxlength="195"
+              autocomplete="off"
+            />
+            <label for="text">Text</label
+            ><textarea id="text" placeholder="Hallo vom Shadow-PC"></textarea>
+            <div class="row">
+              <button id="create" class="primary">Neu speichern</button
+              ><button id="mkdir">Ordner anlegen</button>
+            </div>
+            <div class="row" style="margin-top: 8px">
+              <button id="copy">Auswahl kopieren</button
+              ><button id="rename">Umbenennen</button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <details>
+        <summary>Tastatur und Maus lokal freigeben</summary>
+        <p>
+          Rohbefehle wirken im aktiven Fenster, Klicks an der aktuellen
+          Mausposition. Erst freigeben, dann zum Ziel wechseln und sprechen.
+          Beende die Freigabe mit „Lukas Eingabe sperren“.
+        </p>
+        <div class="row">
+          <button id="arm">Für 60 Sekunden freigeben</button
+          ><button id="lock">Eingabe sperren</button>
+        </div>
+        <p class="hint">
+          „Lukas schreibe Hallo“ · „Lukas Taste Steuerung S“ · „Lukas Maus
+          rechts 60“ · „Lukas Klick“ · „Lukas scroll runter“ · „Lukas Fenster
+          wechseln“
+        </p>
+      </details>
+      <details>
+        <summary>Optional mit dem iPhone koppeln</summary>
+        <p>
+          Benötigt eine eigene aktivierte Shadow-Erweiterung. Nur Programmstarts
+          und Aktionen am ausgewählten Fenster. Bestätigung am PC erforderlich.
+        </p>
+        <label for="host">Eigene Lukas-Adresse</label
+        ><input id="host" placeholder="https://…" autocomplete="off" />
+        <label for="pin">Einmalcode von /desktop</label
+        ><input
+          id="pin"
+          maxlength="16"
+          spellcheck="false"
+          autocomplete="off"
+        /><button id="pair">Verbinden</button>
+      </details>
+    </main>
+    <footer>
+      Lokaler Test · Nur in einer eigenen Sitzung verwenden. Schließen des Tabs
+      beendet die EXE nicht. Nutze Stopp oder schließe die Konsole.
+    </footer>
+    <script>
+      const key = location.hash.slice(1);
+      history.replaceState(null, "", "/");
+      const $ = (id) => document.getElementById(id),
+        info = $("state");
+      let active = false,
+        rec,
+        dir = "",
+        closed = false;
+      const until = Date.now() + 600000;
+      const say = (message) => {
+        info.textContent = message;
+      };
+      function end() {
+        closed = true;
         active = false;
         rec?.abort();
+        say("Sitzung beendet. Für eine neue Sitzung die EXE neu starten.");
+        document
+          .querySelectorAll("button,input,select,textarea")
+          .forEach((e) => (e.disabled = true));
+        $("text").value = "";
+        $("items").replaceChildren();
+        $("windows").replaceChildren();
+        $("pin").value = "";
       }
-    }
-    $("openApp").onclick = () => send({ cmd: "Lukas öffne Editor" });
-    $("end").onclick = () => send({ cmd: "Stopp" });
-    $("pair").onclick = () =>
-      send({ base: $("host").value.trim(), code: $("pin").value.trim() });
-    let active = false,
-      rec;
-    $("voice").onclick = () => {
-      if (active) {
-        active = false;
-        rec.abort();
-        return;
+      setInterval(() => {
+        const n = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+        $("clock").textContent =
+          Math.floor(n / 60) + ":" + String(n % 60).padStart(2, "0");
+      }, 1000);
+      async function send(data, quiet = false) {
+        if (closed) return;
+        try {
+          const r = await fetch("/", {
+            method: "POST",
+            headers: { "X-Session": key, "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+          });
+          if (!r.ok) {
+            say("Abgelehnt. Sitzung und Eingabe prüfen.");
+            return;
+          }
+          const v = data.op ? await r.json() : { Message: await r.text() };
+          if (!quiet && !closed) say(v.Message);
+          return v;
+        } catch {
+          end();
+        }
       }
-      const R = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!R) {
-        info.textContent = "Keine Spracherkennung in diesem Browser.";
-        return;
+      const command = (cmd) => send({ cmd });
+      $("run").onclick = () => command($("cmd").value.trim());
+      $("cmd").onkeydown = (e) => {
+        if (e.key === "Enter" && !e.repeat) $("run").click();
+      };
+      $("end").onclick = () => {
+        command("Stopp");
+        end();
+      };
+      for (const [id, title] of Object.entries({
+        notepad: "Editor",
+        calc: "Rechner",
+        mspaint: "Paint",
+        explorer: "Explorer",
+        charmap: "Zeichentabelle",
+        magnify: "Lupe",
+        word: "Word",
+        excel: "Excel",
+        powerpoint: "PowerPoint",
+        edge: "Edge",
+        chrome: "Chrome",
+        firefox: "Firefox",
+      })) {
+        const b = document.createElement("button");
+        b.textContent = title;
+        b.onclick = () => send({ op: "launch", name: id });
+        $("apps").append(b);
       }
-      rec = new R();
-      rec.lang = "de-DE";
-      rec.continuous = true;
-      rec.onstart = () => {
-        active = true;
-        info.textContent = "Hört zu …";
-        $("voice").textContent = "Mikrofon aus";
+      $("refresh").onclick = async () => {
+        const v = await send({ op: "windows" });
+        $("windows").replaceChildren(new Option("Fenster wählen", ""));
+        for (const w of v?.Windows || [])
+          $("windows").add(new Option(w.Title, w.ID));
       };
-      rec.onend = () => {
-        active = false;
-        $("voice").textContent = "Mikrofon starten";
+      $("windows").onchange = () =>
+        send({ op: "select", window: $("windows").value });
+      for (const b of document.querySelectorAll("[data-op]"))
+        b.onclick = () =>
+          send({ op: b.dataset.op, window: $("windows").value });
+      $("folder").onclick = () => send({ op: "launch", name: "workspace" });
+      async function list(name = "", quiet = false) {
+        const v = await send({ op: "list", name }, quiet);
+        if (!v?.Items || closed) return;
+        dir = name;
+        $("items").replaceChildren();
+        for (const f of v.Items) {
+          const item = new Option(
+            (f.Folder ? "▸ " : "") + f.Name,
+            (dir ? dir + "/" : "") + f.Name,
+          );
+          item.dataset.folder = String(f.Folder);
+          $("items").add(item);
+        }
+        if (!v.Items.length) {
+          const empty = new Option("Noch keine Textdateien", "");
+          empty.disabled = true;
+          $("items").add(empty);
+        }
+      }
+      $("read").onclick = async () => {
+        let file = $("items").selectedOptions[0];
+        if (!file?.value)
+          return say("Bitte eine Datei oder einen Ordner wählen.");
+        if (file.dataset.folder === "true") return list(file.value);
+        if ($("text").value && !confirm("Textfeld durch Dateiinhalt ersetzen?"))
+          return;
+        const v = await send({ op: "read", name: file.value });
+        if (v?.Message === "Lokal gelesen.") {
+          $("text").value = v.Content;
+          $("name").value = file.value;
+        }
       };
-      rec.onerror = (e) => (info.textContent = "Mikrofon · " + e.error);
-      rec.onresult = (e) => {
-        for (let i = e.resultIndex; i < e.results.length; i++)
-          if (e.results[i].isFinal)
-            send({ cmd: e.results[i][0].transcript.trim() });
+      $("items").ondblclick = () => $("read").click();
+      $("home").onclick = () => list();
+      $("reload").onclick = () => list(dir);
+      for (const op of ["create", "copy", "mkdir", "rename"])
+        $(op).onclick = async () => {
+          const to = $("name").value.trim(),
+            name = $("items").value;
+          if (!to) return say("Neuen Namen eingeben.");
+          if (["copy", "rename"].includes(op) && !name)
+            return say("Datei auswählen.");
+          if (op === "rename" && !confirm(name + " → " + to + "?")) return;
+          await send(
+            op === "create" || op === "mkdir"
+              ? { op, name: to, text: op === "create" ? $("text").value : "" }
+              : { op, name, to },
+          );
+          await list(dir, true);
+        };
+      $("arm").onclick = () => send({ op: "arm" });
+      $("lock").onclick = () => send({ op: "lock" });
+      $("pair").onclick = () => {
+        send({ base: $("host").value.trim(), code: $("pin").value.trim() });
+        $("pin").value = "";
       };
-      rec.start();
-    };
-  </script>
+      $("voice").onclick = () => {
+        if (active) {
+          rec.abort();
+          return;
+        }
+        const R = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!R)
+          return say(
+            "Spracherkennung nicht verfügbar. Verwende den Textbefehl.",
+          );
+        rec = new R();
+        rec.lang = "de-DE";
+        rec.continuous = true;
+        rec.onstart = () => {
+          active = true;
+          say("Hört zu …");
+          $("voice").textContent = "Mikrofon aus";
+          $("voice").setAttribute("aria-pressed", "true");
+        };
+        rec.onend = () => {
+          active = false;
+          $("voice").textContent = "Mikrofon starten";
+          $("voice").setAttribute("aria-pressed", "false");
+        };
+        rec.onerror = (e) => {
+          if (!closed) say("Mikrofon · " + e.error);
+        };
+        rec.onresult = (e) => {
+          for (let i = e.resultIndex; i < e.results.length; i++)
+            if (e.results[i].isFinal)
+              command(e.results[i][0].transcript.trim());
+        };
+        rec.start();
+      };
+      list("", true);
+    </script>
+  </body>
 </html>

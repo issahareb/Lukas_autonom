@@ -11,3 +11,17 @@ func TestVoice(t *testing.T) {
 		}
 	}
 }
+
+func TestScope(t *testing.T) {
+	for s, kind := range map[string]string{"Lukas öffne Explorer": "open", "Lukas starte Word": "open", "Lukas öffne Arbeitsordner": "open", "Lukas Fenster minimieren": "window", "Lukas Fenster anzeigen": "window", "Lukas Fenster wiederherstellen": "window", "Lukas Fenster maximieren": "window", "Lukas Eingabe sperren": "lock", "Lukas Stop": "stop"} {
+		a := parse(s)
+		if a.kind != kind || needsArm(a) || remoteAllowed(a) != (kind == "open" || kind == "window") {
+			t.Error(s)
+		}
+	}
+	for _, s := range []string{"Lukas Taste Enter", "Lukas schreibe Hallo", "Lukas links", "Lukas Klick", "Lukas scroll hoch", "Lukas öffne nichtInstalliert"} {
+		if a := parse(s); remoteAllowed(a) || !needsArm(a) {
+			t.Error(s)
+		}
+	}
+}

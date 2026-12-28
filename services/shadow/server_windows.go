@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 //go:embed index.html
 var page string
 var busy sync.Mutex
+var armedUntil time.Time
 
 func run(cmd string) string {
 	a := parse(cmd)
@@ -30,8 +32,45 @@ func run(cmd string) string {
 		return "Beschäftigt"
 	}
 	defer busy.Unlock()
+	if a.kind == "lock" {
+		armedUntil = time.Time{}
+		return "Eingabe gesperrt."
+	}
+	if needsArm(a) && !time.Now().Before(armedUntil) {
+		return "Bitte Tastatur und Maus am PC für 60 Sekunden freigeben."
+	}
 	return perform(a)
 }
+func localAction(v request) result {
+	if !busy.TryLock() {
+		return result{Message: "Beschäftigt"}
+	}
+	defer busy.Unlock()
+	switch v.Op {
+	case "arm":
+		if !consent("Tastatur und Maus für 60 Sekunden freigeben? Auch Hintergrundsprache kann Aktionen im aktiven Fenster auslösen.") {
+			return result{Message: "Freigabe abgelehnt."}
+		}
+		armedUntil = time.Now().Add(time.Minute)
+		return result{Message: "Lokale Eingabe für 60 Sekunden freigegeben."}
+	case "lock":
+		armedUntil = time.Time{}
+		return result{Message: "Eingabe gesperrt."}
+	case "launch":
+		return result{Message: launch(v.Name)}
+	case "windows":
+		return listWindows()
+	case "select", "focus", "minimize", "maximize", "restore":
+		return result{Message: windowAction(targets[v.Window], v.Op)}
+	}
+	if workspace == nil {
+		return result{Message: "Arbeitsordner nicht verfügbar."}
+	}
+	return fileAction(workspace, v)
+}
+
+var deviceKey = regexp.MustCompile("^[0-9a-f]{64}$")
+
 func remote(base, code string) {
 	client := http.Client{Timeout: 24 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	for i := 0; ; i++ {
@@ -53,14 +92,38 @@ func remote(base, code string) {
 			break
 		}
 		if i == 0 {
-			if len(v.Key) != 64 {
+			if !deviceKey.MatchString(v.Key) {
 				break
 			}
 			code = v.Key
 			continue
 		}
 		if v.Cmd != "" && time.Now().UnixMilli()-v.At < 3000 && time.Now().UnixMilli()-v.At >= -2000 {
-			fmt.Println(run(v.Cmd))
+			a := parse(v.Cmd)
+			if a.kind == "stop" {
+				os.Exit(0)
+			}
+			// The relay cannot read local files or window titles. Never translate
+			// remote input into raw pointer, keystroke or arbitrary text events.
+			if !remoteAllowed(a) {
+				fmt.Println("Nur Programmstart und Fenstersteuerung über die Kopplung.")
+				continue
+			}
+			if !busy.TryLock() {
+				continue
+			}
+			prompt := "Einmalige Anfrage vom gekoppelten Gerät:\n" + v.Cmd
+			if a.kind == "window" {
+				if !chosen.valid() {
+					busy.Unlock()
+					continue
+				}
+				prompt += "\nZielfenster: " + chosen.title
+			}
+			if consent(prompt+"\n\nDiese Aktion jetzt zulassen?") && time.Now().UnixMilli()-v.At < 30000 {
+				fmt.Println(perform(a))
+			}
+			busy.Unlock()
 		}
 	}
 	fmt.Println("Fernsteuerung beendet. Für eine neue Kopplung neu starten.")
@@ -75,6 +138,8 @@ func serve() {
 	var paired sync.Mutex
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if r.Host != l.Addr().String() {
@@ -86,13 +151,18 @@ func serve() {
 			fmt.Fprint(w, page)
 			return
 		}
-		if r.Method != "POST" || r.Header.Get("Origin") != base || r.Header.Get("X-Session") != secret {
+		if r.URL.Path != "/" || r.Method != "POST" || r.Header.Get("Origin") != base || r.Header.Get("X-Session") != secret {
 			w.WriteHeader(403)
 			return
 		}
-		var v struct{ Cmd, Base, Code string }
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&v) != nil {
+		var v request
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 200000)).Decode(&v) != nil {
 			w.WriteHeader(400)
+			return
+		}
+		if v.Op != "" {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(localAction(v))
 			return
 		}
 		if v.Cmd != "" {
@@ -109,8 +179,9 @@ func serve() {
 			return
 		}
 		origin := "https://" + u.Host
-		if !consent("Nur mit deinem eigenen LUKAS-Server verbinden! " + origin + " darf bis zu 10 Minuten Maus und Tastatur deines PCs fernsteuern. Strg+Alt+F8 beendet die App. Zulassen?") {
+		if !consent("Nur mit deinem eigenen LUKAS-Server verbinden! " + origin + " darf bis zu 10 Minuten Programmstarts und Fensteraktionen anfragen. Jede Aktion wird am PC bestätigt. Strg+Alt+F8 beendet die App. Zulassen?") {
 			paired.Unlock()
+			fmt.Fprint(w, "Kopplung abgelehnt.")
 			return
 		}
 		go remote(origin, v.Code)

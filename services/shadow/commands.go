@@ -20,7 +20,7 @@ func parse(s string) action {
 		return action{}
 	}
 	t := strings.TrimRight(strings.ToLower(s), ".!?")
-	if t == "stopp" || t == "stop" || t == "lukas stopp" {
+	if t == "lukas stop" || t == "stopp" || t == "stop" || t == "lukas stopp" {
 		return action{kind: "stop"}
 	}
 	if !strings.HasPrefix(t, "lukas ") {
@@ -28,6 +28,15 @@ func parse(s string) action {
 	}
 	t = t[6:]
 	s = s[6:]
+	if t == "" {
+		return action{}
+	}
+	if t == "eingabe sperren" {
+		return action{kind: "lock"}
+	}
+	if op := map[string]string{"fenster minimieren": "minimize", "fenster maximieren": "maximize", "fenster wiederherstellen": "restore", "fenster anzeigen": "focus"}[t]; op != "" {
+		return action{kind: "window", text: op}
+	}
 	for _, p := range []string{"schreibe ", "schreib ", "tippe "} {
 		if strings.HasPrefix(t, p) {
 			return action{kind: "type", text: s[len(p):]}
@@ -39,7 +48,7 @@ func parse(s string) action {
 			if n == "" {
 				return action{}
 			}
-			if exe := map[string]string{"editor": "notepad", "notepad": "notepad", "rechner": "calc", "taschenrechner": "calc", "paint": "mspaint"}[n]; exe != "" {
+			if exe := map[string]string{"editor": "notepad", "notepad": "notepad", "rechner": "calc", "taschenrechner": "calc", "paint": "mspaint", "explorer": "explorer", "datei-explorer": "explorer", "arbeitsordner": "workspace", "word": "word", "excel": "excel", "powerpoint": "powerpoint", "chrome": "chrome", "edge": "edge", "firefox": "firefox", "lupe": "magnify", "bildschirmlupe": "magnify", "zeichentabelle": "charmap", "bildschirmtastatur": "osk"}[n]; exe != "" {
 				return action{kind: "open", text: exe}
 			}
 			return action{kind: "find", text: n}
@@ -101,3 +110,12 @@ func parse(s string) action {
 	}
 	return action{kind: "keys", keys: seq}
 }
+
+func needsArm(a action) bool {
+	switch a.kind {
+	case "type", "keys", "wheel", "find", "move", "click":
+		return true
+	}
+	return false
+}
+func remoteAllowed(a action) bool { return a.kind == "open" || a.kind == "window" }
