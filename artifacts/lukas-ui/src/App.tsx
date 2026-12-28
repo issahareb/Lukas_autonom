@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import Desktop from "./pages/desktop";
 import { Suspense, lazy, useEffect } from "react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
@@ -73,6 +74,7 @@ function Router() {
       >
       <Switch>
         <Route path="/" component={Dashboard} />
+        <Route path="/desktop" component={Desktop} />
         <Route path="/chat" component={Chat} />
         <Route path="/memory" component={Memory} />
         <Route path="/gehirn" component={Brain} />

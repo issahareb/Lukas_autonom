@@ -1,0 +1,24 @@
+name: Shadow desktop checks
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/shadow-windows.yml"
+      - "services/shadow/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: services/shadow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: go version
+      - run: go vet ./...
+      - run: go test -count=1 -v -timeout 60s ./...
+      - run: go build -buildvcs=false -trimpath -ldflags="-s -w" -o "$env:RUNNER_TEMP\LUKAS.exe" .
