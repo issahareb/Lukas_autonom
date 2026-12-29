@@ -5093,6 +5093,181 @@ export const useShowWalletEntry = <TError = ErrorType<void>,
       return useMutation(getShowWalletEntryMutationOptions(options), queryClient);
     }
 
+export const getListPublicSourcesUrl = () => {
+
+
+
+
+  return `/api/lukas/firmenwissen/quellen`
+}
+
+/**
+ * @summary List the websites and the GitHub profile the visitor chat reads by itself
+ */
+export const listPublicSources = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getListPublicSourcesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPublicSourcesQueryKey = () => {
+    return [
+    `/api/lukas/firmenwissen/quellen`
+    ] as const;
+    }
+
+
+export const getListPublicSourcesQueryOptions = <TData = Awaited<ReturnType<typeof listPublicSources>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicSources>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPublicSourcesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPublicSources>>> = ({ signal }) => listPublicSources({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPublicSources>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPublicSourcesQueryResult = NonNullable<Awaited<ReturnType<typeof listPublicSources>>>
+export type ListPublicSourcesQueryError = ErrorType<void>
+
+
+export function useListPublicSources<TData = Awaited<ReturnType<typeof listPublicSources>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicSources>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPublicSources>>,
+          TError,
+          Awaited<ReturnType<typeof listPublicSources>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPublicSources<TData = Awaited<ReturnType<typeof listPublicSources>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicSources>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPublicSources>>,
+          TError,
+          Awaited<ReturnType<typeof listPublicSources>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPublicSources<TData = Awaited<ReturnType<typeof listPublicSources>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicSources>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List the websites and the GitHub profile the visitor chat reads by itself
+ */
+
+export function useListPublicSources<TData = Awaited<ReturnType<typeof listPublicSources>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPublicSources>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPublicSourcesQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getRefreshPublicSourcesUrl = () => {
+
+
+
+
+  return `/api/lukas/firmenwissen/quellen/pruefen`
+}
+
+/**
+ * @summary Read all public sources now
+ */
+export const refreshPublicSources = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getRefreshPublicSourcesUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getRefreshPublicSourcesMutationKey = () => ['refreshPublicSources'] as const;
+
+export const getRefreshPublicSourcesMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refreshPublicSources>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof refreshPublicSources>>, TError,void, TContext> => {
+
+const mutationKey = getRefreshPublicSourcesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof refreshPublicSources>>, void> = () => {
+
+
+          return  refreshPublicSources(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RefreshPublicSourcesMutationResult = NonNullable<Awaited<ReturnType<typeof refreshPublicSources>>>
+
+    export type RefreshPublicSourcesMutationError = ErrorType<void>
+
+
+    /**
+ * @summary Read all public sources now
+ */
+export const useRefreshPublicSources = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof refreshPublicSources>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof refreshPublicSources>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getRefreshPublicSourcesMutationOptions(options), queryClient);
+    }
+
 export const getListFirmenwissenUrl = (params?: ListFirmenwissenParams,) => {
   const normalizedParams = new URLSearchParams();
 

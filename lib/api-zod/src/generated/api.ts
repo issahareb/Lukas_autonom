@@ -864,6 +864,18 @@ export const ShowWalletEntryResponse = zod.unknown()
 
 
 /**
+ * @summary List the websites and the GitHub profile the visitor chat reads by itself
+ */
+export const ListPublicSourcesResponse = zod.unknown()
+
+
+/**
+ * @summary Read all public sources now
+ */
+export const RefreshPublicSourcesResponse = zod.unknown()
+
+
+/**
  * @summary List company knowledge entries, optionally filtered by category
  */
 export const listFirmenwissenQueryBereichMax = 40;
