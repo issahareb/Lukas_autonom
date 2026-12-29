@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Run only on the prepared GPU Pod. Python 3.11+, standard library only."""
 import hashlib
+import hmac
 import http.client
 import json
 import math
@@ -478,6 +479,11 @@ def save_template(key,ready):
     comfy(path,workflow)
 
 
+def pairing_fingerprint(token):
+    """Public pairing identifier, derived from a random 256-bit machine key."""
+    return hmac.new(bytes.fromhex(token),b"lukas/comfy/pairing/v1","sha256").hexdigest()
+
+
 def main():
     import sys
     import signal
@@ -502,7 +508,7 @@ def main():
     ready=set()
     if interactive:
         print("Studio > Pod verbinden. Public fingerprint:",flush=True)
-        print(hashlib.sha256(token.encode()).hexdigest(),flush=True)
+        print(pairing_fingerprint(token),flush=True)
         signal.signal(signal.SIGHUP,signal.SIG_IGN)
         if os.fork():
             return
