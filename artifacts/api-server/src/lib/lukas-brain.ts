@@ -216,8 +216,8 @@ export async function runLukasTurn(opts: {
       opts.signal?.throwIfAborted();
     }
 
-    // Optional: heavy task -> Premium model (only with permission in the dashboard, never with a fixed profile).
-    const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, { fehlrunden: failedRounds, runde: i });
+    // Heavy task -> Premium model (never with a fixed profile).
+    const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, { fehlrunden: failedRounds, runde: i }, opts.quelle ?? "sonstige");
     if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Escalation to premium model");
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",

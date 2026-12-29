@@ -645,17 +645,17 @@ export const LoginLukasOpenrouterResponse = zod.unknown()
 
 
 /**
- * @summary Get heartbeat, idle schedule, premium escalation and effective settings
+ * @summary Get heartbeat, idle schedule, strongest models and effective settings
  */
 export const GetLukasBetriebResponse = zod.unknown()
 
 
 /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. Use premiumErlaubt and anbieterWechselErlaubt to control escalation.
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true).
  */
 export const UpdateLukasBetriebBody = zod.looseObject({
 
-}).describe('herzschlagMin?, ruhetaktMin?, premiumErlaubt?, anbieterWechselErlaubt?')
+}).describe('herzschlagMin?, ruhetaktMin?, premiumErlaubt?')
 
 export const UpdateLukasBetriebResponse = zod.unknown()
 

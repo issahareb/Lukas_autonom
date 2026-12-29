@@ -28,18 +28,22 @@ Without a choice in the dashboard, Lukas does not take a permanently registered 
 | General, vision | Latest medium model | gpt-6.1-terra | claude-sonnet-... |
 | reasoning, code, long_context | Latest top model (opus, pro, sol) | gpt-6.2-sol | claude-opus-... |
 
-Premium levels (Astra, Fable, Ultra, Deep Think) never select automatic, Vorschau-/Experimentalmodelle only if there is nothing stable in the level. The dashboard and the completion of the setup assistant show which model is automatically selected (Rules: `lib/lukas-core/src/model/auto-selection.ts` ).
+Premium models (Astra, Fable, Ultra, Deep Think) are never the starting choice. Preview and experimental models are used only when a level has nothing stable.
+
+For hard tasks Lukas switches to the strongest connected model for the rest of that task: after two failed rounds in a row, after an unfinished answer, or from round 25. This is on by default and can be turned off in the settings under the model choice. The provider of the normal model comes first. If it has nothing stronger, the next connected provider takes over, so task data can reach every provider you connect. `LUKAS_MODEL_PRIVACY` and `LUKAS_ROUTE_POLICY` still apply, and a model chosen by hand in the chat stays. Background work keeps to its budget.
+
+If a model finishes without text or a tool call, Lukas asks it once more. A second empty answer is reported as an error. The dashboard and the completion of the setup assistant show which model is automatically selected (Rules: `lib/lukas-core/src/model/auto-selection.ts` ).
 
 As long as no list is loaded (first seconds after launch, provider not available), the standards in the code apply:
 
 | Task | Profile | Standard | Issue incl. thinking |
 |---|---|---|---:|
 | Short questions and definitions | almost | gpt-6-luna | 2048 |
-| General conversation | General | gpt-5.6-terra | 4096 |
-| Bilder/Video/PDF | vision | gpt-5.6-terra | 4096 |
-| Analyse/Planung | reasoning | gpt-6-sol | 16384 |
-| Code/Debugging | Code code | gpt-6.1-sol | 16384 |
-| Entries over 12000 characters | long_context | gpt-6.1-sol | 16384 |
+| General conversation | General | gpt-6.1-terra | 4096 |
+| Bilder/Video/PDF | vision | gpt-6.1-terra | 4096 |
+| Analyse/Planung | reasoning | gpt-6.2-sol | 16384 |
+| Code/Debugging | Code code | gpt-6.2-sol | 16384 |
+| Entries over 12000 characters | long_context | gpt-6.2-sol | 16384 |
 
 “What is Python?” remains on Luna, “Fix the error in router.ts” goes to 6.1 Sol. Short sequels use the previous order; new topics do not inherit its expensive profile. This is a heuristic, not a quality proof. Bildern/PDFs gives priority to input capability.
 

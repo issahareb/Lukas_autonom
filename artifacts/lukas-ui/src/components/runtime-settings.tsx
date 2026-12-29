@@ -11,14 +11,14 @@ import { useLanguage, useT } from "@/lib/i18n";
 import { BUDGET_CHANGED } from "@/components/work-budget";
 
 /*
- * Operation: heartbeat, resting rate and optional premium escalation. Heartbeat = how often Lukas
+ * Operation: heartbeat, resting rate and the strongest models. Heartbeat = how often Lukas
  * looks on his own. He also automatically wakes up early when something happens and at the times of
  * his continuous performance. Rest time = how long he waits without any reason, until he continues
  * to work anyway.
  */
 export type RuntimeAnswer = {
   autonomousSpending?: "missing" | "exhausted" | "unavailable" | "local" | "available";
-  betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean; anbieterWechselErlaubt?: boolean };
+  betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
   ruhetakt: { minuten: number; quelle: "variable" | "dashboard" };
   premiumKandidaten: Record<string, string>;
@@ -97,70 +97,43 @@ function Saved({ sichtbar: visible }: { sichtbar: boolean }) {
   );
 }
 
-/** Switch under the model selection: switch to expensive models for heavy tasks. */
+/** Under the model selection: may the strongest model take over hard tasks, and when did it last. */
 export function PremiumToggle() {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set } = useRuntime();
-  const an = data?.betrieb?.premiumErlaubt ?? false;
-  const fremdAllowed = data?.betrieb?.anbieterWechselErlaubt ?? false;
+  const on = data?.betrieb?.premiumErlaubt ?? true;
   const candidates = Object.values(data?.premiumKandidaten ?? {});
   const change = data?.modellWechsel ?? [];
   return (
-    <div className="mt-5 border-t border-border/60 pt-4">
-      <div className="flex items-start gap-3">
-        <Rocket size={18} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <label htmlFor="premium-schalter" className="font-medium">{t("Switch to premium models for hard tasks")}</label>
-          <p className="text-sm text-muted-foreground">
-            {t("If the regular model fails repeatedly, leaves an answer unfinished or a task drags on, Lukas switches to the strongest model for the rest of that task. Premium models cost several times as much.")}
-          </p>
-          <AnimatePresence initial={false}>
-            {an && (
-              <motion.p className="mt-2 text-sm" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }}>
-                {candidates.length
-                  ? t("Would switch to: {modelle}", { modelle: candidates.join(", ") })
-                  : t("No premium model found yet — the model list is checked on the next refresh.")}
-              </motion.p>
-            )}
-          </AnimatePresence>
-          {an && (
-            <div className="mt-3 flex items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <label htmlFor="anbieter-schalter" className="text-sm font-medium">{t("Also switch to another provider")}</label>
-                <p className="text-sm text-muted-foreground">
-                  {t("Off: Lukas stays with the provider of the regular model, so your data goes to no one new. If that provider has no stronger model, nothing is switched.")}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Saved sichtbar={saved === "anbieter"} />
-                {saving === "anbieter" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-                <Switch id="anbieter-schalter" checked={fremdAllowed} disabled={!data || saving === "anbieter"}
-                  onCheckedChange={(v) => void set("anbieter", { anbieterWechselErlaubt: v })} />
-              </div>
-            </div>
-          )}
-          {change.length > 0 && (
-            <details className="mt-3 text-sm">
-              <summary className="cursor-pointer text-muted-foreground">{t("Recent model switches ({anzahl})", { anzahl: String(change.length) })}</summary>
-              <ul className="mt-2 space-y-1">
-                {change.map((w) => (
-                  <li key={w.zeit + w.nach} className="tabular-nums">
-                    <span className="text-muted-foreground">{new Date(w.zeit).toLocaleString()}</span>{" "}
-                    {w.von} → {w.nach}{w.anbieterGewechselt ? ` (${t("other provider")})` : ""} · {w.grund}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <Saved sichtbar={saved === "premium"} />
-          {saving === "premium" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-          <Switch id="premium-schalter" checked={an} disabled={!data || saving === "premium"}
-            onCheckedChange={(v) => void set("premium", { premiumErlaubt: v })} />
-        </div>
+    <div className="mt-5 flex items-start gap-3 border-t border-border/60 pt-4">
+      <Rocket size={18} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <label htmlFor="premium-schalter" className="font-medium">{t("Premium models for hard tasks")}</label>
+        <p className="text-sm text-muted-foreground">
+          {t("If a task gets stuck, Lukas switches to the strongest connected model until it is done. That model costs several times as much.")}
+        </p>
+        {on && candidates.length > 0 && <p className="mt-2 text-sm [overflow-wrap:anywhere]">{t("Available: {modelle}", { modelle: candidates.map((c) => c.slice(c.indexOf(":") + 1)).join(", ") })}</p>}
+        {change.length > 0 && (
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer text-muted-foreground">{t("Recent model switches ({anzahl})", { anzahl: String(change.length) })}</summary>
+            <ul className="mt-2 space-y-1">
+              {change.map((w) => (
+                <li key={w.zeit + w.nach} className="tabular-nums [overflow-wrap:anywhere]">
+                  <span className="text-muted-foreground">{new Date(w.zeit).toLocaleString(locale)}</span>{" "}
+                  {w.von} → {w.nach}{w.anbieterGewechselt ? ` (${t("other provider")})` : ""} · {w.grund}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {error && <ErrorValue text={error} />}
       </div>
-      {error && <ErrorValue text={error} />}
+      <div className="flex items-center gap-2">
+        <Saved sichtbar={saved === "premium"} />
+        {saving === "premium" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+        <Switch id="premium-schalter" checked={on} disabled={!data || saving === "premium"}
+          onCheckedChange={(v) => void set("premium", { premiumErlaubt: v })} />
+      </div>
     </div>
   );
 }
@@ -257,5 +230,4 @@ export function HeartbeatSetting() {
 
 // Preserve the existing module API for consumers.
 export type { RuntimeAnswer as BetriebAntwort };
-export { PremiumToggle as PremiumSchalter };
 export { HeartbeatSetting as HerzschlagEinstellung };

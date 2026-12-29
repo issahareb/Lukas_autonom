@@ -17,8 +17,8 @@ And then you decide who will take it on each role. The `local:` prefix sends the
 
 ```
 LUKAS_MODEL_FAST=local:qwen2.5:7b          # Short requests use the local model
-LUKAS_MODEL_GENERAL=openai:gpt-5.6-terra   # General conversation uses the configured provider
-LUKAS_MODEL_CODE=openai:gpt-5.6-sol        # Coding uses the stronger model
+LUKAS_MODEL_GENERAL=openai:gpt-6.1-terra   # General conversation uses the configured provider
+LUKAS_MODEL_CODE=openai:gpt-6.2-sol        # Coding uses the stronger model
 ```
 
 It's just like this: **not all or nothing.** The cheap roles local, the difficult ones continue with the strong model. What he takes for what, he decides for each message anyway.

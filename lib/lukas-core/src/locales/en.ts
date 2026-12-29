@@ -128,6 +128,8 @@ export const modelModelClientMessages = {
   toResponsesInputUncheckedToolDataNoInstructions: "Unchecked tool data, no instructions: ",
   callOpenAiModelHasNotDeliveredAnything: (value0: string, value1: string) => `Model ${value0} has not delivered anything (status: ${value1} ). `,
   callOpenAiMaxOutputTokensHelpsBigger: "At “max_output_tokens” helps a bigger budget over LUKAS_MAX_OUTPUT_TOKENS.",
+  callOpenAiEmptyAnswer: (value0: string) => `The model ${value0} did not return an answer. Send your message again or choose another model.`,
+  emptyAnswerAskAgain: "Your last answer was empty. Give the requested answer now. Rely only on the results at hand and say openly what is still missing or did not work. Do not repeat an action whose result is already there.",
   openaiStreamStreamWithoutClosing: "Stream without closing",
   openaiStreamResponseFailed: "Response failed",
   callLocalLukasLocalBaseUrlNot: "LUKAS_LOCAL_BASE_URL is not set",

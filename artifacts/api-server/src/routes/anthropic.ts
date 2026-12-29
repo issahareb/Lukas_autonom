@@ -589,8 +589,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       }
       const iteration = loop.nextRound();
       const route = routeNow(iteration);
-      // Heavy task and allowed by the operator: the strongest model for the rest of the train.
-      const premium = chosenModel || hasVideo ? null : escalatedRoute(route, { fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
+      // Heavy task: the strongest model for the rest of the train.
+      const premium = chosenModel || hasVideo ? null : escalatedRoute(route, { fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration }, "chat");
       if (premium) {
         const spec = `${premium.provider}:${premium.model}`;
         if (escalatedOn !== spec) {

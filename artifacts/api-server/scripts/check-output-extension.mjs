@@ -117,7 +117,41 @@ try {
     assert.equal(globalThis.__oa.length,1);
     delete process.env[key];
   }
-  console.log("PASS output limits, single retry, incomplete tools, content filters and operator caps");
+  // Completed without text or tool call: asked again exactly once, history unchanged in front.
+  const silent = { output: [{ type: "message", content: [] }], output_text: "", status: "completed" };
+  const answered = { output: [], output_text: "Erledigt.", status: "completed" };
+  const history = [...msg, { role: "assistant", content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "lies", arguments: "{}" } }] }, { role: "tool", tool_call_id: "c1", content: "Wartet auf Freigabe" }];
+  const luna = { provider: "openai", model: "gpt-6-luna", profile: "fast", reason: "Test" };
+  globalThis.__oa = [];
+  globalThis.__queue = [silent, answered];
+  r = await callLukasModel({ route: luna, messages: history });
+  assert.equal(r.content, "Erledigt.");
+  assert.equal(globalThis.__oa.length, 2);
+  const [first, second] = globalThis.__oa;
+  assert.equal(second.max_output_tokens, first.max_output_tokens);
+  assert.equal(second.input.length, first.input.length + 1);
+  assert.deepEqual(second.input.slice(0, 1), first.input.slice(0, 1));
+  assert.match(JSON.stringify(second.input.at(-1)), /war leer/);
+  // Twice empty: a clear message without the hint about the output budget, no third request.
+  globalThis.__oa = [];
+  globalThis.__queue = [silent, silent, answered];
+  await assert.rejects(callLukasModel({ route: luna, messages: history }), e => /keine Antwort geliefert/.test(e.message) && !/max_output/.test(e.message));
+  assert.equal(globalThis.__oa.length, 2);
+  // The second attempt may still ask for a tool.
+  globalThis.__oa = [];
+  globalThis.__queue = [silent, { output: [{ type: "function_call", call_id: "c2", name: "lies", arguments: "{}" }], output_text: "", status: "completed" }];
+  assert.equal((await callLukasModel({ route: luna, messages: history })).toolCalls.length, 1);
+  // Compatible servers behave the same; a second empty answer is returned as before.
+  enquiries.length = 0; answers = [["", "stop"], ["da", "stop"]];
+  assert.equal((await callLukasModel({ route: local, messages: msg })).content, "da");
+  assert.equal(enquiries.length, 2);
+  enquiries.length = 0; answers = [["", "stop"], ["", "stop"], ["zu viel", "stop"]];
+  assert.equal((await callLukasModel({ route: local, messages: msg })).content, "");
+  assert.equal(enquiries.length, 2);
+  enquiries.length = 0; answers = [["", "content_filter"]];
+  await callLukasModel({ route: local, messages: msg });
+  assert.equal(enquiries.length, 1);
+  console.log("PASS output limits, single retry, empty answers, incomplete tools, content filters and operator caps");
 } finally {
   await new Promise((r) => server.close(r));
 }

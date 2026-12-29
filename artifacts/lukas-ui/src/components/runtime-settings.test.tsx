@@ -8,7 +8,7 @@ import { serverMock } from "@/test/mock-server";
 import { LanguageProvider } from "@/lib/i18n";
 
 function stand(b: Partial<RuntimeAnswer["betrieb"]> = {}, extra: Partial<RuntimeAnswer> = {}): RuntimeAnswer {
-  const runtime = { herzschlagMin: 270, ruhetaktMin: 270, premiumErlaubt: false, ...b };
+  const runtime = { herzschlagMin: 270, ruhetaktMin: 270, premiumErlaubt: true, ...b };
   return {
     betrieb: runtime,
     herzschlag: { minuten: runtime.herzschlagMin, quelle: "dashboard" },
@@ -28,38 +28,20 @@ function server(start: RuntimeAnswer) {
   });
 }
 
-describe("Premium switches", () => {
-  it("is off by default and saves the power on", async () => {
-    const calls = server(stand());
-    render(<PremiumToggle />);
-    const toggle = await screen.findByRole("switch", { name: /Premium-Modelle wechseln/ });
-    await waitFor(() => expect(toggle).not.toBeDisabled());
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-    await userEvent.click(toggle);
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
-    expect(calls.find((r) => r.methode === "PUT")?.body).toEqual({ premiumErlaubt: true });
-    expect(await screen.findByText(/Würde wechseln auf: openai:gpt-6.3-astra/)).toBeInTheDocument();
-  });
-
-  it("Change of provider is off, own switch, and the last changes are under it", async () => {
+describe("Premium models", () => {
+  it("is on, names the models and the last switches, and can be turned off", async () => {
     const change = [{ zeit: new Date().toISOString(), von: "local:llama-4", nach: "openai:gpt-6.3-astra", grund: "2 Runden in Folge gescheitert", anbieterGewechselt: true }];
-    const calls = server(stand({ premiumErlaubt: true }, { modellWechsel: change }));
+    const calls = server(stand({}, { modellWechsel: change }));
     render(<PremiumToggle />);
-    const fremd = await screen.findByRole("switch", { name: /anderen Anbieter/ });
-    await waitFor(() => expect(fremd).not.toBeDisabled());
-    expect(fremd).toHaveAttribute("aria-checked", "false");
+    expect(await screen.findByText("Verfügbar: gpt-6.3-astra")).toBeInTheDocument();
     expect(screen.getByText(/Letzte Modellwechsel \(1\)/)).toBeInTheDocument();
     expect(screen.getByText(/local:llama-4 → openai:gpt-6.3-astra \(anderer Anbieter\)/)).toBeInTheDocument();
-    await userEvent.click(fremd);
-    await waitFor(() => expect(calls.find((r) => r.methode === "PUT")?.body).toEqual({ anbieterWechselErlaubt: true }));
-    await waitFor(() => expect(fremd).toHaveAttribute("aria-checked", "true"));
-  });
-
-  it("Without premium approval, there is no provider switch", async () => {
-    server(stand());
-    render(<PremiumToggle />);
-    await screen.findByRole("switch", { name: /Premium-Modelle wechseln/ });
-    expect(screen.queryByRole("switch", { name: /anderen Anbieter/ })).toBeNull();
+    const toggle = screen.getByRole("switch", { name: "Premium-Modelle für schwere Aufgaben" });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(calls.filter((r) => r.methode === "PUT").map((r) => r.body)).toEqual([{ premiumErlaubt: false }]);
+    expect(screen.queryByText("Verfügbar: gpt-6.3-astra")).toBeNull();
   });
 });
 
