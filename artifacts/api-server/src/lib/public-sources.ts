@@ -50,10 +50,22 @@ function shorten(text: string, limit: number): string {
   return cut.slice(0, Math.max(cut.lastIndexOf("\n"), Math.floor(limit * 0.6))).trimEnd();
 }
 
+/** The space keeps the text on both sides from forming a new comment. An unclosed comment hides the rest. */
+function withoutComments(text: string): string {
+  let result = "";
+  for (let at = 0; ;) {
+    const open = text.indexOf("<!--", at);
+    if (open < 0) return result + text.slice(at);
+    result += text.slice(at, open) + " ";
+    const close = text.indexOf("-->", open + 4);
+    if (close < 0) return result;
+    at = close + 3;
+  }
+}
+
 function plain(markdown: string, keepLinks: boolean): string {
-  return markdown
+  return withoutComments(markdown)
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u200b-\u200f\u202a-\u202e\u2060-\u2069]/g, "")
-    .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/\[([^\]\n]*)\]\(([^)\s]+)\)/g, (_match, label: string, target: string) =>
       !keepLinks || !/^https?:/.test(target) || label.replace(/\/$/, "") === target.replace(/\/$/, "")
         ? label

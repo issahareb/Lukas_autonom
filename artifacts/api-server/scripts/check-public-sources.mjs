@@ -59,7 +59,7 @@ try {
     },
   });
 
-  pages.set(site, reply("# Anna Example\n\n- [Website](https://studio.example.org/web/): from 490 €.\n- GitHub: [https://github.com/anna-example](https://github.com/anna-example)\n", { etag: 'W/"1"' }));
+  pages.set(site, reply("# Anna Example<!-- hidden <!-- note -->\n<!<!-- a -->-- kept -->\n\n- [Website](https://studio.example.org/web/): from 490 €.\n- GitHub: [https://github.com/anna-example](https://github.com/anna-example)\n", { etag: 'W/"1"' }));
   pages.set(github, reply(JSON.stringify([
     { name: "planner", description: "Plans [routes](https://evil.example)", language: "TypeScript", homepage: null, pushed_at: "2026-12-28T10:00:00Z", fork: false, archived: false, private: false },
     { name: "copied", description: "fork", fork: true, archived: false, private: false },
@@ -69,6 +69,8 @@ try {
   await sources.refresh();
   let facts = sources.publicFacts("en");
   assert.match(facts, /from 490 €/);
+  assert.match(facts, /<! -- kept/, "what surrounds a comment never becomes a new one");
+  assert.doesNotMatch(facts, /<!--|hidden|note/);
   assert.match(facts, /Website \(https:\/\/studio\.example\.org\/web\/\)/);
   assert.match(facts, /- planner: Plans routes \(TypeScript, 2026-12-28\)/, "the GitHub profile named on the site is followed");
   assert.doesNotMatch(facts, /SECRET|copied|archived|evil/);
