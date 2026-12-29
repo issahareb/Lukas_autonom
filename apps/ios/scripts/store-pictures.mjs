@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 // Turns the pictures of the UI tests into App Store screenshots (1206 x 2622, no transparency):
-//   node apps/ios/scripts/store-pictures.mjs <folder of the artifact iphone-pictures> <target folder>
+//   node apps/ios/scripts/store-pictures.mjs <folder of the artifacts iphone-pictures-*> <target folder>
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";

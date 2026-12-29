@@ -15,11 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  app:
-    # Xcode 26 is what the App Store requires. Macs are free for public repositories. The Intel
-    # image has the same Xcode and gets a machine when the Arm ones are all taken.
+  core:
     runs-on: macos-26-intel
-    timeout-minutes: 75
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,44 +33,62 @@ jobs:
         run: node apps/ios/scripts/store-texts.mjs
       - name: Test the core of the app
         run: swift test --package-path apps/ios/LukasKit
-      - name: Build the app and its tests
-        id: build
-        run: |
-          xcodebuild build-for-testing -project apps/ios/Lukas.xcodeproj -scheme Lukas \
-            -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build/ios \
-            CODE_SIGNING_ALLOWED=NO > build-ios.log 2>&1 || result=$?
-          grep -E "(error|warning): |\*\* " build-ios.log | sort -u | head -80 || true
-          # A crash of the compiler is not an "error:" line. The stack dump names the place.
-          grep -A 14 -E "Stack dump|LLVM ERROR|fatal error|Assertion failed" build-ios.log | cut -c1-600 | head -60 || true
-          exit "${result:-0}"
-      - name: Keep the build log
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Build for a real iPhone as the App Store gets it
+        run: bash apps/ios/scripts/build.sh device
+
+  app:
+    # Xcode 26 is what the App Store requires. Macs are free for public repositories. The Intel
+    # image has the same Xcode, but its simulator is slow, so every walk gets a Mac of its own.
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { walk: german, image: macos-26 }
+          - { walk: english, image: macos-26-intel }
+          - { walk: server, image: macos-26-intel }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: iphone-build-log
-          path: build-ios.log
-          if-no-files-found: ignore
-          retention-days: 7
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.walk == 'server'
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build Lukas
+        if: matrix.walk == 'server'
+        run: npm ci && npm run typecheck:libs && npm run build -w @workspace/api-server && npm run build:ui
+      - name: Build the app and its tests
+        run: bash apps/ios/scripts/build.sh simulator
       - name: Walk through the demo in German
+        if: matrix.walk == 'german'
         run: bash apps/ios/scripts/ui-tests.sh german de 0 DemoTests
       - name: Walk through the demo in English, dark
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: matrix.walk == 'english'
         run: bash apps/ios/scripts/ui-tests.sh english en 1 DemoTests
-      - name: Build Lukas
-        id: lukas
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        run: npm run typecheck:libs && npm run build -w @workspace/api-server && npm run build:ui
       - name: Connect the app to a real Lukas
-        if: ${{ !cancelled() && steps.lukas.outcome == 'success' }}
+        if: matrix.walk == 'server'
         run: node apps/ios/scripts/live-check.mjs -- bash apps/ios/scripts/ui-tests.sh server de 0 ServerTests
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: iphone-pictures
+          name: iphone-pictures-${{ matrix.walk }}
           path: build/pictures/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Keep the logs
+        if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iphone-logs-${{ matrix.walk }}
+          path: |
+            build/*.log
+            build/results/*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
   store:
     # App Store screenshots from the pictures of the run, with a headline.
@@ -90,7 +106,8 @@ jobs:
       - run: npm ci && npx playwright install --with-deps chromium
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
-          name: iphone-pictures
+          pattern: iphone-pictures-*
+          merge-multiple: true
           path: build/pictures
       - run: node apps/ios/scripts/store-pictures.mjs build/pictures build/store
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

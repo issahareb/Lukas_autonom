@@ -15,7 +15,8 @@ concurrency:
 jobs:
   upload:
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    # The same image as in ios.yml, where the build is known to work.
+    runs-on: macos-26-intel
     timeout-minutes: 40
     environment: app-store
     steps:

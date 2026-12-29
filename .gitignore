@@ -53,7 +53,6 @@ artifacts/lukas-ui/ui-preview/
 
 # iPhone app
 /build/
-/build-ios.log
 .build/
 xcuserdata/
 *.xcuserstate

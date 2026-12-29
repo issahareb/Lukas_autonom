@@ -9,9 +9,15 @@ results="build/results/$folder.xcresult"
 mkdir -p build/results "build/pictures/$folder"
 rm -rf "$results"
 status=0
+device="${LUKAS_SIMULATOR:-iPhone 17 Pro}"
+# The status bar as Apple shows it: 9:41, full signal, full battery. Without it the pictures still count.
+xcrun simctl bootstatus "$device" -b >/dev/null 2>&1 || true
+xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+  --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 TEST_RUNNER_LUKAS_LANGUAGE="$language" TEST_RUNNER_LUKAS_DARK="$dark" \
   xcodebuild test-without-building -project apps/ios/Lukas.xcodeproj -scheme Lukas \
-  -destination "platform=iOS Simulator,name=${LUKAS_SIMULATOR:-iPhone 17 Pro}" -derivedDataPath build/ios \
+  -destination "platform=iOS Simulator,name=$device" -derivedDataPath build/ios \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
   -only-testing:"LukasUITests/$class" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 || status=$?
 grep -E "Test Case .*(passed|failed|skipped)|error:|\*\* TEST" "build/results/$folder.log" | sed "s#$PWD/##" || true
 xcrun xcresulttool export attachments --path "$results" --output-path "build/pictures/$folder" >/dev/null || true
