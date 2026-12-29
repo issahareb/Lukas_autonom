@@ -1,12 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { authorMessages as localizedCopy } from "./locales/de.ts";
 import { authorMessages as english } from "./locales/en.ts";
 /**
- * L.U.K.A.S. creator This notice is an integral part of every installation, regardless of who runs
- * Lukas. It is available in every system prompt (private, website, WhatsApp, phone, enterprise) and
- * in the surface. The license requires it to be obtained (LICENSE, additional condition according to
- * AGPL-3.0 Section 7 b). scripts/check-author.mjs checks in the CI that it arrives everywhere.
+ * The AGPL application displays the creator in its interface and prompts
+ * under the repository NOTICE. Standalone Apache-2.0 Core users follow
+ * lib/lukas-core/LICENSE and NOTICE, with no UI or prompt requirement.
  */
 export const AUTHOR = Object.freeze({
   name: "Issa Hareb",

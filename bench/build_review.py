@@ -34,6 +34,8 @@ FILES = (
     "bench/test_prepare.py",
     "bench/test_review.py",
     "bench/test_workspace.py",
+    "lib/lukas-core/LICENSE",
+    "lib/lukas-core/NOTICE",
     "lib/lukas-core/package.json",
     "lib/lukas-core/src/agent/action-ledger.ts",
     "lib/lukas-core/src/agent/agent-loop.ts",
@@ -55,6 +57,9 @@ FILES = (
 START = """# L.U.K.A.S. independent review kit
 
 Issa Hareb (https://issahareb.me) · AGPL-3.0-only · [Source at this revision](https://github.com/issahareb/Lukas_autonom/tree/{commit})
+
+The included [Core files](lib/lukas-core/LICENSE) are separately licensed under
+Apache-2.0. See the [Core notice](lib/lukas-core/NOTICE).
 
 Read [the review guide](bench/REVIEW.md) and the
 [pinned link guide](https://github.com/issahareb/Lukas_autonom/blob/{commit}/bench/README.md).

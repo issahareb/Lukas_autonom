@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Offline distribution checks. A successful check is not legal clearance.
+import { projectLicense } from "./check-spdx.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -86,7 +87,9 @@ export function source(env = process.env) {
     );
     if (strict && url.hostname === "github.com") {
       assert(
-        /^\/[^/]+\/[^/]+\/(?:tree\/[0-9a-f]{40}\/?|archive\/[0-9a-f]{40}\.(?:tar\.gz|zip))$/.test(url.pathname),
+        /^\/[^/]+\/[^/]+\/(?:tree\/[0-9a-f]{40}\/?|archive\/[0-9a-f]{40}\.(?:tar\.gz|zip))$/.test(
+          url.pathname,
+        ),
         "Use an immutable GitHub tree or archive with the full commit SHA",
       );
     }
@@ -115,7 +118,9 @@ export function source(env = process.env) {
       "Supply a full SOURCE_COMMIT or a matching LUKAS_SOURCE_URL",
     );
   }
-  return "https://github.com/issahareb/Lukas_autonom/tree/" + (revision || "main");
+  return (
+    "https://github.com/issahareb/Lukas_autonom/tree/" + (revision || "main")
+  );
 }
 
 const supplied =
@@ -146,6 +151,11 @@ export function inventory() {
   assert.match(read("NOTICE"), /Issa Hareb/);
   for (const f of ["LICENSE", "NOTICE"])
     assert.equal(read("services/browser/" + f), read(f), f);
+  assert.equal(
+    hash(read("lib/lukas-core/LICENSE")),
+    "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+  );
+  assert.match(read("lib/lukas-core/NOTICE"), /Issa Hareb/);
   const items = [],
     texts = new Map();
   let checked = 0;
@@ -154,11 +164,10 @@ export function inventory() {
     assert.equal(lock.lockfileVersion, 3);
     for (const [dir, entry] of Object.entries(lock.packages)) {
       if (!dir.includes("node_modules/")) {
-        assert.equal(
-          json(join(base, dir, "package.json")).license,
-          "AGPL-3.0-only",
-          dir,
-        );
+        const path = join(base, dir, "package.json").replaceAll("\\", "/");
+        const expected = projectLicense(path);
+        assert.equal(json(path).license, expected, path);
+        if (!base || entry.license) assert.equal(entry.license, expected, path);
         continue;
       }
       if (entry.link) {
@@ -235,6 +244,8 @@ export function inventory() {
       "Standard Docker: FFmpeg source, patches, SHA256SUMS and Debian packaging in /usr/src/lukas/ffmpeg. System package versions in /usr/src/lukas/packages.tsv. See DISTRIBUTION.md.",
       read("NOTICE"),
       read("LICENSE"),
+      read("lib/lukas-core/NOTICE"),
+      read("lib/lukas-core/LICENSE"),
       read("artifacts/lukas-ui/public/fonts/OFL-Manrope.txt"),
       third,
       "caniuse-lite: Can I use data by Alexis Deveria and contributors, packaged by caniuse-lite. https://caniuse.com/ · https://creativecommons.org/licenses/by/4.0/",

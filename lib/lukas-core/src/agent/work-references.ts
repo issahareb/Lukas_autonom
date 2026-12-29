@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /** Exact typed references for retrieval only. They are never authority to
  * access a repository. A bare date or number is not a work item. */
 export type WorkReference = { kind: "pull" | "issue"; number: string; repository?: string };

@@ -2,6 +2,15 @@
 
 [English](README.en.md) · [Glossar](../../docs/GLOSSARY.md)
 
+## Eigenständige Nutzung
+
+Der eigene Code in diesem Ordner steht unter [Apache-2.0](LICENSE).
+[Hinweise](NOTICE) und Lizenzen der Abhängigkeiten beachten.
+Nach `npm ci` im Hauptverzeichnis erzeugt `npm run pack:core` ein
+[eigenständiges Paket](PORTABLE.md) in `dist/`. Es enthält keine AGPL-Adapter.
+Der vollständige Workspace nutzt zusätzlich die AGPL-Pakete
+`@workspace/db` und `@workspace/integrations-openai-ai`.
+
 Der gemeinsame Kern, auf dem beide Produkte aufbauen: der persönliche Lukas
 (`artifacts/api-server`) und Lukas Enterprise. Wird der Kern klüger,
 sparsamer oder selbstständiger, profitieren beide im selben Commit.

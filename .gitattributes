@@ -12,3 +12,6 @@ lib/db/migrations/meta/_journal.json text eol=lf
 # The offline checks pin these published byte streams across platforms.
 docs/benchmarks/*/*.csv text eol=lf
 docs/engineering/six-hour-checks/*.csv text eol=lf
+
+# Match the official Apache license text on Windows as well.
+lib/lukas-core/LICENSE text eol=lf

@@ -29,6 +29,8 @@ class PublicSource(unittest.TestCase):
         self.space = Path(temp.name)
 
     def test_exact_content_after_extraction_without_the_rest_of_the_product(self):
+        self.assertIn("lib/lukas-core/LICENSE", FILES)
+        self.assertIn("lib/lukas-core/NOTICE", FILES)
         name, data = archive(RELEASE)
         self.assertEqual((name, data), archive(RELEASE))
         self.assertLess(len(data), 650000)

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 // An explicit numeric offset selects one side of a daylight-saving fold.
 // An IANA wall-clock constraint also has to agree with the resulting instant.
 const validClock =

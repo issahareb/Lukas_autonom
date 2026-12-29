@@ -1,9 +1,31 @@
 # Release, sources and notices
 
-L.U.K.A.S. project code is AGPL-3.0-only. Preserve LICENSE, NOTICE and the
+The default for L.U.K.A.S. project code is AGPL-3.0-only. Preserve LICENSE, NOTICE and the
 applicable third-party notices. A successful build checks technical evidence.
 It cannot establish ownership, permissions for a second license, media rights
 or permission to remove attribution.
+
+## Choosing the right package
+
+| Use | License for original project code |
+|---|---|
+| Embed the [portable modules](lib/lukas-core/PORTABLE.md) in your own product | [Apache-2.0](lib/lukas-core/LICENSE) with [Core NOTICE](lib/lukas-core/NOTICE) |
+| Use original files in lib/lukas-core separately | Apache-2.0. Check imported dependencies separately |
+| Run or distribute the full Personal or Enterprise application | [AGPL-3.0-only](LICENSE) with [application NOTICE](NOTICE) |
+
+The two workspace adapters for the database and model client remain AGPL.
+The portable build omits modules that need them and does not bundle npm
+dependencies. A combined application does not become Apache-licensed by
+importing the Core. Earlier grants remain in effect. Third-party terms,
+trademarks and media rights are unchanged.
+
+Apache-2.0 permits proprietary integrations. Section 3 grants patent rights
+only for the claims described there and includes a termination provision.
+Follow section 4 when redistributing, including for notices and changed files.
+No in-product credit line is required by the standalone Core. Paid hosting
+and support are possible under the AGPL. Under section 13, modified network
+applications must prominently offer their corresponding source to remote
+users at no charge. Charging for access does not remove that obligation.
 
 ## Running with video
 

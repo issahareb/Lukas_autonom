@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 // Only fixed messages cross the API boundary. Provider bodies may echo prompts or credentials.
 const hints = {
   billing: "Der Anbieter meldet zu wenig API-Guthaben oder ein erreichtes Ausgabenlimit. Prüfe im richtigen Projekt die Abrechnung. Lade Guthaben auf oder lass das Limit anpassen. Bei verwaltetem Zugang hilft dein Admin.",

@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { withHeader } from "./check-spdx.mjs";
+import { withHeader, projectLicense } from "./check-spdx.mjs";
 import { licenseFor, source } from "./licenses.mjs";
 
 const packages = JSON.parse(
@@ -66,7 +66,10 @@ test("Railway and Docker builds link the exact revision and preserve custom sour
     GITHUB_SHA: "c".repeat(40),
   };
   assert.equal(source(railway), base + sha);
-  assert.equal(source({ ...railway, SOURCE_COMMIT: "b".repeat(40) }), base + "b".repeat(40));
+  assert.equal(
+    source({ ...railway, SOURCE_COMMIT: "b".repeat(40) }),
+    base + "b".repeat(40),
+  );
   const fork = { ...railway, RAILWAY_GIT_REPO_OWNER: "other" };
   assert.throws(() => source(fork), /LUKAS_SOURCE_URL/);
   const url = "https://example.org/source/v2.tar.gz";
@@ -75,7 +78,34 @@ test("Railway and Docker builds link the exact revision and preserve custom sour
   const strict = { LUKAS_REQUIRE_PINNED_SOURCE: "1" };
   assert.throws(() => source(strict));
   assert.equal(source({ ...strict, LUKAS_SOURCE_URL: base + sha }), base + sha);
-  for (const unsafe of [base + "main", url + "?token=x", "https://u:p@example.org/code", "http://example.org/code"]) {
+  for (const unsafe of [
+    base + "main",
+    url + "?token=x",
+    "https://u:p@example.org/code",
+    "http://example.org/code",
+  ]) {
     assert.throws(() => source({ ...strict, LUKAS_SOURCE_URL: unsafe }));
   }
+});
+
+test("Apache applies only inside the reviewed Core", () => {
+  for (const file of [
+    "lib/lukas-core/src/example.ts",
+    "lib/lukas-core/spend.sql",
+  ]) {
+    assert.equal(projectLicense(file), "Apache-2.0");
+    assert.match(
+      withHeader("", file, true),
+      /SPDX-License-Identifier: Apache-2.0/,
+    );
+    const foreign = "// SPDX-License-Identifier: MIT";
+    assert.equal(withHeader(foreign, file, true), foreign);
+  }
+  for (const file of [
+    "lib/lukas-core-extra/a.ts",
+    "lib/lukas-core/../db/a.ts",
+    "services/enterprise/a.ts",
+    "lib/db/a.ts",
+  ])
+    assert.equal(projectLicense(file), "AGPL-3.0-only");
 });

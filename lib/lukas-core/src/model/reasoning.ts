@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /*
  * How deeply a model thinks. Every model accepts different levels and rejects the others with an
  * error, so the levels come from the provider's own model list wherever it publishes them. Only

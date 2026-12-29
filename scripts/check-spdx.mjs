@@ -17,7 +17,11 @@ import { pathToFileURL } from "node:url";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
-const ID = "SPDX-License-Identifier: AGPL-3.0-only";
+export function projectLicense(file) {
+  return file.startsWith("lib/lukas-core/") && !file.split("/").includes("..")
+    ? "Apache-2.0"
+    : "AGPL-3.0-only";
+}
 const ENDINGS = /\.(ts|tsx|mjs|cjs|js|py|sh|css)$/;
 const EXCLUDED = [
   /\/generated\//,
@@ -58,7 +62,10 @@ export function sourceFiles() {
     ? execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0")
     : archiveFiles();
   return files.filter(
-    (d) => d && ENDINGS.test(d) && !EXCLUDED.some((m) => m.test(d)),
+    (d) =>
+      d &&
+      ((ENDINGS.test(d) && !EXCLUDED.some((m) => m.test(d))) ||
+        (d.startsWith("lib/lukas-core/") && /\.(sql|mts)$/.test(d))),
   );
 }
 export { sourceFiles as dateien, withHeader as mitKopf };
@@ -66,7 +73,7 @@ export { sourceFiles as dateien, withHeader as mitKopf };
 // Only add a license line after an explicit per-file review. Never invent
 // authorship or rewrite another license, copyright notice or generated header.
 const header =
-  /^(?:\s*(?:#|\/\/|\/\*|\*)\s*)SPDX-License-Identifier:\s*([^\s*]+)/m;
+  /^(?:\s*(?:--|#|\/\/|\/\*|\*)\s*)SPDX-License-Identifier:\s*([^\s*]+)/m;
 export function withHeader(text, file, confirmed = false) {
   if (
     !confirmed ||
@@ -75,11 +82,14 @@ export function withHeader(text, file, confirmed = false) {
     )
   )
     return text;
-  const line = /\.(sh|py)$/.test(file)
-    ? "# " + ID
-    : file.endsWith(".css")
-      ? "/* " + ID + " */"
-      : "// " + ID;
+  const ID = "SPDX-License-Identifier: " + projectLicense(file);
+  const line = file.endsWith(".sql")
+    ? "-- " + ID
+    : /\.(sh|py)$/.test(file)
+      ? "# " + ID
+      : file.endsWith(".css")
+        ? "/* " + ID + " */"
+        : "// " + ID;
   const lines = text.split("\n");
   // Shebang and Python encoding lines must stay first.
   let front = 0;
@@ -108,7 +118,7 @@ if (
     const source = readFileSync(file, "utf8");
     const result = withHeader(source, file, mode === "--fix" && file === owned);
     if (source !== result) writeFileSync(file, result);
-    if (result.slice(0, 600).match(header)?.[1] !== "AGPL-3.0-only")
+    if (result.slice(0, 600).match(header)?.[1] !== projectLicense(file))
       missing.push(file);
   }
   if (missing.length) {

@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 -- Provision separately per trusted database. No accounts or rates are seeded.
 BEGIN;
 CREATE TABLE lukas_spend_accounts (

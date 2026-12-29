@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /** Compact diagnostic stored with an assistant message. Never store excerpts
  * or complete URLs here. A page match does not establish that a claim is true. */
 export type CitationKind = "page" | "listing" | "data" | "unread";
