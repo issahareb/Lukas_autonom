@@ -29,7 +29,7 @@ struct HomeView: View {
                     Section {
                         Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
                         Toggle(t("Face ID before sensitive approvals", "Face ID vor heiklen Freigaben"), isOn: $app.confirmsWithFaceID)
-                        Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: remind))
+                        Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
                     } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
                         Text(t("The app looks from time to time, iOS decides when. It can take a while. The notification does not say what it is about.",
                                "Die App sieht von Zeit zu Zeit nach, wann genau, entscheidet iOS. Das kann dauern. Der Hinweis verrät nicht, worum es geht."))
