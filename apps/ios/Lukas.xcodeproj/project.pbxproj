@@ -1,0 +1,403 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4C554B41530000000000001C /* LukasKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4C554B41530000000000001B /* LukasKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		4C554B41530000000000001E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 4C554B415300000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4C554B415300000000000009;
+			remoteInfo = Lukas;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		4C554B415300000000000004 /* Lukas.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Lukas.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4C554B415300000000000005 /* LukasUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LukasUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		4C554B415300000000000008 /* Exceptions for "Lukas" folder in "Lukas" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 4C554B415300000000000009 /* Lukas */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		4C554B415300000000000006 /* Lukas */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				4C554B415300000000000008 /* Exceptions for "Lukas" folder in "Lukas" target */,
+			);
+			path = Lukas;
+			sourceTree = "<group>";
+		};
+		4C554B415300000000000007 /* LukasUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = LukasUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4C554B41530000000000000C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4C554B41530000000000001C /* LukasKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554B41530000000000000F /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		4C554B415300000000000002 = {
+			isa = PBXGroup;
+			children = (
+				4C554B415300000000000006 /* Lukas */,
+				4C554B415300000000000007 /* LukasUITests */,
+				4C554B415300000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4C554B415300000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				4C554B415300000000000004 /* Lukas.app */,
+				4C554B415300000000000005 /* LukasUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4C554B415300000000000009 /* Lukas */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4C554B415300000000000014 /* Build configuration list for PBXNativeTarget "Lukas" */;
+			buildPhases = (
+				4C554B41530000000000000B /* Sources */,
+				4C554B41530000000000000C /* Frameworks */,
+				4C554B41530000000000000D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4C554B415300000000000006 /* Lukas */,
+			);
+			name = Lukas;
+			packageProductDependencies = (
+				4C554B41530000000000001B /* LukasKit */,
+			);
+			productName = Lukas;
+			productReference = 4C554B415300000000000004 /* Lukas.app */;
+			productType = "com.apple.product-type.application";
+		};
+		4C554B41530000000000000A /* LukasUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4C554B415300000000000017 /* Build configuration list for PBXNativeTarget "LukasUITests" */;
+			buildPhases = (
+				4C554B41530000000000000E /* Sources */,
+				4C554B41530000000000000F /* Frameworks */,
+				4C554B415300000000000010 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4C554B41530000000000001D /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				4C554B415300000000000007 /* LukasUITests */,
+			);
+			name = LukasUITests;
+			productName = LukasUITests;
+			productReference = 4C554B415300000000000005 /* LukasUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		4C554B415300000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					4C554B415300000000000009 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					4C554B41530000000000000A = {
+						CreatedOnToolsVersion = 26.6;
+						TestTargetID = 4C554B415300000000000009;
+					};
+				};
+			};
+			buildConfigurationList = 4C554B415300000000000011 /* Build configuration list for PBXProject "Lukas" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				de,
+				Base,
+			);
+			mainGroup = 4C554B415300000000000002;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4C554B41530000000000001A /* XCLocalSwiftPackageReference "LukasKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4C554B415300000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4C554B415300000000000009 /* Lukas */,
+				4C554B41530000000000000A /* LukasUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		4C554B41530000000000000D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554B415300000000000010 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		4C554B41530000000000000B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C554B41530000000000000E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4C554B41530000000000001D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4C554B415300000000000009 /* Lukas */;
+			targetProxy = 4C554B41530000000000001E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		4C554B415300000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = NO;
+				MARKETING_VERSION = 1.0.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		4C554B415300000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = NO;
+				MARKETING_VERSION = 1.0.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		4C554B415300000000000015 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Lukas/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "L.U.K.A.S.";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes photos for the chat and scans the code from your dashboard.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = digital.hareb.lukas;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+			};
+			name = Debug;
+		};
+		4C554B415300000000000016 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Lukas/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "L.U.K.A.S.";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The camera takes photos for the chat and scans the code from your dashboard.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = digital.hareb.lukas;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+			};
+			name = Release;
+		};
+		4C554B415300000000000018 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = digital.hareb.lukas.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Lukas;
+			};
+			name = Debug;
+		};
+		4C554B415300000000000019 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = digital.hareb.lukas.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Lukas;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		4C554B415300000000000011 /* Build configuration list for PBXProject "Lukas" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4C554B415300000000000012 /* Debug */,
+				4C554B415300000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4C554B415300000000000014 /* Build configuration list for PBXNativeTarget "Lukas" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4C554B415300000000000015 /* Debug */,
+				4C554B415300000000000016 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		4C554B415300000000000017 /* Build configuration list for PBXNativeTarget "LukasUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4C554B415300000000000018 /* Debug */,
+				4C554B415300000000000019 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		4C554B41530000000000001A /* XCLocalSwiftPackageReference "LukasKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = LukasKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		4C554B41530000000000001B /* LukasKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = LukasKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 4C554B415300000000000001 /* Project object */;
+}

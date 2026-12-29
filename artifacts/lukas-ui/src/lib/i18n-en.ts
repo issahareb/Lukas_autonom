@@ -2841,6 +2841,12 @@ export const EN: Record<string, string> = {
   "Öffnet ein Gespräch. Lukas kennt diese Meldung schon, und sie bleibt, wie sie ist.": "Opens a conversation. Lukas already knows this notification, and it stays as it is.",
   "Rückfrage: {v1}": "Question: {v1}",
   "Ungültige Meldung.": "Invalid notification.",
+  "iPhone-App": "iPhone app",
+  "Chat, Freigaben und Not-Stopp auf deinem Handy. Wähle in der App „Meinen Lukas verbinden“ und scanne den Code.": "Chat, approvals and the emergency stop on your phone. In the app choose “Connect my Lukas” and scan the code.",
+  "Der Code enthält deinen Zugangscode. Zeig ihn niemandem. Er verschwindet nach einer Minute.": "The code contains your access code. Show it to nobody. It disappears after a minute.",
+  "Code ausblenden": "Hide code",
+  "Code für die iPhone-App": "Code for the iPhone app",
+  "Dieses Dashboard läuft ohne Zugangscode. Setze LUKAS_API_TOKEN, um die App zu verbinden.": "This dashboard runs without an access code. Set LUKAS_API_TOKEN to connect the app.",
 
   ...TOOL_LABELS_EN,
 };

@@ -1,0 +1,53 @@
+# L.U.K.A.S. for iPhone
+
+A native app for your own Lukas server: chat, approvals, notifications and the emergency stop.
+It has no account, no tracking and no server of its own. A demo with invented data works
+without any server.
+
+| Folder | What it is |
+| --- | --- |
+| `Lukas/` | The app in SwiftUI, iOS 17 and newer, iPhone only |
+| `LukasKit/` | Everything except the views: the connection to the server, the chat, the demo. Builds and tests on Linux too |
+| `LukasUITests/` | Walks through the demo and through a connection to a real server |
+| `store/` | Texts, privacy answers and the checklist for the App Store |
+
+## Build
+
+Open `Lukas.xcodeproj` in Xcode 26 or newer, choose your team under *Signing & Capabilities*
+and run. For a device you need your own bundle identifier.
+
+Without a Mac you can test the core:
+
+```sh
+swift test --package-path apps/ios/LukasKit
+npm run build && node apps/ios/scripts/live-check.mjs   # against a real server with a simulated model
+```
+
+`.github/workflows/ios.yml` builds the app on a Mac for every pull request, runs the UI tests
+in German and English, light and dark, and keeps a picture of every screen.
+
+## Connect
+
+In the dashboard open *Settings → iPhone app* and scan the code, or type in the address and
+the access code (`LUKAS_API_TOKEN`). Outside a private network the app accepts only `https`.
+
+## What the app keeps and sends
+
+- The access code is stored in the keychain of this iPhone, not in backups and not in iCloud.
+- Address, settings and the names of the AI providers you agreed to are stored in the app.
+- Files from conversations are kept temporarily and removed with the next start.
+- Requests go only to your server. Which AI providers the server uses is shown before the first
+  message. When one is added, the app asks again.
+- Background checks ask your server how many items are waiting. iOS decides when. The
+  notification does not say what it is about.
+
+## Languages
+
+Texts stand next to each other in the code: `t("English", "Deutsch")`. Names of tools come from
+the dashboard: `node apps/ios/scripts/labels.mjs` writes them, `--check` compares them.
+
+## License
+
+[AGPL-3.0](../../LICENSE), like the server. The copyright holder publishes the app in the App
+Store. Whoever distributes a changed version there needs to look at the App Store terms and the
+license together.

@@ -12,6 +12,7 @@ import { MemoryImport } from "@/components/memory-import";
 import { ModelSelection } from "@/components/model-selection";
 import { AiConnect } from "@/components/connect-ai";
 import { OwnServers } from "@/components/own-servers";
+import { IPhoneApp } from "@/components/iphone-app";
 import { LanguageSelect } from "@/components/language-select";
 import { useLanguage, useT } from "@/lib/i18n";
 import { HeartbeatSetting, FrontierSetting } from "@/components/runtime-settings";
@@ -119,6 +120,8 @@ export default function Settings() {
             <AnimatePresence>{saved && <motion.span className="text-sm text-[color:var(--ok)]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>{t("Saved")}</motion.span>}</AnimatePresence>
           </div>
         </Card>
+
+        <Card><IPhoneApp /></Card>
 
         <AiConnectionsCard />
 

@@ -50,3 +50,10 @@ case-study-results/
 # Screenshots from local UI test runs (check-ui-layout and others)
 artifacts/lukas-ui/ui-preview/
 .lukas-daten/
+
+# iPhone app
+/build/
+/build-ios.log
+.build/
+xcuserdata/
+*.xcuserstate

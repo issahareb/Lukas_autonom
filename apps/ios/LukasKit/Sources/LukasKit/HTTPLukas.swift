@@ -1,0 +1,221 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// The user's own Lukas, over the same private API the dashboard uses.
+public final class HTTPLukas: LukasService {
+    public let address: ServerAddress
+    public var isDemo: Bool { false }
+    private let code: String
+    private let language: String
+    private let transport = Transport()
+
+    public init(address: ServerAddress, code: String, language: String) {
+        self.address = address
+        self.code = code
+        self.language = language
+    }
+
+    deinit { transport.close() }
+
+    // MARK: Requests
+
+    private func request(_ method: String, _ path: String, query: [String: String] = [:]) -> URLRequest {
+        var request = URLRequest(url: address.api(path, query: query))
+        request.httpMethod = method
+        request.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
+        request.setValue(language, forHTTPHeaderField: "Accept-Language")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        return request
+    }
+
+    private func call(_ method: String, _ path: String, query: [String: String] = [:], body: [String: Any]? = nil,
+                      limit: Int = 24 * 1024 * 1024) async throws -> Data {
+        var request = request(method, path, query: query)
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (head, data) = try await transport.load(request, limit: limit)
+        try Self.check(head, data)
+        return data
+    }
+
+    private static func check(_ head: HTTPURLResponse, _ data: Data) throws {
+        switch head.statusCode {
+        case 200..<300: return
+        case 401: throw LukasError.unauthorized
+        case 300..<400: throw LukasError.notLukas
+        default: throw LukasError.server(status: head.statusCode, message: reason(in: data))
+        }
+    }
+
+    private static func reason(in data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        let text = (object["detail"] as? String) ?? (object["error"] as? String)
+        return text.map { String($0.prefix(500)) }
+    }
+
+    private func decoded<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+        do { return try LukasCoding.decoder.decode(type, from: data) }
+        catch { throw LukasError.notLukas }
+    }
+
+    private func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T {
+        try decoded(T.self, await call("GET", path, query: query))
+    }
+
+    // MARK: State
+
+    public func status() async throws -> LukasStatus { try await get("/lukas/status") }
+    public func waiting() async throws -> Waiting { try await get("/lukas/wartet") }
+
+    public func providers() async throws -> [AIProvider] {
+        struct Overview: Decodable {
+            struct Access: Decodable { var id: String; var name: String; var verbunden: Bool; var basisUrl: String? }
+            struct Server: Decodable { var id: String; var name: String }
+            var zugaenge: [Access]
+            var server: [Server]?
+        }
+        let overview: Overview = try await get("/lukas/ki/zugaenge")
+        return overview.zugaenge.filter(\.verbunden).map { access in
+            // An endpoint of one's own on the home network is not another company.
+            let own = access.basisUrl.flatMap { URLComponents(string: $0)?.host }.map(ServerAddress.isPrivate) ?? false
+            return AIProvider(id: access.id, name: access.name, own: own)
+        } + (overview.server ?? []).map { AIProvider(id: $0.id, name: $0.name, own: true) }
+    }
+
+    // MARK: Conversations
+
+    public func conversations() async throws -> [Conversation] { try await get("/anthropic/conversations") }
+
+    public func createConversation(title: String) async throws -> Conversation {
+        try decoded(Conversation.self, await call("POST", "/anthropic/conversations", body: ["title": title]))
+    }
+
+    public func conversation(_ id: Int) async throws -> ConversationDetail { try await get("/anthropic/conversations/\(id)") }
+    public func deleteConversation(_ id: Int) async throws { _ = try await call("DELETE", "/anthropic/conversations/\(id)") }
+
+    public func send(_ message: OutgoingMessage, to conversation: Int) -> AsyncThrowingStream<ChatEvent, any Error> {
+        var body: [String: Any] = [
+            "content": message.text, "attachmentIds": message.approval == nil ? message.attachments : [Int](),
+            "sprache": message.language, "frontier": true,
+        ]
+        if let approval = message.approval { body["freigabe"] = approval }
+        if let notice = message.notice { body["meldung"] = notice }
+        var request = request("POST", "/anthropic/conversations/\(conversation)/messages")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue(message.turn.uuidString.lowercased(), forHTTPHeaderField: "X-Lukas-Turn")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        let ready = request
+        return AsyncThrowingStream { continuation in
+            let work = Task { [transport] in
+                do {
+                    let (head, pieces) = try await transport.open(ready)
+                    guard head.statusCode == 200 else {
+                        var data = Data()
+                        for try await piece in pieces where data.count < 64_000 { data.append(piece) }
+                        try Self.check(head, data)
+                        throw LukasError.notLukas
+                    }
+                    var lines = LineSplitter()
+                    for try await piece in pieces {
+                        for line in lines.add(piece) {
+                            for event in ChatEvent.parse(line: line) { continuation.yield(event) }
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in work.cancel() }
+        }
+    }
+
+    public func stop(conversation: Int, turn: UUID?) async throws {
+        var request = request("POST", "/anthropic/conversations/\(conversation)/stop")
+        if let turn { request.setValue(turn.uuidString.lowercased(), forHTTPHeaderField: "X-Lukas-Turn") }
+        let (head, data) = try await transport.load(request, limit: 64_000)
+        try Self.check(head, data)
+    }
+
+    public func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws {
+        _ = try await call("POST", "/anthropic/conversations/\(conversation)/messages/\(message)/feedback", body: ["gut": good, "notiz": note])
+    }
+
+    // MARK: Frontier card
+
+    private struct CardAnswer: Decodable { var karte: FrontierCard? }
+
+    public func frontierCard(in conversation: Int) async throws -> FrontierCard? {
+        let answer: CardAnswer = try await get("/anthropic/conversations/\(conversation)/frontier")
+        return answer.karte
+    }
+
+    public func decideFrontier(_ card: FrontierCard, in conversation: Int, allow: Bool, model: String?, language: String) async throws -> FrontierCard? {
+        var body: [String: Any] = ["karte": card.id, "erlauben": allow, "sprache": language]
+        if let model { body["modell"] = model }
+        return try decoded(CardAnswer.self, await call("POST", "/anthropic/conversations/\(conversation)/frontier", body: body)).karte
+    }
+
+    // MARK: Decisions
+
+    public func approvals(conversation: Int?) async throws -> [Approval] {
+        try await get("/lukas/approvals", query: conversation.map { ["conversation": String($0)] } ?? [:])
+    }
+
+    public func decide(_ approval: Int, _ decision: ApprovalDecision) async throws -> Approval {
+        try decoded(Approval.self, await call("POST", "/lukas/approvals/\(approval)/\(decision.rawValue)"))
+    }
+
+    public func notices() async throws -> [Notice] { try await get("/lukas/meldungen") }
+    public func answer(notice: Int, text: String) async throws { _ = try await call("POST", "/lukas/meldungen/\(notice)/antwort", body: ["antwort": text]) }
+    public func markRead(notice: Int) async throws { _ = try await call("POST", "/lukas/meldungen/\(notice)/read") }
+
+    public func emergencyStop() async throws -> EmergencyStop { try await get("/lukas/notstopp") }
+    public func setEmergencyStop(_ active: Bool, reason: String) async throws -> EmergencyStop {
+        try decoded(EmergencyStop.self, await call("POST", "/lukas/notstopp", body: ["aktiv": active, "grund": reason]))
+    }
+
+    // MARK: Files
+
+    public func attachments(conversation: Int) async throws -> [ChatFile] { try await get("/attachments/\(conversation)") }
+
+    public func upload(_ files: [FileToSend], to conversation: Int) async throws -> [ChatFile] {
+        let boundary = "lukas-\(UUID().uuidString)"
+        var request = request("POST", "/attachments/\(conversation)")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 300
+        request.httpBody = Multipart.body(files, boundary: boundary)
+        let (head, data) = try await transport.load(request, limit: 1024 * 1024)
+        try Self.check(head, data)
+        return try decoded([ChatFile].self, data)
+    }
+
+    public func removeAttachment(_ id: Int) async throws { _ = try await call("DELETE", "/attachments/file/\(id)") }
+
+    public func content(of attachment: ChatFile) async throws -> Data {
+        try await call("GET", "/attachments/file/\(attachment.id)", limit: 160 * 1024 * 1024)
+    }
+}
+
+enum Multipart {
+    /// A file name comes from outside. Quotes and line breaks must not open a new header.
+    static func body(_ files: [FileToSend], boundary: String) -> Data {
+        var body = Data()
+        for file in files {
+            let name = file.name.map { "\"\\\r\n".contains($0) || $0.isNewline ? "_" : $0 }
+            let type = file.mimeType.range(of: #"^[\w.+-]+/[\w.+-]+$"#, options: .regularExpression) != nil ? file.mimeType : "application/octet-stream"
+            body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"files\"; filename=\"\(String(name))\"\r\nContent-Type: \(type)\r\n\r\n".utf8))
+            body.append(file.data)
+            body.append(Data("\r\n".utf8))
+        }
+        body.append(Data("--\(boundary)--\r\n".utf8))
+        return body
+    }
+}

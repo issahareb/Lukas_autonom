@@ -22,7 +22,7 @@ export function projectLicense(file) {
     ? "Apache-2.0"
     : "AGPL-3.0-only";
 }
-const ENDINGS = /\.(ts|tsx|mjs|cjs|js|py|sh|css)$/;
+const ENDINGS = /\.(ts|tsx|mjs|cjs|js|py|sh|css|swift)$/;
 const EXCLUDED = [
   /\/generated\//,
   /\/components\/ui\//,

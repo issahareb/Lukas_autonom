@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import XCTest
+
+/// Walks through the demo like the App Store review will. It keeps a picture of every screen.
+@MainActor
+final class DemoTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var german: Bool { ProcessInfo.processInfo.environment["LUKAS_LANGUAGE"] != "en" }
+    private func t(_ en: String, _ de: String) -> String { german ? de : en }
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-LukasStartFresh", "-AppleLanguages", german ? "(de)" : "(en)", "-AppleLocale", german ? "de_DE" : "en_US"]
+        if ProcessInfo.processInfo.environment["LUKAS_DARK"] == "1" { XCUIDevice.shared.appearance = .dark } else { XCUIDevice.shared.appearance = .light }
+        app.launch()
+    }
+
+    private func keep(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
+    private func find(_ element: XCUIElement, _ seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(element.waitForExistence(timeout: seconds), "\(element) is missing", file: file, line: line)
+        return element
+    }
+
+    private func enterDemo() {
+        keep("00-welcome")
+        find(app.buttons["demo"]).tap()
+        _ = find(app.textViews["message"].firstMatch.exists ? app.textViews["message"] : app.descendants(matching: .any)["message"].firstMatch)
+    }
+
+    private func ask(_ text: String) {
+        let field = find(app.descendants(matching: .any)["message"].firstMatch)
+        field.tap()
+        field.typeText(text)
+        find(app.buttons["send"]).tap()
+    }
+
+    private func scrollTo(_ element: XCUIElement) {
+        for _ in 0..<8 where !element.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element.isHittable, "\(element) cannot be reached")
+    }
+
+    func testAnswerWithSourcesAndTable() {
+        enterDemo()
+        keep("01-empty-chat")
+        ask(t("How much revenue did we have in November?", "Wie viel Umsatz hatten wir im November?"))
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '1.402' OR label CONTAINS '1,402'")).firstMatch, 30)
+        _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch)
+        keep("02-answer")
+        app.buttons[t("Report a bad answer", "Schlechte Antwort melden")].firstMatch.tap()
+        _ = find(app.navigationBars[t("Report answer", "Antwort melden")])
+        keep("03-report")
+        app.buttons[t("Save", "Speichern")].tap()
+    }
+
+    func testApprovalInTheChat() {
+        enterDemo()
+        ask(t("Send Mara the quote by email", "Schick Mara das Angebot per Mail"))
+        let allow = find(app.buttons["allow"].firstMatch, 30)
+        keep("04-approval")
+        scrollTo(allow)
+        allow.tap()
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("The demo does not send", "verschickt keine echte Mail"))).firstMatch, 30)
+        XCTAssertFalse(app.buttons["allow"].exists, "a decided card must not offer the button again")
+        keep("05-after-the-yes")
+    }
+
+    func testFrontierQuestion() {
+        enterDemo()
+        ask(t("Make a plan for the next four weeks", "Mach einen Plan für die nächsten vier Wochen"))
+        let allow = find(app.buttons[t("Allow for this task", "Für diese Aufgabe erlauben")], 30)
+        keep("06-frontier")
+        allow.tap()
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("Four weeks, four steps", "Vier Wochen, vier Schritte"))).firstMatch, 30)
+        keep("07-plan")
+    }
+
+    func testInboxAndEmergencyStop() {
+        enterDemo()
+        find(app.tabBars.buttons.element(boundBy: 1)).tap()
+        _ = find(app.buttons["allow"].firstMatch)
+        keep("08-inbox")
+        let question = app.buttons[t("Ask about this", "Rückfrage")].firstMatch
+        scrollTo(question)
+        keep("09-notice")
+        question.tap()
+        keep("10-notice-question")
+        let suggestion = find(app.buttons[t("What should I do now?", "Was soll ich jetzt tun?")])
+        suggestion.tap()
+        _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch, 30)
+        keep("11-notice-answer")
+        app.tabBars.buttons.element(boundBy: 2).tap()
+        let stop = find(app.buttons["emergency-stop"])
+        keep("12-lukas")
+        stop.tap()
+        find(app.buttons["stop-now"].firstMatch).tap()
+        _ = find(app.buttons["release"])
+        keep("13-stopped")
+        app.buttons["release"].tap()
+        _ = find(app.buttons["emergency-stop"])
+        let leave = app.buttons["leave"]
+        scrollTo(leave)
+        keep("14-settings")
+        leave.tap()
+        find(app.buttons[t("Leave", "Verlassen")].firstMatch).tap()
+        _ = find(app.buttons["demo"])
+    }
+
+    func testConversationList() {
+        enterDemo()
+        find(app.buttons["conversations"]).tap()
+        let row = find(app.staticTexts[t("How much revenue did we have in November?", "Wie viel Umsatz hatten wir im November?")].firstMatch)
+        keep("15-conversations")
+        row.tap()
+        _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch)
+        XCTAssertFalse(app.navigationBars[t("Conversations", "Gespräche")].exists)
+    }
+
+    /// Apple's own check: contrast, text sizes, touch areas and labels.
+    func testAccessibility() throws {
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .elementDetection])
+        enterDemo()
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .elementDetection])
+        app.tabBars.buttons.element(boundBy: 1).tap()
+        _ = find(app.buttons["allow"].firstMatch)
+        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .elementDetection])
+    }
+}

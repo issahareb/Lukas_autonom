@@ -1,0 +1,21 @@
+L.U.K.A.S. ist ein Assistent, der auf deinem eigenen Server läuft. Mit dieser App hast du ihn dabei.
+
+SCHREIBEN
+Stell Fragen und gib Aufträge. Du siehst, was Lukas gerade tut, und kannst jeden Schritt nachlesen. Fotos, Videos und Dateien schickst du einfach mit. Bricht die Verbindung ab, arbeitet Lukas weiter, und die Antwort erscheint, sobald du wieder da bist.
+
+ENTSCHEIDEN
+Bevor Lukas eine Mail verschickt, etwas bestellt oder jemanden anruft, fragt er dich. Du siehst Empfänger, Text und Betrag und erlaubst oder lehnst ab. Heikle Freigaben kannst du mit Face ID bestätigen.
+
+RÜCKFRAGEN
+Meldungen von Lukas landen im Posteingang. Antworte direkt oder frag nach, Lukas kennt den Zusammenhang schon.
+
+ANHALTEN
+Der Not-Stopp sperrt sofort alle Aktionen mit Wirkung nach außen und jede Arbeit, die Lukas von sich aus beginnt.
+
+DEINE DATEN
+Die App spricht nur mit deinem Server. Kein Konto bei uns, keine Werbung, keine Auswertung. Welche KI-Anbieter dein Server nutzt, zeigt die App, bevor du die erste Nachricht schreibst. Der Zugangscode liegt im Schlüsselbund deines iPhones.
+
+WAS DU BRAUCHST
+Einen eigenen L.U.K.A.S.-Server. Die Software ist quelloffen (AGPL-3.0) und kostenlos. Für die KI brauchst du einen Zugang bei einem Anbieter deiner Wahl oder ein Modell auf eigener Hardware. Ohne Server zeigt dir die Demo mit erfundenen Daten, wie alles funktioniert.
+
+KI-Antworten können falsch sein. Prüfe Wichtiges nach. Jede Antwort kannst du in der App melden.

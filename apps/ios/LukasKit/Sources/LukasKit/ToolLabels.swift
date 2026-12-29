@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+
+/// What a tool is called for a person. The words come from the dashboard (Labels.generated.swift).
+public enum ToolLabels {
+    struct Forms: Sendable { var done: String; var running: String; var request: String }
+    struct Entry: Sendable { var icon: String; var de: Forms; var en: Forms }
+    public enum Form: Sendable { case done, running, request }
+
+    /// A connected service is written mcp__service__tool. Its known tools keep their own label.
+    static func connected(_ tool: String) -> (service: String, name: String)? {
+        guard let hit = tool.wholeMatch(of: #/mcp__([^_].*?)__(.+)/#) else { return nil }
+        let service = hit.1.split { $0 == "_" || $0 == "-" }.joined(separator: " ")
+        return (service.prefix(1).uppercased() + service.dropFirst(), String(hit.2))
+    }
+
+    public static func label(_ tool: String, _ form: Form, language: String) -> String {
+        let service = connected(tool)
+        let name = service?.name ?? tool
+        guard let entry = tools[name] else {
+            return service.map { "\($0.service) · \($0.name.replacingOccurrences(of: "_", with: " "))" } ?? tool.replacingOccurrences(of: "_", with: " ")
+        }
+        let forms = language == "de" ? entry.de : entry.en
+        let text = switch form { case .done: forms.done; case .running: forms.running; case .request: forms.request }
+        return service.map { "\($0.service) · \(text)" } ?? text
+    }
+
+    /// Name of an SF Symbol.
+    public static func symbol(_ tool: String) -> String {
+        switch tools[connected(tool)?.name ?? tool]?.icon {
+        case "terminal": "terminal"
+        case "users": "person.2"
+        case "globe": "globe"
+        case "search": "magnifyingglass"
+        case "brain": "brain"
+        case "mail": "envelope"
+        case "image": "photo"
+        case "heart": "heart"
+        case "file": "doc.text"
+        case "code": "chevron.left.forwardslash.chevron.right"
+        case "target": "target"
+        case "phone": "phone"
+        case "message": "message"
+        case "calendar": "calendar"
+        case "chart": "chart.bar"
+        case "book": "book"
+        case "question": "questionmark.bubble"
+        case "wallet": "creditcard"
+        case "film": "film"
+        default: "wrench.and.screwdriver"
+        }
+    }
+
+    /// Unknown fields keep the name the tool really uses.
+    public static func field(_ name: String, language: String) -> String {
+        guard let label = fields[name] else { return name }
+        return language == "de" ? label.de : label.en
+    }
+
+    public static func step(_ action: String, language: String) -> String {
+        language == "de" ? action : steps[action] ?? action
+    }
+}

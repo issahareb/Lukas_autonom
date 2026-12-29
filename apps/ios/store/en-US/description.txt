@@ -1,0 +1,21 @@
+L.U.K.A.S. is an assistant that runs on your own server. This app puts it in your pocket.
+
+CHAT
+Ask questions and hand over tasks. You see what Lukas is doing and can read every step. Send photos, videos and files along with your message. If the connection drops, Lukas keeps working and the answer appears as soon as you are back.
+
+DECIDE
+Before Lukas sends an email, places an order or calls someone, it asks you. You see the recipient, the text and the amount, then you allow or decline. Sensitive approvals can be confirmed with Face ID.
+
+ASK BACK
+Messages from Lukas arrive in the inbox. Reply right there or ask about them. Lukas already knows the context.
+
+STOP
+The emergency stop blocks every action with an outside effect and all work Lukas starts on its own, at once.
+
+YOUR DATA
+The app talks only to your server. No account with us, no ads, no analytics. Before you write the first message, the app shows which AI providers your server uses. The access code stays in the keychain of your iPhone.
+
+WHAT YOU NEED
+Your own L.U.K.A.S. server. The software is open source (AGPL-3.0) and free. For the AI you need access to a provider of your choice or a model on your own hardware. Without a server, the demo shows with invented data how everything works.
+
+AI answers can be wrong. Check what matters. You can report every answer in the app.

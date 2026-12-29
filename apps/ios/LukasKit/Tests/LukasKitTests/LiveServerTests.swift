@@ -1,0 +1,100 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+import Testing
+@testable import LukasKit
+
+private let server = ProcessInfo.processInfo.environment["LUKAS_TEST_SERVER"]
+private let code = ProcessInfo.processInfo.environment["LUKAS_TEST_CODE"] ?? ""
+
+/// Against a real Lukas server with a simulated model, see apps/ios/scripts/live-check.mjs.
+/// Without LUKAS_TEST_SERVER these tests are skipped and say so.
+@MainActor @Suite(.serialized, .enabled(if: server != nil, "Needs LUKAS_TEST_SERVER"))
+struct LiveServer {
+    private func lukas(_ code: String = code) throws -> HTTPLukas {
+        HTTPLukas(address: try ServerAddress(#require(server)), code: code, language: "de")
+    }
+    private func wait(_ what: String, seconds: Double = 40, _ condition: () -> Bool) async {
+        let end = Date.now.addingTimeInterval(seconds)
+        while !condition(), Date.now < end { try? await Task.sleep(for: .milliseconds(30)) }
+        #expect(condition(), "\(what) did not happen")
+    }
+
+    @Test func aWrongCodeIsRefused() async throws {
+        await #expect(throws: LukasError.unauthorized) { try await lukas("wrong").status() }
+    }
+
+    @Test func everyScreenGetsItsData() async throws {
+        let lukas = try lukas()
+        #expect(try await !lukas.status().mood.isEmpty)
+        #expect(try await lukas.waiting().count >= 0)
+        #expect(try await !lukas.providers().isEmpty)
+        _ = try await lukas.conversations()
+        _ = try await lukas.approvals(conversation: nil)
+        _ = try await lukas.notices()
+    }
+
+    @Test func aConversationFromStartToDeletion() async throws {
+        let lukas = try lukas()
+        let chat = ChatModel(service: lukas, language: "de")
+        chat.draft = "Sag Hallo"
+        chat.send()
+        await wait("the answer") { !chat.isBusy }
+        #expect(chat.problem == nil)
+        #expect(chat.messages.map(\.role) == [.user, .assistant])
+        #expect(chat.messages.last?.content.contains("Größe und Umlaute") == true)
+        #expect(chat.title == "Sag Hallo")
+        #expect(await chat.rate(try #require(chat.messages.last), good: true))
+        let id = try #require(chat.conversationId)
+        #expect(try await lukas.conversations().contains { $0.id == id && $0.title == "Sag Hallo" })
+        try await lukas.deleteConversation(id)
+        #expect(try await !lukas.conversations().contains { $0.id == id })
+    }
+
+    @Test func aToolThatNeedsAYes() async throws {
+        let chat = ChatModel(service: try lukas(), language: "de")
+        chat.draft = "Speichere den Testpreis im Firmenwissen"
+        chat.send()
+        await wait("the request") { !chat.isBusy && !chat.openApprovals.isEmpty }
+        let request = try #require(chat.openApprovals.first)
+        #expect(request.tool == "firmenwissen_speichern" && request.conversationId == chat.conversationId)
+        #expect(ApprovalPreview(tool: request.tool, text: request.argumentsPreview).fields.contains { $0.value.contains("Der Test kostet 1 Euro.") })
+        await chat.decide(request, .once)
+        await wait("the continuation") { !chat.isBusy && chat.messages.count >= 4 }
+        #expect(chat.openApprovals.isEmpty)
+        #expect(chat.messages.contains { $0.steps?.contains { $0.tool == "firmenwissen_speichern" && $0.ok } == true })
+    }
+
+    @Test func aLineThatBreaksInTheMiddle() async throws {
+        let chat = ChatModel(service: try lukas(), language: "de")
+        chat.pause = .milliseconds(300)
+        chat.draft = "Antworte langsam"
+        chat.send()
+        await wait("the first words") { chat.turn?.reply.isEmpty == false }
+        // The phone was in the pocket: the line is dead, the server keeps writing.
+        chat.resume()
+        #expect(chat.isCatchingUp)
+        await wait("the saved answer") { !chat.isBusy }
+        #expect(chat.problem == nil && chat.messages.last?.role == .assistant)
+    }
+
+    @Test func aFileArrivesUnchanged() async throws {
+        let lukas = try lukas(), chat = ChatModel(service: lukas, language: "de")
+        let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")!
+        await chat.attach([FileToSend(name: "Foto \"1\".png", mimeType: "image/png", data: png)])
+        #expect(chat.problem == nil)
+        let file = try #require(chat.pending.first)
+        let stored = try await lukas.content(of: file)
+        #expect(file.isImage && stored == png)
+        await chat.detach(file)
+        let id = try #require(chat.conversationId)
+        #expect(try await lukas.attachments(conversation: id).isEmpty)
+    }
+
+    @Test func theEmergencyStop() async throws {
+        let lukas = try lukas()
+        #expect(try await lukas.setEmergencyStop(true, reason: "Test").aktiv)
+        #expect(try await lukas.emergencyStop().grund == "Test")
+        #expect(try await !lukas.setEmergencyStop(false, reason: "").aktiv)
+    }
+}

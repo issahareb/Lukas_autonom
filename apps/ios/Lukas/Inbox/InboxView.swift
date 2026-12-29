@@ -1,0 +1,192 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import LukasKit
+import SwiftUI
+
+/// Everything that waits for a person: actions that need a yes and messages from Lukas.
+struct InboxView: View {
+    @Environment(AppState.self) private var app
+    @State private var showsPast = false
+
+    var body: some View {
+        NavigationStack {
+            Group { if let inbox = app.inbox { list(inbox) } }
+                .background(Color.paper)
+                .navigationTitle(t("Inbox", "Posteingang"))
+                .navigationDestination(isPresented: $showsPast) { if let inbox = app.inbox { PastView(inbox: inbox) } }
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showsPast = true } label: { Image(systemName: "clock.arrow.circlepath").accessibilityLabel(t("Done", "Erledigt")) }
+                    }
+                }
+        }
+    }
+
+    private func list(_ inbox: InboxModel) -> some View {
+        @Bindable var inbox = inbox
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                if let error = inbox.error {
+                    ProblemNote(text: error == .unauthorized ? t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.") : t("Lukas cannot be reached.", "Lukas ist nicht erreichbar."),
+                                action: (t("Try again", "Nochmal"), { Task { await app.refresh() } }))
+                }
+                if !inbox.openApprovals.isEmpty {
+                    heading(t("Needs your decision", "Braucht deine Entscheidung"))
+                    ForEach(inbox.openApprovals) { approval in
+                        ApprovalCard(approval: approval, isBusy: inbox.busy.contains("a\(approval.id)")) { await inbox.decide(approval, $0) }
+                    }
+                }
+                if !inbox.openNotices.isEmpty {
+                    heading(t("Notifications", "Meldungen"))
+                    ForEach(inbox.openNotices) { NoticeCard(inbox: inbox, notice: $0) }
+                }
+            }
+            .padding(.horizontal, 18).padding(.bottom, 24)
+        }
+        .overlay {
+            if !inbox.isLoaded && inbox.error == nil { ProgressView() }
+            else if inbox.isLoaded && inbox.count == 0 && inbox.error == nil {
+                VStack(spacing: 16) {
+                    FaceView(expression: .sleepy).frame(width: 92, height: 92)
+                    Text(t("Nothing is waiting", "Nichts wartet auf dich")).font(.title3.bold())
+                    Text(t("When Lukas needs a decision, it appears here.", "Wenn Lukas eine Entscheidung braucht, steht sie hier.")).font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center)
+                }
+                .foregroundStyle(.ink).padding(32)
+            }
+        }
+        .refreshable { await app.refresh() }
+        .task { await app.refresh() }
+        .alert(t("Not saved. The list shows the current state.", "Nicht gespeichert. Die Liste zeigt den aktuellen Stand."), isPresented: $inbox.decisionFailed) {}
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.muted).padding(.top, 8).accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct NoticeCard: View {
+    @Environment(AppState.self) private var app
+    let inbox: InboxModel
+    let notice: Notice
+    @State private var mode: Mode?
+    @State private var text = ""
+    @FocusState private var isWriting: Bool
+    private enum Mode { case answer, question }
+    private var isBusy: Bool { inbox.busy.contains("n\(notice.id)") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if notice.dringend { Text(t("Urgent", "Dringend")).font(.caption.weight(.semibold)).foregroundStyle(.warn) }
+                Text(notice.createdAt.short).font(.caption).foregroundStyle(.muted)
+            }
+            Text(notice.betreff).font(.headline).foregroundStyle(.ink)
+            MarkdownView(text: notice.text).font(.subheadline).textSelection(.enabled)
+            if let mode { field(mode) } else { buttons }
+        }
+        .padding(18).cardSurface()
+        .accessibilityElement(children: .contain)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 9) {
+            if notice.onlyRead {
+                Button(t("Mark as read", "Gelesen")) { Task { await inbox.markRead(notice); await app.refresh() } }.buttonStyle(.limeWide)
+            } else {
+                Button(t("Reply", "Antworten")) { open(.answer) }.buttonStyle(.limeWide)
+            }
+            Button(t("Ask about this", "Rückfrage")) { open(.question) }.buttonStyle(.quietWide)
+        }
+        .lineLimit(1).minimumScaleFactor(0.8).disabled(isBusy)
+    }
+
+    private func open(_ new: Mode) { withAnimation(.snappy) { mode = new }; isWriting = true }
+
+    private var questions: [String] {
+        [t("Explain this in simple words.", "Erklär mir das in einfachen Worten."),
+         notice.onlyRead ? t("What of this matters?", "Was davon ist wichtig?") : t("Can you solve this yourself?", "Kannst du das selbst lösen?"),
+         t("What should I do now?", "Was soll ich jetzt tun?")]
+    }
+
+    private func field(_ mode: Mode) -> some View {
+        VStack(alignment: .leading, spacing: 11) {
+            if mode == .question {
+                ForEach(questions, id: \.self) { question in
+                    Button { app.ask(about: notice, question) } label: { Text(question).font(.subheadline).frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(.rect) }
+                        .buttonStyle(.plain).foregroundStyle(.olive)
+                }
+            }
+            TextField(mode == .answer ? t("Your reply", "Deine Antwort") : t("Your question", "Deine Frage"), text: $text, axis: .vertical)
+                .lineLimit(1...8).focused($isWriting).padding(13)
+                .background(Color.sunken, in: .rect(cornerRadius: 16, style: .continuous))
+            Text(mode == .answer ? t("Settles the notification. Lukas works with your reply.", "Erledigt die Meldung. Lukas arbeitet mit deiner Antwort weiter.")
+                                 : t("Opens a conversation. The notification stays open.", "Öffnet ein Gespräch. Die Meldung bleibt offen."))
+                .font(.caption).foregroundStyle(.muted)
+            HStack(spacing: 9) {
+                Button(t("Cancel", "Abbrechen")) { withAnimation(.snappy) { self.mode = nil }; text = "" }.buttonStyle(.quietWide)
+                Button(t("Send", "Senden")) { send(mode) }.buttonStyle(.limeWide).disabled(clean.isEmpty || isBusy)
+            }
+        }
+    }
+
+    private var clean: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func send(_ mode: Mode) {
+        guard !clean.isEmpty else { return }
+        if mode == .question { app.ask(about: notice, clean); return }
+        Task {
+            if await inbox.answer(notice, clean) { self.mode = nil; text = "" }
+            await app.refresh()
+        }
+    }
+}
+
+private struct PastView: View {
+    let inbox: InboxModel
+    var body: some View {
+        List {
+            Section(t("Decisions", "Entscheidungen")) {
+                ForEach(inbox.decided) { approval in
+                    DisclosureGroup {
+                        PreviewFields(preview: ApprovalPreview(tool: approval.tool, text: approval.argumentsPreview)).padding(.vertical, 8)
+                    } label: {
+                        row(ToolLabels.label(approval.tool, .request, language: AppLanguage.code), state(approval), approval.decidedAt ?? approval.expiresAt)
+                    }
+                    .listRowBackground(Color.card)
+                }
+                if inbox.decided.isEmpty { empty }
+            }
+            let settled = inbox.notices.filter { !$0.isOpen }.sorted { $0.createdAt > $1.createdAt }
+            Section(t("Notifications", "Meldungen")) {
+                ForEach(settled) { notice in
+                    DisclosureGroup {
+                        VStack(alignment: .leading, spacing: 10) {
+                            MarkdownView(text: notice.text).font(.subheadline)
+                            if let answer = notice.antwort, !answer.isEmpty { Text(t("Your reply: \(answer)", "Deine Antwort: \(answer)")).font(.subheadline.weight(.medium)) }
+                        }
+                        .padding(.vertical, 8)
+                    } label: { row(notice.betreff, notice.antwort?.isEmpty == false ? t("Replied", "Beantwortet") : t("Read", "Gelesen"), notice.erledigtAt ?? notice.createdAt) }
+                    .listRowBackground(Color.card)
+                }
+                if settled.isEmpty { empty }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Color.paper).foregroundStyle(.ink)
+        .navigationTitle(t("Done", "Erledigt")).navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var empty: some View { Text(t("Nothing yet", "Noch nichts")).foregroundStyle(.muted).listRowBackground(Color.card) }
+
+    private func row(_ title: String, _ state: String, _ date: Date) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.subheadline.weight(.medium)).lineLimit(2)
+            Text("\(state) · \(date.short)").font(.caption).foregroundStyle(.muted)
+        }
+    }
+
+    private func state(_ approval: Approval) -> String {
+        if approval.status == "denied" { return t("Declined", "Abgelehnt") }
+        if approval.status == "pending" || approval.status == "expired" { return t("Expired", "Abgelaufen") }
+        return approval.geltung == "auftrag" ? t("Allowed for the task", "Für den Auftrag erlaubt") : t("Allowed", "Erlaubt")
+    }
+}

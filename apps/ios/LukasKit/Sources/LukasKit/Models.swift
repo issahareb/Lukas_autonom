@@ -1,0 +1,239 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+
+public struct LukasStatus: Codable, Equatable, Sendable {
+    public var mood: String
+    public var energy: String
+    public var obsession: String
+    public var note: String
+    public var lastActive: Date?
+    public var activeGoalsCount: Int
+    public var memoriesCount: Int
+}
+
+public struct Conversation: Codable, Equatable, Identifiable, Sendable {
+    public var id: Int
+    public var title: String
+    public var createdAt: Date
+}
+
+/// One entry of the work history. "gedanke" is a thought, everything else a tool.
+public struct WorkStep: Codable, Equatable, Hashable, Sendable {
+    public var tool: String
+    public var input: String
+    public var result: String
+    public var ok: Bool
+    public var ms: Double
+
+    public init(tool: String, input: String = "", result: String = "", ok: Bool = true, ms: Double = 0) {
+        self.tool = tool; self.input = input; self.result = result; self.ok = ok; self.ms = ms
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        tool = try box.decode(String.self, forKey: .tool)
+        input = try box.decodeIfPresent(String.self, forKey: .input) ?? ""
+        result = try box.decodeIfPresent(String.self, forKey: .result) ?? ""
+        ok = try box.decodeIfPresent(Bool.self, forKey: .ok) ?? true
+        ms = try box.decodeIfPresent(Double.self, forKey: .ms) ?? 0
+    }
+
+    public var isThought: Bool { tool == "gedanke" }
+}
+
+public struct Message: Codable, Equatable, Identifiable, Sendable {
+    public enum Role: String, Codable, Sendable { case user, assistant, system }
+    public var id: Int
+    public var conversationId: Int
+    public var role: Role
+    public var content: String
+    public var createdAt: Date
+    public var steps: [WorkStep]?
+    /// The notice this message asks about, and its subject while it still exists.
+    public var noticeId: Int?
+    public var noticeSubject: String?
+}
+
+public struct ConversationDetail: Codable, Equatable, Identifiable, Sendable {
+    public var id: Int
+    public var title: String
+    public var createdAt: Date
+    public var messages: [Message]
+    /// Lukas is still working on this conversation, even when no line is open.
+    public var laeuft: Bool?
+    public var laeuftSeit: Date?
+}
+
+public struct Approval: Codable, Equatable, Identifiable, Sendable {
+    public var id: Int
+    public var conversationId: Int?
+    public var tool: String
+    public var riskTier: String
+    public var argumentsPreview: String
+    public var reason: String?
+    public var status: String
+    public var geltung: String
+    public var verbleibend: Int
+    public var expired: Bool
+    public var createdAt: Date
+    public var decidedAt: Date?
+    public var expiresAt: Date
+
+    public var isOpen: Bool { status == "pending" && !expired }
+
+    /// The server checks this again. An unknown tier never gets a grant for several calls.
+    public var offersTaskGrant: Bool {
+        ["R0", "R1", "R2"].contains(riskTier) && (conversationId ?? 0) > 0
+            && !["mcp_call", "email_send", "send_sms", "ruf_an", "plane_rueckruf", "firmenwissen_speichern"].contains(tool)
+    }
+
+    /// Money, access data and irreversible steps ask for Face ID before the yes.
+    public var isSensitive: Bool { !["R0", "R1"].contains(riskTier) }
+}
+
+public enum ApprovalDecision: String, Sendable {
+    case once = "allow"
+    case task = "allow-auftrag"
+    case deny
+}
+
+public struct Notice: Codable, Equatable, Identifiable, Sendable {
+    public var id: Int
+    public var betreff: String
+    public var text: String
+    public var dringend: Bool
+    public var status: String
+    public var antwort: String?
+    public var gelesen: Bool?
+    public var createdAt: Date
+    public var erledigtAt: Date?
+    public var veraltet: Bool?
+    public var smsId: Int?
+
+    public var isOpen: Bool { status == "offen" }
+    /// Automatic reports and delivery warnings accept no reply, only "read".
+    public var onlyRead: Bool { smsId != nil || isDailyReport }
+    /// The same rule as in the dashboard. The server checks the stored text once more.
+    public var isDailyReport: Bool {
+        if betreff.range(of: #"^Daily report \d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
+            return text.hasPrefix("Daily report for \(betreff.dropFirst(13))\n")
+                && text.hasSuffix("Generated from database records without a model call. See the dashboard for details.")
+        }
+        if betreff.range(of: #"^Tagesbericht \d{2}\.\d{2}\.\d{4}$"#, options: .regularExpression) != nil {
+            return text.hasPrefix("Tagesbericht für \(betreff.dropFirst(13))\n")
+                && text.hasSuffix("Erzeugt aus der Datenbank, ohne Modell. Details im Dashboard.")
+        }
+        return false
+    }
+}
+
+public struct Waiting: Codable, Equatable, Sendable {
+    public struct Total: Codable, Equatable, Sendable {
+        public var meldungen: Int
+        public var freigaben: Int
+    }
+    public var gesamt: Total
+    public var count: Int { gesamt.meldungen + gesamt.freigaben }
+}
+
+public struct EmergencyStop: Codable, Equatable, Sendable {
+    public var aktiv: Bool
+    public var grund: String
+    public var geaendertAt: Date?
+    public var startsperre: String?
+}
+
+public struct ChatFile: Codable, Equatable, Identifiable, Sendable {
+    public struct Origin: Codable, Equatable, Sendable {
+        public var by: String
+        public var kind: String
+        public var script: String?
+        public var film: String?
+    }
+    public var id: Int
+    public var messageId: Int?
+    public var filename: String
+    public var mimeType: String
+    public var sizeBytes: Int
+    public var kind: String
+    public var url: String
+    public var origin: Origin?
+    public var createdAt: Date
+
+    public var isImage: Bool { mimeType.hasPrefix("image/") }
+    public var isVideo: Bool { mimeType.hasPrefix("video/") }
+}
+
+/// The question "May a frontier model take over?" while a hard task is running.
+public struct FrontierCard: Codable, Equatable, Identifiable, Sendable {
+    public struct Model: Codable, Equatable, Hashable, Sendable {
+        public var spec: String
+        public var name: String
+    }
+    public var id: String
+    public var grund: String
+    public var bisher: String
+    public var modelle: [Model]
+    public var status: String
+    public var bis: Date
+    public var modell: String?
+
+    public var isOpen: Bool { status == "offen" || status == "weiter" }
+}
+
+/// Who can see what is written in the chat. Named before the first message.
+public struct AIProvider: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    /// A model on the user's own server. Nothing goes to another company.
+    public var own: Bool
+
+    public init(id: String, name: String, own: Bool) { self.id = id; self.name = name; self.own = own }
+}
+
+public struct FileToSend: Equatable, Sendable {
+    public var name: String
+    public var mimeType: String
+    public var data: Data
+    public init(name: String, mimeType: String, data: Data) { self.name = name; self.mimeType = mimeType; self.data = data }
+}
+
+public struct OutgoingMessage: Equatable, Sendable {
+    public var text: String
+    public var attachments: [Int]
+    /// Continues exactly the action that was just allowed.
+    public var approval: Int?
+    /// Lukas gets the content of this notice with the question.
+    public var notice: Int?
+    public var language: String
+    /// Names this turn, so that "stop" never hits a newer one.
+    public var turn: UUID
+
+    public init(text: String, attachments: [Int] = [], approval: Int? = nil, notice: Int? = nil, language: String, turn: UUID = UUID()) {
+        self.text = text; self.attachments = attachments; self.approval = approval; self.notice = notice; self.language = language; self.turn = turn
+    }
+}
+
+public enum LukasError: Error, Equatable, Sendable {
+    case unauthorized
+    /// Something answers, but it is not Lukas.
+    case notLukas
+    case offline
+    case server(status: Int, message: String?)
+}
+
+public enum LukasCoding {
+    /// Dates arrive as 2026-12-29T10:00:00.000Z, with or without the fraction.
+    public static let decoder: JSONDecoder = {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let box = try decoder.singleValueContainer()
+            let text = try box.decode(String.self)
+            if let date = try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)) { return date }
+            if let date = try? Date(text, strategy: Date.ISO8601FormatStyle()) { return date }
+            throw DecodingError.dataCorruptedError(in: box, debugDescription: "Not a date")
+        }
+        return decoder
+    }()
+}

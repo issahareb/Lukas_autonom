@@ -11,6 +11,10 @@ was a development state, including the number 1.0.0 in `package.json`.
 
 ### Added
 
+- **App for the iPhone.** Chat, approvals, notifications and the emergency stop as a native app
+  for your own server, with a demo that needs no server. *Settings → iPhone app* shows a code to
+  connect it. The app is being prepared for the App Store; until then it can be built from
+  [`apps/ios`](apps/ios/README.md).
 - **Connect your own websites.** The new page System → Websites shows visits, clicks, forms
   and exits and says in plain words what stands out. A website is connected with its address
   and one line of code; visitors are asked first. Lukas can analyze the numbers and check the
