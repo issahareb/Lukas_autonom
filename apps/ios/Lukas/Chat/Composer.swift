@@ -29,8 +29,8 @@ struct Composer: View {
             }
         }
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading ? 0 : 6)
-        .glass(.rect(cornerRadius: 28, style: .continuous))
-        .padding(.horizontal, 12).padding(.bottom, 8)
+        .glassTile(.rect(cornerRadius: 28, style: .continuous))
+        .padding(.horizontal, 12)
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }

@@ -12,9 +12,12 @@ What App Store Connect asks for, with the answers for this app. Checked against 
    phone number and email address appear on the product page. Apple checks them, so start early.
 3. Create the identifier `digital.hareb.lukas` and the app entry (platform iOS, main language
    German, SKU `lukas-ios`).
-4. *Users and Access → Integrations → App Store Connect API*: create a key with the role
-   *App Manager* and store it in this repository under *Settings → Environments → app-store*:
-   `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (content of the file) and `APPLE_TEAM_ID`.
+4. *Users and Access → Integrations → App Store Connect API*: create a team key with the role
+   *Admin* and store it in this repository under *Settings → Environments → app-store*:
+   `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (content of the file) and `APPLE_TEAM_ID`. Admin,
+   because Xcode creates the certificate in the cloud, and Apple names only
+   [Account Holder and Admin](https://developer.apple.com/help/account/certificates/cloud-managed-certificates/)
+   for that. Limit the environment to the branch `main`.
 5. Press *Submit for Review*.
 
 Banking and tax forms are only needed for paid apps or purchases. This app is free.

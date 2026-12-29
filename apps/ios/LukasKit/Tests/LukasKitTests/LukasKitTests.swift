@@ -241,8 +241,25 @@ import Testing
 }
 
 @Suite struct Face {
-    @Test(arguments: FaceExpression.allCases) func hasAMouth(expression: FaceExpression) {
-        #expect(PathCommand.parse(expression.mouth).count == 4)
-        #expect(expression.brows.isEmpty || !PathCommand.parse(expression.brows).isEmpty)
+    // The files inside are not compressed, so the names can be read directly.
+    @Test func everyExpressionIsInTheModel() throws {
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../Lukas/Model")
+        let model = try Data(contentsOf: folder.appending(path: "Lukas.usdz"))
+        for part in ["Head", "Shell", "Visor", "Bulb", "Face", "EyeLeft", "EyeRight", "Joy"] + FaceExpression.allCases.map({ "Mouth_" + $0.rawValue }) {
+            #expect(model.range(of: Data("def Xform \"\(part)\"".utf8)) != nil, "\(part)")
+        }
+        for expression in FaceExpression.allCases {
+            #expect(FileManager.default.fileExists(atPath: folder.appending(path: "Head-\(expression.rawValue).png").path))
+        }
+    }
+
+    @Test func eyesAreTheSameAsInTheDashboard() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../../artifacts/lukas-ui/src/components/lukas-avatar.tsx")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        for expression in FaceExpression.allCases {
+            let found = try #require(source.firstMatch(of: try Regex("\(expression.rawValue):\\s+\\{ eyes: \\[([\\d.]+), ([\\d.]+)\\]", as: (Substring, Substring, Substring).self)))
+            #expect(Double(found.1.hasPrefix(".") ? "0" + found.1 : found.1) == expression.eyes.left)
+            #expect(Double(found.2.hasPrefix(".") ? "0" + found.2 : found.2) == expression.eyes.right)
+        }
     }
 }

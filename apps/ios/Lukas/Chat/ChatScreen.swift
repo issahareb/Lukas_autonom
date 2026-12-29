@@ -64,7 +64,7 @@ struct ConversationView: View {
         }
         .overlay { if isEmpty { EmptyChat(chat: chat) } }
         .overlay { if chat.isLoading { ProgressView() } }
-        .safeAreaInset(edge: .bottom, spacing: 0) { Composer(chat: chat, open: open) }
+        .floatingBottom { Composer(chat: chat, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
             if app.isSignedOut {
                 ProblemNote(text: t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
@@ -186,7 +186,7 @@ private struct EmptyChat: View {
 private struct CatchingUp: View {
     var body: some View {
         HStack(spacing: 12) {
-            FaceView(expression: .curious, thinks: true).frame(width: 34, height: 34)
+            HeadView(expression: .curious, thinks: true).frame(width: 44, height: 44)
             Text(t("Lukas is still working. The answer appears here.", "Lukas arbeitet noch. Die Antwort erscheint hier.")).font(.subheadline).foregroundStyle(.muted)
         }
     }

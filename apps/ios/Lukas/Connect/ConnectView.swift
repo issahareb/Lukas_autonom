@@ -43,7 +43,8 @@ struct ConnectView: View {
                             if showsCode { TextField(t("Access code", "Zugangscode"), text: $code) }
                             else { SecureField(t("Access code", "Zugangscode"), text: $code) }
                         }
-                        .textContentType(.password).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        // As a password, iOS would offer to save it for a website. The app keeps it in the keychain itself.
+                        .textContentType(.oneTimeCode).textInputAutocapitalization(.never).autocorrectionDisabled()
                         .focused($field, equals: .code).submitLabel(.go).onSubmit(check)
                         .accessibilityIdentifier("code")
                         Button { showsCode.toggle() } label: { Image(systemName: showsCode ? "eye.slash" : "eye") }

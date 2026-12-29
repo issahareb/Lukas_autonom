@@ -1,0 +1,280 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import LukasKit
+import Metal
+import SceneKit
+import SwiftUI
+
+/// Lukas' head as a 3D model (scripts/head.mjs). He blinks, looks around while he thinks and changes
+/// from one expression to the next. Large heads turn with the finger and wink at a tap.
+struct HeadView: View {
+    var expression: FaceExpression = .neutral
+    var thinks = false
+    var plays = false
+    @State private var model: HeadModel?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        ZStack {
+            if let model {
+                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, still: still).transition(.opacity)
+            } else {
+                // The same head as a picture, until the model is there and on phones without 3D graphics.
+                Image(uiImage: UIImage(named: "Head-\(expression.rawValue)") ?? UIImage()).resizable()
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .background {
+            if plays { GeometryReader { shadow($0.size.width) } }
+        }
+        .task { model = await HeadModel.shared.value }
+        .accessibilityHidden(true)
+    }
+
+    private func shadow(_ size: CGFloat) -> some View {
+        Ellipse().fill(.black.opacity(0.22)).frame(width: size * 0.52, height: size * 0.05).blur(radius: size * 0.03)
+            .position(x: size / 2, y: size * 0.93)
+    }
+}
+
+/// The loaded file. Every view gets copies of it, so nothing here changes after loading.
+final class HeadModel: @unchecked Sendable {
+    /// Read once and away from the screen.
+    static let shared = Task.detached(priority: .userInitiated) { HeadModel() }
+
+    private let head: SCNNode
+    private let studio: UIImage?
+
+    private init?() {
+        guard MTLCreateSystemDefaultDevice() != nil, let file = Bundle.main.url(forResource: "Lukas", withExtension: "usdz"),
+              let head = try? SCNScene(url: file).rootNode.childNode(withName: "Head", recursively: true) else { return nil }
+        head.removeFromParentNode()
+        head.transform = SCNMatrix4Identity
+        // One unit is one of the 80 steps of the drawn face, whatever unit the reader of the file made of it.
+        if let shell = head.childNode(withName: "Shell", recursively: true) {
+            let width = shell.boundingBox.max.x - shell.boundingBox.min.x
+            if width > 0 { let size = 62 / width; head.scale = SCNVector3(size, size, size) }
+        }
+        for (name, look) in Self.looks {
+            head.childNode(withName: name, recursively: true)?.enumerateHierarchy { node, _ in
+                for material in node.geometry?.materials ?? [] { look(material) }
+            }
+        }
+        self.head = head
+        studio = UIImage(named: "Studio")
+    }
+
+    /// The file has these values too, but not every reader keeps all of them.
+    private static let looks: [(String, @Sendable (SCNMaterial) -> Void)] = [
+        ("Shell", { surface($0, 0xFBF8F0, roughness: 0.42, coat: 0.55) }),
+        ("Rim", { surface($0, 0xE6E2D6, roughness: 0.5) }),
+        ("EarLeft", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
+        ("EarRight", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
+        ("Socket", { surface($0, 0xCFCCBF, roughness: 0.48, coat: 0.3) }),
+        ("Stem", { surface($0, 0xA3A295, roughness: 0.34, metal: 0.75) }),
+        // The light of the eyes on the glass is a picture inside the file.
+        ("Visor", { surface($0, 0x0A0B09, roughness: 0.16, coat: 1) }),
+        ("Bulb", { surface($0, 0xFF6A3D, roughness: 0.22, coat: 1, light: 0.42) }),
+        ("Face", { surface($0, 0xD2F36F, roughness: 0.3, light: 0.62) }),
+    ]
+
+    private static func surface(_ material: SCNMaterial, _ color: UInt32, roughness: Double, metal: Double = 0, coat: Double = 0, light: Double? = nil) {
+        material.lightingModel = .physicallyBased
+        material.diffuse.contents = UIColor(hex: color)
+        material.roughness.contents = roughness
+        material.metalness.contents = metal
+        material.clearCoat.contents = coat
+        material.clearCoatRoughness.contents = 0.1
+        if let light {
+            material.emission.contents = UIColor(hex: color)
+            material.emission.intensity = light
+        }
+    }
+
+    /// A new scene with its own head, light and camera.
+    @MainActor func scene() -> (scene: SCNScene, head: SCNNode, camera: SCNNode) {
+        let scene = SCNScene()
+        scene.background.contents = UIColor.clear
+        scene.lightingEnvironment.contents = studio
+        scene.lightingEnvironment.intensity = 1.4
+
+        let sun = SCNNode()
+        sun.light = SCNLight()
+        sun.light?.type = .directional
+        sun.light?.intensity = 900
+        sun.position = SCNVector3(-30, 60, 70)
+        sun.look(at: SCNVector3Zero)
+        scene.rootNode.addChildNode(sun)
+
+        let camera = SCNNode()
+        camera.camera = SCNCamera()
+        camera.camera?.fieldOfView = 20
+        camera.camera?.zNear = 10
+        camera.camera?.zFar = 600
+        camera.position = SCNVector3(0, 3, 236)
+        scene.rootNode.addChildNode(camera)
+
+        let copy = head.clone()
+        let turn = SCNNode()
+        turn.addChildNode(copy)
+        scene.rootNode.addChildNode(turn)
+        return (scene, turn, camera)
+    }
+}
+
+private struct HeadScene: UIViewRepresentable {
+    let model: HeadModel
+    let expression: FaceExpression
+    let thinks: Bool
+    let plays: Bool
+    let still: Bool
+
+    func makeCoordinator() -> HeadPlayer { HeadPlayer(model) }
+    func makeUIView(context: Context) -> SCNView {
+        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
+        return context.coordinator.view
+    }
+    func updateUIView(_ view: SCNView, context: Context) {
+        context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still)
+    }
+    static func dismantleUIView(_ view: SCNView, coordinator: HeadPlayer) { coordinator.stop() }
+}
+
+/// Moves one head. Nothing is drawn while he holds still, which saves the battery.
+@MainActor private final class HeadPlayer: NSObject, UIGestureRecognizerDelegate {
+    let view = SCNView()
+    private let head: SCNNode
+    private let face: SCNNode?
+    private let eyes: (left: SCNNode?, right: SCNNode?)
+    private var expression = FaceExpression.neutral
+    private var thinks = false
+    private var life: Task<Void, Never>?
+    private var reaction: Task<Void, Never>?
+    private var isHeld = false
+
+    init(_ model: HeadModel) {
+        let made = model.scene()
+        head = made.head
+        face = made.head.childNode(withName: "Face", recursively: true)
+        eyes = (face?.childNode(withName: "EyeLeft", recursively: true), face?.childNode(withName: "EyeRight", recursively: true))
+        super.init()
+        view.scene = made.scene
+        view.pointOfView = made.camera
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.antialiasingMode = .multisampling4X
+        view.preferredFramesPerSecond = 60
+        let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
+        pull.delegate = self
+        view.addGestureRecognizer(pull)
+        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+    }
+
+    func update(_ expression: FaceExpression, thinks: Bool, plays: Bool, still: Bool, animated: Bool) {
+        view.isUserInteractionEnabled = plays
+        self.expression = expression
+        self.thinks = thinks
+        if reaction == nil { show(expression, animated: animated) }
+        if still { life?.cancel(); life = nil; look(0, 0, seconds: 0) } else if life == nil { life = Task { [weak self] in await self?.live() } }
+    }
+
+    func stop() {
+        life?.cancel()
+        reaction?.cancel()
+    }
+
+    // MARK: Face
+
+    private func show(_ expression: FaceExpression, animated: Bool = true) {
+        let own = ["Mouth_" + expression.rawValue, "Brows_" + expression.rawValue]
+        animate(animated ? 0.22 : 0) {
+            for part in face?.childNodes ?? [] {
+                guard let name = part.name else { continue }
+                if name.hasPrefix("Eye") { part.opacity = expression.hasArcs ? 0 : 1 } else { part.opacity = own.contains(name) || (name == "Joy" && expression.hasArcs) ? 1 : 0 }
+            }
+            setEyes(expression.eyes)
+        }
+    }
+
+    private func setEyes(_ eyes: (left: Double, right: Double)) {
+        self.eyes.left?.scale.y = Float(eyes.left)
+        self.eyes.right?.scale.y = Float(eyes.right)
+    }
+
+    private func blink() async {
+        guard !expression.hasArcs else { return }
+        animate(0.07) { setEyes((0.07, 0.07)) }
+        try? await Task.sleep(for: .milliseconds(100))
+        animate(0.13) { if reaction == nil { setEyes(expression.eyes) } }
+    }
+
+    // MARK: Movement
+
+    /// The eyes go first and further, the head follows.
+    private func look(_ x: Double, _ y: Double, seconds: Double = 0.55) {
+        animate(seconds * 0.6) { face?.eulerAngles = SCNVector3(-y * 0.09, x * 0.11, 0) }
+        guard !isHeld else { return }
+        animate(seconds) { head.eulerAngles = SCNVector3(-y * 0.13, x * 0.24, -x * 0.03) }
+    }
+
+    private func live() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(thinks ? Double.random(in: 0.9...1.7) : Double.random(in: 1.8...3.6)))
+            // Behind another page he rests.
+            guard !Task.isCancelled else { return }
+            guard view.window != nil, !isHeld else { continue }
+            if thinks { look(.random(in: -1...1), .random(in: -0.2...1)) }
+            else if Int.random(in: 0..<3) == 0 { look(.random(in: -0.8...0.8), .random(in: -0.5...0.6), seconds: 0.8) }
+            else { look(0, 0, seconds: 0.8) }
+            if Int.random(in: 0..<3) > 0 { await blink() }
+        }
+    }
+
+    private func animate(_ seconds: Double, _ change: () -> Void) {
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = seconds
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        change()
+        SCNTransaction.commit()
+    }
+
+    // MARK: Play
+
+    @objc private func pulled(_ pull: UIPanGestureRecognizer) {
+        switch pull.state {
+        case .began, .changed:
+            isHeld = true
+            let way = pull.translation(in: view), size = max(view.bounds.width, 1)
+            // The further he is turned, the harder it gets.
+            head.eulerAngles = SCNVector3(0.7 * tanh(way.y / size), 1.25 * tanh(1.3 * way.x / size), 0)
+        default:
+            isHeld = false
+            let back = CASpringAnimation(keyPath: "eulerAngles")
+            back.fromValue = NSValue(scnVector3: head.eulerAngles)
+            back.toValue = NSValue(scnVector3: SCNVector3Zero)
+            back.damping = 9
+            back.stiffness = 90
+            back.duration = back.settlingDuration
+            head.eulerAngles = SCNVector3Zero
+            head.addAnimation(back, forKey: "back")
+        }
+    }
+
+    @objc private func tapped() {
+        reaction?.cancel()
+        reaction = Task { [weak self] in
+            self?.show(.wink)
+            try? await Task.sleep(for: .seconds(1.1))
+            guard let self, !Task.isCancelled else { return }
+            reaction = nil
+            show(expression)
+        }
+    }
+
+    /// Only sideways, so the page can still be scrolled over the head.
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard let pull = recognizer as? UIPanGestureRecognizer else { return true }
+        let way = pull.velocity(in: view)
+        return abs(way.x) > abs(way.y)
+    }
+}

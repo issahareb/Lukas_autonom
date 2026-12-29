@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import Metal
 import XCTest
 
 /// Walks through the demo like the App Store review will. It keeps a picture of every screen.
@@ -85,7 +86,7 @@ final class DemoTests: XCTestCase {
 
     func testInboxAndEmergencyStop() {
         enterDemo()
-        find(app.tabBars.buttons.element(boundBy: 1)).tap()
+        find(app.buttons["tab-inbox"]).tap()
         _ = find(app.buttons["allow"].firstMatch)
         keep("08-inbox")
         let question = app.buttons[t("Ask about this", "Rückfrage")].firstMatch
@@ -97,7 +98,7 @@ final class DemoTests: XCTestCase {
         suggestion.tap()
         _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch, 30)
         keep("11-notice-answer")
-        app.tabBars.buttons.element(boundBy: 2).tap()
+        app.buttons["tab-lukas"].tap()
         let stop = find(app.buttons["emergency-stop"])
         keep("12-lukas")
         stop.tap()
@@ -127,11 +128,20 @@ final class DemoTests: XCTestCase {
 
     /// Apple's own check: contrast, text sizes, touch areas and labels.
     func testAccessibility() throws {
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .hitRegion, .elementDetection])
+        print("graphics: \(MTLCreateSystemDefaultDevice()?.name ?? "none, the head is shown as a picture")")
+        try audit([.sufficientElementDescription, .hitRegion, .elementDetection])
         enterDemo()
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .elementDetection])
-        app.tabBars.buttons.element(boundBy: 1).tap()
+        try audit([.sufficientElementDescription, .elementDetection])
+        app.buttons["tab-inbox"].tap()
         _ = find(app.buttons["allow"].firstMatch)
-        try app.performAccessibilityAudit(for: [.sufficientElementDescription, .elementDetection])
+        try audit([.sufficientElementDescription, .elementDetection])
+    }
+
+    /// Names the element, because Apple's message only says that something is wrong.
+    private func audit(_ kinds: XCUIAccessibilityAuditType) throws {
+        try app.performAccessibilityAudit(for: kinds) { issue in
+            print("error: audit: \(issue.compactDescription): \(issue.element?.label ?? "no element")")
+            return false
+        }
     }
 }

@@ -24,6 +24,7 @@ struct ApprovalCard: View {
                     if let target = preview.target { Text(target).font(.subheadline).foregroundStyle(.muted).lineLimit(2) }
                 }
             }
+            .accessibilityElement(children: .combine)
             if let reason = approval.reason, !reason.isEmpty { Text(reason).font(.subheadline).foregroundStyle(.ink) }
             PreviewFields(preview: preview)
             if preview.text == nil {
@@ -81,9 +82,15 @@ struct PreviewFields: View {
                     Text(name(field)).font(.caption.weight(.medium)).foregroundStyle(.muted)
                     value(field)
                 }
+                // Read together: "To, mara@example.com" instead of an address without a name.
+                .accessibilityElement(children: isLine(field) ? .combine : .contain)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func isLine(_ field: ApprovalPreview.Field) -> Bool {
+        if case .line = field.kind { true } else { false }
     }
 
     private func name(_ field: ApprovalPreview.Field) -> String {
@@ -110,7 +117,7 @@ struct PreviewFields: View {
                         Text("\(index + 1).").monospacedDigit().foregroundStyle(.muted)
                         Text("\(Text(ToolLabels.step(step.action, language: language)).foregroundStyle(.muted)) \(Text(step.object).fontWeight(.medium))\(Text(step.place.map { " · \($0)" } ?? "").foregroundStyle(.muted))")
                     }
-                    .font(.subheadline).foregroundStyle(.ink)
+                    .font(.subheadline).foregroundStyle(.ink).accessibilityElement(children: .combine)
                 }
             }
         }

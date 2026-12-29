@@ -43,7 +43,7 @@ struct InboxView: View {
             }
             .padding(.horizontal, 18).padding(.bottom, 24)
         }
-        .solidTopEdge()
+        .solidTopEdge().floatingBottom {}
         .overlay {
             if !inbox.isLoaded && inbox.error == nil { ProgressView() }
             else if inbox.isLoaded && inbox.count == 0 && inbox.error == nil {

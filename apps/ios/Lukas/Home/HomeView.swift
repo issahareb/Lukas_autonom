@@ -54,7 +54,7 @@ struct HomeView: View {
                 .listRowBackground(Color.sunken)
             }
             .scrollContentBackground(.hidden).background(Color.paper).tint(.olive)
-            .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge()
+            .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
             .navigationTitle("Lukas").navigationBarTitleDisplayMode(.inline)
             .refreshable { await load() }
             .task { await load() }
@@ -80,7 +80,7 @@ struct HomeView: View {
     private var face: some View {
         VStack(spacing: 14) {
             VStack(spacing: 8) {
-                FaceView(expression: isHalted ? .sleepy : expression, antenna: .spark).frame(width: 148, height: 148)
+                HeadView(expression: isHalted ? .sleepy : expression, plays: true).frame(width: 148, height: 148)
                 if let status {
                     Text(isHalted ? t("On hold", "Angehalten") : Words.mood(status.mood)).font(.title.weight(.heavy))
                     if !status.note.isEmpty && !isHalted { Text(status.note).font(.subheadline).multilineTextAlignment(.center).lineLimit(4) }

@@ -117,7 +117,7 @@ struct Portrait: View {
     var expression: FaceExpression = .happy
     let size: CGFloat
     var body: some View {
-        FaceView(expression: expression, antenna: .spark)
+        HeadView(expression: expression, plays: true)
             .padding(size * 0.14).offset(y: size * 0.04)
             .frame(width: size, height: size)
             .background(Color.lime, in: .circle)

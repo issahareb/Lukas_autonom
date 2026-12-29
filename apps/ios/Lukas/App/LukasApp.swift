@@ -53,17 +53,11 @@ struct RootView: View {
     private var isCovered: Bool { app.isLocked || (app.locksWithFaceID && phase != .active) }
 
     private func tabs(_ selection: Binding<AppState.Tab>) -> some View {
+        // The pages keep their state. The bar itself is our own: GlassBar.
         TabView(selection: selection) {
-            ChatScreen()
-                .tabItem { Label("Chat", systemImage: "bubble.left.fill") }
-                .tag(AppState.Tab.chat)
-            InboxView()
-                .tabItem { Label(t("Inbox", "Posteingang"), systemImage: "tray.fill") }
-                .badge(app.inbox?.count ?? 0)
-                .tag(AppState.Tab.inbox)
-            HomeView()
-                .tabItem { Label("Lukas", systemImage: "slider.horizontal.3") }
-                .tag(AppState.Tab.lukas)
+            ChatScreen().toolbar(.hidden, for: .tabBar).tag(AppState.Tab.chat)
+            InboxView().toolbar(.hidden, for: .tabBar).tag(AppState.Tab.inbox)
+            HomeView().toolbar(.hidden, for: .tabBar).tag(AppState.Tab.lukas)
         }
     }
 }

@@ -9,6 +9,8 @@ final class ServerTests: XCTestCase {
         let environment = ProcessInfo.processInfo.environment
         guard let server = environment["LUKAS_TEST_SERVER"], let code = environment["LUKAS_TEST_CODE"] else { throw XCTSkip("no server") }
         continueAfterFailure = false
+        // One long way on a slow machine.
+        executionTimeAllowance = 1200
         let app = XCUIApplication()
         app.launchArguments = ["-LukasStartFresh", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
@@ -54,7 +56,7 @@ final class ServerTests: XCTestCase {
         row.tap()
         XCTAssertTrue(answer.waitForExistence(timeout: 20))
 
-        app.tabBars.buttons.element(boundBy: 2).tap()
+        app.buttons["tab-lukas"].tap()
         XCTAssertTrue(app.buttons["emergency-stop"].waitForExistence(timeout: 20))
         keep("22-real-lukas")
         for _ in 0..<8 where !app.buttons["leave"].isHittable { app.swipeUp() }

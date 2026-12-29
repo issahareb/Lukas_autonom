@@ -206,7 +206,7 @@ struct TurnView: View {
         VStack(alignment: .leading, spacing: 12) {
             if turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking {
                 HStack(spacing: 12) {
-                    FaceView(expression: turn.phase == .working ? .neutral : .curious, thinks: true).frame(width: 38, height: 38)
+                    HeadView(expression: turn.phase == .working ? .neutral : .curious, thinks: true).frame(width: 44, height: 44)
                     Text(now).font(.subheadline).foregroundStyle(.muted).contentTransition(.opacity)
                 }
                 .accessibilityElement(children: .combine)

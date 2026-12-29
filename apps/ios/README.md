@@ -27,6 +27,9 @@ npm run build && node apps/ios/scripts/live-check.mjs   # against a real server 
 in German and English, light and dark, and keeps a picture of every screen. Six of them become App
 Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
+The head is a 3D model. `node apps/ios/scripts/head.mjs` builds it from the face of the dashboard,
+together with its still pictures and the app icon. `--preview <folder>` only draws it.
+
 ## Connect
 
 In the dashboard open *Settings → iPhone app* and scan the code, or type in the address and
