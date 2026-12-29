@@ -5,35 +5,31 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// The user's own Lukas, over the same private API the dashboard uses.
-public final class HTTPLukas: LukasService {
-    public let address: ServerAddress
-    public var isDemo: Bool { false }
-    private let code: String
-    private let language: String
-    private let transport = Transport()
+/// Requests to one server, all with the same words about who is asking.
+final class ServerLine: Sendable {
+    let address: ServerAddress
+    let transport = Transport()
+    private let headers: [String: String]
 
-    public init(address: ServerAddress, code: String, language: String) {
+    init(address: ServerAddress, code: String?, language: String, zone: TimeZone? = nil) {
         self.address = address
-        self.code = code
-        self.language = language
+        var headers = ["Accept-Language": language, "Accept": "application/json"]
+        if let code { headers["Authorization"] = "Bearer \(code)" }
+        if let zone { headers["X-Time-Zone"] = zone.identifier }
+        self.headers = headers
     }
 
     deinit { transport.close() }
 
-    // MARK: Requests
-
-    private func request(_ method: String, _ path: String, query: [String: String] = [:]) -> URLRequest {
+    func request(_ method: String, _ path: String, query: [String: String] = [:]) -> URLRequest {
         var request = URLRequest(url: address.api(path, query: query))
         request.httpMethod = method
-        request.setValue("Bearer \(code)", forHTTPHeaderField: "Authorization")
-        request.setValue(language, forHTTPHeaderField: "Accept-Language")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         return request
     }
 
-    private func call(_ method: String, _ path: String, query: [String: String] = [:], body: [String: Any]? = nil,
-                      limit: Int = 24 * 1024 * 1024) async throws -> Data {
+    func answer(_ method: String, _ path: String, query: [String: String] = [:], body: [String: Any]? = nil,
+                limit: Int = 24 * 1024 * 1024) async throws -> (HTTPURLResponse, Data) {
         var request = request(method, path, query: query)
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -41,10 +37,19 @@ public final class HTTPLukas: LukasService {
         }
         let (head, data) = try await transport.load(request, limit: limit)
         try Self.check(head, data)
-        return data
+        return (head, data)
     }
 
-    private static func check(_ head: HTTPURLResponse, _ data: Data) throws {
+    func call(_ method: String, _ path: String, query: [String: String] = [:], body: [String: Any]? = nil,
+              limit: Int = 24 * 1024 * 1024) async throws -> Data {
+        try await answer(method, path, query: query, body: body, limit: limit).1
+    }
+
+    func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T {
+        try Self.decoded(T.self, await call("GET", path, query: query))
+    }
+
+    static func check(_ head: HTTPURLResponse, _ data: Data) throws {
         switch head.statusCode {
         case 200..<300: return
         case 401: throw LukasError.unauthorized
@@ -53,20 +58,40 @@ public final class HTTPLukas: LukasService {
         }
     }
 
-    private static func reason(in data: Data) -> String? {
+    static func reason(in data: Data) -> String? {
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let text = (object["detail"] as? String) ?? (object["error"] as? String)
         return text.map { String($0.prefix(500)) }
     }
 
-    private func decoded<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
+    static func decoded<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
         do { return try LukasCoding.decoder.decode(type, from: data) }
         catch { throw LukasError.notLukas }
     }
+}
 
-    private func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T {
-        try decoded(T.self, await call("GET", path, query: query))
+/// The user's own Lukas, over the same private API the dashboard uses. The hosted Lukas speaks it
+/// too: there the code is the session of the account.
+public final class HTTPLukas: LukasService {
+    public var address: ServerAddress { line.address }
+    public var isDemo: Bool { false }
+    private let line: ServerLine
+    private var transport: Transport { line.transport }
+
+    /// `zone` only for the hosted Lukas. A server of one's own knows where its owner lives.
+    public init(address: ServerAddress, code: String, language: String, zone: TimeZone? = nil) {
+        line = ServerLine(address: address, code: code, language: language, zone: zone)
     }
+
+    // MARK: Requests
+
+    private func request(_ method: String, _ path: String) -> URLRequest { line.request(method, path) }
+    private func call(_ method: String, _ path: String, query: [String: String] = [:], body: [String: Any]? = nil,
+                      limit: Int = 24 * 1024 * 1024) async throws -> Data {
+        try await line.call(method, path, query: query, body: body, limit: limit)
+    }
+    private func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T { try await line.get(path, query: query) }
+    private func decoded<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T { try ServerLine.decoded(type, data) }
 
     // MARK: State
 
@@ -121,13 +146,13 @@ public final class HTTPLukas: LukasService {
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let ready = request
         return AsyncThrowingStream { continuation in
-            let work = Task { [transport] in
+            let work = Task { [line] in
                 do {
-                    let (head, pieces) = try await transport.open(ready)
+                    let (head, pieces) = try await line.transport.open(ready)
                     guard head.statusCode == 200 else {
                         var data = Data()
                         for try await piece in pieces where data.count < 64_000 { data.append(piece) }
-                        try Self.check(head, data)
+                        try ServerLine.check(head, data)
                         throw LukasError.notLukas
                     }
                     var lines = LineSplitter()
@@ -149,7 +174,7 @@ public final class HTTPLukas: LukasService {
         var request = request("POST", "/anthropic/conversations/\(conversation)/stop")
         if let turn { request.setValue(turn.uuidString.lowercased(), forHTTPHeaderField: "X-Lukas-Turn") }
         let (head, data) = try await transport.load(request, limit: 64_000)
-        try Self.check(head, data)
+        try ServerLine.check(head, data)
     }
 
     public func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws {
@@ -201,7 +226,7 @@ public final class HTTPLukas: LukasService {
         request.timeoutInterval = 300
         request.httpBody = Multipart.body(files, boundary: boundary)
         let (head, data) = try await transport.load(request, limit: 1024 * 1024)
-        try Self.check(head, data)
+        try ServerLine.check(head, data)
         return try decoded([ChatFile].self, data)
     }
 

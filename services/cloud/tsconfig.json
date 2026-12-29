@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "noEmitOnError": false, "incremental": false, "allowImportingTsExtensions": true, "types": ["node", "multer"] },
+  "include": ["src"]
+}

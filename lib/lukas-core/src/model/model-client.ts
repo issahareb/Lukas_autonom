@@ -1241,8 +1241,9 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       if (route.base) fastServerFailed(route.base, route.model, err);
       else if (unavailable) markModelBroken(route, err);
       logger.warn({ err, ...route }, "Lukas provider call failed");
-      // Auth/budget/rate limit/payload error does not solve a model change.
-      if (route.provider === "openai" && !unavailable) throw primaryError ?? err;
+      // Auth/budget/rate limit/payload error does not solve a model change. An own server further down
+      // needs neither that key nor that balance.
+      if (route.provider === "openai" && !unavailable && !routes.slice(index + 1).some((next) => next.base)) throw primaryError ?? err;
     }
   }
   throw primaryError ?? lastError;

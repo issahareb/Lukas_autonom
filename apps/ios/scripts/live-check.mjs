@@ -6,18 +6,21 @@
  * model, no key and no outside service. Needs `npm run build` first, and Swift 6.
  *
  *   node apps/ios/scripts/live-check.mjs
+ *   node apps/ios/scripts/live-check.mjs --cloud        the hosted Lukas (services/cloud) instead
  *   node apps/ios/scripts/live-check.mjs -- <command>   runs another command beside that server
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { createServer as createSocket } from "node:net";
 import { createInterface } from "node:readline";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+const hosted = process.argv.slice(2, process.argv.indexOf("--") < 0 ? undefined : process.argv.indexOf("--")).includes("--cloud");
 const code = randomBytes(24).toString("hex");
 const folder = await mkdtemp(join(tmpdir(), "lukas-app-"));
 
@@ -26,7 +29,7 @@ const model = createServer((request, response) => {
   request.on("data", (piece) => { raw += piece; });
   request.on("end", async () => {
     if (request.url.endsWith("/models")) {
-      return response.setHeader("content-type", "application/json").end(JSON.stringify({ object: "list", data: [{ id: "test-model", object: "model" }] }));
+      return response.setHeader("content-type", "application/json").end(JSON.stringify({ object: "list", data: [{ id: "test-model", object: "model", max_model_len: 32768 }] }));
     }
     const { messages = [], tools = [], stream } = JSON.parse(raw || "{}");
     const asked = messages.findLastIndex((m) => m.role === "user");
@@ -61,15 +64,40 @@ await new Promise((ready) => free.listen(0, "127.0.0.1", ready));
 const port = free.address().port;
 await new Promise((done) => free.close(done));
 
-const log = [];
+// The mailbox of everybody: the code of the last mail lies in a file the tests can read.
+const mailbox = join(folder, "code.txt");
+const mails = createSocket((line) => {
+  let text = "", inside = false;
+  line.on("error", () => {});
+  line.write("220 test\r\n");
+  line.on("data", async (piece) => {
+    text += piece;
+    if (inside) {
+      if (!text.includes("\r\n.\r\n")) return;
+      await writeFile(mailbox, /\b\d{6}\b/.exec(text.slice(text.indexOf("\r\n\r\n")))?.[0] ?? "");
+      inside = false; text = "";
+      return line.write("250 ok\r\n");
+    }
+    for (let end; !inside && (end = text.indexOf("\r\n")) >= 0; text = text.slice(end + 2)) {
+      const word = text.slice(0, 4).toUpperCase();
+      inside = word === "DATA";
+      line.write(inside ? "354 go\r\n" : word === "QUIT" ? "221 bye\r\n" : "250 ok\r\n");
+    }
+  });
+});
+await new Promise((ready) => mails.listen(0, "127.0.0.1", ready));
+
 let received = 0;
-const server = spawn(process.execPath, ["scripts/start-local.mjs", "--embedded"], {
+const log = [], models = `http://127.0.0.1:${model.address().port}/v1`;
+const basics = { PATH: process.env.PATH, HOME: folder, PORT: String(port) };
+const database = hosted ? await (await import("../../../lib/db/pglite.mjs")).startPglite({ directory: join(folder, "pg") }) : undefined;
+const server = spawn(process.execPath, hosted ? ["services/cloud/dist/server.mjs"] : ["scripts/start-local.mjs", "--embedded"], {
   cwd: root,
-  env: {
-    PATH: process.env.PATH, HOME: folder, LUKAS_PGLITE_DIR: join(folder, "pg"), PORT: String(port), LUKAS_API_TOKEN: code,
-    LUKAS_LOCAL_BASE_URL: `http://127.0.0.1:${model.address().port}/v1`, LUKAS_LOCAL_MODEL: "test-model",
-    NODE_OPTIONS: `--import=${new URL("./trace-message.mjs", import.meta.url).href}`,
-  },
+  env: hosted
+    ? { ...basics, DATABASE_URL: database.url, LUKAS_CLOUD_APP: "digital.hareb.lukas", LUKAS_FAST_SERVERS: models,
+        LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>" }
+    : { ...basics, LUKAS_PGLITE_DIR: join(folder, "pg"), LUKAS_API_TOKEN: code, LUKAS_LOCAL_BASE_URL: models, LUKAS_LOCAL_MODEL: "test-model",
+        NODE_OPTIONS: `--import=${new URL("./trace-message.mjs", import.meta.url).href}` },
   stdio: ["ignore", "pipe", "pipe"],
 });
 // Only forward a fixed diagnostic. Never print the chat, headers or access code.
@@ -91,17 +119,15 @@ try {
     await new Promise((next) => setTimeout(next, 500));
   }
   const local = "127.0.0.1,localhost";
+  const names = hosted ? { LUKAS_TEST_CLOUD: address, LUKAS_TEST_MAIL: mailbox } : { LUKAS_TEST_SERVER: address, LUKAS_TEST_CODE: code };
   result = await new Promise((done, fail) => {
     const own = process.argv.indexOf("--");
     const [command, ...args] = own >= 0 ? process.argv.slice(own + 1)
-      : ["swift", "test", "--package-path", "apps/ios/LukasKit", "--filter", "LiveServer", ...process.argv.slice(2)];
+      : ["swift", "test", "--package-path", "apps/ios/LukasKit", "--filter", hosted ? "HostedServer" : "LiveServer", ...process.argv.slice(2).filter((word) => word !== "--cloud")];
     const tests = spawn(command, args, {
       cwd: root, stdio: "inherit",
-      env: {
-        ...process.env, NO_PROXY: local, no_proxy: local, LUKAS_TEST_SERVER: address, LUKAS_TEST_CODE: code,
-        // xcodebuild hands variables with this prefix on to the tests in the simulator.
-        TEST_RUNNER_LUKAS_TEST_SERVER: address, TEST_RUNNER_LUKAS_TEST_CODE: code,
-      },
+      // xcodebuild hands variables with the prefix on to the tests in the simulator.
+      env: { ...process.env, NO_PROXY: local, no_proxy: local, ...names, ...Object.fromEntries(Object.entries(names).map(([name, value]) => [`TEST_RUNNER_${name}`, value])) },
     });
     tests.once("error", fail);
     tests.once("close", done);
@@ -111,9 +137,11 @@ try {
 } finally {
   server.kill("SIGTERM");
   await stopped;
-  console.log(`[ios-test] message POSTs received by the local API: ${received}`);
+  if (!hosted) console.log(`[ios-test] message POSTs received by the local API: ${received}`);
+  await database?.stop();
   model.closeAllConnections();
   model.close();
+  mails.close();
   await rm(folder, { recursive: true, force: true, maxRetries: 3 });
 }
 process.exitCode = result ?? 1;

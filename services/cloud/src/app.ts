@@ -1,0 +1,267 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+/*
+ * The interface for the iPhone app. For everything after the sign-in it speaks the same language as
+ * the personal Lukas (artifacts/api-server), so the app needs one chat and not two.
+ *
+ * EVERY QUERY CARRIES THE ACCOUNT. A number in an address is only a wish; whether the conversation
+ * belongs to the person who asks is part of the same statement that reads or changes it.
+ */
+import express, { type NextFunction, type Request, type Response } from "express";
+import multer from "multer";
+import type pg from "pg";
+import { providerAvailable } from "@workspace/lukas-core/model/model-router";
+import { logger } from "@workspace/lukas-core/logger";
+import { positiveId } from "../../../artifacts/api-server/src/lib/attachment-content";
+import { createRateLimiter } from "../../../artifacts/api-server/src/lib/client-ip";
+import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
+import { Declined, type Chats } from "./chat";
+import type { Config } from "./config";
+import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
+import { deleteAccount, Refused, type Identity, type Outcome } from "./identity";
+import { planOf, PLANS, PRODUCTS, standing } from "./plans";
+import { languageOf, refusal, texts } from "./texts";
+
+type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats };
+type Signed = Request & { account: string; token: string };
+const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
+const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" } as const;
+
+const language = (req: Request) => languageOf(req.headers["accept-language"]);
+const bearer = (req: Request) => /^Bearer (\S{1,100})$/.exec(req.headers.authorization ?? "")?.[1];
+/** The clock of the person, for "today" and for "it continues at five". */
+function zoneOf(req: Request): string {
+  const zone = String(req.headers["x-time-zone"] ?? "").slice(0, 60);
+  try { if (/^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(zone)) return new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone; } catch { /* unknown name */ }
+  return "Europe/Berlin";
+}
+
+export function createApp({ pool, config, identity, store, chats }: Parts): express.Express {
+  const app = express(), limited = createRateLimiter();
+  app.disable("x-powered-by");
+  const say = (req: Request) => texts(language(req));
+  const missing = (req: Request) => new Declined(404, say(req).notFound);
+  const limit = (count: number, windowMs: number, area: string) => (req: Request, _res: Response, next: NextFunction) =>
+    next(limited(req, count, windowMs, area) ? undefined : new Declined(429, say(req).tooFast));
+
+  app.get(["/healthz", "/api/healthz"], async (_req, res) => { await pool.query("SELECT 1"); res.json({ status: "ok" }); });
+  app.use((_req, res, next) => { res.set({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" }); next(); });
+  app.use(limit(900, MINUTE, "all"), express.json({ limit: "1mb" }));
+
+  // --- Without an account ---------------------------------------------------------------------
+  app.get("/api/cloud", (_req, res) => {
+    res.json({
+      service: "lukas-cloud",
+      signIn: { apple: !!config.apple, google: config.google?.client ?? null, email: !!config.mail },
+      plans: Object.values(PLANS).map((plan) => ({
+        name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
+        // How much more than Free, so that the app does not promise a number of its own.
+        factor: Math.round(plan.week.micros / PLANS.free.week.micros), sessionHours: plan.session.seconds / 3600,
+      })),
+    });
+  });
+  const entry = limit(30, 10 * MINUTE, "sign-in");
+  const enter = async (req: Request, res: Response, outcome: Outcome) => {
+    if ("token" in outcome) return void res.json({ token: outcome.token, created: outcome.created });
+    // The address is only claimed. The code goes out right away, the app shows where to type it.
+    try { await identity.sendCode({ email: outcome.confirm }, language(req)); }
+    catch (error) { if (!(error instanceof Refused) || error.reason !== "tooMany") throw error; }
+    res.status(202).json(outcome);
+  };
+  app.post("/api/cloud/nonce", limit(60, 10 * MINUTE, "nonce"), async (_req, res) => { res.json({ nonce: await identity.nonce() }); });
+  app.post("/api/cloud/sign-in/apple", entry, async (req, res) => enter(req, res, await identity.apple(req.body ?? {})));
+  app.post("/api/cloud/sign-in/google", entry, async (req, res) => enter(req, res, await identity.google(req.body ?? {})));
+  app.post("/api/cloud/sign-in/email", limit(10, 10 * MINUTE, "mail"), async (req, res) => { await identity.sendCode(req.body ?? {}, language(req)); res.status(204).end(); });
+  app.post("/api/cloud/sign-in/code", entry, async (req, res) => enter(req, res, await identity.withCode(req.body ?? {})));
+  app.post("/api/cloud/apple/notifications", async (req, res) => { await store.notified(req.body ?? {}); res.json({}); });
+
+  // --- From here on somebody is signed in -------------------------------------------------------
+  app.use("/api", async (req, _res, next) => {
+    const token = bearer(req), account = await identity.account(token);
+    if (!token || !account) throw new Declined(401, say(req).signIn);
+    Object.assign(req, { account, token });
+    next();
+  });
+  const who = (req: Request) => (req as Signed).account;
+
+  app.get("/api/cloud/account", async (req, res) => {
+    const account = who(req), { plan, until } = await planOf(pool, account, config.grants);
+    const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; renews: boolean | null }>(
+      `SELECT name, email, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
+         (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
+       FROM accounts WHERE id=$1`, [account]);
+    res.json({ id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
+      storage: { used: await usedStorage(pool, account), total: plan.storage } });
+  });
+  app.delete("/api/cloud/account", async (req, res) => {
+    const account = who(req);
+    await chats.endAll(account);
+    // Apple being unreachable must not keep anybody's data here.
+    const apple = await identity.revokeApple(req.body?.appleCode).catch(() => false);
+    await deleteAccount(pool, account);
+    res.json({ apple });
+  });
+  app.post("/api/cloud/sign-out", async (req, res) => { await identity.signOut((req as Signed).token); res.status(204).end(); });
+  app.post("/api/cloud/purchase", limit(60, 10 * MINUTE, "purchase"), async (req, res) => {
+    await store.claim(who(req), req.body?.signed);
+    const { plan, until } = await planOf(pool, who(req), config.grants);
+    res.json({ plan: plan.name, title: plan.title, until: until?.toISOString() ?? null });
+  });
+  app.get("/api/cloud/facts", async (req, res) => { res.json((await pool.query("SELECT id, text, created_at AS \"createdAt\" FROM facts WHERE account_id=$1 ORDER BY id DESC", [who(req)])).rows); });
+  app.delete("/api/cloud/facts/:id", async (req, res) => {
+    if (!(await pool.query("DELETE FROM facts WHERE id=$1 AND account_id=$2", [positiveId(req.params.id) ?? 0, who(req)])).rowCount) throw missing(req);
+    res.status(204).end();
+  });
+  app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
+    const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
+    res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
+      account: (await list("SELECT name, email, created_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
+      conversations: await list(`SELECT c.id, c.title, c.created_at,
+          (SELECT coalesce(json_agg(json_build_object('role',m.role,'content',m.content,'at',m.created_at,'steps',m.steps) ORDER BY m.id),'[]') FROM messages m WHERE m.conversation_id=c.id) AS messages,
+          (SELECT coalesce(json_agg(json_build_object('id',f.id,'name',f.filename,'type',f.mime_type,'bytes',f.size_bytes) ORDER BY f.id),'[]') FROM files f WHERE f.conversation_id=c.id) AS files
+        FROM conversations c WHERE c.account_id=$1 ORDER BY c.id`),
+      purchases: await list("SELECT product, expires_at FROM purchases WHERE account_id=$1"),
+    });
+  });
+
+  // --- The same addresses as the personal Lukas --------------------------------------------------
+  app.get("/api/lukas/status", async (req, res) => {
+    const { rows: [row] } = await pool.query<{ facts: number; last: Date | null }>(
+      `SELECT (SELECT count(*)::int FROM facts WHERE account_id=$1) AS facts,
+         (SELECT max(m.created_at) FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.account_id=$1) AS last`, [who(req)]);
+    res.json({ mood: "curious", energy: "high", obsession: "", note: "", lastActive: row.last?.toISOString() ?? null, activeGoalsCount: 0, memoriesCount: row.facts });
+  });
+  app.get("/api/lukas/wartet", (_req, res) => { res.json({ gesamt: { meldungen: 0, freigaben: 0 } }); });
+  app.get(["/api/lukas/approvals", "/api/lukas/meldungen"], (_req, res) => { res.json([]); });
+  app.get("/api/lukas/ki/zugaenge", (_req, res) => {
+    const used = (Object.keys(PROVIDERS) as Array<keyof typeof PROVIDERS>).filter((id) => id === "openai" ? !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY : providerAvailable(id));
+    res.json({ zugaenge: used.map((id) => ({ id, name: PROVIDERS[id], verbunden: true })), server: [] });
+  });
+  app.get("/api/lukas/limits", async (req, res) => {
+    const account = who(req), { plan, session, week } = await standing(pool, account, config.grants), now = new Date();
+    const asked = new Date(String(req.query.since ?? "")).getTime(), day = 86_400_000;
+    const since = new Date(asked > now.getTime() - 2 * day && asked <= now.getTime() ? asked : now.getTime() - day);
+    const { rows: [spent] } = await pool.query<{ micros: number; fresh: number; cached: number; output: number }>(
+      "SELECT coalesce(sum(micros),0)::float8 AS micros, coalesce(sum(input),0)::float8 AS fresh, coalesce(sum(cached),0)::float8 AS cached, coalesce(sum(output),0)::float8 AS output FROM charges WHERE account_id=$1 AND at>=$2", [account, since]);
+    const input = spent.fresh + spent.cached;
+    res.json({
+      now: now.toISOString(), plan: { name: plan.title, session, week }, credits: [],
+      today: { usd: spent.micros / 1_000_000, tokens: input + spent.output, cachedPercent: input ? Math.round((spent.cached / input) * 1000) / 10 : null, unpriced: 0 },
+      running: chats.running(account).map((turn) => ({ id: turn.id, source: "chat", startedAt: turn.startedAt.toISOString(), model: turn.model ?? null, outputTokens: Math.round(turn.output), usd: turn.micros / 1_000_000 })),
+    });
+  });
+
+  const stopState = async (account: string) => {
+    const { rows: [row] } = await pool.query<{ stopped_at: Date | null; stop_reason: string }>("SELECT stopped_at, stop_reason FROM accounts WHERE id=$1", [account]);
+    return { aktiv: !!row?.stopped_at, grund: row?.stop_reason ?? "", geaendertAt: row?.stopped_at?.toISOString() ?? null };
+  };
+  app.get("/api/lukas/notstopp", async (req, res) => { res.json(await stopState(who(req))); });
+  app.post("/api/lukas/notstopp", async (req, res) => {
+    const active = req.body?.aktiv === true;
+    await pool.query("UPDATE accounts SET stopped_at=CASE WHEN $2 THEN now() END, stop_reason=$3 WHERE id=$1", [who(req), active, active ? String(req.body?.grund ?? "").slice(0, 300) : ""]);
+    if (active) await chats.endAll(who(req));
+    res.json(await stopState(who(req)));
+  });
+
+  // --- Conversations ------------------------------------------------------------------------------
+  const chat = "/api/anthropic/conversations";
+  const conversationOf = async (req: Request, value: unknown) => {
+    const id = positiveId(value);
+    const found = id && (await pool.query<{ id: number; title: string; createdAt: Date }>("SELECT id, title, created_at AS \"createdAt\" FROM conversations WHERE id=$1 AND account_id=$2", [id, who(req)])).rows[0];
+    if (!found) throw missing(req);
+    return found;
+  };
+  app.get(chat, async (req, res) => { res.json((await pool.query("SELECT id, title, created_at AS \"createdAt\" FROM conversations WHERE account_id=$1 ORDER BY id DESC LIMIT 500", [who(req)])).rows); });
+  app.post(chat, async (req, res) => {
+    const title = String(req.body?.title ?? "").replace(/\p{C}/gu, " ").trim().slice(0, 200) || "Chat";
+    res.status(201).json((await pool.query("INSERT INTO conversations(account_id,title) VALUES($1,$2) RETURNING id, title, created_at AS \"createdAt\"", [who(req), title])).rows[0]);
+  });
+  app.get(chat + "/:id", async (req, res) => {
+    const conversation = await conversationOf(req, req.params.id), turn = chats.turnOf(conversation.id);
+    const messages = await pool.query(
+      "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
+    res.json({ ...conversation, messages: messages.rows, laeuft: !!turn, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
+  });
+  app.delete(chat + "/:id", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.id);
+    chats.stop(who(req), id);
+    await pool.query("DELETE FROM conversations WHERE id=$1 AND account_id=$2", [id, who(req)]);
+    res.status(204).end();
+  });
+  app.post(chat + "/:id/messages", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.id);
+    const files = Array.isArray(req.body?.attachmentIds) ? req.body.attachmentIds.filter((n: unknown) => Number.isSafeInteger(n) && Number(n) > 0 && Number(n) <= 2147483647).slice(0, MAX_FILES) : [];
+    const turn = String(req.headers["x-lukas-turn"] ?? "");
+    let open = false;
+    // What comes before the first line, for example "limit reached", is an ordinary error with a status.
+    const waiting: unknown[] = [];
+    const write = (event: unknown) => { if (!open) waiting.push(event); else if (!res.destroyed && !res.writableEnded) res.write("data: " + JSON.stringify(event) + "\n\n"); };
+    const running = await chats.ask({ account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
+      language: languageOf(req.body?.sprache ?? req.headers["accept-language"]), zone: zoneOf(req), ...(/^[0-9a-f-]{36}$/i.test(turn) ? { turn: turn.toLowerCase() } : {}) }, write);
+    res.set({ "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
+    res.flushHeaders();
+    open = true;
+    for (const event of waiting) write(event);
+    // Some networks cut a line on which nothing happens while a model thinks.
+    const pulse = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(": \n\n"); }, 15_000);
+    try { await running; } finally { clearInterval(pulse); res.end(); }
+  });
+  app.post(chat + "/:id/stop", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.id), turn = String(req.headers["x-lukas-turn"] ?? "").toLowerCase();
+    res.json({ gestoppt: chats.stop(who(req), id, turn || undefined) });
+  });
+  app.get(chat + "/:id/frontier", async (req, res) => { await conversationOf(req, req.params.id); res.json({ karte: null }); });
+  app.post(chat + "/:id/messages/:message/feedback", async (req, res) => {
+    const done = await pool.query(
+      `UPDATE messages m SET rating=$4, note=$5 FROM conversations c WHERE m.id=$1 AND c.id=$2 AND m.conversation_id=c.id AND c.account_id=$3 AND m.role='assistant'`,
+      [positiveId(req.params.message) ?? 0, positiveId(req.params.id) ?? 0, who(req), req.body?.gut === true, String(req.body?.notiz ?? "").slice(0, 2000)]);
+    if (!done.rowCount) throw missing(req);
+    res.json({ ok: true });
+  });
+
+  // --- Files ----------------------------------------------------------------------------------------
+  app.get("/api/attachments/file/:id", async (req, res) => {
+    const { rows: [file] } = await pool.query<LoadedFile>(`SELECT ${FILE_COLUMNS}, f.data FROM files f JOIN conversations c ON c.id=f.conversation_id WHERE f.id=$1 AND c.account_id=$2`, [positiveId(req.params.id) ?? 0, who(req)]);
+    if (!file) throw missing(req);
+    res.set({ "Content-Type": file.mime_type, "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(file.filename).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16)) }).send(file.data);
+  });
+  app.delete("/api/attachments/file/:id", async (req, res) => {
+    // Only what was not sent yet. A sent file goes with its conversation.
+    const gone = await pool.query("DELETE FROM files f USING conversations c WHERE f.id=$1 AND c.id=f.conversation_id AND c.account_id=$2 AND f.message_id IS NULL", [positiveId(req.params.id) ?? 0, who(req)]);
+    if (!gone.rowCount) throw missing(req);
+    res.status(204).end();
+  });
+  app.get("/api/attachments/:conversation", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.conversation);
+    res.json((await pool.query<StoredFile>(`SELECT ${FILE_COLUMNS} FROM files f WHERE f.conversation_id=$1 ORDER BY f.id`, [id])).rows.map(describe));
+  });
+  app.post("/api/attachments/:conversation", limit(60, 10 * MINUTE, "upload"), async (req, res) => {
+    const { id } = await conversationOf(req, req.params.conversation), { plan } = await planOf(pool, who(req), config.grants);
+    const tooBig = () => new Declined(413, say(req).filesTooBig(plan.messageFiles / 1024 / 1024));
+    if (Number(req.headers["content-length"] ?? 0) > plan.messageFiles + 64 * 1024) throw tooBig();
+    const upload = multer({ storage: multer.memoryStorage(), limits: { files: MAX_FILES, fileSize: plan.messageFiles, fields: 0 }, defParamCharset: "utf8" }).array("files", MAX_FILES);
+    await new Promise<void>((resolve, reject) => upload(req, res, (error: unknown) => (error ? reject(error instanceof multer.MulterError ? tooBig() : new Declined(400, say(req).files)) : resolve())));
+    const files = (req.files as Express.Multer.File[] | undefined) ?? [], size = files.reduce((sum, file) => sum + file.size, 0);
+    if (size > plan.messageFiles) throw tooBig();
+    const types = files.map((file) => readType(file.originalname, file.mimetype, file.buffer));
+    if (!files.length || types.some((type) => !type)) throw new Declined(415, say(req).files);
+    if (await usedStorage(pool, who(req)) + size > plan.storage) throw new Declined(507, say(req).storage);
+    const stored: StoredFile[] = [];
+    for (const [index, file] of files.entries()) stored.push((await pool.query<StoredFile>(
+      "INSERT INTO files(conversation_id,filename,mime_type,size_bytes,data) VALUES($1,$2,$3,$4,$5) RETURNING id,message_id,filename,mime_type,size_bytes,created_at",
+      [id, file.originalname, types[index], file.size, file.buffer])).rows[0]);
+    res.status(201).json(stored.map(describe));
+  });
+
+  app.use((req, _res, next) => next(missing(req)));
+  app.use((error: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const status = error instanceof Declined || error instanceof Refused ? error.status : error instanceof NotFromApple ? 400 : error instanceof AlreadyUsed ? 409 : Number((error as { status?: unknown })?.status) || 500;
+    const text = error instanceof Declined ? error.message : error instanceof Refused ? refusal(error, language(req)) : error instanceof NotFromApple ? say(req).purchase
+      : error instanceof AlreadyUsed ? say(req).purchaseTaken : status < 500 ? say(req).empty : say(req).broken;
+    // The route, never the address with its numbers and never what somebody wrote.
+    if (status >= 500) logger.error({ err: error instanceof Error ? error.message : "?", route: req.route?.path, status }, "Cloud request failed");
+    if (res.headersSent) return void res.end();
+    res.status(status >= 400 && status < 600 ? status : 500).json({ error: text });
+  });
+  return app;
+}

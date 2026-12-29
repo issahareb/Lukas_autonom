@@ -1,0 +1,102 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+/*
+ * What a plan may use. The unit is what the models really cost (micro-USD), not a number of
+ * messages: a short question takes little of the week, an hour of coding takes much.
+ *
+ * Where the numbers come from (docs/cloud-plans.md): an average question of the personal Lukas
+ * costs 2.2 US cents. Of 14.99 EUR a month, 10.71 EUR remain after 19 % VAT and Apple's 15 %. A
+ * week of 2.10 USD costs at most 8.56 EUR a month, so even a fully used plan pays for itself.
+ */
+import type { Db } from "./db";
+
+export type PlanName = "free" | "pro" | "max";
+type Window = { micros: number; seconds: number };
+export type Plan = {
+  name: PlanName;
+  title: string;
+  session: Window;
+  week: Window;
+  /** Turns at the same time, rounds of one turn, stored files. */
+  turns: number;
+  rounds: number;
+  storage: number;
+  messageFiles: number;
+};
+const HOUR = 3600, MB = 1024 * 1024;
+const windows = (session: number, week: number) => ({
+  session: { micros: session, seconds: 5 * HOUR }, week: { micros: week, seconds: 7 * 24 * HOUR },
+});
+export const PLANS: Record<PlanName, Plan> = {
+  free: { name: "free", title: "Free", ...windows(50_000, 150_000), turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB },
+  pro: { name: "pro", title: "Pro", ...windows(700_000, 2_100_000), turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB },
+  max: { name: "max", title: "Max", ...windows(1_800_000, 5_400_000), turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB },
+};
+const RANK: PlanName[] = ["free", "pro", "max"];
+export const isPlan = (value: unknown): value is PlanName => RANK.includes(value as PlanName);
+export const better = (a: PlanName, b: PlanName) => (RANK.indexOf(a) >= RANK.indexOf(b) ? a : b);
+
+/** Product IDs in App Store Connect. The price lives there, not here. */
+export const PRODUCTS: Record<string, PlanName> = {
+  "digital.hareb.lukas.pro.month": "pro", "digital.hareb.lukas.pro.year": "pro",
+  "digital.hareb.lukas.max.month": "max", "digital.hareb.lukas.max.year": "max",
+};
+
+export type WindowState = { leftPercent: number; resetsAt: string; seconds: number };
+export type Standing = { plan: Plan; session: WindowState; week: WindowState; leftMicros: number; until?: Date };
+
+/** The plan of this moment: a grant or the best purchase that still runs. */
+export async function planOf(db: Db, account: string, grants: ReadonlyMap<string, PlanName>): Promise<{ plan: Plan; until?: Date }> {
+  const bought = await db.query<{ plan: PlanName; expires_at: Date }>(
+    "SELECT plan, expires_at FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1", [account]);
+  let name: PlanName = bought.rows[0]?.plan ?? "free", until: Date | undefined = bought.rows[0]?.expires_at;
+  if (grants.size) {
+    // Only an address that was proven counts, never a name somebody typed.
+    const own = await db.query<{ subject: string }>("SELECT subject FROM identities WHERE account_id=$1 AND provider='email'", [account]);
+    for (const { subject } of own.rows) {
+      const granted = grants.get(subject);
+      if (granted && better(granted, name) === granted && granted !== name) { name = granted; until = undefined; }
+    }
+  }
+  return { plan: PLANS[name], until };
+}
+
+/**
+ * A window starts with the first question, not at midnight: whoever starts at noon has until five.
+ * `begin` opens expired windows. Reading alone never starts one.
+ */
+export async function standing(db: Db, account: string, grants: ReadonlyMap<string, PlanName>, begin = false): Promise<Standing> {
+  const { plan, until } = await planOf(db, account, grants);
+  const sizes = [plan.session.seconds, plan.week.seconds];
+  if (begin) await db.query(
+    `UPDATE accounts SET session_start=CASE WHEN session_start+make_interval(secs=>$2)>now() THEN session_start ELSE now() END,
+       week_start=CASE WHEN week_start+make_interval(secs=>$3)>now() THEN week_start ELSE now() END WHERE id=$1`, [account, ...sizes]);
+  const { rows: [row] } = await db.query<{ now: Date; session: Date | null; week: Date | null; in_session: number; in_week: number }>(
+    `SELECT now() AS now, s.session, s.week,
+       (SELECT coalesce(sum(micros),0)::float8 FROM charges c WHERE c.account_id=$1 AND c.at>=s.session) AS in_session,
+       (SELECT coalesce(sum(micros),0)::float8 FROM charges c WHERE c.account_id=$1 AND c.at>=s.week) AS in_week
+     FROM (SELECT CASE WHEN session_start+make_interval(secs=>$2)>now() THEN session_start END AS session,
+                  CASE WHEN week_start+make_interval(secs=>$3)>now() THEN week_start END AS week FROM accounts WHERE id=$1) s`, [account, ...sizes]);
+  const now = row?.now ?? new Date();
+  const state = (window: Window, start: Date | null | undefined, spent: number): WindowState & { left: number } => {
+    const left = Math.max(0, window.micros - spent);
+    return { left, leftPercent: Math.round((left / window.micros) * 1000) / 10, seconds: window.seconds,
+      resetsAt: new Date((start ?? now).getTime() + window.seconds * 1000).toISOString() };
+  };
+  const { left: a, ...session } = state(plan.session, row?.session, row?.in_session ?? 0);
+  const { left: b, ...week } = state(plan.week, row?.week, row?.in_week ?? 0);
+  return { plan, session, week, leftMicros: Math.min(a, b), ...(until ? { until } : {}) };
+}
+
+export type Charge = { model: string; micros: number; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number };
+export async function charge(db: Db, account: string, plan: PlanName, item: Charge): Promise<void> {
+  await db.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output]);
+}
+
+/** All free accounts share one daily amount. It protects the operator from a flood of new accounts. */
+export async function freePotEmpty(db: Db, usd: number): Promise<boolean> {
+  const { rows: [row] } = await db.query<{ spent: number }>(
+    "SELECT coalesce(sum(micros),0)::float8 AS spent FROM charges WHERE plan='free' AND paid AND at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'");
+  return row.spent >= usd * 1_000_000;
+}

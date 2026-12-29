@@ -38,6 +38,16 @@ export function dailyBudgetHooks(): ((b: DailyCharge) => Promise<unknown>) | und
   return dailyBudget;
 }
 
+// A product with a database of its own shape keeps its own books, for example through
+// withAttemptObserver, and does not have the usage tables of the personal Lukas.
+let usageTables = true;
+export function setUsageTables(present: boolean): void {
+  usageTables = present;
+}
+export function hasUsageTables(): boolean {
+  return usageTables;
+}
+
 // Preserve the existing module API for consumers.
 export type { DailyCharge as TagesBuchung };
 export { setDailyBudgetHooks as setzeTagesbudgetHaken };

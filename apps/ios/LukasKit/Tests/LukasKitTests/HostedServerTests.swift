@@ -1,0 +1,92 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+import Testing
+@testable import LukasKit
+
+private let cloud = ProcessInfo.processInfo.environment["LUKAS_TEST_CLOUD"]
+private let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] ?? ""
+
+/// Against the real hosted service with a simulated model and mailbox, see apps/ios/scripts/live-check.mjs --cloud.
+@MainActor @Suite(.serialized, .enabled(if: cloud != nil, "Needs LUKAS_TEST_CLOUD"))
+struct HostedServer {
+    private func service(_ token: String? = nil) throws -> LukasCloud { LukasCloud(address: try ServerAddress(#require(cloud)), token: token, language: "de") }
+    private func wait(_ what: String, seconds: Double = 30, _ condition: () -> Bool) async {
+        let end = Date.now.addingTimeInterval(seconds)
+        while !condition(), Date.now < end { try? await Task.sleep(for: .milliseconds(30)) }
+        #expect(condition(), "\(what) did not happen")
+    }
+    private func signIn(_ email: String) async throws -> (token: String, isNew: Bool) {
+        try? FileManager.default.removeItem(atPath: mailbox)
+        try await service().sendCode(to: email)
+        var code = ""
+        await wait("the mail") { code = (try? String(contentsOfFile: mailbox, encoding: .utf8)) ?? ""; return code.count == 6 }
+        guard case .signedIn(let token, let isNew) = try await service().signIn(email: email, code: code) else { throw LukasError.notLukas }
+        return (token, isNew)
+    }
+
+    @Test func whatIsOnOfferNeedsNoAccount() async throws {
+        let offer = try await service().offer()
+        #expect(offer.signIn.email && !offer.signIn.apple && offer.signIn.google == nil && !offer.signIn.isEmpty)
+        #expect(offer.plans.map(\.name) == ["free", "pro", "max"])
+        #expect(offer.plan(of: "digital.hareb.lukas.pro.year")?.title == "Pro")
+        #expect(offer.plan(of: "something.else") == nil)
+        #expect(try await service().nonce().count > 20)
+    }
+
+    @Test func aWrongCodeSaysSo() async throws {
+        try await service().sendCode(to: "falsch@example.com")
+        await #expect(throws: LukasError.server(status: 401, message: "Das passt nicht. Bitte prüfe deine Eingabe.")) {
+            try await service().signIn(email: "falsch@example.com", code: "wrong")
+        }
+        await #expect(throws: LukasError.server(status: 400, message: "Das ist keine gültige E-Mail-Adresse.")) { try await service().sendCode(to: "keine Adresse") }
+        await #expect(throws: LukasError.unauthorized) { try await service("not-a-session").account() }
+    }
+
+    @Test func anAccountFromTheFirstCodeToItsEnd() async throws {
+        let (token, isNew) = try await signIn("anna@example.com")
+        #expect(isNew)
+        let mine = try service(token), account = try await mine.account()
+        #expect(account.email == "anna@example.com" && account.isFree && account.title == "Free" && account.signIn == ["email"])
+
+        // The chat is the same one as with a server of one's own.
+        let lukas = HTTPLukas(address: mine.address, code: token, language: "de", zone: .current)
+        #expect(try await lukas.providers().isEmpty, "only an own model answers here")
+        let chat = ChatModel(service: lukas, language: "de")
+        chat.draft = "Sag Hallo"
+        chat.send()
+        await wait("the answer") { !chat.isBusy }
+        #expect(chat.problem == nil && chat.messages.map(\.role) == [.user, .assistant])
+        #expect(chat.messages.last?.content.contains("Größe und Umlaute") == true && chat.messages.last?.tip == nil)
+
+        // A demanding task on the free plan gets an honest word, and it stays with the answer.
+        chat.draft = "Programmiere mir einen vollständigen Compiler in Rust mit Lexer, Parser, Typprüfung, LLVM-Backend und Tests für alle Module."
+        chat.send()
+        await wait("the hint") { chat.turn?.tip != nil || chat.messages.last?.tip != nil }
+        #expect(chat.problem == nil)
+        await wait("the second answer") { !chat.isBusy }
+        #expect(chat.messages.last?.tip?.contains("Pro") == true)
+
+        let usage = try #require(try await lukas.usage(since: Calendar.current.startOfDay(for: .now)))
+        #expect(usage.plan?.name == "Free" && usage.credits.isEmpty)
+        #expect(try await lukas.notices().isEmpty)
+        #expect(try await lukas.approvals(conversation: nil).isEmpty)
+        #expect(try await mine.facts().isEmpty)
+        #expect(try await String(decoding: mine.export(), as: UTF8.self).contains("Sag Hallo"))
+        await #expect(throws: LukasError.self) { try await mine.claim(purchase: "not.from.apple") }
+
+        // Signing in again finds the same account. After the deletion nothing is left of it.
+        let again = try await signIn("anna@example.com")
+        #expect(!again.isNew)
+        #expect(try await service(again.token).account().id == account.id)
+        #expect(try await mine.deleteAccount(appleCode: nil) == false)
+        await #expect(throws: LukasError.unauthorized) { try await service(again.token).account() }
+        #expect(try await signIn("bert@example.com").isNew)
+    }
+
+    @Test func signingOutEndsTheSession() async throws {
+        let (token, _) = try await signIn("carla@example.com")
+        try await service(token).signOut()
+        await #expect(throws: LukasError.unauthorized) { try await service(token).account() }
+    }
+}

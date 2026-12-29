@@ -1,0 +1,92 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import pg from "pg";
+
+export type Db = Pick<pg.Pool, "query">;
+
+/*
+ * One schema of its own, so that the service can share a database server with the personal Lukas
+ * without ever touching its tables. Everything a person has hangs on their account and goes with it.
+ * What stays after a deletion carries no person: the cost of a call and Apple's purchase number, so
+ * that a running subscription can be restored.
+ */
+const SCHEMA = `
+CREATE SCHEMA IF NOT EXISTS cloud;
+CREATE TABLE IF NOT EXISTS accounts (
+  id uuid PRIMARY KEY, name text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '',
+  stopped_at timestamptz, stop_reason text NOT NULL DEFAULT '',
+  session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS identities (
+  provider text NOT NULL CHECK (provider IN ('apple','google','email')), subject text NOT NULL,
+  account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (provider, subject));
+CREATE INDEX IF NOT EXISTS identities_account ON identities(account_id);
+CREATE TABLE IF NOT EXISTS sessions (
+  digest text PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  seen_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
+CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
+CREATE TABLE IF NOT EXISTS nonces (digest text PRIMARY KEY, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS codes (
+  email text PRIMARY KEY, digest text NOT NULL, attempts int NOT NULL DEFAULT 0, sent int NOT NULL DEFAULT 1,
+  first_at timestamptz NOT NULL DEFAULT now(), sent_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS tickets (
+  digest text PRIMARY KEY, provider text NOT NULL, subject text NOT NULL, email text NOT NULL, name text NOT NULL, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS conversations (
+  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  title text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS conversations_account ON conversations(account_id, id DESC);
+CREATE TABLE IF NOT EXISTS messages (
+  id serial PRIMARY KEY, conversation_id int NOT NULL REFERENCES conversations ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('user','assistant')), content text NOT NULL, steps jsonb NOT NULL DEFAULT '[]',
+  tip text, rating boolean, note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, id);
+CREATE TABLE IF NOT EXISTS files (
+  id serial PRIMARY KEY, conversation_id int NOT NULL REFERENCES conversations ON DELETE CASCADE,
+  message_id int REFERENCES messages ON DELETE CASCADE, filename text NOT NULL, mime_type text NOT NULL,
+  size_bytes int NOT NULL, data bytea NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS files_conversation ON files(conversation_id);
+CREATE TABLE IF NOT EXISTS facts (
+  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  text text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS facts_account ON facts(account_id);
+CREATE TABLE IF NOT EXISTS charges (
+  id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, at timestamptz NOT NULL DEFAULT now(),
+  plan text NOT NULL, model text NOT NULL, micros bigint NOT NULL, paid boolean NOT NULL, input int NOT NULL, cached int NOT NULL, output int NOT NULL);
+CREATE INDEX IF NOT EXISTS charges_account ON charges(account_id, at);
+CREATE INDEX IF NOT EXISTS charges_free ON charges(at) WHERE plan='free' AND paid;
+CREATE TABLE IF NOT EXISTS purchases (
+  original_id text PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, product text NOT NULL, plan text NOT NULL,
+  environment text NOT NULL, expires_at timestamptz NOT NULL, revoked_at timestamptz, renews boolean, signed_at timestamptz NOT NULL);
+CREATE INDEX IF NOT EXISTS purchases_account ON purchases(account_id);
+`;
+
+export async function openDb(connectionString: string): Promise<pg.Pool> {
+  const pool = new pg.Pool({ connectionString, max: 10, options: "-c search_path=cloud" });
+  // An idle connection that breaks must not end the process.
+  pool.on("error", () => undefined);
+  await inTransaction(pool, async (client) => {
+    // Two starting instances must not create the same table at once.
+    await client.query("SELECT pg_advisory_xact_lock(726513901)");
+    await client.query(SCHEMA);
+  });
+  return pool;
+}
+
+export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
+}
+
+/** What nobody needs any more. Runs once an hour. */
+export async function sweep(db: Db): Promise<void> {
+  for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
+  await db.query("DELETE FROM files WHERE message_id IS NULL AND created_at<now()-interval '1 day'");
+}

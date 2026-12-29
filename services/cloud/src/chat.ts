@@ -1,0 +1,262 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+/*
+ * One question and the way to its answer.
+ *
+ * WHAT MAKES FREE CHEAP WITHOUT MAKING IT DUMB: the instructions are the same for everybody and come
+ * from the provider's cache, the history is cut in blocks, own servers answer first where the
+ * operator has some, and the small model may think longer when the task is hard. What it cannot do
+ * is said: the code decides before the answer that a task is demanding, not the model about itself.
+ *
+ * A TURN BELONGS TO THE SERVER, not to the connection. A phone in the tunnel loses the line, the
+ * answer is finished anyway and lies ready.
+ */
+import { randomUUID } from "node:crypto";
+import type OpenAI from "openai";
+import type pg from "pg";
+import { callLukasModel } from "@workspace/lukas-core/model/model-client";
+import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
+import { canTakeOver, chosenRoute, demandOf, previousRoutingTask, routeLukasModel, type ModelRoute } from "@workspace/lukas-core/model/model-router";
+import { fastServerRoutes, fastServers } from "@workspace/lukas-core/model/fast-servers";
+import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
+import { withAttemptObserver, type MeasuredAttempt } from "@workspace/lukas-core/usage/job";
+import { priceOf, rateFor } from "@workspace/lukas-core/usage/prices";
+import { estimateTokens } from "@workspace/lukas-core/usage/work-budget";
+import { logger } from "@workspace/lukas-core/logger";
+import type { Config } from "./config";
+import { inTransaction } from "./db";
+import { kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
+import { charge, freePotEmpty, standing, type Charge, type Plan } from "./plans";
+import { instructions, proTip, texts, type Language } from "./texts";
+import { Toolbox, TOOLS, type Outside } from "./tools";
+
+type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
+export type ChatEvent = Record<string, unknown>;
+export type Step = { tool: string; input: string; result: string; ok: boolean; ms: number };
+type Turn = {
+  id: string; account: string; conversation: number; startedAt: Date; controller: AbortController;
+  model?: string; output: number; micros: number; finished: Promise<void>;
+};
+export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string };
+/** Said before anything was saved. The app keeps the text in the input field. */
+export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
+
+const MAX_TEXT = 100_000;
+/** What an own server is worth in the window of a plan. It costs no money per question, but it is not endless. */
+const OWN_SERVER = { provider: "openai", model: "gpt-6-luna" };
+
+export class Chats {
+  private readonly turns = new Map<number, Turn>();
+  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside) {}
+
+  running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
+  turnOf = (conversation: number) => this.turns.get(conversation);
+
+  stop(account: string, conversation: number, turn?: string): boolean {
+    const found = this.turns.get(conversation);
+    // A late "stop" for the answer before must not hit the next one.
+    if (!found || found.account !== account || turn && found.id !== turn) return false;
+    found.controller.abort();
+    return true;
+  }
+  /** Before the service ends: give running answers a moment, then keep what is there. */
+  async close(patience: number): Promise<void> {
+    const all = Promise.allSettled([...this.turns.values()].map((turn) => turn.finished));
+    const timer = setTimeout(() => { for (const turn of this.turns.values()) turn.controller.abort(); }, patience);
+    await all;
+    clearTimeout(timer);
+  }
+  /** An account is being deleted. Nothing may be written for it any more. */
+  async endAll(account: string): Promise<void> {
+    const mine = this.running(account);
+    for (const turn of mine) turn.controller.abort();
+    await Promise.allSettled(mine.map((turn) => turn.finished));
+  }
+
+  /** Checks everything that can go wrong, saves the question and starts. Resolves as soon as it runs. */
+  async ask(question: Question, send: (event: ChatEvent) => void): Promise<Promise<void>> {
+    const { account, conversation, language } = question, say = texts(language);
+    const text = question.text.trim();
+    if (!text && !question.files.length || text.length > MAX_TEXT) throw new Declined(400, say.empty);
+    if (this.turns.has(conversation)) throw new Declined(409, say.busy);
+    let done = () => {};
+    const turn: Turn = { id: question.turn ?? randomUUID(), account, conversation, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0,
+      finished: new Promise((resolve) => { done = resolve; }) };
+    // Taken before the first wait, so that two questions at the same moment cannot both pass.
+    this.turns.set(conversation, turn);
+    const release = () => { this.turns.delete(conversation); done(); };
+    try {
+      const own = await this.pool.query<{ title: string; stopped: boolean; name: string }>(
+        "SELECT c.title, a.stopped_at IS NOT NULL AS stopped, a.name FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2", [conversation, account]);
+      if (!own.rowCount) throw new Declined(404, say.notFound);
+      if (own.rows[0].stopped) throw new Declined(409, say.stopped);
+      const state = await standing(this.pool, account, this.config.grants, true), free = state.plan.name === "free";
+      if (this.running(account).length > state.plan.turns) throw new Declined(429, say.busy);
+      if (state.leftMicros <= 0) {
+        const week = state.week.leftPercent <= 0;
+        throw new Declined(402, (week ? say.weekUsed : say.sessionUsed)((week ? state.week : state.session).resetsAt, question.zone, free));
+      }
+      const potEmpty = free && await freePotEmpty(this.pool, this.config.freeDailyUsd);
+      if (potEmpty && !fastServers().some((server) => server.models.length && !server.resting)) throw new Declined(402, say.freePot);
+      const saved = await this.save(question, text, own.rows[0].title);
+      send({ savedMessageId: saved });
+      return this.answer(turn, question, text, own.rows[0].name, state.plan, state.leftMicros, potEmpty, send)
+        .catch((error) => {
+          logger.error({ err: error instanceof Error ? error.message : "?" }, "Cloud turn failed");
+          send({ error: say.noModel });
+        }).finally(release);
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  private save(question: Question, text: string, title: string): Promise<number> {
+    return inTransaction(this.pool, async (client) => {
+      const { rows: [{ id }] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content) VALUES($1,'user',$2) RETURNING id", [question.conversation, text]);
+      if (question.files.length) await client.query("UPDATE files SET message_id=$1 WHERE id=ANY($2::int[]) AND conversation_id=$3 AND message_id IS NULL", [id, question.files, question.conversation]);
+      // "Chat 14:05" is only a placeholder of the app. The first question says more.
+      if (/^Chat \d/.test(title) && text) {
+        const line = text.replace(/\s+/g, " "), short = line.length > 60 ? line.slice(0, 60).replace(/\s+\S*$/, "") + " …" : line;
+        await client.query("UPDATE conversations SET title=$2 WHERE id=$1", [question.conversation, short]);
+      }
+      return id;
+    });
+  }
+
+  private async answer(turn: Turn, question: Question, text: string, name: string, plan: Plan, left: number, potEmpty: boolean, send: (event: ChatEvent) => void): Promise<void> {
+    const { language, account } = question, { signal } = turn.controller, free = plan.name === "free", say = texts(language);
+    const history = await this.history(question.conversation, free ? 24_000 : 80_000);
+    const previous = previousRoutingTask(history.messages as Array<{ role: string; content?: unknown }>, text);
+    const demand = demandOf({ userText: text, previousUserText: previous });
+    const hard = demand.level === "large" || demand.level === "top";
+    const tip = free && hard ? proTip(demand.kind, language) : undefined;
+    if (tip) send({ hinweis: tip });
+
+    const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name, facts: facts.rows, free, hard });
+    const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
+    const route = free ? this.freeRoute(demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
+      : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
+
+    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files);
+    let thought = "", draft = "", content = "", stopped = false;
+    const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
+    try {
+      for (let round = 1; ; round++) {
+        const last = round >= plan.rounds || turn.micros >= left;
+        send({ runde: round });
+        draft = "";
+        const result = await this.measured(turn, plan, messages, () => callLukasModel({
+          route, messages, ...(last ? { idleTools: TOOLS } : { tools: TOOLS }), signal, quelle: "chat", adaptiveEffort: true,
+          // More thinking is the cheapest way to make a small model better.
+          ...(free ? { effort: hard ? "high" : "low", maxTokens: hard ? 10_000 : 5_000, allowFallback: !!route.backup } : {}),
+          onDelta: (delta) => {
+            if (delta.art === "neu") { draft = ""; thought = ""; send({ neustart: true }); return; }
+            turn.output += delta.text.length / 4;
+            if (delta.art === "text") { draft += delta.text; send({ delta: delta.text }); } else { thought += delta.text; send({ denken: delta.text }); }
+          },
+        }), () => draft.length + thought.length);
+        turn.model = result.route.model;
+        send({ modell: result.route.model, eigenerServer: !!result.route.base });
+        keepThought();
+        if (!result.toolCalls.length || last) { content = result.content.trim(); break; }
+        if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
+        messages.push({ role: "assistant", content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })),
+          ...(result.reasoningDetails ? { reasoning_details: result.reasoningDetails } : {}) } as Messages[number]);
+        for (const call of result.toolCalls) {
+          const started = Date.now();
+          send({ tool: call.name, input: call.arguments.slice(0, 2000) });
+          const outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
+          if (outcome.micros) { turn.micros += outcome.micros; await charge(this.pool, account, plan.name, { model: "web_search", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0 }); }
+          const step: Step = { tool: call.name, input: call.arguments.slice(0, 2000), result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
+          steps.push(step);
+          send({ step });
+          messages.push({ role: "tool", tool_call_id: call.id, content: outcome.text });
+        }
+      }
+    } catch (error) {
+      if (!signal.aborted) throw error;
+      stopped = true;
+      keepThought();
+      content = draft.trim() || say.halted;
+    }
+    if (!content) throw Error("Empty answer");
+    // The conversation may be gone by now. Then there is nothing to keep.
+    await this.pool.query("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1",
+      [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
+    if (!stopped) send({ content });
+    send({ done: true });
+  }
+
+  /**
+   * Own servers take everyday questions, the small hosted model takes what is hard for them. Each is
+   * there for the other when it fails, and never does an expensive model step in by accident.
+   */
+  private freeRoute(lookup: boolean, needsModel: boolean, conversation: string, potEmpty: boolean): ModelRoute {
+    const own = fastServerRoutes({ lookup, category: "chat", conversation, reason: "free" }).slice(0, 2);
+    // The daily amount is used up: only what costs nothing per question may answer.
+    const paid = potEmpty ? [] : this.config.freeModels.map((spec) => chosenRoute(spec, "fast")).filter((route) => canTakeOver(route, "chat"));
+    const [first, ...backup] = needsModel ? [...paid, ...own] : [...own, ...paid];
+    if (!first) throw Error("No model for the free plan");
+    return { ...first, ...(backup.length ? { backup } : {}) };
+  }
+
+  /** Runs one model call and books what it cost, also when it failed or was stopped half-way. */
+  private async measured<T>(turn: Turn, plan: Plan, messages: Messages, call: () => Promise<T>, streamed: () => number): Promise<T> {
+    const attempts: MeasuredAttempt[] = [];
+    let micros = 0;
+    const book = async () => {
+      for (const attempt of attempts) {
+        const item = this.price(attempt, messages, turn.controller.signal.aborted, streamed());
+        if (!item) continue;
+        micros += item.micros;
+        await charge(this.pool, turn.account, plan.name, item);
+      }
+    };
+    try { return await withAttemptObserver((attempt) => { attempts.push(attempt); }, call); }
+    finally { await book(); turn.micros += micros; }
+  }
+
+  private price(attempt: MeasuredAttempt, messages: Messages, aborted: boolean, streamed: number): Charge | undefined {
+    const [provider, ...rest] = attempt.model.split(":"), model = rest.join(":");
+    const own = provider === "local" && fastServers().some((server) => server.models.some((one) => one.id === model));
+    const { rate } = rateFor(own ? OWN_SERVER : { provider, model });
+    let tokens = { fresh: attempt.input, read: attempt.cacheRead, write: attempt.cacheWrite, output: attempt.output };
+    if (tokens.fresh === null || tokens.output === null) {
+      // Stopped half-way: the provider bills it but no longer tells how much. An estimate is fairer
+      // than nothing, or "stop" shortly before the end would be free of charge for ever.
+      if (!aborted) return;
+      tokens = { fresh: estimateTokens(messages), read: 0, write: 0, output: Math.ceil(streamed / 3) };
+    }
+    const micros = attempt.costUsd && !own ? attempt.costUsd * 1_000_000 : priceOf(tokens, rate);
+    if (micros === null) return;
+    return { model: attempt.model, micros, paid: !own, input: (tokens.fresh ?? 0) + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output ?? 0 };
+  }
+
+  /**
+   * The conversation so far. When it gets too long, its beginning moves in large steps. Moving by one
+   * message each time would change the beginning of every request, and nothing would come from the cache.
+   */
+  private async history(conversation: number, limit: number): Promise<{ messages: Messages; kinds: string[]; files: boolean }> {
+    const { rows } = await this.pool.query<{ id: number; role: "user" | "assistant"; content: string }>(
+      "SELECT * FROM (SELECT id,role,content FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 400) m ORDER BY id", [conversation]);
+    const block = limit / 3, total = rows.reduce((sum, row) => sum + row.content.length, 0);
+    const skip = total > limit ? Math.ceil((total - limit) / block) * block : 0;
+    let seen = 0, from = 0;
+    for (; from < rows.length - 1 && seen < skip; from++) seen += rows[from].content.length;
+    while (from < rows.length - 1 && rows[from].role !== "user") from++;
+    const kept = rows.slice(from), asked = kept.filter((row) => row.role === "user").map((row) => row.id);
+    const files = await this.pool.query<StoredFile>("SELECT id,message_id,filename,mime_type,size_bytes,created_at FROM files WHERE conversation_id=$1 AND message_id IS NOT NULL ORDER BY id", [conversation]);
+    // Files stay in view for three questions. After that their names are enough, and he can ask for them again.
+    const recent = new Set(asked.slice(-3)), wanted = files.rows.filter((file) => recent.has(file.message_id!)).map((file) => file.id);
+    const loaded = new Map((wanted.length ? (await this.pool.query<LoadedFile>("SELECT * FROM files WHERE id=ANY($1::int[])", [wanted])).rows : []).map((file) => [file.id, file]));
+    const messages = kept.map((row) => {
+      const mine = files.rows.filter((file) => file.message_id === row.id);
+      if (!mine.length) return { role: row.role, content: row.content };
+      const parts = mine.map((file) => loaded.has(file.id) ? partOf(loaded.get(file.id)!, limit / 2) : { type: "text", text: `[File sent earlier: ${file.filename}]` });
+      return { role: row.role, content: [...(row.content ? [{ type: "text", text: row.content }] : []), ...parts] };
+    }) as Messages;
+    return { messages, files: loaded.size > 0, kinds: [...loaded.values()].map(kindOf).filter((kind) => kind !== "text") };
+  }
+}

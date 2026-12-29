@@ -42,7 +42,7 @@ function expect(level, kinds, texts) {
   }
 }
 
-expect("small", ["chat"], ["Hallo Lukas!", "Danke dir!", "Alles klar, bis später.", "Guten Morgen", "Vielen Dank für die Hilfe.", "Was ist ein Repository?"]);
+expect("small", ["chat"], ["Hallo Lukas!", "Danke dir!", "Alles klar, bis später.", "Guten Morgen", "Vielen Dank für die Hilfe.", "Was ist ein Repository?", "Kannst du programmieren?"]);
 expect("small", ["data"], [
   "Wie viel Umsatz haben wir diesen Monat gemacht?", "Wie hoch war der Umsatz im November?", "Welche Termine habe ich morgen?",
   "Zeig mir die offenen Rechnungen.", "Wann ist mein nächster Termin?", "Wie viele Kunden haben wir?", "Wer hat heute angerufen und welche Anrufe sind offen?",
@@ -63,7 +63,8 @@ expect("large", ["analysis"], [
   "Entwickle ein Konzept für unsere Kundengewinnung.", "Warum genau ist der Umsatz im Oktober eingebrochen?",
   "Mach einen Businessplan für mein Taxiunternehmen", "Prüfe den Vertrag auf Risiken", "Finde heraus, warum die Website langsam ist",
 ]);
-expect("large", ["code"], ["Behebe den Fehler im Login-Skript.", "Prüfe den Pull Request 12.", "TypeError: undefined is not a function", "Bau mir eine App", "Kannst du mir eine Landingpage bauen?", "Mach meine Website schöner"]);
+expect("large", ["code"], ["Behebe den Fehler im Login-Skript.", "Prüfe den Pull Request 12.", "TypeError: undefined is not a function", "Bau mir eine App", "Kannst du mir eine Landingpage bauen?", "Mach meine Website schöner",
+  "Programmier mir ein Snake-Spiel", "Kannst du mir einen kleinen Rechner programmieren?", "Ich will ein Quiz für die Schule programmiert haben", "Program me a chess game"]);
 expect("large", ["long"], ["wort ".repeat(3000)]);
 expect("top", [], [
   "Entwickle eine komplette Web-App für Terminbuchung mit umfassender Architektur und Tests.",

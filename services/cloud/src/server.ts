@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { setUsageTables } from "@workspace/lukas-core/hooks";
+import { logger } from "@workspace/lukas-core/logger";
+import { setFastServers } from "@workspace/lukas-core/model/fast-servers";
+import { hostServers, refreshServers } from "../../../artifacts/api-server/src/lib/model-servers";
+import { createApp } from "./app";
+import { AppleStore } from "./apple-store";
+import { Chats } from "./chat";
+import { readConfig } from "./config";
+import { openDb, sweep } from "./db";
+import { Identity } from "./identity";
+import { codeMail } from "./mail";
+import { outside } from "./tools";
+
+// This service keeps its own accounts of what a call cost (plans.ts).
+setUsageTables(false);
+const config = readConfig(), pool = await openDb(config.databaseUrl);
+const chats = new Chats(pool, config, outside(config.braveKey));
+const app = createApp({
+  pool, config, chats, identity: new Identity(pool, config, config.mail && codeMail(config.mail)),
+  store: new AppleStore(pool, config),
+});
+
+const servers = hostServers();
+setFastServers(servers);
+if (servers.length) await refreshServers(servers);
+const every = (ms: number, work: () => Promise<unknown>) => setInterval(() => void work().catch((error) => logger.warn({ err: error instanceof Error ? error.message : "?" }, "Background work failed")), ms);
+const timers = [every(3_600_000, () => sweep(pool)), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
+
+const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, email: !!config.mail, ownServers: servers.length }, "Lukas cloud is running"));
+let ending = false;
+const end = async () => {
+  if (ending) return;
+  ending = true;
+  timers.forEach(clearInterval);
+  listening.close();
+  // Running answers get their moment, also when a new version takes over.
+  await chats.close(20_000);
+  listening.closeAllConnections();
+  await pool.end();
+  process.exit(0);
+};
+process.on("SIGTERM", () => void end());
+process.on("SIGINT", () => void end());
