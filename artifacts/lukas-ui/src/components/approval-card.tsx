@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useMemo, useState } from "react";
-import { Check, CheckCheck, ChevronRight, Clock, FileCode2, Loader2, PenLine, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, CheckCheck, ChevronRight, Clock, CreditCard, FileCode2, KeyRound, Loader2, PenLine, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { labelForAgent } from "@/components/tool-steps";
 import { useLanguage, useT } from "@/lib/i18n";
 import { approvalLabel, approvalScope, offersTaskApproval, riskLabel } from "@/lib/approval-labels";
 import { FIELD_LABELS, approvalPreview, approvalTarget, type ApprovalField } from "@/lib/approval-preview";
+import { loadWallet, withPlaceholders, type WalletItem } from "@/lib/wallet";
 import "./approval-card.css";
 
 export type Approval = {
@@ -26,8 +27,29 @@ export type ApprovalAction = "allow" | "allow-auftrag" | "deny";
 const linked = (text: string) => text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
   /^https?:\/\//.test(part) ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part);
 
+/** What is paid, where, and with which card. The approval holds for exactly this shop and amount. */
+function Payment({ field }: { field: Extract<ApprovalField, { art: "zahlung" }> }) {
+  const { t, locale } = useLanguage();
+  const [card, setCard] = useState<WalletItem | null | undefined>();
+  useEffect(() => { let here = true; loadWallet().then(state => { if (here) setCard(state.eintraege.find(item => item.id === field.karte && item.art === "karte") ?? null); }).catch(() => { if (here) setCard(null); }); return () => { here = false; }; }, [field.karte]);
+  let amount = field.wert;
+  try { amount = new Intl.NumberFormat(locale, { style: "currency", currency: field.waehrung }).format(field.betrag); } catch { /* An unknown currency stays as written. */ }
+  return (
+    <div className="freigabe-zahlung">
+      <dt>{t("Pay {shop}", { shop: field.haendler })}</dt>
+      <dd><strong>{amount}</strong><span><CreditCard size={15} aria-hidden="true" />{card ? `${card.titel} ${card.anzeige.split(" · ")[0]}` : card === null ? t("Card no. {id} from the wallet", { id: field.karte }) : "…"}</span>
+        <small>{t("Applies only to this shop and this amount. If the page shows something else, Lukas does not pay.")}</small></dd>
+    </div>
+  );
+}
+
 function Field({ field }: { field: ApprovalField }) {
   const t = useT();
+  if (field.art === "zahlung") return <Payment field={field} />;
+  if (field.art === "schritte") return (
+    <div className="freigabe-feld"><dt>{t(FIELD_LABELS.schritte)}</dt>
+      <dd><ol className="freigabe-schritte">{field.schritte.map((step, i) => <li key={i}><span>{t(step.was)}</span> <b>{withPlaceholders(step.womit).map((part, n) => typeof part === "string" ? part : <em key={n} title={`{{${part.feld}}}`}><KeyRound size={12} aria-hidden="true" />{t(part.label)}</em>)}</b>{step.wo && <small>{step.wo}</small>}</li>)}</ol></dd></div>
+  );
   if (field.art === "datei") {
     const lines = field.wert.split("\n").length;
     return (

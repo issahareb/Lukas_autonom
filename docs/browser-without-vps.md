@@ -19,4 +19,5 @@ While Lukas works in the browser, the chat shows the page live. "Take the wheel"
 - Only the dashboard can watch or operate (`/api/lukas/browser/sicht`, `/uebernahme`, `/eingabe`, behind the same sign-in as the rest). Lukas has no tool that leads there.
 - As long as someone is at the wheel, Lukas' own steps in that session do not run; a plan already running stops before its next step. The hold ends with "Done", or five minutes after the last input.
 - Pictures and keystrokes are neither stored nor logged and never reach the model. What was typed into password, code or card fields is removed from every later page text, and the session sends Lukas no more screenshots. Text typed into ordinary fields stays visible to him as part of the page.
+- "From the wallet" fills the tapped field with a [wallet](wallet.md) entry after the wallet code. Passwords are only offered, and only accepted, on their own website and in a password field.
 - The browser service needs the version with `/watch`, `/takeover` and `/control`. With an older one, or the VPS adapter, the chat simply shows no live view.

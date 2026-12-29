@@ -43,6 +43,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   frage_betreiber: 'R0',
   // Shows a card. Only the person at the dashboard can take the wheel.
   browser_uebergabe: 'R0',
+  // Shows names, never values. A new account needs the operator's click on the card.
+  wallet: 'R0',
   telefon_status: "R0",
   telefon_einrichtung: "R0",
   telefon_kontakte: "R0",

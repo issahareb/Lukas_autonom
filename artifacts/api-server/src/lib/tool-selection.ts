@@ -29,6 +29,11 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/^(?:(?:please|can you|could you)\s+)?(?:remember|save in memory|keep in mind)\s+(?:my|that|this|our|I)\b/i, ["save_memory"]],
   [/\b(?:what (?:do you|can you) (?:remember|know)|recall|remember about|my preferences)\b/i, ["query_memory"]],
   [/\b(?:schedule|create|generate|send|run|prepare)\b.{0,90}\b(?:every (?:weekday|day|week|month|morning|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily|weekly|monthly)\b/i, ["plane_dauerauftrag"]],
+  // Registering, signing in and ordering happen in the browser, with what the wallet holds.
+  [/\b(?:konto|account|profil)\b.{0,50}\b(?:erstell|anleg|eröffn|eroeffn|registrier)|\b(?:erstell|leg|eröffn|eroeffn|registrier|mach)\w*\b.{0,50}\b(?:konto|account)\b|\bregistriere?n?\s+(?:mich|dich|uns)\b|\b(?:create|open|register|set up|make)\b.{0,50}\baccount\b|\bsign\s+(?:me |us )?up\b/i, ["browser_do", "wallet"]],
+  [/\b(?:melde?|logge?)\s+dich\b.{0,60}\b(?:an|ein)\b|\b(?:log|sign)\s+(?:in|into)\b/i, ["browser_do", "wallet"]],
+  [/\b(?:bestelle?n?|kaufe?n?|bezahle?n?)\b.{0,80}\b(?:bei|beim|auf|im|online|shop|karte)\b|\b(?:order|buy|purchase|pay)\b.{0,80}\b(?:from|at|on|online|shop|card)\b/i, ["browser_do", "wallet"]],
+  [/\bwallet\b|\b(?:passw[oö]rt(?:er|en)?|anmeldedaten|zugangsdaten|kreditkarten?|lieferadresse|passwords?|credit card|shipping address)\b/i, ["wallet"]],
   [/browser_uebergabe|browser.*[uü]bernehm|captcha/i, ["browser_do", "browser_uebergabe"]],
   [/frage_betreiber|r[uü]ckfrag|frage? mich|entscheidungsfrage|auswahlfenster/i, ['frage_betreiber']],
   [WEBSITE_METRICS, ["lese_website_kennzahlen"]],

@@ -47,6 +47,7 @@ state.model = async ({ tools, messages }) => {
   return { content: 'E-Mail: EMAIL_USER fehlt. VPS: VPS_SSH_KEY wurde abgelehnt.', toolCalls: [] };
 };
 const modules = {
+  wallet: 'export const walletRoutingText = (_messages, text) => text; export class WalletError extends Error {}',
   '@workspace/db': `
     export const pool={};
     export const conversations={name:'conversations',id:'id'};

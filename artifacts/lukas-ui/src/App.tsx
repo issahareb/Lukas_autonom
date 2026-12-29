@@ -7,7 +7,7 @@ import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
 import { LanguageProvider, useT } from "@/lib/i18n";
 import { registerPreloader, useTransitionLocation } from "@/lib/transition";
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Redirect, Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -29,7 +29,7 @@ import Approvals from "@/pages/approvals";
 import Proposals from "@/pages/proposals";
 import Notifications from "@/pages/notifications";
 import Metrics from "@/pages/metrics";
-import Credentials from "@/pages/credentials";
+import Wallet from "@/pages/wallet";
 import Skills from "@/pages/skills";
 import CompanyKnowledge from "@/pages/company-knowledge";
 import Settings from "@/pages/settings";
@@ -92,7 +92,8 @@ function Router() {
         <Route path="/telefon" component={Phone} />
         <Route path="/telefonanfragen" component={CallEnquiries} />
         <Route path="/kennzahlen" component={Metrics} />
-        <Route path="/zugaenge" component={Credentials} />
+        <Route path="/wallet" component={Wallet} />
+        <Route path="/zugaenge"><Redirect to="/wallet" replace /></Route>
         <Route path="/skills" component={Skills} />
         <Route path="/firmenwissen" component={CompanyKnowledge} />
         <Route path="/einstellungen" component={Settings} />

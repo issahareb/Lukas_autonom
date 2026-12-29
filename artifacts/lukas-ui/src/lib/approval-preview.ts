@@ -6,9 +6,12 @@
  */
 export type ApprovalField =
   | { art: "zeile" | "text" | "code"; name: string; wert: string }
-  | { art: "datei"; name: string; wert: string };
+  | { art: "datei"; name: string; wert: string }
+  /** What happens in the browser, one line per step: an action and its object. */
+  | { art: "schritte"; name: string; wert: string; schritte: { was: string; womit: string; wo?: string }[] }
+  | { art: "zahlung"; name: string; wert: string; karte: number; haendler: string; betrag: number; waehrung: string };
 export type ApprovalPreview = {
-  form: "mail" | "nachricht" | "link" | "felder" | "text";
+  form: "mail" | "nachricht" | "link" | "felder" | "text" | "browser";
   /** Link or free text around the fields. */
   text?: string;
   felder: ApprovalField[];
@@ -27,7 +30,7 @@ export const FIELD_LABELS: Record<string, string> = {
   files: "Dateien", paths: "Dateien", command: "Befehl", timeoutSeconds: "Zeitlimit in Sekunden", url: "Adresse", query: "Suche",
   name: "Name", tool: "Werkzeug", server: "Dienst", args: "Angaben", arguments: "Angaben", prompt: "Anweisung",
   beschreibung: "Beschreibung", anleitung: "Anleitung", inhalt: "Inhalt", bereich: "Bereich", oeffentlich: "Öffentlich sichtbar",
-  auftrag: "Auftrag", plan: "Zeitplan", zeitzone: "Zeitzone",
+  auftrag: "Auftrag", plan: "Zeitplan", zeitzone: "Zeitzone", sitzung: "Browsersitzung", schritte: "Schritte im Browser", adresse: "Adresse aus der Wallet",
 };
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -44,6 +47,34 @@ function field(name: string, value: unknown): ApprovalField[] {
   return [{ art: LINES.has(name) || typeof value !== "string" || (text.length <= 60 && !text.includes("\n")) ? "zeile" : "text", name, wert: text }];
 }
 
+const STEPS: Record<string, [label: string, value: string, where?: string]> = {
+  oeffne: ["Öffnet", "url"], klicke: ["Klickt auf", "wahl"], tippe: ["Schreibt", "text", "wahl"], taste: ["Drückt", "taste", "wahl"],
+  waehle: ["Wählt", "wert", "wahl"], lade_hoch: ["Lädt hoch", "datei", "wahl"], scrolle: ["Scrollt", "anzahl"], warte: ["Wartet auf", "wahl"],
+};
+/** A plan is shown in readable steps only when every part of it is understood. Otherwise all raw data stays visible. */
+function browserPlan(value: Record<string, unknown>): ApprovalField[] | null {
+  const { sitzung, schritte, zahlung, adresse, ...rest } = value;
+  if (typeof sitzung !== "string" || !Array.isArray(schritte) || !schritte.length || Object.keys(rest).length) return null;
+  const steps = [];
+  for (const step of schritte) {
+    const known = record(step) && Object.hasOwn(STEPS, String(step.art)) ? STEPS[String(step.art)] : null;
+    if (!known) return null;
+    const { art: _, ...given } = step as Record<string, unknown>;
+    const [was, main, where] = known;
+    const others = Object.keys(given).filter(name => name !== main && name !== where && name !== "ms");
+    if (others.length) return null;
+    steps.push({ was, womit: String(given[main] ?? (step.art === "taste" ? "Enter" : given.ms !== undefined ? `${given.ms} ms` : "")), ...(where && given[where] ? { wo: String(given[where]) } : {}) });
+  }
+  const fields: ApprovalField[] = [];
+  if (zahlung !== undefined) {
+    if (!record(zahlung) || typeof zahlung.karte !== "number" || typeof zahlung.haendler !== "string" || typeof zahlung.betrag !== "number" || typeof zahlung.waehrung !== "string" || Object.keys(zahlung).length !== 4) return null;
+    fields.push({ art: "zahlung", name: "zahlung", wert: `${zahlung.betrag} ${zahlung.waehrung}`, karte: zahlung.karte, haendler: zahlung.haendler, betrag: zahlung.betrag, waehrung: zahlung.waehrung });
+  }
+  fields.push({ art: "schritte", name: "schritte", wert: "", schritte: steps });
+  if (adresse !== undefined) fields.push(...field("adresse", adresse));
+  return [...fields, { art: "zeile", name: "sitzung", wert: sitzung }];
+}
+
 export function approvalPreview(tool: string, text: string): ApprovalPreview {
   const mail = tool === "email_send" ? /^An: {6}(.*)\nBetreff: (.*)\n\n([\s\S]*)$/.exec(text) : null;
   if (mail) {
@@ -54,6 +85,8 @@ export function approvalPreview(tool: string, text: string): ApprovalPreview {
   let value: unknown;
   try { value = JSON.parse(text); } catch { return { form: /https?:\/\//.test(text) ? "link" : "text", text, felder: [] }; }
   if (!record(value)) return { form: "text", text, felder: [] };
+  const plan = tool === "browser_do" ? browserPlan(value) : null;
+  if (plan) return { form: "browser", felder: plan };
   const keys = Object.keys(value);
   if (keys.length === 2 && record(value.connector) && record(value.arguments)) {
     const { connector } = value;
@@ -66,6 +99,8 @@ export function approvalPreview(tool: string, text: string): ApprovalPreview {
 
 /** Who or what the action is aimed at, for the headline of the card. */
 export function approvalTarget(preview: ApprovalPreview): string | null {
+  const pays = preview.felder.find(item => item.art === "zahlung");
+  if (pays) return pays.haendler;
   const hit = preview.felder.find(item => ["to", "an", "nummer", "repo"].includes(item.name));
   return hit?.wert ?? preview.dienst ?? null;
 }

@@ -3,12 +3,14 @@
 import "./browser-card.css";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowLeft, ArrowUp, Check, CornerDownLeft, Delete, Globe, Hand, Loader2, Lock, RotateCw, ArrowRightToLine } from "lucide-react";
+import { ArrowLeft, ArrowUp, Check, CornerDownLeft, Delete, Globe, Hand, KeyRound, Loader2, Lock, RotateCw, ArrowRightToLine } from "lucide-react";
 import { apiMessage } from "@/lib/api-message";
 import { useT } from "@/lib/i18n";
 import { KEY_NAMES, mergeView, operateBrowser, queueInput, returnBrowser, siteName, takeBrowser, watchBrowser, type BrowserInput, type BrowserView, type Handover } from "@/lib/browser-view";
+import { dropCode, keepCode } from "@/lib/wallet";
 import { LukasAvatar } from "./lukas-avatar";
 import { Button } from "./ui/button";
+import { WalletKeys } from "./wallet-keys";
 
 const picture = (view: BrowserView | null) => view?.bild ? `data:image/jpeg;base64,${view.bild}` : undefined;
 
@@ -81,6 +83,7 @@ function Stage({ session, handover, onClose }: StageProps) {
   const [address, setAddress] = useState<string | null>(null);
   const [touch, setTouch] = useState<{ x: number; y: number; id: number } | null>(null);
   const [height, setHeight] = useState<number>();
+  const [keysOpen, setKeysOpen] = useState(false);
   const focusY = useRef(0);
 
   const show = useCallback((next: BrowserView) => {
@@ -103,7 +106,7 @@ function Stage({ session, handover, onClose }: StageProps) {
     while (queue.current.length && !closed.current) {
       const batch = queue.current.splice(0, 50);
       try { show(await operateBrowser(session, batch)); }
-      catch (e) { queue.current = []; setError(apiMessage((e as Error).message, t)); }
+      catch (e) { queue.current = []; if (batch.some(input => input.art === "wallet")) dropCode(); setError(apiMessage((e as Error).message, t)); }
     }
     sending.current = false;
   }, [session, show, t]);
@@ -195,6 +198,7 @@ function Stage({ session, handover, onClose }: StageProps) {
         {lost && <div className="browser-pause"><p>{t("Nothing happened for a while, so Lukas may continue.")}</p><Button onClick={() => void take()}><Hand aria-hidden="true" />{t("Take over again")}</Button></div>}
       </div>
       {error && picture(view) && <p role="alert" className="browser-fehler">{error}</p>}
+      {keysOpen && <WalletKeys seite={siteName(view?.url)} geheim={target?.geheim} onZu={() => setKeysOpen(false)} onEinsetzen={(id, feld, code) => { keepCode(code); setText(""); setKeysOpen(false); send({ art: "wallet", id, feld, code }); }} />}
       <footer className="browser-tasten" data-feld={target ? "" : undefined}>
         {target?.optionen ? (
           <select value={target.gewaehlt} aria-label={target.name || t("Choose")} onChange={e => send({ art: "waehle", index: Number(e.target.value) })}>
@@ -209,6 +213,7 @@ function Stage({ session, handover, onClose }: StageProps) {
             {text && <button type="submit" aria-label={t("Enter text")}><ArrowUp aria-hidden="true" /></button>}
           </form>
         )}
+        <button type="button" onClick={() => setKeysOpen(!keysOpen)} disabled={!target || lost} aria-expanded={keysOpen} aria-label={t("From the wallet")}><KeyRound aria-hidden="true" /></button>
         <button type="button" onClick={() => send({ art: "taste", taste: "Backspace" })} aria-label={t("Delete a character")}><Delete aria-hidden="true" /></button>
         <button type="button" onClick={() => { insert(); send({ art: "taste", taste: "Tab" }); }} aria-label={t("Next field")}><ArrowRightToLine aria-hidden="true" /></button>
         <button type="button" className="browser-enter" onClick={() => { insert(); send({ art: "taste", taste: "Enter" }); }}><CornerDownLeft aria-hidden="true" />{t("Enter")}</button>

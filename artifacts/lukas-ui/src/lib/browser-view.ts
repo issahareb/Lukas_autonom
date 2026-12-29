@@ -10,7 +10,8 @@ export type BrowserView = {
 };
 export type BrowserInput =
   | { art: "klick"; x: number; y: number; doppelt?: boolean } | { art: "scroll"; x: number; y: number; dx: number; dy: number }
-  | { art: "text"; text: string } | { art: "taste"; taste: string } | { art: "waehle"; index: number } | { art: "gehe"; url: string } | { art: "neu" | "zurueck" };
+  | { art: "text"; text: string } | { art: "taste"; taste: string } | { art: "waehle"; index: number } | { art: "gehe"; url: string } | { art: "neu" | "zurueck" }
+  | { art: "wallet"; id: number; feld: string; code: string };
 export type Handover = { surface: "lukas-browser"; id: string; conversationId: number; sitzung: string; grund: string; art: "anmeldung" | "code" | "captcha" | "zahlung" | "angaben" };
 
 export const watchBrowser = (sitzung: string, stand?: string, signal?: AbortSignal) => api<BrowserView>("/lukas/browser/sicht", { body: { sitzung, stand }, signal });

@@ -25,6 +25,7 @@ export const controlInput = z.strictObject({
     z.strictObject({ art: z.literal("waehle"), index: z.number().int().min(0).max(300) }),
     z.strictObject({ art: z.literal("gehe"), url: z.string().trim().min(3).max(2000) }),
     z.strictObject({ art: z.enum(["neu", "zurueck"]) }),
+    z.strictObject({ art: z.literal("wallet"), id: z.number().int().positive(), feld: z.string().regex(/^[A-Z][A-Z0-9_]{0,31}$/), code: z.string().max(200) }),
   ])).min(1).max(50),
 });
 
@@ -34,6 +35,14 @@ export type BrowserView = {
   feld?: { art: string; name: string; geheim?: boolean; optionen?: string[]; gewaehlt?: number } | null;
 };
 export const browserView = (operation: "watch" | "takeover" | "control", input: unknown) => browserServiceCall<BrowserView>(operation, input);
+
+/** An entry of the wallet becomes its value only here, on the way to the browser service. */
+export async function resolveInput(input: z.infer<typeof controlInput>) {
+  const { walletForField } = await import("./wallet");
+  const inputs = [];
+  for (const entry of input.eingaben) inputs.push(entry.art === "wallet" ? { art: "einsetzen", ...await walletForField(entry.id, entry.feld, entry.code) } : entry);
+  return { ...input, eingaben: inputs };
+}
 
 const REASONS = ["anmeldung", "code", "captcha", "zahlung", "angaben"] as const;
 const handoverInput = z.object({ sitzung: session, grund: z.string().trim().min(3).max(300), art: z.enum(REASONS).default("angaben") });

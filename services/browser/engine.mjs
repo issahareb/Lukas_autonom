@@ -43,6 +43,16 @@ const held = state => (state.heldUntil ?? 0) > Date.now();
 const soon = (work, ms, otherwise) => Promise.race([work, new Promise(resolve => setTimeout(resolve, ms, otherwise).unref())]).catch(() => otherwise);
 const between = (value, low, high) => Math.min(high, Math.max(low, Number(value) || 0));
 
+/** Wallet values belong to one website. A look-alike address never gets them. */
+const onSite = (url, domain) => { try { const u = new URL(url); return u.protocol === 'https:' && (!domain || u.hostname === domain || u.hostname.endsWith(`.${domain}`)); } catch { return false; } };
+/** Is exactly this amount on the page? 1234.5 may read 1.234,50 or 1,234.50; 24.95 inside 124.95 does not count. */
+export function showsAmount(text, cent) {
+  const whole = String(Math.trunc(cent / 100)), rest = String(cent % 100).padStart(2, '0');
+  const grouped = whole.replace(/\B(?=(\d{3})+$)/g, "[.,'’\\s]?");
+  return new RegExp(`(?<![\\d]|\\d[.,'’])${grouped}${rest === '00' ? '(?:[.,](?:00|-|–))?' : `[.,]${rest}`}(?!\\d|[.,]\\d)`).test(String(text));
+}
+class Refused extends Error {}
+
 /** The element that receives keystrokes, also inside frames such as a payment form. */
 async function focused(page) {
   let frame = page.mainFrame();
@@ -68,7 +78,7 @@ async function describeFocus(page) {
   }).catch(() => null) ?? null;
 }
 
-export function createEngine(proxyPort, dataDir, configureContext = async () => {}) {
+export function createEngine(proxyPort, dataDir, configureContext = async () => {}, allowed = publicTarget) {
   const sessions = new Map();
   let active = 0;
   const args = ['--disable-dev-shm-usage', '--disable-quic', '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'];
@@ -138,13 +148,23 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     const locator = page.locator(selector);
     const matches = await locator.count().catch(() => 0);
     if (matches > 1) throw new Error('AMBIGUOUS_TARGET');
-    if (matches || selector.startsWith('text=') || selector.startsWith('//')) return locator;
-    const text = page.getByText(selector, { exact: false });
-    if (await text.count() > 1) throw new Error('AMBIGUOUS_TARGET');
-    return text;
+    if (matches) return locator;
+    const text = selector.startsWith('text=') || selector.startsWith('//') ? locator : page.getByText(selector, { exact: false });
+    const texts = await text.count();
+    if (texts > 1) throw new Error('AMBIGUOUS_TARGET');
+    if (texts) return text;
+    // Card fields usually live in a frame of the payment provider.
+    const inner = [];
+    for (const frame of page.frames()) if (frame !== page.mainFrame()) {
+      const found = frame.locator(selector), count = await found.count().catch(() => 0);
+      if (count > 1) throw new Error('AMBIGUOUS_TARGET');
+      if (count) inner.push(found);
+    }
+    if (inner.length > 1) throw new Error('AMBIGUOUS_TARGET');
+    return inner[0] ?? text;
   }
   async function navigate(page, url) {
-    await publicTarget(url);
+    await allowed(url);
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
     return response?.status() ?? null;
@@ -157,10 +177,14 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       medien: [...new Set([...document.querySelectorAll('img,video,video source')].map(e => e.currentSrc || e.src).filter(Boolean))].slice(0,80),
       felder: [...document.querySelectorAll('input,textarea,select,button,a,[role=button]')].filter(e => e.getClientRects().length).slice(0,80).map(e => `${e.tagName.toLowerCase()}${e.type ? ':' + e.type : ''} ${e.id ? '#' + e.id : e.name || e.getAttribute('aria-label') || (e.innerText || '').trim().slice(0,80)}`),
     }));
+    for (const frame of page.frames()) if (frame !== page.mainFrame() && data.felder.length < 100) {
+      const inside = await soon(frame.evaluate(() => [...document.querySelectorAll('input,select')].filter(e => e.getClientRects().length).slice(0,10).map(e => `${e.tagName.toLowerCase()}${e.type ? ':' + e.type : ''} ${e.id ? '#' + e.id : e.name || e.getAttribute('aria-label') || e.placeholder || ''}`)), 1000, []);
+      data.felder.push(...inside.map(field => `${field} (Rahmen ${URL.canParse(frame.url()) ? new URL(frame.url()).hostname : ''})`));
+    }
     let image = null;
     // A page can echo a filled secret anywhere, not only in password fields.
     // Suppress pictures for credential-bearing sessions; text is redacted below.
-    if (picture && !state.secrets.size && !state.entered.size) image = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
+    if (picture && !state.guarded && !state.secrets.size && !state.entered.size) image = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
     const url = page.url();
     if (state.lastFile && /^https?:/.test(url) && !state.entered.size && !state.secrets.size) await writeFile(state.lastFile, JSON.stringify(url), { mode: 0o600 });
     // Redact values before JSON escaping, without changing property names or image bytes.
@@ -212,6 +236,14 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     state.typed = value && value.length >= 3 ? value : null;
     if (state.typed) state.entered.add(state.typed);
   }
+  function protect(state, value) {
+    state.guarded = true;
+    // A three-digit card code would tear holes into every price on the page. It never shows up as text anyway.
+    if (value.length >= 4) state.secrets.add(value);
+    if (/^\d{12,19}$/.test(value)) for (const gap of [' ', '-']) state.secrets.add(value.replace(/(\d{4})(?=\d)/g, `$1${gap}`));
+  }
+  /** "Germany" may be offered as DE, a month as 03. Value first, then label. */
+  const choose = async (field, wanted) => { await field.selectOption({ value: wanted }, { timeout: 1500 }).catch(() => field.selectOption({ label: wanted }, { timeout: 1500 })); };
   async function apply(state, input) {
     const page = state.page, size = page.viewportSize() ?? DESKTOP;
     const at = [between(input.x, 0, 1) * size.width, between(input.y, 0, 1) * size.height];
@@ -226,6 +258,15 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
         await page.keyboard.press(input.taste);
         if (leaves) state.typed = null; else await remember(state);
         if (input.taste === 'Enter') await page.waitForTimeout(250);
+        break;
+      }
+      // The operator picks an entry of the wallet. Its value travels from the vault to the page, not through the dashboard.
+      case 'einsetzen': {
+        const field = await focused(page), frame = await field?.ownerFrame();
+        if (!field || typeof input.wert !== 'string' || !input.wert || !onSite(page.url(), input.domain) || (!input.rahmen && !onSite(frame?.url(), input.domain)) || (input.passwort && await field.evaluate(e => e.type) !== 'password')) throw new Refused('Diese Daten gehören nicht zu dieser Seite.');
+        if (!input.offen) protect(state, input.wert);
+        if (await field.evaluate(e => e.tagName === 'SELECT')) { await choose(field, input.wert); break; }
+        await page.keyboard.press('Control+A'); await page.keyboard.type(input.wert.slice(0, 500)); state.typed = null;
         break;
       }
       case 'waehle': await (await focused(page))?.selectOption({ index: between(input.index, 0, 300) }); break;
@@ -276,10 +317,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       for (const entry of input.eingaben) {
         if (state.owner !== owner || !held(state)) return { ok: false, abgelaufen: true };
         state.heldUntil = Date.now() + HOLD_MS; state.used = Date.now();
-        try { await apply(state, entry); } catch { fehler = true; break; }
+        try { await apply(state, entry); } catch (error) { fehler = error instanceof Refused ? error.message : 'Eingabe nicht ausgeführt.'; break; }
       }
       if (state.owner !== owner) return { ok: false, abgelaufen: true };
-      return { ...await frame(state, input.stand), ...(fehler ? { fehler: 'Eingabe nicht ausgeführt.' } : {}) };
+      return { ...await frame(state, input.stand), ...(fehler ? { fehler } : {}) };
     });
     state.turn = turn.catch(() => {});
     return turn;
@@ -333,12 +374,35 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       const credentials = input.zugang || {};
       if (typeof credentials !== 'object' || Array.isArray(credentials)) throw new Error('Ungültige Zugangsdaten.');
       for (const value of Object.values(credentials)) if (typeof value === 'string' && value) state.secrets.add(value);
+      // Entries of the wallet carry their website: {wert, domain, rahmen?, offen?, cent?}.
+      const wallet = input.tresor || {};
+      if (typeof wallet !== 'object' || Array.isArray(wallet)) throw new Error('Ungültige Wallet-Daten.');
+      const names = value => [...String(value || '').matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(match => match[1]);
+      const guarded = value => names(value).filter(name => Object.hasOwn(wallet, name));
       const fill = value => String(value || '').replace(/\{\{([A-Z][A-Z0-9_]*)\}\}/g, (_all, name) => {
-        if (typeof credentials[name] !== 'string') throw new Error(`Zugang ${name} fehlt.`);
-        return credentials[name];
+        const found = Object.hasOwn(wallet, name) ? wallet[name]?.wert : credentials[name];
+        if (typeof found !== 'string') throw new Error(`Zugang ${name} fehlt.`);
+        return found;
       });
-      // Validate every placeholder before taking any action.
-      for (const step of input.schritte) for (const value of [step.url, step.text, step.wert]) if (value !== undefined) fill(value);
+      // Validate every placeholder before taking any action. An address line is no place for a password.
+      for (const step of input.schritte) { if (guarded(step.url).length) throw new Error('Wallet-Daten gehören nicht in eine Adresse.'); for (const value of [step.url, step.text, step.wert]) if (value !== undefined) fill(value); }
+      let payment = null;
+      const checkPayment = async () => {
+        if (!payment) return;
+        if (!onSite(state.page.url(), payment.domain)) throw new Refused(`Nicht bezahlt: Die Zahlung ist nur für ${payment.domain} freigegeben, geöffnet ist eine andere Seite.`);
+        if (!showsAmount(await state.page.evaluate(() => document.body?.innerText || ''), payment.cent)) throw new Refused('Nicht bezahlt: Der freigegebene Betrag steht nicht auf der Seite. Betrag prüfen und neu freigeben lassen.');
+      };
+      const enter = async (selector, value, write) => {
+        const locator = await target(state.page, selector);
+        for (const entry of guarded(value).map(name => wallet[name])) {
+          if (entry.cent) { payment = { domain: entry.domain, cent: entry.cent }; await checkPayment(); }
+          const frame = entry.rahmen ? null : await (await locator.elementHandle())?.ownerFrame();
+          if (!onSite(state.page.url(), entry.domain) || (frame && !onSite(frame.url(), entry.domain))) throw new Refused(entry.domain ? `Nicht ausgefüllt: Diese Daten gehören zu ${entry.domain}, geöffnet ist eine andere Seite.` : 'Nicht ausgefüllt: Die Verbindung zu dieser Seite ist nicht verschlüsselt.');
+          if (entry.passwort && await locator.evaluate(e => e.type) !== 'password') throw new Refused('Nicht ausgefüllt: Ein Passwort gehört nur in ein Passwortfeld.');
+          if (!entry.offen) protect(state, entry.wert);
+        }
+        await write(locator, fill(value));
+      };
       if (page.url() === 'about:blank' && input.schritte[0].art !== 'oeffne' && state.lastUrl) await navigate(page, state.lastUrl);
       const steps = [];
       for (const [index, step] of input.schritte.entries()) {
@@ -346,10 +410,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
         try {
           switch(step.art) {
             case 'oeffne': status = await navigate(page, fill(step.url)); if (status >= 400) throw new Error(`HTTP ${status}`); break;
-            case 'klicke': { const popup = page.waitForEvent('popup', {timeout:1500}).catch(() => null); await (await target(page, step.wahl)).click(); const opened = await popup; if (opened) { state.page = opened; page = opened; await opened.waitForLoadState('domcontentloaded'); } break; }
-            case 'tippe': await (await target(state.page, step.wahl)).fill(fill(step.text)); break;
-            case 'taste': await state.page.keyboard.press(step.taste || 'Enter'); break;
-            case 'waehle': await (await target(state.page, step.wahl)).selectOption(fill(step.wert)); break;
+            case 'klicke': { await checkPayment(); const popup = page.waitForEvent('popup', {timeout:1500}).catch(() => null); await (await target(page, step.wahl)).click(); const opened = await popup; if (opened) { state.page = opened; page = opened; await opened.waitForLoadState('domcontentloaded'); } break; }
+            case 'tippe': await enter(step.wahl, step.text, (field, value) => field.fill(value)); break;
+            case 'taste': if ((step.taste || 'Enter') === 'Enter') await checkPayment(); await state.page.keyboard.press(step.taste || 'Enter'); break;
+            case 'waehle': await enter(step.wahl, step.wert, choose); break;
             case 'lade_hoch': {
               const root = await realpath(resolve(dataDir,'uploads'));
               const file = await realpath(resolve(root,String(step.datei || '')));
@@ -362,7 +426,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
           }
           steps.push({ nummer:index+1, art:step.art, ok:true, info:'ausgeführt' });
         } catch (error) {
-          const info = error?.message === 'AMBIGUOUS_TARGET'
+          const info = error instanceof Refused ? error.message : error?.message === 'AMBIGUOUS_TARGET'
             ? 'Mehrere Treffer. Ziel eindeutig auswählen und Zustand prüfen.'
             : 'Schritt fehlgeschlagen. Nicht automatisch wiederholen. Seitenzustand prüfen.';
           steps.push({ nummer:index+1, art:step.art, ok:false, info });

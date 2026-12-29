@@ -5,12 +5,14 @@ import { build } from 'esbuild';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-const dir = mkdtempSync(join(process.cwd(), '.browser-view-check-')), stub = join(dir, 'stub.mjs'), output = join(dir, 'entry.mjs');
+const dir = mkdtempSync(join(process.cwd(), '.browser-view-check-')), stub = join(dir, 'stub.mjs'), wallet = join(dir, 'wallet.mjs'), output = join(dir, 'entry.mjs');
 writeFileSync(stub, 'export const lines=[];const keep=(...a)=>{lines.push(JSON.stringify(a))};export const logger={info:keep,warn:keep,error:keep};');
+writeFileSync(wallet, `export class WalletError extends Error { constructor(message, status) { super(message); this.status = status; } }
+export const walletForField = async (id, field, code) => { if (code !== '246810') throw new WalletError('wrong code', 403); return { wert: 'stored-' + id + '-' + field, domain: 'shop.example', passwort: true }; };`);
 await build({ stdin: { contents: `export * from "./src/lib/browser-view"; export { default as router } from "./src/routes/browser-view"; export { lines } from ${JSON.stringify(stub)}; export { default as express } from "express";
   export { waehleWerkzeuge } from "./src/lib/tool-selection"; export { libBrowserViewMessages as de } from "./src/locales/de"; export { libBrowserViewMessages as en } from "./src/locales/en";`, resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', outfile: output, banner: { js: 'import{createRequire as r}from"node:module";const require=r(import.meta.url);' },
-  plugins: [{ name: 'stub', setup(b) { b.onResolve({ filter: /\/logger$/ }, () => ({ path: stub })); } }] });
+  plugins: [{ name: 'stub', setup(b) { b.onResolve({ filter: /\/logger$/ }, () => ({ path: stub })); b.onResolve({ filter: /\/wallet$/ }, () => ({ path: wallet })); } }] });
 const before = { url: process.env.LUKAS_BROWSER_URL, token: process.env.LUKAS_BROWSER_TOKEN }, real = globalThis.fetch;
 let server;
 try {
@@ -31,7 +33,11 @@ try {
   assert.equal((await post('uebernahme', { sitzung: 'shop', an: true, breite: 390, hoehe: 640 })).status, 200); assert.equal(calls.at(-1).url, 'http://browser.internal:8080/takeover');
   assert.equal((await post('eingabe', { sitzung: 'shop', eingaben: [{ art: 'text', text: 'my-own-password' }, { art: 'taste', taste: 'Enter' }] })).status, 200);
   assert.equal(calls.at(-1).body.eingaben[0].text, 'my-own-password');
-  assert.doesNotMatch(m.lines.join('\n'), /my-own-password|shop/, 'Nothing typed reaches the log');
+  const insert = code => post('eingabe', { sitzung: 'shop', eingaben: [{ art: 'wallet', id: 3, feld: 'PASSWORT', code }] }), untouched = calls.length;
+  assert.equal((await insert('wrong')).status, 403); assert.equal(calls.length, untouched, 'Without the code nothing goes out');
+  const inserted = await insert('246810'); assert.equal(inserted.status, 200); assert.doesNotMatch(JSON.stringify(inserted.body), /stored-/, 'The value does not come back');
+  assert.deepEqual(calls.at(-1).body.eingaben, [{ art: 'einsetzen', wert: 'stored-3-PASSWORT', domain: 'shop.example', passwort: true }]);
+  assert.doesNotMatch(m.lines.join('\n'), /my-own-password|shop|stored-|246810/, 'Nothing typed reaches the log');
   const sent = calls.length;
   for (const [path, body] of [['sicht', {}], ['sicht', { sitzung: 'a', bild: 1 }], ['uebernahme', { sitzung: 'a' }], ['eingabe', { sitzung: 'a', eingaben: [] }], ['eingabe', { sitzung: 'a', eingaben: [{ art: 'klick', x: 2, y: 0 }] }], ['eingabe', { sitzung: 'a', eingaben: [{ art: 'evaluate', text: 'x' }] }]])
     assert.equal((await post(path, body)).status, 400, path + JSON.stringify(body));

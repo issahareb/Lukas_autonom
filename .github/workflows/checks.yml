@@ -274,6 +274,12 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-daily-report-sql.mjs
 
+      - name: Wallet on PostgreSQL
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        working-directory: artifacts/api-server
+        run: node scripts/check-wallet.mjs
+
       - name: Synthetic feedback transfer and company isolation
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres

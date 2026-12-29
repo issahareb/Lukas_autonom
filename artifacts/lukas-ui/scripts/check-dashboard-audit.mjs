@@ -56,6 +56,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     else if(path==='/api/lukas/aktionen')data=[];
     else if(path==='/api/lukas/wartet')data={meldungen:[],freigaben:[],gesamt:{meldungen:0,freigaben:0}};
     else if(path==='/api/lukas/mcp')data={servers:[],callbackUrl:''};
+    else if(path==='/api/lukas/wallet')data={bereit:true,code:false,browser:true,eintraege:[]};
     else if(path==='/api/lukas/zugaenge')data={bereit:true,zugaenge:[]};
     else if(path==='/api/lukas/telefon')data={nummern:[],anrufe:[],anbieter:'telnyx',bereit:{webhook:true,anrufen:true}};
     else if(path==='/api/telefon/anfragen')data={rows:[],total:0,limit:20,offset:0};
@@ -92,7 +93,7 @@ const routes=[
   ['/telefonanfragen','Telefonanfragen','Phone inquiries'],
   ['/gehirn','Gehirn','Brain'],
   ['/kennzahlen','Kennzahlen','Metrics'],
-  ['/zugaenge','Zugänge','Credentials'],
+  ['/wallet','Wallet','Wallet'],
   ['/diagnostics','Diagnose','Diagnostics'],
   ['/skills','Skills','Skills'],
   ['/firmenwissen','Firmenwissen','Company knowledge'],
@@ -550,9 +551,9 @@ try{
       assert.equal(await page.evaluate(()=>localStorage.getItem('lukas_sprache')),null);
       await page.getByRole('button',{name:'Open menu'}).click();
       const menu=page.getByRole('dialog');
-      await menu.getByRole('searchbox',{name:'Search sections'}).fill('creden');
-      await menu.getByRole('link',{name:'Credentials'}).click();
-      await page.getByRole('heading',{name:'Credentials',level:1}).waitFor();
+      await menu.getByRole('searchbox',{name:'Search sections'}).fill('walle');
+      await menu.getByRole('link',{name:'Wallet'}).click();
+      await page.getByRole('heading',{name:'Wallet',level:1}).waitFor();
       assert.deepEqual(f.writes,[]);
       assert.deepEqual(f.errors,[]);
     }finally{await f.context.close();}
@@ -616,7 +617,7 @@ try{
       ['/goals','/goals','Die Ziele konnten nicht geladen werden.','Could not load goals.'],
       ['/diary','/diary','Das Tagebuch konnte nicht geladen werden.','Could not load the journal.'],
       ['/studio','/jobs','Die Medienaufträge konnten nicht geladen werden.','Could not load media jobs.'],
-      ['/zugaenge','/zugaenge','Die Zugänge konnten nicht geladen werden.','Could not load credentials.'],
+      ['/wallet','/wallet','Die Wallet konnte nicht geladen werden.','Could not load the wallet.'],
     ]){
       await check(`${locale} 503 is visible ${path}`,async()=>{
         const f=await fixture({width:390,height:844},[suffix],locale);

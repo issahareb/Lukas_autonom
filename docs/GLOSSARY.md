@@ -97,6 +97,7 @@ persisted status values. Existing approval and provider requirements apply.
 | Vorschlag | (code) proposal | `lib/proposals.ts` |
 | Bewertung | appraisal (derives feelings from events) | `lib/assessment.ts` |
 | Tagebuch | diary | `pages/diary.tsx` |
+| Wallet: Anmeldung / Karte / Adresse | sign-in / payment card / address | `lib/wallet.ts` |
 | Zugänge / Tresor | credentials / encrypted vault | `lib/credentials.ts`, `lib/vault.ts` |
 | Netzschutz | outbound network guard (SSRF) | `lib/network-guard.ts` |
 | Erfolgsbeleg | action receipts for selected completion claims | `lib/action-receipts.ts` |
