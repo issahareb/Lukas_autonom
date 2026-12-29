@@ -1,0 +1,86 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Like the head it stays behind the bar, so it comes up from below and leaves the same way. */
+.lukas-phone {
+  --p: calc(var(--lukas) * .43);
+  right: calc(var(--lukas-rechts) + var(--lukas) * .8);
+  bottom: calc(100% - var(--lukas) * .2);
+  width: var(--p);
+  height: calc(var(--p) * 1.95);
+  transform: translateY(105%) rotate(4deg);
+  transform-origin: 60% 100%;
+  visibility: hidden;
+  transition: transform .5s cubic-bezier(.5, 0, .8, .4), visibility 0s .5s;
+}
+.lukas-peek[data-phone] .lukas-phone { transform: rotate(-9deg); visibility: visible; transition: transform .6s cubic-bezier(.3, 1.3, .5, 1), visibility 0s; }
+/* While he looks up, the phone sinks a little. */
+.lukas-peek:is([data-phone="look"], [data-phone="think"]) .lukas-phone { transform: translateY(13%) rotate(-13deg); }
+.lukas-peek[data-phone="photo"] .lukas-phone { transform: translate(-22%, -26%) rotate(-17deg); }
+
+.lukas-phone-body {
+  position: relative; width: 100%; height: 100%;
+  border-radius: calc(var(--p) * .2);
+  background: linear-gradient(125deg, #5a5d52, #34362f 38%, #24261f);
+  box-shadow: inset 0 0 0 calc(var(--p) * .028) #8f9284, inset 0 0 0 calc(var(--p) * .045) #1b1c18, 0 3px 9px rgb(20 20 10 / .28);
+}
+.lukas-phone-camera {
+  position: absolute; left: 9%; top: 5%; width: 46%; aspect-ratio: 1;
+  border-radius: 30%; background: #45483e; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14);
+}
+.lukas-phone-camera i { position: absolute; width: 38%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 38% 34%, #7f92a8, #12151a 46%); box-shadow: 0 0 0 1px #15160f; }
+.lukas-phone-camera i:nth-child(1) { left: 9%; top: 9%; }
+.lukas-phone-camera i:nth-child(2) { left: 9%; bottom: 9%; }
+.lukas-phone-camera i:nth-child(3) { right: 9%; top: 31%; }
+
+.lukas-phone-hand { position: absolute; top: 43%; width: 34%; height: 36%; display: flex; flex-direction: column; gap: 3%; }
+.lukas-phone-hand[data-hand="left"] { left: -15%; }
+.lukas-phone-hand[data-hand="right"] { right: -15%; }
+.lukas-phone-hand i {
+  flex: 1; border-radius: 99px;
+  background: linear-gradient(#fff, #e9e8df 50%, #c3c2b5);
+  box-shadow: inset 0 0 0 .75px rgb(60 60 50 / .3), 0 1px 2px rgb(20 20 10 / .3);
+}
+.lukas-phone-hand i:nth-child(2) { width: 108%; }
+.lukas-phone-hand[data-hand="right"] i:nth-child(2) { margin-left: -8%; }
+
+/* Typing comes in bursts. The thumbs are on the other side, from here the phone nods and the fingers follow. */
+.lukas-peek[data-phone="type"] .lukas-phone-body { animation: lukas-phone-type 2.3s linear infinite; }
+.lukas-peek[data-phone="type"] .lukas-phone-hand[data-hand="left"] { animation: lukas-phone-tap 1.7s linear .1s infinite; }
+.lukas-peek[data-phone="type"] .lukas-phone-hand[data-hand="right"] { animation: lukas-phone-tap 1.3s linear infinite; }
+@keyframes lukas-phone-type {
+  0%, 9%, 17%, 24%, 38%, 58%, 66%, 73%, 100% { transform: none; }
+  5%, 20% { transform: rotate(-1.4deg) translateY(1.5%); }
+  13%, 62% { transform: rotate(1.6deg) translateY(1.2%); }
+  31%, 69% { transform: rotate(-.8deg) translateY(2%); }
+}
+@keyframes lukas-phone-tap {
+  0%, 8%, 18%, 30%, 52%, 100% { transform: none; }
+  4%, 24% { transform: translateY(-6%); }
+  13%, 57% { transform: translateY(5%); }
+}
+/* A message arrives. */
+.lukas-peek[data-phone="laugh"] .lukas-phone-body { animation: lukas-phone-buzz .42s linear; }
+@keyframes lukas-phone-buzz { 0%, 100% { transform: none; } 15%, 45%, 75% { transform: translateX(-3%) rotate(-1.5deg); } 30%, 60%, 90% { transform: translateX(3%) rotate(1.5deg); } }
+.lukas-phone-message { position: absolute; right: 62%; bottom: 98%; width: calc(var(--p) * .82); overflow: visible; transform-origin: 80% 100%; animation: lukas-phone-message 2s cubic-bezier(.3, 1.4, .5, 1) both; }
+.lukas-phone-message path:first-child { fill: #d2f36f; stroke: rgb(40 50 10 / .3); stroke-width: .8; }
+.lukas-phone-message path:last-child { fill: none; stroke: #1d1e1b; stroke-width: 2.6; stroke-linecap: round; }
+@keyframes lukas-phone-message { 0% { opacity: 0; transform: scale(.2) rotate(18deg); } 18%, 82% { opacity: 1; transform: rotate(6deg); } 100% { opacity: 0; transform: translateY(-14%) scale(.9) rotate(6deg); } }
+/* One picture. */
+.lukas-phone-flash { position: absolute; left: -90%; top: -48%; width: 260%; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(#fff 8%, rgb(255 255 255 / .55) 24%, transparent 66%); opacity: 0; animation: lukas-phone-flash .5s ease-out 1.15s; }
+@keyframes lukas-phone-flash { from { transform: scale(.3); } 16% { opacity: 1; } to { opacity: 0; transform: scale(1.1); } }
+
+/* He comes up a little to see the screen. His eyes go to the phone and not to the pointer. */
+.lukas-peek[data-phone] .lukas-peek-head { transform: translate(3%, -4%); }
+.lukas-peek[data-phone] .lukas-avatar .lukas-gaze { animation: none; }
+.lukas-peek[data-phone] .lukas-avatar .lukas-blick { transform: translate(-4.5px, 3.4px); }
+.lukas-peek[data-phone] .lukas-avatar svg { transform: rotate(-7deg); }
+.lukas-peek[data-phone="read"] .lukas-avatar .lukas-gaze { animation: lukas-phone-read 1.5s ease-in-out infinite; }
+@keyframes lukas-phone-read { 0%, 12% { transform: translate(-1.5px, -1px); } 60% { transform: translate(1.5px, 0); } 72%, 100% { transform: translate(-1.5px, 1px); } }
+.lukas-peek[data-phone="look"] .lukas-avatar .lukas-blick { transform: translate(0, -.5px); }
+.lukas-peek[data-phone="look"] .lukas-avatar svg { transform: rotate(2deg); }
+.lukas-peek[data-phone="think"] .lukas-avatar .lukas-blick { transform: translate(4px, -1.8px); }
+.lukas-peek[data-phone="think"] .lukas-avatar svg { transform: rotate(5deg); }
+.lukas-peek[data-phone="photo"] .lukas-avatar .lukas-blick { transform: translate(-2px, 0); }
+.lukas-peek[data-phone="photo"] .lukas-avatar svg { transform: rotate(-9deg); }
+
+@media (prefers-reduced-motion: reduce) { .lukas-phone { display: none; } }
