@@ -32,7 +32,7 @@
 .browser-leiste form { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 13px; border-radius: 13px; background: #ffffff12; color: var(--hd-visor-muted); }
 .browser-leiste form svg { flex-shrink: 0; width: 13px; height: 13px; }
 .browser-leiste form input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 16px; color: var(--hd-visor-ink); text-overflow: ellipsis; }
-.browser-buehne :is(form:focus-within, select:focus-visible) { box-shadow: 0 0 0 2px var(--hd-lime); }
+.browser-buehne :is(.browser-leiste form:focus-within, .browser-tasten form:focus-within, select:focus-visible) { box-shadow: 0 0 0 2px var(--hd-lime); }
 .browser-hinweis { display: flex; align-items: center; gap: 11px; padding: 2px 16px 11px; }
 .browser-hinweis h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .browser-hinweis p { margin: 1px 0 0; font-size: 12px; line-height: 1.4; color: var(--hd-visor-muted); }

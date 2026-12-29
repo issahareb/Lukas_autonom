@@ -30,6 +30,7 @@ import {
   BarChart3,
   BookOpen,
   HelpCircle,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { connectedTool, toolForms, type ToolIcon } from "@/lib/tool-labels";
@@ -45,7 +46,7 @@ export type ToolStep = {
 const ICONS: Record<ToolIcon, LucideIcon> = {
   terminal: Terminal, users: Users, globe: Globe, search: Search, brain: Brain, mail: Mail, image: ImageIcon,
   heart: Heart, wrench: Wrench, file: FileText, code: Code2, target: Target, phone: Phone, message: MessageSquareText,
-  calendar: CalendarClock, chart: BarChart3, book: BookOpen, question: HelpCircle,
+  calendar: CalendarClock, chart: BarChart3, book: BookOpen, question: HelpCircle, wallet: Wallet,
 };
 
 /*

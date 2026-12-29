@@ -41,6 +41,7 @@ import type {
   CancelScheduledCallback200,
   ChangePhoneInquiries200,
   ChangePhoneInquiriesBody,
+  ChangeWalletEntryBody,
   CheckOrderOutcome200,
   CheckPublicTokens200,
   CheckSmsDelivery200,
@@ -63,6 +64,7 @@ import type {
   CreateTelefonLiveTicket200,
   CreateVerbrauchAbnahme201,
   CreateVerbrauchAbnahmeBody,
+  CreateWalletEntryBody,
   Dauerauftrag,
   DebugLogEintrag,
   DevelopmentArchive,
@@ -169,8 +171,10 @@ import type {
   SetPersonalPhoneNumberBody,
   SetReplyCorrectionScopeBody,
   SetSkillStatusBody,
+  SetWalletCodeBody,
   SetupTwilio200,
   SetupTwilioBody,
+  ShowWalletEntryBody,
   StartTestCall200,
   StartTestCallBody,
   TakeOverBrowserBody,
@@ -3263,6 +3267,535 @@ export const useControlBrowser = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getControlBrowserMutationOptions(options), queryClient);
+    }
+
+export const getListWalletUrl = () => {
+
+
+
+
+  return `/api/lukas/wallet`
+}
+
+/**
+ * @summary List sign-ins, cards and addresses without their values
+ */
+export const listWallet = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getListWalletUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListWalletQueryKey = () => {
+    return [
+    `/api/lukas/wallet`
+    ] as const;
+    }
+
+
+export const getListWalletQueryOptions = <TData = Awaited<ReturnType<typeof listWallet>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWallet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListWalletQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listWallet>>> = ({ signal }) => listWallet({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listWallet>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListWalletQueryResult = NonNullable<Awaited<ReturnType<typeof listWallet>>>
+export type ListWalletQueryError = ErrorType<void>
+
+
+export function useListWallet<TData = Awaited<ReturnType<typeof listWallet>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWallet>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWallet>>,
+          TError,
+          Awaited<ReturnType<typeof listWallet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWallet<TData = Awaited<ReturnType<typeof listWallet>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWallet>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listWallet>>,
+          TError,
+          Awaited<ReturnType<typeof listWallet>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListWallet<TData = Awaited<ReturnType<typeof listWallet>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWallet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List sign-ins, cards and addresses without their values
+ */
+
+export function useListWallet<TData = Awaited<ReturnType<typeof listWallet>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWallet>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListWalletQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateWalletEntryUrl = () => {
+
+
+
+
+  return `/api/lukas/wallet`
+}
+
+/**
+ * @summary Store a sign-in, card or address encrypted. The value is not returned.
+ */
+export const createWalletEntry = async (createWalletEntryBody: CreateWalletEntryBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getCreateWalletEntryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createWalletEntryBody)
+  }
+);}
+
+
+
+
+
+export const getCreateWalletEntryMutationKey = () => ['createWalletEntry'] as const;
+
+export const getCreateWalletEntryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWalletEntry>>, TError,CreateWalletEntryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createWalletEntry>>, TError,CreateWalletEntryMutationVariables, TContext> => {
+
+const mutationKey = getCreateWalletEntryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createWalletEntry>>, CreateWalletEntryMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createWalletEntry(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateWalletEntryMutationResult = NonNullable<Awaited<ReturnType<typeof createWalletEntry>>>
+    export type CreateWalletEntryMutationBody = BodyType<CreateWalletEntryBody>
+    export type CreateWalletEntryMutationError = ErrorType<void>
+    export type CreateWalletEntryMutationVariables = {data: BodyType<CreateWalletEntryBody>}
+
+    /**
+ * @summary Store a sign-in, card or address encrypted. The value is not returned.
+ */
+export const useCreateWalletEntry = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWalletEntry>>, TError,CreateWalletEntryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createWalletEntry>>,
+        TError,
+        CreateWalletEntryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateWalletEntryMutationOptions(options), queryClient);
+    }
+
+export const getSetWalletCodeUrl = () => {
+
+
+
+
+  return `/api/lukas/wallet/code`
+}
+
+/**
+ * @summary Set the wallet code. A later change needs the old code or the vault key.
+ */
+export const setWalletCode = async (setWalletCodeBody: SetWalletCodeBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getSetWalletCodeUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setWalletCodeBody)
+  }
+);}
+
+
+
+
+
+export const getSetWalletCodeMutationKey = () => ['setWalletCode'] as const;
+
+export const getSetWalletCodeMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWalletCode>>, TError,SetWalletCodeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setWalletCode>>, TError,SetWalletCodeMutationVariables, TContext> => {
+
+const mutationKey = getSetWalletCodeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setWalletCode>>, SetWalletCodeMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  setWalletCode(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetWalletCodeMutationResult = NonNullable<Awaited<ReturnType<typeof setWalletCode>>>
+    export type SetWalletCodeMutationBody = BodyType<SetWalletCodeBody>
+    export type SetWalletCodeMutationError = ErrorType<void>
+    export type SetWalletCodeMutationVariables = {data: BodyType<SetWalletCodeBody>}
+
+    /**
+ * @summary Set the wallet code. A later change needs the old code or the vault key.
+ */
+export const useSetWalletCode = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setWalletCode>>, TError,SetWalletCodeMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof setWalletCode>>,
+        TError,
+        SetWalletCodeMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSetWalletCodeMutationOptions(options), queryClient);
+    }
+
+export const getChangeWalletEntryUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/wallet/${id}`
+}
+
+/**
+ * @summary Change an entry. Needs the wallet code; fields left out keep their value.
+ */
+export const changeWalletEntry = async (id: number,
+    changeWalletEntryBody: ChangeWalletEntryBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getChangeWalletEntryUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(changeWalletEntryBody)
+  }
+);}
+
+
+
+
+
+export const getChangeWalletEntryMutationKey = () => ['changeWalletEntry'] as const;
+
+export const getChangeWalletEntryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeWalletEntry>>, TError,ChangeWalletEntryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof changeWalletEntry>>, TError,ChangeWalletEntryMutationVariables, TContext> => {
+
+const mutationKey = getChangeWalletEntryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof changeWalletEntry>>, ChangeWalletEntryMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  changeWalletEntry(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ChangeWalletEntryMutationResult = NonNullable<Awaited<ReturnType<typeof changeWalletEntry>>>
+    export type ChangeWalletEntryMutationBody = BodyType<ChangeWalletEntryBody>
+    export type ChangeWalletEntryMutationError = ErrorType<void>
+    export type ChangeWalletEntryMutationVariables = {id: number;data: BodyType<ChangeWalletEntryBody>}
+
+    /**
+ * @summary Change an entry. Needs the wallet code; fields left out keep their value.
+ */
+export const useChangeWalletEntry = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof changeWalletEntry>>, TError,ChangeWalletEntryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof changeWalletEntry>>,
+        TError,
+        ChangeWalletEntryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getChangeWalletEntryMutationOptions(options), queryClient);
+    }
+
+export const getDeleteWalletEntryUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/wallet/${id}`
+}
+
+/**
+ * @summary Delete an entry
+ */
+export const deleteWalletEntry = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDeleteWalletEntryUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteWalletEntryMutationKey = () => ['deleteWalletEntry'] as const;
+
+export const getDeleteWalletEntryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteWalletEntry>>, TError,DeleteWalletEntryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteWalletEntry>>, TError,DeleteWalletEntryMutationVariables, TContext> => {
+
+const mutationKey = getDeleteWalletEntryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteWalletEntry>>, DeleteWalletEntryMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteWalletEntry(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteWalletEntryMutationResult = NonNullable<Awaited<ReturnType<typeof deleteWalletEntry>>>
+
+    export type DeleteWalletEntryMutationError = ErrorType<void>
+    export type DeleteWalletEntryMutationVariables = {id: number}
+
+    /**
+ * @summary Delete an entry
+ */
+export const useDeleteWalletEntry = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteWalletEntry>>, TError,DeleteWalletEntryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteWalletEntry>>,
+        TError,
+        DeleteWalletEntryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteWalletEntryMutationOptions(options), queryClient);
+    }
+
+export const getShowWalletEntryUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/wallet/${id}/zeigen`
+}
+
+/**
+ * @summary Show the values of one entry to the operator. Needs the wallet code. No Lukas tool can call this operation.
+ */
+export const showWalletEntry = async (id: number,
+    showWalletEntryBody: ShowWalletEntryBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getShowWalletEntryUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(showWalletEntryBody)
+  }
+);}
+
+
+
+
+
+export const getShowWalletEntryMutationKey = () => ['showWalletEntry'] as const;
+
+export const getShowWalletEntryMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof showWalletEntry>>, TError,ShowWalletEntryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof showWalletEntry>>, TError,ShowWalletEntryMutationVariables, TContext> => {
+
+const mutationKey = getShowWalletEntryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof showWalletEntry>>, ShowWalletEntryMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  showWalletEntry(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ShowWalletEntryMutationResult = NonNullable<Awaited<ReturnType<typeof showWalletEntry>>>
+    export type ShowWalletEntryMutationBody = BodyType<ShowWalletEntryBody>
+    export type ShowWalletEntryMutationError = ErrorType<void>
+    export type ShowWalletEntryMutationVariables = {id: number;data: BodyType<ShowWalletEntryBody>}
+
+    /**
+ * @summary Show the values of one entry to the operator. Needs the wallet code. No Lukas tool can call this operation.
+ */
+export const useShowWalletEntry = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof showWalletEntry>>, TError,ShowWalletEntryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof showWalletEntry>>,
+        TError,
+        ShowWalletEntryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getShowWalletEntryMutationOptions(options), queryClient);
     }
 
 export const getListFirmenwissenUrl = (params?: ListFirmenwissenParams,) => {

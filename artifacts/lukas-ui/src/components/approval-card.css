@@ -29,6 +29,19 @@
 :is([data-form="mail"], [data-form="nachricht"]) .freigabe-feld[data-art="text"] { position: relative; padding: 14px 0; }
 .freigabe-feld[data-art="text"] dd { max-height: 340px; overflow-y: auto; }
 .freigabe-inhalt pre { margin: 0; max-height: 340px; overflow: auto; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.freigabe-zahlung { margin: 12px 0 6px; padding: 14px 16px; border-radius: 16px; background: var(--hd-visor); color: var(--hd-visor-ink); }
+.freigabe-zahlung dt { font-size: 13px; color: var(--hd-visor-muted); overflow-wrap: anywhere; }
+.freigabe-zahlung dd { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; margin: 2px 0 0; }
+.freigabe-zahlung strong { font-size: 26px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: #d2f36f; }
+.freigabe-zahlung dd > span { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 550; }
+.freigabe-zahlung small { flex-basis: 100%; margin-top: 6px; font-size: 12px; line-height: 1.5; color: var(--hd-visor-muted); }
+.freigabe-schritte { margin: 0; padding: 0; list-style: none; counter-reset: schritt; white-space: normal; }
+.freigabe-schritte li { position: relative; padding: 5px 0 5px 30px; counter-increment: schritt; line-height: 1.5; overflow-wrap: anywhere; }
+.freigabe-schritte li::before { content: counter(schritt); position: absolute; left: 0; top: 6px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 7px; background: var(--hd-raised); font-size: 11px; font-weight: 650; color: var(--hd-muted); }
+.freigabe-schritte span { color: var(--hd-muted); }
+.freigabe-schritte b { font-weight: 600; }
+.freigabe-schritte em { display: inline-flex; align-items: center; gap: 5px; margin: 0 2px; padding: 1px 9px; border-radius: 9px; background: var(--hd-lime-soft); font-style: normal; font-size: 13px; }
+.freigabe-schritte small { display: block; font-size: 12px; color: var(--hd-muted); }
 .freigabe-text { margin: 10px 0 6px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .freigabe-text a { text-decoration: underline; text-underline-offset: 2px; }
 .freigabe-dienst { margin: 10px 0 2px; font-size: 12px; color: var(--hd-muted); overflow-wrap: anywhere; }

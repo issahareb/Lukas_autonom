@@ -675,13 +675,146 @@ paths:
                   type: array
                   minItems: 1
                   maxItems: 50
-                  items: { type: object, required: [art], properties: { art: { type: string, enum: [klick, scroll, text, taste, waehle, gehe, neu, zurueck] } } }
+                  items: { type: object, required: [art], properties: { art: { type: string, enum: [klick, scroll, text, taste, waehle, gehe, neu, zurueck, wallet] } } }
       responses:
         "200": { description: "offen, url, titel, bild (JPEG, base64) or gleich, stand, breite, hoehe, arbeitet, uebernommen and the focused field. offen is false when no page is open. abgelaufen is true when the takeover has ended." }
         "400": { description: "Invalid input" }
         "401": { description: "Sign-in required" }
         "404": { description: "No browser service is set up" }
         "503": { description: "Browser not responding" }
+  /lukas/wallet:
+    get:
+      operationId: listWallet
+      tags: [lukas]
+      summary: "List sign-ins, cards and addresses without their values"
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: "bereit (vault key set), code (wallet code set), browser (service configured), eintraege" }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Wallet not available" }
+    post:
+      operationId: createWalletEntry
+      tags: [lukas]
+      summary: "Store a sign-in, card or address encrypted. The value is not returned."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [art]
+              description: "anmeldung: domain, benutzer, passwort or erzeugen, titel?, sitzung?. karte: inhaber, nummer, ablauf (MM/YY), pruefziffer?, titel?. adresse: vorname, nachname, strasse, plz, ort, land, firma?, telefon?, email?, titel?."
+              properties:
+                art: { type: string, enum: [anmeldung, karte, adresse] }
+      responses:
+        "201": { description: "The entry without its values" }
+        "400": { description: "Invalid input" }
+        "401": { description: "Sign-in required" }
+        "409": { description: "This browser session already has a sign-in" }
+        "503": { description: "Vault key missing" }
+  /lukas/wallet/code:
+    put:
+      operationId: setWalletCode
+      tags: [lukas]
+      summary: "Set the wallet code. A later change needs the old code or the vault key."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [neu]
+              properties:
+                neu: { type: string, minLength: 6, maxLength: 200 }
+                alt: { type: string, maxLength: 200 }
+                schluessel: { type: string, maxLength: 500 }
+      responses:
+        "204": { description: "Code stored as a hash" }
+        "400": { description: "Code too short" }
+        "401": { description: "Sign-in required" }
+        "403": { description: "Old code or vault key is wrong" }
+        "429": { description: "Locked for 15 minutes after five wrong attempts" }
+  /lukas/wallet/{id}:
+    put:
+      operationId: changeWalletEntry
+      tags: [lukas]
+      summary: "Change an entry. Needs the wallet code; fields left out keep their value."
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, eintrag]
+              properties:
+                code: { type: string, maxLength: 200 }
+                eintrag: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: "The entry without its values" }
+        "400": { description: "Invalid input" }
+        "401": { description: "Sign-in required" }
+        "403": { description: "Wrong wallet code" }
+        "404": { description: "No such entry" }
+        "409": { description: "No wallet code set yet" }
+        "429": { description: "Locked for 15 minutes after five wrong attempts" }
+    delete:
+      operationId: deleteWalletEntry
+      tags: [lukas]
+      summary: "Delete an entry"
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "204": { description: "Deleted" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "No such entry" }
+  /lukas/wallet/{id}/zeigen:
+    post:
+      operationId: showWalletEntry
+      tags: [lukas]
+      summary: "Show the values of one entry to the operator. Needs the wallet code. No Lukas tool can call this operation."
+      security:
+        - LukasBearer: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code: { type: string, maxLength: 200 }
+      responses:
+        "200": { description: "werte: field names with their values" }
+        "401": { description: "Sign-in required" }
+        "403": { description: "Wrong wallet code" }
+        "404": { description: "No such entry" }
+        "409": { description: "No wallet code set yet" }
+        "429": { description: "Locked for 15 minutes after five wrong attempts" }
   /lukas/firmenwissen:
     get:
       operationId: listFirmenwissen

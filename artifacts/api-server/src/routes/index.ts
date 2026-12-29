@@ -22,6 +22,7 @@ import notstoppRouter from "./emergency-stop";
 import plaeneRouter from "./plans";
 import workBudgetRouter from "./work-budget";
 import browserViewRouter from "./browser-view";
+import walletRouter from "./wallet";
 
 import websiteAnalyticsRouter from "./website-analytics";
 import einrichtungRouter from "./setup-wizard";
@@ -56,6 +57,7 @@ router.use(notstoppRouter);
 router.use(plaeneRouter);
 router.use(workBudgetRouter);
 router.use(browserViewRouter);
+router.use(walletRouter);
 router.use(rueckrufRouter);
 router.use(phoneRouter);
 

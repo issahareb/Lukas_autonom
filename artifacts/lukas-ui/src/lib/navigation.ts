@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { CodeXml, House, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, KeyRound, AlertTriangle, Layers, Settings2, GraduationCap, Building2, SlidersHorizontal } from "lucide-react";
+import { CodeXml, House, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, Wallet, AlertTriangle, Layers, Settings2, GraduationCap, Building2, SlidersHorizontal } from "lucide-react";
 
 /*
  * Each side belongs to exactly one area, the sidebar shows areas, the side head shows the sides of
@@ -24,7 +24,7 @@ export const navigation = [
   { href: "/firmenwissen", label: "Firmenwissen", icon: Building2, group: "Wissen", bereich: "wissen", tone: "violet" },
   { href: "/kennzahlen", label: "Kennzahlen", icon: BarChart3, group: "System", bereich: "system", tone: "mint" },
   { href: "/mcp", label: "Verbindungen", icon: Plug, group: "System", bereich: "system", tone: "cyan" },
-  { href: "/zugaenge", label: "Zugänge", icon: KeyRound, group: "System", bereich: "system", tone: "cyan" },
+  { href: "/wallet", label: "Wallet", icon: Wallet, group: "System", bereich: "system", tone: "cyan" },
   { href: "/diagnostics", label: "Diagnose", icon: AlertTriangle, group: "System", bereich: "system", tone: "cyan" },
   { href: "/einstellungen", label: "Einstellungen", icon: SlidersHorizontal, group: "System", bereich: "system", tone: "cyan" },
 ] as const;

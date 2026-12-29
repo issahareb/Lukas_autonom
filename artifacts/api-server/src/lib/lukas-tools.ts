@@ -435,6 +435,10 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const { askOperator } = await import('./ask-operator');
       return askOperator(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
     }
+    case "wallet": {
+      const { useWallet } = await import("./wallet");
+      return await useWallet(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
+    }
     case "browser_uebergabe": {
       const { requestHandover } = await import("./browser-view");
       return requestHandover(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
@@ -799,6 +803,13 @@ async function runToolImplementation(name: string, input: Record<string, unknown
        * doesn't know can't elicit a foreign website from him.
        */
       const access = await accessFor(session);
+      const { walletForPlan, WalletError } = await import("./wallet");
+      let fromWallet: Awaited<ReturnType<typeof walletForPlan>>;
+      try { fromWallet = await walletForPlan(input); }
+      catch (err) { if (err instanceof WalletError) return JSON.stringify({ status: "blocked", reason: err.message }); throw err; }
+      // Only the browser service checks website and amount while typing. Another path must not get the values.
+      if (Object.keys(fromWallet).length && !browserServiceConfigured()) return JSON.stringify({ status: "blocked", reason: localizedCopy.walletNeedsBrowser });
+      for (const name of Object.keys(fromWallet)) delete access[name];
 
       /*
        * If a placeholder is missing, the plan is NOT executed, otherwise the browser will type the
@@ -809,7 +820,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const used = [...JSON.stringify(steps).matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(
         (m) => m[1],
       );
-      const missingValue = [...new Set(used)].filter((f) => !(f in access));
+      const missingValue = [...new Set(used)].filter((f) => !(f in access) && !(f in fromWallet));
       if (missingValue.length > 0) {
         const present = Object.keys(access).sort();
         return (
@@ -822,7 +833,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         );
       }
 
-      const e = await operatePage(session, steps, access);
+      const e = await operatePage(session, steps, access, fromWallet);
       if (e?.uebernommen) return JSON.stringify({ status: "blocked", reason: localizedCopy.operatorHasBrowser });
       // A transport failure can arrive after a submit. Keep the reservation
       // uncertain until reconciled rather than making the plan retryable.
@@ -1046,6 +1057,8 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   // Someone sits in front of this conversation, so a question can always become a card. In front, to keep the prefix stable.
   if (opts.interactive && names.length && !names.includes("frage_betreiber")) names.unshift("frage_betreiber");
   if (opts.interactive && names.includes("browser_do") && !names.includes("browser_uebergabe") && browserServiceConfigured()) names.push("browser_uebergabe");
+  // Whoever fills in forms needs to know which sign-ins, cards and addresses there are.
+  if (names.includes("browser_do") && !names.includes("wallet")) names.push("wallet");
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));
   const selected: OpenAI.Chat.Completions.ChatCompletionTool[] = names.filter(n => !noSms || n !== "send_sms").flatMap(n => { const t = byName.get(n); return t ? [t] : []; });
   if (!discovered && selected.length === 0) return [];

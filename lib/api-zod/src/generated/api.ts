@@ -548,11 +548,104 @@ export const ControlBrowserBody = zod.object({
   "sitzung": zod.string().min(1).max(controlBrowserBodySitzungMax),
   "stand": zod.string().max(controlBrowserBodyStandMax).optional(),
   "eingaben": zod.array(zod.object({
-  "art": zod.enum(['klick', 'scroll', 'text', 'taste', 'waehle', 'gehe', 'neu', 'zurueck'])
+  "art": zod.enum(['klick', 'scroll', 'text', 'taste', 'waehle', 'gehe', 'neu', 'zurueck', 'wallet'])
 })).min(1).max(controlBrowserBodyEingabenMax)
 })
 
 export const ControlBrowserResponse = zod.unknown()
+
+
+/**
+ * @summary List sign-ins, cards and addresses without their values
+ */
+export const ListWalletResponse = zod.unknown()
+
+
+/**
+ * @summary Store a sign-in, card or address encrypted. The value is not returned.
+ */
+export const CreateWalletEntryBody = zod.object({
+  "art": zod.enum(['anmeldung', 'karte', 'adresse'])
+}).describe('anmeldung: domain, benutzer, passwort or erzeugen, titel?, sitzung?. karte: inhaber, nummer, ablauf (MM/YY), pruefziffer?, titel?. adresse: vorname, nachname, strasse, plz, ort, land, firma?, telefon?, email?, titel?.')
+
+export const CreateWalletEntryResponse = zod.void()
+
+
+/**
+ * @summary Set the wallet code. A later change needs the old code or the vault key.
+ */
+export const setWalletCodeBodyNeuMin = 6;
+export const setWalletCodeBodyNeuMax = 200;
+
+export const setWalletCodeBodyAltMax = 200;
+
+export const setWalletCodeBodySchluesselMax = 500;
+
+
+
+export const SetWalletCodeBody = zod.object({
+  "neu": zod.string().min(setWalletCodeBodyNeuMin).max(setWalletCodeBodyNeuMax),
+  "alt": zod.string().max(setWalletCodeBodyAltMax).optional(),
+  "schluessel": zod.string().max(setWalletCodeBodySchluesselMax).optional()
+})
+
+export const SetWalletCodeResponse = zod.void()
+
+
+/**
+ * @summary Change an entry. Needs the wallet code; fields left out keep their value.
+ */
+
+
+
+export const ChangeWalletEntryParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const changeWalletEntryBodyCodeMax = 200;
+
+
+
+export const ChangeWalletEntryBody = zod.object({
+  "code": zod.string().max(changeWalletEntryBodyCodeMax),
+  "eintrag": zod.record(zod.string(), zod.unknown())
+})
+
+export const ChangeWalletEntryResponse = zod.unknown()
+
+
+/**
+ * @summary Delete an entry
+ */
+
+
+
+export const DeleteWalletEntryParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const DeleteWalletEntryResponse = zod.void()
+
+
+/**
+ * @summary Show the values of one entry to the operator. Needs the wallet code. No Lukas tool can call this operation.
+ */
+
+
+
+export const ShowWalletEntryParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const showWalletEntryBodyCodeMax = 200;
+
+
+
+export const ShowWalletEntryBody = zod.object({
+  "code": zod.string().max(showWalletEntryBodyCodeMax)
+})
+
+export const ShowWalletEntryResponse = zod.unknown()
 
 
 /**

@@ -1100,6 +1100,7 @@ export const ControlBrowserBodyEingabenItemArt = {
   gehe: 'gehe',
   neu: 'neu',
   zurueck: 'zurueck',
+  wallet: 'wallet',
 } as const;
 
 export type ControlBrowserBodyEingabenItem = {
@@ -1119,6 +1120,47 @@ export type ControlBrowserBody = {
      * @maxItems 50
      */
   eingaben: ControlBrowserBodyEingabenItem[];
+};
+
+export type CreateWalletEntryBodyArt = typeof CreateWalletEntryBodyArt[keyof typeof CreateWalletEntryBodyArt];
+
+
+export const CreateWalletEntryBodyArt = {
+  anmeldung: 'anmeldung',
+  karte: 'karte',
+  adresse: 'adresse',
+} as const;
+
+/**
+ * anmeldung: domain, benutzer, passwort or erzeugen, titel?, sitzung?. karte: inhaber, nummer, ablauf (MM/YY), pruefziffer?, titel?. adresse: vorname, nachname, strasse, plz, ort, land, firma?, telefon?, email?, titel?.
+ */
+export type CreateWalletEntryBody = {
+  art: CreateWalletEntryBodyArt;
+};
+
+export type SetWalletCodeBody = {
+  /**
+     * @minLength 6
+     * @maxLength 200
+     */
+  neu: string;
+  /** @maxLength 200 */
+  alt?: string;
+  /** @maxLength 500 */
+  schluessel?: string;
+};
+
+export type ChangeWalletEntryBodyEintrag = { [key: string]: unknown };
+
+export type ChangeWalletEntryBody = {
+  /** @maxLength 200 */
+  code: string;
+  eintrag: ChangeWalletEntryBodyEintrag;
+};
+
+export type ShowWalletEntryBody = {
+  /** @maxLength 200 */
+  code: string;
 };
 
 export type ListFirmenwissenParams = {

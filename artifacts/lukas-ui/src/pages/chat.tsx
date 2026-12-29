@@ -41,6 +41,8 @@ import { useReportLukasState } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
 import { BrowserCard } from "@/components/browser-card";
+import { NewAccountCard } from "@/components/new-account-card";
+import { newAccountFromSteps } from "@/lib/wallet";
 import { browserSession, handoverFromSteps, lastSession } from "@/lib/browser-view";
 import { clarificationFromSteps, ClarificationCard, repliedAnswers } from "@/components/clarification";
 import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
@@ -801,6 +803,7 @@ export default function Chat() {
   const question = candidate && !answeredQuestions.has(candidate.id) ? candidate : null;
   // The browser stays in sight while Lukas uses it, and afterwards as long as its page is open.
   const lastSteps = last?.role === 'assistant' ? (last as { steps?: ToolStep[] }).steps ?? [] : [];
+  const newAccount = newAccountFromSteps(lastSteps, activeId);
   const handover = streaming ? handoverFromSteps(liveSteps, activeId) : handoverFromSteps(lastSteps, activeId);
   const browser = handover?.sitzung ?? (streaming ? browserSession(liveTool) ?? lastSession(liveSteps) : lastSession(lastSteps));
   const face = faceOverride?.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
@@ -944,6 +947,7 @@ export default function Chat() {
 
                     {approvalCards(openApprovals)}
                     {browser && <BrowserCard key={browser} sitzung={browser} uebergabe={handover} live={streaming && !handover} onFertig={() => setBrowserDone(activeId)} onSichtbar={() => { if (atBottom) scrollToBottom("auto"); }} />}
+                    {newAccount && <div hidden={streaming || !!optimisticMsg}><NewAccountCard key={newAccount.id} konto={newAccount} busy={streaming} onFertig={() => handleSend(t("The password is in the wallet."))} /></div>}
                     {/* Hidden, not removed, while the reply is on its way: a failed transfer brings it back with its text. */}
                     {question && <div hidden={streaming || !!optimisticMsg}><ClarificationCard key={question.id} frage={question} busy={streaming} antworten={text => handleSend(text, question.id)} /></div>}
 

@@ -11,7 +11,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import Credentials from "./credentials";
+import { OtherSecrets } from "./other-secrets";
 
 type Call = { url: string; init?: RequestInit };
 
@@ -49,7 +49,7 @@ describe("Access", () => {
       bereit: true,
       zugaenge: [{ ...entry, geheim: "AAA:BBB:CCC", wert: "S3hr-Geheim!" }],
     });
-    render(<Credentials />);
+    render(<OtherSecrets />);
 
     expect(await screen.findByText("{{PASSWORT}}")).toBeInTheDocument();
     expect(screen.getByText("higgsfield")).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("Access", () => {
 
   it("Send the new access to the right route", async () => {
     const calls = withAnswer({ bereit: true, zugaenge: [] });
-    render(<Credentials />);
+    render(<OtherSecrets />);
     await screen.findByText(/Noch nichts hinterlegt/);
 
     await userEvent.type(screen.getByLabelText(/Sitzung/), "higgsfield");
@@ -82,7 +82,7 @@ describe("Access", () => {
 
   it("emptys the value field immediately after saving", async () => {
     withAnswer({ bereit: true, zugaenge: [] });
-    render(<Credentials />);
+    render(<OtherSecrets />);
     await screen.findByText(/Noch nichts hinterlegt/);
 
     await userEvent.type(screen.getByLabelText(/Sitzung/), "x");
@@ -96,14 +96,14 @@ describe("Access", () => {
 
   it("And then you start to hide the input when you tap.", async () => {
     withAnswer({ bereit: true, zugaenge: [] });
-    render(<Credentials />);
+    render(<OtherSecrets />);
     await screen.findByText(/Noch nichts hinterlegt/);
     expect(screen.getByLabelText(/^Wert$/)).toHaveAttribute("type", "password");
   });
 
   it("does not store without session, field and value", async () => {
     const calls = withAnswer({ bereit: true, zugaenge: [] });
-    render(<Credentials />);
+    render(<OtherSecrets />);
     await screen.findByText(/Noch nichts hinterlegt/);
 
     const taste = screen.getByRole("button", { name: /Speichern/ });
@@ -122,14 +122,14 @@ describe("Access", () => {
    */
   it("says it when no key is set", async () => {
     withAnswer({ bereit: false, zugaenge: [] });
-    render(<Credentials />);
+    render(<OtherSecrets />);
     expect(await screen.findByText(/Kein Schlüssel gesetzt/)).toBeInTheDocument();
     expect(screen.getByText(/LUKAS_TRESOR_SCHLUESSEL/)).toBeInTheDocument();
   });
 
   it("Deletes over session and field", async () => {
     const calls = withAnswer({ bereit: true, zugaenge: [entry] });
-    render(<Credentials />);
+    render(<OtherSecrets />);
     await screen.findByText("{{PASSWORT}}");
 
     await userEvent.click(screen.getByRole("button", { name: /PASSWORT löschen/ }));
@@ -154,7 +154,7 @@ describe("Access", () => {
             }),
       ),
     );
-    render(<Credentials />);
+    render(<OtherSecrets />);
     await screen.findByText(/Noch nichts hinterlegt/);
 
     await userEvent.type(screen.getByLabelText(/Sitzung/), "x");

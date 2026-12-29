@@ -3,9 +3,8 @@
 import { apiMessage } from "@/lib/api-message";
 import { useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Page, EmptyState, Loading } from "@/components/page";
+import { EmptyState, Loading } from "@/components/page";
 import { KeyRound, Trash2, AlertTriangle, Plus, Eye } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -24,14 +23,10 @@ function authHeaders(): Record<string, string> {
 }
 
 /*
- * This side doesn't show any values. Not grayed out, not as dots, not behind a click — it just
- * doesn't know because the API doesn't give it out. That's the purpose of the whole thing: if you
- * have the API token, you can create and delete accesses, but you can't read them out, otherwise the
- * token would no longer be the key to Lukas, but to any account that he uses. Therefore, there is no
- * "edit" either, but only overwrite: changing a value that you cannot see is the same as resetting
- * it anyway - and a field that preloads the old value would not be given here.
+ * Single secrets under a freely chosen name: a PIN, an API key, a customer number. This section shows
+ * no values, because the API does not give them out. So there is no "edit" either, only overwrite.
  */
-export default function Credentials() {
+export function OtherSecrets() {
   const { t, locale } = useLanguage();
   const [rows, setRows] = useState<Access[]>([]);
   const [ready, setReady] = useState(true);
@@ -103,11 +98,6 @@ export default function Credentials() {
   }, {});
 
   return (
-    <Page
-      icon={KeyRound}
-      titel={t("Credentials")}
-      unterzeile={t("Credentials that Lukas can use without seeing their values.")}
-    >
       <div className="space-y-5">
         {!ready && (
           <div className="flex gap-3 rounded-3xl bg-destructive/10 p-4 text-sm ring-1 ring-destructive/25">
@@ -249,6 +239,5 @@ export default function Credentials() {
           </section>
         ))}
       </div>
-    </Page>
   );
 }

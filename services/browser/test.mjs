@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { publicTarget, startProxy } from './proxy.mjs';
-import { createEngine, extractSearchResults, searchProviders } from './engine.mjs';
+import { createEngine, extractSearchResults, searchProviders, showsAmount } from './engine.mjs';
 import { chromium } from 'playwright';
 import { startServer } from './server.mjs';
 
@@ -158,5 +158,47 @@ test('the operator watches, takes over, signs in and hands back without exposing
     const plan = operate({ art: 'warte', ms: 1200 }, { art: 'klicke', wahl: '#pop' });
     await new Promise(r => setTimeout(r, 300)); await engine.run('takeover', { ...s, an: true });
     const stopped = await plan; assert.equal(stopped.ok, false); assert.equal(stopped.schritte.length, 2); assert.match(stopped.schritte[1].info, /übernommen/);
+  } finally { await engine.close(); await new Promise(resolve => proxy.close(resolve)); await rm(dir, { recursive: true, force: true }); }
+});
+
+test('amounts match in every common notation and only as a whole', () => {
+  for (const text of ['Gesamt 1.234,50 €', '$1,234.50', "CHF 1'234.50", '1 234,50 €', '1234,50']) assert.equal(showsAmount(text, 123450), true, text);
+  for (const text of ['24,95 €', 'EUR 24.95.', '(24,95)']) assert.equal(showsAmount(text, 2495), true, text);
+  for (const text of ['124,95 €', '24,955', '24,9', '1.024,95', '2495']) assert.equal(showsAmount(text, 2495), false, text);
+  for (const text of ['25 €', '25,00', '25,-']) assert.equal(showsAmount(text, 2500), true, text);
+  for (const text of ['25,50', '1.25', '325 €', '250']) assert.equal(showsAmount(text, 2500), false, text);
+});
+test('wallet values only reach their own website, and a card only the approved shop and amount', async () => {
+  const dir = await mkdtemp(tmpdir() + '/lukas-wallet-'), secret = 'pa"ss\\word-9', card = '4242424242424242';
+  const login = '<input id="user"><input id="pw" type="password"><select id="land"><option value="DE">Deutschland</option><option value="AT">Österreich</option></select><button onclick="out.textContent=user.value+\' \'+pw.value+\' \'+land.value">Go</button><div id="out"></div>';
+  const checkout = amount => `<p>Gesamt ${amount} €</p><iframe src="https://pay.example.net/card" style="width:400px;height:200px"></iframe><button id="pay" onclick="done.textContent='Bezahlt'">Kaufen</button><div id="done"></div>`;
+  const pages = { 'www.reddit.example/': login, 'reddit.example.evil.example/': login, 'shop.example/kasse': checkout('24,95'), 'shop.example/teurer': checkout('249,50'), 'other.example/kasse': checkout('24,95'),
+    'pay.example.net/card': '<input id="number" oninput="echo.textContent=value.replace(/(.{4})/g,\'$1 \')"><input id="cvc"><div id="echo"></div>' };
+  const proxy = await startProxy();
+  const engine = createEngine(proxy.address().port, dir, c => c.route('**/*', r => { const u = new URL(r.request().url()); const body = pages[u.host + u.pathname]; return body ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<meta charset="utf-8">' + body }) : r.abort(); }), async () => {});
+  const run = (sitzung, tresor, ...schritte) => engine.run('operate', { sitzung, tresor, schritte });
+  const account = { BENUTZER: { wert: 'issa', domain: 'reddit.example', offen: true }, PASSWORT: { wert: secret, domain: 'reddit.example', passwort: true } };
+  const visa = domain => ({ KARTE_1_NUMMER: { wert: card, domain, rahmen: true, cent: 2495 }, KARTE_1_PRUEFZIFFER: { wert: '123', domain, rahmen: true, cent: 2495 } });
+  const open = url => ({ art: 'oeffne', url }), type = (wahl, text) => ({ art: 'tippe', wahl, text }), pay = [type('#number', '{{KARTE_1_NUMMER}}'), type('#cvc', '{{KARTE_1_PRUEFZIFFER}}'), { art: 'klicke', wahl: '#pay' }];
+  try {
+    let r = await run('a', account, open('https://www.reddit.example/'), type('#user', '{{BENUTZER}}'), type('#pw', '{{PASSWORT}}'), { art: 'waehle', wahl: '#land', wert: 'Österreich' }, { art: 'klicke', wahl: 'button' });
+    assert.equal(r.ok, true); assert.match(r.text, /issa \[geschützt\] AT/); assert.equal(r.bild, null); assert.ok(!r.text.includes('word-9'));
+    r = await run('b', account, open('https://reddit.example.evil.example/'), type('#pw', '{{PASSWORT}}'));
+    assert.equal(r.ok, false); assert.match(r.schritte[1].info, /gehören zu reddit\.example/);
+    r = await run('b', account, open('https://www.reddit.example/'), type('#user', '{{PASSWORT}}')); assert.match(r.schritte[1].info, /nur in ein Passwortfeld/);
+    r = await run('c', account, open('https://www.reddit.example/?q={{PASSWORT}}'));
+    assert.equal(r.ok, false); assert.equal(r.schritte, undefined, 'Nothing ran');
+
+    r = await run('d', visa('shop.example'), open('https://shop.example/kasse'), ...pay);
+    assert.equal(r.ok, true); assert.match(r.text, /Bezahlt/); assert.ok(r.felder.some(f => /#number \(Rahmen pay\.example\.net\)/.test(f))); assert.doesNotMatch(JSON.stringify(r), /4242/); assert.match(r.text, /24,95/, 'A short code does not tear holes into prices');
+    r = await run('d', visa('shop.example'), open('https://shop.example/teurer'), ...pay);
+    assert.equal(r.ok, false); assert.match(r.schritte[1].info, /Betrag steht nicht/); assert.doesNotMatch(r.text, /Bezahlt/);
+    r = await run('d', visa('shop.example'), open('https://other.example/kasse'), ...pay);
+    assert.equal(r.ok, false); assert.match(r.schritte[1].info, /nur für shop\.example/);
+
+    await engine.run('operate', { sitzung: 'e', schritte: [open('https://www.reddit.example/')] });
+    await engine.run('takeover', { sitzung: 'e', an: true }); const put = (domain, wert = secret) => engine.run('control', { sitzung: 'e', eingaben: [{ art: 'klick', x: .15, y: .025 }, { art: 'einsetzen', wert, domain, passwort: true }] });
+    assert.match((await put('other.example')).fehler, /gehören nicht zu dieser Seite/); assert.equal((await put('reddit.example')).fehler, undefined);
+    await engine.run('takeover', { sitzung: 'e', an: false }); r = await run('e', {}, { art: 'klicke', wahl: 'button' }); assert.match(r.text, /\[geschützt\] DE/); assert.ok(!JSON.stringify(r).includes('word-9'));
   } finally { await engine.close(); await new Promise(resolve => proxy.close(resolve)); await rm(dir, { recursive: true, force: true }); }
 });

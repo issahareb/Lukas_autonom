@@ -54,6 +54,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     else if(path==='/api/lukas/aktionen')data=[];
     else if(path==='/api/lukas/wartet')data={meldungen:[],freigaben:[],gesamt:{meldungen:0,freigaben:0}};
     else if(path==='/api/lukas/mcp')data={servers:[],callbackUrl:''};
+    else if(path==='/api/lukas/wallet')data={bereit:true,code:false,browser:true,eintraege:[]};
     else if(path==='/api/lukas/zugaenge')data={bereit:true,zugaenge:[]};
     else if(path==='/api/lukas/telefon')data={nummern:[],anrufe:[],anbieter:'telnyx',bereit:{webhook:true,anrufen:true}};
     else if(path==='/api/telefon/anfragen')data={rows:[{id:21,nummer:'4915100000001',status:'neu',kategorie:'sonstiges',weitergabe:'offen',auswertung:'fertig',zusammenfassung:'Anbieter möchte den kostenlosen Firmeneintrag abgleichen.',details:{unternehmen:'Beispielanbieter',ergebnis:'Firmenadresse bestätigt.',naechsteSchritte:'Unterlagen per E-Mail anfordern.'},notiz:'',email_status:'ausstehend',created_at:stamp,updated_at:stamp,beendet_am:stamp},{id:20,nummer:'',status:'neu',kategorie:'unklar',weitergabe:'offen',auswertung:'fertig',zusammenfassung:'',details:{},notiz:'',email_status:'ausstehend',created_at:stamp,updated_at:stamp}],total:2};
@@ -75,7 +76,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
   await page.route(url=>new URL(url).origin!==base,route=>route.abort());
   return {context,page,errors,writes};
 }
-const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/zugaenge','Zugänge'],['/diagnostics','Diagnose']];
+const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/wallet','Wallet'],['/diagnostics','Diagnose']];
 
 const luminance = color => {
   const rgb=color.match(/[\d.]+/g)?.slice(0,3).map(Number);

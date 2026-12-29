@@ -782,6 +782,25 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "wallet",
+      description: localizedCopy.walletDescription,
+      parameters: {
+        type: "object",
+        properties: {
+          aktion: { type: "string", enum: ["liste", "neues_konto", "benutzername"] },
+          dienst: { type: "string", maxLength: 200 },
+          domain: { type: "string", maxLength: 200, description: localizedCopy.walletDomain },
+          benutzer: { type: "string", maxLength: 200, description: localizedCopy.walletUser },
+          id: { type: "integer" },
+        },
+        required: ["aktion"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "browser_uebergabe",
       description: localizedCopy.handoverDescription,
       parameters: {
@@ -835,6 +854,19 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
               },
               required: ["art"],
             },
+          },
+          adresse: { type: "integer", description: localizedCopy.browserAddress },
+          zahlung: {
+            type: "object",
+            description: localizedCopy.browserPayment,
+            properties: {
+              karte: { type: "integer" },
+              haendler: { type: "string", description: localizedCopy.browserPaymentShop },
+              betrag: { type: "number", description: localizedCopy.browserPaymentAmount },
+              waehrung: { type: "string", description: "EUR, USD, CHF …" },
+            },
+            required: ["karte", "haendler", "betrag", "waehrung"],
+            additionalProperties: false,
           },
         },
         required: ["sitzung", "schritte"],

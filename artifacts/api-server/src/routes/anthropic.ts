@@ -65,6 +65,7 @@ import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
 import { handoverRoutingText } from "../lib/browser-view";
+import { walletRoutingText } from "../lib/wallet";
 
 const router = Router();
 
@@ -442,7 +443,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       .from(messages)
       .where(eq(messages.conversationId, convId))
       .orderBy(asc(messages.createdAt));
-    const routingInput = clarificationRoutingText(history, handoverRoutingText(history, String(content)), convId);
+    const routingInput = clarificationRoutingText(history, handoverRoutingText(history, walletRoutingText(history, String(content))), convId);
     const previousUserText = previousRoutingTask(history, String(content));
     const routingTask = workProgressTask(activeRoutingTask(routingInput, previousUserText));
     const privateTurn = process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && !req.body.fallstudie;

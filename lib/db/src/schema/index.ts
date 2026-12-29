@@ -25,3 +25,4 @@ export * from "./emergency-stop";
 export * from "./profile";
 export * from "./reports";
 export * from "./work-budget";
+export * from "./wallet";

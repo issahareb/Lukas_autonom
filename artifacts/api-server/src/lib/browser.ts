@@ -6,6 +6,7 @@ import { sshExec, shQuote } from "./code-sandbox";
 import { BROWSER_SCRIPT } from "./browser-script";
 import { BROWSER_OPERATOR_SCRIPT } from "./browser-operator-script";
 import { logger } from "./logger";
+import type { WalletValue } from "./wallet";
 
 /*
  * A real browser for Lukas. fetch_url only gets the raw HTML. Higgsfield — and pretty much every
@@ -249,6 +250,7 @@ export async function operatePage(
   session: string,
   steps: Step[],
   access?: Record<string, string>,
+  wallet?: Record<string, WalletValue>,
 ): Promise<OperationResult> {
   if (!Array.isArray(steps) || steps.length === 0) {
     return { ok: false, fehler: localizedCopy.fehlerOperatePageNoStepSpecified };
@@ -256,7 +258,7 @@ export async function operatePage(
   if (steps.length > 40) {
     return { ok: false, fehler: localizedCopy.fehlerOperatePageMoreThanStepsOncePart };
   }
-  if (browserServiceConfigured()) return browserServiceCall<OperationResult>("operate", { sitzung: session, schritte: steps, zugang: access });
+  if (browserServiceConfigured()) return browserServiceCall<OperationResult>("operate", { sitzung: session, schritte: steps, zugang: access, ...(wallet && Object.keys(wallet).length ? { tresor: wallet } : {}) });
   await ensureBrowser();
 
   const store = await sshExec(
