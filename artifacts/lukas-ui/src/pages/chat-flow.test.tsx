@@ -692,7 +692,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.click(await screen.findByRole('switch',{name:'Higgsfield'}));
     await waitFor(()=>expect(patches).toEqual(['/api/lukas/mcp/3 {"enabled":false}']));
     expect(screen.queryByRole('switch',{name:'Notion'})).not.toBeInTheDocument();
-    expect(screen.getByRole('link',{name:'Plugins verwalten'})).toHaveAttribute('href','/mcp');
+    expect(screen.getByRole('link',{name:'Plugins verwalten'})).toHaveAttribute('href','/plugins');
   });
 });
 

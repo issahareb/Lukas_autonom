@@ -47,7 +47,7 @@ The table gives examples. Check `riskFor`, `checkPolicy` and the service-specifi
 
 - Calls and callbacks requested by the model require R2 for the exact action and separate destination checks. Caller ID is not proof of identity.
 - Proposing a code change and applying it are separate operations.
-- An MCP server may have effects beyond its description. Review its credentials and configured tier. An unknown target cannot inherit a known low-risk server's permissions.
+- An MCP server may have effects beyond its description. Review its credentials and configured tier. An unknown target cannot inherit a known low-risk server's permissions. You can let single reading tools of an R2 server run without a question. See [connector permissions](engineering/CONNECTOR-CONTRACTS.md#personal).
 - Keep `LUKAS_EXECUTION_BACKEND=docker`, `LUKAS_DIRECT_SSH_COMMANDS=false`, `LUKAS_HOST_EXECUTOR_ENABLED=false` and `LUKAS_HOST_APPROVAL=true` unless the deployment has a documented reason to change them. Enabling host execution can expose files, credentials and databases outside the sandbox. R3 is mandatory even if a legacy installation sets the flag to false. Direct SSH commands require explicit opt-in. Check [existing installations](operations/README.md#before-connecting-a-provider) explicitly.
 
 ## Approval records and external content

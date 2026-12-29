@@ -128,6 +128,7 @@ hergibt (und umgekehrt).
 | `execute_command` ohne Container | wie Host | abhängig von der Konfiguration | wie Host | Für gewöhnliche Arbeit den isolierten Container verwenden. |
 | Unbekanntes Werkzeug | gesperrt | ❌ | keine Freigabekarte | Eine fehlende Einstufung verhindert die Ausführung. |
 | Werkzeug eines fremden MCP-Servers | konfigurierte Stufe bei gültiger Registrierung | | | `mcp_call` ist nie lockerer als der **strengste** verbundene Server |
+| Lesendes Werkzeug eines R2-Servers, das du dafür freigegeben hast | R2 → R1 | ✅ | — | Nur vom Anbieter als lesend gekennzeichnete Werkzeuge ohne Änderungswort im Namen, siehe [Freigaben für Verbindungen](engineering/CONNECTOR-CONTRACTS.md#personal) |
 
 **Dauerhafte Quellenmarkierung.** Für gespeicherte Chats und interne Aufgaben
 mit festem Schlüssel wird vor dem Zugriff auf externe Quellen die Datenbankzeit

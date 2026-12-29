@@ -144,7 +144,7 @@ LUKAS_DOMAIN=app.example.org \
 
 ### Personal in practice
 
-- **[Explore plugins](artifacts/lukas-ui/PLUGINS.md).** Browse compatible remote services in the official MCP Registry. Check the publisher domain, connect and grant individual tools. Built-in panels cover Gmail and Drive metadata, Higgsfield Studio, Google Ads and Meta Ads. Campaign changes are off by default. [Connect Google on mobile or desktop](artifacts/lukas-ui/PLUGINS.md#connect-google-on-an-iphone-or-desktop).
+- **[Connect plugins](artifacts/lukas-ui/PLUGINS.md).** 32 familiar services such as Gmail, Google Calendar, Notion, Canva and Stripe, sorted by what fits you. Each one explains itself, offers prompts for a new chat and asks before every change. More services are in the official MCP Registry. Google needs an app of your own once, and campaign changes are off by default. [Connect Google on mobile or desktop](artifacts/lukas-ui/PLUGINS.md#connect-google-on-an-iphone-or-desktop).
 - **Studio.** In Studio, use Higgsfield to create images and videos with models such as Nano Banana Pro, Kling and Seedance.
 - **[Customize home](artifacts/lukas-ui/HOME_WIDGETS.md).** Start from prompts drawn from your repositories, connections and open work. Reorder widgets and review revenue and ad performance from CSV files or an optional scheduled feed. The cards cannot change ads or budgets.
 - **[Save or convert media](docs/engineering/MEDIA-EXPORT.md).** Paste a public video link or attach your own clip in Personal chat. Save the original, MP3, M4A or MP4 without a model call. YouTube, TikTok and Instagram links require a permitted, directly accessible media file.

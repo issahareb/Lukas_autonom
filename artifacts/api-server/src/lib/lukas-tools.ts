@@ -20,7 +20,7 @@ import { searchEmails, readEmail, sendEmail, checkEmailSetup } from "./email";
 import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
 import { githubListRepos, githubReadPath, githubSearchCode, proposeCodeChange, readCodeProposal } from "./github-tools";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool, orderChannel } from "./mcp";
-import type { ConnectorReview } from "./mcp-contract";
+import { directTools, type ConnectorReview } from "./mcp-contract";
 import { connectorFor, mcpFindTool } from "./connector-discovery";
 export { mcpFindTool, mcpCallByName } from "./connector-discovery";
 import { submitOrder } from "./order-resolution";
@@ -801,7 +801,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   try {
     servers = await activeServers();
     // Preserve fresh policy tiers, even when no MCP schemas enter the prompt.
-    setMcpRiskTiers(servers);
+    setMcpRiskTiers(servers.map(server => ({ slug: server.slug, riskTier: server.riskTier, direct: directTools(server) })));
   } catch (err) {
     setMcpRiskTiers([]);
     logger.warn({ err }, "MCP catalogue not available; own tools remain usable");

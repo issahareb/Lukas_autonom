@@ -98,6 +98,7 @@ import type {
   GetLukasModelleParams,
   GetMemoriesParams,
   GetPersonalPhoneNumber200,
+  GetPluginUse200,
   GetPromptSuggestions200,
   GetPublicBrainTopology200,
   GetPublicVoiceSession200,
@@ -4288,6 +4289,107 @@ export function useGetPromptSuggestions<TData = Awaited<ReturnType<typeof getPro
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetPromptSuggestionsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetPluginUseUrl = () => {
+
+
+
+
+  return `/api/lukas/plugin-use`
+}
+
+/**
+ * @summary Known services in the order that fits the operator, counted from their own use. No model call.
+ */
+export const getPluginUse = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetPluginUse200> => {
+
+  return customFetch<GetPluginUse200>(getGetPluginUseUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPluginUseQueryKey = () => {
+    return [
+    `/api/lukas/plugin-use`
+    ] as const;
+    }
+
+
+export const getGetPluginUseQueryOptions = <TData = Awaited<ReturnType<typeof getPluginUse>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginUse>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPluginUseQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPluginUse>>> = ({ signal }) => getPluginUse({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPluginUse>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPluginUseQueryResult = NonNullable<Awaited<ReturnType<typeof getPluginUse>>>
+export type GetPluginUseQueryError = ErrorType<void>
+
+
+export function useGetPluginUse<TData = Awaited<ReturnType<typeof getPluginUse>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginUse>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPluginUse>>,
+          TError,
+          Awaited<ReturnType<typeof getPluginUse>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPluginUse<TData = Awaited<ReturnType<typeof getPluginUse>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginUse>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPluginUse>>,
+          TError,
+          Awaited<ReturnType<typeof getPluginUse>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPluginUse<TData = Awaited<ReturnType<typeof getPluginUse>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginUse>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Known services in the order that fits the operator, counted from their own use. No model call.
+ */
+
+export function useGetPluginUse<TData = Awaited<ReturnType<typeof getPluginUse>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPluginUse>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPluginUseQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

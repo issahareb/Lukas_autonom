@@ -1,0 +1,23 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import { Globe, Mail, Phone, type LucideIcon } from "lucide-react";
+import { pluginMarks } from "@/lib/plugin-icons";
+
+const own: Record<string, LucideIcon> = { mail: Mail, phone: Phone, browser: Globe };
+
+/** The sign of a service: its own shape on a light tile, or its first letter. Decoration, the name stands next to it. */
+export function PluginIcon({ id, name }: { id: string; name: string }) {
+  const Own = own[id];
+  if (Own) return <span className="plugin-icon" data-own="true" aria-hidden="true"><Own /></span>;
+  const mark = pluginMarks[id];
+  if (!mark?.path) return (
+    <span className="plugin-icon" data-letter="true" aria-hidden="true" style={{ background: mark?.color, color: mark?.ink }}>
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+  return (
+    <span className="plugin-icon" aria-hidden="true" style={mark.ink ? { background: mark.color, color: mark.ink } : { color: mark.color }}>
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d={mark.path} /></svg>
+    </span>
+  );
+}

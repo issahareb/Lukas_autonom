@@ -60,6 +60,8 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     else if(path==='/api/lukas/aktionen')data=[];
     else if(path==='/api/lukas/wartet')data={meldungen:[],freigaben:[],gesamt:{meldungen:0,freigaben:0}};
     else if(path==='/api/lukas/mcp')data={servers:[],callbackUrl:''};
+    else if(path==='/api/plugins')data={setup:{google:{source:'missing',revision:0},'google-ads':{source:'missing',revision:0},'meta-ads':{source:'missing',revision:0},callback:base+'/api/plugins/google/callback'},registry:true,servers:[],plugins:['gmail','drive','google-ads','meta-ads','higgsfield'].map(id=>({id,ready:false,connected:false,revision:0,lastRead:null,pending:null,rule:null})),vault:true,studioTools:[],studioEnv:false,writes:false,watching:false,cap:null,actions:[]};
+    else if(path==='/api/lukas/plugin-use')data={plugins:[{id:'notion',reason:'used',count:4},{id:'calendar',reason:'mentioned',count:3},{id:'canva',reason:'goal',count:1}],ready:['mail','phone']};
     else if(path==='/api/lukas/wallet')data={bereit:true,code:false,browser:true,eintraege:[]};
     else if(path==='/api/lukas/zugaenge')data={bereit:true,zugaenge:[]};
     else if(path==='/api/lukas/telefon')data={nummern:[],anrufe:[],anbieter:'telnyx',bereit:{webhook:true,anrufen:true}};
@@ -94,6 +96,7 @@ const routes=[
   ['/meldungen','Meldungen','Notifications'],
   ['/proposals','Vorschläge','Suggestions'],
   ['/mcp','Verbindungen','Connections'],
+  ['/plugins','Plugins','Plugins'],
   ['/telefon','Telefon','Phone'],
   ['/telefonanfragen','Telefonanfragen','Phone inquiries'],
   ['/gehirn','Gehirn','Brain'],
@@ -539,6 +542,38 @@ try{
       } finally {await f.context.close();}
     });
   }
+  for(const [viewport,locale,prompt] of [
+    [{width:390,height:844},'de-DE','Welche Aufgaben sind in Notion offen, und womit sollte ich anfangen?'],
+    [{width:1440,height:900},'en-US','Which tasks are open in Notion, and where should I start?'],
+  ])await check(`${locale} ${viewport.width}px a plugin suggestion opens a new chat, filled in and not sent`,async()=>{
+    const {page,context,errors,writes}=await fixture(viewport,[],locale);
+    const chat={id:9,title:'Chat 09:00',createdAt:stamp,updatedAt:stamp};
+    await page.route('**/api/anthropic/conversations',route=>route.request().method()==='POST'?route.fulfill({status:201,json:chat}):route.fallback());
+    await page.route('**/api/attachments/9',route=>route.fulfill({json:[]}));
+    await page.route('**/api/anthropic/conversations/9',route=>route.fulfill({json:{...chat,messages:[],laeuft:false}}));
+    try{
+      await page.goto(base+'/plugins');
+      await page.locator('.plugin-pick',{hasText:'Notion'}).click();
+      const view=page.getByRole('dialog');
+      await view.getByRole('heading',{name:'Notion',exact:true}).waitFor();
+      // The window fits the screen, and nothing lies under the connect button at the end of the scroll.
+      const fit=await view.evaluate(async el=>{
+        await Promise.all(el.getAnimations().map(animation=>animation.finished));
+        const box=el.getBoundingClientRect(),inner=el.querySelector('.plugin-window-inner'),foot=el.querySelector('footer');
+        inner.scrollTo(0,inner.scrollHeight);
+        const last=[...inner.querySelectorAll('section,.plugin-access')].at(-1).getBoundingClientRect();
+        return {inside:box.left>=0&&box.right<=innerWidth+1&&box.top>=0&&box.bottom<=innerHeight+1,wide:inner.scrollWidth>inner.clientWidth+1,covered:last.bottom>foot.getBoundingClientRect().top+1};
+      });
+      assert.deepEqual(fit,{inside:true,wide:false,covered:false});
+      await view.getByText(prompt).click();
+      const field=page.getByRole('textbox',{name:/^(Nachricht an Lukas|Message to Lukas)$/});
+      await field.waitFor();
+      await page.waitForFunction(text=>[...document.querySelectorAll('textarea')].some(area=>area.value===text),prompt,{timeout:5000});
+      assert.equal(new URL(page.url()).pathname,'/chat');
+      assert.deepEqual(writes,[],'Nothing was sent');
+      assert.deepEqual(errors,[]);
+    }finally{await context.close();}
+  });
   await check('switch language with unsaved edits and use translated navigation',async()=>{
     const f=await fixture({width:390,height:844},[],'en-US');
     const page=f.page;

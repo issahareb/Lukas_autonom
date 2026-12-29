@@ -8,15 +8,17 @@ import { db } from "@workspace/db";
 import { mcpServers } from "@workspace/db";
 import { and, desc, eq, sql } from "drizzle-orm";
 import {
-  accessRevision, allowedTools, grantTools, MAX_CATALOG, permittedEndpoint, rotateGrant, TOOL_NAME,
+  accessRevision, allowedTools, directTools, grantTools, MAX_CATALOG, permittedEndpoint, rotateGrant, TOOL_NAME,
 } from "../lib/mcp-contract";
 import {
   connectAndListTools,
   AuthorizationRequired,
+  GoogleAppMissing,
   slugify,
   callbackUrl,
 } from "../lib/mcp";
 import { checkListing, registryEnabled } from "../plugins/registry";
+import { pluginApp, pluginAppFor, readingTools } from "@workspace/lukas-core/plugin-apps";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -37,13 +39,16 @@ function registrationId(input: unknown): number {
 const serialize = (r: typeof mcpServers.$inferSelect) => ({
   id: r.id,
   slug: r.slug,
+  app: pluginAppFor(r.url)?.id ?? null,
   name: r.name,
   url: r.url,
   status: r.status,
   lastError: r.lastError,
   tools: r.tools.map((t) => ({ name: t.name, description: t.description })),
+  readingTools: readingTools(r.tools),
   selectedTools: r.selectedTools,
   permittedTools: allowedTools(r).map(t => t.name),
+  directTools: directTools(r),
   accessRevision: accessRevision(r),
   toolsUpdatedAt: r.toolsUpdatedAt?.toISOString() ?? null,
   riskTier: r.riskTier,
@@ -74,7 +79,12 @@ router.post("/lukas/mcp", async (req, res) => {
     try { listing=await checkListing(req.body.registry); }
     catch { return void res.status(409).json({error:localizedCopy.registryUnavailable}); }
   }
-  const parsed = CreateBody.extend({name:z.string().min(1).max(listing?200:80)}).safeParse(listing ?? req.body ?? {});
+  const known = Object.hasOwn(req.body ?? {}, "app") ? pluginApp(req.body.app) : undefined;
+  if (Object.hasOwn(req.body ?? {}, "app")) {
+    // The address of a known service comes from the list, never from the browser.
+    if (!known?.url || listing) return void res.status(400).json({ error: localizedCopy.invalidityEntry });
+  }
+  const parsed = CreateBody.extend({name:z.string().min(1).max(listing?200:80)}).safeParse(listing ?? (known ? { name: known.name, url: known.url } : req.body) ?? {});
   if (!parsed.success) {
     return void res.status(400).json({ error: localizedCopy.nameValidUrlAreRequired });
   }
@@ -83,10 +93,16 @@ router.post("/lukas/mcp", async (req, res) => {
     return void res.status(400).json({ error: localizedCopy.onlyHttpsAllowedExceptLocal });
   }
 
+  let reused = false;
   try {
     const row = await db.transaction(async tx => {
       // Serialize registration to keep qualified tool names unambiguous.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('lukas:mcp-registration',0))`);
+      if (known) {
+        // One connection per known service, also when it was added by hand before.
+        const saved = (await tx.select().from(mcpServers).orderBy(mcpServers.id)).find(server => pluginAppFor(server.url)?.id === known.id);
+        if (saved) { reused = true; return saved; }
+      }
       const existing = await tx.select({slug:mcpServers.slug,url:mcpServers.url}).from(mcpServers);
       if (listing && (!registryEnabled() || existing.some(s=>s.url===listing.url || s.slug===listing.slug))) return;
       const taken = new Set(existing.map(r => r.slug));
@@ -102,7 +118,7 @@ router.post("/lukas/mcp", async (req, res) => {
       return pinned;
     });
     if (!row) return void res.status(409).json({error:"MCP registration conflict"});
-    res.status(201).json(serialize(row));
+    res.status(reused ? 200 : 201).json(serialize(row));
   } catch (err) {
     logger.error({ err }, "Creating MCP Server Failed");
     res.status(500).json({ error: "Failed to create MCP server" });
@@ -130,6 +146,7 @@ router.post("/lukas/mcp/:id/connect", async (req, res) => {
       }
       return void res.json({ status: "authorize", authorizationUrl: err.authorizationUrl });
     }
+    if (err instanceof GoogleAppMissing) return void res.status(409).json({ error: err.message });
     const message = err instanceof Error ? err.message : String(err);
     logger.error({ err, id }, "MCP connection failed");
     await db
@@ -161,15 +178,27 @@ router.get("/lukas/mcp/callback", async (req, res) => {
     `<h2>${escapeText(title)}</h2><p>${escapeText(text)}</p>` +
     localizedCopy.pagePStyleColorAbF;
 
+  // Someone who started on the plugin page belongs back there, with the window of that service open.
+  const returned = (ok: boolean, url?: string) => {
+    const app = url ? pluginAppFor(url) : undefined;
+    if (!app) return false;
+    res.redirect(303, `/plugins?connected=${ok ? 1 : 0}&app=${encodeURIComponent(app.id)}`);
+    return true;
+  };
+
   if (oauthError) {
+    const [cancelled] = state ? await db.select().from(mcpServers).where(eq(mcpServers.oauthState, state)).catch(() => []) : [];
+    if (returned(false, cancelled?.url)) return;
     return void res.status(400).send(page("Anmeldung abgebrochen", localizedCopy.providerReports(`${oauthError}`)));
   }
   if (!code || !state) {
     return void res.status(400).send(page(localizedCopy.incompleteReturnLine, localizedCopy.lacksCodeState));
   }
 
+  let target: string | undefined;
   try {
     const [row] = await db.select().from(mcpServers).where(eq(mcpServers.oauthState, state));
+    target = row?.url;
     if (!row) {
       // No suitable process: either haggled, already disengaged or too old.
       return void res
@@ -187,6 +216,7 @@ router.get("/lukas/mcp/callback", async (req, res) => {
     }
     await connectAndListTools(row.id, code);
     logger.info({ server: row.name }, "MCP server authorized");
+    if (returned(true, target)) return;
     res.send(
       page(
         "Verbunden",
@@ -195,6 +225,7 @@ router.get("/lukas/mcp/callback", async (req, res) => {
     );
   } catch (err) {
     logger.error("MCP callback failed");
+    if (returned(false, target)) return;
     res.status(400).send(page("Connection failed", "Review the connection and try again."));
   }
 });
@@ -208,6 +239,8 @@ const PatchBody = z.object({
     version: z.literal(1),
     revision: z.string().regex(/^[0-9a-f]{64}$/),
     tools: z.array(z.string().regex(TOOL_NAME)).max(MAX_CATALOG),
+    // Tools that may look something up without a question. Left out: the earlier choice stays for tools that remain.
+    direct: z.array(z.string().regex(TOOL_NAME)).max(MAX_CATALOG).optional(),
   }).strict().optional(),
 }).strict();
 
@@ -229,7 +262,10 @@ router.patch("/lukas/mcp/:id", async (req, res) => {
         !current.toolsUpdatedAt && current.accessContract===null && !current.tools.length;
       let accessContract = current.accessContract;
       try {
-        if (access) accessContract=grantTools(current,access.tools);
+        if (access) {
+          const remaining = new Set(access.tools);
+          accessContract=grantTools(current,access.tools,access.direct ?? directTools(current).filter(name => remaining.has(name)));
+        }
         else if (changed && !firstWorkspace) accessContract=rotateGrant(current);
       } catch {
         // Disabling a malformed registration must remain possible.

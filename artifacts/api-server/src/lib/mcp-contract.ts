@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { McpAccessContract, McpServer, McpToolSpec } from "@workspace/db";
 import { stable } from "@workspace/lukas-core/agent/action-ledger";
+import { readingTools } from "@workspace/lukas-core/plugin-apps";
 
 import { isWorkspaceEndpoint } from "./workspace-endpoint";
 import { workspaceTools as privateTools } from "./workspace-tools";
@@ -52,18 +53,27 @@ export function validCatalog(tools: McpToolSpec[]): boolean {
   return true;
 }
 
+// The read-only marking is a hint for the dashboard, not part of what was granted. Leaving it out
+// keeps grants from before the marking was stored valid.
+const definition = ({readOnly: _hint, ...tool}: McpToolSpec) => tool;
+
 function destinationHash(row: McpServer) {
   return digest(["mcp:v1", row.id, row.slug, row.url]);
 }
 
 // Scope commits to the actual catalog, including the argument schema and
 // description. Tokens, tool results and OAuth state never go in a review.
-export function grantTools(row: McpServer, names: string[]): McpAccessContract {
+// "direct" names the tools that may look something up without a question. Only tools that read can be
+// on it, and only as part of the same grant.
+export function grantTools(row: McpServer, names: string[], direct: string[] = []): McpAccessContract {
   if (!permittedEndpoint(row.slug, row.url) || !validCatalog(row.tools))
     throw Error("Invalid MCP registration");
   const requested = new Set(names);
+  const reading = new Set(direct.length ? readingTools(row.tools) : []);
+  if (direct.some(name => !requested.has(name) || !reading.has(name))) throw Error("Only granted reading tools can run without a question");
+  const unasked = new Set(direct);
   const allowed = row.tools.filter(t => requested.has(t.name))
-    .map(t => ({ name: t.name, definitionHash: digest(t) }));
+    .map(t => ({ name: t.name, definitionHash: digest(definition(t)), ...(unasked.has(t.name) ? { direct: true as const } : {}) }));
   if (allowed.length !== names.length) throw Error("Unknown or duplicate permission");
   return {version: 1, generation: randomUUID(), destinationHash: destinationHash(row), allowed};
 }
@@ -79,7 +89,18 @@ export function allowedTools(row: McpServer): McpToolSpec[] {
   if (spec?.version !== 1 || typeof spec.generation !== "string" || !spec.generation ||
       spec.destinationHash !== destinationHash(row) || !validCatalog(spec.allowed)) return [];
   const allowed = new Map(spec.allowed.map(t => [t.name, t.definitionHash]));
-  return eligible.filter(t => allowed.get(t.name) === digest(t));
+  return eligible.filter(t => allowed.get(t.name) === digest(definition(t)));
+}
+
+/**
+ * The granted tools that look something up without a question. Read from the live registration each
+ * time: a changed definition, a withdrawn grant or a tool that no longer counts as reading drops out.
+ */
+export function directTools(row: McpServer): string[] {
+  const marked = new Set((row.accessContract?.allowed ?? []).filter(t => t.direct === true).map(t => t.name));
+  if (!marked.size || row.riskTier === "R3") return [];
+  const reading = new Set(readingTools(row.tools));
+  return allowedTools(row).map(t => t.name).filter(name => marked.has(name) && reading.has(name));
 }
 
 export function accessRevision(row: McpServer): string {
@@ -87,19 +108,23 @@ export function accessRevision(row: McpServer): string {
 }
 
 export function rotateGrant(row: McpServer) {
-  return grantTools(row, allowedTools(row).map(t => t.name));
+  const names = allowedTools(row).map(t => t.name);
+  const kept = new Set((row.accessContract?.allowed ?? []).filter(t => t.direct === true).map(t => t.name));
+  const reading = new Set(readingTools(row.tools));
+  return grantTools(row, names, names.filter(name => kept.has(name) && reading.has(name)));
 }
 
 export function reviewTool(row: McpServer, name: string): ConnectorReview {
-  const riskTier = row.riskTier;
+  const level = row.riskTier;
   if (!row.enabled || row.status !== "connected" ||
-      (riskTier !== "R1" && riskTier !== "R2" && riskTier !== "R3"))
+      (level !== "R1" && level !== "R2" && level !== "R3"))
     throw Error("MCP registration inactive");
   const tool = allowedTools(row).find(t => t.name === name);
   if (!tool) throw Error("MCP tool unavailable or permission withdrawn");
+  const riskTier = level === "R2" && directTools(row).includes(name) ? "R1" : level;
   return Object.freeze({
     serverId: row.id, slug: row.slug, tool: name, riskTier,
     destination: new URL(row.url).origin,
-    scope: digest([destinationHash(row), row.accessContract?.generation ?? "legacy", riskTier, tool]),
+    scope: digest([destinationHash(row), row.accessContract?.generation ?? "legacy", riskTier, definition(tool)]),
   });
 }

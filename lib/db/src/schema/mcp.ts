@@ -16,13 +16,17 @@ export type McpToolSpec = {
   name: string;
   description?: string;
   inputSchema?: unknown;
+  /** The server's own marking. It sorts the choice in the dashboard and never grants anything. */
+  readOnly?: boolean;
 };
 
 export type McpAccessContract = {
   version: 1;
   generation: string;
   destinationHash: string;
-  allowed: { name: string; definitionHash: string }[];
+  // direct: the operator lets this tool look things up without a question each time. Everything else
+  // keeps the approval level of the connection.
+  allowed: { name: string; definitionHash: string; direct?: true }[];
 };
 
 export const mcpServers = pgTable("lukas_mcp_servers", {

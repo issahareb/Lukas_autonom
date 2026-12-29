@@ -173,10 +173,18 @@ async function requiresSourceApproval(tool: string, id?: number, progressKey?: s
 // allLukasTools refreshes the cached tiers of registered MCP servers.
 // An unknown slug cannot inherit authorization from another server.
 const mcpRiskBySlug = new Map<string, RiskTier>();
+/*
+ * Tools the operator allowed to look something up without a question. This is a hint like the tiers
+ * above: checkPolicy also needs the same answer from the live registration. If either says no, the
+ * call is shown for approval.
+ */
+const mcpDirect = new Set<string>();
 
-export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string }>): void {
+export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string; direct?: string[] }>): void {
   mcpRiskBySlug.clear();
+  mcpDirect.clear();
   for (const s of servers) {
+    if (s.riskTier === "R1" || s.riskTier === "R2") for (const tool of s.direct ?? []) mcpDirect.add(`mcp__${s.slug}__${tool}`);
     if (s.riskTier === "R1" || s.riskTier === "R2" || s.riskTier === "R3") {
       mcpRiskBySlug.set(s.slug, s.riskTier);
     } else {
@@ -189,6 +197,7 @@ export function riskFor(tool: string, input: Record<string, unknown> = {}, conve
   if (tool === "wallet" && input.aktion === "benutzername") return "R3";
   if (purchaseEffect(tool, input)) return "R3";
   if (tool === "firmenwissen_speichern" && input.oeffentlich === true) return "R2";
+  if (mcpDirect.size && directRead(tool, input)) return "R1";
   const basis = basisTier(tool);
   if (tool === "mcp_call" && basis === "R1") {
     const target = typeof input.tool === "string" ? input.tool.trim() : "";
@@ -201,6 +210,15 @@ export function riskFor(tool: string, input: Record<string, unknown> = {}, conve
     if (tool !== "execute_command" || !isIsolatedBackend()) return "R2";
   }
   return basis;
+}
+
+function directRead(tool: string, input: Record<string, unknown>): boolean {
+  if (tool !== "mcp_call") return mcpDirect.has(tool);
+  // The general call names its target in the arguments. Without a clear service it keeps the strictest level.
+  const target = typeof input.tool === "string" ? input.tool.trim() : "";
+  const slug = typeof input.server === "string" ? input.server : undefined;
+  if (target.startsWith("mcp__")) return mcpDirect.has(target) && (slug === undefined || target.startsWith(`mcp__${slug}__`));
+  return slug !== undefined && mcpDirect.has(`mcp__${slug}__${target}`);
 }
 
 function basisTier(tool: string): RiskTier {

@@ -4,15 +4,17 @@
 
 ## Ich möchte mein Konto verbinden
 
-Öffne **Mehr → Plugins → Gmail** oder **Google Drive**. Prüfe, welche Daten Lukas lesen darf. Tippe auf **Mit Google verbinden**. Wähle dein Konto bei Google und bestätige den Zugriff im selben Browser innerhalb von zehn Minuten. Wiederhole das für jeden gewünschten Dienst einzeln. Gmail und Drive geben nur Metadaten frei. Dein Google-Passwort bleibt bei Google.
+Öffne **Mehr → Plugins → Gmail**, **Google Kalender** oder **Google Drive**. Wähle, was Lukas darf: nur nachsehen, oder nachsehen und erledigen. Vor jeder Änderung fragt Lukas dich. Tippe auf **Verbinden**, wähle dein Konto bei Google und bestätige den Zugriff im selben Tab. Wiederhole das für jeden gewünschten Dienst einzeln. Dein Google-Passwort bleibt bei Google.
+
+Lukas bittet Google bei Gmail um Lesen, Entwürfe und Senden, beim Kalender um Kalender und Termine, bei Drive um Lesen und um die Dateien, die Lukas dort selbst anlegt.
 
 ## Ich betreibe die Installation selbst
 
 Wenn **Google einmal einrichten** erscheint, fehlt dieser Installation eine eigene Google-App. Bei einem zentralen Dienst richtet der Anbieter diese vorab ein. Gib App-Zugangsdaten ausschließlich auf deiner eigenen, vertrauenswürdigen Installation ein.
 
-1. Kopiere die angezeigte Rücksprungadresse. Sie muss genau dem Muster `https://deine-domain/api/plugins/google/callback` entsprechen. Für MCP gilt eine separate Adresse.
-2. Wähle in der [Google Cloud Console](https://console.cloud.google.com/apis/library) dein Projekt. Aktiviere nur die benötigten APIs. Lege in der Google Auth Platform App-Name, Zielgruppe und Datenzugriff fest. Je nach Status verlangt Google Testnutzer oder eine Verifizierung.
-3. Erstelle unter [Clients](https://console.cloud.google.com/auth/clients) einen OAuth-Client vom Typ **Webanwendung**. Füge die kopierte Adresse als autorisierte Weiterleitungs-URI ein. Speichere die JSON-Datei geschützt in der Dateien-App.
+1. Kopiere beide angezeigten Rücksprungadressen. Sie müssen genau `https://deine-domain/api/plugins/google/callback` und `https://deine-domain/api/lukas/mcp/callback` entsprechen. Die zweite gilt für die Verbindung in Chats. Eine App aus einer früheren Version braucht sie zusätzlich.
+2. Wähle in der [Google Cloud Console](https://console.cloud.google.com/apis/library) dein Projekt. Aktiviere nur die benötigten APIs. Chats nutzen die [MCP-Server von Google Workspace](https://developers.google.com/workspace/guides/configure-mcp-servers), die du dort ebenfalls aktivieren musst. Lege in der Google Auth Platform App-Name, Zielgruppe und Datenzugriff fest. Je nach Status verlangt Google Testnutzer oder eine Verifizierung.
+3. Erstelle unter [Clients](https://console.cloud.google.com/auth/clients) einen OAuth-Client vom Typ **Webanwendung**. Füge beide kopierten Adressen als autorisierte Weiterleitungs-URIs ein. Speichere die JSON-Datei geschützt in der Dateien-App.
 4. Wähle diese Datei in Lukas aus oder trage Client-ID und Client-Secret manuell ein. Der Browser liest die Datei lokal und sendet nur die beiden Zugangsdaten, die Rücksprungadresse und den Versionsstand der Einstellungen an deine Installation. Halte die Datei aus Chats und geteilten Ordnern fern.
 5. Verbinde die gewünschten Konten wie oben beschrieben. Google Ads braucht zusätzlich Entwicklertoken, unterstützte API-Version und Kundennummer. Die Verwaltungskonto-ID ist optional. Änderungen an Kampagnen sind standardmäßig deaktiviert.
 
