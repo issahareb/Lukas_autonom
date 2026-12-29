@@ -62,9 +62,10 @@ describe("wallet", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await userEvent.click(screen.getByRole("button", { name: "Hinzufügen" })); form = within(screen.getByRole("dialog"));
     await userEvent.click(form.getByRole("radio", { name: "Zahlungskarte" }));
+    expect(form.queryByLabelText(/Prüfziffer/)).toBeNull();
     await userEvent.type(form.getByLabelText("Kartennummer"), "4242424242424242"); await userEvent.type(form.getByLabelText("Name auf der Karte"), "Issa Example"); await userEvent.type(form.getByLabelText("Gültig bis"), "0340");
     await userEvent.click(form.getByRole("button", { name: "Speichern" }));
-    await waitFor(() => expect(calls.filter(call => call.method === "POST")[1]?.body).toEqual({ art: "karte", inhaber: "Issa Example", nummer: "4242 4242 4242 4242", ablauf: "03/40", pruefziffer: "" }));
+    await waitFor(() => expect(calls.filter(call => call.method === "POST")[1]?.body).toEqual({ art: "karte", inhaber: "Issa Example", nummer: "4242 4242 4242 4242", ablauf: "03/40" }));
   });
 
   it("says so when the wallet cannot be read", async () => {
@@ -96,10 +97,10 @@ describe("new account in the chat", () => {
 
 it("offers passwords for a password field on their own website only", async () => {
   server(() => undefined);
-  const insert = vi.fn(), view = render(<WalletKeys seite="www.reddit.com" geheim onEinsetzen={insert} onZu={() => {}} />);
+  const insert = vi.fn(), view = render(<WalletKeys seite="reddit.com" geheim onEinsetzen={insert} onZu={() => {}} />);
   await userEvent.click(await screen.findByRole("button", { name: "Passwort" }));
   await userEvent.type(screen.getByLabelText("Wallet-Code"), "246810"); await userEvent.click(screen.getByRole("button", { name: "Entsperren" }));
   await waitFor(() => expect(insert).toHaveBeenCalledWith(1, "PASSWORT", "246810"));
   view.unmount(); render(<WalletKeys seite="evil.example" geheim onEinsetzen={insert} onZu={() => {}} />);
-  await screen.findByText("Visa"); expect(screen.queryByRole("button", { name: "Passwort" })).toBeNull();
+  await screen.findByText(/evil\.example/); expect(screen.queryByText("Visa")).toBeNull(); expect(screen.queryByRole("button", { name: "Passwort" })).toBeNull();
 });

@@ -88,6 +88,7 @@ await build({
   process.exit(1);
 });
 
+process.env.LUKAS_WALLET_TENANT = "fixture-org";
 const { checkPolicy: policyGate, setMcpRiskTiers, APPROVAL_REVISION } = await import(`file://${out}`);
 const connectorFixture = fixtureReview("higgsfield", "generate_video");
 const checkPolicy = withReview(policyGate, connectorFixture);
@@ -105,6 +106,7 @@ const later = () => new Date(Date.now() + 30 * 60 * 1000);
 
 const job = (opts = {}) => ({
   id: 1,
+  tenantId: "fixture-org",
   conversationId: 7,
   tool: WZ,
   riskTier: "R2",
@@ -132,6 +134,16 @@ globalThis.__zeilen = [job()];
   check("And the third as well", c.allow === true);
   check("No new request has been made", globalThis.__zeilen.length === 1);
   check("And every call is counted.", globalThis.__zeilen[0].verbleibend === 22);
+}
+
+// Even with the same conversation, tool, revision and connector, a different
+// tenant's job grant must stay untouched.
+globalThis.__zeilen = [job({ tenantId: "other-org" })];
+{
+  const result = await checkPolicy(WZ, { prompt: "Clip 1" }, 7);
+  check("A different tenant must request a new approval", !result.allow && result.approvalId !== 1);
+  check("The other tenant's allowance stays intact", globalThis.__zeilen[0].verbleibend === 25);
+  check("The new request belongs to this tenant", globalThis.__zeilen.at(-1).tenantId === "fixture-org");
 }
 
 // 2. R3 is excluded

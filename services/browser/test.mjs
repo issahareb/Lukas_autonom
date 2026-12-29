@@ -191,32 +191,50 @@ test('wallet values only reach their own website, and a card only the approved s
   const pages = { 'www.reddit.example/': login, 'reddit.example.evil.example/': login, 'shop.example/kasse': checkout('24,95'), 'shop.example/teurer': checkout('249,50'), 'other.example/kasse': checkout('24,95'),
     'pay.example.net/card': '<input id="number" oninput="echo.textContent=value.replace(/(.{4})/g,\'$1 \')"><input id="cvc"><div id="echo"></div>' };
   const proxy = await startProxy();
-  const engine = createEngine(proxy.address().port, dir, c => c.route('**/*', r => { const u = new URL(r.request().url()); const body = pages[u.host + u.pathname]; return body ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<meta charset="utf-8">' + body }) : r.abort(); }), async () => {});
+  const originalProviders = process.env.LUKAS_WALLET_PAYMENT_FRAMES;
+  process.env.LUKAS_WALLET_PAYMENT_FRAMES = JSON.stringify({ 'shop.example': ['https://pay.example.net'] });
+  let active;
+  const engine = createEngine(proxy.address().port, dir, c => (active = c, c.route('**/*', r => { const u = new URL(r.request().url()); const body = pages[u.host + u.pathname]; return body ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: '<meta charset="utf-8">' + body }) : r.abort(); })), async () => {});
   const run = (sitzung, tresor, ...schritte) => engine.run('operate', { sitzung, tresor, schritte });
-  const account = { BENUTZER: { wert: 'issa', domain: 'reddit.example', offen: true }, PASSWORT: { wert: secret, domain: 'reddit.example', passwort: true } };
-  const visa = domain => ({ KARTE_1_NUMMER: { wert: card, domain, rahmen: true, cent: 2495 }, KARTE_1_PRUEFZIFFER: { wert: '123', domain, rahmen: true, cent: 2495 } });
+  const account = { BENUTZER: { wert: 'issa', domain: 'www.reddit.example', offen: true }, PASSWORT: { wert: secret, domain: 'www.reddit.example', passwort: true } };
+  const visa = domain => ({ KARTE_1_NUMMER: { wert: card, domain, rahmen: true, cent: 2495, waehrung: 'EUR' }, KARTE_1_PRUEFZIFFER: { wert: '123', domain, rahmen: true, cent: 2495, waehrung: 'EUR' } });
   const open = url => ({ art: 'oeffne', url }), type = (wahl, text) => ({ art: 'tippe', wahl, text }), pay = [type('#number', '{{KARTE_1_NUMMER}}'), type('#cvc', '{{KARTE_1_PRUEFZIFFER}}'), { art: 'klicke', wahl: '#pay' }];
   try {
     let r = await run('a', account, open('https://www.reddit.example/'), type('#user', '{{BENUTZER}}'), type('#pw', '{{PASSWORT}}'), { art: 'waehle', wahl: '#land', wert: 'Österreich' }, { art: 'klicke', wahl: 'button' });
-    assert.equal(r.ok, true); assert.match(r.text, /issa \[geschützt\] AT/); assert.equal(r.bild, null); assert.ok(!r.text.includes('word-9'));
+    assert.equal(r.ok, true); assert.ok((await active.pages().at(-1).locator('#out').textContent()) === 'issa ' + secret + ' AT');
+    assert.equal(r.text, '[geschützt]'); assert.equal(r.bild, null); assert.ok(!r.text.includes('word-9'));
     r = await run('b', account, open('https://reddit.example.evil.example/'), type('#pw', '{{PASSWORT}}'));
-    assert.equal(r.ok, false); assert.match(r.schritte[1].info, /gehören zu reddit\.example/);
+    assert.equal(r.ok, false); assert.match(r.schritte[1].info, /gehören zu www\.reddit\.example/);
     r = await run('b', account, open('https://www.reddit.example/'), type('#user', '{{PASSWORT}}')); assert.match(r.schritte[1].info, /nur in ein Passwortfeld/);
     r = await run('c', account, open('https://www.reddit.example/?q={{PASSWORT}}'));
     assert.equal(r.ok, false); assert.equal(r.schritte, undefined, 'Nothing ran');
 
     r = await run('d', visa('shop.example'), open('https://shop.example/kasse'), ...pay);
-    assert.equal(r.ok, true); assert.match(r.text, /Bezahlt/); assert.ok(r.felder.some(f => /#number \(Rahmen pay\.example\.net\)/.test(f))); assert.doesNotMatch(JSON.stringify(r), /4242/); assert.match(r.text, /24,95/, 'A short code does not tear holes into prices');
-    r = await run('d', visa('shop.example'), open('https://shop.example/teurer'), ...pay);
+    assert.equal(r.ok, false);
+    assert.deepEqual(r.schritte.map(step => step.ok), [true,true,true,false]);
+    assert.match(r.schritte.at(-1).info, /Nutzer/);
+    const page = active.pages().at(-1);
+    const provider = page.frame({ url: 'https://pay.example.net/card' });
+    assert.ok((await provider.locator('#number').inputValue()) === card);
+    assert.ok((await provider.locator('#cvc').inputValue()) === '123');
+    assert.equal(await page.locator('#done').textContent(), '');
+    assert.equal(r.text, '[geschützt]');
+    assert.equal(r.bild, null);
+    assert.doesNotMatch(JSON.stringify(r), /4242/);
+    r = await run('higher', visa('shop.example'), open('https://shop.example/teurer'), ...pay);
     assert.equal(r.ok, false); assert.match(r.schritte[1].info, /Betrag steht nicht/); assert.doesNotMatch(r.text, /Bezahlt/);
-    r = await run('d', visa('shop.example'), open('https://other.example/kasse'), ...pay);
+    r = await run('foreign', visa('shop.example'), open('https://other.example/kasse'), ...pay);
     assert.equal(r.ok, false); assert.match(r.schritte[1].info, /nur für shop\.example/);
 
     await engine.run('operate', { sitzung: 'e', schritte: [open('https://www.reddit.example/')] });
     await engine.run('takeover', { sitzung: 'e', an: true }); const put = (domain, wert = secret) => engine.run('control', { sitzung: 'e', eingaben: [{ art: 'klick', x: .15, y: .025 }, { art: 'einsetzen', wert, domain, passwort: true }] });
-    assert.match((await put('other.example')).fehler, /gehören nicht zu dieser Seite/); assert.equal((await put('reddit.example')).fehler, undefined);
-    await engine.run('takeover', { sitzung: 'e', an: false }); r = await run('e', {}, { art: 'klicke', wahl: 'button' }); assert.match(r.text, /\[geschützt\] DE/); assert.ok(!JSON.stringify(r).includes('word-9'));
-  } finally { await engine.close(); await new Promise(resolve => proxy.close(resolve)); await rm(dir, { recursive: true, force: true }); }
+    assert.match((await put('other.example')).fehler, /gehören nicht zu dieser Seite/); assert.equal((await put('www.reddit.example')).fehler, undefined);
+    await engine.run('takeover', { sitzung: 'e', an: false }); r = await run('e', {}, { art: 'klicke', wahl: 'button' }); assert.equal(r.text, '[geschützt]');
+    assert.ok((await active.pages().at(-1).locator('#out').textContent()).includes(secret)); assert.ok(!JSON.stringify(r).includes('word-9'));
+  } finally {
+    if (originalProviders === undefined) delete process.env.LUKAS_WALLET_PAYMENT_FRAMES;
+    else process.env.LUKAS_WALLET_PAYMENT_FRAMES = originalProviders;
+    await engine.close(); await new Promise(resolve => proxy.close(resolve)); await rm(dir, { recursive: true, force: true }); }
 });
 test('read-only pages work even if the persistent profile store is unavailable', async () => {
   const dir = await mkdtemp(tmpdir() + '/lukas-read-');

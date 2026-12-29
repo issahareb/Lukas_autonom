@@ -33,7 +33,7 @@ export function WalletForm({ eintrag: item, werte: values = {}, onSpeichern: onS
   const [kind, setKind] = useState<WalletKind>(item?.art ?? "anmeldung");
   const [draft, setDraft] = useState<Record<string, string>>({
     titel: item?.titel ?? "", domain: item?.domain ?? "", benutzer: values.BENUTZER ?? "", passwort: values.PASSWORT ?? "",
-    inhaber: values.INHABER ?? "", nummer: groupDigits(values.NUMMER ?? ""), ablauf: values.ABLAUF ?? "", pruefziffer: values.PRUEFZIFFER ?? "",
+    inhaber: values.INHABER ?? "", nummer: groupDigits(values.NUMMER ?? ""), ablauf: values.ABLAUF ?? "",
     vorname: values.VORNAME ?? "", nachname: values.NACHNAME ?? "", firma: values.FIRMA ?? "", strasse: values.STRASSE ?? "", plz: values.PLZ ?? "", ort: values.ORT ?? "", land: values.LAND ?? "", telefon: values.TELEFON ?? "", email: values.EMAIL ?? "",
   });
   const [generate, setGenerate] = useState(false);
@@ -43,7 +43,7 @@ export function WalletForm({ eintrag: item, werte: values = {}, onSpeichern: onS
   const save = async () => {
     setBusy(true); setError("");
     const entry = kind === "anmeldung" ? { art: kind, ...pick("titel", "domain", "benutzer"), ...(generate ? { erzeugen: true } : draft.passwort ? { passwort: draft.passwort } : {}) }
-      : kind === "karte" ? { art: kind, ...pick("titel", "inhaber", "nummer", "ablauf"), pruefziffer: draft.pruefziffer.trim() }
+      : kind === "karte" ? { art: kind, ...pick("titel", "inhaber", "nummer", "ablauf") }
       : { art: kind, ...pick("titel", "vorname", "nachname", "firma", "strasse", "plz", "ort", "land", "telefon", "email") };
     try { await onSave(entry); } catch (e) { setError(apiMessage((e as Error).message, t)); setBusy(false); }
   };
@@ -63,8 +63,8 @@ export function WalletForm({ eintrag: item, werte: values = {}, onSpeichern: onS
         <Field label={t("Card number")} inputMode="numeric" autoComplete="off" placeholder="0000 0000 0000 0000" {...bind("nummer", groupDigits)} />
         <Field label={t("Name on the card")} autoComplete="off" {...bind("inhaber")} />
         <div className="wallet-paar"><Field label={t("Valid until")} inputMode="numeric" autoComplete="off" placeholder={t("MM/YY")} {...bind("ablauf", expiryInput)} />
-          <SecretInput label={t("Security code")} optional inputMode="numeric" maxLength={4} {...bind("pruefziffer", value => value.replace(/\D/g, ""))} /></div>
-        <p className="wallet-hinweis">{t("Without the security code, Lukas hands over to you at that point when paying.")}</p>
+        </div>
+        <p className="wallet-hinweis">{t("Enter the security code yourself when paying. It is never saved.")}</p>
         <Field label={t("Label")} optional placeholder={t("e.g. company card")} {...bind("titel")} />
       </>}
       {kind === "adresse" && <>

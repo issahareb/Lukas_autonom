@@ -38,7 +38,7 @@ function Payment({ field }: { field: Extract<ApprovalField, { art: "zahlung" }> 
     <div className="freigabe-zahlung">
       <dt>{t("Pay {shop}", { shop: field.haendler })}</dt>
       <dd><strong>{amount}</strong><span><CreditCard size={15} aria-hidden="true" />{card ? `${card.titel} ${card.anzeige.split(" · ")[0]}` : card === null ? t("Card no. {id} from the wallet", { id: field.karte }) : "…"}</span>
-        <small>{t("Applies only to this shop and this amount. If the page shows something else, Lukas does not pay.")}</small></dd>
+        <small>{t("Card entry only. Check the total and confirm the payment yourself.")}</small></dd>
     </div>
   );
 }

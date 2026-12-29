@@ -198,7 +198,7 @@ function Stage({ session, handover, onClose }: StageProps) {
         {lost && <div className="browser-pause"><p>{t("Nothing happened for a while, so Lukas may continue.")}</p><Button onClick={() => void take()}><Hand aria-hidden="true" />{t("Take over again")}</Button></div>}
       </div>
       {error && picture(view) && <p role="alert" className="browser-fehler">{error}</p>}
-      {keysOpen && <WalletKeys seite={siteName(view?.url)} geheim={target?.geheim} onZu={() => setKeysOpen(false)} onEinsetzen={(id, feld, code) => { keepCode(code); setText(""); setKeysOpen(false); send({ art: "wallet", id, feld, code }); }} />}
+      {keysOpen && <WalletKeys seite={view?.url && URL.canParse(view.url) ? new URL(view.url).hostname : ""} geheim={target?.geheim} onZu={() => setKeysOpen(false)} onEinsetzen={(id, feld, code) => { keepCode(code); setText(""); setKeysOpen(false); send({ art: "wallet", id, feld, code }); }} />}
       <footer className="browser-tasten" data-feld={target ? "" : undefined}>
         {target?.optionen ? (
           <select value={target.gewaehlt} aria-label={target.name || t("Choose")} onChange={e => send({ art: "waehle", index: Number(e.target.value) })}>

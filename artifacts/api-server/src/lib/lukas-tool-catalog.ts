@@ -865,7 +865,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
               karte: { type: "integer" },
               haendler: { type: "string", description: localizedCopy.browserPaymentShop },
               betrag: { type: "number", description: localizedCopy.browserPaymentAmount },
-              waehrung: { type: "string", description: "EUR, USD, CHF …" },
+              waehrung: { type: "string", enum: ["EUR", "USD", "GBP", "CHF"] },
             },
             required: ["karte", "haendler", "betrag", "waehrung"],
             additionalProperties: false,

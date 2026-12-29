@@ -21,16 +21,25 @@ export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, por
   const server = http.createServer(async (req,res) => {
     res.setHeader('Content-Type','application/json'); res.setHeader('Cache-Control','no-store');
     const reply=(code,data)=>{res.writeHead(code);res.end(JSON.stringify(data));};
-    if(req.method==='GET' && req.url==='/healthz') return reply(200,{status:'ok',browser:'chromium',backend:'railway'});
+    if(req.method==='GET' && req.url==='/healthz') return reply(200,{status:'ok',browser:'chromium',backend:'railway',walletProtocol:2});
     const got=Buffer.from(req.headers.authorization || ''); const expected=Buffer.from('Bearer '+token);
     if(got.length!==expected.length || !timingSafeEqual(got,expected)) return reply(401,{ok:false,fehler:'Unauthorized'});
-    const operation={'/render':'render','/operate':'operate','/search':'search','/search-independent':'search-independent','/watch':'watch','/takeover':'takeover','/control':'control'}[req.url];
+    const operation={'/wallet/v2/operate':'operate','/wallet/v2/control':'control','/render':'render','/operate':'operate','/search':'search','/search-independent':'search-independent','/watch':'watch','/takeover':'takeover','/control':'control'}[req.url];
     if(req.method!=='POST'||!operation) return reply(404,{ok:false});
     try {
       let bytes=0;const chunks=[];
       for await(const chunk of req){bytes+=chunk.length;if(bytes>128*1024)return reply(413,{ok:false,fehler:'Auftrag zu groß.'});chunks.push(chunk);}
       const input=JSON.parse(Buffer.concat(chunks).toString());
       if(!input||typeof input!=='object'||Array.isArray(input)) return reply(400,{ok:false});
+      const sensitive = input.tresor || input.eingaben?.some(e => e.art === 'einsetzen');
+      if (sensitive && !req.url.startsWith('/wallet/v2/')) return reply(400,{ok:false});
+      for (const [name, entry] of Object.entries(input.tresor || {})) {
+        if (!entry.domain || typeof entry.domain !== 'string') return reply(400,{ok:false});
+        if (name.startsWith('KARTE_')) {
+          const merchants = (process.env.LUKAS_WALLET_MERCHANTS || '').split(',').map(x => x.trim());
+          if (!merchants.includes(entry.domain) || name.includes('PRUEFZIFFER')) return reply(403,{ok:false});
+        }
+      }
       const result=await engine.run(operation,input);
       reply(200,result);
     } catch {reply(400,{ok:false,fehler:'Ungültiger oder derzeit nicht ausführbarer Browserauftrag.'});}
@@ -41,6 +50,6 @@ export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, por
 }
 if(import.meta.url===pathToFileURL(process.argv[1] || '').href){
   const app=await startServer();
-  console.log(JSON.stringify({event:'browser_ready',backend:'railway',chromium:true}));
+  console.log(JSON.stringify({event:'browser_ready',backend:'railway',walletProtocol:2,chromium:true}));
   for(const signal of ['SIGTERM','SIGINT']) process.on(signal,()=>{void app.close().then(()=>process.exit(0));setTimeout(()=>process.exit(1),10000).unref();});
 }

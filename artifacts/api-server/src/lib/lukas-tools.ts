@@ -118,7 +118,7 @@ async function getTradingStats(): Promise<string> {
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -165,6 +165,7 @@ export async function executeLukasTool(
     if (decision.approvalId) ctx.voice?.offer?.({id:decision.approvalId,tool:name,input:structuredClone(input)});
     return decision.message;
   }
+  ctx = { ...ctx, walletVersion: decision.walletVersion };
   if (phoneApprovalId !== undefined || (ctx.voice?.redeem !== undefined && name === "ruf_an")) {
     // Only the exact numeric destination on the atomically redeemed card.
     const target = typeof input.nummer === "string" && /^[+\d\s()./-]+$/.test(input.nummer)
@@ -240,7 +241,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     }
     case "wallet": {
       const { useWallet } = await import("./wallet");
-      return await useWallet(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
+      return await useWallet(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined, ctx.walletVersion ?? null);
     }
     case "browser_uebergabe": {
       const { requestHandover } = await import("./browser-view");
@@ -610,10 +611,13 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const access = await accessFor(session);
       const { walletForPlan, WalletError } = await import("./wallet");
       let fromWallet: Awaited<ReturnType<typeof walletForPlan>>;
-      try { fromWallet = await walletForPlan(input); }
+      try { fromWallet = await walletForPlan(input, ctx.walletVersion ?? null); }
       catch (err) { if (err instanceof WalletError) return JSON.stringify({ status: "blocked", reason: err.message }); throw err; }
       // Only the browser service checks website and amount while typing. Another path must not get the values.
       if (Object.keys(fromWallet).length && !browserServiceConfigured()) return JSON.stringify({ status: "blocked", reason: localizedCopy.walletNeedsBrowser });
+      // Reserved wallet fields must never fall back to a session-only credential.
+      for (const name of Object.keys(access)) if (/^(?:KARTE_|ADRESSE_)/.test(name) ||
+        ((name === "BENUTZER" || name === "PASSWORT") && ctx.walletVersion)) delete access[name];
       for (const name of Object.keys(fromWallet)) delete access[name];
 
       /*
@@ -647,6 +651,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         detail: localizedCopy.runToolImplementationSiteCouldNotUsed(e?.fehler || "Browserantwort fehlt."),
       });
       const complete = completedBrowserPlan(steps, e);
+      if (Object.keys(fromWallet).some(name => name.startsWith("KARTE_"))) {
+        return JSON.stringify({ status: "unklar", prefillComplete: complete, detail: localizedCopy.walletReviewRequired });
+      }
 
       /*
        * The screenshot in the shelf — the loop makes it a picture message. Even with a BREAKDOWN

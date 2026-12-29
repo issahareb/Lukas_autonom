@@ -33,7 +33,7 @@ export const dropCode = () => { kept = null; };
 /** German catalogue labels, in the order a person expects them. */
 export const WALLET_FIELDS: Record<WalletKind, [field: string, label: string, secret?: boolean][]> = {
   anmeldung: [["BENUTZER", "Benutzername"], ["PASSWORT", "Passwort", true]],
-  karte: [["NUMMER", "Kartennummer", true], ["INHABER", "Name auf der Karte"], ["ABLAUF", "Gültig bis"], ["PRUEFZIFFER", "Prüfziffer", true]],
+  karte: [["NUMMER", "Kartennummer", true], ["INHABER", "Name auf der Karte"], ["ABLAUF", "Gültig bis"]],
   adresse: [["VORNAME", "Vorname"], ["NACHNAME", "Nachname"], ["FIRMA", "Firma"], ["STRASSE", "Straße und Hausnummer"], ["PLZ", "Postleitzahl"], ["ORT", "Stadt"], ["LAND", "Land"], ["TELEFON", "Telefon"], ["EMAIL", "E-Mail"]],
 };
 
@@ -65,7 +65,7 @@ export const matches = (item: WalletItem, search: string) => {
   const wanted = search.trim().toLowerCase();
   return !wanted || [item.titel, item.domain, item.anzeige].some(text => text?.toLowerCase().includes(wanted));
 };
-export const belongsTo = (item: WalletItem, site: string) => Boolean(item.domain && (site === item.domain || site.endsWith(`.${item.domain}`)));
+export const belongsTo = (item: WalletItem, site: string) => Boolean(item.domain && site === item.domain);
 
 export function newAccountFromSteps(steps: ToolStep[], conversationId: number | null): NewAccount | null {
   for (const step of [...steps].reverse()) {

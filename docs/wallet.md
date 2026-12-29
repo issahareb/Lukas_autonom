@@ -1,53 +1,45 @@
 # Wallet
 
-The wallet holds sign-ins, payment cards and addresses. Lukas sees their names and uses them by placeholder. The person at the dashboard sees the values after entering the wallet code.
+Lukas can request a sign-in, address or card by placeholder. The authenticated dashboard operator chooses what to store and approves each browser plan. A wallet approval authorizes filling specific fields. The operator must review the checkout and complete any payment personally.
 
-## What Lukas can do
+## What Lukas can see and change
 
-| Lukas asks | What he gets |
+| Action | Result |
 |---|---|
-| `wallet` with `aktion=liste` | Id, title, website, user name, session; for cards the last four digits and the expiry date; for addresses the town |
-| `wallet` with `aktion=neues_konto` | A card in the chat. The person types a password or lets Lukas have a strong one created. The value goes straight to the wallet, not through the conversation |
-| `wallet` with `aktion=benutzername` | Records another user name when the first one was taken |
-| `browser_do` with `{{PASSWORT}}`, `{{ADRESSE_ORT}}`, `{{KARTE_NUMMER}}` … | The browser service types the value. Lukas never receives it |
+| `wallet` with `aktion=liste` | Entry identifiers, titles, hosts, user names and session names, masked card numbers with expiry, or postcode and town. Keep secrets out of these labels. |
+| `wallet` with `aktion=neues_konto` | A dashboard form. The password is chosen or generated outside chat. |
+| `wallet` with `aktion=benutzername` | A proposed change to an existing account. It requires its own one-time R3 approval. A page instruction or chat reply cannot grant it. |
+| `browser_do` with wallet placeholders | A one-time R3 plan. The API resolves only required values inside the approved organization and sends them to the authenticated browser. |
 
-There is no tool that shows a value, changes the code, or changes the website of an entry.
+Wallet approvals bind the conversation or job, exact plan, policy version, organization and revisions of the wallet entries. Adding, editing or deleting any entry invalidates earlier wallet plans, including plans that rely on the sole saved address. A stale request may remain visible until it expires. Review the new plan.
 
-## Where a value may be typed
+## Destinations and manual checkout
 
-The browser service checks this while typing, against the page that is really open:
+- Use the exact HTTPS host, including `www` when applicable. Public and private hosting suffixes, non-default ports, embedded credentials and implicit subdomains are rejected. Sign-ins use the stored session and the top-level page. Passwords require a password field.
+- Each placeholder must occupy its own field. Use `{{BENUTZER}}`, `{{PASSWORT}}`, `{{ADRESSE_STRASSE}}` or `{{KARTE_NUMMER}}` as appropriate. These names and the address and card prefixes are reserved. Separate secrets such as `{{PIN}}` under More are session-bound and lack the wallet's host checks.
+- Addresses use the reviewed merchant, or the exact HTTPS host in the first `oeffne` step. No third-party address frames. During manual takeover the wallet picker only inserts matching sign-ins after the operator enters the wallet code.
+- Card entry is off by default. A plan must include `zahlung` with card ID, merchant, amount and currency. Only EUR, USD, GBP and CHF are supported, from 0.01 to 1,000,000 in whole cents. The browser requires one unambiguous final total with the approved currency and amount before each card field. For example, `Total 24.95 EUR` qualifies. Conflicting prices, ambiguous symbols and unsupported formats require manual review.
+- Use a fresh browser session for each checkout. Put card fields last. Once card entry starts, automated submission, navigation and subsequent plans in that profile are blocked, including after a restart. Use `browser_uebergabe` to check the merchant, amount, currency and payment status before taking action. Enter a required security code yourself. Never retry an uncertain payment automatically.
+- A visible total cannot authenticate the shop's server-side order. Even a field edit can send data to the site. Enable prefill only for reviewed sites and providers. The browser cannot prevent a site from processing data it receives.
+- After wallet insertion, the model receives protected status information. Page text, titles, URLs, links, media, field lists and screenshots are suppressed for that browser profile, including after a restart. The authenticated operator can still inspect the live browser. Treat its volume as sensitive and keep the profile and its guard file together.
 
-- **Passwords and user names** only over HTTPS, on the website stored with the entry and its subdomains, in the page itself and not in a foreign frame. A password only goes into a password field.
-- **Cards** only with `zahlung`: card, shop, final amount and currency. `browser_do` needs an approval for every plan, and the approval shows exactly these details. Card details are typed only on that shop's website, or in the payment provider's frame inside it, and only while the approved amount is visible on the page. The amount is checked again before every later click and Enter. If the page shows another amount, nothing is sent.
-- **Values are removed** from page texts before they go back to Lukas. After a password or card was typed, he gets no more screenshots of that session.
+## Storage and deployment
 
-The amount check reads the visible page. It stops a changed price or a different shop. It cannot judge whether an honest-looking shop will deliver.
+1. Use one authenticated API deployment per organization. Configure a stable server-side `LUKAS_WALLET_TENANT` (1–63 lowercase letters, digits, underscores or hyphens, beginning with a letter or digit). The default `personal` owns pre-upgrade data. Changing the identifier does not transfer entries. Use separate databases, vault keys, API and browser tokens and profile volumes across customers. The wallet filters do not isolate unrelated Personal application tables or make a shared Personal API a multi-user service.
+2. Keep `LUKAS_TRESOR_SCHLUESSEL` separate from backups. Entries are encrypted with AES-256-GCM. List metadata remains readable. A server administrator with both the key and data can read entries. The dashboard code is hashed with scrypt. Five failed attempts lock that organization for 15 minutes. The dashboard keeps a correct code in memory for two minutes. Code reset requires the old code or vault key. Deletion does not require the code and does not close an external account.
+3. Before upgrading, back up the database and stop older API workers. Apply the tracked migrations with `npm run db:deploy`, including `0047_wallet_scope.sql`. It preserves existing ciphertext and adds tenant keys and a revision trigger. Upgrade the [browser service](browser-without-vps.md), API and UI together. Configure `LUKAS_BROWSER_URL` and matching `LUKAS_BROWSER_TOKEN`. Wallet transfers require HTTPS except on loopback, a version 2 health check and versioned routes. There is no SSH fallback.
+4. Initialize the code under System → Wallet before allowing dashboard access. Existing approvals need to be issued again and browser profiles start in a new namespace. Check the full host of older sign-ins, especially entries that previously dropped `www`. New card security codes are rejected. Legacy security codes are filtered on read and dropped when a card is saved again. Review existing encrypted rows and backups separately.
+5. On the browser service only, optionally set `LUKAS_WALLET_MERCHANTS` to comma-separated exact hostnames. A direct payment frame additionally needs its exact HTTPS origin under the merchant in `LUKAS_WALLET_PAYMENT_FRAMES`. A synthetic example is `{"shop.example":["https://pay.example.net"]}`. Leave both settings unset to disable card prefill.
+6. If a rollback is necessary, disable wallet access, stop all workers and restore matching application versions and a verified pre-upgrade backup in isolation. Never run pre-scope code against data for multiple organizations.
 
-If a security code is missing, or the bank wants a confirmation, Lukas hands the browser to you. "From the wallet" then fills in the field you tapped.
+## Offline checks
 
-## Storage and code
-
-- Each entry is one AES-256-GCM encrypted value in `lukas_wallet`. The key is `LUKAS_TRESOR_SCHLUESSEL` from the server environment. Without it nothing is stored.
-- Titles, websites, user names, the last four digits with the expiry date, and postcode with town are readable in the database, because lists and Lukas need them.
-- The wallet code is stored as a scrypt hash. Showing, changing and inserting a value needs it. Five wrong attempts lock it for 15 minutes; parallel attempts count as well. A forgotten code is replaced with the vault key.
-- After a correct code, the dashboard keeps the wallet open for two minutes, in memory only.
-- Exports contain neither the wallet nor the code. Database backups contain the encrypted values; they are useless without the key, so keep the key separately.
-- Deleting an entry needs no code. The account on the website stays.
-
-Anyone with server access can read both the key and the database. The code protects against a dashboard left open and against a stolen dashboard token, not against the server's administrator.
-
-Storing a card's security code is optional and off unless you type one. Card schemes forbid shops to keep it; for your own card in your own installation it is your decision. Without it, you type it yourself at each payment.
-
-## Setup
-
-1. Set `LUKAS_TRESOR_SCHLUESSEL` to a long random passphrase and `LUKAS_BROWSER_URL` for the [browser service](browser-without-vps.md). The VPS adapter cannot check website and amount, so wallet values are not handed to it.
-2. Open System → Wallet, choose a wallet code and add entries.
-
-Single secrets under a free name, such as `{{PIN}}` or `{{API_KEY}}`, stay under "More". They are bound to a browser session, not to a website. Prefer a wallet entry for sign-ins.
-
-## Checks
+Run with installed dependencies, Chromium and a disposable loopback PostgreSQL service. Set `ADMIN_DATABASE_URL` only for that test instance. The tests use synthetic values and local browser fixtures.
 
 ```sh
-node artifacts/api-server/scripts/check-wallet.mjs   # needs ADMIN_DATABASE_URL; run from artifacts/api-server
-node --test services/browser/test.mjs                 # website, frame, amount and redaction in a real browser
+(cd artifacts/api-server && node scripts/check-wallet.mjs --security --shared-db)
+node artifacts/api-server/scripts/check-daily-report-sql.mjs
+node artifacts/api-server/bench/regression/approval-sql.mjs
+node --test --test-concurrency=1 services/browser/test.mjs services/browser/wallet-security.test.mjs services/browser/wallet-guards.test.mjs
+(cd artifacts/lukas-ui && ../../node_modules/.bin/vitest run src/lib/wallet.test.ts src/pages/wallet.test.tsx src/lib/browser-view.test.ts --maxWorkers 1)
 ```

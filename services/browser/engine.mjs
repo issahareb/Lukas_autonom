@@ -44,13 +44,42 @@ const soon = (work, ms, otherwise) => Promise.race([work, new Promise(resolve =>
 const between = (value, low, high) => Math.min(high, Math.max(low, Number(value) || 0));
 
 /** Wallet values belong to one website. A look-alike address never gets them. */
-const onSite = (url, domain) => { try { const u = new URL(url); return u.protocol === 'https:' && (!domain || u.hostname === domain || u.hostname.endsWith(`.${domain}`)); } catch { return false; } };
+const onSite = (url, domain) => { try { const u = new URL(url); return u.protocol === 'https:' && !u.port && !u.username && !u.password && (!domain || u.hostname === domain); } catch { return false; } };
 /** Is exactly this amount on the page? 1234.5 may read 1.234,50 or 1,234.50; 24.95 inside 124.95 does not count. */
 export function showsAmount(text, cent) {
   const whole = String(Math.trunc(cent / 100)), rest = String(cent % 100).padStart(2, '0');
   const grouped = whole.replace(/\B(?=(\d{3})+$)/g, "[.,'’\\s]?");
   return new RegExp(`(?<![\\d]|\\d[.,'’])${grouped}${rest === '00' ? '(?:[.,](?:00|-|–))?' : `[.,]${rest}`}(?!\\d|[.,]\\d)`).test(String(text));
 }
+// Only an unambiguous final line with a supported currency qualifies for prefill.
+// Page text is not proof of settlement. Confirmation always belongs to the operator.
+export function reviewedTotal(text, cent, currency) {
+  if (!Number.isSafeInteger(cent) || cent < 1 || cent > 100_000_000 ||
+      !['EUR','GBP','USD','CHF'].includes(currency)) return false;
+  const lines = String(text).replace(/[\u00a0\u202f]/g, ' ').split(/\r?\n/).map(x => x.trim());
+  const totals = lines.filter(x => /(?:^|\s)(?:gesamt(?:betrag|summe|preis)?|endbetrag|zu zahlen|(?:grand )?total|amount due|order total)\b/i.test(x));
+  if (totals.length !== 1) return false;
+  // Ambiguous receipts and other currency amounts require manual review.
+  if (lines.some(x => x !== totals[0] && /(?:[€£$]|\b(?:EUR|USD|GBP|CHF)\b|\d[.,]\d{2}\b)/i.test(x))) return false;
+  const m = /^(?:gesamt(?:betrag|summe|preis)?|endbetrag|zu zahlen|(?:grand )?total|amount due|order total)\s*:?\s*(?:(EUR|USD|GBP|CHF|€|£)\s*)?([0-9]+(?:[.,][0-9]{2})?)\s*(EUR|USD|GBP|CHF|€|£)?$/i.exec(totals[0]);
+  if (!m || Boolean(m[1]) === Boolean(m[3])) return false;
+  const unit = (m[1] || m[3]).toUpperCase();
+  const [whole, fraction='00'] = m[2].split(/[.,]/);
+  return (unit === '€' ? 'EUR' : unit === '£' ? 'GBP' : unit) === currency &&
+    Number(whole) * 100 + Number(fraction) === cent;
+}
+
+function allowedFrame(page, frame, entry) {
+  if (!frame || !onSite(page.url(), entry.domain)) return false;
+  if (frame === page.mainFrame()) return true;
+  if (!entry.rahmen || !entry.cent || frame.parentFrame() !== page.mainFrame()) return false;
+  try {
+    const providers = JSON.parse(process.env.LUKAS_WALLET_PAYMENT_FRAMES || '{}')[entry.domain];
+    const url = new URL(frame.url());
+    return Array.isArray(providers) && onSite(frame.url(), url.hostname) && providers.includes(url.origin);
+  } catch { return false; }
+}
+
 class Refused extends Error {}
 
 /** The element that receives keystrokes, also inside frames such as a payment form. */
@@ -135,6 +164,14 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       state.page = await state.context.newPage();
       await Promise.all(startupPages.map(page => page.close()));
       if (dir) {
+        state.guardFile = resolve(dir, 'wallet-guard');
+        try {
+          const marker = await readFile(state.guardFile, 'utf8');
+          state.privateView = true;
+          state.checkout = marker !== 'private';
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
         state.lastFile = resolve(dir, 'last-url.json');
         try { state.lastUrl = JSON.parse(await readFile(state.lastFile, 'utf8')); } catch {}
       }
@@ -169,7 +206,15 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
     return response?.status() ?? null;
   }
+  async function seal(state, checkout = false) {
+    // Persist only restrictions, never payment details. Apply before the first write.
+    state.privateView = true;
+    state.checkout ||= checkout;
+    if (state.guardFile) await writeFile(state.guardFile, state.checkout ? 'checkout' : 'private', { mode: 0o600 });
+  }
   async function snapshot(state, picture) {
+    // String substitution cannot cover splits, short values or transformed echoes.
+    if (state.privateView) return { url: '', titel: '', text: '[geschützt]', links: [], medien: [], felder: [], bild: null };
     const page = state.page;
     const data = await page.evaluate(() => ({
       titel: document.title, text: (document.body?.innerText || '').slice(0, 20000),
@@ -184,7 +229,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     let image = null;
     // A page can echo a filled secret anywhere, not only in password fields.
     // Suppress pictures for credential-bearing sessions; text is redacted below.
-    if (picture && !state.guarded && !state.secrets.size && !state.entered.size) image = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
+    if (picture && !state.secrets.size && !state.entered.size) image = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
     const url = page.url();
     if (state.lastFile && /^https?:/.test(url) && !state.entered.size && !state.secrets.size) await writeFile(state.lastFile, JSON.stringify(url), { mode: 0o600 });
     // Redact values before JSON escaping, without changing property names or image bytes.
@@ -236,12 +281,6 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     state.typed = value && value.length >= 3 ? value : null;
     if (state.typed) state.entered.add(state.typed);
   }
-  function protect(state, value) {
-    state.guarded = true;
-    // A three-digit card code would tear holes into every price on the page. It never shows up as text anyway.
-    if (value.length >= 4) state.secrets.add(value);
-    if (/^\d{12,19}$/.test(value)) for (const gap of [' ', '-']) state.secrets.add(value.replace(/(\d{4})(?=\d)/g, `$1${gap}`));
-  }
   /** "Germany" may be offered as DE, a month as 03. Value first, then label. */
   const choose = async (field, wanted) => { await field.selectOption({ value: wanted }, { timeout: 1500 }).catch(() => field.selectOption({ label: wanted }, { timeout: 1500 })); };
   async function apply(state, input) {
@@ -263,10 +302,14 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       // The operator picks an entry of the wallet. Its value travels from the vault to the page, not through the dashboard.
       case 'einsetzen': {
         const field = await focused(page), frame = await field?.ownerFrame();
-        if (!field || typeof input.wert !== 'string' || !input.wert || !onSite(page.url(), input.domain) || (!input.rahmen && !onSite(frame?.url(), input.domain)) || (input.passwort && await field.evaluate(e => e.type) !== 'password')) throw new Refused('Diese Daten gehören nicht zu dieser Seite.');
-        if (!input.offen) protect(state, input.wert);
-        if (await field.evaluate(e => e.tagName === 'SELECT')) { await choose(field, input.wert); break; }
-        await page.keyboard.press('Control+A'); await page.keyboard.type(input.wert.slice(0, 500)); state.typed = null;
+        if (!field || !input.domain || input.rahmen || typeof input.wert !== 'string' || !input.wert ||
+            !allowedFrame(page, frame, input) || (input.passwort && await field.evaluate(e => e.type) !== 'password'))
+          throw new Refused('Diese Daten gehören nicht zu dieser Seite.');
+        await seal(state);
+        if (!allowedFrame(page, await field.ownerFrame(), input)) throw new Refused('Ziel geändert.');
+        if (input.passwort && !(await field.evaluate(e => e.isConnected && e.type === 'password'))) throw new Refused('Passwortfeld fehlt.');
+        await field.fill(input.wert);
+        state.typed = null;
         break;
       }
       case 'waehle': await (await focused(page))?.selectOption({ index: between(input.index, 0, 300) }); break;
@@ -386,33 +429,55 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       });
       // Validate every placeholder before taking any action. An address line is no place for a password.
       for (const step of input.schritte) { if (guarded(step.url).length) throw new Error('Wallet-Daten gehören nicht in eine Adresse.'); for (const value of [step.url, step.text, step.wert]) if (value !== undefined) fill(value); }
+      if (state.checkout) return { ok:false, fehler:'Zahlung im geschützten Browser manuell abschließen. Neue Sitzung für weitere Aufträge verwenden.' };
       let payment = null;
-      const checkPayment = async () => {
-        if (!payment) return;
-        if (!onSite(state.page.url(), payment.domain)) throw new Refused(`Nicht bezahlt: Die Zahlung ist nur für ${payment.domain} freigegeben, geöffnet ist eine andere Seite.`);
-        if (!showsAmount(await state.page.evaluate(() => document.body?.innerText || ''), payment.cent)) throw new Refused('Nicht bezahlt: Der freigegebene Betrag steht nicht auf der Seite. Betrag prüfen und neu freigeben lassen.');
+      const checkPayment = async entry => {
+        if (!entry.domain || !onSite(state.page.url(), entry.domain)) throw new Refused('Nicht bezahlt: Die Zahlung ist nur für ' + entry.domain + ' freigegeben.');
+        if (payment && (entry.domain !== payment.domain || entry.cent !== payment.cent || entry.waehrung !== payment.waehrung)) throw new Refused('Zahlungsauftrag geändert.');
+        if (!reviewedTotal(await state.page.locator('body').innerText(), entry.cent, entry.waehrung))
+          throw new Refused('Nicht bezahlt: Der freigegebene Betrag steht nicht eindeutig mit Währung auf der Seite.');
       };
       const enter = async (selector, value, write) => {
         const locator = await target(state.page, selector);
-        for (const entry of guarded(value).map(name => wallet[name])) {
-          if (entry.cent) { payment = { domain: entry.domain, cent: entry.cent }; await checkPayment(); }
-          const frame = entry.rahmen ? null : await (await locator.elementHandle())?.ownerFrame();
-          if (!onSite(state.page.url(), entry.domain) || (frame && !onSite(frame.url(), entry.domain))) throw new Refused(entry.domain ? `Nicht ausgefüllt: Diese Daten gehören zu ${entry.domain}, geöffnet ist eine andere Seite.` : 'Nicht ausgefüllt: Die Verbindung zu dieser Seite ist nicht verschlüsselt.');
-          if (entry.passwort && await locator.evaluate(e => e.type) !== 'password') throw new Refused('Nicht ausgefüllt: Ein Passwort gehört nur in ein Passwortfeld.');
-          if (!entry.offen) protect(state, entry.wert);
+        const keys = guarded(value);
+        if (!keys.length) {
+          if (payment) throw new Refused('Zahlung manuell abschließen.');
+          return write(locator, fill(value));
         }
-        await write(locator, fill(value));
+        const name = keys[0], entry = wallet[name], isCard = name.startsWith('KARTE_');
+        if (keys.length !== 1 || value !== '{{' + name + '}}' || !entry.wert ||
+            (!isCard && payment) || (!entry.domain && !name.startsWith('ADRESSE_')))
+          throw new Refused('Wallet-Feld nicht eindeutig.');
+        if (isCard) await checkPayment(entry);
+        const field = await locator.elementHandle();
+        const frame = await field?.ownerFrame();
+        if (!allowedFrame(state.page, frame, entry))
+          throw new Refused('Nicht ausgefüllt: Diese Daten gehören zu ' + entry.domain + ', geöffnet ist eine andere Seite.');
+        const needsPassword = entry.passwort || name === 'PASSWORT';
+        if (needsPassword && await field.evaluate(e => e.type) !== 'password')
+          throw new Refused('Nicht ausgefüllt: Ein Passwort gehört nur in ein Passwortfeld.');
+        await seal(state, isCard);
+        if (isCard) { await checkPayment(entry); payment = entry; }
+        // Pin the checked node. Never re-resolve the selector or type into mutable keyboard focus.
+        if (interrupted() || !allowedFrame(state.page, await field.ownerFrame(), entry) ||
+            !await field.evaluate((e, pw) => e.isConnected && (!pw || e.type === 'password'), needsPassword))
+          throw new Refused('Ziel geändert.');
+        await write(field, entry.wert);
       };
       if (page.url() === 'about:blank' && input.schritte[0].art !== 'oeffne' && state.lastUrl) await navigate(page, state.lastUrl);
       const steps = [];
       for (const [index, step] of input.schritte.entries()) {
         if (interrupted()) { steps.push({ nummer:index+1, art:step.art, ok:false, info:'Nicht ausgeführt: Der Nutzer hat den Browser gerade übernommen.' }); break; }
         try {
+          if (payment && !['tippe','waehle','warte'].includes(step.art)) {
+            await checkPayment(payment);
+            throw new Refused('Zahlung nur durch den Nutzer im geschützten Browser abschließen.');
+          }
           switch(step.art) {
             case 'oeffne': status = await navigate(page, fill(step.url)); if (status >= 400) throw new Error(`HTTP ${status}`); break;
-            case 'klicke': { await checkPayment(); const popup = page.waitForEvent('popup', {timeout:1500}).catch(() => null); await (await target(page, step.wahl)).click(); const opened = await popup; if (opened) { state.page = opened; page = opened; await opened.waitForLoadState('domcontentloaded'); } break; }
+            case 'klicke': { const popup = page.waitForEvent('popup', {timeout:1500}).catch(() => null); await (await target(page, step.wahl)).click(); const opened = await popup; if (opened) { state.page = opened; page = opened; await opened.waitForLoadState('domcontentloaded'); } break; }
             case 'tippe': await enter(step.wahl, step.text, (field, value) => field.fill(value)); break;
-            case 'taste': if ((step.taste || 'Enter') === 'Enter') await checkPayment(); await state.page.keyboard.press(step.taste || 'Enter'); break;
+            case 'taste': await state.page.keyboard.press(step.taste || 'Enter'); break;
             case 'waehle': await enter(step.wahl, step.wert, choose); break;
             case 'lade_hoch': {
               const root = await realpath(resolve(dataDir,'uploads'));

@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { WALLET_TENANT } from "./wallet-scope";
 import { createHash } from "node:crypto";
 
 // Increment the built-in revision for changes to authorization semantics.
 // Operators can additionally invalidate grants with a new deployment epoch.
 // This value is fixed per process. Never accept it from a tool or HTTP caller.
 export const APPROVAL_REVISION = createHash("sha256").update(JSON.stringify([
-  "lukas-approval-v1",
+  "lukas-approval-v2", WALLET_TENANT,
   process.env.LUKAS_POLICY_REVISION?.trim() || "default",
   process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() || "docker",
   process.env.LUKAS_DIRECT_SSH_COMMANDS?.trim().toLowerCase() === "true",

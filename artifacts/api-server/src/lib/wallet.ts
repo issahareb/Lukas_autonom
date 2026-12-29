@@ -3,7 +3,9 @@
 import { randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { db, walletCodeTable as codes, walletTable as wallet, type WalletRow } from "@workspace/db";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { WALLET_TENANT, walletStamp } from "./wallet-scope";
+import { getDomain } from "tldts";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { libWalletMessages as localizedCopy } from "../locales/de";
 import { libWalletMessages as english } from "../locales/en";
@@ -26,13 +28,21 @@ export class WalletError extends Error { constructor(message: string, readonly s
 
 const short = z.string().trim().max(200);
 const secret = z.string().min(1).max(500);
-/** Two-part endings where a whole country could register. A password must not fit all of them. */
-const TOO_WIDE = /^(?:co|com|org|net|gov|ac|edu|or|ne)\.[a-z]{2}$/;
+const tenantRows = () => eq(wallet.tenantId, WALLET_TENANT);
+const ownRow = (id: number) => and(tenantRows(), eq(wallet.id, id));
+const ownCode = () => eq(codes.tenantId, WALLET_TENANT);
+
 export function websiteOf(raw: string): string | null {
-  let host = String(raw ?? "").trim().toLowerCase();
-  try { host = new URL(/^[a-z]+:\/\//.test(host) ? host : `https://${host}`).hostname; } catch { return null; }
-  host = host.replace(/^www\./, "").replace(/\.$/, "");
-  return /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(host) && !TOO_WIDE.test(host) ? host : null;
+  const name = String(raw ?? "").trim().toLowerCase();
+  if (!name || /[\\@\s]/.test(name)) return null;
+  try {
+    const url = new URL(name.includes("://") ? name : "https://" + name);
+    if (url.protocol !== "https:" || url.port || url.username || url.password) return null;
+    const host = url.hostname.replace(/\.$/, "");
+    if (!/^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(host)) return null;
+    // Leave the full host intact, including www. Reject shared hosting roots.
+    return getDomain(host, { allowPrivateDomains: true }) ? host : null;
+  } catch { return null; }
 }
 const domain = z.string().max(300).transform((value, ctx) => websiteOf(value) ?? (ctx.addIssue({ code: "custom", message: "domain" }), z.NEVER));
 const cardNumber = z.string().max(40).transform(value => value.replace(/[\s-]/g, "")).refine(value => /^\d{12,19}$/.test(value) && luhn(value));
@@ -41,7 +51,7 @@ const expiry = z.string().trim().transform((value, ctx) => {
   return found ? `${found[1].padStart(2, "0")}/${found[2]}` : (ctx.addIssue({ code: "custom", message: "ablauf" }), z.NEVER);
 });
 const account = z.strictObject({ art: z.literal("anmeldung"), titel: short.optional(), domain, benutzer: short.min(1), passwort: secret.optional(), erzeugen: z.boolean().optional(), sitzung: short.optional(), vonLukas: z.boolean().optional() });
-const card = z.strictObject({ art: z.literal("karte"), titel: short.optional(), inhaber: short.min(1), nummer: cardNumber.optional(), ablauf: expiry, pruefziffer: z.string().trim().regex(/^\d{3,4}$/).or(z.literal("")).optional() });
+const card = z.strictObject({ art: z.literal("karte"), titel: short.optional(), inhaber: short.min(1), nummer: cardNumber.optional(), ablauf: expiry, pruefziffer: z.literal("").optional() });
 const address = z.strictObject({ art: z.literal("adresse"), titel: short.optional(), vorname: short.min(1), nachname: short.min(1), firma: short.optional(), strasse: short.min(1), plz: short.min(1), ort: short.min(1), land: short.min(1), telefon: short.optional(), email: short.optional() });
 export const walletInput = z.discriminatedUnion("art", [account, card, address]);
 
@@ -62,7 +72,12 @@ export function strongPassword(): string {
 }
 
 type Values = Record<string, string>;
-const open = (row: WalletRow): Values => JSON.parse(decrypt(row.geheim)) as Values;
+const open = (row: WalletRow): Values => {
+  const values = JSON.parse(decrypt(row.geheim)) as Values;
+  // Older encrypted records may have a CVC. Never return or re-save it.
+  delete values.PRUEFZIFFER;
+  return values;
+};
 /** Column by column. The encrypted value must not slip into a list through a spread. */
 const shown = (row: WalletRow): WalletItem => ({
   id: row.id, art: row.art, titel: row.titel, domain: row.domain, sitzung: row.sitzung, anzeige: row.anzeige,
@@ -70,10 +85,10 @@ const shown = (row: WalletRow): WalletItem => ({
 });
 
 export async function listWallet(): Promise<WalletItem[]> {
-  return (await db.select().from(wallet).orderBy(asc(wallet.titel), asc(wallet.id))).map(shown);
+  return (await db.select().from(wallet).where(tenantRows()).orderBy(asc(wallet.titel), asc(wallet.id))).map(shown);
 }
 async function rowOf(id: number): Promise<WalletRow> {
-  const [row] = await db.select().from(wallet).where(eq(wallet.id, id)).limit(1);
+  const [row] = await db.select().from(wallet).where(ownRow(id)).limit(1);
   if (!row) throw new WalletError(localizedCopy.notFound, 404);
   return row;
 }
@@ -95,13 +110,12 @@ export async function saveWallet(raw: unknown, id?: number): Promise<WalletItem>
     values = { BENUTZER: input.benutzer, PASSWORT: passwort };
     site = input.domain; anzeige = input.benutzer; titel = input.titel || site;
     sitzung = before?.sitzung ?? (normalizeSession(input.sitzung || site.replace(/\./g, "-")) || null);
-    if (!before && !input.sitzung) for (let n = 2; (await db.select({ id: wallet.id }).from(wallet).where(eq(wallet.sitzung, sitzung!)).limit(1)).length; n++) sitzung = `${normalizeSession(site.replace(/\./g, "-")).slice(0, 55)}-${n}`;
+    if (!before && !input.sitzung) for (let n = 2; (await db.select({ id: wallet.id }).from(wallet).where(and(tenantRows(), eq(wallet.sitzung, sitzung!))).limit(1)).length; n++) sitzung = `${normalizeSession(site.replace(/\./g, "-")).slice(0, 55)}-${n}`;
   } else if (input.art === "karte") {
     const nummer = input.nummer ?? old.NUMMER;
     if (!nummer) throw new WalletError(localizedCopy.invalidCard);
-    // Leaving the code out keeps it. Emptying it removes it.
-    const code = input.pruefziffer ?? old.PRUEFZIFFER ?? "", [monat, jahr] = input.ablauf.split("/");
-    values = { INHABER: input.inhaber, NUMMER: nummer, ABLAUF: input.ablauf, MONAT: monat, JAHR: jahr, JAHR4: `20${jahr}`, ...(code ? { PRUEFZIFFER: code } : {}) };
+    const [monat, jahr] = input.ablauf.split("/");
+    values = { INHABER: input.inhaber, NUMMER: nummer, ABLAUF: input.ablauf, MONAT: monat, JAHR: jahr, JAHR4: `20${jahr}` };
     titel = input.titel || brand(nummer) || localizedCopy.card; anzeige = `•••• ${nummer.slice(-4)} · ${input.ablauf}`;
   } else {
     const all: Array<[string, string | undefined]> = [["VORNAME", input.vorname], ["NACHNAME", input.nachname], ["NAME", `${input.vorname} ${input.nachname}`], ["FIRMA", input.firma], ["STRASSE", input.strasse], ["PLZ", input.plz], ["ORT", input.ort], ["LAND", input.land], ["TELEFON", input.telefon], ["EMAIL", input.email]];
@@ -109,9 +123,9 @@ export async function saveWallet(raw: unknown, id?: number): Promise<WalletItem>
     for (const [name, value] of all) if (value) values[name] = value;
     titel = input.titel || `${input.vorname} ${input.nachname}`; anzeige = `${input.plz} ${input.ort}`;
   }
-  const row = { art: input.art, titel, domain: site, sitzung, anzeige, geheim: encrypt(JSON.stringify(values)), updatedAt: new Date() };
+  const row = { tenantId: WALLET_TENANT, revision: randomUUID(), art: input.art, titel, domain: site, sitzung, anzeige, geheim: encrypt(JSON.stringify(values)), updatedAt: new Date() };
   const [saved] = before
-    ? await db.update(wallet).set(row).where(eq(wallet.id, before.id)).returning()
+    ? await db.update(wallet).set(row).where(and(ownRow(before.id), eq(wallet.revision, before.revision))).returning()
     : await db.insert(wallet).values({ ...row, quelle: input.art === "anmeldung" && input.vonLukas ? "lukas" : "betreiber" }).onConflictDoNothing().returning();
   if (!saved) throw new WalletError(localizedCopy.exists, 409);
   logger.info({ id: saved.id, art: saved.art, neu: !before }, "Wallet entry saved");
@@ -119,7 +133,7 @@ export async function saveWallet(raw: unknown, id?: number): Promise<WalletItem>
 }
 export async function deleteWallet(id: number): Promise<void> {
   await rowOf(id);
-  await db.delete(wallet).where(eq(wallet.id, id));
+  await db.delete(wallet).where(ownRow(id));
   logger.info({ id }, "Wallet entry deleted");
 }
 
@@ -128,18 +142,18 @@ export async function deleteWallet(id: number): Promise<void> {
 const derive = promisify(scrypt) as (value: string, salt: Buffer, length: number) => Promise<Buffer>;
 const ATTEMPTS = 5, LOCK_MINUTES = 15;
 export async function walletCodeSet(): Promise<boolean> {
-  return (await db.select({ id: codes.id }).from(codes).limit(1)).length > 0;
+  return (await db.select({ id: codes.id }).from(codes).where(ownCode()).limit(1)).length > 0;
 }
 /** The attempt counts before the comparison, so parallel guesses cannot slip past the limit. */
 async function checkCode(given: unknown): Promise<void> {
   const counted = sql`(CASE WHEN ${codes.gesperrtBis} IS NULL THEN ${codes.fehlversuche} ELSE 0 END) + 1`;
   const [row] = await db.update(codes)
     .set({ fehlversuche: counted, gesperrtBis: sql`CASE WHEN ${counted} >= ${ATTEMPTS} THEN now() + make_interval(mins => ${LOCK_MINUTES}) END` })
-    .where(sql`${codes.id} = 1 AND (${codes.gesperrtBis} IS NULL OR ${codes.gesperrtBis} < now())`).returning();
+    .where(sql`${codes.tenantId} = ${WALLET_TENANT} AND ${codes.id} = 1 AND (${codes.gesperrtBis} IS NULL OR ${codes.gesperrtBis} < now())`).returning();
   if (!row) throw new WalletError(await walletCodeSet() ? localizedCopy.codeLocked : localizedCopy.codeMissing, await walletCodeSet() ? 429 : 409);
   const [salt, hash] = row.hash.split(":").map(part => Buffer.from(part, "base64url"));
   if (!timingSafeEqual(await derive(String(given ?? "").slice(0, 200), salt, 32), hash)) { logger.warn("Wallet code rejected"); throw new WalletError(localizedCopy.codeWrong, 403); }
-  await db.update(codes).set({ fehlversuche: 0, gesperrtBis: null }).where(eq(codes.id, 1));
+  await db.update(codes).set({ fehlversuche: 0, gesperrtBis: null }).where(and(ownCode(), eq(codes.hash, row.hash))).returning({ id: codes.id }).then(rows => { if (!rows.length) throw new WalletError(localizedCopy.codeWrong, 403); });
 }
 /** Set it once. Later only with the old code, or with the vault key from the server settings. */
 export async function setWalletCode(input: { neu: string; alt?: string; schluessel?: string }): Promise<void> {
@@ -150,10 +164,10 @@ export async function setWalletCode(input: { neu: string; alt?: string; schluess
     if (!timingSafeEqual(given, real)) throw new WalletError(localizedCopy.keyWrong, 403);
   } else {
     // Two first codes at the same moment: exactly one wins, the other needs the winner's code.
-    if ((await db.insert(codes).values({ id: 1, hash }).onConflictDoNothing().returning()).length) { logger.info("Wallet code set"); return; }
+    if ((await db.insert(codes).values({ tenantId: WALLET_TENANT, id: 1, hash }).onConflictDoNothing().returning()).length) { logger.info("Wallet code set"); return; }
     await checkCode(input.alt);
   }
-  await db.insert(codes).values({ id: 1, hash }).onConflictDoUpdate({ target: codes.id, set: { hash, fehlversuche: 0, gesperrtBis: null, updatedAt: new Date() } });
+  await db.insert(codes).values({ tenantId: WALLET_TENANT, id: 1, hash }).onConflictDoUpdate({ target: codes.tenantId, set: { hash, fehlversuche: 0, gesperrtBis: null, updatedAt: new Date() } });
   logger.info("Wallet code changed");
 }
 /** Values of one entry for the operator's eyes. No tool leads here. */
@@ -172,36 +186,43 @@ export async function changeWallet(id: number, raw: unknown, code: unknown): Pro
 // ── What the browser service receives ───────────────────────────────────────
 
 /** `domain` binds a value to a website, `rahmen` allows a payment provider's frame, `offen` is not redacted, `cent` binds a card to an amount. */
-export type WalletValue = { wert: string; domain?: string; rahmen?: true; offen?: true; passwort?: true; cent?: number };
-const payment = z.strictObject({ karte: z.number().int().positive(), haendler: domain, betrag: z.number().positive().max(1_000_000), waehrung: z.string().regex(/^[A-Z]{3}$/) });
+export type WalletValue = { wert: string; domain?: string; rahmen?: true; offen?: true; passwort?: true; cent?: number; waehrung?: string };
+const payment = z.strictObject({ karte: z.number().int().positive(), haendler: domain, betrag: z.number().min(0.01).max(1_000_000).refine(n => Math.round(n * 100) / 100 === n), waehrung: z.enum(["EUR", "USD", "GBP", "CHF"]) });
 const PLACEHOLDER = /\{\{([A-Z][A-Z0-9_]*)\}\}/g;
 export const placeholders = (steps: unknown): string[] => [...new Set([...JSON.stringify(steps ?? "").matchAll(PLACEHOLDER)].map(found => found[1]))];
 
 /** Only the values this plan really uses. Everything else stays in the vault. */
-export async function walletForPlan(input: Record<string, unknown>): Promise<Record<string, WalletValue>> {
+export async function walletForPlan(input: Record<string, unknown>, expected?: string | null): Promise<Record<string, WalletValue>> {
   const names = placeholders(input.schritte), result: Record<string, WalletValue> = {}, used = new Set<number>();
-  if (!names.length) return result;
-  const rows = await db.select().from(wallet);
+  if (!names.some(n => /^(?:PASSWORT$|BENUTZER$|ADRESSE_|KARTE_)/.test(n))) return result;
+  const rows = await db.select().from(wallet).where(tenantRows());
+  // Resolve only the exact snapshot for which the one-time approval was consumed.
+  if (expected !== undefined && expected !== walletStamp(rows)) throw new WalletError(localizedCopy.invalid, 409);
   const put = (row: WalletRow, prefix: string, rules: (name: string) => Omit<WalletValue, "wert">) => {
     let values: Values;
     try { values = open(row); } catch { logger.warn({ id: row.id }, "Wallet entry not readable"); return; }
     for (const [name, wert] of Object.entries(values)) if (names.includes(prefix + name)) { result[prefix + name] = { wert, ...rules(name) }; used.add(row.id); }
   };
   const own = rows.find(row => row.art === "anmeldung" && row.sitzung === normalizeSession(String(input.sitzung ?? "")));
+  if (own && (!own.domain || websiteOf(own.domain) !== own.domain)) throw new WalletError(localizedCopy.invalidDomain);
   if (own) put(own, "", name => ({ domain: own.domain!, ...(name === "PASSWORT" ? { passwort: true as const } : { offen: true as const }) }));
   if (names.some(name => name.startsWith("ADRESSE_"))) {
     const all = rows.filter(row => row.art === "adresse"), chosen = input.adresse === undefined && all.length === 1 ? all[0] : all.find(row => row.id === input.adresse);
     if (!chosen) throw new WalletError(all.length ? localizedCopy.whichAddress : localizedCopy.noAddress);
-    put(chosen, "ADRESSE_", () => ({ offen: true }));
+    const steps = Array.isArray(input.schritte) ? input.schritte : [];
+    const site = input.zahlung ? payment.safeParse(input.zahlung).data?.haendler :
+      steps[0]?.art === "oeffne" && /^https:\/\//i.test(steps[0].url) ? websiteOf(steps[0].url) : null;
+    if (!site) throw new WalletError(localizedCopy.invalidDomain);
+    put(chosen, "ADRESSE_", () => ({ domain: site }));
   }
   if (names.some(name => name.startsWith("KARTE_"))) {
     const order = payment.safeParse(input.zahlung);
     if (!order.success) throw new WalletError(localizedCopy.paymentMissing);
     const chosen = rows.find(row => row.art === "karte" && row.id === order.data.karte);
     if (!chosen) throw new WalletError(localizedCopy.noCard);
-    put(chosen, "KARTE_", () => ({ domain: order.data.haendler, rahmen: true, cent: Math.round(order.data.betrag * 100) }));
+    put(chosen, "KARTE_", () => ({ domain: order.data.haendler, rahmen: true, cent: Math.round(order.data.betrag * 100), waehrung: order.data.waehrung }));
   }
-  if (used.size) await db.update(wallet).set({ zuletztBenutzt: new Date() }).where(inArray(wallet.id, [...used])).catch(() => {});
+  if (used.size) await db.update(wallet).set({ zuletztBenutzt: new Date() }).where(and(tenantRows(), inArray(wallet.id, [...used]))).catch(() => {});
   return result;
 }
 /** One value for the field the operator has tapped during a takeover. */
@@ -209,8 +230,10 @@ export async function walletForField(id: number, field: string, code: unknown): 
   await checkCode(code);
   const row = await rowOf(id), wert = open(row)[field];
   if (!wert) throw new WalletError(localizedCopy.fieldMissing, 404);
-  await db.update(wallet).set({ zuletztBenutzt: new Date() }).where(eq(wallet.id, id));
-  return row.art === "anmeldung" ? { wert, domain: row.domain!, ...(field === "PASSWORT" ? { passwort: true } : { offen: true }) } : row.art === "karte" ? { wert, rahmen: true } : { wert, rahmen: true, offen: true };
+  // A tap alone carries no reviewed merchant, amount or address destination.
+  if (row.art !== "anmeldung" || !row.domain || websiteOf(row.domain) !== row.domain) throw new WalletError(localizedCopy.invalidDomain);
+  await db.update(wallet).set({ zuletztBenutzt: new Date() }).where(ownRow(id));
+  return { wert, domain: row.domain, ...(field === "PASSWORT" ? { passwort: true } : { offen: true }) };
 }
 
 // ── The tool ────────────────────────────────────────────────────────────────
@@ -220,14 +243,18 @@ const toolInput = z.discriminatedUnion("aktion", [
   z.object({ aktion: z.literal("neues_konto"), dienst: short.min(1), domain, benutzer: short.optional() }),
   z.object({ aktion: z.literal("benutzername"), id: z.number().int().positive(), benutzer: short.min(1) }),
 ]);
-export async function useWallet(raw: unknown, conversationId?: number, byTelephone = false): Promise<string> {
+export async function useWallet(raw: unknown, conversationId?: number, byTelephone = false, expected?: string | null): Promise<string> {
   const parsed = toolInput.safeParse(raw);
   if (!parsed.success) throw new Error(parsed.error.issues.some(issue => issue.path[0] === "domain") ? localizedCopy.invalidDomain : localizedCopy.invalidTool);
   const input = parsed.data;
   if (input.aktion === "benutzername") {
     const row = await rowOf(input.id);
     if (row.art !== "anmeldung") throw new Error(localizedCopy.notFound);
-    await db.update(wallet).set({ anzeige: input.benutzer, geheim: encrypt(JSON.stringify({ ...open(row), BENUTZER: input.benutzer })), updatedAt: new Date() }).where(eq(wallet.id, row.id));
+    const versions = await db.select({ id: wallet.id, revision: wallet.revision }).from(wallet).where(tenantRows());
+    if (!expected || expected !== walletStamp(versions)) throw new WalletError(localizedCopy.invalid, 409);
+    const changed = await db.update(wallet).set({ revision: randomUUID(), anzeige: input.benutzer, geheim: encrypt(JSON.stringify({ ...open(row), BENUTZER: input.benutzer })), updatedAt: new Date() })
+      .where(and(ownRow(row.id), eq(wallet.revision, row.revision))).returning({ id: wallet.id });
+    if (!changed.length) throw new WalletError(localizedCopy.invalid, 409);
     return localizedCopy.renamed(input.benutzer);
   }
   const items = await listWallet();
