@@ -99,6 +99,11 @@ root unter `/opt/lukas`. Eigene Einstellungen gehören dort in `lukas.env`.
 bash install.sh
 ```
 
+Der Standardbefehl setzt eine veröffentlichte stabile Version voraus. Fehlt sie,
+stoppt das Skript vor der Docker-Einrichtung. Nutze `LUKAS_REF=main bash install.sh`
+nur, wenn du bewusst den Entwicklungsstand installieren möchtest. Lade vor
+Updates das aktuelle Skript herunter. Ältere Skripte können automatisch `main` wählen.
+
 ### Erste Anmeldung und Fernzugriff
 
 1. Sichere den Anmeldetoken, den das Terminal einmal anzeigt. Halte ihn und `.env` geheim.

@@ -4,7 +4,7 @@ Versions follow `MAJOR.MINOR.PATCH`. Before 1.0 a minor version can change
 settings or behaviour. Each entry then says what to do. Published versions are
 listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 
-## 0.9.0 · not published yet
+## 0.9.0 · 2026-12-29
 
 The first version meant for installation outside the project. Everything before it
 was a development state, including the number 1.0.0 in `package.json`.
@@ -40,8 +40,9 @@ was a development state, including the number 1.0.0 in `package.json`.
   answer is asked for once more instead of ending in an error. See [Model routing](docs/model-routing.md).
 - **English approvals** in the chat, with the same rules as the German ones. See
   [Security model](docs/SECURITY-MODEL.md).
-- **Releases.** The installer selects the newest published version and does not
-  replace a newer installation with an older one.
+- **Releases.** The installer selects a published stable version and refuses
+  automatic downgrades. If no stable release is available, installation and
+  updates stop before Docker setup. Local rollback remains available.
 
 ### Known limits
 
@@ -57,6 +58,8 @@ was a development state, including the number 1.0.0 in `package.json`.
   setting you saved earlier is kept, so check it if it was off before.
 - A Google app that you registered for the plugin page needs a second redirect URI,
   `/api/lukas/mcp/callback`, before Gmail, Calendar and Drive work in chats.
-- An installation that followed `main` can be newer than this version. The installer
-  then changes nothing. Keep using `LUKAS_REF=main` or wait for the next version.
+- Download the current installer. Older copies can fall back to `main` after a
+  withdrawal. If your installation is ahead of this release, wait for the next
+  version. An explicit `LUKAS_REF` bypasses the downgrade check. Use
+  `LUKAS_REF=main` only to follow development intentionally.
 - Take the backup described in [Updates and recovery](docs/operations/README.md#updates-and-recovery).

@@ -98,6 +98,11 @@ for root. Use `lukas.env` in that directory for your own settings.
 bash install.sh
 ```
 
+The default command requires a published stable release. If none is available,
+the installer stops before setting up Docker. For a deliberate development
+install only, use `LUKAS_REF=main bash install.sh`. Download a fresh copy of the
+script before updating. Older scripts can select `main` automatically.
+
 ### First sign-in and remote access
 
 1. Save the login token shown once in the terminal. Keep it and `.env` private.

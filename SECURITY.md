@@ -37,7 +37,9 @@ Read the [OWASP risk review, test instructions and installed npm inventory scope
 
 ## Supported versions
 
-Only the latest state of the default branch receives fixes.
+Fixes land on `main` and reach installations with the next
+[published version](https://github.com/issahareb/Lukas_autonom/releases). Older
+versions do not receive separate fixes.
 
 ---
 
@@ -78,4 +80,6 @@ Die [OWASP-Selbstprüfung](docs/engineering/SECURITY-REVIEW.md) erläutert die T
 
 ## Unterstützte Versionen
 
-Korrekturen gibt es nur für den aktuellen Stand des Standard-Branches.
+Korrekturen kommen in `main` und erreichen Installationen mit der nächsten
+[veröffentlichten Version](https://github.com/issahareb/Lukas_autonom/releases).
+Ältere Versionen erhalten keine eigenen Korrekturen.
