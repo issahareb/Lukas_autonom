@@ -9586,7 +9586,7 @@ export const getListReplyCorrectionsUrl = () => {
 }
 
 /**
- * Returns at most 96 current notes from existing assistant replies in the last 60 days. Paused notes remain visible to the operator.
+ * Returns at most 96 current notes from the last 60 days, given with a rating or typed in the dashboard chat. Paused notes remain visible to the operator.
  * @summary Read the personal corrections eligible for review
  */
 export const listReplyCorrections = async ( options?: Parameters<typeof customFetch>[1]): Promise<ListReplyCorrections200> => {
