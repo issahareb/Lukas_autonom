@@ -114,6 +114,12 @@ ENTERPRISE_KEY_PROVIDERS=none
 - For local use, start Ollama and run `ollama pull qwen3:4b`. Set `ENTERPRISE_ALLOWED_MODELS=local:qwen3:4b` and, on the same host, `LUKAS_LOCAL_BASE_URL=http://127.0.0.1:11434/v1`. For Docker Desktop check host access via `host.docker.internal`. Keep ports private. An active route policy requires HTTPS off loopback. See [local models](../../docs/local-models.md).
 - Omitted lists preserve legacy behavior. Recreate the service and test permissions after changes. Restrictions do not erase stored credentials. Drain work and remove and revoke obsolete credentials separately. Check operator accounts, SSO, other applications, public demos and telephony separately. Document recipients, approvals, retention and data flows before activation. Run `node --import tsx services/enterprise/access-policy.test.mjs` for offline checks.
 
+### Personal Google connections in the marketplace
+
+On standard installations, explicitly add `gmail` and/or `drive` to the approved plugin list. Preserve existing grants. The mail and knowledge permissions respectively control access. These previews are disabled in demo mode and when the list is omitted. Each organization keeps its dedicated database and plugin key. Each user has one connection per service. The previews never invoke a model or write Google data.
+
+Register the exact HTTPS `ENTERPRISE_URL` origin followed by `/api/plugins/google/callback` on a Google OAuth web client. Keep `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` server-side. Only request `gmail.metadata` and `drive.metadata.readonly`. Protect callback query parameters from logging. Review Google's restricted-scope requirements before launch. See [setup and test procedure](README.de.md#gmail-und-drive-im-plugin-marktplatz). After the Enterprise build, run `node services/enterprise/google-market.test.mjs` for offline isolation checks.
+
 ### Changing the model list
 
 After a restart the current deployment list controls the included base models.

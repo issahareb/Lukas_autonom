@@ -150,12 +150,22 @@ jobs:
           node --input-type=module -e 'import {portfolio} from "./artifacts/api-server/bench/business/portfolio.mjs"; console.log(JSON.stringify(portfolio))' > "$RUNNER_TEMP/tasks.json"
           python3 -B artifacts/api-server/bench/business/check-gold.py "$RUNNER_TEMP/tasks.json"
 
+      - name: Prepare system video tools for offline media tests
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
       - name: Untrusted sources, approval scopes and restart isolation
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: |
           node artifacts/api-server/scripts/check-source-marks.mjs
           node artifacts/api-server/bench/regression/approval-sql.mjs
+          node artifacts/api-server/bench/regression/dispatch-guards.mjs
+          node --test artifacts/api-server/bench/regression/outbound-data.test.mjs
+          node artifacts/api-server/bench/regression/security-events.mjs
           node artifacts/api-server/bench/regression/host-command-policy.mjs
           node artifacts/api-server/bench/regression/delivery-sql.mjs
           node artifacts/api-server/bench/regression/live-actions.mjs
@@ -177,6 +187,7 @@ jobs:
           node --import tsx artifacts/api-server/bench/regression/receipt-claims.mjs
           node --import tsx artifacts/api-server/bench/regression/typed-receipts.mjs
           node --import tsx artifacts/api-server/bench/regression/message-confirmation.mjs
+          node --import tsx artifacts/api-server/bench/regression/dispatch-language.mjs
           node artifacts/api-server/bench/regression/message-channel.mjs
           node artifacts/api-server/bench/regression/sms-delivery.mjs
           node artifacts/api-server/bench/regression/sms-submission.mjs
@@ -204,7 +215,12 @@ jobs:
           node --import tsx artifacts/api-server/bench/regression/business-calendar.mjs
           node --import tsx artifacts/api-server/bench/regression/mail-coverage.mjs
           node artifacts/api-server/bench/regression/mail-delivery.mjs
-          node artifacts/api-server/bench/regression/attachment-scope.mjs
+          command -v ffmpeg
+          command -v ffprobe
+          LUKAS_TEST_VIDEO=1 node artifacts/api-server/bench/regression/attachment-scope.mjs
+          FFMPEG_BIN="$(command -v ffmpeg)" LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs scripts/video-modes.test.mjs scripts/attachment-video.test.mjs scripts/media-capacity.test.mjs
+          node --import tsx --test artifacts/api-server/bench/regression/media-export.test.mjs
+          node artifacts/api-server/bench/regression/media-export-sql.mjs
           node artifacts/api-server/bench/regression/workspace-evidence.mjs
           node artifacts/api-server/bench/regression/workspace-bridge.mjs
           node artifacts/api-server/bench/regression/workspace-clock.mjs
@@ -264,6 +280,21 @@ jobs:
         working-directory: artifacts/api-server
         run: node scripts/check-wallet.mjs
 
+      - name: Synthetic feedback transfer and company isolation
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+        run: |
+          bash -n scripts/ubuntu-readiness.sh
+          node services/enterprise/build.mjs
+          proof=$(mktemp -d)
+          node artifacts/api-server/bench/regression/company-rehearsal.mjs > "$proof/company.jsonl"
+          node artifacts/api-server/bench/regression/learning-transfer.mjs > "$proof/learning.jsonl"
+          node scripts/verify-readiness.mjs "$proof" smoke
+          if node scripts/verify-readiness.mjs "$proof" month 2>/dev/null; then
+            echo "Smoke evidence cannot establish a full month"
+            exit 1
+          fi
+          node artifacts/api-server/bench/regression/semantic-storage.mjs
       - name: Memory retrieval, stale facts and abstention
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
@@ -297,6 +328,7 @@ jobs:
           node services/enterprise/sso-server.test.mjs
           node services/enterprise/actions.test.mjs
           node services/enterprise/graph.test.mjs
+          node services/enterprise/google-market.test.mjs
           node services/enterprise/connector-contract.test.mjs
           node services/enterprise/connector-contract.test.mjs --local
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres node artifacts/api-server/bench/regression/connector-storage.mjs
@@ -309,6 +341,7 @@ jobs:
           fi
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node services/enterprise/backup.test.mjs
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres PATH="/usr/lib/postgresql/16/bin:$PATH" node lib/db/backup-probe.test.mjs
+          ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres PATH="/usr/lib/postgresql/16/bin:$PATH" node artifacts/api-server/bench/regression/video-storage.mjs
           ADMIN_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres ENTERPRISE_PG_BIN=/usr/lib/postgresql/16/bin node artifacts/api-server/bench/regression/archive-recovery.mjs --expanded
 
       - name: Phone memory on PostgreSQL
@@ -354,6 +387,13 @@ jobs:
 
       - name: Mobile dashboard workflows with local API fixtures
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs
+
+      - name: Shadow relay and browser panel with local fixtures
+        run: |
+          node --import tsx --test services/chatgpt/relay.test.mjs
+          (cd services/chatgpt && go vet ./... && go test -race ./...)
+          node --import tsx services/shadow/relay.test.mjs
+          node --test services/shadow/panel.test.mjs
 
       - name: Desktop, mobile and failure scenarios
         run: node artifacts/lukas-ui/scripts/check-dashboard-audit.mjs

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readPolicy, enterpriseDeveloper } from "../../lib/lukas-core/src/development/policy.ts";
 import { readProject, digest } from "../../lib/lukas-core/src/development/project.ts";
-import { railwayProvider } from "../../lib/lukas-core/src/development/railway.ts";
+import { railwayProvider, railwayCommandProvider } from "../../lib/lukas-core/src/development/railway.ts";
 import { BUILD, CHECK, DOCKERFILE, RUNNER, parseVerdict } from "../../lib/lukas-core/src/development/runner.ts";
 import { policy, sample, sampleImage } from "./fixture.mjs";
 
@@ -260,4 +260,48 @@ test("verify the actual environment has no service instances before exposing any
     );
     await assert.rejects(provider.preflight(signal), code);
   }
+});
+
+test("railway command input cannot alter the outer shell and unexpected guest settings block execution", async () => {
+  const script = "printf '%s' 'spaces & $(example)'";
+  let writes = 0, executions = 0;
+  const box = {
+    ...info,
+    files:{write:async (path, body, options) => {
+      assert.equal(path,"/tmp/lukas-command.sh");
+      assert.equal(body,script);
+      assert.equal(options.mode,0o600);
+      writes++;
+    }},
+    exec:async (outer, options) => {
+      assert.ok(!outer.includes(script));
+      assert.ok(!outer.includes(token));
+      for (const flag of ["--network=none","--user=65534:65534","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--rm","@sha256:"]) {
+        assert.ok(outer.includes(flag));
+      }
+      assert.equal(options.timeoutSec,30);
+      executions++;
+      return {exitCode:0,stdout:"synthetic",stderr:""};
+    },
+  };
+  const loader = async () => ({ Sandbox:{
+    list:async () => [],
+    create:async options => {
+      assert.equal(options.networkIsolation,"ISOLATED");
+      assert.equal(options.destroyAfterIdleMinutes,5);
+      assert.equal(options.environmentId,environmentId);
+      assert.deepEqual(options.resources,{cpu:1,memoryGB:2});
+      return box;
+    },
+  }});
+  const provider = railwayCommandProvider(policy, loader, scope);
+  await provider.preflight(signal);
+  const guest = await provider.create();
+  assert.equal((await guest.run(script, 30, signal)).stdout,"synthetic");
+  for (const bad of [{networkIsolation:"PUBLIC"},{environmentId:"other"},{domains:["foreign"]},{status:"SLEEPING"},{destroyAfterIdleMinutes:0}]) {
+    Object.assign(box, info, bad);
+    await assert.rejects(guest.run(script, 30, signal));
+  }
+  assert.equal(writes,1);
+  assert.equal(executions,1);
 });

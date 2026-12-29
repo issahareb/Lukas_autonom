@@ -201,6 +201,7 @@ function AiConnectionsCard() {
     <Card>
       <p className="font-semibold flex items-center gap-2"><Wand2 size={16} /> {t("AI connections")}</p>
       <p className="mb-4 text-sm text-muted-foreground">{t("By signing in, with your own key or locally. Keys are verified and stored encrypted only.")}</p>
+      <a className="block rounded-xl border mb-4 p-3 font-medium" href={import.meta.env.BASE_URL+"chatgpt"}>{t("ChatGPT plan")} →</a>
       <AiConnect kompakt />
     </Card>
   );

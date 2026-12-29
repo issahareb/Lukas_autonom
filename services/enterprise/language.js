@@ -3,6 +3,17 @@
 // German source labels double as keys. Keep user documents, model answers,
 // identifiers and input values out of the translation path.
 const enterpriseEnglish = {
+  "Meine Google-Konten": "My Google accounts",
+  "Mit Google verbinden": "Connect with Google",
+  "Absender und Betreff der letzten sechs E-Mails im Posteingang. Keine Nachrichtentexte oder Anhänge.": "Sender and subject of up to six inbox messages. No message bodies or attachments.",
+  "Namen und Änderungszeiten von bis zu zwölf Dateien. Keine Dateiinhalte.": "Names and modification times of up to twelve files. No file contents.",
+  "Vorschau laden": "Load preview",
+  "Keine aktuellen Einträge.": "No recent entries.",
+  "Diese Verbindung ist für dein Konto derzeit nicht verfügbar.": "This connection is currently unavailable for your account.",
+  "Nach der Rückkehr von Google erneut mit demselben Zugangsschlüssel anmelden.": "After returning from Google, sign in again with the same access key.",
+  "Google-Verbindung gespeichert.": "Google connection saved.",
+  "Google-Verbindung fehlgeschlagen. Prüfe deinen Zugang und versuche es erneut.": "Google connection failed. Check your access and try again.",
+  "Zugang in L.U.K.A.S. entfernen? Die Freigabe bei Google kannst du separat widerrufen.": "Remove access in L.U.K.A.S.? You can revoke access at Google separately.",
   "Von deiner Organisation deaktiviert": "Disabled by your organization",
   "Externer Zugriff ist deaktiviert. Bitte vor der Einrichtung die Administration um Freigabe.": "External access is off. Ask your administrator to approve this connection before setup.",
   "Wähle ein freigegebenes eigenes Modell oder bitte die Administration, ein Modell einzurichten.": "Select an approved personal model or ask your administrator to configure a model.",

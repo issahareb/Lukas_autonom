@@ -33,6 +33,8 @@ import {
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
+import { PodStudio, initialPod } from "@/components/pod-studio";
+import { ModelImport } from "@/components/model-import";
 import { PageHeader } from "@/components/page-header";
 import { Error as ErrorValue } from "@/components/page";
 
@@ -137,6 +139,23 @@ function JobCard({ job }: { job: { id: number; requestId?: string | null; status
 }
 
 export default function Studio() {
+  const [direct, setDirect] = useState(() => !!initialPod());
+  const [cloudOpened, setCloudOpened] = useState(!direct);
+  const de = useLanguage().sprache === "de";
+  return <>
+    {direct && <div className="studio-links flex min-w-0 flex-col lg:h-full">
+      <PageHeader icon={Wand2} title="Studio" />
+      <ScrollArea className="lg:flex-1">
+        <div className="max-w-2xl py-5"><PodStudio onCloud={() => { setCloudOpened(true); setDirect(false); }} /></div>
+      </ScrollArea>
+    </div>}
+    {cloudOpened && <div style={{ display: direct ? "none" : "contents" }}>
+      <CloudStudio openPod={() => setDirect(true)} podLabel={de ? "Bildstudio auf RunPod" : "RunPod image studio"} />
+    </div>}
+  </>;
+}
+
+function CloudStudio({ openPod, podLabel }: { openPod: () => void; podLabel: string }) {
   const t = useT();
   const qc = useQueryClient();
   const [step, setStep] = useState<Step>("vision");
@@ -286,6 +305,8 @@ export default function Studio() {
 
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
+            <div className="flex flex-wrap gap-2"><Button type="button" onClick={openPod}><Image className="size-4" />{podLabel}</Button><ModelImport /></div>
+            <a className="inline-flex items-center gap-2 text-sm underline" href={import.meta.env.BASE_URL+"plugins?app=higgsfield"}>Higgsfield · {t("Manage connection")} <ExternalLink size={15}/></a>
             {catalogError && <>
               <ErrorValue text={t("Could not load the model catalog. Your draft is still here.")} />
               <Button variant="outline" onClick={() => setReload(n => n + 1)}>{t("Reload model catalog")}</Button>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, statfs } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { startProxy } from './proxy.mjs';
 import { createEngine } from './engine.mjs';
@@ -10,6 +10,11 @@ import { createEngine } from './engine.mjs';
 export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, port = Number(process.env.PORT || 8080), dataDir = process.env.BROWSER_DATA_DIR || '/data', engine: supplied } = {}) {
   if (!token || token.length < 32) throw new Error('LUKAS_BROWSER_TOKEN with at least 32 characters is required.');
   await mkdir(dataDir + '/uploads', {recursive:true,mode:0o700});
+  if (!supplied) {
+    // Surface inode exhaustion even when the volume still has free bytes.
+    const fs = await statfs(dataDir).catch(() => null);
+    if (fs) console.log(JSON.stringify({event:'browser_storage', freeInodes:fs.ffree, freeBytes:fs.bavail*fs.bsize}));
+  }
   const proxy = supplied ? null : await startProxy();
   const engine = supplied || createEngine(proxy.address().port,dataDir);
   await engine.ready(); // health only becomes green after a real Chromium/JS start

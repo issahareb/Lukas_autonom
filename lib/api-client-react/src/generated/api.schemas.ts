@@ -918,6 +918,80 @@ export interface ErrorResponse {
   error: string;
 }
 
+export type BrowseRegistryBody = {
+  /** @maxLength 80 */
+  search: string;
+  cursor?: string;
+};
+
+export type SetPersonalProviderBody = {
+  /** @minimum 0 */
+  revision: number;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+} | {
+  /** @minimum 0 */
+  revision: number;
+  version: string;
+  developerToken: string;
+  manager?: string;
+} | {
+  /** @minimum 0 */
+  revision: number;
+  version: string;
+} | {
+  /** @minimum 0 */
+  revision: number;
+  remove: true;
+};
+
+export type ConnectPersonalPluginBody = {
+  key?: string;
+  account?: string;
+};
+
+export type DisconnectPersonalPluginBody = {
+  revision: number;
+};
+
+export type ReadPersonalPluginBody = { [key: string]: unknown };
+
+export type ReviewPersonalPluginBodyPlanOperation = typeof ReviewPersonalPluginBodyPlanOperation[keyof typeof ReviewPersonalPluginBodyPlanOperation];
+
+
+export const ReviewPersonalPluginBodyPlanOperation = {
+  pause: 'pause',
+  resume: 'resume',
+  watch: 'watch',
+  budget: 'budget',
+} as const;
+
+export type ReviewPersonalPluginBodyPlan = {
+  id: string;
+  operation: ReviewPersonalPluginBodyPlanOperation;
+  /** @nullable */
+  cents: number | null;
+};
+
+export type ReviewPersonalPluginBody = {
+  revision: number;
+  plan: ReviewPersonalPluginBodyPlan;
+};
+
+export type ConfirmPersonalPluginBody = {
+  nonce: string;
+};
+
+export type AcknowledgePersonalPluginBody = {
+  event: string;
+  checked: true;
+};
+
+export type UnwatchPersonalPluginBody = {
+  revision: number;
+};
+
 export type GetScheduledCallbacks200ItemStatus = typeof GetScheduledCallbacks200ItemStatus[keyof typeof GetScheduledCallbacks200ItemStatus];
 
 
@@ -1848,6 +1922,23 @@ bot?: string;
 limit?: number;
 };
 
+export type ExportPrivateMediaBody = {
+  format: 'mp3' | 'm4a' | 'mp4' | 'original';
+  authorized: true;
+  /**
+     * @maxLength 8192
+     * @pattern ^https:[/][/]
+     */
+  url: string;
+} | {
+  format: 'mp3' | 'm4a' | 'mp4' | 'original';
+  authorized: true;
+  /** @minimum 1 */
+  conversationId: number;
+  /** @minimum 1 */
+  attachmentId: number;
+};
+
 export type UploadAttachmentsBody = {
   /** @maxItems 5 */
   files: (Blob | File)[];
@@ -1906,6 +1997,12 @@ export type CreateMcpServerBody = {
   name: string;
   /** @maxLength 500 */
   url: string;
+} | {
+  registry: {
+  name: string;
+  version: string;
+  url: string;
+};
 };
 
 export type UpdateMcpServerBodyRiskTier = typeof UpdateMcpServerBodyRiskTier[keyof typeof UpdateMcpServerBodyRiskTier];

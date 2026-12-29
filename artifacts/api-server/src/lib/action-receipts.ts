@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libActionReceiptsMessages as localizedCopy } from "../locales/de";
+import { dispatchCues, aboutAnotherObject, separateMessages, type MessageChannel } from "./dispatch-language";
 import { isFailure as failed } from "./tool-result";
 import type { ReceiptBook, Receipt } from "@workspace/lukas-core/agent/effect-receipt";
 import { unconfirmedObservation } from "./workspace-evidence";
@@ -16,6 +17,7 @@ type Action =
   | "plane_rueckruf"
   | "delivery"
   | "read_sms"
+  | "read_email"
   | "cancel_callback"
   | "order"
   | "clickup";
@@ -93,22 +95,10 @@ const claims: Claim[] = [
     description: "ein Rückruf sei abgesagt",
   },
   {
-    action: "email_send",
-    de: /\b(e-?mail|mail|antwort an)\b.{0,160}\b(gesendet|versendet|verschickt|abgeschickt|rausgegangen|ist raus)\b|\b(gesendet|versendet|verschickt|abgeschickt)\b.{0,40}\b(e-?mail|mail)\b/i,
-    en: /\b(?:sent|emailed)\b.{0,100}\b(?:e-?mail|mail)\b|\b(?:e-?mail|mail)\b.{0,160}\b(?:sent|went out)\b|\b(?:I|we)(?:'ve| have)? emailed\b/i,
-    description: localizedCopy.claimsEmailHasBeenSent,
-  },
-  {
     action: "delivery",
     de: /\b(e-?mail|mail|sms)\b.{0,160}\bzugestellt\b/i,
     en: /\b(e-?mail|mail|sms|text message)\b.{0,160}\bdelivered\b|\bdelivered\b.{0,40}\b(e-?mail|mail|sms|text message)\b/i,
     description: localizedCopy.claimsMessageDelivered,
-  },
-  {
-    action: "send_sms",
-    de: /\bsms\b.{0,100}\b(gesendet|versendet|versandt|abgesendet|verschickt|abgeschickt|ist raus)\b/i,
-    en: /\b(?:sms|text message)\b.{0,100}\bsent\b|\bsent\b.{0,40}\b(?:sms|text message)\b/i,
-    description: localizedCopy.claimsSmsSent,
   },
   {
     action: "ruf_an",
@@ -133,23 +123,24 @@ function statements(text: string): string[] {
   // Do not split honorifics, initials or addresses. Keep negations local.
   return text
     .split(
-      /(?<!\b(?:[A-ZÄÖÜ]|Hr|Fr|Dr|Mr|Mrs|Nr|bzw|ca|St|z\.B)\.)(?<=[.!?])\s+|\n{2,}|;\s+|,\s+(?:but|aber|jedoch)\s+/,
+      /(?<!\b(?:[A-ZÄÖÜ]|Hr|Fr|Dr|Mr|Mrs|Nr|bzw|ca|St|z\.B)\.)(?<=[.!?])\s+|\n{2,}|;\s+|,?\s+(?:but|aber|jedoch)\s+|,\s+(?=(?:not (?:the |your )?|(?:die |eine? )?)(?:e-?mail|mail|sms|text message)\b)/i,
     )
+    .flatMap(separateMessages)
     .map((s) => s.trim())
     .filter(Boolean);
 }
 
 function addresses(text: string): string[] {
-  return (text.match(/[^\s,;<>()[\]"|@]+@[^\s,;<>()[\]"|@]+/g) ?? []).map((address) =>
-    address.replace(/[.!?]+$/, "").toLowerCase(),
-  );
+  return text.split(/[\s,;<>()[\]"|]+/)
+    .filter((token) => /^[^@]+@[^@]+$/.test(token))
+    .map((token) => token.replace(/[.!?:]+$/, "").toLowerCase());
 }
 
 function matchesRecipient(statement: string, accepted: string): boolean {
   const targets = addresses(statement);
   // A person's name cannot safely be inferred from a mailbox. "an email"
   // is an English article, not the German preposition introducing a recipient.
-  if (!targets.length) return !/\b(?:to|an(?!\s+e-?mail\b)|emailed)\s+\S/i.test(statement);
+  if (!targets.length) return !/\b(?:to(?!\s+(?:the )?(?:provider|gateway|server|recipient)\b)|an(?!\s+(?:e-?mail|sms|den anbieter)\b)|emailed)\s+\S/i.test(statement);
   const recipients = new Set(addresses(accepted));
   return targets.every((target) => recipients.has(target));
 }
@@ -158,6 +149,7 @@ function confirms(action: Action, statement: string, outcome: ToolOutcome): bool
   if (
     action === "delivery" ||
     action === "read_sms" ||
+    action === "read_email" ||
     action === "clickup" ||
     action === "order" ||
     action === "cancel_callback" ||
@@ -198,7 +190,13 @@ function smsNumbers(statement: string): string[] {
 
 function smsMatches(statement: string, destination: string) {
   const digits = (s: string) => s.replace(/\D/g, "").replace(/^00/, "");
-  return smsNumbers(statement).every((number) => digits(number) === digits(destination));
+  const targets = smsNumbers(statement);
+  // A phone number alone cannot prove a named contact. The typed adapter
+  // knows the destination number, not an address-book alias.
+  if (!targets.length &&
+      /\b(?:sms|kurznachricht|text message)\s+(?:an|to)\s+(?!(?:den anbieter|the (?:customer|recipient|client|gateway|provider))\b)\p{L}|\btexted\s+(?!(?:(?:the |our |your )?(?:customer|client|recipient)|you|him|her|them)\b)\p{L}/iu.test(statement))
+    return false;
+  return targets.every((number) => digits(number) === digits(destination));
 }
 
 function phoneMatches(statement: string, destination: string) {
@@ -276,8 +274,8 @@ function matchingOrder(text: string, item: Extract<Receipt, { kind: "order" }>) 
   return valid && quantities.every((n) => Number(n.replace(",", ".")) === item.quantity);
 }
 
-function proven(action: Action, statement: string, book: ReceiptBook) {
-  const candidates = book.current().filter((item) => {
+function proven(action: Action, statement: string, receipts: readonly Receipt[], channel?: MessageChannel) {
+  const candidates = receipts.filter((item) => {
     switch (action) {
       case "order":
         return item.kind === "order" && matchingOrder(statement, item);
@@ -289,13 +287,14 @@ function proven(action: Action, statement: string, book: ReceiptBook) {
           ["accepted", "delivered"].includes(item.status) &&
           matchesRecipient(statement, item.destination)
         );
+      case "read_email":
       case "read_sms":
         // Even a confirmed handset delivery carries no read evidence.
         return false;
       case "delivery":
         return (
           item.status === "delivered" &&
-          (/\b(?:sms|text message)\b/i.test(statement)
+          (channel === "sms"
             ? item.kind === "sms" && smsMatches(statement, item.destination)
             : item.kind === "email" && matchesRecipient(statement, item.destination))
         );
@@ -321,6 +320,7 @@ function proven(action: Action, statement: string, book: ReceiptBook) {
 function normalized(statement: string) {
   return statement
     .normalize("NFKC")
+    .replace(/[\u2010-\u2015]/g, "-")
     .replace(/[*`\u200B-\u200D\uFEFF]|__|~~/g, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -353,157 +353,161 @@ function asserts(claim: Claim, statement: string) {
   return positive(claim.de, notCompletedDE) || positive(claim.en, notCompletedEN);
 }
 
-// Carry only a verified SMS destination, and only across neighboring
-// sentences in one answer. A fresh stream or a change of topic clears it.
-// The expanded subject is used for checking only.
-type SmsContext = { destination?: string };
-function withSmsSubject(statement: string, previous?: string): string {
-  if (!previous || statement.endsWith("?") || /\b(?:sms|text message|e-?mail)\b/i.test(statement))
+// An adjacent pronoun can refer to an outgoing message, but never grants
+// additional evidence. Preserve its channel and verified destination together.
+type MessageContext = { previous?: { channel: MessageChannel; destination: string } };
+type Matched = { action: Action; description: string; english: boolean; channel?: MessageChannel };
+
+function withMessageSubject(statement: string, previous: MessageContext["previous"]): string {
+  if (!previous || statement.endsWith("?") || /\b(?:sms|text message|e-?mail|mail)\b/i.test(statement))
     return statement;
+  const de = previous.channel === "sms" ? "SMS" : "E-Mail";
+  const en = previous.channel === "sms" ? "SMS" : "email";
   const expanded = statement
-    .replace(/^sie (?=(?:ist|wurde|war|kam|hat)\b)/i, "Die SMS ")
-    .replace(/^die zustellung (?=(?:ist|wurde|war|bestätigt)\b)/i, "Die SMS-Zustellung ")
-    .replace(/^(?:(?:der|die) (?:empfänger(?:in)?|kunde|kundin)|er|sie) hat sie\b/i, "Der Empfänger hat die SMS")
-    .replace(/^it (?=(?:has|was|is|reached|arrived)\b)/i, "The SMS ")
-    .replace(/^(?:the )?delivery (?=(?:was|is|has|confirmed)\b)/i, "SMS delivery ")
+    .replace(/^sie (?=(?:ist|wurde|war|kam|hat)\b)/i, "Die " + de + " ")
+    .replace(/^die zustellung (?=(?:ist|wurde|war|bestätigt)\b)/i, "Die " + de + "-Zustellung ")
+    .replace(/^(?:(?:der|die) (?:empfänger(?:in)?|kunde|kundin)|er|sie) hat sie\b/i, "Der Empfänger hat die " + de)
+    .replace(/^it (?=(?:has|was|is|reached|arrived)\b)/i, "The " + en + " ")
+    .replace(/^(?:the )?delivery (?=(?:was|is|has|confirmed)\b)/i, en + " delivery ")
     .replace(
       /^(?:the (?:customer|recipient|client)|he|she) ((?:has )?(?:received|got|read|opened)) it\b/i,
-      "The recipient $1 the SMS",
+      "The recipient $1 the " + en,
     );
-  return expanded === statement ? statement : expanded + " " + previous;
+  return expanded === statement ? statement : expanded + " " + previous.destination;
 }
 
-function* reviewedStatements(text: string, book: ReceiptBook | undefined, context: SmsContext) {
-  for (const raw of statements(text)) {
-    const statement = withSmsSubject(normalized(raw), context.destination);
-    context.destination = undefined;
-    const matches = claims.filter((claim) => asserts(claim, statement));
-    if (
-      book &&
-      /\b(?:sms|text message)\b/i.test(statement) &&
-      matches.some(({ action }) => action === "send_sms" || action === "delivery")
-    ) {
-      context.destination = proven("send_sms", statement, book)?.destination;
+function matchedClaims(statement: string): Matched[] {
+  const otherObject = aboutAnotherObject(statement);
+  const hits: Matched[] = [];
+  for (const claim of claims) {
+    if (otherObject && (messageClaims.includes(claim) || claim.action === "delivery")) continue;
+    if (asserts(claim, statement)) {
+      hits.push({
+        action: claim.action,
+        description: claim.description,
+        english: claim.en.test(statement),
+        channel: claim.action === "delivery"
+          ? (/\b(?:sms|text message)\b/i.test(statement) ? "sms" : "email")
+          : undefined,
+      });
     }
-    yield { raw, statement, matches };
+  }
+  if (otherObject) return hits;
+  for (const { channel, stage, english } of dispatchCues(statement)) {
+    const mail = channel === "email";
+    const action = stage === "delivery" ? "delivery"
+      : stage === "read" ? (mail ? "read_email" : "read_sms")
+      : mail ? "email_send" : "send_sms";
+    if (hits.some((hit) => hit.action === action && (!hit.channel || hit.channel === channel))) continue;
+    const description = stage === "delivery" ? localizedCopy.claimsMessageDelivered
+      : stage === "read" ? (mail ? localizedCopy.claimsEmailRead : localizedCopy.claimsSmsRead)
+      : mail ? localizedCopy.claimsEmailHasBeenSent : localizedCopy.claimsSmsSent;
+    hits.push({ action, description, english, channel });
+  }
+  return hits;
+}
+
+// Never interpolate a model-provided order description, recipient or link.
+function renderReceipt(item: Receipt, en: boolean): string {
+  switch (item.kind) {
+    case "order": {
+      const digits = minorScale(item.currency);
+      const amount = (item.amountMinor / 10 ** digits).toFixed(digits);
+      return (
+        (en ? "Order confirmed" : "Bestellung bestätigt") + " · " +
+        item.destination + " · " + item.quantity + " × " + item.sku +
+        " (" + item.unit + ") · " + amount + " " + item.currency + " · " + item.reference + "."
+      );
+    }
+    case "email":
+    case "sms": {
+      const label = item.kind === "email" ? (en ? "Email" : "E-Mail") : "SMS";
+      const state = item.status === "delivered"
+        ? (en ? " delivered" : " zugestellt")
+        : (en ? " accepted by provider" : " vom Anbieter angenommen");
+      return label + state + " · " + item.destination + ".";
+    }
+    case "call":
+      return (en ? "Call initiated" : "Anruf gestartet") + " · " + item.destination + ".";
+    case "callback":
+      return item.status === "cancelled"
+        ? (en ? "Callback cancelled." : "Rückruf storniert.")
+        : (en ? "Callback scheduled" : "Rückruf eingeplant") +
+          " · " + item.destination + " · " + item.due + ".";
+    case "clickup":
+      return (en ? "ClickUp task created" : "ClickUp-Aufgabe erstellt") + " · " + item.reference + ".";
   }
 }
 
-// Replace high-impact claims by facts from the adapter. Keep unrelated text
-// intact. Never interpolate a model-provided order description or link.
-function render(text: string, book?: ReceiptBook, context: SmsContext = {}) {
-  if (!book) return text;
-  let output = text;
-  for (const { raw: sentence, statement, matches } of reviewedStatements(text, book, context)) {
-    const verified: string[] = [];
-    for (const claim of matches) {
-      const item = proven(claim.action, statement, book);
-      if (!item) continue;
-      const en = claim.en.test(statement);
-      switch (item.kind) {
-        case "order": {
-          const digits = minorScale(item.currency);
-          const amount = (item.amountMinor / 10 ** digits).toFixed(digits);
-          verified.push(
-            (en ? "Order confirmed" : "Bestellung bestätigt") +
-              " · " +
-              item.destination +
-              " · " +
-              item.quantity +
-              " × " +
-              item.sku +
-              " (" +
-              item.unit +
-              ") · " +
-              amount +
-              " " +
-              item.currency +
-              " · " +
-              item.reference +
-              ".",
-          );
-          break;
-        }
-        case "email":
-        case "sms": {
-          const label = item.kind === "email" ? (en ? "Email" : "E-Mail") : "SMS";
-          const state =
-            item.status === "delivered"
-              ? en
-                ? " delivered"
-                : " zugestellt"
-              : en
-                ? " accepted by provider"
-                : " vom Anbieter angenommen";
-          verified.push(label + state + " · " + item.destination + ".");
-          break;
-        }
-        case "call":
-          verified.push((en ? "Call initiated" : "Anruf gestartet") + " · " + item.destination + ".");
-          break;
-        case "callback":
-          verified.push(
-            item.status === "cancelled"
-              ? en
-                ? "Callback cancelled."
-                : "Rückruf storniert."
-              : (en ? "Callback scheduled" : "Rückruf eingeplant") +
-                  " · " +
-                  item.destination +
-                  " · " +
-                  item.due +
-                  ".",
-          );
-          break;
-        case "clickup":
-          verified.push((en ? "ClickUp task created" : "ClickUp-Aufgabe erstellt") + " · " + item.reference + ".");
-          break;
-      }
-    }
-    if (verified.length) output = output.replace(sentence, () => [...new Set(verified)].join(" "));
-  }
-  return output;
-}
-
-/** A wording guard for common completion claims, not a general fact checker. */
-export function unsupportedClaims(answer: string, outcomes: ToolOutcome[], book?: ReceiptBook): string[] {
-  return missingClaims(answer, outcomes, book, {});
-}
-
-function missingClaims(
-  answer: string,
+// Check and render from a single set of adapter receipts. Do not select a
+// second receipt while rendering or fall back to raw prose if a check fails.
+// Preserve the positions of untouched clauses even when wording repeats.
+function reviewClaims(
+  text: string,
   outcomes: ToolOutcome[],
-  book: ReceiptBook | undefined,
-  context: SmsContext,
+  book?: ReceiptBook,
+  context: MessageContext = {},
 ) {
+  const receipts = book?.current() ?? [];
   const missing = new Set<string>();
-  if (unconfirmedObservation(answer)) missing.add("Unconfirmed file observation, excerpt or coordinates.");
-  for (const { statement, matches } of reviewedStatements(answer, book, context)) {
+  const output: string[] = [];
+  let cursor = 0;
+  let english = false;
+  const unconfirmed = unconfirmedObservation(text);
+  if (unconfirmed) missing.add("Unconfirmed file observation, excerpt or coordinates.");
+  for (const raw of statements(text)) {
+    const statement = withMessageSubject(normalized(raw), context.previous);
+    context.previous = undefined;
+    const matches = matchedClaims(statement);
+    const verified = new Set<string>();
+    const messages = new Set<Receipt>();
     for (const claim of matches) {
-      if (
-        book
-          ? !proven(claim.action, statement, book)
-          : !outcomes.some((item) => confirms(claim.action, statement, item))
-      ) {
+      if (!book && outcomes.some((item) => confirms(claim.action, statement, item))) continue;
+      const item = proven(claim.action, statement, receipts, claim.channel);
+      if (!item || !book?.valid(item)) {
         missing.add(claim.description);
+        if (claim.english) english = true;
+        continue;
       }
+      if (item.kind === "sms" || item.kind === "email") messages.add(item);
+      verified.add(renderReceipt(item, claim.english));
     }
+    if (messages.size === 1 && !missing.size) {
+      const [message] = messages;
+      if (message.kind === "sms" || message.kind === "email")
+        context.previous = { channel: message.kind, destination: message.destination };
+    }
+    const index = text.indexOf(raw, cursor);
+    if (index < 0) {
+      missing.add("Cannot match a claim to the original statement.");
+      break;
+    }
+    output.push(text.slice(cursor, index), verified.size ? [...verified].join(" ") : raw);
+    cursor = index + raw.length;
   }
-  return [...missing];
+  output.push(text.slice(cursor));
+  return { missing: [...missing], english, unconfirmed, text: missing.size ? "" : output.join("") };
+}
+
+export function unsupportedClaims(answer: string, outcomes: ToolOutcome[], book?: ReceiptBook): string[] {
+  return reviewClaims(answer, outcomes, book).missing;
 }
 
 /** Recheck the rendered answer and any fallback before showing either one. */
 export function checkFinalAnswer(text: string, outcomes: ToolOutcome[], draft = "", book?: ReceiptBook): string {
-  const missing = unsupportedClaims(text, outcomes, book);
-  if (!missing.length) return render(text, book);
-  if (draft.trim() && !unsupportedClaims(draft, outcomes, book).length) return render(draft, book);
-  if (unconfirmedObservation(text)) return "I could not verify the file reference, excerpt or image coordinates.";
-  if (claims.some((claim) => claim.en.test(normalized(text)) && missing.includes(claim.description))) {
+  const reviewed = reviewClaims(text, outcomes, book);
+  if (!reviewed.missing.length) return reviewed.text;
+  if (draft.trim() && text !== draft) {
+    const fallback = reviewClaims(draft, outcomes, book);
+    if (!fallback.missing.length) return fallback.text;
+  }
+  if (reviewed.unconfirmed) return "I could not verify the file reference, excerpt or image coordinates.";
+  if (reviewed.english) {
     return "I could not verify the reported action. Please check its status before trying again.";
   }
   return (
     localizedCopy.checkFinalAnswerAmMissingProofThat +
-    missing
+    reviewed.missing
       .map((claim) => claim.replace(localizedCopy.reportedSpeech, " ") + localizedCopy.joinCheckFinalWas)
       .join(localizedCopy.checkFinalAnswer) +
     localizedCopy.checkFinalAnswerPleaseCheckStatusBeforeRepetition
@@ -555,10 +559,10 @@ export function selectFinalAnswer(pieces: string[], lastRound: string): string {
 export function createVerifiedStream(book: ReceiptBook, send: (text: string) => void) {
   let pending = "",
     blocked = false;
-  const context: SmsContext = {};
+  const context: MessageContext = {};
   return {
     reset() {
-      context.destination = undefined;
+      context.previous = undefined;
       pending = "";
       blocked = false;
     },
@@ -577,11 +581,12 @@ export function createVerifiedStream(book: ReceiptBook, send: (text: string) => 
       if (!end) return;
       const part = pending.slice(0, end);
       pending = pending.slice(end);
-      if (missingClaims(part, [], book, { ...context }).length) {
+      const reviewed = reviewClaims(part, [], book, context);
+      if (reviewed.missing.length) {
         blocked = true;
         return;
       }
-      send(render(part, book, context));
+      send(reviewed.text);
     },
   };
 }

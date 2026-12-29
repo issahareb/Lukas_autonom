@@ -11,13 +11,16 @@ import { logger } from "./logger";
  * LUKAS_EXECUTION_BACKEND selects where commands run.
  * Docker opens an isolated container over SSH. Root inside the container
  * has internet access but no host mounts, host secrets or Docker socket.
+ * Railway uses a new isolated guest per command, without SSH or host fallback.
  * SSH runs directly on the remote host. Host mode runs locally.
  * Both direct modes require explicit trust in the configured environment.
  * Configure VPS_SSH_HOST, VPS_SSH_USER, VPS_SSH_KEY and VPS_SSH_PORT.
  * LUKAS_SANDBOX_IMAGE selects the container image.
  */
 
-export type ExecutionBackend = "docker" | "ssh" | "host";
+export type ExecutionBackend = "docker" | "railway" | "ssh" | "host" | "disabled";
+
+const DISABLED = "Command execution is disabled. No remote or local host will be used.";
 
 const IDLE_MS = 15 * 60 * 1000;
 const MAX_OUTPUT = 12000;
@@ -37,7 +40,7 @@ const lastUsed = new Map<string, number>();
 export function executionBackend(): ExecutionBackend {
   const value = (process.env.LUKAS_EXECUTION_BACKEND ?? "docker").trim().toLowerCase();
   if (value === "" || value === "docker") return "docker";
-  if (value === "ssh" || value === "host") return value;
+  if (value === "railway" || value === "disabled" || value === "ssh" || value === "host") return value;
   if (value === "e2b") {
     throw new Error(
       localizedCopy.executionBackendLukasExecutionBackendEB +
@@ -53,7 +56,7 @@ export function executionBackend(): ExecutionBackend {
  */
 export function isIsolatedBackend(): boolean {
   try {
-    return executionBackend() === "docker";
+    return ["docker", "railway"].includes(executionBackend());
   } catch {
     // Misconfiguration must never accidentally result in the lower level.
     return false;
@@ -70,7 +73,7 @@ function requireSshConfig(): { host: string; user: string; key: string; port: nu
   }
   return {
     host: host.trim(),
-    user: process.env.VPS_SSH_USER?.trim() || "root",
+    user: process.env.VPS_SSH_USER?.trim() || "lukas-sandbox",
     key: key.trim().replace(/\\n/g, "\n") + "\n",
     port: Number(process.env.VPS_SSH_PORT ?? 22),
   };
@@ -146,6 +149,7 @@ export function sshExec(
   timeoutMs: number,
   stdin?: string,
 ): Promise<{ stdout: string; stderr: string; code: number }> {
+  if (["disabled", "railway"].includes(executionBackend())) return Promise.reject(new Error(DISABLED));
   const cfg = requireSshConfig();
 
   /*
@@ -359,11 +363,17 @@ export async function executeCommand(
   conversationId: number,
   command: string,
   timeoutSeconds = 60,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 280);
   const backend = executionBackend();
 
+  if (backend === "disabled") throw Error(DISABLED);
+  if (backend === "railway") {
+    const { runRailwayCommand } = await import("./railway-command");
+    return formatResult(await runRailwayCommand(command, timeout, signal), timeout);
+  }
   if (backend === "host") {
     return formatResult(await nsenterExec(command, timeout * 1000), timeout);
   }
@@ -389,6 +399,7 @@ export async function executeCommand(
 // The tool dispatcher handles approval. Check transport permissions again
 // just before contacting the remote host, including on the Docker backend.
 export async function executeOnHost(command: string, timeoutSeconds = 120): Promise<string> {
+  if (executionBackend() === "disabled") throw Error(DISABLED);
   if (directSshBlocked("execute_on_host")) throw new Error(DIRECT_SSH_DENIAL);
   if (!command.trim()) throw new Error(localizedCopy.executeCommandCommandMustNotEmpty);
   const timeout = Math.min(Math.max(timeoutSeconds, 1), 600);
@@ -400,6 +411,7 @@ export async function executeOnHost(command: string, timeoutSeconds = 120): Prom
 }
 
 export async function resetSandbox(conversationId: number): Promise<string> {
+  if (executionBackend() === "railway") return "Railway uses a fresh sandbox per command.";
   if (executionBackend() !== "docker") {
     return (
       localizedCopy.resetSandboxNoContainerActiveLukasExecution +
@@ -417,6 +429,7 @@ export async function resetSandbox(conversationId: number): Promise<string> {
  * is full — each conversation creates one.
  */
 export async function cleanupIdleSandboxes(): Promise<void> {
+  if (!isIsolatedBackend() || executionBackend() !== "docker") return;
   try {
     // Names instead of IDs: only by name can we find the container in lastUsed again.
     const list = await sshExec(
@@ -456,7 +469,7 @@ let cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
 export function startSandboxCleanup(): void {
   if (!process.env.VPS_SSH_HOST || !process.env.VPS_SSH_KEY) return;
-  if (!isIsolatedBackend()) return;
+  if (!isIsolatedBackend() || executionBackend() !== "docker") return;
   cleanupTimer = setInterval(() => {
     cleanupIdleSandboxes().catch(() => {});
   }, 10 * 60 * 1000);

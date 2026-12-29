@@ -10,7 +10,11 @@ function list(name, valid) {
   if (items.some(x => !valid.includes(x))) throw Error("Invalid " + name);
   return new Set(items);
 }
-const plugins = list("ENTERPRISE_ENABLED_PLUGINS", ["mail", "meeting", "project", "slack", "teams", "mcp"]);
+const legacy = ["mail", "meeting", "project", "slack", "teams", "mcp"];
+// Google connections require explicit enrollment, including on legacy installations.
+const plugins = process.env.ENTERPRISE_ENABLED_PLUGINS === undefined
+  ? new Set(legacy)
+  : list("ENTERPRISE_ENABLED_PLUGINS", [...legacy, "gmail", "drive"]);
 const providers = list("ENTERPRISE_KEY_PROVIDERS", ["openai", "google", "anthropic"]);
 export const pluginEnabled = kind => plugins.has(kind);
 export const keyEnabled = provider => providers.has(provider);

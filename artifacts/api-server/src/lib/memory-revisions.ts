@@ -7,7 +7,7 @@ import {
   privateKnowledgeAllowed,
 } from "@workspace/lukas-core/agent/knowledge-privacy";
 
-export const externalMemoryOrigins = new Set(["moltbook", "external"]);
+export const externalMemoryOrigins = new Set(["moltbook", "external", "import"]);
 const allowed = new Set(["personal", "project", "preference", "fact", "idea"]);
 
 /** A correction is conditional on the predecessor still being live. Both
@@ -56,12 +56,12 @@ export async function publishMemory(
       throw Error(
         "Memory changed or removed. Read its current version before editing.",
       );
-    const origin =
-      old && externalMemoryOrigins.has(old.category)
-        ? old.category
-        : external
-          ? "external"
-          : category;
+    // A correction may arrive in a clean chat. Preserve the predecessor's
+    // protection even when the new request proposes a trusted category.
+    const inherited = old && (externalMemoryOrigins.has(old.category) || old.category === "conversation");
+    const origin = old?.category === "moltbook"
+      ? "moltbook"
+      : external || inherited ? "external" : category;
     const [row] = await tx
       .insert(memories)
       .values({

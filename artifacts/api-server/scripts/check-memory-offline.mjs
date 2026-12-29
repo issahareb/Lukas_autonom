@@ -181,6 +181,30 @@ try {
   assert.ok(hits.some(h=>h.text.includes("second value") && h.text.includes("WIDERSPRÜCHLICH")));
   assert.ok(api.formatClaim({status:"retracted",observedAt:new Date(),confidence:0}).includes("ZURÜCKGEZOGEN"));
   console.log("PASS retraction, graph identity, one rendering per claim and explicit contradictions");
+  // The fake embedding only supplies meaning. No keyword, graph edge or
+  // recent copy can retrieve the old note after the candidate window fills.
+  await clear();
+  process.env.VOYAGE_API_KEY="offline-fixture";
+  let calls=0;
+  globalThis.fetch=async url=>{
+    assert.equal(url,"https://api.voyageai.com/v1/embeddings");
+    calls++;
+    return Response.json({data:[{embedding:[1,0]}]});
+  };
+  await storage.exec(`INSERT INTO lukas_memories(content,category,importance,embedding,created_at)
+    VALUES ('The automobile needs maintenance','fact',8,'[1,0]',now()-interval '1 day')`);
+  for (const [added,total] of [[0,0],[499,499],[1,500],[9500,10000]]) {
+    await storage.exec(`INSERT INTO lukas_memories(content,category,importance,embedding,created_at)
+      SELECT 'Piano '||i,'fact',5,'[0,1]',now() FROM generate_series(1,${added}) i`);
+    const match=await searchMemory("car repairs");
+    assert.ok(match.some(m=>m.text.includes("automobile")), "semantic recall behind "+total+" newer rows");
+  }
+  await storage.exec(`UPDATE lukas_memories SET gueltig_bis=now() WHERE content LIKE 'The automobile%';
+    INSERT INTO lukas_memories(content,category,importance,embedding)
+    VALUES ('Different dimensions','fact',7,'[1,0,0]'), ('Zero vector','fact',7,'[0,0]')`);
+  assert.deepEqual(await searchMemory("car repairs"),[]);
+  assert.equal(calls,5);
+  console.log("PASS semantic-only recall through 10,000 newer rows, retirement and dimension isolation");
 } finally {
   delete globalThis.__localMemoryDb;
   await storage.close();

@@ -50,6 +50,23 @@ try {
   process.env.LUKAS_ROUTE_POLICY = '{"private":[],"private":["openai:fixture"]}';
   assert.throws(() => checkRoute({provider:"openai",model:"fixture"}, "private"));
   delete process.env.LUKAS_ROUTE_POLICY;
+  process.env.LUKAS_MODEL_PRIVACY="restricted";
+  assert.throws(()=>checkRoute(local,"private",base));
+  process.env.LUKAS_ROUTE_POLICY=JSON.stringify({"*":["openai:fixture"],private:[["local:fixture",base]]});
+  assert.throws(()=>checkRoute({provider:"openai",model:"fixture"},"other"));
+  checkRoute(local,"private",base);
+  process.env.LUKAS_MODEL_PRIVACY="loopback";
+  assert.throws(()=>checkRoute({provider:"openai",model:"fixture"},"other"));
+  delete process.env.LUKAS_ROUTE_POLICY;
+  for (const endpoint of [undefined,"https://example.org/v1","http://127.0.0.1@example.org/","file:///tmp/test"])
+    assert.throws(()=>checkRoute(local,"private",endpoint));
+  for (const provider of ["voyage","openai-live","openai","higgsfield"])
+    assert.throws(()=>checkRoute({provider,model:"fixture"},"private",base));
+  checkRoute(local,"private",base);
+  checkRoute(local,"private","http://[::1]:11434/v1");
+  process.env.LUKAS_MODEL_PRIVACY="typo";
+  assert.throws(()=>checkRoute(local,"private",base));
+  delete process.env.LUKAS_MODEL_PRIVACY;
   for (const f of JSON.parse(readFileSync("bench/fixtures/routing.json", "utf8"))) {
     const actual = routeLukasModel({ userText: f.text, ...f }).profile;
     ok("Bestehender Fall: " + f.text.slice(0, 90) + " -> " + actual, [f.soll, ...(f.auchOk ?? [])].includes(actual));
@@ -174,8 +191,9 @@ try {
     // Dispatcher plus execution (since the action book two functions in a row).
     const start = source.indexOf("export async function executeLukasTool("), end = source.indexOf("\n}\n", source.indexOf("async function runToolImplementation(", start));
     assert.ok(start >= 0 && end > start);
-    const binding = source.indexOf("async function connectorFor(");
-    const bindingEnd = source.indexOf("\n}\n", binding);
+    const connectors = readLocalizedSource("src/lib/connector-discovery.ts");
+    const binding = connectors.indexOf("async function connectorFor(");
+    const bindingEnd = connectors.indexOf("\n}\n", binding);
     assert.ok(binding >= 0 && bindingEnd > binding);
     const toolEntry = join(dir, "tool-abort.mjs");
     await build({
@@ -190,7 +208,7 @@ try {
           'const canCacheRead = () => false; const readOnce = (_n, _i, load) => load(); const invalidateReads = () => {};',
           'const executeCommand = (...args) => globalThis.__abortExecute(...args);',
           'const resolveConnector = (...args) => globalThis.__resolveConnector(...args);',
-          source.slice(binding, bindingEnd + 3),
+          connectors.slice(binding, bindingEnd + 3),
           source.slice(start, end + 3),
         ].join("\n"), loader: "ts", resolveDir: process.cwd(),
       },
@@ -275,6 +293,54 @@ try {
   equal("Werkzeugbild behaelt beide Ergebnisse", withScreenshot.filter((m) => m.role === "tool").length, 2);
   process.env.LUKAS_CONTEXT_MAX_CHARS = "NaN";
   equal("Ungueltiges Kontextlimit", fitLukasContext(messages), messages);
+  reset();
+  const eu = "https://eu.openrouter.ai/api/v1";
+  const previousFetch = globalThis.fetch;
+  const sent = [];
+  let status = 200;
+  globalThis.fetch = async (url, init) => {
+    sent.push([String(url), init.redirect, init.headers.Authorization, JSON.parse(init.body).reasoning]);
+    return Response.json({ choices: [{ message: { content: "fixture" } }] }, { status });
+  };
+  try {
+    Object.assign(process.env, {
+      LUKAS_MODEL_PRIVACY: "europe", LUKAS_LOCAL_BASE_URL: base, LUKAS_LOCAL_API_KEY: "private",
+      OPENROUTER_API_KEY: "regional", LUKAS_CROSS_PROVIDER: "true",
+      LUKAS_MODEL_FALLBACK_FAST: "openai:forbidden", LUKAS_MODEL_FAST: "local:vendor/model",
+    });
+    for (const bad of [base, undefined, "https://openrouter.ai/api/v1", eu + "?q=1", eu + "/other",
+      eu.replace("ai/", "ai.invalid/"), eu.replace("https:", "http:")])
+      assert.throws(() => checkRoute(local, "chat", bad));
+    for (const provider of ["openai","anthropic","google","openai-live","voyage","elevenlabs-tts","higgsfield"])
+      assert.throws(() => checkRoute({ ...local, provider }, "chat", eu));
+    process.env.LUKAS_ROUTE_POLICY = JSON.stringify({ chat: [["local:fixture", eu]] });
+    checkRoute(local, "chat", eu);
+    assert.throws(() => checkRoute(local, "enterprise", eu));
+    delete process.env.LUKAS_ROUTE_POLICY;
+    equal("European reply", (await call("fast", { effort: "high", fixedEffort: "high" })).content, "fixture");
+    equal("Regional key and reasoning", sent, [[eu + "/chat/completions", "error", "Bearer regional", { effort: "high" }]]);
+    status = 503;
+    await assert.rejects(call());
+    equal("No external fallback", globalThis.__requests, []);
+    equal("Only regional requests", sent.map(x => x[0]), Array(2).fill(eu + "/chat/completions"));
+    delete process.env.OPENROUTER_API_KEY;
+    await assert.rejects(call());
+    await assert.rejects(call("fast", { route: { ...directRoute("fast"), provider: "openai" }, providerKey: "custom" }));
+    equal("Missing regional key blocks before fetch", sent.length, 2);
+    status = 200;
+    process.env.OPENROUTER_API_KEY = "regional";
+    process.env.LUKAS_MODEL_PRIVACY = "local";
+    process.env.LUKAS_MODEL_FAST = "local:my-model";
+    await call();
+    equal("Local endpoint and separate credential", sent.at(-1).slice(0,3), [base + "/chat/completions", "error", "Bearer private"]);
+    for (const bad of ["", eu, "http://127.0.0.1@outside.test/v1", base+"?token", base+"#x"]) {
+      process.env.LUKAS_LOCAL_BASE_URL = bad;
+      await assert.rejects(call());
+    }
+    equal("No local escape", sent.length, 3);
+    process.env.LUKAS_MODEL_PRIVACY = "global";
+    checkRoute({provider:"openai",model:"fixture"}, "chat");
+  } finally { globalThis.fetch = previousFetch; }
   console.log("OK — " + checks + " Routing-/Kostenpruefungen: Profile, Request-Payloads, Fallback, Sperre, Politur, Buchhaltung, Kontext.");
 } finally {
   for (const k of Object.keys(process.env)) if (!(k in savedEnv)) delete process.env[k];

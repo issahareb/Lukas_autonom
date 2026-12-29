@@ -6,7 +6,7 @@ import { calendarRequest } from "./workspace-safety";
 import { checkSchedule, scheduleTool } from "./workspace-calendar";
 import { checkWorkspaceSubmission } from "./workspace-exports";
 import { needsObservation, checkObservation, observationTool } from "./workspace-evidence";
-import { workspaceFeedback, workspaceSchema, workspaceSchemas, workspaceTools } from "./workspace-tools";
+import { workspaceFeedback, workspaceSchema, workspaceSchemas } from "./workspace-tools";
 import { webSearch } from "./web-search";
 import { inputOnlyDraft, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
@@ -18,10 +18,11 @@ import { recordEmotion } from "./emotion-engine";
 import { queryRows } from "./vps-db";
 import { searchEmails, readEmail, sendEmail, checkEmailSetup } from "./email";
 import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
-import { githubRequest, resolveGithubOwner, ownRepoRef } from "./github";
-import { createProposal, getProposal } from "./proposals";
+import { githubListRepos, githubReadPath, githubSearchCode, proposeCodeChange, readCodeProposal } from "./github-tools";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool, orderChannel } from "./mcp";
-import { reviewTool, type ConnectorReview } from "./mcp-contract";
+import type { ConnectorReview } from "./mcp-contract";
+import { connectorFor, mcpFindTool } from "./connector-discovery";
+export { mcpFindTool, mcpCallByName } from "./connector-discovery";
 import { submitOrder } from "./order-resolution";
 import type { ReceiptBook, RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
 import { runSubagent, subagentOverview, createSubagent, fixError } from "./subagents";
@@ -29,7 +30,8 @@ import { notifyOperator } from "./notify";
 import { startCall } from "./phone";
 import { phoneStatus } from "./phone-status";
 import { phoneContacts } from "./phone-contacts";
-import type { OwnerCallGrant } from "./owner-call-grant";
+import { singleTargetGrant, type OwnerCallGrant } from "./owner-call-grant";
+import { phoneNumber } from "./phone-number";
 import { errorGroups } from "./debug-log";
 import { usageOverview } from "./ai/model-client";
 import { logger } from "./logger";
@@ -114,218 +116,9 @@ async function getTradingStats(): Promise<string> {
   return lines.join("\n");
 }
 
-async function githubListRepos(): Promise<string> {
-  const repos = (await githubRequest("/user/repos?per_page=100&sort=updated")) as Array<{
-    full_name: string;
-    private: boolean;
-    description: string | null;
-    language: string | null;
-    updated_at: string;
-  }>;
-  if (repos.length === 0) return localizedCopy.githubListReposNoReposFound;
-  return repos
-    .map(
-      (r) =>
-        `- ${r.full_name}${r.private ? " (privat)" : ""}: ${r.description ?? localizedCopy.joinGithubListNoDescription} [${r.language ?? "?"}] — zuletzt aktualisiert ${r.updated_at}`,
-    )
-    .join("\n");
-}
-
-// Bound the amount of repository text added to the next model request.
-const GITHUB_READ_BUDGET = 18000;
-const GITHUB_MAX_PATHS = 6;
-
-/** A file or directory. The caller has already solved Owner and Branch. */
-async function readOnePath(
-  owner: string,
-  repo: string,
-  ref: string | null,
-  path: string,
-  budget: number,
-): Promise<string> {
-  const cleanPath = path.replace(/^\/+/, "");
-  const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
-  const url = `/repos/${owner}/${repo}/contents${cleanPath ? "/" + cleanPath.split("/").map(encodeURIComponent).join("/") : ""}${query}`;
-  const data = await githubRequest(url);
-
-  if (Array.isArray(data)) {
-    const entries = data as Array<{ type: string; name: string }>;
-    return (
-      `Verzeichnis ${cleanPath || "/"} in ${owner}/${repo}${ref ? ` (Branch ${ref})` : ""}:\n` +
-      entries.map((e) => `- ${e.type === "dir" ? "[dir] " : ""}${e.name}`).join("\n")
-    );
-  }
-
-  const file = data as { type: string; content?: string; encoding?: string };
-  if (file.type !== "file" || !file.content) {
-    throw new Error(localizedCopy.readOnePathNoFileContentAvailablePossibly);
-  }
-  const content = Buffer.from(file.content, file.encoding === "base64" ? "base64" : "utf-8").toString("utf-8");
-  return content.length > budget ? content.slice(0, budget) + localizedCopy.readOnePathAbbreviated : content;
-}
-
-/*
- * Multiple paths in one call. Before that, the tool read exactly one file, but understanding a repo
- * means looking at a dozen files — and each one cost a full lap through the model, the complete
- * prompt again. Two files were two-prompts, not two-propped files, and the files are fetched in
- * parallel and share a text budget: otherwise, the batch moves the cost from the prompt to the
- * result. An error on a file doesn’t tip the entire call — otherwise a single typo in the path would
- * throw away the other five results.
- */
-async function githubReadPath(repoInput: string, pathsValue: string[]): Promise<string> {
-  const { owner, repo } = await resolveGithubOwner(repoInput);
-  const ref = ownRepoRef(repo);
-
-  const list = (pathsValue.length > 0 ? pathsValue : [""]).slice(0, GITHUB_MAX_PATHS);
-  const proFile = Math.max(1500, Math.floor(GITHUB_READ_BUDGET / list.length));
-
-  if (list.length === 1) {
-    return await readOnePath(owner, repo, ref, list[0], GITHUB_READ_BUDGET);
-  }
-
-  const results = await Promise.all(
-    list.map(async (pathValue) => {
-      try {
-        return { pfad: pathValue, text: await readOnePath(owner, repo, ref, pathValue, proFile) };
-      } catch (err) {
-        return { pfad: pathValue, text: localizedCopy.resultsError(`${err instanceof Error ? err.message : String(err)}`) };
-      }
-    }),
-  );
-
-  return results
-    .map((e) => `───── ${e.pfad || "/"} ─────\n${e.text}`)
-    .join("\n\n");
-}
-
-/*
- * Lukas proposes a code change. consciously NO branch and NO pull request. Operator doesn’t want to
- * switch to GitHub for every little thing — the proposal ends up in the dashboard, in understandable
- * language, and is accepted, rejected or returned with a single click. Nothing is written here yet:
- * the proposal only goes to our own database. That’s why this tool call doesn’t need separate
- * approval — the decision in the dashboard IS approval, and two gates in a row would just be idle
- * without making anything more secure.
- */
-async function proposeCodeChange(
-  repoInput: string,
-  title: string,
-  summary: string,
-  reasoning: string,
-  files: Array<{ path: string; content: string }>,
-  conversationId?: number,
-): Promise<string> {
-  if (files.length === 0) throw new Error(localizedCopy.proposeCodeChangeNoFilesSpecified);
-  const proposal = await createProposal({
-    conversationId,
-    repo: repoInput,
-    title,
-    summary,
-    reasoning,
-    files,
-  });
-
-  return (
-    localizedCopy.proposeCodeChangeProposalNowBetreibersDashboardUnder(`${proposal.id}`) +
-    `Titel: ${title}\n` +
-    `Betroffene Dateien: ${files.map((f) => f.path).join(", ")}\n\n` +
-    localizedCopy.proposeCodeChangeNothingHasBeenChangedYet +
-    localizedCopy.proposeCodeChangeSendProposalBackComment +
-    localizedCopy.proposeCodeChangeTechnicalTermsWhatSaysWhy
-  );
-}
-
-/** A proposal decision and a GitHub merge are two separate observations. */
-async function readCodeProposal(input: Record<string, unknown>): Promise<string> {
-  const { id, path, offset = 0, checkGithub = false } = input;
-  if (Object.keys(input).some(k => !["id", "path", "offset", "checkGithub"].includes(k)) ||
-      typeof id !== "number" || !Number.isInteger(id) || id < 1 || id > 2147483647 ||
-      typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0 ||
-      (path === undefined ? offset !== 0 : typeof path !== "string" || !path.trim()) ||
-      typeof checkGithub !== "boolean") {
-    throw Error("Expected a positive proposal ID, optional exact path, character offset and checkGithub flag.");
-  }
-  const row = await getProposal(id);
-  if (!row) return JSON.stringify({ id, found: false });
-  const selected = path === undefined ? [] : row.files.filter(f => f.path === path);
-  if (path !== undefined && selected.length !== 1)
-    throw Error("Expected one exact stored proposal path.");
-  const file = selected[0];
-  if (file && offset > file.content.length) throw Error("Offset exceeds proposed file length.");
-  const end = file ? Math.min(file.content.length, offset + 8000) : 0;
-
-  // Never fetch a URL supplied by the model or follow a stored arbitrary link.
-  const match = row.pullRequestUrl?.match(/^https:\/\/github\.com\/([a-z0-9-]+)\/([a-z0-9_.-]+)\/pull\/([1-9]\d*)$/i);
-  let github = row.pullRequestUrl ? "not_checked" : "no_link_recorded";
-  if (checkGithub && row.pullRequestUrl) {
-    github = "unknown";
-    if (match && ![".", ".."].includes(match[2]) &&
-        [match[2], match[1] + "/" + match[2]].some(repo => repo.toLowerCase() === row.repo.toLowerCase())) {
-      try {
-        const pr = await githubRequest(`/repos/${match[1]}/${match[2]}/pulls/${match[3]}`) as {
-          state?: string; merged?: boolean; html_url?: string;
-        };
-        if (pr.html_url === row.pullRequestUrl && typeof pr.merged === "boolean") {
-          if (pr.merged) github = "merged";
-          else if (pr.state === "closed") github = "closed_unmerged";
-          else if (pr.state === "open") github = "open";
-        }
-      } catch {
-        // Keep the recorded decision usable when GitHub is unavailable.
-      }
-    }
-  }
-  return JSON.stringify({
-    id, found: true, repo: row.repo, decision: row.status, createdAt: row.createdAt, decidedAt: row.decidedAt,
-    title: row.title.slice(0, 300), summary: row.summary.slice(0, 2400),
-    reasoning: row.reasoning.slice(0, 1600), comment: row.comment?.slice(0, 1600),
-    previousAttemptFailed: row.status === "pending" && !!row.appliedResult,
-    branch: row.branchName, baseCommit: row.baseCommit, pullRequestUrl: match?.[0] ?? null, github,
-    files: row.files.slice(0, 30).map(f => ({ path: f.path.slice(0, 500), length: f.content.length })),
-    fileCount: row.files.length,
-    proposedFile: file && { path: file.path, offset, content: file.content.slice(offset, end),
-      nextOffset: end < file.content.length ? end : null },
-  });
-}
-
-async function githubSearchCode(repoInput: string, query: string): Promise<string> {
-  const { owner, repo } = await resolveGithubOwner(repoInput);
-  const q = `${query} repo:${owner}/${repo}`;
-  const data = (await githubRequest(`/search/code?q=${encodeURIComponent(q)}`)) as {
-    items: Array<{ path: string }>;
-  };
-
-  /*
-   * GitHub's code search ALWAYS searches only the default branch — unlike github_read_path, there is
-   * no ref parameter for this, that can't be avoided. For Lukas' own repo, the default branch is an
-   * old fossil without the actual code. Without this warning, "no hits" would look like proof that
-   * something does not exist — but it only means that the FALSE branch was searched. This is exactly
-   * what happened on 10.08.: a search for "transcribe" found nothing, although the transcription has
-   * been built into routes/lukas.ts for weeks.
-   */
-  const ownRef = ownRepoRef(repo);
-  let disclaimer = "";
-  if (ownRef) {
-    const repoInfo = (await githubRequest(`/repos/${owner}/${repo}`)) as {
-      default_branch: string;
-    };
-    if (repoInfo.default_branch !== ownRef) {
-      disclaimer =
-        localizedCopy.githubSearchCodeImportantSearchOnlySearchesBranch(`${repoInfo.default_branch}`) +
-        localizedCopy.githubSearchCodeGitHubRestrictionNotConfigurable +
-        localizedCopy.githubSearchCodeButNoHitsDoesNot(`${ownRef}`) +
-        localizedCopy.githubSearchCodeButJustDoesNotStand +
-        localizedCopy.githubSearchCodeCodeGithubReadPathConcrete +
-        localizedCopy.githubSearchCodeDirectoryListing;
-    }
-  }
-
-  if (!data.items || data.items.length === 0) return disclaimer + localizedCopy.githubSearchCodeNoHits;
-  return disclaimer + data.items.slice(0, 15).map((it) => `- ${it.path}`).join("\n");
-}
-
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -356,7 +149,7 @@ export async function executeLukasTool(
   // Keep the reviewed connector input private across asynchronous policy,
   // source and ledger checks. No external reference may mutate its meaning.
   const nativeReceipt = ["email_send","send_sms","ruf_an","plane_rueckruf","storniere_rueckruf"].includes(name);
-  if (nativeReceipt || name === "firmenwissen_speichern" || name === "mcp_call" || name.startsWith("mcp__")) input = structuredClone(input);
+  input = structuredClone(input);
   const plan = currentPlan();
   if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
@@ -364,10 +157,20 @@ export async function executeLukasTool(
   // Resolving a registration can wait for storage. Do not create an approval
   // if the caller cancelled while we were loading the connector.
   ctx.signal?.throwIfAborted();
-  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt, connector);
+  const phoneApprovalId = ctx.ownerDashboard && name === "ruf_an" ? ctx.phoneApprovalId : undefined;
+  const decision = await checkPolicy(name, input, ctx.conversationId, ctx.rawUserMessage, ctx.progressKey, ctx.turnStartedAt, connector, phoneApprovalId, ctx.voice);
   // A session can close while the policy/database lookup is still pending.
   ctx.signal?.throwIfAborted();
-  if (!decision.allow) return decision.message;
+  if (!decision.allow) {
+    if (decision.approvalId) ctx.voice?.offer?.({id:decision.approvalId,tool:name,input:structuredClone(input)});
+    return decision.message;
+  }
+  if (phoneApprovalId !== undefined || (ctx.voice?.redeem !== undefined && name === "ruf_an")) {
+    // Only the exact numeric destination on the atomically redeemed card.
+    const target = typeof input.nummer === "string" && /^[+\d\s()./-]+$/.test(input.nummer)
+      ? phoneNumber(input.nummer) : "";
+    ctx = { ...ctx, ownerCallGrant: target ? singleTargetGrant(target) : undefined };
+  }
   const stage=(nativeReceipt || decision.authorization?.contractHash) ? ctx.receiptBook?.begin(name,input):undefined;
   const publish=(output:string)=>{
     if(stage) {
@@ -649,7 +452,8 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       return await webSearch(String(input.query), ctx.observeWeb);
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
-      const result = await memoryContextFor(String(input.query), 10);
+      const result = await memoryContextFor(String(input.query), 10,
+        () => markExternalContent(ctx.conversationId,"external_memory_recall",ctx.progressKey));
       return result || localizedCopy.runToolImplementationNothingFittingFoundMemory;
     }
     case "get_moltbook_activity": {
@@ -791,6 +595,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         ctx.conversationId,
         String(input.command),
         typeof input.timeoutSeconds === "number" ? input.timeoutSeconds : 60,
+        ctx.signal,
       );
     }
     case "browser_do": {
@@ -890,109 +695,6 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     default:
       throw new Error(`Unbekanntes Tool: ${name}`);
   }
-}
-
-/*
- * The name is assigned to mcp__<slug>__<tool>. A flat namespace would be a problem — two servers
- * with a search would overwrite each other, and Lukas couldn't tell whose tool he's calling.
- */
-function splitMcpToolName(name: string): { slug: string; tool: string } {
-  const rest = name.slice(MCP_TOOL_PREFIX.length);
-  const sep = rest.indexOf("__");
-  if (sep <= 0) throw new Error(localizedCopy.splitMcpToolInvalidMcpToolname(`${name}`));
-  return { slug: rest.slice(0, sep), tool: rest.slice(sep + 2) };
-}
-
-async function resolveConnector(toolName:string, slug?:string):Promise<ConnectorReview> {
-  const value = toolName.trim();
-  const qualified = value.startsWith(MCP_TOOL_PREFIX) ? splitMcpToolName(value) : undefined;
-  if (qualified && slug !== undefined && slug !== qualified.slug) throw Error("Conflicting MCP destinations");
-  const target = qualified?.slug ?? slug;
-  const name = qualified?.tool ?? value;
-  if (!name) throw new Error(localizedCopy.mcpCallByWithoutToolnamesNothingWorksUse);
-  const suitable = (await activeServers()).filter(server =>
-    (target === undefined || server.slug === target) && server.tools.some(t => t.name === name));
-  if (!suitable.length)
-    throw Error(localizedCopy.mcpCallByNoConnectedServerOffersSearch(`${name}`));
-  if (suitable.length !== 1)
-    throw Error(localizedCopy.mcpCallByAvailableSeveralServers(name,suitable.map(s => s.slug).join(", ")) +
-      localizedCopy.mcpCallByServerSpecifyWhichOneMean);
-  return reviewTool(suitable[0],name);
-}
-
-async function connectorFor(name:string,input:Record<string,unknown>) {
-  if (name.startsWith(MCP_TOOL_PREFIX)) return resolveConnector(name);
-  if (name !== "mcp_call") return;
-  if (typeof input.tool !== "string" ||
-      (input.server !== undefined && (typeof input.server !== "string" || !input.server)) ||
-      (input.args !== undefined && (!input.args || typeof input.args !== "object" || Array.isArray(input.args))))
-    throw Error("Invalid MCP call");
-  return resolveConnector(input.tool,input.server);
-}
-
-// Search all permitted tools. Favorites affect order only.
-export async function mcpFindTool(query: string): Promise<string> {
-  const servers = (await activeServers()).filter((s) => s.enabled);
-
-
-  const search = query.trim().toLowerCase();
-  const hits: string[] = [];
-  const words = search.split(/\s+/).filter(Boolean);
-  const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
-  const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
-  const internal = isolated ? [] : LUKAS_TOOLS.filter(t => t.type === "function" && !directSshBlocked(t.function.name));
-  for (const t of internal) {
-    if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
-    hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
-  }
-  let total = internal.length;
-
-  for (const server of servers) {
-    if (isolated && server.slug !== "workspace") continue;
-    const favorites=new Set(server.selectedTools);
-    const sorted=server.tools.slice().sort((a,b)=>Number(favorites.has(b.name))-Number(favorites.has(a.name)));
-    for (const tool of sorted) {
-      if (isolated && !workspaceTools.has(tool.name)) continue;
-      total++;
-      const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
-      if (!matches(text)) continue;
-      hits.push(
-        `\n■ ${MCP_TOOL_PREFIX}${server.slug}__${tool.name}  [Server: ${server.slug}]\n` +
-          `  ${(tool.description ?? localizedCopy.sliceMcpFindNoDescription).slice(0, 400)}\n` +
-          `  Schema: ${JSON.stringify(tool.inputSchema ?? {}).slice(0, 900)}`,
-      );
-    }
-  }
-
-  if (hits.length === 0) {
-    return localizedCopy.mcpFindToolThereSNothingFoundAbout(`${query}`, `${total}`);
-  }
-
-  // For many hits, leave out the schemes, otherwise the answer will blow the window that the cover
-  // is supposed to protect.
-  const short = hits.length > 25;
-  const list = short
-    ? hits.map((t) => t.split("\n").slice(0, 3).join("\n")).join("")
-    : hits.join("");
-
-  return (
-    localizedCopy.mcpFindToolTools(`${hits.length}`, `${total}`, `${search ? localizedCopy.subject(`${query}`) : ""}`, `${list.slice(0, 10000)}`) +
-    (short
-      ? localizedCopy.mcpFindToolInputSchemeSearchMoreSpecifically(`${search || "upscale"}`)
-      : "") +
-    localizedCopy.mcpFindToolCallingMcpCallToolArgs
-  );
-}
-
-export async function mcpCallByName(
-  toolName: string,
-  args: Record<string, unknown>,
-  slug?: string,
-  conversationId?: number,
-  signal?: AbortSignal,
-): Promise<string> {
-  const target=await resolveConnector(toolName,slug);
-  return callMcpTool(target.serverId,target.tool,args,conversationId,target,signal);
 }
 
 /**

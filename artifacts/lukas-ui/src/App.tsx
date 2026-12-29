@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import ChatGPTPlan from "./pages/chatgpt";
+import Desktop from "./pages/desktop";
 import { Suspense, lazy, useEffect } from "react";
 import { ThemeProvider } from "next-themes";
 import { MotionConfig } from "framer-motion";
@@ -15,6 +17,7 @@ import { SetupGate } from "@/components/setup-gate";
 import NotFound from "@/pages/not-found";
 
 import Dashboard from "@/pages/dashboard";
+const Plugins = lazy(() => import("@/pages/plugins"));
 const Chat = lazy(() => import("@/pages/chat"));
 import Memory from "@/pages/memory";
 import Goals from "@/pages/goals";
@@ -72,6 +75,8 @@ function Router() {
       >
       <Switch>
         <Route path="/" component={Dashboard} />
+        <Route path="/chatgpt" component={ChatGPTPlan} />
+        <Route path="/desktop" component={Desktop} />
         <Route path="/chat" component={Chat} />
         <Route path="/memory" component={Memory} />
         <Route path="/gehirn" component={Brain} />
@@ -82,6 +87,7 @@ function Router() {
         <Route path="/approvals" component={Approvals} />
         <Route path="/meldungen" component={Notifications} />
         <Route path="/proposals" component={Proposals} />
+        <Route path="/plugins" component={Plugins} />
         <Route path="/mcp" component={Mcp} />
         <Route path="/telefon" component={Phone} />
         <Route path="/telefonanfragen" component={CallEnquiries} />

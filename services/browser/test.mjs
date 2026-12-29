@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { publicTarget, startProxy } from './proxy.mjs';
 import { createEngine, extractSearchResults, searchProviders, showsAmount } from './engine.mjs';
@@ -138,7 +138,7 @@ test('the operator watches, takes over, signs in and hands back without exposing
     v = await control({ art: 'klick', x: .5, y: 50 / 600 }); assert.equal(v.feld.name, 'E-Mail'); assert.equal(v.feld.geheim, false);
     await Promise.all(['me@', 'example', '.com'].map(text => control({ art: 'text', text })));
     v = await control({ art: 'taste', taste: 'Tab' }); assert.equal(v.feld.geheim, true);
-    await control({ art: 'text', text: 'typed-' }); await control({ art: 'text', text: 'secret-77' });
+    await control({ art: 'text', text: 'typed-' }); await control({ art: 'text', text: '"secret-77' });
     v = await control({ art: 'taste', taste: 'Tab' }); assert.deepEqual(v.feld.optionen, ['DE', 'AT']);
     v = await control({ art: 'waehle', index: 1 }); assert.equal(v.feld.gewaehlt, 1);
     assert.equal((await control({ art: 'taste', taste: 'F12' })).fehler, 'Eingabe nicht ausgeführt.');
@@ -151,13 +151,29 @@ test('the operator watches, takes over, signs in and hands back without exposing
     assert.equal((await engine.run('takeover', { ...s, an: false })).ok, true);
     const after = await operate({ art: 'warte', ms: 1 });
     assert.equal(after.ok, true); assert.match(after.text, /Hello me@example\.com \[geschützt\]/);
-    assert.equal(after.bild, null); assert.doesNotMatch(JSON.stringify(after), /typed-secret-77/);
+    assert.equal(after.bild, null); assert.doesNotMatch(JSON.stringify(after), /secret-77/);
     assert.equal((await engine.run('watch', s)).breite, 1440);
 
     // Taking over in the middle of a plan stops it before the next step.
     const plan = operate({ art: 'warte', ms: 1200 }, { art: 'klicke', wahl: '#pop' });
     await new Promise(r => setTimeout(r, 300)); await engine.run('takeover', { ...s, an: true });
     const stopped = await plan; assert.equal(stopped.ok, false); assert.equal(stopped.schritte.length, 2); assert.match(stopped.schritte[1].info, /übernommen/);
+    assert.equal(stopped.bild, undefined);
+    assert.equal(stopped.text, undefined);
+    await engine.run('takeover', { ...s, an: false });
+    const quick = operate({ art: 'warte', ms: 1200 }, { art: 'klicke', wahl: '#pop' });
+    await new Promise(r => setTimeout(r, 200));
+    await engine.run('takeover', { ...s, an: true });
+    await engine.run('takeover', { ...s, an: false });
+    const interrupted = await quick;
+    assert.equal(interrupted.uebernommen, true);
+    assert.equal(interrupted.schritte[1].ok, false);
+    assert.equal(interrupted.text, undefined);
+    await engine.run('takeover', { ...s, an: true });
+    const pending = control({ art: 'scroll', dx: 0, dy: 1 }, { art: 'scroll', dx: 0, dy: 2 });
+    await engine.run('takeover', { ...s, an: false });
+    await pending;
+    assert.equal((await engine.run('watch', s)).uebernommen, false, 'Queued inputs cannot reclaim control');
   } finally { await engine.close(); await new Promise(resolve => proxy.close(resolve)); await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -201,4 +217,26 @@ test('wallet values only reach their own website, and a card only the approved s
     assert.match((await put('other.example')).fehler, /gehören nicht zu dieser Seite/); assert.equal((await put('reddit.example')).fehler, undefined);
     await engine.run('takeover', { sitzung: 'e', an: false }); r = await run('e', {}, { art: 'klicke', wahl: 'button' }); assert.match(r.text, /\[geschützt\] DE/); assert.ok(!JSON.stringify(r).includes('word-9'));
   } finally { await engine.close(); await new Promise(resolve => proxy.close(resolve)); await rm(dir, { recursive: true, force: true }); }
+});
+test('read-only pages work even if the persistent profile store is unavailable', async () => {
+  const dir = await mkdtemp(tmpdir() + '/lukas-read-');
+  const proxy = await startProxy();
+  const url = 'https://93.184.216.34/';
+  const engine = createEngine(proxy.address().port, dir, ctx => ctx.route(url, route =>
+    route.fulfill({ contentType: 'text/html', body: '<body><script>document.body.textContent=localStorage.visited || "first visit"; localStorage.visited="seen";</script></body>' })));
+  try {
+    await writeFile(dir + '/profiles', 'unavailable');
+    for (let i = 0; i < 2; i++) {
+      const result = await engine.run('render', { url });
+      assert.equal(result.ok, true);
+      assert.match(result.text, /first visit/);
+    }
+    assert.deepEqual(await readdir(dir), ['profiles']);
+    // Never silently downgrade a named login session to a temporary one.
+    assert.equal((await engine.run('operate', { sitzung: 'user', schritte: [{art:'oeffne', url}] })).ok, false);
+  } finally {
+    await engine.close();
+    await new Promise(resolve => proxy.close(resolve));
+    await rm(dir, {recursive:true, force:true});
+  }
 });

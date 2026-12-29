@@ -91,8 +91,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
   };
   const clean = (text, state) => {
     let result = String(text || '');
-    // The text may be JSON, where a quote inside a password looks different.
-    for (const secret of [...state.secrets, ...state.entered]) if (secret) for (const form of new Set([secret, JSON.stringify(secret).slice(1, -1)])) result = result.split(form).join('[geschützt]');
+    for (const secret of [...state.secrets, ...state.entered].sort((a, b) => b.length - a.length)) if (secret) result = result.split(secret).join('[geschützt]');
     return result;
   };
   async function close(key) {
@@ -101,7 +100,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     sessions.delete(key);
     await state.context.close().catch(() => {});
   }
-  async function session(name) {
+  async function session(name, temporary = false) {
     const key = createHash('sha256').update(name).digest('hex');
     if (sessions.get(key)?.busy) throw new Error('Diese Browsersitzung arbeitet bereits. Nicht parallel wiederholen.');
     if (sessions.has(key)) return sessions.get(key);
@@ -114,8 +113,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     const state = { key, busy: true, used: Date.now(), secrets: new Set(), entered: new Set(), context: null, page: null };
     sessions.set(key, state);
     try {
-      const dir = resolve(dataDir, 'profiles', key);
-      await mkdir(dir, { recursive: true, mode: 0o700 });
+      // A blank userDataDir gives Playwright a fresh temporary profile, removed
+      // on close. Public reads must not accumulate profiles on the login volume.
+      const dir = temporary ? '' : resolve(dataDir, 'profiles', key);
+      if (dir) await mkdir(dir, { recursive: true, mode: 0o700 });
       state.context = await chromium.launchPersistentContext(dir, launch);
       state.context.setDefaultTimeout(10000);
       await state.context.route('**/*', async route => {
@@ -133,8 +134,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       const startupPages = state.context.pages();
       state.page = await state.context.newPage();
       await Promise.all(startupPages.map(page => page.close()));
-      state.lastFile = resolve(dataDir, 'profiles', key, 'last-url.json');
-      try { state.lastUrl = JSON.parse(await readFile(state.lastFile, 'utf8')); } catch {}
+      if (dir) {
+        state.lastFile = resolve(dir, 'last-url.json');
+        try { state.lastUrl = JSON.parse(await readFile(state.lastFile, 'utf8')); } catch {}
+      }
       state.busy = false;
       return state;
     } catch (error) { sessions.delete(key); await state.context?.close().catch(() => {}); throw error; }
@@ -183,8 +186,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     // Suppress pictures for credential-bearing sessions; text is redacted below.
     if (picture && !state.guarded && !state.secrets.size && !state.entered.size) image = (await page.screenshot({ type: 'jpeg', quality: 50, timeout: 5000, mask: [page.locator('input[type=password]')] }).catch(() => null))?.toString('base64') || null;
     const url = page.url();
-    if (/^https?:/.test(url)) await writeFile(state.lastFile, JSON.stringify(url), { mode: 0o600 });
-    return JSON.parse(clean(JSON.stringify({ ...data, url, bild: image }), state));
+    if (state.lastFile && /^https?:/.test(url) && !state.entered.size && !state.secrets.size) await writeFile(state.lastFile, JSON.stringify(url), { mode: 0o600 });
+    // Redact values before JSON escaping, without changing property names or image bytes.
+    const redact = value => Array.isArray(value) ? value.map(redact) : clean(value, state);
+    return { ...Object.fromEntries(Object.entries(data).map(([k, v]) => [k, redact(v)])), url: redact(url), bild: image };
   }
   /**
    * The connection for pictures stays open while someone looks. A phone gets twice the pixels, set
@@ -278,13 +283,26 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     let state = sessions.get(key);
     if (operation === 'watch') return state?.page ? frame(state, input.stand) : { ok: true, offen: false };
     if (operation === 'takeover' && input.an !== true) {
-      if (state) { state.heldUntil = 0; state.typed = null; state.size = null; state.used = Date.now(); await state.frames; await dropLens(state); await state.page?.setViewportSize(DESKTOP).catch(() => {}); }
+      if (state) {
+        const release = state.owner = Symbol();
+        state.heldUntil = 0;
+        state.used = Date.now();
+        await state.turn;
+        await state.frames;
+        if (state.owner === release) {
+          state.typed = null;
+          state.size = null;
+          await dropLens(state);
+          if (state.owner === release) await state.page?.setViewportSize(DESKTOP).catch(() => {});
+        }
+      }
       return { ok: true, offen: Boolean(state?.page) };
     }
     if (operation === 'takeover') {
       if (!state) { state = await session(input.sitzung); if (state.lastUrl) await navigate(state.page, state.lastUrl).catch(() => {}); }
       if (!state.page) return { ok: true, offen: false };
       state.heldUntil = Date.now() + HOLD_MS; state.used = Date.now();
+      state.owner = Symbol();
       // The page takes the shape of the operator's screen, so a phone gets the phone layout.
       state.size = { width: Math.round(between(input.breite || DESKTOP.width, 320, 1440)), height: Math.round(between(input.hoehe || DESKTOP.height, 320, 1000)) };
       await state.page.setViewportSize(state.size);
@@ -293,12 +311,15 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     if (!state?.page || !held(state)) return { ok: false, abgelaufen: true };
     if (!Array.isArray(input.eingaben) || input.eingaben.length < 1 || input.eingaben.length > 50) throw new Error('1 bis 50 Eingaben erforderlich.');
     // Keystrokes arrive in several requests. One after the other keeps their order.
+    const owner = state.owner;
     const turn = (state.turn ?? Promise.resolve()).then(async () => {
       let fehler = false;
       for (const entry of input.eingaben) {
+        if (state.owner !== owner || !held(state)) return { ok: false, abgelaufen: true };
         state.heldUntil = Date.now() + HOLD_MS; state.used = Date.now();
         try { await apply(state, entry); } catch (error) { fehler = error instanceof Refused ? error.message : 'Eingabe nicht ausgeführt.'; break; }
       }
+      if (state.owner !== owner) return { ok: false, abgelaufen: true };
       return { ...await frame(state, input.stand), ...(fehler ? { fehler } : {}) };
     });
     state.turn = turn.catch(() => {});
@@ -317,7 +338,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
         const own = sessions.get(createHash('sha256').update(name).digest('hex'));
         if (own && held(own)) return { ok: false, uebernommen: true };
       }
-      state = await session(name); state.busy = true;
+      state = await session(name, operation !== 'operate'); state.busy = true;
+      const owner = state.owner;
+      const interrupted = () => held(state) || state.owner !== owner;
+      if (interrupted()) return { ok: false, uebernommen: true };
       if (state.size) { state.size = null; await dropLens(state); await state.page.setViewportSize(DESKTOP); } // The operator's hold ran out.
       timer = setTimeout(() => { void close(state.key); }, 150000);
       let page = state.page;
@@ -382,7 +406,7 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       if (page.url() === 'about:blank' && input.schritte[0].art !== 'oeffne' && state.lastUrl) await navigate(page, state.lastUrl);
       const steps = [];
       for (const [index, step] of input.schritte.entries()) {
-        if (held(state)) { steps.push({ nummer:index+1, art:step.art, ok:false, info:'Nicht ausgeführt: Der Nutzer hat den Browser gerade übernommen.' }); break; }
+        if (interrupted()) { steps.push({ nummer:index+1, art:step.art, ok:false, info:'Nicht ausgeführt: Der Nutzer hat den Browser gerade übernommen.' }); break; }
         try {
           switch(step.art) {
             case 'oeffne': status = await navigate(page, fill(step.url)); if (status >= 400) throw new Error(`HTTP ${status}`); break;
@@ -409,7 +433,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
           break;
         }
       }
-      return { ok: steps.length === input.schritte.length && steps.every(s=>s.ok), schritte: steps, ...await snapshot(state,true) };
+      // A quick takeover and release still invalidates the old plan and its snapshot.
+      const result = interrupted() ? null : await snapshot(state, true);
+      if (!result || interrupted()) return { ok: false, uebernommen: true, schritte: steps };
+      return { ok: steps.length === input.schritte.length && steps.every(s=>s.ok), schritte: steps, ...result };
     } catch { return { ok:false, fehler:'Browserauftrag fehlgeschlagen. Erreichbarkeit, Seitenzugriff oder Sitzung prüfen; ausgeführte Aktionen nicht blind wiederholen.' }; }
     finally { clearTimeout(timer); active--; if(state) { state.busy=false; state.used=Date.now(); if(operation!=='operate') await close(state.key); } }
   }

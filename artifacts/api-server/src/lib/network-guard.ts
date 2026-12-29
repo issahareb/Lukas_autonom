@@ -75,7 +75,7 @@ export class DestinationRejected extends Error {}
  */
 export type ValidatedDestination = { url: URL; adresse: string; familie: 4 | 6 };
 
-export async function validateDestination(rawUrl: string): Promise<ValidatedDestination> {
+export async function validateDestination(rawUrl: string, publicOnly = false): Promise<ValidatedDestination> {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -90,7 +90,7 @@ export async function validateDestination(rawUrl: string): Promise<ValidatedDest
   }
 
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (allowlist().includes(host)) {
+  if (!publicOnly && allowlist().includes(host)) {
     // Explicitly allowed: nothing is attached here, because the service behind the name may be
     // consciously internal.
     const owned = net.isIP(host);
@@ -113,7 +113,7 @@ export async function validateDestination(rawUrl: string): Promise<ValidatedDest
 
   // A name with two A-records, one of which is 127.0.0.1, would otherwise be a game of wizarding.
   for (const addressValue of addresses) {
-    if (isInternalAddress(addressValue)) {
+    if (isInternalAddress(addressValue) || (publicOnly && net.isIPv6(addressValue) && !/^[23][a-f0-9]{3}:/i.test(addressValue))) {
       throw new DestinationRejected(
         localizedCopy.checkGoalPointsThatSInternalAddress(`${host}`, `${addressValue}`) +
           localizedCopy.checkGoalLukasDoesNotGoOver +
@@ -147,13 +147,13 @@ export async function validateDestination(rawUrl: string): Promise<ValidatedDest
  */
 export async function safeFetch(
   rawUrl: string,
-  init: RequestInit & { maxWeiterleitungen?: number } = {},
+  init: RequestInit & { maxWeiterleitungen?: number; publicOnly?: boolean } = {},
 ): Promise<Response> {
-  const { maxWeiterleitungen: maxRedirects = 5, ...rest } = init;
+  const { maxWeiterleitungen: maxRedirects = 5, publicOnly = false, ...rest } = init;
   let goal = rawUrl;
 
   for (let sprung = 0; sprung <= maxRedirects; sprung++) {
-    const { url, adresse: addressValue } = await validateDestination(goal);
+    const { url, adresse: addressValue } = await validateDestination(goal, publicOnly);
 
     const options: RequestInit & { dispatcher?: unknown } = {
       ...rest,

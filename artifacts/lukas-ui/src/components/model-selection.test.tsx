@@ -23,6 +23,13 @@ const slots = [
 ];
 
 describe("Modellwahl", () => {
+  it.each([["global", "Global"], ["europe", "Europa"], ["local", "Nur lokaler Server"]])(
+    "displays server routing mode %s", async (inferenceMode, label) => {
+      serverMock(() => ({ body: { inferenceMode, anbieter: [], wahl: {}, plaetze: slots } }));
+      render(<ModelSelection />);
+      expect((await screen.findByRole("status")).textContent).toContain(label);
+    },
+  );
   it("shows connected and missing providers with the name of the variable", async () => {
     serverMock((r) => r.pfad === "/lukas/modelle" ? { body: { anbieter: provider, wahl: {}, plaetze: slots } } : undefined);
     render(<ModelSelection />);

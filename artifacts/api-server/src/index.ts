@@ -3,6 +3,7 @@
 import { indexMessages as localizedCopy } from "./locales/de";
 // Must load first: creates missing secrets before another module reads process.env.
 import { secretStatus, SECRET_FILE } from "./lib/secrets";
+import { startAdWatch } from "./plugins/runtime";
 import {requireReviewReceipt} from "./lib/review-receipt";
 import {initReviews} from "./lib/autonomy-review";
 import { lockAutoStart } from "./lib/emergency-stop-state";
@@ -83,7 +84,7 @@ if (!isolatedWorker) await Promise.race([
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
 // Other instances: Reload emergency stop immediately, apply stop a conversation here.
-startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: (id) => stopConversationWork(id) });
+startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: stopConversationWork });
 let sweepingActions = false;
 async function recoverActions() {
   if (sweepingActions) return;
@@ -182,7 +183,8 @@ const server = app.listen(bind, (err) => {
     })().catch(() => logger.warn("Telephony configuration check failed"));
   }
 
-  if (!isolatedWorker && process.env.LUKAS_BACKGROUND_PAUSED === "true" && process.env.LUKAS_PAUSE_VPS_BACKGROUND === "true") {
+  if (!isolatedWorker && !["disabled", "railway"].includes(process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() ?? "") &&
+      process.env.LUKAS_BACKGROUND_PAUSED === "true" && process.env.LUKAS_PAUSE_VPS_BACKGROUND === "true") {
     // Fixed operational helper: uses existing SSH credentials without exposing them.
     execFile(process.execPath, [join(__dirname, "../scripts/pause-vps-background.mjs")],
       { timeout: 95_000, maxBuffer: 131072 }, (error, stdout, stderr) => {
@@ -210,6 +212,7 @@ const server = app.listen(bind, (err) => {
     startSchedule();
     startAlerts();
     startDailyReport();
+    startAdWatch();
   } else {
     logger.info({ rolle: lukasRole() }, "Role web: no background work in this instance");
   }

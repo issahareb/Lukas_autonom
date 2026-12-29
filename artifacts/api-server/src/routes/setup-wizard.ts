@@ -23,6 +23,7 @@ import { logger } from "../lib/logger";
 import { runtimeOverview } from "../lib/runtime-settings";
 import { backgroundSpending } from "@workspace/lukas-core/usage/spend-policy";
 import { CredentialError as AccessError, aiCredentialsOverview, openRouterLogin, searchLocal, disconnectAi, connectAi } from "../lib/ai-credentials";
+import { inferenceMode } from "@workspace/lukas-core/model/inference-mode";
 import { providerConnected, modelCatalog, modelSlots } from "../lib/model-catalog";
 import { CHOICE_SLOTS, isModelSpec, modelChoiceNow } from "../../../../lib/lukas-core/src/model/model-selection";
 
@@ -48,7 +49,7 @@ router.get("/lukas/modelle", async (req, res) => {
   res.set("Cache-Control", "no-store");
   try {
     const provider = await modelCatalog(req.query.neu === "1");
-    res.json({ anbieter: provider, wahl: modelChoiceNow(), plaetze: modelSlots() });
+    res.json({ inferenceMode: inferenceMode(), anbieter: provider, wahl: modelChoiceNow(), plaetze: modelSlots() });
   } catch (err) { errorForAgent(res, err, 500); }
 });
 
@@ -280,11 +281,23 @@ router.get("/lukas/sicherung/export", async (req: Request, res: Response) => {
     "Cache-Control": "no-store",
   });
   let aborted = false;
-  req.on("close", () => { aborted = true; });
+  res.once("close", () => { aborted = true; });
   try {
     const exportSummary = await writeExport(async (part) => {
       if (aborted) throw new Error("Download abgebrochen");
-      if (!res.write(part)) await new Promise<void>((ok) => res.once("drain", () => ok()));
+      if (!res.write(part)) await new Promise<void>((ok, fail) => {
+        const finish = (error?: Error) => {
+          clearTimeout(timer);
+          res.off("close", closed);
+          res.off("drain", drained);
+          if (error) fail(error); else ok();
+        };
+        const closed = () => finish(Error("Export interrupted"));
+        const drained = () => finish();
+        const timer = setTimeout(closed, 30_000);
+        res.once("close", closed);
+        res.once("drain", drained);
+      });
     });
     logger.info(exportSummary, "Lukas export created");
     res.end();

@@ -3,7 +3,7 @@
 import { Client } from "ssh2";
 import { readFileSync } from "node:fs";
 const enabled = name => process.env[name]?.trim().toLowerCase() === "true";
-if (!enabled("LUKAS_BACKGROUND_PAUSED") || !enabled("LUKAS_PAUSE_VPS_BACKGROUND")) {
+if (process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() === "disabled" || !enabled("LUKAS_BACKGROUND_PAUSED") || !enabled("LUKAS_PAUSE_VPS_BACKGROUND")) {
   console.log(JSON.stringify({ event: "vps_background_pause", mode: "inventory", skipped: true }));
 } else {
   try {
@@ -36,7 +36,7 @@ if (!enabled("LUKAS_BACKGROUND_PAUSED") || !enabled("LUKAS_PAUSE_VPS_BACKGROUND"
         });
       });
       try {
-        client.connect({ host, port, username: process.env.VPS_SSH_USER?.trim() || "root",
+        client.connect({ host, port, username: process.env.VPS_SSH_USER?.trim() || "lukas-sandbox",
           privateKey, readyTimeout: 15000, keepaliveInterval: 10000, keepaliveCountMax: 3 });
       } catch { finish(new Error("ssh_connection_failed")); }
     });

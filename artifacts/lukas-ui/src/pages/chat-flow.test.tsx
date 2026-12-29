@@ -3,12 +3,12 @@
 import { StrictMode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearHandoff, queueChat, readHandoff } from '@/lib/chat-draft';
-const state = vi.hoisted(() => ({ messages: [] as unknown[], create: vi.fn(), invalidate: vi.fn() }));
+const state = vi.hoisted(() => ({ messages: [] as unknown[], running: false, create: vi.fn(), invalidate: vi.fn() }));
 vi.mock('@workspace/api-client-react', () => ({
   useListAnthropicConversations: () => ({data:[{id:51,title:'Erstes Gespräch',createdAt:'2026-11-07T12:00:00Z'},{id:52,title:'Zweites Gespräch',createdAt:'2026-11-07T13:00:00Z'}]}),
-  useGetAnthropicConversation: (id: number) => ({data:id?{id,title:'Gespräch',messages:state.messages}:undefined}),
+  useGetAnthropicConversation: (id: number) => ({data:id?{id,title:'Gespräch',messages:state.messages,laeuft:state.running}:undefined}),
   useCreateAnthropicConversation: () => ({mutateAsync:state.create,isPending:false}),
   useDeleteAnthropicConversation: () => ({mutateAsync:vi.fn()}),
   getListAnthropicConversationsQueryKey: () => ['conversations'],
@@ -22,9 +22,13 @@ import Chat from './chat';
 let sent: {url:string;content:string}[];
 beforeEach(()=>{
   const prior=readHandoff();if(prior)clearHandoff(prior.id);
-  sessionStorage.clear();state.messages=[];state.create.mockReset().mockResolvedValue({id:55});state.invalidate.mockReset();sent=[];
+  sessionStorage.clear();state.running=false;state.messages=[];state.create.mockReset().mockResolvedValue({id:55});state.invalidate.mockReset();sent=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
-    if(String(url).endsWith('/attachments/51') && init?.method==='POST')return Response.json([{id:88,filename:'note.txt',mimeType:'text/plain',sizeBytes:4,kind:'text'}]);
+    if(String(url).endsWith('/attachments/51') && init?.method==='POST'){
+      const file=(init.body as FormData).get("files") as File;
+      const video=file.name==="clip.MOV";
+      return Response.json([{id:88,filename:file.name,mimeType:video?"video/quicktime":"text/plain",sizeBytes:file.size,kind:video?"video":"text"}]);
+    }
     if(String(url).endsWith('/attachments/51'))return Response.json([{id:12,filename:'other.txt',mimeType:'text/plain',sizeBytes:34,kind:'text',messageId:null}]);
     if(String(url).endsWith('/messages')){
       sent.push({url:String(url),content:JSON.parse(String(init?.body)).content});
@@ -118,6 +122,63 @@ describe("Real chat site: navigation and input",()=>{
     expect(JSON.parse(posts[0].body)).toEqual({gut:false,notiz:'Shop kostet 1490'});
     expect(screen.getByRole('button',{name:'Gute Antwort'})).toBeDisabled();
   });
+  it.each([["large.mov","video/quicktime",129],["large.pdf","application/pdf",21]] as const)(
+    "rejects oversized %s before upload, then accepts a 100 MiB iPhone video", async (name,type,mib) => {
+    const user = userEvent.setup();
+    const {container} = render(<Chat/>);
+    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    const input=container.querySelector<HTMLInputElement>('input[type=file]')!;
+    const fixture = (n:string,t:string,size:number) =>
+      Object.defineProperty(new File(["test"],n,{type:t}), "size", {value:size*1024*1024});
+    const uploads = () => vi.mocked(fetch).mock.calls.filter(([url,init])=>String(url).endsWith('/attachments/51') && init?.method==="POST");
+    await user.upload(input,fixture(name,type,mib));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Maximal 128 MiB");
+    expect(uploads()).toHaveLength(0);
+    await user.upload(input,fixture('clip.MOV','',100));
+    await waitFor(()=>expect(uploads()).toHaveLength(1));
+    const mode=await screen.findByRole("combobox",{name:"Videoanalyse"});
+    expect(mode).toHaveValue("overview");
+    expect(await screen.findByText(/ausgewählte Bilder und alle Tonspuren/)).toHaveTextContent("Kosten");
+    await user.selectOptions(mode,"precision");
+    expect(await screen.findByText(/alle Bilder und Tonspuren/)).toHaveTextContent("Kosten");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("counts previous uploads when enforcing one video and 128 MiB per turn",async()=>{
+    const user=userEvent.setup();
+    const {container}=render(<Chat/>);
+    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    const input=container.querySelector<HTMLInputElement>("input[type=file]")!;
+    const clip=Object.defineProperty(new File(["test"],"clip.MOV",{type:"video/quicktime"}),"size",{value:128*1024*1024});
+    await user.upload(input,clip);
+    await screen.findByRole("combobox",{name:"Videoanalyse"});
+    for(const file of [new File(["x"],"two.mp4",{type:"video/mp4"}),new File(["x"],"note.txt",{type:"text/plain"})]){
+      await user.upload(input,file);
+      expect(await screen.findByRole("alert")).toHaveTextContent("pro Nachricht");
+    }
+    expect(vi.mocked(fetch).mock.calls.filter(([url,init])=>String(url).endsWith("/attachments/51") && init?.method==="POST")).toHaveLength(1);
+  });
+  it.each(["overview","precision","detail","classic"])("sends the video setting %s only with the selected clip",async mode=>{
+    const user=userEvent.setup();
+    const {container}=render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.upload(container.querySelector<HTMLInputElement>("input[type=file]")!,new File(["test"],"clip.MOV",{type:"video/quicktime"}));
+    const select=await screen.findByRole("combobox",{name:"Videoanalyse"});
+    await user.selectOptions(select,mode);
+    if(mode==="detail") {
+      const field=screen.getByRole("textbox",{name:"Sekunde im Video"});
+      await user.type(field,"601");
+      await user.click(screen.getByRole("button",{name:"Senden"}));
+      expect(sent).toHaveLength(0);
+      await user.clear(field);
+      await user.type(field,"12,5");
+      await user.selectOptions(screen.getByRole("combobox",{name:"Position des Ausschnitts"}),"right");
+    }
+    await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"Review{enter}");
+    await waitFor(()=>expect(sent).toHaveLength(1));
+    const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith("/messages"))!;
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",
+      videoMode:mode,...(mode==="detail"?{videoRegion:"right",videoAt:12.5}:{})});
+  });
   it.each([true,false])("sends the visible attachment IDs only, including an explicit empty list (file %s)",async selected=>{
     const user=userEvent.setup();
     const {container}=render(<Chat/>);
@@ -205,32 +266,237 @@ describe("Real chat site: navigation and input",()=>{
     await user.click(screen.getByRole('button',{name:'Senden'}));await waitFor(()=>expect(readHandoff()).toBeNull());
   });
 
-  it("shows the answer live and the work history as a foldable line",async()=>{
+  async function streamingChat() {
     sessionStorage.setItem('lukas_active_chat','51');
-    let write:(t:string)=>void=()=>{};let closeValue=()=>{};
-    vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?Promise.resolve(new Response(new ReadableStream({start(c){const enc=new TextEncoder();write=(t)=>c.enqueue(enc.encode(t));closeValue=()=>c.close();}}),{headers:{'Content-Type':'text/event-stream'}})):Promise.resolve(Response.json([]))));
-    const user=userEvent.setup();render(<Chat/>);
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({start(c){controller=c;}, cancel});
+    vi.stubGlobal('fetch',vi.fn(async(url:string)=>String(url).endsWith('/messages')
+      ? new Response(stream,{headers:{'Content-Type':'text/event-stream'}}) : Response.json([])));
+    const user=userEvent.setup();
+    const view=render(<Chat/>);
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Worauf läufst du?');
     await user.click(screen.getByRole('button',{name:'Senden'}));
-    const p=(o:unknown)=>write(`data: ${JSON.stringify(o)}\n\n`);
-    await waitFor(()=>expect(vi.mocked(fetch).mock.calls.some(([u])=>String(u).endsWith('/messages'))).toBe(true));
+    const p=(event:unknown)=>controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+    const closeValue=()=>controller.close();
     expect(screen.getByRole('button',{name:'Antwort stoppen'})).toBeInTheDocument();
-    p({savedMessageId:9});
-    expect(await screen.findByRole('button',{name:/Liest Gespräch und Gedächtnis/})).toHaveAttribute('aria-expanded','false');
-    p({runde:1});
-    expect(await screen.findByRole('button',{name:/Denkt darüber nach/})).toBeInTheDocument();
-    p({denken:'Ich prüfe mein Selbstbild.'});
-    const header=await screen.findByRole('button',{name:/Ich prüfe mein Selbstbild/});
+    return {user,p,closeValue,view,cancel,fail:(error:Error)=>controller.error(error)};
+  }
+
+  function expectSingleSend() {
+    const urls = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+    expect(urls.filter(url => url.endsWith("/messages"))).toHaveLength(1);
+    expect(urls.some(url => url.endsWith("/stop"))).toBe(false);
+  }
+
+  it("keeps a terminal error visible after the user message was saved", async () => {
+    const {p, closeValue} = await streamingChat();
+    await act(async () => { p({savedMessageId: 10}); p({error: "Testfehler"}); closeValue(); });
+    expect(await screen.findByText("Testfehler")).toBeVisible();
+    expect(screen.queryByText("Verbindung war weg")).toBeNull();
+  });
+
+  it("targets a stop at the current message only", async () => {
+    const {user,p} = await streamingChat();
+    await act(async () => { p({savedMessageId: 10}); });
+    await user.click(screen.getByRole("button", {name: "Antwort stoppen"}));
+    const key = (suffix: string) => new Headers(vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith(suffix))?.[1]?.headers).get("X-Lukas-Turn");
+    expect(key("/messages")).toHaveLength(36);
+    expect(key("/stop")).toBe(key("/messages"));
+  });
+
+  it("shows a missing response on reopening a saved but unanswered message", async () => {
+    sessionStorage.setItem("lukas_active_chat", "51");
+    state.messages = [{id:10, role:"user", content:"Frage", createdAt:new Date().toISOString()}];
+    render(<Chat/>);
+    expect(await screen.findByText("Die Antwort ist nicht angekommen")).toBeVisible();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("recovers a stored answer on pageshow without resending or stopping server work",async()=>{
+    const {p,view}=await streamingChat();
+    await act(async()=>{p({savedMessageId: 11});});
+    state.messages=[{id:10,role:"assistant",content:"Alt",createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    expect(screen.getByRole("button",{name:"Antwort stoppen"})).toBeVisible();
+    state.invalidate.mockClear();
+    await act(async()=>{window.dispatchEvent(new Event("pageshow"));});
+    expect(state.invalidate).toHaveBeenCalled();
+    state.messages=[...state.messages,{id:11,role:"user",content:"Frage",createdAt:new Date().toISOString()},{id:12,role:"assistant",content:"Gespeichert",createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    await waitFor(()=>expect(screen.queryByRole("button",{name:"Antwort stoppen"})).toBeNull());
+    expect(screen.getAllByText("Gespeichert")).toHaveLength(1);
+    expectSingleSend();
+  });
+
+  it("restores the unconfirmed draft when a frozen mobile reader closes on resume", async () => {
+    const {cancel} = await streamingChat();
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 13_000);
+    try {
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("textbox", {name:"Nachricht an Lukas"})).toHaveValue("Worauf läufst du?");
+      expect(sessionStorage.getItem("lukas_draft_51")).toBe("Worauf läufst du?");
+      expect(screen.getByText(/bevor deine Nachricht bestätigt war/)).toBeVisible();
+      expect(screen.queryByText("Verbindung war weg")).toBeNull();
+      expectSingleSend();
+    } finally { now.mockRestore(); }
+  });
+
+  it("ignores hidden events and resumes a stalled confirmed turn only on return", async () => {
+    const {p, cancel, view} = await streamingChat();
+    await act(async () => { p({savedMessageId: 11}); });
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 13_000);
+    try {
+      state.invalidate.mockClear();
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(state.invalidate).not.toHaveBeenCalled();
+      expect(cancel).not.toHaveBeenCalled();
+      visibility.mockReturnValue("visible");
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(cancel).toHaveBeenCalledTimes(1);
+      expect(screen.getByText("Verbindung war weg")).toBeVisible();
+      expect(screen.getByRole("textbox", {name:"Nachricht an Lukas"})).toHaveValue("");
+      expectSingleSend();
+      view.unmount();
+      state.invalidate.mockClear();
+      window.dispatchEvent(new Event("online"));
+      expect(state.invalidate).not.toHaveBeenCalled();
+    } finally { now.mockRestore(); visibility.mockRestore(); }
+  });
+
+  it.each(["eof", "network", "browser abort"])("recovers after %s without replaying the POST", async kind => {
+    const {p, fail, closeValue, view} = await streamingChat();
+    const createdAt = new Date().toISOString();
+    state.messages = [{id:10, role:"assistant", content:"Alte Antwort", createdAt}];
+    view.rerender(<Chat/>);
+    await act(async () => { p({savedMessageId:11}); });
+    await act(async () => {
+      if (kind === "eof") closeValue();
+      else fail(kind === "network" ? new TypeError("Load failed") : new DOMException("Interrupted", "AbortError"));
+    });
+    expect(screen.getByText("Verbindung war weg")).toBeVisible();
+    state.invalidate.mockClear();
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(state.invalidate).toHaveBeenCalledWith({queryKey:["conversations",51]});
+    state.running = true;
+    state.messages = [...state.messages, {id:11, role:"user", content:"Worauf läufst du?", createdAt}];
+    view.rerender(<Chat/>);
+    expect(screen.getByText("Verbindung war weg")).toBeVisible();
+    state.running = false;
+    state.messages = [...state.messages, {id:12, role:"assistant", content:"Nachgeliefert", createdAt}];
+    view.rerender(<Chat/>);
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(screen.queryByText("Verbindung war weg")).toBeNull();
+    expect(screen.getAllByText("Nachgeliefert")).toHaveLength(1);
+    expectSingleSend();
+  });
+
+  it("keeps a responsive stream open across a short app switch", async () => {
+    const {p, cancel, closeValue} = await streamingChat();
+    await act(async () => { p({savedMessageId:11}); });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("online"));
+      p({content:"Noch verbunden"});
+    });
+    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.getByText("Noch verbunden")).toBeVisible();
+    await act(async () => { p({done:true}); closeValue(); });
+    expectSingleSend();
+  });
+
+  it("reports real progress outside the collapsed steps and clears it on a verified reply",async()=>{
+    const {p,closeValue}=await streamingChat();
+    await act(async()=>{p({tool:"web_search",input:"private"});});
+    expect(screen.getByText("Ich suche im Netz.")).toBeVisible();
+    await act(async()=>{p({step:{tool:"web_search",input:"private",ok:true,result:"private",ms:100}});p({tool:"web_search"});});
+    expect(screen.getByText("Die erste Websuche ist abgeschlossen. Ich suche im Netz.")).toBeVisible();
+    await act(async()=>{p({content:"Ergebnis"});});
+    expect(screen.queryByText(/Ich suche im Netz/)).toBeNull();
+    await act(async()=>{p({done:true});closeValue();});
+  });
+
+  it("batches tiny deltas in fixed windows and immediately replaces pending text with the verified answer",async()=>{
+    const {p,closeValue}=await streamingChat();
+    vi.useFakeTimers();
+    try {
+      await act(async()=>{ p({delta:'Grü'}); });
+      await act(async()=>{ await vi.advanceTimersByTimeAsync(150); p({delta:'ße aus Essen!'}); });
+      expect(document.querySelector('.chat-rich-text')).toBeNull();
+      await act(async()=>{ await vi.advanceTimersByTimeAsync(50); });
+      expect(screen.getByText('Grüße aus Essen!')).toBeVisible();
+      await act(async()=>{ p({delta:' Veraltet'}); p({content:'Geprüfte Antwort'}); });
+      expect(screen.getByText('Geprüfte Antwort')).toBeVisible();
+      await act(async()=>{ await vi.advanceTimersByTimeAsync(500); });
+      expect(screen.queryByText(/Veraltet/)).toBeNull();
+      expect(screen.getByText('Geprüfte Antwort')).toBeVisible();
+      await act(async()=>{ p({done:true}); closeValue(); });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("keeps the verified turn visible exactly once while the saved conversation catches up",async()=>{
+    const {p,view,closeValue}=await streamingChat();
+    await act(async()=>{
+      p({savedMessageId:9}); p({delta:'Entwurf'}); p({content:'Endfassung'}); p({done:true}); closeValue();
+    });
+    expect(screen.getByText('Endfassung')).toBeVisible();
+    expect(screen.queryByText('Entwurf')).toBeNull();
+    state.messages=[{id:9,role:'user',content:'Worauf läufst du?',createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    expect(screen.getAllByText('Worauf läufst du?')).toHaveLength(1);
+    expect(screen.getByText('Endfassung')).toBeVisible();
+    state.messages=[...state.messages,{id:10,role:'assistant',content:'Endfassung',createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    expect(screen.getAllByText('Endfassung')).toHaveLength(1);
+    expect(screen.getByRole('button',{name:'Gute Antwort'})).toBeVisible();
+  });
+
+  it("preserves pending notes, drops a superseded draft and cancels pending updates on stop",async()=>{
+    const {p,user}=await streamingChat();
+    await act(async()=>{ p({delta:'Eine Notiz'}); p({zwischen:true}); p({delta:'Alter Text'}); p({neustart:true}); });
+    expect(screen.queryByText('Eine Notiz')).toBeNull();
+    await user.click(screen.getByRole('button',{name:'Arbeitet …'}));
+    expect(screen.getByText('Eine Notiz')).toBeVisible();
+    expect(screen.queryByText('Alter Text')).toBeNull();
+    await act(async()=>{ p({delta:'Neue Antwort'}); });
+    expect(await screen.findByText('Neue Antwort')).toBeVisible();
+    await act(async()=>{ p({delta:' Rest'}); });
+    await user.click(screen.getByRole('button',{name:'Antwort stoppen'}));
+    await waitFor(()=>expect(screen.queryByText(/Neue Antwort/)).toBeNull());
+    expect(screen.queryByRole('button',{name:'Arbeitet …'})).toBeNull();
+  });
+
+  it("keeps live details behind a stable, tappable status during every phase",async()=>{
+    const {p,user,closeValue}=await streamingChat();
+    const header=screen.getByRole('button',{name:'Arbeitet …'});
+    expect(header).toHaveAttribute('aria-expanded','false');
+    await act(async()=>{
+      p({savedMessageId:9}); p({runde:1}); p({denken:'Ich prüfe mein Selbstbild.'});
+      p({videoProgress:'Analysiere Bild 42'});
+    });
     p({delta:'Ich schaue '});p({delta:'kurz nach.'});
     expect(await screen.findByText('Ich schaue kurz nach.')).toBeInTheDocument();
-    p({zwischen:true});p({tool:'github_read_path',input:'{"path":"src/x.ts"}'});
-    expect(await screen.findByRole('button',{name:/Liest Code auf GitHub: src\/x\.ts/})).toBeInTheDocument();
+    expect(screen.queryByText(/Ich prüfe mein Selbstbild|Liest Gespräch und Gedächtnis|Analysiere Bild 42/)).toBeNull();
+    await act(async()=>{ p({zwischen:true});p({tool:'github_read_path',input:'{"path":"src/x.ts"}'}); });
+    expect(screen.getByRole('button',{name:'Arbeitet …'})).toBe(header);
+    expect(screen.queryByText(/src\/x\.ts|Liest Code auf GitHub|Ich schaue kurz nach/)).toBeNull();
+    await user.click(header);
+    expect(header).toHaveAttribute('aria-expanded','true');
+    const list=screen.getByRole('list',{name:'Arbeitsschritte'});
+    expect(list).toHaveTextContent('Analysiere Bild 42');
+    expect(list).toHaveTextContent('Liest Code auf GitHub');
+    expect(list).toHaveTextContent('src/x.ts');
+    expect(list).toHaveTextContent(/Ich prüfe mein Selbstbild\.\s+Ich schaue kurz nach\./);
     p({step:{tool:'github_read_path',input:'{"path":"src/x.ts"}',result:'ok',ok:true,ms:300}});
-    await waitFor(()=>expect(screen.queryByText('Ich schaue kurz nach.')).not.toBeInTheDocument());
-    await user.click(screen.getByRole('button',{name:/Denkt nach/}));
-    expect(screen.getByText(/Ich prüfe mein Selbstbild\.\s+Ich schaue kurz nach\./)).toBeInTheDocument();
-    expect(screen.getByRole('button',{name:/Datei gelesen\s*src\/x\.ts/})).toBeInTheDocument();
-    expect(header).toBeDefined();
+    expect(await screen.findByRole('button',{name:/Datei gelesen\s*src\/x\.ts/})).toBeInTheDocument();
+    await user.click(header);
+    expect(list).not.toBeInTheDocument();
+    expect(header).toHaveAttribute('aria-expanded','false');
     p({delta:'Auf '});p({delta:'GPT'});
     expect(await screen.findByText('Auf GPT')).toBeInTheDocument();
     p({neustart:true});p({delta:'Auf Claude'});
@@ -251,11 +517,15 @@ describe("Real chat site: navigation and input",()=>{
       {tool:'mcp_find_tool',input:'{"query":"x"}',result:'nichts',ok:false,ms:30},
       {tool:'gedanke',input:'',result:'Jetzt antworten.',ok:true,ms:0}]}];
     const user=userEvent.setup();render(<Chat/>);
-    const knopf=await screen.findByRole('button',{name:/Gearbeitet für 1 min 5 s\s*· 2 Schritte/});
+    const knopf=await screen.findByRole('button',{name:/^Arbeitsschritte/});
+    expect(knopf).toHaveTextContent(/Arbeitsschritte\s*1$/);
+    expect(screen.queryByText('1 min 5 s')).toBeNull();
     expect(knopf).toHaveAttribute('aria-expanded','false');
     expect(screen.queryByText('Datei gelesen')).not.toBeInTheDocument();
     await user.click(knopf);
     const list=screen.getByRole('list',{name:'Arbeitsschritte'});
+    expect(list).toHaveTextContent('1 min 5 s');
+    expect(list).toHaveTextContent('2 Schritte');
     expect(list.textContent).toMatch(/Erst die Datei lesen\..*Datei gelesen.*Werkzeug gesucht.*Jetzt antworten\..*Fertig/);
   });
 
@@ -264,7 +534,7 @@ describe("Real chat site: navigation and input",()=>{
     vi.stubGlobal('fetch',vi.fn((url:string)=>String(url).endsWith('/messages')?new Promise<Response>(()=>{}):Promise.resolve(Response.json([]))));
     const user=userEvent.setup();render(<Chat/>);
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Hallo{enter}');
-    await user.click(await screen.findByRole('button',{name:/Liest Gespräch und Gedächtnis/}));
+    await user.click(await screen.findByRole('button',{name:'Arbeitet …'}));
     expect(screen.getByRole('list',{name:'Arbeitsschritte'})).toHaveTextContent('Liest Gespräch und Gedächtnis');
   });
 
@@ -285,6 +555,17 @@ describe("Real chat site: navigation and input",()=>{
     render(<Chat/>);
     return {user:userEvent.setup(),posts};
   }
+  it("resumes a sensitive call once by card ID without offering a blanket grant",async()=>{
+    const {user,posts}=approvalChat([request({tool:"ruf_an",riskTier:"R2",
+      argumentsPreview:JSON.stringify({nummer:"+12025550123",anlass:"Check opening hours"})})]);
+    const card=await screen.findByRole("region",{name:"Freigabe nötig"});
+    expect(card).toHaveTextContent("+12025550123");
+    expect(screen.queryByRole("button",{name:"Für die Aufgabe"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:"Erlauben"}));
+    await waitFor(()=>expect(posts).toHaveLength(2));
+    expect(posts[0].url).toBe("/api/lukas/approvals/41/allow");
+    expect(posts[1].body?.freigabe).toBe(41);
+  });
   it("shows the email that needs approval inside the chat and runs exactly this one after the click",async()=>{
     const {user,posts}=approvalChat([request()]);
     const card=await screen.findByRole('region',{name:'Freigabe nötig'});
@@ -365,4 +646,327 @@ describe("Real chat site: navigation and input",()=>{
     expect(screen.queryByRole('switch',{name:'Notion'})).not.toBeInTheDocument();
     expect(screen.getByRole('link',{name:'Plugins verwalten'})).toHaveAttribute('href','/mcp');
   });
+});
+
+describe("Private media actions in the composer", () => {
+  const request = "https://youtu.be/abcdefghijk?si=test Kannst du das Video downloaden und in mp3 konvertieren?";
+  const exports = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/media/export"));
+  it("keeps the pasted source local until an explicit action, then saves a checked MP3 without sending chat text", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn(()=>"blob:owner-test"), revoke = vi.fn();
+    vi.stubGlobal("URL", class extends URL { static createObjectURL=create;static revokeObjectURL=revoke; });
+    const prior = globalThis.fetch;
+    vi.stubGlobal("fetch",vi.fn(async (url:string, init?:RequestInit) => {
+      if(String(url).endsWith("/media/export")) return new Response(new Uint8Array([1,2,3]),{
+        headers:{"Content-Type":"audio/mpeg","Content-Disposition":'attachment; filename="lukas-media.mp3"',"Content-Length":"3"}
+      });
+      return prior(url,init);
+    }));
+    render(<StrictMode><Chat/></StrictMode>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    const input=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
+    await user.click(input);
+    await user.paste(request);
+    expect(screen.getByRole("button",{name:"MP3 erstellen"})).toBeVisible();
+    expect(exports()).toHaveLength(0);
+    await user.click(screen.getByRole("button",{name:"Medienexport starten"}));
+    const file=await screen.findByRole("link",{name:/Datei sichern/});
+    expect(file).toHaveAttribute("download","lukas-media.mp3");
+    expect(file).toHaveAttribute("href","blob:owner-test");
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(exports()).toHaveLength(1);
+    expect(JSON.parse(String(exports()[0][1]?.body))).toEqual({format:"mp3",url:"https://youtu.be/abcdefghijk?si=test",authorized:true});
+    expect(sent).toHaveLength(0);
+    await user.click(screen.getByLabelText("Export schließen"));
+    expect(revoke).toHaveBeenCalledWith("blob:owner-test");
+    expect(input).toHaveValue("");
+    vi.unstubAllGlobals();
+  });
+  it("never fetches a handoff without owner action, surfaces inaccessible pages and permits a normal chat", async () => {
+    const user=userEvent.setup();
+    queueChat(request,"send");
+    const prior=globalThis.fetch;
+    vi.stubGlobal("fetch",vi.fn(async (url:string, init?:RequestInit)=>{
+      if(String(url).endsWith("/media/export")) return Response.json({code:"PAGE_UNAVAILABLE"},{status:422});
+      return prior(url,init);
+    }));
+    render(<StrictMode><Chat/></StrictMode>);
+    await screen.findByRole("button",{name:"MP3 erstellen"});
+    expect(exports()).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+    await user.selectOptions(screen.getByRole("combobox",{name:"Zielformat"}),"m4a");
+    await user.click(screen.getByRole("button",{name:"M4A erstellen"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("direkten Dateilink");
+    expect(sent).toHaveLength(0);
+    await user.click(screen.getByRole("button",{name:"Im Chat fragen"}));
+    await user.click(screen.getByRole("button",{name:"Senden"}));
+    await waitFor(()=>expect(sent).toHaveLength(1));
+    expect(exports()).toHaveLength(1);
+  });
+  it("replaces a failed link with an explicitly chosen private video, keeping the selected target without sending chat", async () => {
+    const user=userEvent.setup();
+    const prior=globalThis.fetch;
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(String(url).endsWith("/media/export")) return Response.json({code:"NO_DIRECT_TRACK"},{status:422});
+      return prior(url,init);
+    }));
+    render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),request);
+    await user.selectOptions(screen.getByRole("combobox",{name:"Zielformat"}),"m4a");
+    await user.click(screen.getByRole("button",{name:"M4A erstellen"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("direkte Datei");
+    const picker=screen.getByLabelText("Eigenes Video auswählen");
+    await user.upload(picker,new File(["test"],"clip.MOV",{type:"video/quicktime"}));
+    const retry=await screen.findByRole("button",{name:"M4A erstellen"});
+    expect(exports()).toHaveLength(1);
+    expect(screen.getByRole("textbox",{name:"Nachricht an Lukas"})).toHaveValue("M4A");
+    await user.click(retry);
+    await waitFor(()=>expect(exports()).toHaveLength(2));
+    expect(JSON.parse(String(exports()[1][1]?.body))).toEqual({authorized:true,format:"m4a",conversationId:51,attachmentId:88});
+    expect(sent).toHaveLength(0);
+  });
+  it("uses only the selected unsent clip, handles missing sound and preserves the draft",async()=>{
+    const user=userEvent.setup();
+    const prior=globalThis.fetch;
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(String(url).endsWith("/media/export")) return Response.json({code:"NO_AUDIO"},{status:422});
+      return prior(url,init);
+    }));
+    const {container}=render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.upload(container.querySelector<HTMLInputElement>("input[type=file]")!,new File(["test"],"clip.MOV",{type:"video/quicktime"}));
+    await screen.findByRole("combobox",{name:"Videoanalyse"});
+    await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"als mp3{enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent("keine Tonspur");
+    expect(sent).toHaveLength(0);
+    expect(exports()).toHaveLength(1);
+    expect(JSON.parse(String(exports()[0][1]?.body))).toEqual({authorized:true,format:"mp3",conversationId:51,attachmentId:88});
+    expect(screen.getByText("clip.MOV",{selector:"span"})).toBeVisible();
+  });
+
+  it("aborts an in-flight export, rejects a truncated retry and never submits a fallback chat",async()=>{
+    const user=userEvent.setup();
+    const prior=globalThis.fetch;
+    let interrupted=false;
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(!String(url).endsWith("/media/export"))return prior(url,init);
+      if(!interrupted) return new Promise<Response>((_,reject)=>{
+        init?.signal?.addEventListener("abort",()=>{interrupted=true;reject(new DOMException("Aborted","AbortError"));});
+      });
+      return new Response(new Uint8Array([0]),{headers:{"Content-Type":"audio/mpeg",
+        "Content-Disposition":'attachment; filename="lukas-media.mp3"',"Content-Length":"5000"}});
+    }));
+    render(<Chat/>);
+    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole("textbox",{name:"Nachricht an Lukas"}));
+    await user.paste(request);
+    await user.click(screen.getByRole("button",{name:"MP3 erstellen"}));
+    await user.click(screen.getByRole("button",{name:"Abbrechen"}));
+    expect(interrupted).toBe(true);
+    await user.click(await screen.findByRole("button",{name:"MP3 erstellen"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Entwurf");
+    expect(screen.queryByRole("link",{name:/Datei sichern/})).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+  it("offers a local share file only after a click and never runs suggestions for questions or denials",async()=>{
+    const user=userEvent.setup();
+    const share=vi.fn().mockResolvedValue(undefined);
+    const prior=globalThis.fetch;
+    vi.stubGlobal("URL",class extends URL{static createObjectURL=()=>"blob:fixture";static revokeObjectURL=vi.fn();});
+    vi.stubGlobal("fetch",vi.fn(async(url:string,init?:RequestInit)=>{
+      if(!String(url).endsWith("/media/export"))return prior(url,init);
+      return new Response(new Uint8Array([1,2]),{headers:{"Content-Type":"audio/mpeg",
+        "Content-Disposition":'attachment; filename="lukas-media.mp3"',"Content-Length":"2"}});
+    }));
+    Object.defineProperties(navigator,{share:{value:share,configurable:true},canShare:{value:()=>true,configurable:true}});
+    try{
+      render(<Chat/>);
+      await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+      const input=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
+      for(const text of ["Bitte nicht herunterladen","Erkläre MP3","How do I convert this to MP3?","Summarize this video"]){
+        await user.click(input);
+        await user.paste(text+" https://www.instagram.com/reel/example/");
+        expect(screen.queryByRole("region",{name:"Medienexport"})).toBeNull();
+        await user.clear(input);
+      }
+      await user.paste("https://www.tiktok.com/@studio/video/1234 Als mp3");
+      await user.click(screen.getByRole("button",{name:"MP3 erstellen"}));
+      const button=await screen.findByRole("button",{name:"Datei teilen"});
+      expect(share).not.toHaveBeenCalled();
+      await user.click(button);
+      expect(share).toHaveBeenCalledTimes(1);
+      expect(share.mock.calls[0][0].files[0].name).toBe("lukas-media.mp3");
+      expect(sent).toHaveLength(0);
+    }finally{
+      Reflect.deleteProperty(navigator,"share");Reflect.deleteProperty(navigator,"canShare");vi.unstubAllGlobals();
+    }
+  });
+
+  describe("Mobile media transfer", () => {
+    const headers = {
+      "Content-Type": "audio/mp4",
+      "Content-Disposition": 'attachment; filename="lukas-media.m4a"',
+      "Content-Length": "2",
+    };
+    const complete = () => {
+      const response = new Response(new Uint8Array([1, 2]), { headers });
+      // Keep Blob and File in the same realm as in a browser. Node 22's fetch
+      // returns a native Blob which jsdom's File otherwise converts to text.
+      response.blob = async () => new Blob([await response.arrayBuffer()], { type: headers["Content-Type"] });
+      return response;
+    };
+    async function openClip(reply: (init?: RequestInit) => Promise<Response>, canShare = true) {
+      const prior = globalThis.fetch;
+      const create = vi.fn(() => "blob:checked");
+      const revoke = vi.fn();
+      const share = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("URL", class extends URL {
+        static createObjectURL = create;
+        static revokeObjectURL = revoke;
+      });
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+        String(url).endsWith("/media/export") ? reply(init) : prior(url, init)));
+      Object.defineProperties(navigator, {
+        share: { value: share, configurable: true },
+        canShare: { value: () => canShare, configurable: true },
+      });
+      const user = userEvent.setup();
+      const { unmount } = render(<StrictMode><Chat /></StrictMode>);
+      await user.click(screen.getByRole("button", { name: /^Erstes Gespräch\s*Begonnen/ }));
+      await user.upload(screen.getByTestId("input-files"), new File(["fixture"], "clip.MOV", {type:"video/quicktime"}));
+      await screen.findByRole("combobox", { name: "Videoanalyse" });
+      await user.type(screen.getByRole("textbox", { name: "Nachricht an Lukas" }), "M4A");
+      const start = () => user.click(screen.getByRole("button", { name: "M4A erstellen" }));
+      expect(exports()).toHaveLength(0);
+      await start();
+      return { user, share, create, revoke, start, unmount };
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, "share");
+      Reflect.deleteProperty(navigator, "canShare");
+      vi.unstubAllGlobals();
+    });
+
+    async function switchApps(whileHidden: () => void = () => {}) {
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      try {
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+          window.dispatchEvent(new Event("pagehide"));
+          whileHidden();
+        });
+        visibility.mockReturnValue("visible");
+        await act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+          for (const event of ["pageshow", "focus", "online"]) window.dispatchEvent(new Event(event));
+        });
+      } finally {
+        visibility.mockRestore();
+      }
+    }
+
+    it("reports missing M4A audio and keeps the same draft available for video export", async () => {
+      const {user, create} = await openClip(async () => Response.json({code:"NO_AUDIO"}, {status:422}));
+      expect(await screen.findByRole("alert")).toHaveTextContent("keine Tonspur");
+      expect(create).not.toHaveBeenCalled();
+      expect(screen.queryByLabelText("Eigenes Video auswählen")).toBeNull();
+      await user.selectOptions(screen.getByRole("combobox", {name:"Zielformat"}), "mp4");
+      expect(screen.getByRole("button", {name:"MP4 erstellen"})).toBeEnabled();
+      expect(screen.getByText("clip.MOV", {selector:"span"})).toBeVisible();
+      expect(exports()).toHaveLength(1);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("keeps one pending export across app switches and the file after cancelling Share", async () => {
+      let finish!: (response: Response) => void;
+      const {user, share, revoke, create} = await openClip(() => new Promise(resolve => { finish = resolve; }));
+      await switchApps();
+      expect(exports()).toHaveLength(1);
+      expect(exports()[0][1]?.signal?.aborted).toBe(false);
+      expect(create).not.toHaveBeenCalled();
+      await act(async () => finish(complete()));
+      const link = await screen.findByRole("link", { name: /Datei sichern/ });
+      await switchApps();
+      expect(share).not.toHaveBeenCalled();
+      share.mockRejectedValueOnce(new DOMException("cancelled", "AbortError"));
+      const button = screen.getByRole("button", { name: "Datei teilen" });
+      await user.click(button);
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(link).toHaveAttribute("href", "blob:checked");
+      expect(revoke).not.toHaveBeenCalled();
+      await user.click(button);
+      expect(share).toHaveBeenCalledTimes(2);
+      expect(share.mock.calls[1][0].files).toEqual([
+        expect.objectContaining({ name: "lukas-media.m4a", type: "audio/mp4", size: 2 }),
+      ]);
+      const shared: File = share.mock.calls[1][0].files[0];
+      expect(Array.from(new Uint8Array(await shared.arrayBuffer()))).toEqual([1, 2]);
+      expect(create).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByLabelText("Export schließen"));
+      expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:checked");
+      expect(exports()).toHaveLength(1);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("retains the unsent draft after losing the body in background and retries only on tap", async () => {
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) { stream = controller; controller.enqueue(new Uint8Array([1])); },
+      });
+      let first = true;
+      const {start, create} = await openClip(async () => {
+        if (!first) return complete();
+        first = false;
+        return new Response(body, {headers});
+      }, false);
+      expect(body.locked).toBe(true);
+      await switchApps(() => stream.error(new TypeError("connection lost")));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Entwurf");
+      expect(screen.getByRole("textbox", { name: "Nachricht an Lukas" })).toHaveValue("M4A");
+      expect(screen.queryByRole("link", { name: /Datei sichern/ })).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+      expect(exports()).toHaveLength(1);
+      await start();
+      expect(await screen.findByRole("link", { name: /Datei sichern/ })).toHaveAttribute("download", "lukas-media.m4a");
+      expect(screen.queryByRole("button", { name: "Datei teilen" })).toBeNull();
+      expect(exports()).toHaveLength(2);
+      expect(exports()[1][1]?.body).toBe(exports()[0][1]?.body);
+      expect(sent).toHaveLength(0);
+    });
+
+    it("discards a late response when the page is destroyed during an export", async () => {
+      let finish!: (response: Response) => void;
+      const {unmount, create} = await openClip(() => new Promise(resolve => { finish = resolve; }));
+      unmount();
+      expect(exports()[0][1]?.signal?.aborted).toBe(true);
+      await act(async () => finish(complete()));
+      expect(create).not.toHaveBeenCalled();
+      expect(exports()).toHaveLength(1);
+      expect(sent).toHaveLength(0);
+    });
+
+    it.each([206, 200])("refuses partial HTTP %i even if the body matches Content-Length", async status => {
+      const {create, share} = await openClip(async () => new Response(new Uint8Array([1, 2]), {
+        status, headers: status === 206 ? headers : { ...headers, "Content-Range": "bytes 0-1/500" },
+      }));
+      expect(screen.queryByRole("link", { name: /Datei sichern/ })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Datei teilen" })).toBeNull();
+      expect(screen.getByRole("alert")).toHaveTextContent("Entwurf");
+      expect(create).not.toHaveBeenCalled();
+      expect(share).not.toHaveBeenCalled();
+      expect(sent).toHaveLength(0);
+    });
+  });
+});
+
+it("keeps a model install command out of the conversation",async()=>{
+  const user=userEvent.setup();
+  render(<Chat/>);
+  await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+  const field=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
+  await user.type(field,"/modell https://huggingface.co/demo/test{Enter}");
+  expect(await screen.findByLabelText("Modell-URL")).toHaveValue("https://huggingface.co/demo/test");
+  expect(sent).toHaveLength(0);
 });

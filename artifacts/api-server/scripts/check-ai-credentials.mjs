@@ -124,6 +124,21 @@ ok(!(await m.trenneKi("gibtsnicht")), "Unbekannter Anbieter: nichts getrennt");
 
 await throws(() => m.openrouterAnmeldung("x", "y"), /Ungültig/, "OpenRouter: ungültiger Code wird vor jedem Netzaufruf abgelehnt");
 
+const setupRequests = [];
+globalThis.fetch = async (url) => {
+  setupRequests.push(String(url));
+  return Response.json({data:[{id:"fixture"}]});
+};
+process.env.LUKAS_MODEL_PRIVACY = "local";
+await throws(() => m.checkAccess("openrouter", "fixture"), /Modellrichtlinie/, "Local blocks cloud setup");
+await throws(() => m.checkAccess("endpunkt", "fixture", "https://outside.test/v1"), /Modellrichtlinie/, "Local rejects remote endpoints");
+await throws(() => m.openRouterLogin("abcdefgh", "a".repeat(43)), /Modellrichtlinie/, "Local blocks OAuth");
+process.env.LUKAS_MODEL_PRIVACY = "europe";
+await throws(() => m.checkAccess("openai", "fixture"), /Modellrichtlinie/, "European mode rejects direct cloud setup");
+ok(setupRequests.length === 0, "Rejected setup never contacts a provider");
+await m.checkAccess("openrouter", "fixture");
+assert.deepEqual(setupRequests, ["https://openrouter.ai/api/v1/key", "https://eu.openrouter.ai/api/v1/models"]);
+delete process.env.LUKAS_MODEL_PRIVACY;
 delete process.env.LUKAS_TRESOR_SCHLUESSEL;
 await throws(() => m.verbindeKi({ id: "google", schluessel: "AIzaSyEchtAussehend123" }), /LUKAS_TRESOR_SCHLUESSEL/, "Ohne Tresor-Schlüssel wird nie im Klartext gespeichert");
 

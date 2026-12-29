@@ -208,7 +208,7 @@ export async function walletForPlan(input: Record<string, unknown>): Promise<Rec
 export async function walletForField(id: number, field: string, code: unknown): Promise<WalletValue> {
   await checkCode(code);
   const row = await rowOf(id), wert = open(row)[field];
-  if (!wert) throw new WalletError(localizedCopy.notFound, 404);
+  if (!wert) throw new WalletError(localizedCopy.fieldMissing, 404);
   await db.update(wallet).set({ zuletztBenutzt: new Date() }).where(eq(wallet.id, id));
   return row.art === "anmeldung" ? { wert, domain: row.domain!, ...(field === "PASSWORT" ? { passwort: true } : { offen: true }) } : row.art === "karte" ? { wert, rahmen: true } : { wert, rahmen: true, offen: true };
 }

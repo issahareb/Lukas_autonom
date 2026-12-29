@@ -23,6 +23,9 @@ if (!process.argv[2]) {
     catch (err) { failures.push(label+": "+String(err.message).slice(0,128)); }
   };
   try {
+    process.env.LUKAS_PROJECTS=JSON.stringify([
+      {id:"aster",aliases:["Dawnflower"]},{id:"cedar",aliases:["Redwood"]}
+    ]);
     const feedback = await import("../../src/lib/learning.ts");
     const { withoutPersonalKnowledge } = await import("@workspace/lukas-core/agent/knowledge-privacy");
     const { rows: [conversation] } = await q("INSERT INTO lukas_conversations(title) VALUES('Local example') RETURNING id");
@@ -100,6 +103,27 @@ if (!process.argv[2]) {
       assert.match(text,/StylePreference9/);
       assert.equal(text.split("\n").filter(l=>l.startsWith("- ")).length,6);
       assert.match(await feedback.lessonsText("Asterbrücke Café"),/Vorkasse/);
+    });
+    await check("approved aliases transfer a topic correction to a new task without crossing projects",async()=>{
+      await clean();
+      const {buildSystemPrompt} = await import("../../src/lib/system-prompt.ts");
+      const prompt = topic => buildSystemPrompt(topic, {conversationId: conversation.id});
+      const task="Dawnflower invoices";
+      assert.doesNotMatch(await prompt(task), /Aster invoices require prepayment/);
+      assert.doesNotMatch(await feedback.lessonsText(task),/prepayment/);
+      const message=await addMessage();
+      await rate(message,"Aster invoices require prepayment.");
+      const row=await latest(message);
+      assert.ok(await feedback.setCorrectionRecall(row.id,"topic",0));
+      assert.match(await feedback.lessonsText(task),/prepayment/);
+      assert.match(await prompt(task), /Aster invoices require prepayment/);
+      assert.doesNotMatch(await prompt("Redwood invoices"), /Aster invoices require prepayment/);
+      assert.doesNotMatch(await feedback.lessonsText("Redwood invoices"),/prepayment/);
+      assert.doesNotMatch(await feedback.lessonsText("Redwood invoices require prepayment"),/Aster/);
+      assert.equal(await withoutPersonalKnowledge(()=>read(task)),"");
+      assert.ok(await feedback.setCorrectionRecall(row.id,"paused",1));
+      assert.doesNotMatch(await feedback.lessonsText(task),/prepayment/);
+      assert.doesNotMatch(await prompt(task), /Aster invoices require prepayment/);
     });
     await check("sensitive fragments are minimized at write time and on historical recall",async()=>{
       await clean();

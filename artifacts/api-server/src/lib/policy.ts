@@ -1,7 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libPolicyMessages as localizedCopy } from "../locales/de";
+import { APPROVAL_REVISION } from "./approval-revision";
 import crypto from "node:crypto";
+import { classifyOutboundData } from "../../../../lib/lukas-core/src/agent/outbound-data.mjs";
+export { APPROVAL_REVISION };
+import {
+  FREMD_MINUTES, durableSourceScope, sourceCacheKey,
+  EXTERNAL_CONTENT_SOURCES, hasExternalContent, hasRecentExternalSource, isExternalContentSource, markExternalContent
+} from "./source-exposure";
+export { EXTERNAL_CONTENT_SOURCES, hasExternalContent, hasRecentExternalSource, isExternalContentSource, markExternalContent };
 import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
 import { and, eq, gt, desc, sql } from "drizzle-orm";
@@ -59,12 +67,12 @@ export const TOOL_RISK: Record<string, RiskTier> = {
 
   // R1 — internal write access, reversible
   save_memory: "R1",
-  // Public company knowledge reaches customers: according to third-party content only with permission (FREMDIN Content_GOALS).
+  // Saving company knowledge after an external read requires approval.
   firmenwissen_speichern: "R1",
   skill_entwerfen: "R1",
-  // Gets a foreign SKILL.md, but only creates a draft; active only by operator.
+  // An imported skill remains a draft until the operator activates it.
   skill_importieren: "R1",
-  // A standing order later starts self-contained runs: according to third-party content only with permission (see FREMDINTENZ_ZIELE).
+  // External content must not silently schedule future work.
   plane_dauerauftrag: "R1",
   create_goal: "R1",
   update_goal: "R1",
@@ -77,6 +85,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // will land directly on the droplet — then riskFor() will automatically upgrade to R3 at the
   // bottom.
   execute_command: "R1",
+  execute_on_host: "R3",
   reset_sandbox: "R1",
 
   /*
@@ -100,16 +109,10 @@ export const TOOL_RISK: Record<string, RiskTier> = {
    */
   melde_dich_beim_betreiber: "R1",
 
-  /*
-   * Calling is R1, although it looks outwards, and the reason is that the actual lock is elsewhere,
-   * and it can only call permanently shared numbers or a new number with a one-time, targeted task
-   * from the authenticated dashboard chat. The model cannot generate this approval as a tool
-   * parameter; blocked contacts remain blocked. If you were to do this on R2, the operator would
-   * have to share every call in the dashboard, but then he could also check himself, and "Lukas is
-   * logging on" would be pointless.
-   */
-  ruf_an: "R1",
-  plane_rueckruf: "R1",
+  // The model requests an external action. A contact entry alone cannot
+  // authorize it. Contact-level restrictions still apply after review.
+  ruf_an: "R2",
+  plane_rueckruf: "R2",
   rueckruf_status: "R0",
   storniere_rueckruf: "R1",
   telefon_hinweis: "R1",
@@ -119,96 +122,46 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   lese_anfragen: "R0",
   lese_website_kennzahlen: "R0",
 
-  // A code proposal only writes to our own database — it's written only when Operator clicks
-  // "Accept" in the dashboard. This decision IS approval; a second gate before that would be pure
-  // friction, without anything making it safer. Hence R1.
+  // Applying a saved proposal requires a separate dashboard decision.
   read_code_proposal: "R0",
   propose_code_change: "R1",
 
-  /*
-   * Email delivery: Lukas suggests, operator sends. Reading is free (email_search/email_read is on
-   * R0) — to search and understand the mailbox without asking. But a mail that is out is out. So
-   * every shipment ends up as a draft in the dashboard, with the recipient, subject and text in
-   * plain text, and the operator decides, and this is deliberately NOT the same line as the rest:
-   * otherwise Lukas is allowed to act. This is about mail in operator’s name to third parties, and
-   * the sender is him, not Lukas.
-   */
+  // Review the recipient and the exact message before dispatch.
   email_send: "R2",
-
-  /*
-   * SMS: same idea as mailing, just more immediately, it ends up on a phone, in operator's name, and
-   * there's no picking it up. So R2 — Lukas formulated, operator sends.
-   */
   send_sms: "R2",
-
-  // The host tier is evaluated on every call in riskFor(). Caching it here would make
-  // execute_on_host and non-isolated execute_command respond differently to a change.
-  // Keep LUKAS_HOST_APPROVAL=true for explicit approval on every host command.
 };
 
-// Preserve the established Personal setting for an omitted switch. With a
-// configured value only an explicit false can relax approval. Compose and
-// the installer use true. Typos and empty overrides must not lower the tier.
-function hostTier(): RiskTier {
-  const value = process.env.LUKAS_HOST_APPROVAL?.trim().toLowerCase();
-  return value === undefined || value === "false" ? "R1" : "R3";
+// Risk hints are not a grant. Only classified built-ins and resolved connector
+// tools can reach a handler. The workspace helpers are absent in production.
+function classifiedTool(name: string, input: Record<string, unknown>, connector?: ConnectorReview) {
+  if (name === "mcp_call" || name.startsWith("mcp__")) {
+    // A name, a cached risk tier or a model-supplied "connector" field cannot
+    // replace the live registration and permission check in connectorFor.
+    if (!connector?.scope || !connector.slug || !connector.tool) return false;
+    const qualified = "mcp__" + connector.slug + "__" + connector.tool;
+    if (name !== "mcp_call") return name === qualified;
+    const requested = typeof input.tool === "string" ? input.tool.trim() : "";
+    return (input.server === undefined || input.server === connector.slug) &&
+      (requested === connector.tool || requested === qualified);
+  }
+  return !connector && (Object.hasOwn(TOOL_RISK, name) ||
+    (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" &&
+      (name === "check_schedule" || name === "check_observation")));
 }
 
-// Unknown tools require approval until classified.
+const OUTBOUND_TOOLS = new Set([
+  "email_send", "send_sms", "ruf_an", "plane_rueckruf", "browser_do", "browse_page",
+  "fetch_url", "web_search", "execute_command", "execute_on_host", "propose_code_change",
+  "github_read_path", "github_search_code", "email_search", "mcp_call",
+]);
+
+// Default for discovery and hints only.
 export const DEFAULT_RISK: RiskTier = "R2";
 
-// A recent read of untrusted data raises selected R1 actions to R2.
-// Zero disables the time window. A read can require approval but never grant it.
-const configuredMinutes = process.env.LUKAS_FREMDINHALT_MINUTEN?.trim();
-const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
-const FREMD_MINUTES = Number.isFinite(windowMinutes) && windowMinutes >= 0 ? windowMinutes : 30;
-export const EXTERNAL_CONTENT_SOURCES = new Set([
-  "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
-  "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
-  "github_read_path", "github_search_code", "github_list_repos", "read_code_proposal",
-]);
 export const EXTERNAL_CONTENT_GOALS = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
   "plane_dauerauftrag", "skill_entwerfen", "skill_importieren", "firmenwissen_speichern",
 ]);
-const externalContentSince = new Map<string, number>();
-const zugKey = (conversationId?: number | null) => conversationId === undefined || conversationId === null ? "ohne-unterhaltung" : String(conversationId);
-
-export function isExternalContentSource(tool: string): boolean {
-  return EXTERNAL_CONTENT_SOURCES.has(tool) || tool.startsWith("mcp__");
-}
-
-function durableSourceScope(conversationId?: number | null, progressKey?: string) {
-  if (conversationId && conversationId > 0) return "chat:" + conversationId;
-  if (progressKey) return "job:" + crypto.createHash("sha256").update(progressKey).digest("hex");
-  return null;
-}
-
-// An unidentified reader may trigger extra scrutiny for other unidentified
-// contexts. Never use this shared fallback to bind or redeem an approval.
-function sourceMarkerScope(conversationId?: number | null, progressKey?: string) {
-  return durableSourceScope(conversationId, progressKey) ?? "unattributed";
-}
-
-/** Await this before releasing untrusted contents, including on cache hits.
- * The application clock only drives the additional short-lived process cache.
- * The durable marker uses database time across workers. */
-export async function markExternalContent(conversationId: number | null | undefined, tool: string, progressKey?: string): Promise<void> {
-  if (!FREMD_MINUTES || !isExternalContentSource(tool)) return;
-  externalContentSince.set(zugKey(conversationId), Date.now());
-  if (externalContentSince.size > 2000) {
-    const limitValue = Date.now() - FREMD_MINUTES * 60_000;
-    for (const [k, t] of externalContentSince) if (t < limitValue) externalContentSince.delete(k);
-  }
-  const scope = sourceMarkerScope(conversationId, progressKey);
-  const chat = conversationId && conversationId > 0 ? conversationId : null;
-  await db.execute(sql`
-    INSERT INTO lukas_source_marks(scope, conversation_id, last_read)
-    VALUES (${scope}, ${chat}, clock_timestamp())
-    ON CONFLICT(scope) DO UPDATE SET last_read =
-      greatest(lukas_source_marks.last_read, EXCLUDED.last_read)
-  `);
-}
 
 async function requiresSourceApproval(tool: string, id?: number, progressKey?: string) {
   if (!FREMD_MINUTES || !EXTERNAL_CONTENT_GOALS.has(tool) || basisTier(tool) !== "R1" ||
@@ -216,32 +169,8 @@ async function requiresSourceApproval(tool: string, id?: number, progressKey?: s
   return hasRecentExternalSource(id,progressKey);
 }
 
-export async function hasRecentExternalSource(id?: number, progressKey?: string) {
-  if (!FREMD_MINUTES) return false;
-  if (hasExternalContent(id)) return true;
-  const scope = sourceMarkerScope(id, progressKey);
-  // Authorisation must never use a stale negative cache. Let storage errors
-  // interrupt the action instead of silently assuming the context is clean.
-  const marker = await db.execute(sql`
-    SELECT 1 FROM lukas_source_marks WHERE scope = ${scope}
-    AND last_read > clock_timestamp() - (${FREMD_MINUTES}::double precision * interval '1 minute')
-  `);
-  return marker.rows.length > 0;
-}
-
-export function hasExternalContent(conversationId?: number | null): boolean {
-  const t = externalContentSince.get(zugKey(conversationId));
-  return t !== undefined && Date.now() - t < FREMD_MINUTES * 60_000;
-}
-
-
-/*
- * Risk levels of the connected MCP servers, according to Kuerzel. riskFor() must remain synchronized
- * — it sits in the hot path of every tool call, and one database query per call would be out of
- * place here. The cache is refreshed by allLukasTools() which reads the connected servers every time
- * it is moved. Only an explicit, known tier can authorize a server without a prompt. The generic
- * dispatcher can select a different server or tool on each call.
- */
+// allLukasTools refreshes the cached tiers of registered MCP servers.
+// An unknown slug cannot inherit authorization from another server.
 const mcpRiskBySlug = new Map<string, RiskTier>();
 
 export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string }>): void {
@@ -315,11 +244,12 @@ function basisTier(tool: string): RiskTier {
     return DEFAULT_RISK;
   }
 
-  // Non-isolated commands follow the same host policy as execute_on_host.
-  if (tool === "execute_on_host") return hostTier();
+  // Even an isolated Railway VM can incur charges. Keep the approval for this exact command.
+  if (tool === "execute_command" && process.env.LUKAS_EXECUTION_BACKEND?.trim().toLowerCase() === "railway") return "R2";
 
-  if (tool === "execute_command" && !isIsolatedBackend()) return hostTier();
-  return TOOL_RISK[tool] ?? DEFAULT_RISK;
+  // Non-isolated commands follow the same host policy as execute_on_host.
+  if (tool === "execute_command" && !isIsolatedBackend()) return "R3";
+  return Object.hasOwn(TOOL_RISK, tool) ? TOOL_RISK[tool]! : DEFAULT_RISK;
 }
 
 // Recompute the hint from the same policy that will enforce approval.
@@ -333,36 +263,15 @@ export function needsApproval(tier: RiskTier): boolean {
   return tier === "R2" || tier === "R3";
 }
 
-/*
- * Tools where an explicit confirmation IN RUNNING MESSAGE replaces dashboard approval, why that's
- * safe: Operator's own unchanged message text of this train is checked. A prompt injection in a read
- * email or web page can't fit in — it's in tool outputs, not what Operator typed. If he says "send
- * this off," it's the same conscious decision as clicking on the dashboard, but without a detour.
- * Why not for everything: R3 (host access) ALWAYS stays with the dashboard approval, where you want
- * to have the exact command in mind, and a casual "make it" in the chat is not sufficient basis for
- * this. If no user train runs (autonomous background task, cron), this abbreviation does not work -
- * then it remains in the approval dashboard.
- */
-/*
- * Twenty-five views and thirty minutes: generous enough for a film from several clips and
- * improvements, tight enough that it doesn't reach the next day. Both are a balance, not a natural
- * constant – therefore adjustable via the environment.
- */
+// A job grant expires on the earlier of its time and usage limits.
 const JOB_CALLS = Number(process.env.LUKAS_AUFTRAG_AUFRUFE ?? 25);
 const JOB_MINUTES = Number(process.env.LUKAS_AUFTRAG_MINUTEN ?? 30);
 
 const CONSENT_TOOLS = new Set(["email_send"]);
 
-/*
- * Tools from external MCP servers can also be shared via consent in the chat. The reason is the same
- * as with email_send and wears the same here: Operator's own unchanged message text is checked. A
- * prompt injection from a read page is in tool issues, not what he typed. The occasion is handy:
- * "generate me six clips" is ONE decision. Breaking them into six dashboard permits doesn’t make
- * them safer — it just makes them late, and Laestiges clicks away unread at some point. R3 is left
- * out; that checks the condition below, not this list.
- */
+// Check eligibility separately from the exact approval and its conversation.
+// R3 still requires dashboard approval.
 function canApproveInChat(tool: string): boolean {
-  // FREMDINTENT_OBJECTIVES are only available on R2 after foreign content — then operators "yes" in the chat is enough.
   return CONSENT_TOOLS.has(tool) || EXTERNAL_CONTENT_GOALS.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
@@ -400,7 +309,7 @@ async function chatConsent(
   // select IDs here since previews can contain private recipient details.
   const pending = await db.select({ id: approvals.id }).from(approvals)
     .where(and(eq(approvals.conversationId, conversationId),
-      eq(approvals.status, "pending"), gt(approvals.expiresAt, now)))
+      eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.status, "pending"), gt(approvals.expiresAt, now)))
     .limit(2);
   return pending.length === 1 && pending[0]!.id === id;
 }
@@ -425,7 +334,7 @@ export function escalate(
    */
   const fetch = tool === "fetch_url" || tool === "browse_page";
   if (fetch && typeof input.url === "string" && isLinkFromEmail(input.url)) {
-    logger.info({ tool, url: input.url }, "Link is from an email — approval required");
+    logger.info({ tool }, "Link is from an email — approval required");
     return "R2";
   }
   return tier;
@@ -518,18 +427,38 @@ export async function checkPolicy(
   progressKey?: string,
   turnStartedAt?: number,
   connector?: ConnectorReview,
+  phoneApprovalId?: number,
+  voice?: import("./ai/voice-approval").VoiceContext,
 ): Promise<PolicyDecision> {
+  if (!classifiedTool(tool, input, connector)) return {allow:false, message:localizedCopy.unknownToolDenied};
   if (directSshBlocked(tool)) return { allow: false, message: DIRECT_SSH_DENIAL };
-  const afterSource = await requiresSourceApproval(tool, conversationId, progressKey);
+  const outbound = OUTBOUND_TOOLS.has(tool) || tool.startsWith("mcp__") ||
+    (tool === "firmenwissen_speichern" && input.oeffentlich === true);
+  // Scan before creating, displaying or redeeming any approval, including
+  // automatic reads and payloads under an existing multi-call grant.
+  const data = outbound ? classifyOutboundData(input) : "ordinary";
+  if (data === "restricted" || data === "uninspectable")
+    return {allow:false, message:data === "restricted" ? localizedCopy.restrictedData : localizedCopy.inspectionLimit};
+  const financial = data === "financial";
+  const afterSource = financial ? await hasRecentExternalSource(conversationId, progressKey)
+    : await requiresSourceApproval(tool, conversationId, progressKey);
   const purchase = purchaseEffect(tool, input);
-  if (purchase && !purchase.server)
+  if (purchase && (!connector || !purchase.server))
     return {allow:false, message:"Name the purchase server explicitly so the order can be reviewed."};
   const contract=purchase ? boundContract(purchase.server,purchase.operation) : null;
   const assessed = riskFor(tool, input, conversationId ?? null);
-  const minimum = afterSource && assessed === "R1" ? "R2" : assessed;
+  const voiceAction = !!voice && ["ruf_an", "email_send", "send_sms", "plane_rueckruf"].includes(tool);
+  if (voice?.redeem !== undefined && (!voiceAction || connector || purchase || !conversationId || conversationId >= 0))
+    return {allow:false, message:"Invalid voice approval scope."};
+  const minimum = (afterSource || voiceAction) && assessed === "R1" ? "R2" : assessed;
   const risk = escalate(minimum, tool, input);
   // Discovery caches may only increase the tier of the live, pinned target.
-  const tier = purchase ? "R3" : connector && connector.riskTier > risk ? connector.riskTier : risk;
+  const effective = connector && connector.riskTier > risk ? connector.riskTier : risk;
+  const tier = purchase || (financial && (afterSource || connector)) ? "R3"
+    : financial && !needsApproval(effective) ? "R2" : effective;
+  const staleCall = { allow: false as const, message: "Call approval unavailable or changed. Check call history before retrying." };
+  if (phoneApprovalId !== undefined && (tool !== "ruf_an" || !conversationId || conversationId < 1 ||
+      !Number.isSafeInteger(phoneApprovalId) || phoneApprovalId < 1 || connector || !needsApproval(tier))) return staleCall;
   if (!needsApproval(tier)) return { allow: true };
 
   const argumentsPreview = contract ? orderReview(contract, input, afterSource, connector?.scope)
@@ -542,35 +471,57 @@ export async function checkPolicy(
 
   // Bind one-off approvals to the real conversation or durable job. Existing
   // unscoped grants must not be silently promoted to this stronger contract.
-  const scope = durableSourceScope(conversationId, progressKey) ?? zugKey(conversationId);
+  const scope = durableSourceScope(conversationId, progressKey) ?? sourceCacheKey(conversationId);
   const hash = contract ? orderReviewHash(tool, scope, argumentsPreview) : hashArguments(tool, {
     scope,
     // Previously issued one-off approvals may have shown only a prefix.
-    previewVersion: 2, afterSource, tier, plan: input,
+    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: input,
+    ...(voiceAction ? {voiceScope: voice!.scope} : {}),
     ...(connector ? {connectorScope:connector.scope} : {}),
   });
-  if (purchase) {
+  if (purchase && connector) {
     return authorizePurchase({
       contract, tool, scope:durableSourceScope(conversationId, progressKey), conversationId,
       effectKey:purchase.key, payloadHash:hash, preview:argumentsPreview, ttl:APPROVAL_TTL_MINUTES,
+      connectorScope:connector.scope,
     });
   }
   const now = new Date();
 
-  /*
-   * First of all, is there already a permit for this task? Operator once said yes — for the task,
-   * not for the single call. As long as the window is running and the number is sufficient, the
-   * request is not repeated. Four boundaries, and each one has a reason: - ONLY with entertainment.
-   * In autonomous running there is none, so that never works. A permission from a chat must not
-   * cover a background run at three o'clock at night. - ONLY the same tool. "Yes, generate the
-   * clips" is not permission to send mail. - NIE R3. Money, access data, irreversibles remain
-   * individual. - Counted and temporary, so that she does not drag herself unnoticed into the next
-   * week.
-   */
-  if (!afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
+  // Server-only, single-shot voice redemption. No general chat grant, no
+  // transition through allowed, and no fallback to another matching request.
+  if (voice?.redeem !== undefined) {
+    const denied = {allow:false as const, message:"Voice approval unavailable."};
+    if (tier !== "R2" || !conversationId || !voice.scope || phoneApprovalId !== undefined) return denied;
+    const [claimed] = await db.update(approvals)
+      .set({status:"used", decidedAt:now, verbleibend:0})
+      .where(and(eq(approvals.id,voice.redeem),eq(approvals.conversationId,conversationId),
+        eq(approvals.tool,tool),eq(approvals.riskTier,"R2"),eq(approvals.policyRevision,APPROVAL_REVISION),eq(approvals.argumentsHash,hash),
+        eq(approvals.status,"pending"),eq(approvals.geltung,"einmal"),gt(approvals.expiresAt,now)))
+      .returning({id:approvals.id});
+    return claimed ? {allow:true} : denied;
+  }
+
+  // A dashboard replay may only consume its own exact card, including a
+  // legacy task card. A stale or concurrent replay cannot create a new card.
+  if (phoneApprovalId !== undefined && conversationId) {
+    const [claimed] = await db.update(approvals)
+      .set({ status: "used", decidedAt: now, verbleibend: 0 })
+      .where(and(
+        eq(approvals.id, phoneApprovalId), eq(approvals.conversationId, conversationId),
+        eq(approvals.tool, "ruf_an"), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
+        eq(approvals.status, "allowed"), gt(approvals.expiresAt, now),
+        sql`(${approvals.geltung} = 'einmal' OR (${approvals.geltung} = 'auftrag' AND ${approvals.verbleibend} > 0))`,
+      )).returning({ id: approvals.id });
+    return claimed ? { allow: true } : staleCall;
+  }
+
+  // Job grants are bounded by chat, tool, time and use count. They never
+  // authorize R3 or replace review of an exact outbound draft.
+  if (!financial && !afterSource && tier !== "R3" && tool !== "mcp_call" && tool !== "firmenwissen_speichern" && conversationId !== undefined && conversationId > 0) {
     // Older dashboards could grant a whole-job scope for an outbound draft.
     // Redeem it once, only for the exact recipient and message originally displayed.
-    const exactDraft = tool === "email_send" || tool === "send_sms";
+    const exactDraft = tool === "email_send" || tool === "send_sms" || tool === "ruf_an" || tool === "plane_rueckruf";
     const [job] = await db
       .update(approvals)
       .set(exactDraft ? { status: "used", decidedAt: now, verbleibend: 0 }
@@ -580,6 +531,7 @@ export async function checkPolicy(
           eq(approvals.tool, tool),
           eq(approvals.conversationId, conversationId),
           eq(approvals.geltung, "auftrag"),
+          eq(approvals.policyRevision, APPROVAL_REVISION),
           ...(exactDraft ? [eq(approvals.argumentsHash, hash)] : []),
           ...(connector ? [eq(approvals.connectorScope, connector.scope)] : []),
           eq(approvals.status, "allowed"),
@@ -609,7 +561,7 @@ export async function checkPolicy(
     .set({ status: "used", decidedAt: now })
     .where(
       and(
-        eq(approvals.argumentsHash, hash),
+        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
         eq(approvals.status, "allowed"),
         eq(approvals.geltung, "einmal"),
         gt(approvals.expiresAt, now),
@@ -628,22 +580,15 @@ export async function checkPolicy(
     .from(approvals)
     .where(
       and(
-        eq(approvals.argumentsHash, hash),
+        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
         eq(approvals.status, "pending"),
         gt(approvals.expiresAt, now),
       ),
     )
     .limit(1);
 
-  /*
-   * A confirmation on the train — but only in response to a question already asked, before that, any
-   * word like "fancy" in Operator's message was enough, and the shipment started. There were two
-   * holes in it: 'No, don't send this yet' contains 'fun', and the consent was not tied to anything
-   * — Lukas was able to use other arguments afterwards. Lukas creates it on the first try and shows
-   * Operator what he wants to send; only Operator's clear "yes, send off" on the next turn will
-   * redeem this request. The verified text is Operator's own unchanged message text, and a prompt
-   * injection from a read mail is in tool outputs, not in it — so it can't trigger anything here.
-   */
+  // Accept the operator's own unambiguous reply to an earlier request.
+  // The pending row must match this tool, conversation and argument hash.
   if (
     pending &&
     (turnStartedAt === undefined || pending.createdAt.getTime() < turnStartedAt) &&
@@ -665,7 +610,7 @@ export async function checkPolicy(
      */
     // The generic dispatcher has no stable tool identity. A confirmation
     // only covers the exact server, tool and arguments shown to the user.
-    const alsJob = tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
+    const alsJob = !financial && tool.startsWith("mcp__") && !!conversationId && conversationId > 0;
     const [confirmed] = await db
       .update(approvals)
       .set(
@@ -680,7 +625,7 @@ export async function checkPolicy(
           : { status: "used", decidedAt: now },
       )
       .where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending"),
-        eq(approvals.argumentsHash, hash), gt(approvals.expiresAt, new Date())))
+        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), gt(approvals.expiresAt, new Date())))
       .returning();
     if (confirmed) {
       logger.info(
@@ -695,7 +640,7 @@ export async function checkPolicy(
   // to a used draft must never mint another pending copy for a later sibling.
   if (!pending && rawUserMessage && isAffirmation(rawUserMessage) && tier === "R2") {
     const [consumed] = await db.select({ id: approvals.id }).from(approvals)
-      .where(and(eq(approvals.argumentsHash, hash), eq(approvals.status, "used"), gt(approvals.expiresAt, now)))
+      .where(and(eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), eq(approvals.status, "used"), gt(approvals.expiresAt, now)))
       .limit(1);
     if (consumed) return {
       allow: false, approvalId: consumed.id,
@@ -708,7 +653,7 @@ export async function checkPolicy(
     // Never use a request discovered here to authorize the current turn.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"approval:" + hash}, 0))`);
     const [existing] = await tx.select().from(approvals)
-      .where(and(eq(approvals.argumentsHash, hash), eq(approvals.status, "pending"),
+      .where(and(eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), eq(approvals.status, "pending"),
         gt(approvals.expiresAt, new Date())))
       .limit(1);
     if (existing) return existing;
@@ -719,6 +664,7 @@ export async function checkPolicy(
           tool,
           riskTier: tier,
           argumentsHash: hash,
+          policyRevision: APPROVAL_REVISION,
           connectorScope: connector?.scope ?? null,
           argumentsPreview,
           status: "pending",

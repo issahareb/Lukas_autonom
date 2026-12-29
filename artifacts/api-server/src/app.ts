@@ -1,5 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { modelImport } from "./model-import";
+import { planJobs } from "./plan-jobs";
+import { shadowRelay } from "./shadow";
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
@@ -9,6 +12,9 @@ import router from "./routes";
 import whatsappRouter from "./routes/whatsapp";
 import { phoneWebhookRouter } from "./routes/phone";
 import { lukasAuth } from "./middlewares/auth";
+import { marketplace } from "./plugins/runtime";
+import { homeMetrics } from "./routes/home-metrics";
+import { pool as metricsPool } from "@workspace/db";
 import { corsRules, securityHeaders, apiThrottle } from "./middlewares/safeguards";
 import { logger } from "./lib/logger";
 
@@ -89,7 +95,19 @@ app.use("/api", whatsappRouter);
 app.use("/api", phoneWebhookRouter);
 
 // All other private API routes remain behind LUKAS_API_TOKEN.
-app.use("/api", lukasAuth, router);
+const metrics = homeMetrics(metricsPool);
+app.use("/api", metrics.incoming);
+app.use("/api", marketplace.oauth);
+const imports = modelImport();
+app.post("/api/model-import/worker", imports);
+app.post("/api/model-import/owner", lukasAuth, imports);
+const subscriptions = planJobs();
+app.post(["/api/plan/claim", "/api/plan/poll", "/api/plan/finish"], subscriptions);
+app.post(["/api/plan/start", "/api/plan/status", "/api/plan/submit", "/api/plan/cancel", "/api/plan/disconnect"], lukasAuth, subscriptions);
+const shadow = shadowRelay();
+app.post(["/api/shadow/claim", "/api/shadow/wait", "/api/shadow/plan"], shadow);
+app.post(["/api/shadow/start", "/api/shadow/status", "/api/shadow/send"], lukasAuth, shadow);
+app.use("/api", lukasAuth, marketplace.owner, metrics.owner, router);
 
 // In deployment (railway, etc.), the API server also delivers the built dashboard (lukas-ui) — a
 // service for API + UI + Widget. In dev operation, the UI continues to run via the Vite-Dev server

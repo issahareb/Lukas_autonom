@@ -38,9 +38,9 @@ if (!process.argv[2]) {
     const ctx = {conversationId:1, rawUserMessage:"yes", ownerDashboard:true};
     process.env.LUKAS_EXECUTION_BACKEND = "docker";
     process.env.LUKAS_HOST_APPROVAL = "true";
-    await check("Legacy and explicit direct access show the tool before policy review", async () => {
+    await check("Direct access requires explicit opt-in before policy review", async () => {
       delete process.env.LUKAS_DIRECT_SSH_COMMANDS;
-      assert.ok((await labels()).includes("execute_on_host"));
+      assert.ok(!(await labels()).includes("execute_on_host"));
       process.env.LUKAS_DIRECT_SSH_COMMANDS = "true";
       assert.ok((await labels()).includes("execute_on_host"));
       assert.equal(riskFor("execute_on_host"), "R3");
@@ -94,6 +94,8 @@ if (!process.argv[2]) {
       assert.equal((await checkPolicy("execute_on_host",input,1)).allow,true);
       assert.equal((await checkPolicy("execute_on_host",input,1)).allow,false);
     });
+    const {checkRailway} = await import("./railway-command.mjs");
+    await checkRailway({ check, q, labels, executeCommand, executeOnHost, checkPolicy, riskFor });
   } finally {await pool.end();}
   assert.deepEqual(failures, [], "Host command authorization");
 }

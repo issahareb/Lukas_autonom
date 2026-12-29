@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { ModelImport, modelCommand } from "@/components/model-import";
 import { apiMessage } from "@/lib/api-message";
 import { activeLanguage, currentLocale, t as translate, useLanguage, useT } from "@/lib/i18n";
 import { Fragment, useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
@@ -14,8 +15,8 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
-  Check, Copy, Plus, Trash2, ThumbsUp, ThumbsDown, ArrowUp, MessageSquare, Loader2, ArrowLeft, Search,
-  X, FileText, Film, ImageIcon, File as FileIcon, ArrowDown, Square, Menu, SquarePen, AudioLines, MicOff,
+  Plus, ArrowDownToLine, Trash2, ArrowUp, MessageSquare, Loader2, ArrowLeft, Search,
+  X, FileText, Film, ImageIcon, File as FileIcon, ArrowDown, Square, Menu, SquarePen,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
@@ -29,11 +30,14 @@ import { approvalPreview, approvalTarget } from "@/lib/approval-preview";
 import { labelForAgent } from "@/components/tool-steps";
 import { ModelMenu, PlusMenu, useChatChoice, type UsedModel } from "@/components/chat-options";
 import { updatePending } from "@/hooks/use-pending";
+import { MediaExport, mediaSelection } from "@/components/media-export";
 import { ChatContent } from "@/components/chat-content";
 import { LukasAvatar } from "@/components/lukas-avatar";
 import { LukasPeek } from "@/components/lukas-peek";
 import { useReaction } from "@/hooks/use-reaction";
 import { MorphButton } from "@/components/morph-button";
+import { Bubble, OwnText } from "@/components/chat-message";
+import { VoiceButton, VoiceStatus } from "@/components/chat-voice";
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import { useAppNavigation } from "@/components/app-navigation";
 import { api } from "@/lib/lukas-api";
@@ -44,7 +48,7 @@ import { BrowserCard } from "@/components/browser-card";
 import { NewAccountCard } from "@/components/new-account-card";
 import { newAccountFromSteps } from "@/lib/wallet";
 import { browserSession, handoverFromSteps, lastSession } from "@/lib/browser-view";
-import { clarificationFromSteps, ClarificationCard, repliedAnswers } from "@/components/clarification";
+import { clarificationFromSteps, ClarificationCard } from "@/components/clarification";
 import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -91,105 +95,24 @@ function relativeDay(iso: string) {
   return d.toLocaleDateString(currentLocale(), { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
-function renderWithLinks(text: string) {
-  return text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
-    /^https?:\/\//.test(part) ? (
-      <a key={i} href={part} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-2 break-all hover:opacity-80">
-        {part}
-      </a>
-    ) : <span key={i}>{part}</span>,
-  );
-}
-
-/** Distinct message surfaces with a shared, readable measure. */
-/** An answer to a card shows only what was answered. */
-function OwnText({ text }: { text: string }) {
-  const answers = repliedAnswers(text);
-  return <div className="text-[15px] leading-7 whitespace-pre-wrap break-words">
-    {answers && answers.length > 1 ? <ol className="frage-erwidert">{answers.map((answer, i) => <li key={i}>{renderWithLinks(answer)}</li>)}</ol> : renderWithLinks(answers?.[0] ?? text)}
-  </div>;
-}
-
-function Bubble({
-  own,
-  zeit: timeValue,
-  wartet: pendingValue,
-  copyText,
-  onBewerten: onEvaluate,
-  children,
-}: {
-  own: boolean;
-  zeit?: string;
-  wartet?: boolean;
-  copyText?: string;
-  onBewerten?: (positive: boolean, note: string) => Promise<boolean>;
-  children: React.ReactNode;
-}) {
-  const t = useT();
-  const [assessed, setAssessed] = useState<"gut" | "schlecht" | null>(null);
-  const [savingRating, setSavingRating] = useState(false);
-  const ratingInFlight = useRef(false);
-  const [ratingFailed, setRatingFailed] = useState(false);
-  async function score(positive: boolean) {
-    if (!onEvaluate || assessed || ratingInFlight.current) return;
-    const note = positive ? "" : window.prompt(t("What could be better? (Optional, one sentence is enough)"));
-    // Cancelling and deliberately leaving the optional note blank mean different things.
-    if (note === null) return;
-    ratingInFlight.current = true;
-    setSavingRating(true);
-    setRatingFailed(false);
-    try {
-      if (await onEvaluate(positive, note)) setAssessed(positive ? "gut" : "schlecht");
-      else setRatingFailed(true);
-    } catch {
-      setRatingFailed(true);
-    } finally {
-      ratingInFlight.current = false;
-      setSavingRating(false);
-    }
-  }
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
-  useEffect(() => {
-    if (!copied && !copyError) return;
-    const timer = setTimeout(() => { setCopied(false); setCopyError(false); }, 2500);
-    return () => clearTimeout(timer);
-  }, [copied, copyError]);
-  async function copy() {
-    try { await navigator.clipboard.writeText(copyText ?? ""); setCopied(true); }
-    catch { setCopyError(true); }
-  }
-  return (
-    <div
-      className={`chat-message flex flex-col min-w-0 ${
-        own ? "chat-message--own items-end" : "chat-message--assistant items-start"
-      }`}
-    >
-      <div
-        className={`chat-bubble min-w-0 ${
-          own
-            ? "chat-bubble--own"
-            : "chat-bubble--assistant"
-        }`}
-      >
-        {children}
-      </div>
-      {timeValue && (
-        <div className="chat-message-meta">
-          {pendingValue && <Loader2 className="w-3 h-3 animate-spin" />}
-          <span>{own ? t("You") : "Lukas"}</span><span aria-hidden="true">·</span>{timeValue}
-          {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? t("Copied") : t("Copy message")}>{copied ? <Check size={13} /> : <Copy size={13} />}<span>{copied ? t("Copied") : t("Copy")}</span></button>}
-          {onEvaluate && (
-            <span className="chat-feedback">
-              <button type="button" className="chat-copy" onClick={() => score(true)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "gut"} aria-label={t("Good reply")}><ThumbsUp size={13} /></button>
-              <button type="button" className="chat-copy" onClick={() => score(false)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "schlecht"} aria-label={t("Poor reply")}><ThumbsDown size={13} /></button>
-            </span>
-          )}
-          <span role="status">{copyError ? t("Could not copy") : ratingFailed ? t("Rating was not saved. Please try again.") : assessed ? t("Thanks for your feedback") : ""}</span>
-        </div>
-      )}
-    </div>
-  );
+// Speak only about observed events. Never copy a tool payload or a model thought into the update.
+function progressMessage(steps: ToolStep[], current: string | undefined, de: boolean) {
+  const searches = steps.filter(s => s.tool === "web_search" && s.ok).length;
+  const last = steps.at(-1);
+  const completed = last && !last.ok ? (de ? "Der letzte Schritt ist fehlgeschlagen." : "The last step failed.")
+    : last?.tool === "telefon_kontakte" ? (de ? "Ich habe die Kontakte geprüft." : "I checked the contacts.")
+    : searches && (last?.tool === "web_search" || current === "web_search")
+      ? (de ? (searches === 1 ? "Die erste Websuche ist abgeschlossen." : `${searches} Websuchen sind abgeschlossen.`)
+        : (searches === 1 ? "The first search is complete." : `${searches} searches are complete.`))
+    : steps.length ? (de ? (steps.length === 1 ? "Der erste Schritt ist abgeschlossen." : `${steps.length} Schritte sind abgeschlossen.`)
+      : (steps.length === 1 ? "The first step is complete." : `${steps.length} steps are complete.`)) : "";
+  const activity = current === "web_search" ? (de ? "Ich suche im Netz." : "I’m searching the web.")
+    : current === "telefon_kontakte" ? (de ? "Ich prüfe die Kontakte." : "I’m checking contacts.")
+    : current === "telefon_status" ? (de ? "Ich prüfe den Anrufstatus." : "I’m checking the call status.")
+    : current === "ruf_an" ? (de ? "Ich bereite den Anruf vor." : "I’m preparing the call.")
+    : current === "fetch_url" || current === "browse_page" ? (de ? "Ich prüfe die Webseite." : "I’m checking the website.")
+    : current ? (de ? "Ich warte auf das Ergebnis." : "I’m waiting for the result.") : "";
+  return [completed, activity].filter(Boolean).join(" ");
 }
 
 export default function Chat() {
@@ -211,6 +134,7 @@ export default function Chat() {
   const [handoff, setHandoff] = useState<ChatHandoff | null>(null);
   const handoffStarted = useRef(false);
   const handoffSent = useRef(false);
+  const [modelLink, setModelLink] = useState<string | null>(null);
   const sendLock = useRef(false);
   const createLock = useRef(false);
   const [creating, setCreating] = useState(false);
@@ -218,8 +142,32 @@ export default function Chat() {
   const [streaming, setStreaming] = useState(false);
   useReportLukasState("chat", streaming ? "thinking" : "idle");
   const [streamContent, setStreamContent] = useState("");
+  // Keep the verified reply visible between "done" and the conversation refetch.
+  const [finishedTurn, setFinishedTurn] = useState<{
+    conversation: number; userId: number; prompt: string; answer: string;
+  } | null>(null);
   const [pending, setPending] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [videoProgress, setVideoProgress] = useState("");
+  const [videoMode,setVideoMode]=useState("overview");
+  const [videoAt,setVideoAt]=useState("");
+  const [videoRegion,setVideoRegion]=useState("center");
+  const hasPendingVideo=pending.some(file=>file.kind==="video");
+  const exportAction = useRef<HTMLButtonElement>(null);
+  const [exportLocked, setExportLocked] = useState(false);
+  const [sendNormally, setSendNormally] = useState(false);
+  const media = !streaming && !uploading && !sendNormally ? mediaSelection(input, activeId, pending) : null;
+  // Preserve the review settings while a direct export owns the composer.
+  const hasVideo = hasPendingVideo && !media?.direct;
+  useEffect(() => setSendNormally(false), [activeId, input, pending]);
+  useEffect(()=>{
+    if (!hasPendingVideo && !streaming) {
+      setVideoMode("overview");
+      setVideoAt("");
+      setVideoRegion("center");
+    }
+  },[hasPendingVideo,streaming,activeId]);
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [optimisticMsg, setOptimisticMsg] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
@@ -238,12 +186,13 @@ export default function Chat() {
   const [liveSteps, setLiveSteps] = useState<ToolStep[]>([]);
   // Work history live: thoughts and steps in order (components/work history.tsx).
   const [liveHistory, setLiveHistory] = useState<HistoryEntry[]>([]);
-  const liveTextRef = useRef("");
   const [sentAttachments, setSentAttachments] = useState<Attachment[]>([]);
   const [atBottom, setAtBottom] = useState(true);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const expectedReply = useRef<{ chat: number; user: number } | null>(null);
+  const turnKey = useRef<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
 
   const { data: convos = [], isLoading: loadingConvos } = useListAnthropicConversations();
@@ -377,9 +326,13 @@ export default function Chat() {
     };
     document.addEventListener("visibilitychange", inspect);
     window.addEventListener("focus", inspect);
+    window.addEventListener("pageshow", inspect);
+    window.addEventListener("online", inspect);
     return () => {
       document.removeEventListener("visibilitychange", inspect);
       window.removeEventListener("focus", inspect);
+      window.removeEventListener("pageshow", inspect);
+      window.removeEventListener("online", inspect);
     };
   }, [activeId, qc]);
 
@@ -393,25 +346,35 @@ export default function Chat() {
     if (activeConv?.laeuft) setPendingOnLateArrival(true);
   }, [activeConv?.laeuft, streaming, pendingOnLateArrival]);
 
-  // When a new answer arrives, the wait is over.
+  // On resume the cache can still end with the PREVIOUS reply. Wait for this turn.
   useEffect(() => {
-    const lastMessage = activeConv?.messages?.[activeConv.messages.length - 1];
-    if (pendingOnLateArrival && lastMessage?.role === "assistant") setPendingOnLateArrival(false);
-  }, [activeConv?.messages, pendingOnLateArrival]);
+    if (activeConv?.laeuft || activeConv?.id !== activeId) return;
+    const last = activeConv?.messages?.at(-1);
+    const expected = expectedReply.current;
+    if (last?.role !== "assistant") return;
+    if (expected?.chat === activeId && last.id <= expected.user) return;
+    if (pendingOnLateArrival) setPendingOnLateArrival(false);
+    if (expected?.chat === activeId) {
+      expectedReply.current = null;
+      // A completed database reply can outlive a frozen Safari stream. Close only the reader.
+      if (streaming) abortRef.current?.abort();
+    }
+  }, [activeConv?.id, activeConv?.messages, activeConv?.laeuft, activeId, streaming, pendingOnLateArrival]);
 
   const selectConversation = (id: number | null) => {
-    saveDraft(activeId, input);
+    saveDraft(activeId, modelCommand(input) === null ? input : "");
     const transfer = readHandoff();
     if (transfer && (transfer.conversationId === activeId || transfer.conversationId === undefined)) {
       if (transfer.conversationId === undefined) saveHomeDraft(transfer.content);
       clearHandoff(transfer.id); setHandoff(null);
     }
+    setFinishedTurn(null);
     setActiveId(id); setInput(readDraft(id));
     setPending([]); setUploadError(null); setStreamError(null);
     setLiveSteps([]); setPendingOnLateArrival(false); setNavigationError(null);
   };
   useEffect(() => { rememberChat(activeId); }, [activeId]);
-  useEffect(() => { if (!streaming) saveDraft(activeId, input); }, [activeId, input, streaming]);
+  useEffect(() => { if (!streaming) saveDraft(activeId, modelCommand(input) === null ? input : ""); }, [activeId, input, streaming]);
   const handleNew = async () => {
     if (createConvo.isPending || sendLock.current || createLock.current) return;
     createLock.current = true; setCreating(true);
@@ -450,24 +413,44 @@ export default function Chat() {
     }
   };
 
-  const handleFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0 || !activeId) return;
+  const uploadChat = useRef(activeId);
+  useEffect(() => { uploadChat.current = activeId; }, [activeId]);
+  const handleFiles = async (files: FileList | null, exportFormat?: string) => {
+    if (!files || files.length === 0 || !activeId || uploading || streaming) return;
     setUploading(true);
     setUploadError(null);
     try {
+      const selected = Array.from(files);
+      const isVideo = (f: File) => f.type.startsWith("video/") || /\.(mp4|mov|webm|avi|mkv|m4v)$/i.test(f.name);
+      const sizeError = t("Maximum 128 MiB per video or batch and 20 MiB per other file.");
+      const countError = t("Select up to five files at a time.");
+      if (selected.length > 5) throw new Error(countError);
+      if (selected.reduce((sum, f) => sum + f.size, 0) > 128 * 1024 * 1024 ||
+          selected.some(f => !isVideo(f) && f.size > 20 * 1024 * 1024)) throw new Error(sizeError);
+      if (selected.filter(isVideo).length + pending.filter(f => f.kind === "video").length > 1 ||
+          pending.reduce((n,f) => n + f.sizeBytes, 0) + selected.reduce((n,f) => n + f.size, 0) > 128*1024*1024)
+        throw new Error(t("Send one video at a time and at most 128 MiB of attachments per message."));
+      setUploadingVideo(selected.some(isVideo));
       const form = new FormData();
-      Array.from(files).forEach((f) => form.append("files", f));
+      selected.forEach((f) => form.append("files", f));
       const res = await fetch(`${BASE}/api/attachments/${activeId}`, { method: "POST", headers: authHeaders(), body: form });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
+        if (body?.code === "VIDEO_SELECTION") throw new Error(body.error);
+        if (res.status === 413) throw new Error(sizeError);
+        if (body?.code === "UPLOAD_FILES") throw new Error(countError);
         throw new Error(body?.detail || body?.error || t("Upload failed ({v1})", { v1: res.status }));
       }
       const uploaded = (await res.json()) as Attachment[];
+      if(uploadChat.current !== activeId) return;
+      if(exportFormat && uploaded.length===1 && uploaded[0].kind==="video")
+        setInput(current => current===input ? (exportFormat==="original" ? "Original" : exportFormat.toUpperCase()) : current);
       setPending((prev) => [...prev, ...uploaded]);
     } catch (err) {
-      setUploadError(err instanceof Error ? apiMessage(err.message, t) : t("Upload failed"));
+      if(uploadChat.current === activeId) setUploadError(err instanceof Error ? apiMessage(err.message, t) : t("Upload failed"));
     } finally {
       setUploading(false);
+      setUploadingVideo(false);
     }
   };
 
@@ -488,11 +471,12 @@ export default function Chat() {
       const token = localStorage.getItem("lukas_token");
       fetch(`${BASE}/api/anthropic/conversations/${activeId}/stop`, {
         method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: { ...(turnKey.current ? { "X-Lukas-Turn": turnKey.current } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       }).catch(() => {});
     }
     abortRef.current?.abort();
     abortRef.current = null;
+    setVideoProgress("");
     setStreaming(false);
     setStreamContent("");
     setOptimisticMsg(null);
@@ -504,6 +488,16 @@ export default function Chat() {
   const handleSend = useCallback(async (provided?: string, questionId?: string, approvalId?: number): Promise<boolean> => {
     const text = typeof provided === 'string' ? provided : input;
     if ((!text.trim() && pending.length === 0) || !activeId || streaming || uploading || sendLock.current) return false;
+    // A reserved command cannot fall through to an LLM, including forwarded drafts.
+    if (modelCommand(text) !== null) return false;
+    const at=videoAt.trim().replace(",",".");
+    if (!approvalId && hasPendingVideo && videoMode==="detail" && at &&
+        (!/^\d+(?:\.\d+)?$/.test(at) || Number(at)>600)) {
+      setUploadError(t("Enter a time between 0 and 600 seconds."));
+      return false;
+    }
+    expectedReply.current = null;
+    turnKey.current = globalThis.crypto?.randomUUID?.();
     sendLock.current = true;
     let confirmed = false;
     const preserveDraft = provided !== undefined && text !== input;
@@ -529,6 +523,8 @@ export default function Chat() {
     const guard = setInterval(() => finishPendingLine(30000), 5000);
     const duringReturn = () => { if (document.visibilityState === "visible") finishPendingLine(12000); };
     document.addEventListener("visibilitychange", duringReturn);
+    window.addEventListener("pageshow", duringReturn);
+    window.addEventListener("online", duringReturn);
 
     const confirmSaved = () => {
       if (confirmed) return;
@@ -548,17 +544,37 @@ export default function Chat() {
     if (!preserveDraft) setInput("");
     // Files in the message bar belong to the next message, not to an approval.
     if (!approvalId) setPending([]);
+    setFinishedTurn(null);
     setOptimisticMsg(msg);
     if (approvalId === undefined && !questionId) react(text);
+    setVideoProgress("");
     setStreaming(true);
     setStreamContent("");
     setStreamError(null);
     setPendingOnLateArrival(false);
     setLiveTool(null);
     setLiveSteps([]);
-    setLiveHistory(withPhase([], "lesen"));
+    // Keep the entire turn in event order, even while the next paint is pending.
+    let history = withPhase([], "lesen");
+    let reply = "";
+    let savedUserId: number | undefined;
+    let verified = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cancelPaint = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    const publish = () => {
+      cancelPaint();
+      if (controller.signal.aborted) return;
+      setLiveHistory(history);
+      setStreamContent(reply);
+    };
+    // A fixed window (not a debounce) keeps continuous streams moving.
+    const schedulePaint = () => { timer ??= setTimeout(publish, 200); };
+    controller.signal.addEventListener("abort", cancelPaint, { once: true });
+    setLiveHistory(history);
     setLiveSince(Date.now());
-    liveTextRef.current = "";
     setAtBottom(true);
 
     try {
@@ -567,10 +583,15 @@ export default function Chat() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          ...(turnKey.current ? { "X-Lukas-Turn": turnKey.current } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           content: msg, attachmentIds: approvalId ? [] : pending.map(file => file.id), sprache: activeLanguage(),
+          ...(!approvalId && hasPendingVideo ? {
+            videoMode,
+            ...(videoMode==="detail" ? {videoRegion,...(at ? {videoAt:Number(at)} : {})} : {}),
+          } : {}),
           ...(choice.modell === "auto" ? {} : { modell: choice.modell }),
           ...(choice.denktiefe === "auto" ? {} : { denktiefe: choice.denktiefe }),
           ...(approvalId ? { freigabe: approvalId } : {}),
@@ -584,6 +605,7 @@ export default function Chat() {
 
       const reader = response.body?.getReader();
       if (!reader) throw new Error("No stream");
+      controller.signal.addEventListener("abort", () => { void reader.cancel().catch(() => {}); }, { once: true });
       const decoder = new TextDecoder();
 
       // Why is buffered is in lib/sse.ts — it was the reason for the sporadic lack of answers.
@@ -600,6 +622,7 @@ export default function Chat() {
       let completionSeen = false;
       while (!done && !controller.signal.aborted) {
         const { value, done: streamDone } = await reader.read();
+        if (controller.signal.aborted) break;
         lastData = Date.now();
         if (streamDone) done = true;
         if (value) puffer += decoder.decode(value, { stream: true });
@@ -611,29 +634,48 @@ export default function Chat() {
           const parsed = parseSseData(lineValue);
           if (!parsed) continue;
           if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
-          // Answer is created token by token; "content" is the verified final version and replaces it.
-          if (parsed.runde) setLiveHistory((v) => withPhase(v, "denken"));
+          if (typeof parsed.savedMessageId === "number") {
+            savedUserId = parsed.savedMessageId;
+            expectedReply.current = { chat: activeId, user: parsed.savedMessageId };
+          }
+          // Only presentation is batched. Confirmations and tool events stay immediate.
+          if (typeof parsed.videoProgress === 'string') setVideoProgress(parsed.videoProgress);
+          if (parsed.runde) {
+            history = withPhase(history, "denken");
+            schedulePaint();
+          }
           if (parsed.modell) setUsedModel({ modell: String(parsed.modell), denktiefe: (parsed.denktiefe as UsedModel["denktiefe"]) ?? null });
           if (parsed.delta) {
-            if (!liveTextRef.current) setLiveHistory((v) => withPhase(v, "schreiben"));
-            liveTextRef.current += String(parsed.delta); setStreamContent(liveTextRef.current);
+            if (!reply) history = withPhase(history, "schreiben");
+            verified = false;
+            reply += String(parsed.delta);
+            schedulePaint();
           }
           if (parsed.neustart) {
-            liveTextRef.current = ""; setStreamContent("");
-            if (parsed.phase === "pruefen") setLiveHistory((v) => withPhase(v, "pruefen"));
+            reply = "";
+            if (parsed.phase === "pruefen") history = withPhase(history, "pruefen");
+            publish();
           }
-          if (parsed.denken) setLiveHistory((v) => withThought(v, String(parsed.denken)));
+          if (parsed.denken) {
+            history = withThought(history, String(parsed.denken));
+            schedulePaint();
+          }
           if (parsed.zwischen) {
-            // Text of a round, after which tools follow, is an intermediate step.
-            const between = liveTextRef.current.trim();
-            setLiveHistory((v) => withNote(v, between));
-            liveTextRef.current = ""; setStreamContent("");
+            // Include even the text that has not been painted yet.
+            history = withNote(history, reply.trim());
+            reply = "";
+            publish();
           }
-          if (parsed.content) { liveTextRef.current = String(parsed.content); setStreamContent(liveTextRef.current); }
+          if (typeof parsed.content === "string") {
+            verified = true;
+            reply = parsed.content;
+            publish();
+          }
           // Tools are no longer written as "[ name]" in the text — they are their own clickable
           // steps.
           if (parsed.tool) {
-            setLiveHistory((v) => withPhase(v, null));
+            history = withPhase(history, null);
+            publish();
             setLiveTool({ tool: String(parsed.tool), input: String(parsed.input ?? ""), seit: Date.now() });
           }
           if (parsed.step) {
@@ -643,7 +685,8 @@ export default function Chat() {
               try { if (JSON.parse(step.result).surface === "lukas-web-chat") { calm(); setFaceOverride({ id: activeId, expression: selected }); } } catch {}
             }
             setLiveSteps((prev) => [...prev, parsed.step as ToolStep]);
-            setLiveHistory((v) => [...withPhase(v, null), { art: "schritt", schritt: step }]);
+            history = [...withPhase(history, null), { art: "schritt", schritt: step }];
+            publish();
             setLiveTool(null);
             // A stopped step can mean that Lukas needs a yes for it.
             if (!step.ok) void loadApprovals();
@@ -651,12 +694,16 @@ export default function Chat() {
           // An error is visible in the chat, not in the console.
           if (parsed.error) {
             setStreamError(apiMessage(String(parsed.error), t));
+            done = true; completionSeen = true;
             if (!confirmed) {
               if (!preserveDraft) setInput(text);
-              setPending(pending); done = true; completionSeen = true;
+              setPending(pending);
             }
           }
           if (parsed.done) {
+            if (savedUserId !== undefined && verified && reply) {
+              setFinishedTurn({ conversation: activeId, userId: savedUserId, prompt: msg, answer: reply });
+            }
             done = true;
             completionSeen = true;
           }
@@ -669,8 +716,10 @@ export default function Chat() {
        * identical from here, and in both cases the question is correct: if the answer comes, it is
        * reloaded; if it does not come, says the logic of patience honestly after its deadline.
        */
-      if (!confirmed && !controller.signal.aborted && !completionSeen) throw new Error(t("Could not confirm that your message was saved. Check the conversation before resending."));
       if (!completionSeen && (!controller.signal.aborted || standstill)) {
+        // reader.cancel() may resolve with done:true. Restore an unconfirmed
+        // draft via the same error path as a rejected read, even on resume.
+        if (!confirmed) throw new Error(t("Could not confirm that your message was saved. Check the conversation before resending."));
         setStreamError(null);
         setPendingOnLateArrival(true);
       }
@@ -683,8 +732,9 @@ export default function Chat() {
         // Haengende line terminated: waiting for the saved response.
         if (confirmed) { setStreamError(null); setPendingOnLateArrival(true); }
         else setStreamError(t("The connection dropped before your message was confirmed. Check the conversation before sending again."));
-      } else if (err instanceof DOMException && err.name === "AbortError") {
-        // The user pressed Stop.
+      } else if (controller.signal.aborted) {
+        // Local stop, unmount or a recovered reply. A browser AbortError alone
+        // is a transport failure and still needs the normal recovery below.
       } else {
         /*
          * The line is gone — radio gap, screen to, deploy. The server continues to work and saves
@@ -698,10 +748,15 @@ export default function Chat() {
         }
       }
     } finally {
+      cancelPaint();
+      controller.signal.removeEventListener("abort", cancelPaint);
       clearInterval(guard);
       document.removeEventListener("visibilitychange", duringReturn);
+      window.removeEventListener("pageshow", duringReturn);
+      window.removeEventListener("online", duringReturn);
       sendLock.current = false;
       if (abortRef.current === controller) abortRef.current = null;
+      setVideoProgress("");
       setStreaming(false);
       setStreamContent("");
       setOptimisticMsg(null);
@@ -710,12 +765,11 @@ export default function Chat() {
       // will wander twice there.
       setLiveSteps([]);
       setLiveHistory([]);
-      liveTextRef.current = "";
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
       void loadApprovals();
     }
     return confirmed;
-  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals, react, calm]);
+  }, [input, activeId, streaming, uploading, qc, pending, choice, loadApprovals, react, calm, videoMode, videoAt, videoRegion, hasPendingVideo, t]);
 
   const decideApproval = async (approval: Approval, action: ApprovalAction): Promise<boolean> => {
     try {
@@ -759,7 +813,7 @@ export default function Chat() {
         setActiveId(id); setInput(transfer.content); setHandoff(next);
         qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
         if (transfer.attempted) { setNavigationError(t("Delivery is still unconfirmed. Check the conversation first. Your draft is still here.")); setHandoff(null); }
-        if (transfer.mode === 'draft') { clearHandoff(transfer.id); setHandoff(null); }
+        if (transfer.mode === 'draft' || mediaSelection(transfer.content, id, [])) { clearHandoff(transfer.id); setHandoff(null); }
       } catch { setNavigationError(t("Your request is saved. The conversation could not be opened. Please try again.")); }
     };
     void open();
@@ -772,10 +826,23 @@ export default function Chat() {
     void handleSend(handoff.content);
   }, [handoff, activeId, handleSend]);
 
+  // A handoff or a reply generated by the app must never start a network fetch.
+  const submitComposer = () => {
+    const model = modelCommand(input);
+    if (model !== null) {
+      setModelLink(model);
+      setInput("");
+      return;
+    }
+    if (exportLocked) return;
+    if (media?.direct) { exportAction.current?.click(); return; }
+    void handleSend();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleSend();
+      submitComposer();
     }
   };
 
@@ -798,7 +865,11 @@ export default function Chat() {
   const askedBetween = (before: { createdAt: string } | undefined, reply: { createdAt: string }) =>
     new Set(during(approvals, before ? new Date(before.createdAt).getTime() : 0, new Date(reply.createdAt).getTime()).map(a => a.tool));
   const approvalCards = (rows: Approval[]) => rows.map(a => <ChatApproval key={a.id} approval={a} onDecide={decideApproval} onChange={changeDraft} />);
+  const progress = streaming && !streamContent && !videoProgress
+    ? progressMessage(liveSteps, liveTool?.tool, locale.startsWith("de")) : "";
   const last = allMessages.at(-1);
+  const awaitingRefresh = finishedTurn?.conversation === activeId && (!last || last.id <= finishedTurn.userId)
+    ? finishedTurn : null;
   const candidate = last?.role === 'assistant' ? clarificationFromSteps((last as { steps?: ToolStep[] }).steps ?? [], activeId) : null;
   const question = candidate && !answeredQuestions.has(candidate.id) ? candidate : null;
   // The browser stays in sight while Lukas uses it, and afterwards as long as its page is open.
@@ -815,6 +886,7 @@ export default function Chat() {
 
   return (
     <div className="chat-page" data-chat-view={activeId ? "thread" : "list"}>
+      {modelLink !== null && <ModelImport initial={modelLink} onDismiss={() => setModelLink(null)} />}
       {navigationError && <div role="alert" className="p-3 text-sm">{navigationError}<button type="button" onClick={() => { handoffStarted.current = false; window.location.reload(); }}>{t("Try again #2")}</button></div>}
       <div className="chat-workspace">
         {showList && (
@@ -858,14 +930,14 @@ export default function Chat() {
               <>
                 <div className="chat-thread-heading">
                   {isMobile && <button type="button" onClick={openMenu} className="app-menu-toggle" aria-label={t("Open menu")} aria-haspopup="dialog"><Menu size={22} /></button>}
-                  <div className="chat-thread-title"><span>Lukas</span><small>{streaming ? t("Thinking …") : voiceRunning ? t("Voice chat active") : activeConv?.title ?? t("Conversation")}</small></div>
+                  <div className="chat-thread-title"><span>Lukas</span><small>{voiceRunning ? t("Voice chat active") : activeConv?.title ?? t("Conversation")}</small></div>
                   {isMobile && <button type="button" onClick={() => selectConversation(null)} className="chat-header-button" aria-label={t("Back to list")} title={t("Conversations")}><MessageSquare size={20} /></button>}
                   <button type="button" onClick={handleNew} disabled={createConvo.isPending || creating || streaming || uploading} className="chat-header-button" aria-label={t("New chat")} title={t("New chat")}><SquarePen size={20} /></button>
                 </div>
 
                 <div ref={scrollRef} onScroll={handleScroll} className="chat-scroll">
                   <div className="chat-messages">
-                    {activeConv && allMessages.length === 0 && !optimisticMsg && !streaming && !pendingOnLateArrival && (
+                    {activeConv && allMessages.length === 0 && !optimisticMsg && !awaitingRefresh && !streaming && !pendingOnLateArrival && (
                       <div className="chat-thread-empty">
                         <span className="chat-kicker">{t("A fresh start")}</span>
                         <h2>{t("What’s on your mind?")}</h2>
@@ -887,8 +959,8 @@ export default function Chat() {
                       return (
                         <Fragment key={m.id}>
                         {(index === 0 || new Date(m.createdAt).toDateString() !== new Date(allMessages[index - 1].createdAt).toDateString()) && <div className="chat-date-divider"><span>{relativeDay(m.createdAt)}</span></div>}
-                        <Bubble own={own} zeit={chatTime(m.createdAt)} copyText={m.content}
-                          onBewerten={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
+                        <Bubble own={own} timeValue={chatTime(m.createdAt)} copyText={m.content}
+                          onEvaluate={!own && typeof m.id === "number" && activeId ? (positive, note) => scoreAnswer(m.id as number, positive, note) : undefined}>
                           {!own && allSteps.length > 0 && <WorkHistory eintraege={historyFromSteps(allSteps)} dauerMs={workMs && workMs > 0 ? workMs : undefined} gefragt={askedBetween(before, m)} />}
                           {own ? <OwnText text={m.content} /> : <ChatContent text={m.content} />}
                           {!own && <SourceReview steps={storedSteps} />}
@@ -927,21 +999,23 @@ export default function Chat() {
                     })}
                     {approvalCards(approvalsUntil(last ? new Date(last.createdAt).getTime() : 0, Infinity))}
 
+                    {awaitingRefresh && (
+                      <>
+                        {last?.id !== awaitingRefresh.userId && <Bubble own><OwnText text={awaitingRefresh.prompt} /></Bubble>}
+                        <Bubble own={false}><ChatContent text={awaitingRefresh.answer} /></Bubble>
+                      </>
+                    )}
                     {optimisticMsg && (
-                      <Bubble own zeit={t("sending…")} wartet>
+                      <Bubble own timeValue={t("sending…")} pendingValue>
                         <OwnText text={optimisticMsg} />
                       </Bubble>
                     )}
 
                     {streaming && (
                       <Bubble own={false}>
-                        <WorkHistory eintraege={liveHistory} live aktuellesWerkzeug={liveTool} seit={liveSince} gefragt={new Set(openApprovals.map(a => a.tool))} />
-                        {streamContent && (
-                          <div className="chat-streaming-content">
-                            <ChatContent text={streamContent} />
-                            <span className="inline-block w-[3px] h-[1.1em] align-[-0.15em] ml-0.5 bg-primary animate-pulse rounded-full" />
-                          </div>
-                        )}
+                        {progress && <p role="status" aria-live="polite" className="mb-2 leading-relaxed">{progress}</p>}
+                        <WorkHistory eintraege={liveHistory} live videoProgress={videoProgress} aktuellesWerkzeug={liveTool} seit={liveSince} gefragt={new Set(openApprovals.map(a => a.tool))} />
+                        {streamContent && <ChatContent text={streamContent} />}
                       </Bubble>
                     )}
 
@@ -966,6 +1040,9 @@ export default function Chat() {
                     )}
 
                     {/* Ein Fehler bleibt stehen, bis die naechste Nachricht raus geht. */}
+                    {!streamError && !streaming && !pendingOnLateArrival && !awaitingRefresh && last?.role === "user" && !activeConv?.laeuft && (
+                      <div role="status" className="text-sm text-muted-foreground">{t("The reply did not arrive")}</div>
+                    )}
                     {streamError && !streaming && (
                       <div className="flex min-w-0 animate-in fade-in slide-in-from-left-3 duration-300">
                         <div className="min-w-0 max-w-[85%] rounded-2xl rounded-bl-sm border border-destructive/30 bg-destructive/10 px-4 py-3">
@@ -999,20 +1076,55 @@ export default function Chat() {
                             </div>
                           );
                         })}
-                        {uploading && <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {t("uploading…")}</div>}
-                        {uploadError && <div className="text-xs text-destructive">{uploadError}</div>}
+                        {uploading && <div role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {uploadingVideo ? t("Uploading video…") : t("uploading…")}</div>}
+                        {hasVideo && <div className="w-full min-w-0 space-y-2 text-xs">
+                          <label className="block font-medium">{t("Review mode for video")}
+                            <select className="mt-1 block w-full min-w-0 rounded-lg bg-muted p-2 text-base" value={videoMode}
+                              onChange={e=>{setVideoMode(e.target.value); setUploadError(null);}}>
+                              <option value="overview">{t("Overview · sampled frames")}</option>
+                              <option value="precision">{t("Precision · every frame")}</option>
+                              <option value="detail">{t("Detail · crop")}</option>
+                              <option value="classic">{t("Classic · smaller batches")}</option>
+                            </select>
+                          </label>
+                          {videoMode==="detail" && <div className="flex flex-wrap gap-2">
+                            <label className="min-w-0 flex-1">{t("Playback second")}
+                              <input className="mt-1 block w-full rounded-lg bg-muted p-2 text-base" inputMode="decimal" maxLength={10}
+                                placeholder={t("Largest change")} value={videoAt} onChange={e=>{setVideoAt(e.target.value);setUploadError(null);}} />
+                            </label>
+                            <label className="min-w-0 flex-1">{t("Crop position")}
+                              <select className="mt-1 block w-full rounded-lg bg-muted p-2 text-base" value={videoRegion}
+                                onChange={e=>setVideoRegion(e.target.value)}>
+                                <option value="center">{t("Middle of frame")}</option>
+                                <option value="top">{t("Upper area")}</option>
+                                <option value="bottom">{t("Lower area")}</option>
+                                <option value="left">{t("Left area")}</option>
+                                <option value="right">{t("Right area")}</option>
+                              </select>
+                            </label>
+                          </div>}
+                          <p className="text-muted-foreground">{videoMode==="classic" || videoMode==="precision"
+                            ? t("Sending starts a review of every frame and audio track. Multiple model requests may incur costs.")
+                            : t("Lukas reviews selected frames and all audio tracks. Brief events may be missed. Sending may incur costs.")}
+                            {videoMode==="detail" && " "+t("Lukas also checks a frame and a crop from the original.")}</p>
+                        </div>}
+                        {uploadError && <div role="alert" className="text-xs text-destructive">{uploadError}</div>}
                       </div>
                     )}
 
+                    {media && <MediaExport key={JSON.stringify([activeId, media.source, media.format])}
+                      selection={media} headers={authHeaders} action={exportAction} onLocked={setExportLocked}
+                      onVideo={(files, format) => void handleFiles(files, format)}
+                      onChat={() => setSendNormally(true)} onDone={() => { setInput(""); setSendNormally(true); }} />}
                     <div className="chat-composer-platz">
                     {/* He looks over the bar, and ducks while older messages are being read. */}
-                    <LukasPeek expression={face} reaction={reaction} mood={lukasMood} ducked={!atBottom} />
+                    <LukasPeek expression={face} reaction={reaction} mood={lukasMood} ducked={!atBottom || !!media} />
                     <div className="chat-composer" data-voice-active={voiceRunning}>
                       <VoiceStatus voice={voice} />
                       <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder={t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={streaming} className="chat-input" />
                       <div className="chat-composer-controls">
                         <PlusMenu onFiles={handleFiles} disabled={streaming || uploading} />
-                        <ModelMenu choice={choice} onChange={setChoice} used={usedModel} disabled={streaming} />
+                        <ModelMenu planDraft={input} choice={choice} onChange={setChoice} used={usedModel} disabled={streaming} />
                         <span className="chat-composer-luft" />
                         <VoiceButton voice={voice} />
                         {streaming ? (
@@ -1020,14 +1132,14 @@ export default function Chat() {
                             <Square className="w-5 h-5 fill-current" />
                           </button>
                         ) : (
-                          <button onClick={() => void handleSend()} disabled={uploading || (!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={t("Send")}>
-                            <ArrowUp className="w-5 h-5" />
+                          <button onClick={submitComposer} disabled={exportLocked || uploading || (!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={media?.direct ? t("Start media export") : t("Send")}>
+                            {media?.direct ? <ArrowDownToLine className="w-5 h-5" /> : <ArrowUp className="w-5 h-5" />}
                           </button>
                         )}
                       </div>
                     </div>
                     </div>
-                    <p className="chat-composer-hint">{t("Enter to send · Shift+Enter for a new line")}</p>
+                    <p className="chat-composer-hint">{exportLocked ? "" : media?.direct ? t("Start media export") : t("Enter to send · Shift+Enter for a new line")}</p>
                   </div>
                 </div>
               </>
@@ -1046,24 +1158,4 @@ export default function Chat() {
       {!activeId && <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>{t("Prefer to talk?")}</span><VoiceButton voice={voice} /></div></div>}
     </div>
   );
-}
-
-
-type VoiceSession = ReturnType<typeof useVoiceSession>;
-function VoiceButton({ voice }: { voice: VoiceSession }) {
-  const t = useT();
-  const running = voice.aktiv || voice.status === "verbindet";
-  return <button type="button" className={"chat-voice-button" + (running ? " is-active" : "")} onClick={running ? voice.beenden : voice.starten} aria-label={voice.status === "verbindet" ? t("Cancel voice connection") : running ? t("End voice chat") : t("Start voice chat")} aria-pressed={running} data-testid={running ? "button-voice-stop" : "button-voice-start"}>
-    {voice.status === "verbindet" ? <Loader2 size={20} className="animate-spin" /> : running ? <MicOff size={20} /> : <AudioLines size={22} />}
-  </button>;
-}
-function VoiceStatus({ voice }: { voice: VoiceSession }) {
-  const t = useT();
-  const running = voice.aktiv || voice.status === "verbindet";
-  if (!running && !voice.fehler && !voice.zeilen.length) return null;
-  const label = voice.status === "verbindet" ? t("Connecting … #2") : voice.status === "spricht" ? t("Lukas is speaking") : voice.aktiv ? t("I’m listening") : t("Voice chat ended");
-  return <div className="chat-voice-details">
-    <div className="chat-voice-status" role="status"><span className={running ? "is-live" : ""} />{voice.fehler || label}</div>
-    {voice.zeilen.length > 0 && <details><summary>{t("Read along")}</summary><div className="chat-voice-transcript">{voice.zeilen.map((line, i) => <p key={i}><strong>{line.role === "user" ? t("You") : "Lukas"}</strong> {line.text}</p>)}</div></details>}
-  </div>;
 }

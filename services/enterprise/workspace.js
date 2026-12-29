@@ -427,6 +427,21 @@ function notify(text, bad = false) {
 }
 async function load() {
   state = await api("/api/state");
+  if (location.hash === "#google-return" || location.hash === "#google-error") {
+    const complete = location.hash === "#google-return";
+    window.history.replaceState(null, "", "/");
+    activeTab = "plugins";
+    let success = false;
+    if (complete) {
+      try {
+        await googleRequest({ action: "finish" });
+        state = await api("/api/state");
+        success = true;
+      } catch { /* No provider messages, codes or credentials in the UI. */ }
+    }
+    notify(success ? uiText("Google connection saved.") :
+      uiText("Google connection failed. Check your access and try again."), !success);
+  }
   render();
 }
 async function act(fn) {
@@ -892,9 +907,82 @@ $("builder").onclick = $("openBuilder").onclick = () => {
     });
   });
 };
+window.addEventListener("pagehide", () => {
+  for (const preview of document.querySelectorAll(".google-preview")) {
+    preview.closest("details").open = false;
+    empty(preview);
+  }
+});
+
+async function googleRequest(data) {
+  try {
+    return await api("/api/plugins/google", data);
+  } catch {
+    throw Error(uiText("Google connection failed. Check your access and try again."));
+  }
+}
+
+function renderGoogleAccounts(list) {
+  if (!state.google || !Object.keys(state.google).length) return;
+  add(list, "h3", uiText("My Google accounts"));
+  for (const kind of ["gmail", "drive"]) {
+    const connection = state.google[kind];
+    if (!connection) continue;
+    const { ready, revision } = connection;
+    const box = add(list, "details");
+    const top = add(box, "summary");
+    add(top, "strong", kind === "gmail" ? "Gmail" : "Google Drive");
+    add(top, "span", revision ? uiText("Connected") : uiText("Disconnected"), "pill");
+    add(box, "p", kind === "gmail" ?
+      uiText("Sender and subject of up to six inbox messages. No message bodies or attachments.") :
+      uiText("Names and modification times of up to twelve files. No file contents."), "small");
+    const controls = add(box, "div", undefined, "row");
+    const preview = add(box, "div");
+    preview.setAttribute("aria-live", "polite");
+    preview.className = "google-preview";
+    let request = 0;
+    const clear = () => { request++; empty(preview); };
+    box.ontoggle = () => { if (!box.open) clear(); };
+    if (!ready) {
+      add(controls, "p", uiText("This connection is currently unavailable for your account."), "small");
+    } else if (!revision) {
+      if (!sso) add(box, "p", uiText("After returning from Google, sign in again with the same access key."), "small");
+      button(controls, uiText("Connect with Google"), async () => {
+        const { url } = await googleRequest({ action: "connect", kind });
+        const target = new URL(url);
+        if (target.origin !== "https://accounts.google.com" || target.pathname !== "/o/oauth2/v2/auth" ||
+            target.searchParams.get("redirect_uri") !== location.origin + "/api/plugins/google/callback")
+          throw Error(uiText("Google connection failed. Check your access and try again."));
+        location.assign(target.href);
+      });
+    } else {
+      button(controls, uiText("Load preview"), async () => {
+        clear();
+        const current = request;
+        const { items } = await googleRequest({ action: "read", kind, revision });
+        if (current !== request || !box.isConnected || !box.open) return;
+        if (!items.length) add(preview, "p", uiText("No recent entries."), "small");
+        for (const item of items) {
+          const time = new Date(item.subtitle);
+          entry(preview, item.title, kind === "drive" && Number.isFinite(time.getTime()) ?
+            time.toLocaleString(uiLocale) : item.subtitle);
+        }
+      });
+    }
+    if (revision) button(controls, uiText("Disconnect"), async () => {
+      if (!confirm(uiText("Remove access in L.U.K.A.S.? You can revoke access at Google separately."))) return;
+      clear();
+      await googleRequest({ action: "disconnect", kind, revision });
+      await load();
+      notify(uiText("Disconnected."));
+    }, true);
+  }
+}
+
 function renderPlugins() {
   const list = $("integrations");
   empty(list);
+  renderGoogleAccounts(list);
   for (const k of ["slack", "mail", "project", "meeting", "mcp"]) {
     const status = state.plugins[k];
     if (!status) continue;

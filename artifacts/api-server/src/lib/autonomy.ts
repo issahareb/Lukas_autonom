@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libAutonomyMessages as localizedCopy } from "../locales/de";
+import { APPROVAL_REVISION } from "./approval-revision";
 import { plannedMode, plannedBrief, type GoalBrief } from "./goal-planner";
 import { withinPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { addReviewStep, routineFor, submitReview, startReviews, processReview } from "./autonomy-review";
@@ -83,7 +84,7 @@ async function briefing(): Promise<GoalBrief | null> {
   const pending = await db
     .select()
     .from(approvals)
-    .where(and(inArray(approvals.status, ["pending", "allowed"]), gt(approvals.expiresAt, nowValue)))
+    .where(and(eq(approvals.policyRevision, APPROVAL_REVISION), inArray(approvals.status, ["pending", "allowed"]), gt(approvals.expiresAt, nowValue)))
     .orderBy(desc(approvals.createdAt))
     .limit(10);
 

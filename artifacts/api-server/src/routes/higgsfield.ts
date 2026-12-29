@@ -3,7 +3,10 @@
 import { routesHiggsfieldMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { reserveDirectAttempt } from "@workspace/lukas-core/usage/direct-spend";
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
+import { studioKey, trustedStudio } from "../plugins/market";
+import { loadEmergencyStop } from "../lib/emergency-stop";
+import { reviewTool } from "../lib/mcp-contract";
 import { mediaJobsTable } from "@workspace/db";
 import { eq, desc } from "drizzle-orm";
 import { HIGGSFIELD_PROMPT_SYSTEM } from "../lib/lukas-soul.js";
@@ -11,7 +14,7 @@ import { recordEmotion } from "../lib/emotion-engine";
 import { logger } from "../lib/logger";
 import { recordDebugEvent } from "../lib/debug-log";
 import {
-  findServerWithTool,
+  activeServers,
   callMcpTool,
   extractMediaUrl,
   extractJobId,
@@ -30,8 +33,11 @@ const router = Router();
 
 const HIGGSFIELD_BASE = "https://platform.higgsfield.ai";
 
-function getHiggsfieldAuth(): string | null {
-  return process.env.HIGGSFIELD_API_KEY ?? null;
+async function studioTool(name: string) {
+  const suitable = (await activeServers()).filter(server => trustedStudio(server.url) &&
+    server.tools.some(tool => tool.name === name));
+  if (suitable.length > 1) throw Error("Multiple Higgsfield connections");
+  return suitable[0] ? { server: suitable[0], tool: name } : null;
 }
 
 // GENERATE PROMPT Strategy Gemstone Model Skills — — — — – — — —
@@ -98,7 +104,10 @@ router.post("/higgsfield/generate", async (req, res) => {
      * about video in it.
      */
     const mediaType = higgsfieldMediaType(model);
-    const apiKey = getHiggsfieldAuth();
+    if (typeof model !== "string" || !/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(model)) return void res.sendStatus(400);
+    if ((await loadEmergencyStop()).aktiv) return void res.sendStatus(409);
+    const viaMcp = await studioTool(mediaType === "video" ? "generate_video" : "generate_image");
+    const apiKey = viaMcp ? null : await studioKey(pool);
 
     const [job] = await db
       .insert(mediaJobsTable)
@@ -120,9 +129,6 @@ router.post("/higgsfield/generate", async (req, res) => {
      * access, which you have to renew separately. Who has only set the key so far, does not notice
      * the changeover.
      */
-    const viaMcp = await findServerWithTool(
-      mediaType === "video" ? "generate_video" : "generate_image",
-    ).catch(() => null);
 
     if (viaMcp) {
       try {
@@ -139,7 +145,7 @@ router.post("/higgsfield/generate", async (req, res) => {
         if (duration && mediaType === "video") args.duration = Number(duration);
 
         if (imageUrl) {
-          const mediaId = await importMediaUrl(viaMcp.server.id, String(imageUrl));
+          const mediaId = await importMediaUrl(viaMcp.server, String(imageUrl));
           if (mediaId) {
             args.medias = [{ value: mediaId, role: mediaType === "video" ? "start_image" : "image" }];
           } else {
@@ -149,7 +155,7 @@ router.post("/higgsfield/generate", async (req, res) => {
           }
         }
 
-        const text = await callMcpTool(viaMcp.server.id, viaMcp.tool, args);
+        const text = await callMcpTool(viaMcp.server.id, viaMcp.tool, args, undefined, reviewTool(viaMcp.server, viaMcp.tool));
 
         /*
          * MCP responses are text. Two cases: - The answer already contains the finished file ->
@@ -239,8 +245,7 @@ router.post("/higgsfield/generate", async (req, res) => {
             job.status = "processing";
           }
         } else {
-          const errText = await response.text().catch(() => "");
-          const reason = `Higgsfield API ${response.status}: ${errText.slice(0, 400) || localizedCopy.reasonNoReply}`;
+          const reason = "Higgsfield API " + response.status;
           logger.error({ status: response.status, model }, reason);
           recordDebugEvent("higgsfield/generate", reason);
           await db
@@ -299,7 +304,7 @@ router.get("/higgsfield/models", (_req, res) => {
 router.get("/higgsfield/status/:requestId", async (req, res) => {
   try {
     const { requestId } = req.params;
-    const apiKey = getHiggsfieldAuth();
+
 
     const [job] = await db
       .select()
@@ -339,7 +344,9 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
         );
       } else {
         try {
-          const url = await pollMcpJob(serverId, jobId);
+          const approved = (await activeServers()).find(s => s.id === serverId && trustedStudio(s.url));
+          if (!approved) throw Error("Studio connection unavailable");
+          const url = await pollMcpJob(approved, jobId);
           if (url) {
             await db
               .update(mediaJobsTable)
@@ -360,11 +367,12 @@ router.get("/higgsfield/status/:requestId", async (req, res) => {
       }
     }
 
+    const apiKey = !overMcp && job.status === "processing" ? await studioKey(pool) : null;
     if (!overMcp && apiKey && job.status === "processing" && job.requestId) {
       try {
         const response = await fetch(
-          `${HIGGSFIELD_BASE}/requests/${job.requestId}/status`,
-          { headers: { Authorization: `Key ${apiKey}` } }
+          `${HIGGSFIELD_BASE}/requests/${encodeURIComponent(job.requestId)}/status`,
+          { redirect: "error", signal: AbortSignal.timeout(15000), headers: { Authorization: `Key ${apiKey}` } }
         );
 
         if (response.ok) {
