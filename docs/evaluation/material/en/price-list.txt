@@ -1,0 +1,9 @@
+Invented example for a test
+
+MAPLE CHAIR RENTAL, prices exclude VAT
+
+Chair, rental per day                              EUR 3.20
+Setup per chair                                    EUR 4.50
+Delivery within 20 km                             EUR 35.00
+
+Dispatch confirms delivery times. A delivery address is required.

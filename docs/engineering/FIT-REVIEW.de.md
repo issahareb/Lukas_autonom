@@ -1,6 +1,6 @@
 # L.U.K.A.S. – Vorschlag für eine unabhängige Evaluation
 
-[English](FIT-REVIEW.md) · [Prüfauftrag für Ubuntu](UBUNTU-30-DAYS.de.md) · [Sicherheitsmodell](../SECURITY-MODEL.de.md) · [Vertrauliche Meldung](../../SECURITY.md)
+[English](FIT-REVIEW.md) · [Direkt beginnen](../evaluation/START.de.md) · [Prüfauftrag für Ubuntu](UBUNTU-30-DAYS.de.md) · [Sicherheitsmodell](../SECURITY-MODEL.de.md) · [Vertrauliche Meldung](../../SECURITY.md)
 
 **An das Evaluationsteam des Fraunhofer FIT und weitere unabhängige Prüfstellen**
 

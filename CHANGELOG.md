@@ -18,6 +18,9 @@ was a development state, including the number 1.0.0 in `package.json`.
 - **Plugins you recognize.** The page now lists 32 familiar services with an explanation,
   prompts for a new chat and two clear access levels, sorted by what you use. Looking
   something up can run without a question, a change always asks. See [Plugins](artifacts/lukas-ui/PLUGINS.md).
+- **Start page for evaluators.** It leads through a smoke test without a key or model, the
+  recovery checks and twelve tasks for participants with invented documents and answers.
+  See [Start the evaluation](docs/evaluation/START.md).
 - **Visitor chat that stays current.** The website chat knows its own abilities from the
   running code and reads your published facts from your websites and public GitHub profile
   every 15 minutes. See [Visitor widget](docs/engineering/VISITOR-WIDGET.md).

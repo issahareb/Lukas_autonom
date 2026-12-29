@@ -1,0 +1,9 @@
+Erfundenes Beispiel für einen Test
+
+STUHLVERLEIH AHORN, Preise netto
+
+Stuhl, Miete pro Tag                               3,20 €
+Aufbau pro Stuhl                                   4,50 €
+Lieferung im Umkreis von 20 km                    35,00 €
+
+Liefertermine bestätigt die Disposition. Die Lieferadresse muss vorliegen.

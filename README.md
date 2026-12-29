@@ -27,6 +27,8 @@ Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented
 
 **Fraunhofer FIT and other evaluators** · [Evaluation proposal in German (PDF)](docs/evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](docs/evaluation/LUKAS-Evaluation-EN.pdf)
 
+**[Start the evaluation](docs/evaluation/START.md)** · Smoke test without a key or model · [Twelve tasks for participants](docs/evaluation/USER-STUDY.md)
+
 **Technical reviewers** · [Review kit with logs and blank score sheets](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [Procedure and limitations](docs/evaluation/README.md)
 
 **Pilot companies** · [Measure time, errors and costs to evaluate business impact](docs/engineering/BUSINESS-PILOT.md)
