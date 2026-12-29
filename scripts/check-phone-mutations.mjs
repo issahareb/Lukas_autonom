@@ -42,6 +42,15 @@ const logic = {
   ],
 };
 const browser = {
+  "components/business-replay.tsx": [
+    ['cache: "no-store"', 'cache: "default"'],
+    ['"X-Replay-Key": key', '"X-Replay-Key": "wrong"'],
+    ['URL.revokeObjectURL(blob);',''],
+    ['ttl > 300000','ttl > 600000'],
+    ['window.setTimeout(check, 2500)', 'window.setTimeout(check, 5000)'],
+    ['sessionStorage.removeItem(slot);',''],
+    ['deadline = started + ttl;', 'deadline = started + ttl + 1;'],
+  ],
   "components/business-call.tsx": [
     ['cache: "no-store"', 'cache: "default"'],
     ['Authorization: "Bearer " + token', 'Authorization: token'],
@@ -128,6 +137,12 @@ try {
     ["if (current) return void res.sendStatus(409)", "if (false) return void res.sendStatus(409)"],
     ['if (used.has(digest))', 'if (false)'],
     ['slot.ticket = undefined;', ''],
+    ['!sameToken(key, replay.key)', 'false'],
+    ['Date.now() >= replay.expires', 'Date.now() > replay.expires'],
+    ['Date.now() + 300000', 'Date.now() + 30000'],
+    ['setTimeout(erase, 300000)', 'setTimeout(erase, 300001)'],
+    ['if (save && replay)', 'if (false)'],
+    ['return slot.recording.frames.add(frame.chunk, frame.payload);','return;'],
     ["if (!telnyxSignature(", "if (false && !telnyxSignature("],
     ['track="inbound_track"', 'track="both_tracks"'],
     ['!== slot.sid', '=== null'],
@@ -141,15 +156,28 @@ try {
     const status = result.status === 0 ? "survived" : result.status === 1 && /AssertionError/.test(result.stderr) ? "killed" : "inconclusive";
     report("business-call.ts",before+" → "+after,status);
   }
+  writeFileSync(business, businessCode);
+  const wave = join(api,"src/lib/business-wave.ts");
+  const waveCode = read(wave);
+  for (const [before,after] of [
+    ["this.frames.has(chunk)", "false"], ["bytes.length > 480000", "bytes.length >= 480000"],
+    ["this.frames.size >= 12000", "this.frames.size > 12000"], ["a - b", "b - a"],
+    ["peak <= 8", "peak < 8"], ["8000, 24", "16000, 24"], ["value & 128", "value & 64"],
+  ]) {
+    writeFileSync(wave, mutate(waveCode,before,after));
+    const result = integration();
+    const status = result.status === 0 ? "survived" : result.status === 1 && /AssertionError/.test(result.stderr) ? "killed" : "inconclusive";
+    report("business-wave.ts",before+" → "+after,status);
+  }
   rmSync(api,{recursive:true,force:true});
 
   const ui = join(root,"artifacts/lukas-ui");
   for (const name of ["src","vitest.config.ts","package.json"]) cpSync(join(ui,name),join(dir,name),{recursive:true});
   const names = new Map();
-  const tests = ["lib/phone-listener.test.ts","components/call-monitor.test.tsx","components/business-call.test.tsx"];
+  const tests = ["lib/phone-listener.test.ts","components/call-monitor.test.tsx","components/business-call.test.tsx","components/business-replay.test.tsx"];
   for (const [file, cases] of Object.entries(browser)) {
     const original = join(dir,"src",file);
-    const test = file.endsWith("listener.ts") ? tests[0] : file.endsWith("business-call.tsx") ? tests[2] : tests[1];
+    const test = file.endsWith("listener.ts") ? tests[0] : file.endsWith("business-call.tsx") ? tests[2] : file.endsWith("business-replay.tsx") ? tests[3] : tests[1];
     const spec = read(join(dir,"src",test));
     for (const [before,after] of cases) {
       const suffix = "-fault-"+names.size;

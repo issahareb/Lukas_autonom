@@ -32,7 +32,7 @@ export const logger={
 };
 `);
   const out = join(dir, 'live.mjs');
-  await build({ stdin:{contents:'export * from "./src/lib/business-call.ts"; export * from "./src/lib/phone-rtp.ts"; export * from "./src/lib/ai/phone-conversation.ts"; export * from "./src/lib/call-monitor.ts"; export * from "./src/lib/telnyx.ts"; export {lukasAuth} from "./src/middlewares/auth.ts";',resolveDir:process.cwd(),loader:'ts'},
+  await build({ stdin:{contents:'export * from "./src/lib/business-call.ts"; export * from "./src/lib/business-wave.ts"; export * from "./src/lib/phone-rtp.ts"; export * from "./src/lib/ai/phone-conversation.ts"; export * from "./src/lib/call-monitor.ts"; export * from "./src/lib/telnyx.ts"; export {lukasAuth} from "./src/middlewares/auth.ts";',resolveDir:process.cwd(),loader:'ts'},
     outfile:out,bundle:true,platform:'node',format:'esm',external:['ws'],
     plugins:[{name:'db',setup(b){b.onResolve({filter:/^(@workspace\/db|drizzle-orm|.*\/logger)$/},()=>({path:stub}));}}] });
   const m=await import(out);
@@ -57,6 +57,9 @@ export const logger={
   assert.throws(()=>m.telnyxXml('','eingehend','',undefined,false,true));
   const app=express(); app.use(m.lukasAuth); app.get('/api/lukas/telefon/anrufe/:id/live',m.mithoerenAntwort); app.post('/api/lukas/telefon/anrufe/:id/live-ticket',m.mithoerenTicketAntwort);
   app.post("/api/lukas/telefon/business-call", m.handleBusinessCall);
+  app.post("/api/lukas/telefon/business-call/replay", m.handleBusinessReplay);
+  app.get("/api/lukas/telefon/business-call/replay", m.handleBusinessReplay);
+  app.delete("/api/lukas/telefon/business-call/replay", m.handleBusinessReplay);
   server=app.listen(0,'127.0.0.1'); await once(server,'listening'); stop=m.starteTelefonMithoeren(server);
   const base='http://127.0.0.1:'+server.address().port, path='/api/lukas/telefon/anrufe/1/live';
   await checkBusinessCall(m, base, sockets);
