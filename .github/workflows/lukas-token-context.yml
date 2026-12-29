@@ -33,6 +33,7 @@ jobs:
         run: |
           node scripts/check-prompt-efficiency.mjs
           node scripts/check-caching.mjs
+          node scripts/check-cache-boundaries.mjs
           node scripts/check-model-routing.mjs
           node scripts/check-efficiency.mjs
           node scripts/check-soul-tools.mjs

@@ -1,0 +1,176 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+/*
+ * What does a conversation really read from the cache? No paid calls: a stand-in for the OpenAI
+ * cache follows the documented rules of GPT-5.6 and later (what is stored, what is looked up, what
+ * each token costs), and the real model client sends its requests to it. The numbers show whether
+ * entries are found again; they are not a forecast of the bill.
+ * Rules: https://developers.openai.com/api/docs/guides/prompt-caching (read 2026-12-29)
+ */
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const dir = mkdtempSync(join(process.cwd(), ".cache-boundaries-"));
+const stub = join(dir, "stub.mjs"), entry = join(dir, "entry.mjs");
+writeFileSync(stub, `
+export const logger = { info(){}, warn(){}, error(){}, debug(){} };
+export const recordDailyUsage = async () => {};
+export const pool = {}; export const sendEmail = async () => {}; export const requesterName = () => "";
+export const openai = { responses: { create: async r => globalThis.__provider(r) } };`);
+writeFileSync(entry, `export { callLukasModel } from "../src/lib/ai/model-client.ts";
+export { transcriptLines } from "../src/lib/phone-enquiries.ts";`);
+
+const tokens = text => Math.ceil(text.length / 4);
+/** The request as a list of pieces in the order the provider reads them, with the documented places. */
+function layout(request) {
+  const pieces = [], explicit = [], eligible = [];
+  if (request.tools) pieces.push(JSON.stringify(request.tools));
+  const items = request.input;
+  const firstOther = items.findIndex(i => !["system", "developer"].includes(i.role));
+  const initialEnd = firstOther < 0 ? items.length - 1 : firstOther - 1;
+  items.forEach((item, index) => {
+    const blocks = typeof item.content === "string" ? [{ type: "input_text", text: item.content }]
+      : Array.isArray(item.content) ? item.content : [item];
+    for (const { prompt_cache_breakpoint: mark, ...block } of blocks) {
+      pieces.push(`${item.role ?? item.type}:${JSON.stringify(block)}`);
+      if (mark) explicit.push(pieces.length);
+    }
+    const lastOutput = item.type === "function_call_output" && items[index + 1]?.type !== "function_call_output";
+    if (item.role === "user" || lastOutput || index === initialEnd) eligible.push(pieces.length);
+  });
+  return { pieces, explicit, eligible };
+}
+function cache() {
+  const stored = new Set(), sum = { read: 0, write: 0, plain: 0, requests: [] };
+  const receive = request => {
+    const { pieces, explicit, eligible } = layout(request);
+    const implicit = request.prompt_cache_options?.mode !== "explicit";
+    const space = [request.model, request.prompt_cache_key, request.reasoning?.effort].join("|");
+    const size = n => pieces.slice(0, n).reduce((s, p) => s + tokens(p), 0);
+    const name = n => space + "\n" + pieces.slice(0, n).join("\n");
+    const look = [...explicit.slice(0, 2), ...explicit.slice(-50), ...(implicit ? eligible.slice(-21) : [])];
+    const read = Math.max(0, ...look.filter(n => stored.has(name(n))).map(size));
+    const places = [...explicit.slice(implicit ? -3 : -4), ...(implicit ? eligible.slice(-1) : [])].filter(n => size(n) >= 1024);
+    const end = Math.max(read, ...places.map(size));
+    for (const n of places) stored.add(name(n));
+    const total = size(pieces.length);
+    sum.read += read; sum.write += end - read; sum.plain += total - end;
+    sum.requests.push({ read, write: end - read, plain: total - end, body: request });
+    return { output: [], output_text: "Antwort.", status: "completed",
+      usage: { input_tokens: total, output_tokens: 5, input_tokens_details: { cached_tokens: read, cache_write_tokens: end - read } } };
+  };
+  return { sum, receive, share: () => sum.read / (sum.read + sum.write + sum.plain),
+    cost: () => (sum.read * 0.1 + sum.write * 1.25 + sum.plain) / (sum.read + sum.write + sum.plain) };
+}
+
+let failed = 0;
+const check = (text, value) => { if (!value) { failed++; console.error("FEHLER — " + text); } };
+const report = (text, c) => console.log(`${text}: ${(c.share() * 100).toFixed(0)} % read, input costs ${(c.cost() * 100).toFixed(0)} % of the list price`);
+
+try {
+  await build({ entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent",
+    alias: { "@workspace/integrations-openai-ai": stub, "@workspace/db": stub },
+    plugins: [{ name: "providers", setup(b) {
+      b.onResolve({ filter: /(^|\/)(logger|daily-budget|email|sales)$/ }, () => ({ path: stub }));
+    } }] });
+  const { callLukasModel, transcriptLines } = await import(pathToFileURL(join(dir, "test.mjs")));
+  for (const key of Object.keys(process.env)) if (/^LUKAS_/.test(key)) delete process.env[key];
+  const filler = (label, n) => Array.from({ length: n }, (_, i) => `${label} ${i} lorem ipsum dolor.`).join(" ");
+  const soul = filler("Rule", 1200);
+  const tools = Array.from({ length: 12 }, (_, i) => ({ type: "function", function: { name: `tool_${i}`, description: filler("Use", 12), parameters: { type: "object", properties: {} } } }));
+  const route = model => ({ provider: "openai", model, profile: "general", reason: "test" });
+  const system = turn => ({ role: "system", content: `${soul}<<<LUKAS_CACHE_TRENNER>>>Mood ${turn}. ${filler(`Memory ${turn}`, 60)}` });
+
+  /** One turn: question, two tool rounds, answer. Only question and answer enter the history. */
+  async function turn(history, id, number, model, extra = {}) {
+    const convo = [system(`${id}-${number}`), ...history, { role: "user", content: `Question ${id}-${number}? ${filler("Detail", 10)}` }];
+    history.push(convo.at(-1));
+    for (let round = 0; round < 3; round++) {
+      await callLukasModel({ route: route(model), quelle: "chat", cacheKey: `lukas-${id}`, allowFallback: false, tools, messages: convo });
+      if (round === 2) break;
+      const call = `call_${id}_${number}_${round}`;
+      convo.push({ role: "assistant", content: "", tool_calls: [{ id: call, type: "function", function: { name: "tool_1", arguments: "{}" } }] },
+        { role: "tool", tool_call_id: call, content: filler(`Result ${round}`, 40) });
+    }
+    if (extra.correction) {
+      convo.push({ role: "assistant", content: "Done." }, { role: "system", content: "Name only proven results." });
+      await callLukasModel({ route: route(model), quelle: "chat", cacheKey: `lukas-${id}`, allowFallback: false, tools: [], idleTools: tools, messages: convo });
+    }
+    history.push({ role: "assistant", content: filler(`Answer ${number}`, 60) });
+  }
+
+  // 1. A conversation: from the second message on, the beginning AND the earlier questions are read.
+  {
+    const c = cache(); globalThis.__provider = c.receive;
+    const history = [];
+    for (let n = 1; n <= 6; n++) await turn(history, "a", n, "gpt-6.1-terra");
+    const first = c.sum.requests.filter((_, i) => i % 3 === 0);
+    report("Chat, six messages", c);
+    check("the first request of every later message reads the stable beginning", first.slice(1).every(r => r.read > 8000));
+    check("the read part grows with the conversation", first.slice(2).every((r, i) => r.read > first[i + 1].read));
+    check("a conversation reads at least 85 percent", c.share() > 0.85);
+    // 2. Another conversation starts with the same instructions.
+    const before = c.sum.requests.length;
+    await turn([], "b", 1, "gpt-6.1-terra");
+    check("a new conversation reads the instructions of the previous one", c.sum.requests[before].read > 8000);
+    // 3. The correction repeats the round before it, with the tools locked.
+    await turn([], "c", 1, "gpt-6.1-terra", { correction: true });
+    const correction = c.sum.requests.at(-1);
+    check("the correction continues from the cache", correction.read > 8000);
+    check("the correction cannot call a tool", correction.body.tool_choice === "none");
+    check("nothing else locks the tools", c.sum.requests.slice(0, -1).every(r => !("tool_choice" in r.body)));
+  }
+
+  // 4. The note of a running phone call: written anew every few seconds while the call grows.
+  {
+    const c = cache(); globalThis.__provider = c.receive;
+    const fragments = [];
+    for (let update = 0; update < 16; update++) {
+      for (let i = 0; i < 25; i++) fragments.push({ role: i % 2 ? "assistant" : "user", text: `Part ${fragments.length} of the call, a short phrase`, startMs: fragments.length * 800, endMs: fragments.length * 800 + 700 });
+      const content = transcriptLines(JSON.stringify({ fragments, truncated: false }));
+      await callLukasModel({ route: route("gpt-6-luna"), quelle: "telefon", allowFallback: false, tools: [], cacheKey: "lukas-telefon-notiz-1", growingText: true,
+        messages: [{ role: "system", content: filler("Extract", 60) }, { role: "user", content }] });
+      const sent = c.sum.requests.at(-1).body.input.at(-1).content;
+      const arrived = typeof sent === "string" ? sent : sent.map(b => b.text).join("");
+      assert.deepEqual(arrived.split("\n").flatMap(line => JSON.parse(line).fragments), fragments, "the whole call arrives, also a long one");
+    }
+    report("Phone note, sixteen updates", c);
+    check("the phone note reads at least 75 percent", c.share() > 0.75);
+  }
+
+  // 5. A single question without tools stores nothing but the reusable instructions.
+  {
+    const c = cache(); globalThis.__provider = c.receive;
+    await callLukasModel({ route: route("gpt-6-luna"), quelle: "telefon", allowFallback: false, tools: [],
+      messages: [{ role: "system", content: "Short rule." }, { role: "user", content: filler("Text", 900) }] });
+    check("a one-off call writes nothing to the cache", c.sum.write === 0 && c.sum.plain > 1024);
+  }
+
+  // 6. Customers stay apart, older models get the request they know, and a refusal costs no answer.
+  {
+    const c = cache(); globalThis.__provider = c.receive;
+    const ask = extra => callLukasModel({ route: route("gpt-6.1-terra"), quelle: "chat", allowFallback: false, tools, messages: [system(1), { role: "user", content: "Hi" }], ...extra });
+    await ask({ dataCategory: "enterprise", cacheKey: "enterprise-7-support" });
+    check("a customer keeps the own cache", c.sum.requests.at(-1).body.prompt_cache_key === "enterprise-7-support");
+    for (const model of ["gpt-5.5", "gpt-5.4-mini", "gpt-4.1"]) {
+      await ask({ route: route(model), cacheKey: "lukas-9", tools: [], idleTools: tools });
+      const body = JSON.stringify(c.sum.requests.at(-1).body);
+      check(`${model} gets no newer fields`, !/prompt_cache_(options|breakpoint)|tool_choice/.test(body) && body.includes('"lukas-9"') && !body.includes('"tools"'));
+    }
+    let refusals = 0;
+    globalThis.__provider = r => {
+      if (r.prompt_cache_options) { refusals++; throw Object.assign(new Error("Unknown parameter: 'prompt_cache_options'."), { status: 400 }); }
+      return c.receive(r);
+    };
+    check("a gateway without these fields still answers", (await ask()).content === "Antwort.");
+    check("the plain request carries none of them", !/prompt_cache_(options|breakpoint)/.test(JSON.stringify(c.sum.requests.at(-1).body)));
+    await ask();
+    check("the refusal is remembered", refusals === 1);
+  }
+} finally { rmSync(dir, { recursive: true, force: true }); }
+
+if (failed) { console.error(`${failed} Fehler bei den Cache-Grenzen.`); process.exit(1); }
+console.log("OK — cache boundaries: conversations, new chats, corrections and phone notes read what they repeat.");

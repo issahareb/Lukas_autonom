@@ -624,6 +624,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         allowFallback: !chosenModel && !hasVideo,
         ...depth(),
         tools: receiptChecked ? correction.tools : offeredTools,
+        // Known but not callable: the beginning stays identical and is read from the cache.
+        idleTools: receiptChecked ? offeredTools : undefined,
         messages: convo,
         onDelta: receiptChecked ? undefined : onDelta,
       }), loop.remainingMs()).catch(error=>{
