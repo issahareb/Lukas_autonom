@@ -21,36 +21,40 @@ struct HomeView: View {
             Form {
                 Section { face }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if app.isDemo { Section { DemoNote() }.plainRow() }
-                Section { emergency } footer: {
-                    Text(t("The stop blocks actions with outside effects, such as emails, calls and orders, and work Lukas starts on its own. You can keep chatting.",
-                           "Der Stopp sperrt Aktionen mit Wirkung nach außen, zum Beispiel Mails, Anrufe und Bestellungen, und Arbeit, die Lukas selbst beginnt. Schreiben könnt ihr weiter."))
-                }
-                if !app.isDemo {
+                Group {
+                    Section { emergency } footer: {
+                        Text(t("The stop blocks actions with outside effects, such as emails, calls and orders, and work Lukas starts on its own. You can keep chatting.",
+                               "Der Stopp sperrt Aktionen mit Wirkung nach außen, zum Beispiel Mails, Anrufe und Bestellungen, und Arbeit, die Lukas selbst beginnt. Schreiben könnt ihr weiter."))
+                    }
+                    if !app.isDemo {
+                        Section {
+                            Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
+                            Toggle(t("Face ID before sensitive approvals", "Face ID vor heiklen Freigaben"), isOn: $app.confirmsWithFaceID)
+                            Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
+                        } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
+                            Text(t("The app looks from time to time, iOS decides when. It can take a while. The notification does not say what it is about.",
+                                   "Die App sieht von Zeit zu Zeit nach, wann genau, entscheidet iOS. Das kann dauern. Der Hinweis verrät nicht, worum es geht."))
+                        }
+                        Section(t("Connection", "Verbindung")) {
+                            LabeledContent(t("Server", "Server"), value: app.address?.host ?? "")
+                            NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients }
+                        }
+                    }
+                    Section(t("About the app", "Über die App")) {
+                        link(t("Help and contact", "Hilfe und Kontakt"), Links.support)
+                        link(t("Privacy", "Datenschutz"), Links.privacy)
+                        link(t("Source code (AGPL-3.0)", "Quellcode (AGPL-3.0)"), Links.source)
+                        LabeledContent(t("Version", "Version"), value: version)
+                    }
                     Section {
-                        Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
-                        Toggle(t("Face ID before sensitive approvals", "Face ID vor heiklen Freigaben"), isOn: $app.confirmsWithFaceID)
-                        Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
-                    } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
-                        Text(t("The app looks from time to time, iOS decides when. It can take a while. The notification does not say what it is about.",
-                               "Die App sieht von Zeit zu Zeit nach, wann genau, entscheidet iOS. Das kann dauern. Der Hinweis verrät nicht, worum es geht."))
-                    }
-                    Section(t("Connection", "Verbindung")) {
-                        LabeledContent(t("Server", "Server"), value: app.address?.host ?? "")
-                        NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients }
+                        Button(app.isDemo ? t("Leave the demo", "Demo verlassen") : t("Disconnect", "Verbindung trennen"), role: .destructive) { asksToLeave = true }
+                            .accessibilityIdentifier("leave")
                     }
                 }
-                Section(t("About the app", "Über die App")) {
-                    link(t("Help and contact", "Hilfe und Kontakt"), Links.support)
-                    link(t("Privacy", "Datenschutz"), Links.privacy)
-                    link(t("Source code (AGPL-3.0)", "Quellcode (AGPL-3.0)"), Links.source)
-                    LabeledContent(t("Version", "Version"), value: version)
-                }
-                Section {
-                    Button(app.isDemo ? t("Leave the demo", "Demo verlassen") : t("Disconnect", "Verbindung trennen"), role: .destructive) { asksToLeave = true }
-                        .accessibilityIdentifier("leave")
-                }
+                .listRowBackground(Color.sunken)
             }
             .scrollContentBackground(.hidden).background(Color.paper).tint(.olive)
+            .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge()
             .navigationTitle("Lukas").navigationBarTitleDisplayMode(.inline)
             .refreshable { await load() }
             .task { await load() }

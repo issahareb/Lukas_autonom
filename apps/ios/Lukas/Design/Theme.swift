@@ -150,3 +150,15 @@ struct ProblemNote: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+extension View {
+    /// Text that scrolls up ends at the bar. Without this it shines through the title.
+    @ViewBuilder func solidTopEdge() -> some View {
+        if #available(iOS 26, *) { scrollEdgeEffectStyle(.hard, for: .top) } else { self }
+    }
+
+    /// A short conversation starts at the top, a long one shows its end.
+    @ViewBuilder func shortContentAtTop() -> some View {
+        if #available(iOS 18, *) { defaultScrollAnchor(.top, for: .alignment) } else { self }
+    }
+}

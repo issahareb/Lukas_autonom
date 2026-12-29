@@ -56,7 +56,7 @@ struct ConversationView: View {
                 }
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 14)
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom).shortContentAtTop().solidTopEdge()
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.turn?.question) { _, question in
                 if question != nil { withAnimation { reader.scrollTo("end", anchor: .bottom) } }
@@ -155,7 +155,9 @@ private struct EmptyChat: View {
             content(face: false, rows: true)
             content(face: false, rows: false)
         }
-        .foregroundStyle(.ink).padding(.horizontal, 18).padding(.vertical, 12)
+        .foregroundStyle(.ink).padding(.horizontal, 18).padding(.bottom, 12)
+        // The note about the demo stands above.
+        .padding(.top, chat.service.isDemo ? 64 : 12)
     }
 
     private func content(face: Bool, rows: Bool) -> some View {

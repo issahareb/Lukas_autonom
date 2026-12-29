@@ -78,7 +78,7 @@ struct PreviewFields: View {
             if let text = preview.text { long(text, isCode: false) }
             ForEach(Array(preview.fields.enumerated()), id: \.offset) { _, field in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(ToolLabels.field(field.name, language: language)).font(.caption.weight(.medium)).foregroundStyle(.muted)
+                    Text(name(field)).font(.caption.weight(.medium)).foregroundStyle(.muted)
                     value(field)
                 }
             }
@@ -86,15 +86,22 @@ struct PreviewFields: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    private func name(_ field: ApprovalPreview.Field) -> String {
+        if case .payment(_, let merchant, _, _) = field.kind { return t("Pay \(merchant)", "\(merchant) bezahlen") }
+        return ToolLabels.field(field.name, language: language)
+    }
+
     @ViewBuilder private func value(_ field: ApprovalPreview.Field) -> some View {
         switch field.kind {
         case .line: Text(field.value).font(.subheadline.weight(.medium)).foregroundStyle(.ink).textSelection(.enabled)
         case .text: long(field.value, isCode: false)
         case .code, .file: long(field.value, isCode: true)
-        case .payment(let card, let merchant, let amount, let currency):
+        case .payment(let card, _, let amount, let currency):
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(amount) \(currency)").font(.title2.bold()).foregroundStyle(.ink)
-                Text(t("to \(merchant), card \(card)", "an \(merchant), Karte \(card)")).font(.subheadline).foregroundStyle(.muted)
+                Text(ApprovalPreview.price(amount, currency, locale: AppLanguage.locale)).font(.title2.weight(.heavy)).foregroundStyle(.ink)
+                Label(t("Card no. \(card) from the wallet", "Karte Nr. \(card) aus der Wallet"), systemImage: "creditcard").font(.subheadline).foregroundStyle(.muted)
+                Text(t("Card entry only. Check the total and confirm the payment yourself.",
+                       "Nur Kartendaten eintragen. Prüfe den Gesamtbetrag und bestätige die Zahlung selbst.")).font(.footnote).foregroundStyle(.muted)
             }
         case .steps(let steps):
             VStack(alignment: .leading, spacing: 8) {

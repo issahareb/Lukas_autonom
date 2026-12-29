@@ -14,7 +14,9 @@ device="${LUKAS_SIMULATOR:-iPhone 17 Pro}"
 xcrun simctl bootstatus "$device" -b >/dev/null 2>&1 || true
 xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
   --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
-TEST_RUNNER_LUKAS_LANGUAGE="$language" TEST_RUNNER_LUKAS_DARK="$dark" \
+if [ "$dark" = 1 ]; then appearance=dark; else appearance=light; fi
+xcrun simctl ui "$device" appearance "$appearance"
+TEST_RUNNER_LUKAS_LANGUAGE="$language" \
   xcodebuild test-without-building -project apps/ios/Lukas.xcodeproj -scheme Lukas \
   -destination "platform=iOS Simulator,name=$device" -derivedDataPath build/ios \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \

@@ -24,7 +24,7 @@ struct WelcomeView: View {
         VStack(spacing: 0) {
             Spacer(minLength: 12)
             FaceView(expression: .happy, antenna: .spark).frame(width: face, height: face)
-            Text("L.U.K.A.S.").font(.system(.largeTitle, weight: .black)).padding(.top, 14)
+            Text("L.U.K.A.S.").font(.system(.largeTitle, weight: .black)).accessibilityLabel("Lukas").padding(.top, 14)
             Text(t("Your own assistant on your own server. Chat with it, decide what it may do, and stop it at any time.",
                    "Dein eigener Assistent auf deinem eigenen Server. Schreib mit ihm, entscheide, was er darf, und halte ihn jederzeit an."))
                 .multilineTextAlignment(.center).padding(.top, 10)

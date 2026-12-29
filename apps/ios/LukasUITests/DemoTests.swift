@@ -13,11 +13,12 @@ final class DemoTests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication()
         app.launchArguments = ["-LukasStartFresh", "-AppleLanguages", german ? "(de)" : "(en)", "-AppleLocale", german ? "de_DE" : "en_US"]
-        if ProcessInfo.processInfo.environment["LUKAS_DARK"] == "1" { XCUIDevice.shared.appearance = .dark } else { XCUIDevice.shared.appearance = .light }
         app.launch()
     }
 
     private func keep(_ name: String) {
+        // Movements end first, otherwise the picture shows two states at once.
+        Thread.sleep(forTimeInterval: 1.5)
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         picture.name = name
         picture.lifetime = .keepAlways

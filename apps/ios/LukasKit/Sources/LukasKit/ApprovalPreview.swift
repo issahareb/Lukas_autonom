@@ -121,4 +121,10 @@ public struct ApprovalPreview: Equatable, Sendable {
     }
 
     private static func plain(_ value: JSONValue) -> String { value.string ?? value.pretty() }
+
+    /// The amount as people write it. No digit is rounded away, because someone decides about it.
+    public static func price(_ amount: String, _ currency: String, locale: Locale) -> String {
+        guard currency.wholeMatch(of: #/[A-Z]{3}/#) != nil, let number = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) else { return "\(amount) \(currency)" }
+        return number.formatted(.currency(code: currency).locale(locale).precision(.fractionLength(2...)))
+    }
 }

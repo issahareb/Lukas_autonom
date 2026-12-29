@@ -37,17 +37,15 @@ jobs:
         run: bash apps/ios/scripts/build.sh device
 
   app:
-    # Xcode 26 is what the App Store requires. Macs are free for public repositories. The Intel
-    # image has the same Xcode, but its simulator is slow, so every walk gets a Mac of its own.
-    runs-on: ${{ matrix.image }}
+    # Xcode 26 is what the App Store requires. Macs are free for public repositories. The Arm
+    # image often gets no machine. The Intel one has the same Xcode, but its simulator is slow,
+    # so every walk gets a Mac of its own.
+    runs-on: macos-26-intel
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { walk: german, image: macos-26 }
-          - { walk: english, image: macos-26-intel }
-          - { walk: server, image: macos-26-intel }
+        walk: [german, english, server]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -138,6 +138,10 @@ import Testing
         let preview = ApprovalPreview(tool: "browser_do", text: #"{"sitzung":"s","zahlung":{"karte":1,"haendler":"shop","betrag":38.90,"waehrung":"EUR"},"schritte":[{"art":"oeffne","url":"https://example.com"},{"art":"tippe","text":"x","wahl":"Name"}]}"#)
         #expect(preview.target == "shop")
         #expect(preview.fields.first?.kind == .payment(card: "1", merchant: "shop", amount: "38.90", currency: "EUR"))
+        let german = Locale(identifier: "de_DE"), english = Locale(identifier: "en_US")
+        #expect(ApprovalPreview.price("38.9", "EUR", locale: german) == "38,90\u{a0}€")
+        #expect(ApprovalPreview.price("1238.905", "EUR", locale: english) == "€1,238.905")
+        #expect(ApprovalPreview.price("5", "coins", locale: english) == "5 coins")
         guard case .steps(let steps)? = preview.fields.dropFirst().first?.kind else { Issue.record("no steps"); return }
         #expect(steps == [.init(action: "Öffnet", object: "https://example.com"), .init(action: "Schreibt", object: "x", place: "Name")])
     }

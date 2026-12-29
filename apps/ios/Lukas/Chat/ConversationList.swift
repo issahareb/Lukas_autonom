@@ -23,10 +23,13 @@ struct ConversationList: View {
                 if failed { ProblemNote(text: t("The conversations could not be loaded.", "Die Gespräche ließen sich nicht laden."), action: (t("Try again", "Nochmal"), { Task { await load() } })).plainRow() }
                 ForEach(found) { row in
                     Button { app.open(row.id); dismiss() } label: {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(row.title).lineLimit(2).foregroundStyle(.ink).fontWeight(app.chat?.conversationId == row.id ? .semibold : .regular)
-                            Spacer(minLength: 12)
-                            Text(row.createdAt.short).font(.footnote).foregroundStyle(.muted)
+                        HStack(spacing: 13) {
+                            RowSymbol(name: app.chat?.conversationId == row.id ? "bubble.left.fill" : "bubble.left")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(row.title).lineLimit(2).foregroundStyle(.ink).fontWeight(app.chat?.conversationId == row.id ? .semibold : .medium)
+                                Text(row.createdAt.short).font(.footnote).foregroundStyle(.muted)
+                            }
+                            Spacer(minLength: 0)
                         }
                         .padding(.vertical, 5).contentShape(.rect)
                     }
@@ -36,7 +39,7 @@ struct ConversationList: View {
                     .contextMenu { Button(t("Delete", "Löschen"), systemImage: "trash", role: .destructive) { deleting = row } }
                 }
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).background(Color.paper)
+            .listStyle(.plain).scrollContentBackground(.hidden).background(Color.paper).solidTopEdge()
             .overlay {
                 if isLoaded && rows.isEmpty { ContentUnavailableView(t("No conversations yet", "Noch keine Gespräche"), systemImage: "bubble.left") }
                 else if isLoaded && found.isEmpty { ContentUnavailableView.search(text: search) }

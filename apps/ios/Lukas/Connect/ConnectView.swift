@@ -21,6 +21,13 @@ struct ConnectView: View {
     var body: some View {
         NavigationStack {
             Form {
+                // The fastest way comes first.
+                if DataScannerViewController.isSupported {
+                    Section {
+                        Button { scans = true } label: { Label(t("Scan the code from the dashboard", "Code aus dem Dashboard scannen"), systemImage: "qrcode.viewfinder") }
+                            .buttonStyle(.limeWide).plainRow()
+                    } footer: { Text(t("Dashboard → Settings → iPhone app", "Dashboard → Einstellungen → iPhone-App")) }
+                }
                 Section {
                     TextField("lukas.example.com", text: $address)
                         .keyboardType(.URL).textContentType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -29,6 +36,7 @@ struct ConnectView: View {
                 } header: { Text(t("Address", "Adresse")) } footer: {
                     Text(t("The same address you open in the browser.", "Dieselbe Adresse, die du im Browser öffnest."))
                 }
+                .listRowBackground(Color.sunken)
                 Section {
                     HStack {
                         Group {
@@ -46,11 +54,7 @@ struct ConnectView: View {
                     Text(t("The code you use for the dashboard. It is stored in the keychain of this iPhone and goes only to your server.",
                            "Der Code, mit dem du dich am Dashboard anmeldest. Er liegt im Schlüsselbund dieses iPhones und geht nur an deinen Server."))
                 }
-                if DataScannerViewController.isSupported {
-                    Section {
-                        Button { scans = true } label: { Label(t("Scan the code from the dashboard", "Code aus dem Dashboard scannen"), systemImage: "qrcode.viewfinder") }
-                    } footer: { Text(t("Dashboard → Settings → iPhone app", "Dashboard → Einstellungen → iPhone-App")) }
-                }
+                .listRowBackground(Color.sunken)
                 if let problem { Section { ProblemNote(text: problem).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } }
             }
             .scrollContentBackground(.hidden).background(Color.paper)
@@ -129,7 +133,7 @@ struct ConsentView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text(t("Who receives your messages", "Wer deine Nachrichten bekommt")).font(.title2.bold())
+                Text(t("Who receives your messages", "Wer deine Nachrichten bekommt")).font(.title.weight(.heavy))
                 Recipients(host: candidate.address.host, providers: candidate.providers)
                 if !candidate.address.isEncrypted {
                     ProblemNote(text: t("The connection stays in your home network and is not encrypted.", "Die Verbindung bleibt in deinem Heimnetz und ist nicht verschlüsselt."))
@@ -140,12 +144,14 @@ struct ConsentView: View {
         }
         .background(Color.paper).foregroundStyle(.ink)
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
+            VStack(spacing: 2) {
                 Button(t("Agree and connect", "Zustimmen und verbinden")) { failed = !app.accept(candidate) }
                     .buttonStyle(.limeWide).accessibilityIdentifier("agree")
-                Link(t("Privacy policy", "Datenschutzerklärung"), destination: Links.privacy).font(.footnote.weight(.medium))
+                Link(destination: Links.privacy) {
+                    Text(t("Privacy policy", "Datenschutzerklärung")).font(.footnote.weight(.medium)).padding(.horizontal, 10).frame(minHeight: 44).contentShape(.rect)
+                }
             }
-            .padding(.horizontal, 24).padding(.vertical, 12).background(Color.paper)
+            .padding(.horizontal, 24).padding(.top, 12).background(Color.paper)
         }
     }
 }
@@ -172,7 +178,7 @@ struct Recipients: View {
 
     private func row(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title3).foregroundStyle(.olive).frame(width: 30)
+            RowSymbol(name: symbol)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
                 Text(text).font(.subheadline).foregroundStyle(.muted)
@@ -188,7 +194,7 @@ struct NewProvidersView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text(t("A new AI provider was added", "Ein neuer KI-Anbieter ist dazugekommen")).font(.title2.bold())
+                Text(t("A new AI provider was added", "Ein neuer KI-Anbieter ist dazugekommen")).font(.title.weight(.heavy))
                 Recipients(host: app.address?.host ?? "", providers: app.newProviders)
             }
             .padding(24).padding(.top, 12)
