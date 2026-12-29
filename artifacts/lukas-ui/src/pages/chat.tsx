@@ -2,12 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { ModelImport, modelCommand } from "@/components/model-import";
 import { apiMessage } from "@/lib/api-message";
-import { activeLanguage, currentLocale, t as translate, useLanguage, useT } from "@/lib/i18n";
+import { activeLanguage, useLanguage } from "@/lib/i18n";
+import { chatTime, relativeDay } from "@/lib/chat-time";
+import { useReportOpenChat } from "@/lib/chat-bridge";
+import { ConversationList } from "@/components/conversation-list";
+import { StartComposer } from "@/components/start-composer";
+import { PromptSuggestions } from "@/components/prompt-suggestions";
 import { Fragment, useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
 import {
-  useListAnthropicConversations,
   useCreateAnthropicConversation,
-  useDeleteAnthropicConversation,
   useGetAnthropicConversation,
   getListAnthropicConversationsQueryKey,
   getGetAnthropicConversationQueryKey,
@@ -16,7 +19,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
-  Plus, ArrowDownToLine, Trash2, ArrowUp, MessageSquare, Loader2, ArrowLeft, Search,
+  Plus, ArrowDownToLine, ArrowUp, MessageSquare, Loader2, Search,
   X, FileText, Film, ImageIcon, File as FileIcon, ArrowDown, Square, Menu, SquarePen,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -33,10 +36,8 @@ import { ModelMenu, PlusMenu, useChatChoice, type UsedModel } from "@/components
 import { updatePending } from "@/hooks/use-pending";
 import { MediaExport, mediaSelection } from "@/components/media-export";
 import { ChatContent } from "@/components/chat-content";
-import { LukasAvatar } from "@/components/lukas-avatar";
 import { LukasPeek } from "@/components/lukas-peek";
 import { useReaction } from "@/hooks/use-reaction";
-import { MorphButton } from "@/components/morph-button";
 import { Bubble, OwnText } from "@/components/chat-message";
 import { VoiceButton, VoiceStatus } from "@/components/chat-voice";
 import { useVoiceSession } from "@/hooks/use-voice-session";
@@ -51,7 +52,7 @@ import { NewAccountCard } from "@/components/new-account-card";
 import { newAccountFromSteps } from "@/lib/wallet";
 import { browserSession, handoverFromSteps, lastSession } from "@/lib/browser-view";
 import { clarificationFromSteps, ClarificationCard } from "@/components/clarification";
-import { clearHandoff, lastChat, readDraft, readHandoff, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
+import { clearHandoff, lastChat, queueChat, readDraft, readHandoff, readHomeDraft, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -76,25 +77,6 @@ function formatSize(bytes: number) {
   return bytes < 1024 * 1024
     ? `${Math.max(1, Math.round(bytes / 1024))} KB`
     : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-}
-
-function chatTime(iso: string) {
-  const d = new Date(iso);
-  const sameDay = d.toDateString() === new Date().toDateString();
-  const time = d.toLocaleTimeString(currentLocale(), { hour: "2-digit", minute: "2-digit" });
-  return sameDay ? time : `${d.toLocaleDateString(currentLocale(), { day: "2-digit", month: "2-digit" })} ${time}`;
-}
-
-function relativeDay(iso: string) {
-  const d = new Date(iso);
-  const now = new Date();
-  d.setHours(0, 0, 0, 0);
-  now.setHours(0, 0, 0, 0);
-  const days = Math.round((now.getTime() - d.getTime()) / 86400000);
-  if (days === 0) return translate("Today");
-  if (days === 1) return translate("Yesterday");
-  if (days < 7) return translate("{v1} days ago", { v1: days });
-  return d.toLocaleDateString(currentLocale(), { day: "2-digit", month: "2-digit", year: "2-digit" });
 }
 
 // Speak only about observed events. Never copy a tool payload or a model thought into the update.
@@ -141,6 +123,9 @@ export default function Chat() {
   const createLock = useRef(false);
   const [creating, setCreating] = useState(false);
   const [conversationSearch, setConversationSearch] = useState("");
+  /** The first message of a conversation that does not exist yet. */
+  const [first, setFirst] = useState(readHomeDraft);
+  const firstField = useRef<HTMLTextAreaElement>(null);
   const [streaming, setStreaming] = useState(false);
   useReportLukasState("chat", streaming ? "thinking" : "idle");
   const [streamContent, setStreamContent] = useState("");
@@ -198,7 +183,6 @@ export default function Chat() {
   const turnKey = useRef<string | undefined>(undefined);
   const abortRef = useRef<AbortController | null>(null);
 
-  const { data: convos = [], isLoading: loadingConvos } = useListAnthropicConversations();
   const { data: activeConv } = useGetAnthropicConversation(activeId!, {
     query: {
       queryKey: getGetAnthropicConversationQueryKey(activeId!),
@@ -207,7 +191,6 @@ export default function Chat() {
     },
   });
   const createConvo = useCreateAnthropicConversation();
-  const deleteConvo = useDeleteAnthropicConversation();
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const el = scrollRef.current;
@@ -364,6 +347,12 @@ export default function Chat() {
     }
   }, [activeConv?.id, activeConv?.messages, activeConv?.laeuft, activeId, streaming, pendingOnLateArrival]);
 
+  /** Nothing of the previous conversation may remain on the screen. */
+  const clearView = () => {
+    setFinishedTurn(null); setLearned(null);
+    setPending([]); setUploadError(null); setStreamError(null);
+    setLiveSteps([]); setPendingOnLateArrival(false); setNavigationError(null);
+  };
   const selectConversation = (id: number | null) => {
     saveDraft(activeId, modelCommand(input) === null ? input : "");
     const transfer = readHandoff();
@@ -371,11 +360,9 @@ export default function Chat() {
       if (transfer.conversationId === undefined) saveHomeDraft(transfer.content);
       clearHandoff(transfer.id); setHandoff(null);
     }
-    setFinishedTurn(null);
-    setLearned(null);
+    clearView();
     setActiveId(id); setInput(readDraft(id));
-    setPending([]); setUploadError(null); setStreamError(null);
-    setLiveSteps([]); setPendingOnLateArrival(false); setNavigationError(null);
+    if (id === null) setFirst(readHomeDraft());
   };
   useEffect(() => { rememberChat(activeId); }, [activeId]);
   useEffect(() => { if (!streaming) saveDraft(activeId, modelCommand(input) === null ? input : ""); }, [activeId, input, streaming]);
@@ -388,14 +375,6 @@ export default function Chat() {
       qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
     } catch { setNavigationError(t("Could not start a conversation. Your draft is still here.")); }
     finally { createLock.current = false; setCreating(false); }
-  };
-
-  const handleDelete = async (id: number, e: React.MouseEvent) => {
-    e.stopPropagation();
-    await deleteConvo.mutateAsync({ id });
-    if (activeId === id) selectConversation(null);
-    saveDraft(id, "");
-    qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
   };
 
   const authHeaders = (): Record<string, string> => {
@@ -807,23 +786,24 @@ export default function Chat() {
 
   // Keep the handoff until the server accepts it. StrictMode may run the
   // effect twice; the ref and send lock prevent duplicate creation/submission.
+  const deliver = async () => {
+    const transfer = readHandoff();
+    if (!transfer) return;
+    try {
+      const id = transfer.conversationId ?? (await createConvo.mutateAsync({ data: { title: `Chat ${new Date().toLocaleTimeString(locale, {hour:'2-digit',minute:'2-digit'})}` } })).id;
+      const next = { ...transfer, conversationId: id };
+      saveHandoff(next); saveDraft(id, transfer.content);
+      clearView(); handoffSent.current = false;
+      setActiveId(id); setInput(transfer.content); setHandoff(next);
+      qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
+      if (transfer.attempted) { setNavigationError(t("Delivery is still unconfirmed. Check the conversation first. Your draft is still here.")); setHandoff(null); }
+      if (transfer.mode === 'draft' || mediaSelection(transfer.content, id, [])) { clearHandoff(transfer.id); setHandoff(null); }
+    } catch { setNavigationError(t("Your request is saved. The conversation could not be opened. Please try again.")); }
+  };
   useEffect(() => {
     if (handoffStarted.current) return;
     handoffStarted.current = true;
-    const transfer = readHandoff();
-    if (!transfer) return;
-    const open = async () => {
-      try {
-        const id = transfer.conversationId ?? (await createConvo.mutateAsync({ data: { title: `Chat ${new Date().toLocaleTimeString(locale, {hour:'2-digit',minute:'2-digit'})}` } })).id;
-        const next = { ...transfer, conversationId: id };
-        saveHandoff(next); saveDraft(id, transfer.content);
-        setActiveId(id); setInput(transfer.content); setHandoff(next);
-        qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
-        if (transfer.attempted) { setNavigationError(t("Delivery is still unconfirmed. Check the conversation first. Your draft is still here.")); setHandoff(null); }
-        if (transfer.mode === 'draft' || mediaSelection(transfer.content, id, [])) { clearHandoff(transfer.id); setHandoff(null); }
-      } catch { setNavigationError(t("Your request is saved. The conversation could not be opened. Please try again.")); }
-    };
-    void open();
+    void deliver();
   }, []);
   useEffect(() => {
     if (!handoff || handoff.mode !== 'send' || activeId !== handoff.conversationId || handoffSent.current) return;
@@ -888,73 +868,52 @@ export default function Chat() {
   const lukasMood = voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : input.trim() ? "listening" : "idle";
   const learnedNote = learned && <LearnedNote row={learned.row} onChange={row => setLearned({ ...learned, row })} />;
   const isMobile = useIsMobile();
-  const showList = !isMobile || activeId === null;
-  const showChat = !isMobile || activeId !== null;
-  const visibleConvos = convos.filter((c) => c.title.toLocaleLowerCase(locale).includes(conversationSearch.trim().toLocaleLowerCase(locale))).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const listOnly = isMobile && activeId === null;
+  const busy = streaming || uploading || createConvo.isPending || creating;
+  useReportOpenChat({ activeId, busy, select: selectConversation, deliver: () => void deliver() });
+  const writeFirst = (text: string) => { setFirst(text); saveHomeDraft(text); };
+  const begin = (mode: ChatHandoff["mode"]) => { queueChat(first, mode); writeFirst(""); void deliver(); };
 
   return (
     <div className="chat-page" data-chat-view={activeId ? "thread" : "list"}>
       {modelLink !== null && <ModelImport initial={modelLink} onDismiss={() => setModelLink(null)} />}
       {navigationError && <div role="alert" className="p-3 text-sm">{navigationError}<button type="button" onClick={() => { handoffStarted.current = false; window.location.reload(); }}>{t("Try again #2")}</button></div>}
       <div className="chat-workspace">
-        {showList && (
-          <aside className="chat-sidebar" aria-label={t("Conversations")}>
-            <div className="chat-sidebar-heading">
-              <p className="chat-kicker">{t("Your conversations")}</p><div><h1>{t("Conversations")}</h1><span>{convos.length}</span></div>
-              <Button onClick={handleNew} className="chat-new-button" disabled={createConvo.isPending || creating || streaming || uploading}>
+        {listOnly ? (
+          <section className="chat-liste" aria-label={t("Conversations")}>
+            <div className="chat-liste-kopf">
+              <h1>{t("Conversations")}</h1>
+              <Button onClick={handleNew} className="chat-new-button" disabled={busy}>
                 <Plus className="w-4 h-4" aria-hidden="true" /> {t("New chat")}
               </Button>
-              <label className="chat-search">
-                <Search size={16} aria-hidden="true" />
-                <input type="search" value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder={t("Search conversations")} aria-label={t("Search conversations")} />
-              </label>
             </div>
-            <div className="chat-conversation-list">
-              {loadingConvos && <p className="chat-list-status" role="status">{t("Loading conversations …")}</p>}
-              {visibleConvos.map((c, index) => (
-                <Fragment key={c.id}>
-                {(index === 0 || relativeDay(c.createdAt) !== relativeDay(visibleConvos[index - 1].createdAt)) && <h2 className="chat-list-day">{relativeDay(c.createdAt)}</h2>}
-                <div className={"chat-conversation-item " + (activeId === c.id ? "is-selected" : "")}>
-                  <button type="button" disabled={streaming || uploading || createConvo.isPending || creating} onClick={() => selectConversation(c.id)} className="chat-conversation-select" aria-current={activeId === c.id ? "true" : undefined}>
-                    <MessageSquare size={17} aria-hidden="true" />
-                    <span><span>{c.title}</span><small>{t("Started")} {chatTime(c.createdAt)}</small></span>
-                  </button>
-                  <button type="button" onClick={(e) => handleDelete(c.id, e)} className="chat-conversation-delete" aria-label={t("Delete {v1}", { v1: c.title })}>
-                    <Trash2 size={16} aria-hidden="true" />
-                  </button>
-                </div>
-                </Fragment>
-              ))}
-              {!loadingConvos && convos.length === 0 && <p className="chat-list-status">{t("Your conversations will appear here.")}</p>}
-              {!loadingConvos && convos.length > 0 && visibleConvos.length === 0 && <p className="chat-list-status">{t("No conversations matching “{query}”.", { query: conversationSearch })}</p>}
-            </div>
-            <p className="chat-sidebar-footer">{t("A place to think things through.")}</p>
-          </aside>
-        )}
-
-        {showChat && (
+            <label className="chat-search">
+              <Search size={17} aria-hidden="true" />
+              <input type="search" value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder={t("Search conversations")} aria-label={t("Search conversations")} />
+            </label>
+            <ConversationList activeId={activeId} busy={busy} search={conversationSearch} onSelect={selectConversation} />
+            <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>{t("Prefer to talk?")}</span><VoiceButton voice={voice} /></div></div>
+          </section>
+        ) : (
           <div className="chat-main" key={activeId ?? "welcome"}>
+            <h1 className="sr-only">{t("Conversations")}</h1>
             {activeId ? (
               <>
                 <div className="chat-thread-heading">
                   {isMobile && <button type="button" onClick={openMenu} className="app-menu-toggle" aria-label={t("Open menu")} aria-haspopup="dialog"><Menu size={22} /></button>}
-                  <div className="chat-thread-title"><span>Lukas</span><small>{voiceRunning ? t("Voice chat active") : activeConv?.title ?? t("Conversation")}</small></div>
-                  {isMobile && <button type="button" onClick={() => selectConversation(null)} className="chat-header-button" aria-label={t("Back to list")} title={t("Conversations")}><MessageSquare size={20} /></button>}
-                  <button type="button" onClick={handleNew} disabled={createConvo.isPending || creating || streaming || uploading} className="chat-header-button" aria-label={t("New chat")} title={t("New chat")}><SquarePen size={20} /></button>
+                  <p className="chat-thread-title">{voiceRunning ? t("Voice chat active") : activeConv?.title ?? t("Conversation")}</p>
+                  {isMobile && <>
+                    <button type="button" onClick={() => selectConversation(null)} className="chat-header-button" aria-label={t("Back to list")} title={t("Conversations")}><MessageSquare size={20} /></button>
+                    <button type="button" onClick={handleNew} disabled={busy} className="chat-header-button" aria-label={t("New chat")} title={t("New chat")}><SquarePen size={20} /></button>
+                  </>}
                 </div>
 
                 <div ref={scrollRef} onScroll={handleScroll} className="chat-scroll">
                   <div className="chat-messages">
                     {activeConv && allMessages.length === 0 && !optimisticMsg && !awaitingRefresh && !streaming && !pendingOnLateArrival && (
                       <div className="chat-thread-empty">
-                        <span className="chat-kicker">{t("A fresh start")}</span>
                         <h2>{t("What’s on your mind?")}</h2>
-                        <p>{t("Tell Lukas what you are working on.")}</p>
-                        <div className="chat-suggestions">
-                          {[t("What matters today?"), t("Help me organize my goals.")].map((proposal) => (
-                            <button type="button" key={proposal} onClick={() => { setInput(proposal); textareaRef.current?.focus(); }}>{proposal}<ArrowUp size={15} aria-hidden="true" /></button>
-                          ))}
-                        </div>
+                        <PromptSuggestions onFill={(prompt) => { setInput(prompt); textareaRef.current?.focus(); }} />
                       </div>
                     )}
                     {allMessages.map((m, index) => {
@@ -1149,23 +1108,22 @@ export default function Chat() {
                       </div>
                     </div>
                     </div>
-                    <p className="chat-composer-hint">{exportLocked ? "" : media?.direct ? t("Start media export") : t("Enter to send · Shift+Enter for a new line")}</p>
                   </div>
                 </div>
               </>
             ) : (
               <div className="chat-welcome">
-                <LukasAvatar close expression="happy" className="chat-welcome-lukas" />
-                <span className="chat-kicker">{t("Room for your ideas")}</span>
-                <h2>{t("Great things start")}<br />{t("with a conversation.")}</h2>
-                <p>{t("Organize your thoughts, make plans and find the next step together.")}</p>
-                <MorphButton auge gross onClick={handleNew} zustand={createConvo.isPending || creating ? "laedt" : "bereit"} disabled={streaming || uploading} label={t("New conversation")}>{t("New conversation")}</MorphButton>
+                <section className="start-kopf" aria-label={t("New chat")}>
+                  <h2>{t("What’s on your mind?")}</h2>
+                  <StartComposer field={firstField} value={first} onChange={writeFirst} placeholder={t("Message Lukas …")} voice={voice} disabled={busy}
+                    onSend={() => begin("send")} onAttach={() => begin("draft")} />
+                  <PromptSuggestions hidden={!!first || voiceRunning} onFill={(prompt) => { writeFirst(prompt); firstField.current?.focus(); }} />
+                </section>
               </div>
             )}
           </div>
         )}
       </div>
-      {!activeId && <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>{t("Prefer to talk?")}</span><VoiceButton voice={voice} /></div></div>}
     </div>
   );
 }

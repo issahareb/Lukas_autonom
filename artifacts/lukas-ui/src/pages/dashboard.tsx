@@ -7,30 +7,14 @@ import { useLocation } from "wouter";
 import { useGetLukasDashboard } from "@workspace/api-client-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import {
-  ArrowUp,
-  ArrowUpRight,
-  AudioLines,
-  BookOpen,
-  Brain,
-  CalendarClock,
-  Coins,
-  Globe,
-  Inbox,
-  Network,
-  Paperclip,
-  Phone,
-  Target,
-  Wallet,
-  X,
-} from "lucide-react";
+import { ArrowUpRight, BookOpen, Brain, CalendarClock, ChevronDown } from "lucide-react";
 import { motion, type Variants } from "framer-motion";
 import { AnimatedNumber as NumberValue, short } from "@/components/number";
 import { HistoryLine } from "@/components/history-line";
 import { usePhoneStatus, useUsageStatus, useWebsiteStatus } from "@/hooks/use-cockpit";
 import { useSetup } from "@/components/setup-gate";
-import { morphSource } from "@/lib/transition";
-import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
+import { StartComposer } from "@/components/start-composer";
+import { PromptSuggestions } from "@/components/prompt-suggestions";
 import { NeedsAttention } from "@/components/pending-actions";
 import { EmergencyStop } from "@/components/emergency-stop";
 import { useMoney, useWorkBudget, type WorkBudgetAnswer } from "@/components/work-budget";
@@ -38,48 +22,6 @@ import { useVoiceSession } from "@/hooks/use-voice-session";
 import "./dashboard.css";
 import { HomeWidgets } from "@/components/home-widgets";
 import { queueChat, readHandoff, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
-
-const idleFaces = [
-  { expression: "happy", duration: 1500 },
-  { expression: "neutral", duration: 2300 },
-  { expression: "curious", duration: 1800 },
-  { expression: "neutral", duration: 2800 },
-  { expression: "wink", duration: 600 },
-  { expression: "happy", duration: 1200 },
-  { expression: "neutral", duration: 3200 },
-] as const;
-
-function HomeCharacter({ mood }: { mood: LukasMood }) {
-  const [frame, setFrame] = useState(0);
-  useEffect(() => {
-    if (mood !== "idle") return;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    let timer: number;
-    let index = 0;
-    function advance() {
-      index = (index + 1) % idleFaces.length;
-      setFrame(index);
-      timer = window.setTimeout(advance, idleFaces[index].duration);
-    }
-    function restart() {
-      window.clearTimeout(timer);
-      index = 0;
-      setFrame(0);
-      if (!motion.matches && !document.hidden) {
-        timer = window.setTimeout(advance, idleFaces[0].duration);
-      }
-    }
-    restart();
-    motion.addEventListener("change", restart);
-    document.addEventListener("visibilitychange", restart);
-    return () => {
-      window.clearTimeout(timer);
-      motion.removeEventListener("change", restart);
-      document.removeEventListener("visibilitychange", restart);
-    };
-  }, [mood]);
-  return <LukasAvatar close mood={mood} expression={mood === "idle" ? idleFaces[frame].expression : mood === "speaking" ? "neutral" : "curious"} />;
-}
 
 function gruss(name: string | null | undefined, now = new Date()) {
   const hourValue = Number(now.toLocaleString("de-DE", { hour: "numeric", hour12: false, timeZone: "Europe/Berlin" }));
@@ -89,10 +31,10 @@ function gruss(name: string | null | undefined, now = new Date()) {
   return `${timeOfDay}${firstName ? `, ${firstName}` : ""} · ${datum}`;
 }
 
-/* The tiles appear one after the other — once, when opened. */
+/* The sections fade in once, when opened. */
 const cocket: Variants = {
-  zu: { opacity: 0, y: 16, scale: 0.985 },
-  auf: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 260, damping: 26 } },
+  zu: { opacity: 0, y: 8 },
+  auf: { opacity: 1, y: 0, transition: { duration: .35, ease: [.22, 1, .36, 1] } },
 };
 
 export default function Dashboard() {
@@ -101,7 +43,8 @@ export default function Dashboard() {
   const [text, setText] = useState(readHomeDraft);
   const [dayBlocked, setDayBlocked] = useState(false);
   useEffect(() => saveHomeDraft(text), [text]);
-  const input = useRef<HTMLTextAreaElement>(null);
+  // The page may be gone before the effect above runs, so the stored draft is cleared here as well.
+  const handOver = (mode: 'send' | 'draft', content: string) => { queueChat(content, mode); saveHomeDraft(""); setText(""); };
   const language = useVoiceSession();
   const { data, isError, refetch } = useGetLukasDashboard();
   const phone = usePhoneStatus();
@@ -112,20 +55,10 @@ export default function Dashboard() {
   // The card and its count must refer to the same successful inbox response.
   const [pendingCount, setPendingCount] = useState<number | null>(null);
   const pendingValue = pendingCount ?? 0;
-  const tip = text.trim().length > 0;
-  const mood: LukasMood = language.status === "spricht" ? "speaking" : language.aktiv ? "listening" : language.status === "verbindet" ? "thinking" : "idle";
-  useEffect(() => {
-    const el = input.current;
-    if (el) {
-      el.style.height = "auto";
-      el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
-    }
-  }, [text]);
   function send() {
     const question = text.trim();
     if (!question) return;
-    queueChat(question, 'send');
-    setText("");
+    handOver('send', question);
     navigate("/chat");
   }
   function showDay() {
@@ -135,15 +68,32 @@ export default function Dashboard() {
     queueChat((locale === "de-DE" ? "/heute " : "/today ") + zone, 'send');
     navigate("/chat");
   }
-  /* The clicked tile passes its icon to the head of the target page. */
-  const opening = (path: string) => (e: React.MouseEvent<HTMLElement>) => {
-    morphSource(e.currentTarget.closest(".kachel, .zelle")?.querySelector(".kachel-symbol") ?? null);
-    navigate(path);
-  };
+  const field = useRef<HTMLTextAreaElement>(null);
+  function fill(prompt: string) {
+    setText(prompt);
+    requestAnimationFrame(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); });
+  }
+  // The first screen belongs to the question. Everything else appears on the way down.
+  const overview = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const scroller = overview.current?.closest(".app-scroll");
+    if (!scroller || open) return;
+    const look = () => { if (scroller.scrollTop > 24) setOpen(true); };
+    look();
+    scroller.addEventListener("scroll", look, { passive: true });
+    return () => scroller.removeEventListener("scroll", look);
+  }, [open]);
+  function showOverview() {
+    setOpen(true);
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    overview.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    overview.current?.focus({ preventScroll: true });
+  }
+  const opening = (path: string) => () => navigate(path);
   const status = data?.status,
     diary = data?.recentDiary?.[0],
     reminder = data?.recentMemories?.[0];
-  const lastLine = language.zeilen[language.zeilen.length - 1];
   const since = (value: Date | string | null | undefined) => {
     if (!value) return undefined;
     const d = new Date(value);
@@ -158,76 +108,34 @@ export default function Dashboard() {
         ? t("I’m listening")
         : language.status === "verbindet"
           ? t("Connecting")
-          : t("Talk to Lukas");
+          : "";
   const goals = data?.activeGoals?.slice(0, 3) ?? [];
   const notAvailable = isError && !data;
-  const latestActive = since(status?.lastActive);
 
   return (
     <div className="home-page cockpit">
-      <section className={"cockpit-kopf home-conversation " + (language.aktiv ? "is-active" : "")} aria-label={t("Talk or write to Lukas")}>
-        <div className="home-character" data-lukas-landeplatz="" role="img" aria-label={mood === "speaking" ? t("Lukas is speaking") : mood === "listening" ? t("Lukas is listening") : mood === "thinking" ? t("Lukas is connecting") : t("Lukas is waiting")}><HomeCharacter mood={mood} /></div>
-        <div className="cockpit-kopf-text">
-          <p className="cockpit-gruss">{gruss(setup.stand?.profil?.name)}</p>
-          <h1>{language.aktiv ? t("I’m all ears.") : <>{t("What shall we work on today")}?</>}</h1>
-          <p className="home-voice-state" aria-live="polite">{voiceText}{latestActive && !language.aktiv ? t(" · last active {v1}", { v1: latestActive }) : ""}</p>
-        </div>
-        <div className="home-composer">
-          <textarea
-            ref={input}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            rows={1}
-            placeholder={language.aktiv ? t("Or write to me …") : t("What’s on your mind?")}
-            aria-label={t("Question for Lukas")}
-          />
-          <div className="home-composer-actions">
-            <button type="button" className="home-attach" onClick={() => { queueChat(text, 'draft'); navigate('/chat'); }} aria-label={t("Attach file in chat")}>
-              <Paperclip size={19} aria-hidden="true" />
-            </button>
-            {tip && !language.aktiv && language.status !== "verbindet" ? (
-              <button type="button" className="home-send" onClick={send} aria-label={t("Send")}><ArrowUp size={21} aria-hidden="true" /></button>
-            ) : (
-              <button
-                type="button"
-                className={"home-speak " + (language.aktiv ? "is-active" : "")}
-                onClick={language.aktiv || language.status === "verbindet" ? language.beenden : language.starten}
-                aria-label={language.status === "verbindet" ? t("Cancel connection") : language.aktiv ? t("End conversation") : t("Talk to Lukas #2")}
-              >
-                {language.aktiv ? <X size={18} aria-hidden="true" /> : <AudioLines size={18} aria-hidden="true" />}
-              </button>
-            )}
-          </div>
-        </div>
-        {language.aktiv && lastLine && (
-          <p className="home-transcript">
-            <span>{lastLine.role === "user" ? t("You") : "Lukas"}</span>
-            {lastLine.text}
-          </p>
-        )}
-        {language.fehler && <p className="home-voice-error" role="alert">{language.fehler}</p>}
-      </section>
-
-      <div className="cockpit-leiste">
-        {!text && !language.aktiv && language.status !== "verbindet" && (
-          <div className="home-day">
-            <button type="button" onClick={showDay}>
-              <CalendarClock size={17} aria-hidden="true" />
-              {t("Show my day")}
-              <ArrowUpRight size={15} aria-hidden="true" />
-            </button>
-            {dayBlocked && <p role="alert">{t("Open the unfinished chat first.")}</p>}
-          </div>
-        )}
+      <div className="start-buehne">
         <EmergencyStop />
+        <section className={"start-kopf home-conversation " + (language.aktiv ? "is-active" : "")} aria-label={t("Talk or write to Lukas")}>
+          <p className="start-gruss">{gruss(setup.stand?.profil?.name)}</p>
+          <h1>{language.aktiv ? t("I’m all ears.") : <>{t("What shall we work on today")}?</>}</h1>
+          <StartComposer value={text} onChange={setText} onSend={send} voice={language} field={field}
+            onAttach={() => { handOver('draft', text); navigate('/chat'); }} />
+          <p className="home-voice-state" aria-live="polite">{voiceText}</p>
+          <PromptSuggestions onFill={fill} hidden={!!text || language.aktiv || language.status === "verbindet"}>
+            <button type="button" onClick={showDay}><CalendarClock size={16} aria-hidden="true" />{t("Show my day")}</button>
+            {dayBlocked && <p role="alert">{t("Open the unfinished chat first.")}</p>}
+          </PromptSuggestions>
+        </section>
+        <button type="button" className="start-griff" aria-controls="ueberblick" onClick={showOverview}>
+          {pendingValue > 0
+            ? <><span className="kachel-zaehler"><NumberValue wert={pendingValue} /></span>{pendingValue === 1 ? t("wartet auf dich") : t("warten auf dich")}</>
+            : t("Überblick")}
+          <ChevronDown size={17} aria-hidden="true" />
+        </button>
       </div>
 
+      <section id="ueberblick" ref={overview} className="ueberblick" data-offen={open || undefined} aria-label={t("Überblick")} tabIndex={-1} onFocus={() => setOpen(true)}>
       {isError && (
         <div className="home-fetch-error" role="alert">
           <span>{t("Current status is unavailable.")}</span>
@@ -235,12 +143,10 @@ export default function Dashboard() {
         </div>
       )}
 
-      {budget && <BudgetCell budget={budget} onClick={opening("/einstellungen")} />}
-      <HomeWidgets pending={pendingCount} phone={phone} hasGoals={!!goals.length} showDay={showDay}
+      <HomeWidgets budget={budget && <BudgetCell budget={budget} onClick={opening("/einstellungen")} />} pending={pendingCount} phone={phone} hasGoals={!!goals.length} showDay={showDay}
         inbox={
         <motion.section variants={cocket} className="kachel kachel--wartet" data-leer={pendingCount === 0 || undefined} aria-labelledby="k-wartet">
           <header className="kachel-kopf">
-            <span className="kachel-symbol"><Inbox size={18} aria-hidden="true" /></span>
             <h2 id="k-wartet">{pendingValue > 0 ? t("Waiting for you") : t("Inbox")}</h2>
             {pendingValue > 0 && <span className="kachel-zaehler"><NumberValue wert={pendingValue} /></span>}
             <button type="button" className="kachel-mehr" onClick={opening("/approvals")} aria-label={t("Open inbox")}><ArrowUpRight size={17} /></button>
@@ -252,7 +158,6 @@ export default function Dashboard() {
           focus: (
             <motion.button variants={cocket} type="button" className="kachel kachel--fokus home-focus" onClick={opening("/goals")}>
               <span className="kachel-kopf">
-                <span className="kachel-symbol"><Target size={18} aria-hidden="true" /></span>
                 <span className="kachel-titel">{t("Current focus")}</span>
                 <ArrowUpRight size={18} aria-hidden="true" className="kachel-pfeil" />
               </span>
@@ -267,7 +172,6 @@ export default function Dashboard() {
           phone: (
             <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/telefonanfragen")}>
               <span className="kachel-kopf">
-                <span className="kachel-symbol"><Phone size={18} aria-hidden="true" /></span>
                 <span className="kachel-titel">{t("Phone")}</span>
                 <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
               </span>
@@ -279,7 +183,6 @@ export default function Dashboard() {
           website: (
             <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/kennzahlen")}>
               <span className="kachel-kopf">
-                <span className="kachel-symbol"><Globe size={18} aria-hidden="true" /></span>
                 <span className="kachel-titel">{website?.domain ?? "Website"}</span>
                 {website && website.aktiv > 0 && <span className="kachel-live"><i aria-hidden="true" />live</span>}
                 <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
@@ -291,7 +194,6 @@ export default function Dashboard() {
           usage: (
             <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/kennzahlen")}>
               <span className="kachel-kopf">
-                <span className="kachel-symbol"><Coins size={18} aria-hidden="true" /></span>
                 <span className="kachel-titel">{t("Usage today")}</span>
                 <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
               </span>
@@ -303,16 +205,14 @@ export default function Dashboard() {
           goals: (
             <motion.section variants={cocket} className="kachel kachel--ziele" aria-labelledby="k-ziele">
               <header className="kachel-kopf">
-                <span className="kachel-symbol"><Target size={18} aria-hidden="true" /></span>
                 <h2 id="k-ziele">{t("What Lukas is working on")}</h2>
                 <button type="button" className="kachel-mehr" onClick={opening("/goals")} aria-label={t("All goals")}><ArrowUpRight size={17} /></button>
               </header>
               {goals.length > 0 ? (
                 <ol className="home-goal-list">
-                  {goals.map((goal, index) => (
+                  {goals.map((goal) => (
                     <li key={goal.id}>
                       <button type="button" className="home-goal" onClick={opening("/goals")}>
-                        <span className="home-goal-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
                         <span className="home-goal-copy">
                           <span>{goal.title}</span>
                           <small>{goal.progress || goal.description}</small>
@@ -334,7 +234,6 @@ export default function Dashboard() {
           memory: (
             <motion.section variants={cocket} className="kachel kachel--wissen" aria-labelledby="k-wissen">
               <header className="kachel-kopf">
-                <span className="kachel-symbol"><Network size={18} aria-hidden="true" /></span>
                 <h2 id="k-wissen">{t("Recently recorded")}</h2>
                 <button type="button" className="kachel-mehr" onClick={opening("/gehirn")} aria-label={t("Open brain")}><ArrowUpRight size={17} /></button>
               </header>
@@ -360,12 +259,13 @@ export default function Dashboard() {
           ),
         }}
       />
+      </section>
     </div>
   );
 }
 
 /** What Lukas may still spend on his own. Unknown answers show no cell instead of a wrong number. */
-function BudgetCell({ budget, onClick }: { budget: WorkBudgetAnswer; onClick: (event: React.MouseEvent<HTMLElement>) => void }) {
+function BudgetCell({ budget, onClick }: { budget: WorkBudgetAnswer; onClick: () => void }) {
   const { t } = useLanguage();
   const money = useMoney();
   const { status, monthlyUsd: limit, spentUsd: spent } = budget;
@@ -373,10 +273,7 @@ function BudgetCell({ budget, onClick }: { budget: WorkBudgetAnswer; onClick: (e
   const known = status !== "missing" && typeof limit === "number" && typeof spent === "number";
   return (
     <button type="button" className="zelle" onClick={onClick}>
-      <span className="zelle-kopf">
-        <span className="kachel-symbol"><Wallet size={16} aria-hidden="true" /></span>
-        <span className="kachel-titel">{t("Autonomous work")}</span>
-      </span>
+      <span className="kachel-titel">{t("Autonomous work")}</span>
       <span className="kachel-wert">{known ? money(spent) : "–"}</span>
       <span className="kachel-text">{!known ? t("Set the budget")
         : status === "exhausted" ? (budget.limitedBy === "day" ? t("Daily limit reached, Lukas is pausing") : t("Used up for this month, Lukas is pausing"))

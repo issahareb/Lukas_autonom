@@ -1,6 +1,22 @@
+# Start page
+
+The first screen holds the question to Lukas and up to three prompts. Scroll down, or press the handle at the lower edge, for the inbox, reports and widgets. The handle shows how many items wait for you. The emergency stop stays at the top.
+
+## Prompts
+
+A prompt only fills the input field or reopens a conversation with a draft. Nothing is sent and no model is called until you send it. The prompts come from
+
+- work that stopped on the way in the last 14 days
+- your three most recently pushed GitHub repositories and their open pull requests, when `GITHUB_TOKEN` is set
+- connections that are signed in, switched on and have at least one released tool
+- new call enquiries, active goals and the last conversation
+- the mailbox, when `EMAIL_USER` and `EMAIL_APP_PASSWORD` are set. Only the setting is checked, no mail is read
+
+GitHub answers are kept for ten minutes. If GitHub is slow or unavailable, the page shows the other prompts. Without any of these sources there are three general questions.
+
 # Personal home widgets
 
-Choose **Customize widgets** on Home. Add Revenue and Ad campaigns, move them with the arrows and hide any optional card. Preferences live in this browser on this device. Resetting the layout leaves reports and feeds intact. The inbox and emergency stop remain available. Suggestions use rules over the visible reports and the current phone, inbox and goals state. Opening the stack makes no model call. No advertising account is required.
+Choose **Customize widgets** on Home. Add Revenue and Ad campaigns, move them with the arrows and hide any optional card. Preferences live in this browser on this device. Resetting the layout leaves reports and feeds intact. The stack of suggestions is hidden until you add it. The inbox and emergency stop remain available. Suggestions use rules over the visible reports and the current phone, inbox and goals state. Opening the stack makes no model call. No advertising account is required.
 
 ## Import a report
 

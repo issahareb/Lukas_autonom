@@ -76,7 +76,7 @@ describe("Real chat site: navigation and input",()=>{
     vi.stubGlobal("prompt",vi.fn(()=>note));
     const user=userEvent.setup();
     render(<Chat/>);
-    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
     return {user,posts,good:screen.getByRole("button",{name:"Gute Antwort"}),poor:screen.getByRole("button",{name:"Schlechte Antwort"})};
   }
   it("cancelling the correction does not cast a negative vote",async()=>{
@@ -114,7 +114,7 @@ describe("Real chat site: navigation and input",()=>{
     vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(String(url).endsWith('/feedback')){posts.push({url:String(url),body:String(init?.body)});return new Response(null,{status:204});}return Response.json([]);}));
     vi.stubGlobal('prompt',vi.fn(()=>'Shop kostet 1490'));
     const user=userEvent.setup();render(<Chat/>);
-    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole('button',{name:'Erstes Gespräch'}));
     expect(screen.getAllByRole('button',{name:'Schlechte Antwort'})).toHaveLength(1);
     await user.click(screen.getByRole('button',{name:'Schlechte Antwort'}));
     await waitFor(()=>expect(posts).toHaveLength(1));
@@ -126,7 +126,7 @@ describe("Real chat site: navigation and input",()=>{
     "rejects oversized %s before upload, then accepts a 100 MiB iPhone video", async (name,type,mib) => {
     const user = userEvent.setup();
     const {container} = render(<Chat/>);
-    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole('button',{name:'Erstes Gespräch'}));
     const input=container.querySelector<HTMLInputElement>('input[type=file]')!;
     const fixture = (n:string,t:string,size:number) =>
       Object.defineProperty(new File(["test"],n,{type:t}), "size", {value:size*1024*1024});
@@ -146,7 +146,7 @@ describe("Real chat site: navigation and input",()=>{
   it("counts previous uploads when enforcing one video and 128 MiB per turn",async()=>{
     const user=userEvent.setup();
     const {container}=render(<Chat/>);
-    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole('button',{name:'Erstes Gespräch'}));
     const input=container.querySelector<HTMLInputElement>("input[type=file]")!;
     const clip=Object.defineProperty(new File(["test"],"clip.MOV",{type:"video/quicktime"}),"size",{value:128*1024*1024});
     await user.upload(input,clip);
@@ -160,7 +160,7 @@ describe("Real chat site: navigation and input",()=>{
   it.each(["overview","precision","detail","classic"])("sends the video setting %s only with the selected clip",async mode=>{
     const user=userEvent.setup();
     const {container}=render(<Chat/>);
-    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
     await user.upload(container.querySelector<HTMLInputElement>("input[type=file]")!,new File(["test"],"clip.MOV",{type:"video/quicktime"}));
     const select=await screen.findByRole("combobox",{name:"Videoanalyse"});
     await user.selectOptions(select,mode);
@@ -182,7 +182,7 @@ describe("Real chat site: navigation and input",()=>{
   it.each([true,false])("sends the visible attachment IDs only, including an explicit empty list (file %s)",async selected=>{
     const user=userEvent.setup();
     const {container}=render(<Chat/>);
-    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole('button',{name:'Erstes Gespräch'}));
     if(selected){
       await user.upload(container.querySelector<HTMLInputElement>('input[type=file]')!,new File(['Test'],'note.txt',{type:'text/plain'}));
       expect(await screen.findByText('note.txt')).toBeVisible();
@@ -194,14 +194,14 @@ describe("Real chat site: navigation and input",()=>{
   });
   it("receive separate drafts at the exchange of conversations",async()=>{
     const user=userEvent.setup();render(<Chat/>);
-    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole('button',{name:'Erstes Gespräch'}));
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Entwurf eins');
     await user.click(screen.getByRole('button',{name:'Zurück zur Liste'}));
-    await user.click(screen.getByRole('button',{name:/^Zweites Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole('button',{name:'Zweites Gespräch'}));
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('');
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Entwurf zwei');
     await user.click(screen.getByRole('button',{name:'Zurück zur Liste'}));
-    await user.click(screen.getByRole('button',{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole('button',{name:'Erstes Gespräch'}));
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Entwurf eins');
   });
   it("restores a rejected text and does not automatically double send after re-mounting",async()=>{
@@ -675,7 +675,7 @@ describe("Private media actions in the composer", () => {
       return prior(url,init);
     }));
     render(<StrictMode><Chat/></StrictMode>);
-    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
     const input=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
     await user.click(input);
     await user.paste(request);
@@ -723,7 +723,7 @@ describe("Private media actions in the composer", () => {
       return prior(url,init);
     }));
     render(<Chat/>);
-    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
     await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),request);
     await user.selectOptions(screen.getByRole("combobox",{name:"Zielformat"}),"m4a");
     await user.click(screen.getByRole("button",{name:"M4A erstellen"}));
@@ -746,7 +746,7 @@ describe("Private media actions in the composer", () => {
       return prior(url,init);
     }));
     const {container}=render(<Chat/>);
-    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
     await user.upload(container.querySelector<HTMLInputElement>("input[type=file]")!,new File(["test"],"clip.MOV",{type:"video/quicktime"}));
     await screen.findByRole("combobox",{name:"Videoanalyse"});
     await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"als mp3{enter}");
@@ -770,7 +770,7 @@ describe("Private media actions in the composer", () => {
         "Content-Disposition":'attachment; filename="lukas-media.mp3"',"Content-Length":"5000"}});
     }));
     render(<Chat/>);
-    await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+    await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
     await user.click(screen.getByRole("textbox",{name:"Nachricht an Lukas"}));
     await user.paste(request);
     await user.click(screen.getByRole("button",{name:"MP3 erstellen"}));
@@ -794,7 +794,7 @@ describe("Private media actions in the composer", () => {
     Object.defineProperties(navigator,{share:{value:share,configurable:true},canShare:{value:()=>true,configurable:true}});
     try{
       render(<Chat/>);
-      await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+      await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
       const input=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
       for(const text of ["Bitte nicht herunterladen","Erkläre MP3","How do I convert this to MP3?","Summarize this video"]){
         await user.click(input);
@@ -845,7 +845,7 @@ describe("Private media actions in the composer", () => {
       });
       const user = userEvent.setup();
       const { unmount } = render(<StrictMode><Chat /></StrictMode>);
-      await user.click(screen.getByRole("button", { name: /^Erstes Gespräch\s*Begonnen/ }));
+      await user.click(screen.getByRole("button", { name: 'Erstes Gespräch' }));
       await user.upload(screen.getByTestId("input-files"), new File(["fixture"], "clip.MOV", {type:"video/quicktime"}));
       await screen.findByRole("combobox", { name: "Videoanalyse" });
       await user.type(screen.getByRole("textbox", { name: "Nachricht an Lukas" }), "M4A");
@@ -976,7 +976,7 @@ describe("Private media actions in the composer", () => {
 it("keeps a model install command out of the conversation",async()=>{
   const user=userEvent.setup();
   render(<Chat/>);
-  await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+  await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
   const field=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
   await user.type(field,"/modell https://huggingface.co/demo/test{Enter}");
   expect(await screen.findByLabelText("Modell-URL")).toHaveValue("https://huggingface.co/demo/test");

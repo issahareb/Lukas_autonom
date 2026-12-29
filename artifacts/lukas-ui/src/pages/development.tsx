@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef } from "react";
-import { CodeXml } from "lucide-react";
 import { Page } from "@/components/page";
 import { useLanguage } from "@/lib/i18n";
 import { authHeaders, BASE } from "@/lib/lukas-api";
@@ -31,7 +30,7 @@ export default function Development() {
     return el.current ? mountDevelopment(el.current, { locale, request }) : undefined;
   }, [locale]);
   return (
-    <Page icon={CodeXml} titel={t("Entwicklung")} breit>
+    <Page titel={t("Entwicklung")} breit>
       <div ref={el} />
     </Page>
   );

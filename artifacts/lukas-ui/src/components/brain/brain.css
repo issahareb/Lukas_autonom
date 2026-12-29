@@ -1066,7 +1066,7 @@
 }
 
 /* Selected buttons are ink, so they stay readable on the light strip and in dark mode. */
-:is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"] { background: var(--hd-ink); border-color: transparent; color: var(--hd-paper); font-weight: 600; }
+:is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"] { background: var(--hd-active); border-color: transparent; color: var(--hd-ink); font-weight: 600; }
 .gehirn-page { background: none; padding-top: 0; }
 .gehirn-page { --kopf-rand: 32px; }
 .gehirn-page > .seitenkopf { margin-inline: calc(-1 * var(--map-gutter, var(--kopf-rand))); padding-inline: var(--map-gutter, var(--kopf-rand)); }

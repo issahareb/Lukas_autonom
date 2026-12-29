@@ -9,7 +9,6 @@ import { LukasAvatar } from "./lukas-avatar";
 import { PageHeader } from "./page-header";
 
 export function Page({
-  icon: Icon,
   titel: titleValue,
   unterzeile: subHeading,
   aktionen: actionsValue,
@@ -17,7 +16,6 @@ export function Page({
   breit: wide = false,
   children,
 }: {
-  icon?: LucideIcon;
   titel: string;
   unterzeile?: ReactNode;
   aktionen?: ReactNode;
@@ -27,7 +25,7 @@ export function Page({
 }) {
   return (
     <div className={`workspace-page ${wide ? "workspace-page--wide" : ""}`}>
-      <PageHeader icon={Icon} title={titleValue} subtitle={subHeading} actions={actionsValue} />
+      <PageHeader title={titleValue} subtitle={subHeading} actions={actionsValue} />
       {underHeader && <div className="workspace-toolbar">{underHeader}</div>}
       <div className="workspace-content">{children}</div>
     </div>

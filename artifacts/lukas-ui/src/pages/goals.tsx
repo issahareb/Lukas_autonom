@@ -83,7 +83,6 @@ export default function Goals() {
   return (
     <Page
       breit
-      icon={Target}
       titel={t("Goals")}
       unterzeile={t("{v1} active, {v2} completed", { v1: activeValue, v2: done })}
       aktionen={

@@ -304,7 +304,6 @@ export default function Mcp() {
   return (
     <Page
       breit
-      icon={Plug}
       titel={t("Connections")}
       unterzeile={t("Choose which services and tools Lukas can use.")}
       aktionen={<>

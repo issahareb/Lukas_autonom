@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from "express";
 import { db, conversations, messages } from "@workspace/db";
-import { eq, desc, asc } from "drizzle-orm";
+import { eq, desc, asc, sql } from "drizzle-orm";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { routesAnthropicMessages as localizedCopy } from "../locales/de";
 import { runningTurns } from "../lib/chat-work-state";
+import { conversationTitle } from "../lib/plain-line";
 import { recordRating } from "../lib/learning";
 import { reviewFromChatRating } from "../lib/usage-case-study";
 import { logger } from "../lib/logger";
@@ -14,8 +15,13 @@ const router = Router();
 
 router.get("/anthropic/conversations", async (_req, res) => {
   try {
-    const rows = await db.select().from(conversations).orderBy(desc(conversations.createdAt));
-    res.json(rows.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })));
+    const [rows, first] = await Promise.all([
+      db.select().from(conversations).orderBy(desc(conversations.createdAt)),
+      db.selectDistinctOn([messages.conversationId], { id: messages.conversationId, content: sql<string>`left(${messages.content}, 400)` })
+        .from(messages).where(eq(messages.role, "user")).orderBy(messages.conversationId, asc(messages.id)),
+    ]);
+    const opening = new Map(first.map((m) => [m.id, m.content]));
+    res.json(rows.map((c) => ({ ...c, title: conversationTitle(c.title, opening.get(c.id)), createdAt: c.createdAt.toISOString() })));
   } catch {
     res.status(500).json({ error: "Failed to get conversations" });
   }
@@ -45,6 +51,7 @@ router.get("/anthropic/conversations/:id", async (req, res) => {
     const since = runningTurns.get(id);
     res.json({
       ...conv,
+      title: conversationTitle(conv.title, msgs.find((m) => m.role === "user")?.content),
       createdAt: conv.createdAt.toISOString(),
       messages: msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
       // So that the surface can continue to ask, instead of giving up after two minutes while Lukas

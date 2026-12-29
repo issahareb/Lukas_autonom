@@ -20,7 +20,19 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
 
+const withDeck = () => localStorage.setItem("lukas.home.widgets.v1", JSON.stringify(["suggestions","focus","phone","website","usage","goals","memory"]));
+
+it("starts without the deck, because prompts already stand above, and brings it back on request", async () => {
+  const user = userEvent.setup();
+  render(home());
+  expect(screen.queryByLabelText("Vorschläge")).toBeNull();
+  await user.click(screen.getByText("Widgets anpassen"));
+  await user.click(screen.getByRole("button", { name: "Vorschläge" }));
+  expect(screen.getByRole("region", { name: "Vorschläge" })).toHaveTextContent("Starte mit deinem Tagesüberblick");
+});
+
 it("expands the deck before acting and uses the existing daily shortcut", async () => {
+  withDeck();
   const user = userEvent.setup();
   render(home());
   await user.click(screen.getByText("Starte mit deinem Tagesüberblick"));
@@ -31,6 +43,7 @@ it("expands the deck before acting and uses the existing daily shortcut", async 
 });
 
 it("persists widget order and removal without hiding safety controls", async () => {
+  withDeck();
   const user = userEvent.setup();
   const first = render(home());
   await user.click(screen.getByText("Widgets anpassen"));

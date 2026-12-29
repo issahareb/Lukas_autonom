@@ -164,7 +164,6 @@ export default function Memory() {
 
   return (
     <Page
-      icon={Brain}
       titel={t("Memory")}
       breit
       unterzeile={

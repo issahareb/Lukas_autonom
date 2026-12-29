@@ -552,7 +552,7 @@ export default function PhoneForAgent() {
   const more = (total: number) => total > visible && <Button variant="outline" className="h-11 w-full" onClick={() => setVisible(n => n + 8)}>{t("Show more ·")} {total - visible}</Button>;
   const leer = (text: string) => <p className="rounded-2xl bg-secondary/30 px-5 py-8 text-center text-sm text-muted-foreground">{text}</p>;
 
-  return <Page breit icon={Phone} titel={t("Phone")} unterzeile={t("Contacts, conversations and recordings.")}
+  return <Page breit titel={t("Phone")} unterzeile={t("Contacts, conversations and recordings.")}
     aktionen={<><Button variant="ghost" size="sm" aria-label="SMS" className="phone-header-action h-10 gap-2" onClick={() => setDialog("sms")}><MessageSquare className="size-4" /><span>SMS</span></Button><Button variant="ghost" size="sm" aria-label={t("Setup")} className="phone-header-action h-10 gap-2" onClick={() => setDialog("einrichtung")}><Settings2 className="size-4" /><span>{t("Setup")}</span></Button></>}>
     <section className="phone-summary" aria-label={t("Phone overview")}>
       <div><strong>{!dataValue ? t("Phone overview") : continuous.length ? `${continuous.length} ${continuous.length === 1 ? t("active call") : t("active calls")}` : t("Your direct line")}</strong><p>{dataValue ? t("{v1} contacts · {v2} recordings ready from recent calls", { v1: contacts.length, v2: recordings.length }) : errorValue ? t("Current status unavailable") : t("Loading contacts and conversations …")}</p></div>

@@ -19,7 +19,8 @@ const titles = {
 type Widget = keyof typeof titles;
 type Existing = Exclude<Widget, Feed | "suggestions">;
 const all = Object.keys(titles) as Widget[];
-const defaults = all.filter(key => key !== "revenue" && key !== "campaigns");
+// The start page already offers prompts above. The deck stays available under "Customize widgets".
+const defaults = all.filter(key => !["suggestions", "revenue", "campaigns"].includes(key));
 const layoutKey = "lukas.home.widgets.v1";
 
 function loadLayout() {
@@ -60,8 +61,8 @@ function Suggestions({ items }: { items: Suggestion[] }) {
   </section>;
 }
 
-export function HomeWidgets({ pending, phone, hasGoals, showDay, inbox, tiles }: Context & {
-  inbox: ReactNode; tiles: Record<Existing, ReactNode>;
+export function HomeWidgets({ pending, phone, hasGoals, showDay, inbox, budget, tiles }: Context & {
+  inbox: ReactNode; budget?: ReactNode; tiles: Record<Existing, ReactNode>;
 }) {
   const { t } = useLanguage();
   const [, navigate] = useLocation();
@@ -112,6 +113,13 @@ export function HomeWidgets({ pending, phone, hasGoals, showDay, inbox, tiles }:
     save(next);
   }
   return <>
+    <motion.div className="cockpit-raster home-shortcuts personal-grid" initial="zu" animate="auf">
+      {inbox}
+      {budget}
+      {layout.map(key => <Fragment key={key}>{key === "suggestions" ? <Suggestions items={ideas}/> :
+        key === "revenue" || key === "campaigns" ? <ReportTile feed={key} reports={reports} open={() => open(key)}/> :
+        tiles[key]}</Fragment>)}
+    </motion.div>
     <div className="home-controls">
       <button type="button" aria-expanded={editing} onClick={() => setEditing(!editing)}>
         <SlidersHorizontal size={17}/>{editing ? t("Done") : t("Customize widgets")}
@@ -136,12 +144,6 @@ export function HomeWidgets({ pending, phone, hasGoals, showDay, inbox, tiles }:
       </footer>
     </section>}
     {storageError && <p role="alert">{t("This browser could not save your layout.")}</p>}
-    <motion.div className="cockpit-raster home-shortcuts personal-grid" initial="zu" animate="auf">
-      {inbox}
-      {layout.map(key => <Fragment key={key}>{key === "suggestions" ? <Suggestions items={ideas}/> :
-        key === "revenue" || key === "campaigns" ? <ReportTile feed={key} reports={reports} open={() => open(key)}/> :
-        tiles[key]}</Fragment>)}
-    </motion.div>
     {active && <ReportDialog feed={active} reports={reports} close={() => open(undefined)}/>}
   </>;
 }

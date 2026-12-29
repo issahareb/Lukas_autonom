@@ -46,6 +46,7 @@ export const apiErrorKeys = new Map<string, string>([
   ["content required", "Bitte gib eine Nachricht ein."],
   ["Failed to send message", "Nachricht konnte nicht gesendet werden."],
   ["Failed to load approvals", "Freigaben konnten nicht geladen werden."],
+  ["Prompt suggestions unavailable", "Vorschläge sind gerade nicht verfügbar."],
   ["Failed to allow", "Freigabe fehlgeschlagen."],
   ["Failed to deny", "Ablehnung fehlgeschlagen."],
   ["Attachment not found", "Anhang nicht gefunden."],

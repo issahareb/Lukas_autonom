@@ -1,0 +1,25 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.chat-conversation-list { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--hd-line-strong) transparent; }
+.chat-list-day { margin: 14px 0 4px; padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--hd-muted); }
+.chat-list-day:first-child { margin-top: 0; }
+.chat-list-status { padding: 8px 10px; font-size: 13px; line-height: 1.6; color: var(--hd-muted); overflow-wrap: anywhere; }
+.chat-conversation-item { position: relative; display: flex; align-items: center; border-radius: 10px; transition: background var(--dur-fast); }
+.chat-conversation-item.is-selected { background: var(--hd-active); }
+.app-shell .chat-conversation-select { flex: 1; min-width: 0; min-height: 36px; padding: 0 10px; border: 0; border-radius: inherit; background: none; color: var(--hd-ink); font-size: 14px; line-height: 1.4; text-align: left; }
+.app-shell .is-selected .chat-conversation-select:disabled { opacity: 1; }
+.chat-conversation-select > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .chat-conversation-delete { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; margin-right: 2px; border: 0; border-radius: 8px; background: none; color: var(--hd-muted); }
+.chat-conversation-delete:hover { color: var(--bad); }
+@media (hover: hover) {
+  .chat-conversation-item:hover { background: var(--hd-hover); }
+  .chat-conversation-item.is-selected:hover { background: var(--hd-active); }
+  /* The bin only takes room when you are on the line. */
+  .chat-conversation-item:not(:hover, :focus-within) .chat-conversation-delete { width: 0; margin: 0; overflow: hidden; opacity: 0; }
+}
+@media (max-width: 767px) {
+  .chat-conversation-list { padding: 0 12px 16px; }
+  .chat-list-day { margin-top: 18px; font-size: 13px; }
+  .app-shell .chat-conversation-select { min-height: 48px; font-size: 16px; }
+  .app-shell .chat-conversation-delete { width: 44px; height: 44px; margin: 0; }
+}

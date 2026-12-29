@@ -856,6 +856,37 @@ paths:
         "400": { description: "Invalid amount or price" }
         "401": { description: "Sign-in required" }
         "503": { description: "Budget not saved" }
+  /lukas/prompt-suggestions:
+    get:
+      operationId: getPromptSuggestions
+      tags: [lukas]
+      summary: "Material for prompt suggestions: interrupted work, repositories, connections, goals and the last conversation. No model call."
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: "At most eight suggestions, the most likely next step first. pending is true while GitHub has not answered yet."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [suggestions, pending]
+                properties:
+                  pending: { type: boolean }
+                  suggestions:
+                    type: array
+                    maxItems: 8
+                    items:
+                      type: object
+                      required: [kind, subject]
+                      properties:
+                        kind: { type: string, enum: [resume, pulls, repository, connection, mail, calls, goal, conversation] }
+                        subject: { type: string, description: "Name of the repository, connection, goal or conversation. Empty for mail and calls." }
+                        count: { type: integer }
+                        conversationId: { type: integer }
+                        purpose: { type: string, enum: [calendar, mail, tasks, numbers, files, other] }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Suggestions not readable" }
   /lukas/browser/sicht:
     post:
       operationId: watchBrowser

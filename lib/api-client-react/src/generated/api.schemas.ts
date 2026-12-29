@@ -1138,6 +1138,47 @@ export type UpdateWorkBudgetBody = {
   rates?: UpdateWorkBudgetBodyRates;
 };
 
+export type GetPromptSuggestions200SuggestionsItemKind = typeof GetPromptSuggestions200SuggestionsItemKind[keyof typeof GetPromptSuggestions200SuggestionsItemKind];
+
+
+export const GetPromptSuggestions200SuggestionsItemKind = {
+  resume: 'resume',
+  pulls: 'pulls',
+  repository: 'repository',
+  connection: 'connection',
+  mail: 'mail',
+  calls: 'calls',
+  goal: 'goal',
+  conversation: 'conversation',
+} as const;
+
+export type GetPromptSuggestions200SuggestionsItemPurpose = typeof GetPromptSuggestions200SuggestionsItemPurpose[keyof typeof GetPromptSuggestions200SuggestionsItemPurpose];
+
+
+export const GetPromptSuggestions200SuggestionsItemPurpose = {
+  calendar: 'calendar',
+  mail: 'mail',
+  tasks: 'tasks',
+  numbers: 'numbers',
+  files: 'files',
+  other: 'other',
+} as const;
+
+export type GetPromptSuggestions200SuggestionsItem = {
+  kind: GetPromptSuggestions200SuggestionsItemKind;
+  /** Name of the repository, connection, goal or conversation. Empty for mail and calls. */
+  subject: string;
+  count?: number;
+  conversationId?: number;
+  purpose?: GetPromptSuggestions200SuggestionsItemPurpose;
+};
+
+export type GetPromptSuggestions200 = {
+  pending: boolean;
+  /** @maxItems 8 */
+  suggestions: GetPromptSuggestions200SuggestionsItem[];
+};
+
 export type WatchBrowserBody = {
   /**
      * @minLength 1

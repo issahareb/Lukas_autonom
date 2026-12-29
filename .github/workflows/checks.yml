@@ -280,6 +280,12 @@ jobs:
         working-directory: artifacts/api-server
         run: node scripts/check-wallet.mjs
 
+      - name: Prompt suggestions on PostgreSQL
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        working-directory: artifacts/api-server
+        run: node scripts/check-prompt-suggestions.mjs
+
       - name: Synthetic feedback transfer and company isolation
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres

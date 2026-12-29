@@ -4,7 +4,7 @@ import { apiMessage, apiErrorKeys } from "@/lib/api-message";
 import { currentLocale, t as translate, useT } from "@/lib/i18n";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCheck, Trash2, PhoneIncoming, Phone, Search, RefreshCw, ArrowLeft, ArrowRight } from "lucide-react";
+import { CheckCheck, Trash2, Phone, Search, RefreshCw, ArrowLeft, ArrowRight } from "lucide-react";
 import { Link } from "wouter";
 import { Page, Card, Chip } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -191,7 +191,7 @@ export default function CallEnquiries() {
     {batch.isError && <p role="alert" className="w-full text-sm text-destructive">{batch.error.message}</p>}
     {batch.isSuccess && <p role="status" className="text-sm">{batch.variables.action === "delete" ? t("Inquiries deleted.") : t("Inquiries marked as handled.")}</p>}
   </div>;
-  return <Page icon={PhoneIncoming} titel={t("Phone inquiries")} unterzeile={t("Who called, what do they need and what is pending?")} aktionen={<Button size="sm" variant="outline" onClick={() => void query.refetch()}><RefreshCw size={15} className="mr-2" />{t("Refresh")}</Button>}>
+  return <Page titel={t("Phone inquiries")} unterzeile={t("Who called, what do they need and what is pending?")} aktionen={<Button size="sm" variant="outline" onClick={() => void query.refetch()}><RefreshCw size={15} className="mr-2" />{t("Refresh")}</Button>}>
     <details className="rounded-2xl border bg-card px-4 py-3" onToggle={event => setShowPreference(event.currentTarget.open)}>
       <summary className="cursor-pointer text-sm font-medium">{t("Personal phone number")}</summary>
       {showPreference && <PersonalNumber />}
@@ -207,7 +207,7 @@ export default function CallEnquiries() {
     {!ids.length && (available.length > 0 || batch.isSuccess || batch.isError) && controls}
     {query.data?.rows.map(row => <EnquiryCard key={row.id} row={row} locked={batch.isPending || !available.includes(row.id)}
       selected={ids.includes(row.id)} toggle={() => select(ids.includes(row.id) ? ids.filter(id => id !== row.id) : [...ids, row.id])} />)}
-    {ids.length > 0 && <div className="sticky bottom-2 z-10 rounded-2xl border bg-card shadow-md">{controls}</div>}
+    {ids.length > 0 && <div className="sticky bottom-[calc(8px+var(--leiste))] z-10 rounded-2xl border bg-card shadow-md">{controls}</div>}
     {((query.data?.total ?? 0) > 50 || offset > 0) && <div className="flex items-center justify-between"><Button variant="outline" disabled={offset === 0} onClick={() => changePage(Math.max(0, offset - 50))}><ArrowLeft size={15} className="mr-2" />{t("Back")}</Button><span className="text-sm">{t("Page")} {Math.floor(offset / 50) + 1}</span><Button variant="outline" disabled={offset + 50 >= (query.data?.total ?? 0)} onClick={() => changePage(offset + 50)}>{t("Continue")}<ArrowRight size={15} className="ml-2" /></Button></div>}
     <p className="text-xs text-muted-foreground">{t("Review automatically generated notes before making a binding offer. Internal notes and email forwarding are handled separately. No audio recordings are stored here.")}</p>
   </Page>;

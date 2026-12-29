@@ -63,6 +63,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     else if(path.includes('rueckruf'))data=[];
     else if(path==='/api/lukas/gehirn')data={stand:stamp,zahlen:{},knoten:[],kanten:[]};
     else if(path==='/api/lukas/kennzahlen')data={reihe:[],auffaelligkeiten:[],jetzt:{freigabenOffen:0,meldungenOffen:0},schlechtesteWerkzeuge:[]};
+    else if(path==='/api/lukas/prompt-suggestions')data={pending:false,suggestions:[{kind:'pulls',subject:'beispiel/ein-besonders-langer-name-fuer-ein-repository-mit-vielen-worten',count:2},{kind:'connection',subject:'Kalender',purpose:'calendar'}]};
     else if(path==='/api/lukas/verbrauch')data={stand:stamp,tageswerte:[],modelle:[],liveModelle:[],guthaben:null};
     else if(path==='/api/lukas/einrichtung')data={eingerichtet:true,profil:{name:'Anna Beispiel',art:'privat',eingerichtet:true},urheber:{name:'Urheber',portfolio:'https://example.org',portfolioKurz:'example.org',zeile:'Entwickelt von Urheber'},anbieter:[],bereiche:[],firmenwissen:0,telefon:{eingerichtet:false}};
     else if(path==='/api/lukas/websites')data={websites:[{domain:'beispiel.de',art:'eigen'}]};
@@ -117,6 +118,8 @@ try{
       await page.route("**/api/telefon/anfragen**", route => route.fulfill({ json:{
         rows:[{zusammenfassung:note, created_at:stamp}],total:33,limit:20,offset:0
       }}));
+      // The deck of suggestions is an optional widget; long text must fit there too.
+      await page.addInitScript(() => localStorage.setItem("lukas.home.widgets.v1", JSON.stringify(["suggestions","focus","phone","website","usage","goals","memory"])));
       await page.goto(base);
       await page.locator(".home-focus h3").filter({hasText:focus}).waitFor({timeout:6000});
       await page.locator(".kachel-zitat").waitFor({timeout:5000});

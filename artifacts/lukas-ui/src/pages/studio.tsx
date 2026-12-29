@@ -144,7 +144,7 @@ export default function Studio() {
   const de = useLanguage().sprache === "de";
   return <>
     {direct && <div className="studio-links flex min-w-0 flex-col lg:h-full">
-      <PageHeader icon={Wand2} title="Studio" />
+      <PageHeader title="Studio" />
       <ScrollArea className="lg:flex-1">
         <div className="max-w-2xl py-5"><PodStudio onCloud={() => { setCloudOpened(true); setDirect(false); }} /></div>
       </ScrollArea>
@@ -282,7 +282,6 @@ function CloudStudio({ openPod, podLabel }: { openPod: () => void; podLabel: str
       {/* Left: Studio */}
       <div className="studio-links flex min-w-0 flex-1 flex-col">
         <PageHeader
-          icon={Wand2}
           title="Studio"
           subtitle={t("Describe your idea → AI drafts a prompt → Higgsfield generates your media")}
         >
