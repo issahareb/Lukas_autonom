@@ -2212,6 +2212,7 @@ export const EN: Record<string, string> = {
   "Ungültige Fallstudie: serie, fall und abnahme erforderlich.": "Invalid case study. Include serie, fall and abnahme.",
   "Nachricht konnte nicht gesendet werden.": "Failed to send message",
   "Freigaben konnten nicht geladen werden.": "Failed to load approvals",
+  "Vorschläge sind gerade nicht verfügbar.": "Prompt suggestions unavailable",
   "Nicht gefunden, bereits entschieden oder abgelaufen": "This request is missing, has already been decided or has expired",
   "Freigabe fehlgeschlagen.": "Failed to allow",
   "Ablehnung fehlgeschlagen.": "Failed to deny",
