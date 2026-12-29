@@ -5,8 +5,9 @@
  * with each new model generation. Instead, Lukas asks the connected provider which models are
  * available and decides by task according to rules: almost -> latest small model (mini, nano, haiku,
  * flash, luna ...) general, vision -> latest medium model (sonnet, terra, standard model ...)
- * reasoning, code, long_ctx -> latest top model (opus, pro, sol ...) Premium levels (astra, fable,
- * ultra, deep-think ...) If you want it, you can choose it in the dashboard. Preview and
+ * reasoning, code, long_ctx -> latest large model (pro, sol ...). Frontier models (astra, fable, opus,
+ * ultra, deep-think ...) are never the starting choice: a person allows them on the card in the chat
+ * (frontier.ts) or picks them in the dashboard. Preview and
  * experimental models only come to the train if there is nothing stable in the stage; dated snap-in
  * jaws lose to new aliases. The result is in memory and only applies if neither variable nor
  * dashboard set anything (priority see model choice.ts).If the catalog fails, the last choice or the
@@ -25,9 +26,9 @@ const ORDER: AutoProvider[] = ["openai", "anthropic", "google", "local"];
 
 const NOT_CHAT =
   /(embed|tts|whisper|transcribe|audio|realtime|dall-e|image|imagen|moderation|search|davinci|babbage|live|computer-use|robotics|guard|rerank|ocr|codex|instruct|aqa|veo|lyria)/i;
-const PREMIUM = /(astra|fable|ultra|deep-?think|deep-research|-max\b|o\d+-pro|gpt-[\d.]+-pro)/i;
+const PREMIUM = /(astra|fable|mythos|\bopus\b|\bcarbon\b|ultra|deep-?think|deep-research|-max\b|o\d+-pro|gpt-[\d.]+-pro)/i;
 const SMALL = /(nano|(?<!ge)mini|haiku|flash|lite|luna|small|tiny)/i;
-const GROSS = /(opus|\bpro\b|-pro\b|\bsol\b|-sol\b|large|o\d\b|o\d-)/i;
+const GROSS = /(\bpro\b|-pro\b|\bsol\b|-sol\b|large|o\d\b|o\d-)/i;
 const UNSTABLE = /(preview|exp|experimental|beta|alpha|latest)/i;
 const DATED = /(\d{4}-\d{2}-\d{2}|\d{8}|-\d{4}$|-\d{3,4}-)/;
 
@@ -70,7 +71,10 @@ function better(a: string, b: string): number {
   return b.length - a.length; // Kuerzer alias before long variant
 }
 
-function latest(ids: string[]): string | undefined {
+/** Text models that can hold a conversation. */
+export function isChatModel(id: string): boolean { return !NOT_CHAT.test(shortName(id)); }
+
+export function latest(ids: string[]): string | undefined {
   // Preview/experimental models only if there is nothing stable in the stage.
   const stable = ids.filter((id) => !UNSTABLE.test(shortName(id)));
   return [...(stable.length ? stable : ids)].sort((a, b) => better(b, a))[0];

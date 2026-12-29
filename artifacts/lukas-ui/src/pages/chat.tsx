@@ -54,6 +54,7 @@ import { NewAccountCard } from "@/components/new-account-card";
 import { newAccountFromSteps } from "@/lib/wallet";
 import { browserSession, handoverFromSteps, lastSession } from "@/lib/browser-view";
 import { clarificationFromSteps, ClarificationCard } from "@/components/clarification";
+import { FrontierCard, frontierQuestion, type FrontierQuestion } from "@/components/frontier-card";
 import { clearHandoff, lastChat, queueChat, readDraft, readHandoff, readHomeDraft, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -129,6 +130,8 @@ export default function Chat() {
   const [first, setFirst] = useState(readHomeDraft);
   const firstField = useRef<HTMLTextAreaElement>(null);
   const [streaming, setStreaming] = useState(false);
+  /** Open question about a frontier model, with the conversation it belongs to. */
+  const [frontier, setFrontier] = useState<{ chat: number; frage: FrontierQuestion } | null>(null);
   useReportLukasState("chat", streaming ? "thinking" : "idle");
   const [streamContent, setStreamContent] = useState("");
   // Keep the verified reply visible between "done" and the conversation refetch.
@@ -299,6 +302,16 @@ export default function Chat() {
     }, FOLLOW_UP_MS);
     return () => clearInterval(poll);
   }, [pendingOnLateArrival, activeId, qc, t]);
+
+  // After a reload the running turn may still be waiting for a click on its card.
+  useEffect(() => {
+    if (!pendingOnLateArrival || !activeId) return;
+    const load = () => void api<{ karte: unknown }>(`/anthropic/conversations/${activeId}/frontier`)
+      .then(({ karte }) => { const frage = frontierQuestion(karte); setFrontier(frage && { chat: activeId, frage }); }, () => {});
+    load();
+    const poll = setInterval(load, 4000);
+    return () => { clearInterval(poll); setFrontier(null); };
+  }, [pendingOnLateArrival, activeId]);
 
   /*
    * And then the tab -- look right away -- the one where he didn't answer: mobile phone puts the tab
@@ -574,6 +587,8 @@ export default function Chat() {
         },
         body: JSON.stringify({
           content: msg, attachmentIds: approvalId ? [] : pending.map(file => file.id), sprache: activeLanguage(),
+          // This page can show the card that asks about a frontier model.
+          frontier: true,
           ...(!approvalId && hasPendingVideo ? {
             videoMode,
             ...(videoMode==="detail" ? {videoRegion,...(at ? {videoAt:Number(at)} : {})} : {}),
@@ -631,6 +646,10 @@ export default function Chat() {
           if (parsed.runde) {
             history = withPhase(history, "denken");
             schedulePaint();
+          }
+          if (parsed.frontier) {
+            const frage = frontierQuestion(parsed.frontier);
+            if (frage) setFrontier({ chat: activeId, frage });
           }
           if (parsed.modell) setUsedModel({ modell: String(parsed.modell), denktiefe: (parsed.denktiefe as UsedModel["denktiefe"]) ?? null });
           if (parsed.delta) {
@@ -745,6 +764,7 @@ export default function Chat() {
       sendLock.current = false;
       if (abortRef.current === controller) abortRef.current = null;
       setVideoProgress("");
+      setFrontier(null);
       setStreaming(false);
       setStreamContent("");
       setOptimisticMsg(null);
@@ -998,6 +1018,7 @@ export default function Chat() {
                       </Bubble>
                     )}
 
+                    {frontier?.chat === activeId && <FrontierCard key={frontier.frage.id} frage={frontier.frage} conversationId={activeId} onEntschieden={frage => setFrontier({ chat: activeId, frage })} onSichtbar={() => { if (atBottom) scrollToBottom("auto"); }} />}
                     {approvalCards(openApprovals)}
                     {browser && <BrowserCard key={browser} sitzung={browser} uebergabe={handover} live={streaming && !handover} onFertig={() => setBrowserDone(activeId)} onSichtbar={() => { if (atBottom) scrollToBottom("auto"); }} />}
                     {newAccount && <div hidden={streaming || !!optimisticMsg}><NewAccountCard key={newAccount.id} konto={newAccount} busy={streaming} onFertig={() => handleSend(t("The password is in the wallet."))} /></div>}

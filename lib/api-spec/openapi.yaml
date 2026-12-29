@@ -796,19 +796,19 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
+        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premium }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, frontierModelle (newest model per frontier family), modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
         "401": { description: "Sign-in required" }
     put:
       operationId: updateLukasBetrieb
       tags: [lukas]
-      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true)."
+      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen."
       security:
         - LukasBearer: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premiumErlaubt?' }
+            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus' }
       responses:
         "200": { description: "Saved settings in GET format" }
         "400": { description: "Invalid value" }
@@ -3597,6 +3597,38 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OkAntwort" }
         "400": { description: "Invalid ID" }
+  /anthropic/conversations/{id}/frontier:
+    get:
+      operationId: getFrontierQuestion
+      tags: [anthropic]
+      summary: "Open question about a frontier model for the running task"
+      description: "While a hard task is running, Lukas can ask whether a frontier model may take over. karte is null when nothing is open. The same card arrives in the message stream as frontier. A client that can show it sends frontier: true with the message."
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "karte: null or { id, grund, bisher, modelle [{ spec, name, factor? }], status, bis, modell? }" }
+        "400": { description: "Invalid ID" }
+        "401": { description: "Sign-in required" }
+    post:
+      operationId: decideFrontierQuestion
+      tags: [anthropic]
+      summary: "Allow or decline a frontier model for this task"
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'karte (ID of the shown card), erlauben (boolean), modell? (one of the offered models), sprache?' }
+      responses:
+        "200": { description: "Decision applied, with the updated card" }
+        "400": { description: "Invalid request or a model that was not offered" }
+        "401": { description: "Sign-in required" }
+        "409": { description: "The question is no longer open" }
   /media/export:
     post:
       operationId: exportPrivateMedia

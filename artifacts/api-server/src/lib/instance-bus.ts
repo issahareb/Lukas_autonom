@@ -32,7 +32,8 @@ export function backgroundHere(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export type Event =
   | { art: "notstopp" }
-  | { art: "stopp"; conversationId: number; turnKey?: string };
+  | { art: "stopp"; conversationId: number; turnKey?: string }
+  | { art: "frontier"; conversationId: number; id: string; erlauben: boolean; modell?: string };
 
 type Envelope = Event & { von: string };
 
@@ -46,6 +47,11 @@ export function readEnvelope(raw: string | undefined): Envelope | null {
     if (j.turnKey !== undefined && (typeof j.turnKey !== "string" || !/^[a-f0-9-]{36}$/i.test(j.turnKey))) return null;
     if (j.art === "stopp" && Number.isInteger(j.conversationId) && (j.conversationId as number) > 0)
       return { art: "stopp", conversationId: j.conversationId as number, ...(typeof j.turnKey === "string" ? { turnKey: j.turnKey } : {}), von: j.von };
+    if (j.art === "frontier" && Number.isInteger(j.conversationId) && (j.conversationId as number) > 0 &&
+      typeof j.id === "string" && /^[a-f0-9-]{36}$/i.test(j.id) && typeof j.erlauben === "boolean" &&
+      (j.modell === undefined || (typeof j.modell === "string" && j.modell.length <= 200)))
+      return { art: "frontier", conversationId: j.conversationId as number, id: j.id, erlauben: j.erlauben,
+        ...(typeof j.modell === "string" ? { modell: j.modell } : {}), von: j.von };
   } catch { /* verworfen */ }
   return null;
 }
@@ -71,7 +77,8 @@ export async function sendEvent(e: Event): Promise<void> {
   catch (err) { logger.warn({ err, art: e.art }, "Unsent instance event"); }
 }
 
-export type Recipient = { notstopp: () => unknown; stopp: (conversationId: number, turnKey?: string) => unknown };
+export type Recipient = { notstopp: () => unknown; stopp: (conversationId: number, turnKey?: string) => unknown;
+  frontier?: (conversationId: number, id: string, allow: boolean, model?: string) => unknown };
 
 let listener: pg.Client | null = null;
 let active = false;
@@ -95,6 +102,7 @@ export function startInstanceBus(reception: Recipient, waitingTimeMs = 5_000): v
       if (!u || u.von === INSTANCE_ID) return;
       try {
         if (u.art === "notstopp") void Promise.resolve(reception.notstopp()).catch(() => {});
+        else if (u.art === "frontier") reception.frontier?.(u.conversationId, u.id, u.erlauben, u.modell);
         else reception.stopp(u.conversationId, u.turnKey);
       } catch (err) { logger.warn({ err, art: u.art }, "Unprocessed instance event"); }
     });

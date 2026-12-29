@@ -651,11 +651,11 @@ export const GetLukasBetriebResponse = zod.unknown()
 
 
 /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true).
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen.
  */
 export const UpdateLukasBetriebBody = zod.looseObject({
 
-}).describe('herzschlagMin?, ruhetaktMin?, premiumErlaubt?')
+}).describe('herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus')
 
 export const UpdateLukasBetriebResponse = zod.unknown()
 
@@ -2880,6 +2880,31 @@ export const StopConversationParams = zod.object({
 export const StopConversationResponse = zod.object({
   "ok": zod.boolean()
 })
+
+
+/**
+ * While a hard task is running, Lukas can ask whether a frontier model may take over. karte is null when nothing is open. The same card arrives in the message stream as frontier. A client that can show it sends frontier: true with the message.
+ * @summary Open question about a frontier model for the running task
+ */
+export const GetFrontierQuestionParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const GetFrontierQuestionResponse = zod.unknown()
+
+
+/**
+ * @summary Allow or decline a frontier model for this task
+ */
+export const DecideFrontierQuestionParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DecideFrontierQuestionBody = zod.looseObject({
+
+}).describe('karte (ID of the shown card), erlauben (boolean), modell? (one of the offered models), sprache?')
+
+export const DecideFrontierQuestionResponse = zod.unknown()
 
 
 /**

@@ -26,11 +26,31 @@ Without a choice in the dashboard, Lukas does not take a permanently registered 
 |---|---|---|---|
 | almost | latest small model (mini, nano, haiku, flash, luna) | gpt-6-luna | claude-haiku-... |
 | General, vision | Latest medium model | gpt-6.1-terra | claude-sonnet-... |
-| reasoning, code, long_context | Latest top model (opus, pro, sol) | gpt-6.2-sol | claude-opus-... |
+| reasoning, code, long_context | Latest large model (pro, sol; at Anthropic sonnet) | gpt-6.2-sol | claude-sonnet-... |
 
-Premium models (Astra, Fable, Ultra, Deep Think) are never the starting choice. Preview and experimental models are used only when a level has nothing stable.
+Preview and experimental models are used only when a level has nothing stable.
 
-For hard tasks Lukas switches to the strongest connected model for the rest of that task: after two failed rounds in a row, after an unfinished answer, or from round 25. This is on by default and can be turned off in the settings under the model choice. The provider of the normal model comes first. If it has nothing stronger, the next connected provider takes over, so task data can reach every provider you connect. `LUKAS_MODEL_PRIVACY` and `LUKAS_ROUTE_POLICY` still apply, and a model chosen by hand in the chat stays. Background work keeps to its budget.
+### Frontier models for hard tasks
+
+Frontier models (at the time of writing GPT-6.3 Astra, Claude Fable 5.2 and Claude Opus 5.6) are never the starting choice. When a task is hard, Lukas shows a card in the dashboard chat and asks whether one of them may take over. The card names the models, how much more they cost and which model works without them.
+
+| Answer | What happens |
+|---|---|
+| Allow | The chosen model works on this task to its end, also after "continue". The next task starts with the normal model. |
+| Deny | The normal model continues. If it gets stuck later, Lukas asks once more, never a third time. |
+| No answer within two minutes | The normal model starts. A later click still counts while the task is running. |
+
+Lukas asks when the request itself is demanding, after two failed rounds in a row, after an unfinished answer, or from round 25. Only a click decides. There is no tool for it, so a model cannot allow itself anything.
+
+**The list keeps itself current.** Lukas knows families, not versions: Astra, Fable, Mythos, Opus, Gemini Carbon, Ultra and Deep Think. The newest stable version in the live list of a connected provider counts, so a new Opus replaces the old one within six hours and without an update. A provider without a known family offers its strongest model. The rules are in `lib/lukas-core/src/model/frontier.ts`.
+
+The setting is under **Settings → Models**:
+
+- **Ask me** is the default.
+- **Automatic** switches without a card, also for work in the background, but only when the task is stuck, unfinished or past round 25.
+- **Off** always keeps the normal model.
+
+Without a person in the chat (background work, phone, WhatsApp, other clients) nothing asks and nothing switches, unless the setting is **Automatic**. The provider of the normal model comes first, then the other connected providers, so an allowed model can bring task data to another provider. `LUKAS_MODEL_PRIVACY` and `LUKAS_ROUTE_POLICY` still apply, a model chosen by hand in the chat stays, and background work keeps to its budget.
 
 If a model finishes without text or a tool call, Lukas asks it once more. A second empty answer is reported as an error. The dashboard and the completion of the setup assistant show which model is automatically selected (Rules: `lib/lukas-core/src/model/auto-selection.ts` ).
 

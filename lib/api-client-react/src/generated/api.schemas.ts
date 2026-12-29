@@ -1110,7 +1110,7 @@ export type ConnectLukasKiZugangBody = { [key: string]: unknown };
 export type LoginLukasOpenrouterBody = { [key: string]: unknown };
 
 /**
- * herzschlagMin?, ruhetaktMin?, premiumErlaubt?
+ * herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus
  */
 export type UpdateLukasBetriebBody = { [key: string]: unknown };
 
@@ -2006,6 +2006,11 @@ bot?: string;
  */
 limit?: number;
 };
+
+/**
+ * karte (ID of the shown card), erlauben (boolean), modell? (one of the offered models), sprache?
+ */
+export type DecideFrontierQuestionBody = { [key: string]: unknown };
 
 export type ExportPrivateMediaBody = {
   format: 'mp3' | 'm4a' | 'mp4' | 'original';

@@ -6,20 +6,21 @@
  * response, target or approval change, several new errors, autonomie-anlagen.ts), and at the times of
  * his standing orders (schedule.ts). IDLE: how long he waits without any reason at all until he still
  * works. Never shorter than the heartbeat (otherwise ineffective, see autonomie-anschluss.ts).
- * "Only on occasion" = 0. PREMIUM: whether Lukas may switch to the strongest connected model for hard
- * tasks (lib/lukas-core/src/model/escalation.ts); on unless it was turned off. Priority as in the model
+ * "Only on occasion" = 0. PREMIUM: what happens at a hard task (lib/lukas-core/src/model/escalation.ts):
+ * "fragen" shows a card in the chat, "automatisch" switches without asking, "aus" never switches. Priority as in the model
  * selection: a set environment variable wins at the hoster (LUKAS_AUTONOMY_INTERVAL_MIN,
  * LUKAS_AUTONOMY_MIN_PAUSE_MIN); the dashboard shows this.
  */
-import { setEscalationAllowed, premiumCandidatesNow, modelSwitchLog } from "../../../../lib/lukas-core/src/model/escalation";
+import { setEscalationMode, isEscalationMode, premiumCandidatesNow, modelSwitchLog, type EscalationMode } from "../../../../lib/lukas-core/src/model/escalation";
+import { frontierModelsNow } from "../../../../lib/lukas-core/src/model/frontier";
 
 export type Runtime = {
   /** Minutes between two heartbeats; 0 = heartbeat off. */
   herzschlagMin: number;
   /** At most, as many minutes without an occasion; 0 = only on occasion. */
   ruhetaktMin: number;
-  /** Strongest model for hard tasks (standard: yes). */
-  premiumErlaubt: boolean;
+  /** Frontier models for hard tasks: ask in the chat (standard), switch automatically or never. */
+  premium: EscalationMode;
 };
 
 export const HEARTBEAT_STANDARD = 270;
@@ -27,7 +28,7 @@ export const HEARTBEAT_MIN = 10;
 export const HEARTBEAT_MAX = 24 * 60;
 export const IDLE_INTERVAL_MAX = 7 * 24 * 60;
 
-const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD, premiumErlaubt: true };
+const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD, premium: "fragen" };
 
 function whole(value: unknown): number | undefined {
   const n = typeof value === "string" && value.trim() ? Number(value) : value;
@@ -41,8 +42,9 @@ export function cleanRuntime(raw: unknown, basis: Runtime = STANDARD): Runtime {
   if (heart !== 0) heart = Math.min(HEARTBEAT_MAX, Math.max(HEARTBEAT_MIN, heart));
   let idle = whole(r.ruhetaktMin) ?? basis.ruhetaktMin;
   if (idle !== 0) idle = Math.min(IDLE_INTERVAL_MAX, Math.max(heart || HEARTBEAT_MIN, idle));
-  const premium = typeof r.premiumErlaubt === "boolean" ? r.premiumErlaubt : basis.premiumErlaubt;
-  return { herzschlagMin: heart, ruhetaktMin: idle, premiumErlaubt: premium };
+  // The former switch only knew on and off. A saved "off" stays off, "on" now asks first.
+  const former = typeof r.premiumErlaubt === "boolean" ? (r.premiumErlaubt ? "fragen" : "aus") : undefined;
+  return { herzschlagMin: heart, ruhetaktMin: idle, premium: isEscalationMode(r.premium) ? r.premium : former ?? basis.premium };
 }
 
 let current: Runtime = STANDARD;
@@ -51,7 +53,7 @@ const observer = new Set<() => void>();
 export function setRuntime(raw: unknown): void {
   const before = current;
   current = Object.freeze(cleanRuntime(raw, STANDARD));
-  setEscalationAllowed(current.premiumErlaubt);
+  setEscalationMode(current.premium);
   if (before.herzschlagMin !== current.herzschlagMin || before.ruhetaktMin !== current.ruhetaktMin) {
     for (const f of observer) f();
   }
@@ -100,6 +102,7 @@ export function runtimeOverview() {
     herzschlag: heartbeat(),
     ruhetakt: idleInterval(),
     premiumKandidaten: premiumCandidatesNow(),
+    frontierModelle: frontierModelsNow(),
     modellWechsel: modelSwitchLog().slice(0, 20),
     naechsterHerzschlag: snapshot.naechster,
     letzterLauf: snapshot.letzter,

@@ -112,6 +112,7 @@ ${value0}`,
 } as const;
 
 export const modelEscalationMessages = {
+  escalationReasonDemandingTask: "Die Aufgabe ist umfangreich",
   escalationReasonAnswerWasUnfinished: "Antwort blieb unfertig",
   escalationReasonAlreadyRoundsWithoutCompletion: (value0: string) => `schon ${value0} Runden ohne Abschluss`,
 } as const;

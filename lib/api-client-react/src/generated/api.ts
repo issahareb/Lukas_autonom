@@ -71,6 +71,7 @@ import type {
   CreateWalletEntryBody,
   Dauerauftrag,
   DebugLogEintrag,
+  DecideFrontierQuestionBody,
   DevelopmentArchive,
   DevelopmentBrief,
   DevelopmentCancel,
@@ -3932,7 +3933,7 @@ export const getUpdateLukasBetriebUrl = () => {
 }
 
 /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true).
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen.
  */
 export const updateLukasBetrieb = async (updateLukasBetriebBody: UpdateLukasBetriebBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -3998,7 +3999,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateLukasBetriebMutationVariables = {data: BodyType<UpdateLukasBetriebBody>}
 
     /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true).
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen.
  */
 export const useUpdateLukasBetrieb = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasBetrieb>>, TError,UpdateLukasBetriebMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -14582,6 +14583,197 @@ export const useStopConversation = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getStopConversationMutationOptions(options), queryClient);
+    }
+
+export const getGetFrontierQuestionUrl = (id: number,) => {
+
+
+
+
+  return `/api/anthropic/conversations/${id}/frontier`
+}
+
+/**
+ * While a hard task is running, Lukas can ask whether a frontier model may take over. karte is null when nothing is open. The same card arrives in the message stream as frontier. A client that can show it sends frontier: true with the message.
+ * @summary Open question about a frontier model for the running task
+ */
+export const getFrontierQuestion = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetFrontierQuestionUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFrontierQuestionQueryKey = (id: number,) => {
+    return [
+    `/api/anthropic/conversations/${id}/frontier`
+    ] as const;
+    }
+
+
+export const getGetFrontierQuestionQueryOptions = <TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFrontierQuestionQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrontierQuestion>>> = ({ signal }) => getFrontierQuestion(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetFrontierQuestionQueryResult = NonNullable<Awaited<ReturnType<typeof getFrontierQuestion>>>
+export type GetFrontierQuestionQueryError = ErrorType<void>
+
+
+export function useGetFrontierQuestion<TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrontierQuestion>>,
+          TError,
+          Awaited<ReturnType<typeof getFrontierQuestion>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrontierQuestion<TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrontierQuestion>>,
+          TError,
+          Awaited<ReturnType<typeof getFrontierQuestion>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrontierQuestion<TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Open question about a frontier model for the running task
+ */
+
+export function useGetFrontierQuestion<TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFrontierQuestionQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDecideFrontierQuestionUrl = (id: number,) => {
+
+
+
+
+  return `/api/anthropic/conversations/${id}/frontier`
+}
+
+/**
+ * @summary Allow or decline a frontier model for this task
+ */
+export const decideFrontierQuestion = async (id: number,
+    decideFrontierQuestionBody: DecideFrontierQuestionBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getDecideFrontierQuestionUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(decideFrontierQuestionBody)
+  }
+);}
+
+
+
+
+
+export const getDecideFrontierQuestionMutationKey = () => ['decideFrontierQuestion'] as const;
+
+export const getDecideFrontierQuestionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideFrontierQuestion>>, TError,DecideFrontierQuestionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof decideFrontierQuestion>>, TError,DecideFrontierQuestionMutationVariables, TContext> => {
+
+const mutationKey = getDecideFrontierQuestionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof decideFrontierQuestion>>, DecideFrontierQuestionMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  decideFrontierQuestion(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DecideFrontierQuestionMutationResult = NonNullable<Awaited<ReturnType<typeof decideFrontierQuestion>>>
+    export type DecideFrontierQuestionMutationBody = BodyType<DecideFrontierQuestionBody>
+    export type DecideFrontierQuestionMutationError = ErrorType<void>
+    export type DecideFrontierQuestionMutationVariables = {id: number;data: BodyType<DecideFrontierQuestionBody>}
+
+    /**
+ * @summary Allow or decline a frontier model for this task
+ */
+export const useDecideFrontierQuestion = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideFrontierQuestion>>, TError,DecideFrontierQuestionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof decideFrontierQuestion>>,
+        TError,
+        DecideFrontierQuestionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDecideFrontierQuestionMutationOptions(options), queryClient);
     }
 
 export const getExportPrivateMediaUrl = () => {

@@ -34,10 +34,12 @@ was a development state, including the number 1.0.0 in `package.json`.
 - **Prompt cache for GPT-5.6 and later.** Follow-up messages, new conversations and
   the running phone note now read what they repeat instead of storing it again.
   See [Model routing](docs/model-routing.md).
-- **Strongest model for hard tasks.** When a task gets stuck, Lukas switches to the
-  strongest connected model for the rest of it, also at another connected provider.
-  This is now on by default and can be turned off in the settings. An empty model
-  answer is asked for once more instead of ending in an error. See [Model routing](docs/model-routing.md).
+- **Frontier models with one click.** For a hard task Lukas shows a card in the chat and
+  asks whether a frontier model such as GPT-6.3 Astra, Claude Fable 5.2 or Claude Opus 5.6
+  may take over. You allow it for this task or decline, and he continues with the normal
+  model. New versions appear by themselves. The settings also offer "Automatic" and "Off".
+  An empty model answer is asked for once more instead of ending in an error. See
+  [Model routing](docs/model-routing.md).
 - **English approvals** in the chat, with the same rules as the German ones. See
   [Security model](docs/SECURITY-MODEL.md).
 - **Releases.** The installer selects a published stable version and refuses
@@ -55,9 +57,13 @@ was a development state, including the number 1.0.0 in `package.json`.
 
 ### Upgrading
 
-- Task data can now reach every AI provider you connect. To restrict that, set
-  `LUKAS_MODEL_PRIVACY` or `LUKAS_ROUTE_POLICY`, or turn off the premium models. A
-  setting you saved earlier is kept, so check it if it was off before.
+- Lukas asks before he uses a frontier model. If you had turned the premium models off,
+  they stay off. If they were on, he now asks. Choose "Automatic" to let background work
+  switch by itself.
+- Claude Opus counts as a frontier model. With only an Anthropic key, hard tasks start
+  with the newest Sonnet until you allow Opus or choose it under Settings → Models.
+- A frontier model you allow can belong to another connected provider, which then sees
+  the task. To restrict that, set `LUKAS_MODEL_PRIVACY` or `LUKAS_ROUTE_POLICY`.
 - A Google app that you registered for the plugin page needs a second redirect URI,
   `/api/lukas/mcp/callback`, before Gmail, Calendar and Drive work in chats.
 - Download the current installer. Older copies can fall back to `main` after a

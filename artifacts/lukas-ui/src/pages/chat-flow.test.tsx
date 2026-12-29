@@ -212,7 +212,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"Review{enter}");
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith("/messages"))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",frontier:true,
       videoMode:mode,...(mode==="detail"?{videoRegion:"right",videoAt:12.5}:{})});
   });
   it.each([true,false])("sends the visible attachment IDs only, including an explicit empty list (file %s)",async selected=>{
@@ -226,7 +226,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Read this{enter}');
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith('/messages'))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de'});
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de',frontier:true});
   });
   it("receive separate drafts at the exchange of conversations",async()=>{
     const user=userEvent.setup();render(<Chat/>);
@@ -623,7 +623,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.click(screen.getByRole('button',{name:'Erlauben'}));
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts[0].url).toBe('/api/lukas/approvals/41/allow');
-    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',freigabe:41}});
+    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',frontier:true,freigabe:41}});
     expect(await screen.findByTestId('chat-approval-41')).toHaveTextContent('erlaubt');
   });
   it("a second open request stays open when the first one is allowed",async()=>{
@@ -641,6 +641,25 @@ describe("Real chat site: navigation and input",()=>{
     expect(posts.map(p=>p.url)).toEqual(['/api/lukas/approvals/41/deny']);
   });
 
+  it("asks about a frontier model while Lukas waits, sends the click and clears the card with the answer",async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    const card={id:'c1',grund:'schwer',bisher:'GPT-6.1 Terra',status:'offen',modelle:[{spec:'openai:gpt-6.3-astra',name:'GPT-6.3 Astra',factor:8}]};
+    const clicks:unknown[]=[];let stream!:ReadableStreamDefaultController<Uint8Array>;
+    const event=(data:unknown)=>stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(data)+'\n\n'));
+    vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+      if(String(url).endsWith('/messages'))return new Response(new ReadableStream<Uint8Array>({start(c){stream=c;event({savedMessageId:3});event({frontier:card});}}),{headers:{'Content-Type':'text/event-stream'}});
+      if(String(url).endsWith('/51/frontier')&&init?.method==='POST'){clicks.push(JSON.parse(String(init.body)));return Response.json({ok:true,karte:{...card,status:'erlaubt',modell:'openai:gpt-6.3-astra'}});}
+      return Response.json([]);
+    }));
+    const user=userEvent.setup();render(<Chat/>);
+    await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Baue die App{enter}');
+    expect(await screen.findByRole('region',{name:/Darf ich dafür ein Spitzenmodell nutzen/})).toHaveTextContent('GPT-6.3 Astra');
+    await user.click(screen.getByRole('button',{name:'Für diese Aufgabe erlauben'}));
+    expect(await screen.findByText('GPT-6.3 Astra übernimmt diese Aufgabe.')).toBeVisible();
+    expect(clicks).toEqual([{karte:'c1',erlauben:true,sprache:'de',modell:'openai:gpt-6.3-astra'}]);
+    event({done:true});stream.close();
+    await waitFor(()=>expect(screen.queryByText('GPT-6.3 Astra übernimmt diese Aufgabe.')).toBeNull());
+  });
   it("sends the chosen model and depth, and nothing on automatic",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');localStorage.removeItem('lukas_chat_modell');localStorage.removeItem('lukas_chat_denken');
     const bodies:Record<string,unknown>[]=[];

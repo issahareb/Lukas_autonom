@@ -13,7 +13,7 @@ import { ModelSelection } from "@/components/model-selection";
 import { AiConnect } from "@/components/connect-ai";
 import { LanguageSelect } from "@/components/language-select";
 import { useLanguage, useT } from "@/lib/i18n";
-import { HeartbeatSetting, PremiumToggle } from "@/components/runtime-settings";
+import { HeartbeatSetting, FrontierSetting } from "@/components/runtime-settings";
 import { WorkBudgetSetting } from "@/components/work-budget";
 import { useSetup } from "@/components/setup-gate";
 import { api, downloadExport, type Profile } from "@/lib/lukas-api";
@@ -123,7 +123,7 @@ export default function Settings() {
 
         <Card>
           <ModelSelection />
-          <PremiumToggle />
+          <FrontierSetting />
         </Card>
 
         <div id="work-budget" className="scroll-mt-6">

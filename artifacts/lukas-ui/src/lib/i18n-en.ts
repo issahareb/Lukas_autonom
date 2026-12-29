@@ -422,10 +422,29 @@ export const EN: Record<string, string> = {
   "Fehler": "Error",
   "Speichern fehlgeschlagen": "Saving failed",
 
-  // Operation: Premium & Heartbeat
-  "Premium-Modelle für schwere Aufgaben": "Premium models for hard tasks",
-  "Kommt eine Aufgabe nicht voran, wechselt Lukas bis zu ihrem Ende auf das stärkste verbundene Modell. Es kostet ein Vielfaches.":
-    "If a task gets stuck, Lukas switches to the strongest connected model until it is done. That model costs several times as much.",
+  // Operation: Frontier models & Heartbeat
+  "Spitzenmodelle für schwere Aufgaben": "Frontier models for hard tasks",
+  "Bei einer schweren Aufgabe fragt Lukas im Chat, ob ein Spitzenmodell übernehmen darf. Ohne dein Ja arbeitet er mit dem normalen Modell weiter.":
+    "For a hard task, Lukas asks in the chat whether a frontier model may take over. Without your yes he continues with the normal model.",
+  "Kommt eine Aufgabe nicht voran, wechselt Lukas ohne Rückfrage auf ein Spitzenmodell, auch bei der Arbeit im Hintergrund. Es kostet ein Vielfaches.":
+    "If a task gets stuck, Lukas switches to a frontier model without asking, also when he works in the background. It costs several times as much.",
+  "Lukas bleibt immer beim normalen Modell, auch wenn eine Aufgabe schwer ist.": "Lukas always stays with the normal model, even when a task is hard.",
+  "Nachfragen": "Ask me",
+  "Spitzenmodell": "Frontier model",
+  "Das ist eine anspruchsvolle Aufgabe. Darf ich dafür ein Spitzenmodell nutzen?": "This is a demanding task. May I use a frontier model for it?",
+  "Mit {model} komme ich nicht weiter. Darf ich ein Spitzenmodell nutzen?": "I am stuck with {model}. May I use a frontier model?",
+  "{model} hat das nicht zu Ende gebracht. Darf ich ein Spitzenmodell nutzen?": "{model} did not get this finished. May I use a frontier model?",
+  "Mit {model} dauert das länger als erwartet. Darf ich ein Spitzenmodell nutzen?": "This takes longer than expected with {model}. May I use a frontier model?",
+  "Für das Video brauche ich ein Spitzenmodell. Welches darf ich nutzen?": "I need a frontier model for the video. Which one may I use?",
+  "Kostet etwa {n}-mal so viel wie {model}": "About {n} times the price of {model}",
+  "Kostet mehr als {model}": "Costs more than {model}",
+  "Für diese Aufgabe erlauben": "Allow for this one",
+  "Wenn du ablehnst oder zwei Minuten nicht antwortest, mache ich mit {model} weiter.": "If you decline or do not answer within two minutes, I continue with {model}.",
+  "Ich arbeite schon mit {model}. Du kannst noch wechseln.": "I am already working with {model}. You can still switch.",
+  "Ohne deine Freigabe gibt es kein Video, nur das Skript.": "Without your permission there is no video, only the script.",
+  "{model} übernimmt diese Aufgabe.": "{model} takes over this task.",
+  "Ich mache mit {model} weiter.": "I continue with {model}.",
+  "Kein Modell für das Video. Du bekommst das Skript.": "No video model. You get the script.",
   "Verfügbar: {modelle}": "Available: {modelle}",
   "Letzte Modellwechsel ({anzahl})": "Recent model switches ({anzahl})",
   "anderer Anbieter": "other provider",

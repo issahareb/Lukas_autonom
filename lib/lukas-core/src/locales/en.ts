@@ -110,6 +110,7 @@ ${value0}`,
 } as const satisfies { [K in keyof typeof import("./de").modelContextWindowMessages]: typeof import("./de").modelContextWindowMessages[K] extends string ? string : typeof import("./de").modelContextWindowMessages[K] };
 
 export const modelEscalationMessages = {
+  escalationReasonDemandingTask: "The task is demanding",
   escalationReasonAnswerWasUnfinished: "Answer was unfinished",
   escalationReasonAlreadyRoundsWithoutCompletion: (value0: string) => `already ${value0} rounds without completion`,
 } as const satisfies { [K in keyof typeof import("./de").modelEscalationMessages]: typeof import("./de").modelEscalationMessages[K] extends string ? string : typeof import("./de").modelEscalationMessages[K] };
