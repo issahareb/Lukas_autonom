@@ -58,11 +58,11 @@ struct FaceView: View {
         guard !still else { return }
         while !Task.isCancelled {
             if thinks {
-                withAnimation(.easeInOut(duration: 0.5)) { gaze = CGSize(width: .random(in: -3...3), height: .random(in: -2.4...0.4)) }
-                try? await Task.sleep(for: .seconds(.random(in: 0.8...1.5)))
+                withAnimation(.easeInOut(duration: 0.5)) { gaze = CGSize(width: Double.random(in: -3...3), height: Double.random(in: -2.4...0.4)) }
+                try? await Task.sleep(for: .seconds(Double.random(in: 0.8...1.5)))
             } else {
                 withAnimation(.easeInOut(duration: 0.5)) { gaze = .zero }
-                try? await Task.sleep(for: .seconds(.random(in: 2.6...5.2)))
+                try? await Task.sleep(for: .seconds(Double.random(in: 2.6...5.2)))
             }
             guard !Task.isCancelled else { return }
             withAnimation(.easeIn(duration: 0.07)) { blink = 0.08 }
