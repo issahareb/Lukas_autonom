@@ -1010,16 +1010,22 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     thoughtsStore();
     const sourceReport = sources?.review(answer, guided);
     if (sourceReport) stepsValue.push(sourceReport);
-    // The answer is already on the screen. Give running translations a moment, then save as is.
-    if (translations.length) await Promise.race([Promise.all(translations), new Promise(done => setTimeout(done, 6000))]);
-    await db.insert(messages).values({
+    // The answer is already on the screen. Give running translations a moment, then save as is:
+    // the next message can only be sent once this turn has ended.
+    const translated = Promise.all(translations);
+    const inTime = !translations.length || await Promise.race([
+      translated.then(() => true), new Promise<boolean>(done => setTimeout(done, 1200, false))]);
+    const [saved] = await db.insert(messages).values({
       conversationId: convId,
       role: "assistant",
       content: answer,
       // The work steps belong to the answer, not to the fluent stream - otherwise they are gone
       // after reloading.
       steps: stepsValue.length ? stepsValue : null,
-    });
+    }).returning({ id: messages.id });
+    if (!inTime && saved) void translated
+      .then(() => db.update(messages).set({ steps: stepsValue }).where(eq(messages.id, saved.id)))
+      .catch(err => logger.warn({ err }, "Translated thoughts could not be stored"));
     if (fullResponse) rememberAssistantMessage(fullResponse, "dashboard");
 
     return true;

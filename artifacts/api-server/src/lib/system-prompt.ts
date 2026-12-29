@@ -81,6 +81,26 @@ export async function buildSystemPrompt(
   const shortVersion = opts.ohneZieleUndTagebuch === true;
   const needsGoals = !shortVersion && /ziel|plan|woche|priorit|fortschritt|aufgab/i.test(userQuery ?? "");
   const needsDiary = !shortVersion && /tagebuch|rückblick|recap|gestern|letzte.*woche/i.test(userQuery ?? "");
+  // Only task-relevant memories enter the prompt. No second broad memory feed.
+  // It asks for an embedding, the slowest step here, so it starts first and runs beside the rest.
+  const recall = userQuery
+    ? import("./memory-retrieval")
+        .then(({ memoryContextWithout }) =>
+          memoryContextWithout(userQuery, 6, new Set(), async () => {
+            const { markExternalContent } = await import("./source-exposure");
+            await markExternalContent(opts.conversationId, "external_memory_recall", opts.progressKey);
+          }),
+        )
+        .then((block) =>
+          block
+            ? localizedCopy.catchRelevantContextRelevantKnowledgeNoticeEvidenceStatus(`${block}`)
+            : "",
+        )
+        .catch((err) => {
+          logger.warn({ err }, "Memory Retrieval Failed");
+          return "";
+        })
+    : Promise.resolve("");
   const [
     statusRow,
     activeGoals,
@@ -116,25 +136,7 @@ export async function buildSystemPrompt(
 
   const status = statusRow ?? { ...DEFAULT_STATUS, updatedAt: new Date() };
 
-  // Only task-relevant memories enter the prompt. No second broad memory feed.
-  const relevantContext = userQuery
-    ? await import("./memory-retrieval")
-        .then(({ memoryContextWithout }) =>
-          memoryContextWithout(userQuery, 6, new Set(), async () => {
-            const { markExternalContent } = await import("./source-exposure");
-            await markExternalContent(opts.conversationId, "external_memory_recall", opts.progressKey);
-          }),
-        )
-        .then((block) =>
-          block
-            ? localizedCopy.catchRelevantContextRelevantKnowledgeNoticeEvidenceStatus(`${block}`)
-            : "",
-        )
-        .catch((err) => {
-          logger.warn({ err }, "Memory Retrieval Failed");
-          return "";
-        })
-    : "";
+  const relevantContext = await recall;
 
   const goalsContext = activeGoals.length > 0
     ? localizedCopy.goalsContextBuildActiveObjectives(`${activeGoals
