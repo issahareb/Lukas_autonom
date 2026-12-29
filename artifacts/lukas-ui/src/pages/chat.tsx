@@ -54,6 +54,7 @@ import { NewAccountCard } from "@/components/new-account-card";
 import { newAccountFromSteps } from "@/lib/wallet";
 import { browserSession, handoverFromSteps, lastSession } from "@/lib/browser-view";
 import { clarificationFromSteps, ClarificationCard } from "@/components/clarification";
+import { MotionFilm, filmOrigin } from "@/components/motion-film";
 import { FrontierCard, frontierQuestion, type FrontierQuestion } from "@/components/frontier-card";
 import { clearHandoff, lastChat, queueChat, readDraft, readHandoff, readHomeDraft, rememberChat, saveDraft, saveHandoff, saveHomeDraft, type ChatHandoff } from "@/lib/chat-draft";
 
@@ -67,6 +68,7 @@ type Attachment = {
   sizeBytes: number;
   kind: "image" | "pdf" | "text" | "video" | "other";
   url: string;
+  origin?: unknown;
 };
 
 function attachmentIcon(kind: Attachment["kind"]) {
@@ -98,6 +100,7 @@ function progressMessage(steps: ToolStep[], current: string | undefined, de: boo
     : current === "telefon_status" ? (de ? "Ich prüfe den Anrufstatus." : "I’m checking the call status.")
     : current === "ruf_an" ? (de ? "Ich bereite den Anruf vor." : "I’m preparing the call.")
     : current === "fetch_url" || current === "browse_page" ? (de ? "Ich prüfe die Webseite." : "I’m checking the website.")
+    : current === "motion_video" ? (de ? "Ich produziere das Video." : "I’m making the video.")
     : current ? (de ? "Ich warte auf das Ergebnis." : "I’m waiting for the result.") : "";
   return [completed, activity].filter(Boolean).join(" ");
 }
@@ -965,6 +968,8 @@ export default function Chat() {
                             <div className="mt-3 flex flex-wrap gap-2">
                               {files.map((a) => {
                                 const Icon = attachmentIcon(a.kind);
+                                const film = filmOrigin(a.origin);
+                                if (film) return <MotionFilm key={a.id} url={`${BASE}${a.url}`} filename={a.filename} origin={film} />;
                                 return a.kind === "image" ? (
                                   <a key={a.id} href={`${BASE}${a.url}`} target="_blank" rel="noreferrer">
                                     <img

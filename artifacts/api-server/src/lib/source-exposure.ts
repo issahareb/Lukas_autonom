@@ -11,7 +11,7 @@ const windowMinutes = configuredMinutes ? Number(configuredMinutes) : 30;
 export const FREMD_MINUTES = Number.isFinite(windowMinutes) && windowMinutes > 0 ? windowMinutes : 30;
 export const EXTERNAL_CONTENT_SOURCES = new Set([
   "attachment_read", "video_review", "external_memory_recall", "firmenwissen_lesen",
-  "web_search", "fetch_url", "browse_page", "browser_do", "email_search", "email_read",
+  "web_search", "fetch_url", "browse_page", "motion_video", "browser_do", "email_search", "email_read",
   "lese_anfragen", "get_moltbook_activity", "ask_subagent", "mcp_call",
   "github_read_path", "github_search_code", "github_list_repos", "read_code_proposal",
 ]);

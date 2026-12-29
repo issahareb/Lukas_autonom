@@ -6,6 +6,7 @@ import { mkdir, statfs } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { startProxy } from './proxy.mjs';
 import { createEngine } from './engine.mjs';
+import { FILM_REQUEST_LIMIT } from './film.mjs';
 
 export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, port = Number(process.env.PORT || 8080), dataDir = process.env.BROWSER_DATA_DIR || '/data', engine: supplied } = {}) {
   if (!token || token.length < 32) throw new Error('LUKAS_BROWSER_TOKEN with at least 32 characters is required.');
@@ -21,14 +22,14 @@ export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, por
   const server = http.createServer(async (req,res) => {
     res.setHeader('Content-Type','application/json'); res.setHeader('Cache-Control','no-store');
     const reply=(code,data)=>{res.writeHead(code);res.end(JSON.stringify(data));};
-    if(req.method==='GET' && req.url==='/healthz') return reply(200,{status:'ok',browser:'chromium',backend:'railway',walletProtocol:2});
+    if(req.method==='GET' && req.url==='/healthz') return reply(200,{status:'ok',browser:'chromium',backend:'railway',walletProtocol:2,film:1});
     const got=Buffer.from(req.headers.authorization || ''); const expected=Buffer.from('Bearer '+token);
     if(got.length!==expected.length || !timingSafeEqual(got,expected)) return reply(401,{ok:false,fehler:'Unauthorized'});
-    const operation={'/wallet/v2/operate':'operate','/wallet/v2/control':'control','/render':'render','/operate':'operate','/search':'search','/search-independent':'search-independent','/watch':'watch','/takeover':'takeover','/control':'control'}[req.url];
+    const operation={'/wallet/v2/operate':'operate','/wallet/v2/control':'control','/render':'render','/operate':'operate','/search':'search','/search-independent':'search-independent','/watch':'watch','/takeover':'takeover','/control':'control','/study':'study','/film':'film'}[req.url];
     if(req.method!=='POST'||!operation) return reply(404,{ok:false});
     try {
-      let bytes=0;const chunks=[];
-      for await(const chunk of req){bytes+=chunk.length;if(bytes>128*1024)return reply(413,{ok:false,fehler:'Auftrag zu groß.'});chunks.push(chunk);}
+      let bytes=0;const chunks=[];const limit=operation==='film'?FILM_REQUEST_LIMIT:128*1024;
+      for await(const chunk of req){bytes+=chunk.length;if(bytes>limit){res.setHeader('Connection','close');return reply(413,{ok:false,fehler:'Auftrag zu groß.'});}chunks.push(chunk);}
       const input=JSON.parse(Buffer.concat(chunks).toString());
       if(!input||typeof input!=='object'||Array.isArray(input)) return reply(400,{ok:false});
       const sensitive = input.tresor || input.eingaben?.some(e => e.art === 'einsetzen');
@@ -46,7 +47,7 @@ export async function startServer({ token = process.env.LUKAS_BROWSER_TOKEN, por
   });
   server.requestTimeout=180000;
   await new Promise(resolve=>server.listen(port,'::',resolve));
-  return {server, async close(){await engine.close();await new Promise(resolve=>server.close(resolve));if(proxy)await new Promise(resolve=>proxy.close(resolve));}};
+  return {server, async close(){await engine.close();await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});if(proxy)await new Promise(resolve=>proxy.close(resolve));}};
 }
 if(import.meta.url===pathToFileURL(process.argv[1] || '').href){
   const app=await startServer();

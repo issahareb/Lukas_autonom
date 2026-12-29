@@ -15,7 +15,7 @@ was a development state, including the number 1.0.0 in `package.json`.
   prompts from your repositories, connections and open work. The inbox, reports and
   widgets follow below. Conversations stand in the sidebar, and the phone has a
   floating bar. See [Start page](artifacts/lukas-ui/HOME_WIDGETS.md).
-- **Plugins you recognize.** The page now lists 32 familiar services with an explanation,
+- **Plugins you recognize.** The page now lists 33 familiar services with an explanation,
   prompts for a new chat and two clear access levels, sorted by what you use. Looking
   something up can run without a question, a change always asks. See [Plugins](artifacts/lukas-ui/PLUGINS.md).
 - **Start page for evaluators.** It leads through a smoke test without a key or model, the
@@ -40,6 +40,10 @@ was a development state, including the number 1.0.0 in `package.json`.
   model. New versions appear by themselves. The settings also offer "Automatic" and "Off".
   An empty model answer is asked for once more instead of ending in an error. See
   [Model routing](docs/model-routing.md).
+- **Motion videos from a website.** Name a company address in the chat. Lukas analyses the
+  offer, writes the script, animates, adds sound and cuts an MP4 that plays in the chat.
+  Only Claude Opus 5.6 or newer, or GPT Astra 6.3 or newer, may do this, and the credit
+  below the film names the model. See [Motion videos](docs/motion-videos.md).
 - **English approvals** in the chat, with the same rules as the German ones. See
   [Security model](docs/SECURITY-MODEL.md).
 - **Releases.** The installer selects a published stable version and refuses
@@ -54,6 +58,8 @@ was a development state, including the number 1.0.0 in `package.json`.
   self-reported.
 - The effect of corrections on answer quality has not been measured.
 - WhatsApp and phone do not store typed corrections.
+- For motion videos, code checks quotes and numbers against the website. Whether a film
+  is good and every statement fair still needs your eyes.
 
 ### Upgrading
 
@@ -64,6 +70,8 @@ was a development state, including the number 1.0.0 in `package.json`.
   with the newest Sonnet until you allow Opus or choose it under Settings → Models.
 - A frontier model you allow can belong to another connected provider, which then sees
   the task. To restrict that, set `LUKAS_MODEL_PRIVACY` or `LUKAS_ROUTE_POLICY`.
+- Motion videos need the browser service of this version. The installer updates it. With
+  your own hosting, deploy `services/browser` as well.
 - A Google app that you registered for the plugin page needs a second redirect URI,
   `/api/lukas/mcp/callback`, before Gmail, Calendar and Drive work in chats.
 - Download the current installer. Older copies can fall back to `main` after a

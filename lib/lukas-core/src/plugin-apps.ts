@@ -44,6 +44,8 @@ export const pluginApps: readonly PluginApp[] = [
     words: /telefon|\banrufe?n?\b|\bruf\b|rückruf|phone|\bcall (?:him|her|them|back)\b/i },
   { id: "browser", name: "Browser", tools: ["browser_do", "browse_page", "browser_uebergabe"],
     words: /\bbrowser\b|\bwebse?ite?\b|formular|\bbuchen?\b|\bbook(?:ing)?\b/i },
+  { id: "motion", name: "Motion-Videos", tools: ["motion_video"],
+    words: /motion|\b(?:werbe|erklär|produkt|image)-?(?:video|film|clip)|\b(?:product|explainer|promo) video/i },
   { id: "higgsfield", name: "Higgsfield", url: "https://mcp.higgsfield.ai/mcp", tools: ["generate_image", "generate_video"],
     words: /higgsfield|\bvideos?\b|\bbilder?\b|\bimages?\b|\breels?\b/i },
   { id: "stripe", name: "Stripe", url: "https://mcp.stripe.com/", words: /\bstripe\b|\babos?\b|subscription|zahlungslink|payment link/i },

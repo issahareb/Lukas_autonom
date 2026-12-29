@@ -143,6 +143,23 @@ test(
     assert.equal(download.status, 200);
     assert.equal(+download.headers.get("content-length"), bytes);
     assert.equal(await digest(download.body), await digest(createReadStream(path)));
+    // A film Lukas made keeps its credit, plays with seeking and is no pending upload.
+    const mp4 = Buffer.concat([Buffer.from("00000014667479706d70343200000000", "hex"), Buffer.alloc(400, 7)]);
+    const origin = { by: "lukas", kind: "motion-video", script: "Model A", film: "Model A", cut: "L.U.K.A.S.", source: "example.com", seconds: 12 };
+    const made = await pool.query(
+      "INSERT INTO lukas_attachments(conversation_id,filename,mime_type,size_bytes,data,origin) VALUES (2,'film.mp4','video/mp4',$1,$2,$3) RETURNING id",
+      [mp4.length, mp4.toString("base64"), JSON.stringify(origin)],
+    );
+    const film = url + "file/" + made.rows[0].id;
+    assert.deepEqual((await (await fetch(url + "2")).json())[0].origin, origin);
+    const part = await fetch(film, { headers: { Range: "bytes=4-7" } });
+    assert.equal(part.status, 206);
+    assert.equal(await part.text(), "ftyp");
+    assert.equal((await fetch(film)).headers.get("accept-ranges"), "bytes");
+    assert.equal((await fetch(film, { method: "DELETE" })).ok, false, "only an unsent upload can be removed this way");
+    assert.equal((await (await fetch(url + "2")).json()).length, 1);
+    assert.equal(listed[0].origin ?? null, null);
+    await pool.query("DELETE FROM lukas_attachments WHERE id=$1", [made.rows[0].id]);
     t.diagnostic("Verified byte-for-byte download and random access for " + bytes + " bytes.");
     if (full) {
       const { withDecodedVideo } = await import("../artifacts/api-server/src/lib/video-frames.ts");

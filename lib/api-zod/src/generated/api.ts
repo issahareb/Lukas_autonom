@@ -2948,6 +2948,15 @@ export const ListAttachmentsResponseItem = zod.object({
   "sizeBytes": zod.int(),
   "kind": zod.string(),
   "url": zod.string(),
+  "origin": zod.object({
+  "by": zod.enum(['lukas']),
+  "kind": zod.enum(['motion-video']),
+  "script": zod.string(),
+  "film": zod.string(),
+  "cut": zod.string(),
+  "source": zod.string(),
+  "seconds": zod.number()
+}).optional().describe('Only for a file Lukas made. Names the models that wrote the script and built the film.'),
   "createdAt": zod.coerce.date()
 })
 export const ListAttachmentsResponse = zod.array(ListAttachmentsResponseItem)
@@ -2976,6 +2985,15 @@ export const UploadAttachmentsResponseItem = zod.object({
   "sizeBytes": zod.int(),
   "kind": zod.string(),
   "url": zod.string(),
+  "origin": zod.object({
+  "by": zod.enum(['lukas']),
+  "kind": zod.enum(['motion-video']),
+  "script": zod.string(),
+  "film": zod.string(),
+  "cut": zod.string(),
+  "source": zod.string(),
+  "seconds": zod.number()
+}).optional().describe('Only for a file Lukas made. Names the models that wrote the script and built the film.'),
   "createdAt": zod.coerce.date()
 })
 export const UploadAttachmentsResponse = zod.array(UploadAttachmentsResponseItem)

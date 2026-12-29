@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import conversationHistory from "./conversation-history";
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
-import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe } from "../locales/de";
-import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn } from "../locales/en";
+import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe, motionVideoMessages as motionDe } from "../locales/de";
+import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn, motionVideoMessages as motionEn } from "../locales/en";
 import { parseDayCommand, saveDayReply } from "../lib/day-briefing";
 import { parseSmsStatusQuestion } from "../lib/sms-status-question";
 import { saveSmsStatusReply } from "../lib/sms-status-read";
@@ -41,6 +41,7 @@ import { VideoError, type DecodedClip } from "../lib/video-frames";
 import { videoPlan } from "../lib/video-plan";
 import { reviewVideo, videoAllowance, withVideoBatch, type VideoProgress } from "../lib/video-review";
 import { markExternalContent } from "../lib/policy";
+import { attachFilms, motionVideoTool } from "../lib/motion-video";
 import { fitsMessage, reviewQueue, scratchAvailable, selectionError } from "../lib/media-capacity";
 import { checkedInline, CHUNKED_VIDEO, videoBytes } from "../lib/attachment-video";
 import { markCurrentInput } from "../lib/memory-evidence";
@@ -71,6 +72,13 @@ import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
 import { handoverRoutingText } from "../lib/browser-view";
 import { walletRoutingText } from "../lib/wallet";
+
+/** A finished answer and the films made for it belong together, also when the turn was stopped. */
+const saveAnswer = (row: typeof messages.$inferInsert) => db.transaction(async (tx) => {
+  const saved = await tx.insert(messages).values(row).returning({ id: messages.id });
+  if (saved[0]) await attachFilms(tx, row.conversationId, saved[0].id);
+  return saved;
+});
 
 const router = Router();
 
@@ -249,7 +257,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
 
-    const pending = and(eq(attachmentsTable.conversationId, convId), isNull(attachmentsTable.messageId));
+    const pending = and(eq(attachmentsTable.conversationId, convId), isNull(attachmentsTable.messageId), isNull(attachmentsTable.origin));
     // An older text-only client must never consume drafts from another tab.
     if (attachmentIds === undefined && (await db.select({ id: attachmentsTable.id }).from(attachmentsTable).where(pending).limit(1)).length) {
       return void res.status(409).json({ error: "Select the files to send or send an empty attachmentIds list." });
@@ -788,8 +796,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             await latestInput(convId,userMessage.id,String(content)) && !stopTools());
           const observedName = toolCall.name === "mcp_call" && !input.server ? String(input.tool) : toolCall.name;
           const read = ["web_search", "fetch_url", "browse_page"].includes(observedName) ? sources?.stage() : undefined;
+          const film = observedName === "motion_video";
           const run = (signal?:AbortSignal) => executeLukasTool(toolCall.name, input, {
             signal,
+            motionVideo: (order, stop) => motionVideoTool(order, {
+              conversationId: convId, language, signal: stop,
+              allow: () => turn.video(currentRoute ?? routeNow(iteration), (language === "en" ? motionEn : motionDe).reason),
+              progress: text => send({ videoProgress: text }),
+            }),
             child,
             workStep,
             receiptBook,
@@ -801,9 +815,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             ownerCallGrant,
             phoneApprovalId: privateTurn && replay?.tool === "ruf_an" && toolCall.name === "ruf_an" ? replay.id : undefined,
           });
-          const staged = isolated && toolCall.name === "mcp_call"
+          const staged = film || (isolated && toolCall.name === "mcp_call")
             ? await withChatCancellation(convId,run,loop.remainingMs())
             : await run();
+          if (film) send({ videoProgress: "" });
+          if (staged === undefined && film) throw Error((language === "en" ? motionEn : motionDe).stopped);
           if (staged === undefined)
             throw Error("Workspace command interrupted. Outcome unknown. Verify before repeating.");
           const toolResult=await child.publish(staged,output=>finishWorkStep(toolCall,output));
@@ -945,7 +961,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       workProgressStatus("cancelled");
       stopWishes.delete(convId);
       // Persist the stop even before the first token or tool step.
-      await db.insert(messages).values({
+      await saveAnswer({
         conversationId: convId,
         role: "assistant",
         content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(
@@ -1052,14 +1068,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const translated = Promise.all(translations);
     const inTime = !translations.length || await Promise.race([
       translated.then(() => true), new Promise<boolean>(done => setTimeout(done, 1200, false))]);
-    const [saved] = await db.insert(messages).values({
+    const [saved] = await saveAnswer({
       conversationId: convId,
       role: "assistant",
       content: answer,
       // The work steps belong to the answer, not to the fluent stream - otherwise they are gone
       // after reloading.
       steps: stepsValue.length ? stepsValue : null,
-    }).returning({ id: messages.id });
+    });
     if (!inTime && saved) void translated
       .then(() => db.update(messages).set({ steps: stepsValue }).where(eq(messages.id, saved.id)))
       .catch(err => logger.warn({ err }, "Translated thoughts could not be stored"));

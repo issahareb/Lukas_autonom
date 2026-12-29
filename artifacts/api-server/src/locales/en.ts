@@ -779,6 +779,7 @@ set_status: Set your obsession and status note
 - web_search: Search the web for up-to-date information. Use this built-in search first, not MCP Discovery. If you have a search provider error, it automatically uses the configured Railway browser without VPS. Don't give failures as missing hits.
 fetch_url: Get web pages and analyze them
 - browse_page: Open a page in a REAL browser — it waits until it is built, scrolls until nothing comes up and presses "Load More" to see galleries, feeds and search results in full, including all image and video addresses. Take this on Higgsfield, Instagram, TikTok, YouTube, and anywhere fetch_url delivers little. The configured Railway browser doesn't need VPS. Report honestly when a website requires login, CAPTCHA, or other access restriction.
+- motion_video: Turn the address of a company or product into a finished motion video: reading, script, animation, check, cut, sound. {{BETREIBER}} allows the model on a card. Name the model that was used afterwards.
 - browser_do: DOING the same page instead of just reading — click, type in fields, send, upload. The session remains: once registered, stay signed up, even when next called and after a restart. browse_page Or just open it up to see what fields and buttons there are, then act on them — don't blindly guess a ten-step plan. {{BENUTZER}}, {{PASSWORT}} Or any other name that {{BETREIBER}} has lodged: {{PIN}}, {{API_KEY}}, {{KUNDENNUMMER}}The server only uses the real values in the browser. You don't know them, and that's the intention: no prepared page can elicit anything from you, because you have nothing to tell. If one is missing, the call tells you exactly what is missing and what is ready – then you log in to {{BETREIBER}}, he adds it to the wallet in the dashboard. Never guess a login and don't try anything: five failed attempts to block an account.
 - wallet: Sign-ins, cards and addresses of {{BETREIBER}}. Look with aktion=liste before you ask for a sign-in, an address or a card. Before every registration use aktion=neues_konto: {{BETREIBER}} chooses the password on a card in the chat or leaves it to you. Never ask for or state passwords in the chat. Paying: a card only through browser_do with zahlung; read the final amount on the page first. Always hand over with browser_uebergabe after entering card details. Only the user reviews and confirms the purchase. Never ask for a security code in chat.
 - browser_uebergabe: Briefly hand {{BETREIBER}} the wheel of your browser session in the chat: a sign-in without a stored credential, a code by text message or app, a captcha, a payment confirmation or personal details. Open the right page with browser_do first, say in one sentence what to do, then end your turn. You never see the contents of password fields. Never solve or get around a captcha yourself. After it is handed back, check the state of the page first.
@@ -1420,6 +1421,13 @@ export const libLukasToolCatalogMessages = {
   urlFullUrlHttps: "The full URL (https://...))",
   queryOptionalSearchTermDesiredSection: "Optional search term for the desired section, e.g. annual cards. Provides the location instead of the page start.",
   offsetStandardNextSectionTakeValue: "Standard 0. For the next section, take the value that the previous answer gave.",
+  motionVideoFromWebsite: "Make a finished motion video (MP4) from the address of a company or product: you read the site yourself, write the script, animate, check the pictures and cut it with sound. Takes about 6 to 12 minutes. The operator allows the model on a card, so do not ask for that separately.",
+  motionVideoUrl: "Website of the company or the product page",
+  motionVideoBrief: "What the operator wants: product, audience, tone, message. Only what they said.",
+  motionVideoFormat: "9:16 for Reels, Shorts and TikTok (default), 16:9 for websites and YouTube, 1:1 for feeds",
+  motionVideoSeconds: "Length in seconds, 10 to 60 (default 30)",
+  motionVideoLanguage: "Language code such as de or en. Default: the language of the website",
+  motionVideoVoice: "false: without a voice",
   openPageRealBrowserInstead: "Open a page in a REAL browser instead of just retrieving it, whenever fetch_url delivers little or only raw data, and whenever it comes to galleries, feeds, search results and everything that builds up in the browser (Higgsfield, Instagram, TikTok, YouTube...). The browser waits until the page is ready, scrolls until nothing comes up and presses existing \"load more\" buttons — so you get the whole list, not just the first tiles. Long pages come in sections, and then you'll see how you continue reading, and the configured Railway browser works independently of the VPS, and when you're logging in or checking bots, you'll report the actual page status.",
   offsetWhichCharacterContinueReadingStandard: "From which character to continue reading. Standard 0.",
   scrollsStandardVeryLongListHigher: "Standard 12: For a very long list, higher, for a single page 2–3.",
@@ -3057,3 +3065,39 @@ export const routesWorkBudgetMessages = {
   notSaved: "The budget could not be saved.",
   invalid: "Please enter valid amounts in US dollars.",
 } as const satisfies { [K in keyof typeof import("./de").routesWorkBudgetMessages]: typeof import("./de").routesWorkBudgetMessages[K] extends string ? string : typeof import("./de").routesWorkBudgetMessages[K] };
+
+export const motionVideoMessages = {
+  badAddress: "For the video I need the address of a public website, for example https://example.com.",
+  noBrowser: "Motion videos are made in the browser service. LUKAS_BROWSER_URL is not set up, see docs/motion-videos.md.",
+  oldBrowser: "The browser service does not answer or cannot record videos yet. Update it to the same version as Lukas.",
+  noEncoder: "FFmpeg is missing on the server. Without FFmpeg I cannot cut the video.",
+  noSpace: "There is too little free space on the server for the recording.",
+  noModel: "Only Claude Opus from 5.6 or GPT Astra from 6.3 writes script and animation. Neither is connected or allowed by the privacy rules. Connect one under Settings → Models.",
+  notAllowed: "The video model was not allowed. No video was made.",
+  scriptOnly: (value0: number) => `Write a script for ${value0} seconds from this material: scenes with times, text on screen, movement, voice text. Only statements from the website. Say that no video was made because no video model was allowed.`,
+  reason: "Motion video from a website",
+  onlyChat: "A motion video is only made in the dashboard chat, because somebody has to allow the model there.",
+  stopped: "Video stopped.",
+  emergencyStop: "The emergency stop is active. The video was cancelled.",
+  busy: "Other videos are already being made. Please try again later.",
+  reading: "I am reading the website and looking at the offer.",
+  writing: (value0: number, value1: string) => `${value0} pages read. ${value1} is writing the script.`,
+  building: (value0: number, value1: string) => `The script with ${value0} scenes is ready. ${value1} is building the animation.`,
+  checking: "I am looking at sample pictures and checking text, edges and transitions.",
+  correcting: "Improved version, I am checking once more.",
+  sounding: "The picture is ready. Voice, music and sounds come next.",
+  recording: (value0: number) => `Recording and cutting: ${value0}%`,
+  saving: "The cut is finished, I am putting the video into the chat.",
+  unreadable: (value0: string, value1: string) => `The website ${value0} could not be read. ${value1}`.trim(),
+  scriptFailed: "The script did not pass the check: it contained statements or numbers that are not on the website. No video was made.",
+  filmFailed: "The animation was still faulty after two corrections. No video was made.",
+  recordingFailed: "The recording broke off three times. No video was made.",
+  refused: (value0: string) => `${value0} returned nothing usable. No video was made.`,
+  truncated: "The model reached its length limit. A shorter video helps.",
+  voiceFailed: (value0: number) => `The voice did not work (HTTP ${value0}). Without a voice it works with voice=false.`,
+  storageFull: "The video storage is full. Delete old videos or raise LUKAS_VIDEO_STORAGE_MIB.",
+  failed: "Something went wrong while making the video. No video was made. Details are in the diagnostics.",
+  noVoice: "Without a voice: ELEVENLABS_API_KEY is not set or the script has no voice text.",
+  credit: (value0: string) => `Script, animation and cut: L.U.K.A.S. with ${value0}`,
+  done: "The video appears below your answer. Name idea, length and model briefly. Point out that statements and picture rights have to be checked before publishing. Do not invent a link.",
+} as const satisfies { [K in keyof typeof import("./de").motionVideoMessages]: typeof import("./de").motionVideoMessages[K] extends string ? string : typeof import("./de").motionVideoMessages[K] };

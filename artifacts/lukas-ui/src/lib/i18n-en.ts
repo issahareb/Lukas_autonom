@@ -2727,5 +2727,10 @@ export const EN: Record<string, string> = {
   "wartet auf dich": "is waiting for you",
   "warten auf dich": "are waiting for you",
 
+  "Skript, Ausführung und Schnitt: L.U.K.A.S.": "Script, animation and cut: L.U.K.A.S.",
+  "Von KI erstellt mit {model}": "Made by AI with {model}",
+  "Motion-Video über {source}": "Motion video about {source}",
+  "Video herunterladen": "Download video",
+
   ...TOOL_LABELS_EN,
 };

@@ -41,6 +41,8 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/such|recherch|aktuell|quelle|preis|kostet|internet|öffnungszeit|kommend|protest|news|wetter|ceo|präsident|\bmorgen\b|\bheute\b/i, ["web_search"]],
   [/https?:|webseite|website|fetch|url|link/i, ["fetch_url"]],
   [/browser|scrap|crawl|render|seite.*(?:öffn|oeffn|anseh|les)/i, ["browse_page"]],
+  // A film about a company or product, made from its website.
+  [/\bmotion[- ]?(?:video|design|graphic|clip|film)|\b(?:werbe|erklär|erklaer|produkt|image|promo|launch|teaser)-?(?:video|film|clip|spot)|\b(?:product|explainer|promo(?:tional)?|launch|marketing|advertising|teaser) (?:video|film|clip|spot)\b|\b(?:video|film|clip|reel|spot)s?\b.{0,80}\b(?:für|über|aus|von|zur?|zum|for|about|from)\b.{0,60}(?:https?:|www\.|webseite|website|homepage|firma\b|unternehmen|company|produkt|product)/i, ["motion_video"]],
   [/browser.*(?:bedien|klick|tipp|anmeld|login|formular)|(?:klick|tipp|anmeld|login|formular).*browser/i, ["browser_do"]],
   [/\brepo(?:s|sitor(?:y|ies))?\b|package\.json|quellcode|programmier|build|typecheck|skript|python|javascript|typescript|implement|debug|reparier|\.(?:tsx?|jsx?|py)\b/i, ["github_list_repos", "github_read_path", "github_search_code"]],
   [/(?:vorschl(?:ag|äge|aege)|proposal|#\s*\d+|prüf.{0,12}werkzeuge|check.{0,12}tools)/i, ["read_code_proposal"]],

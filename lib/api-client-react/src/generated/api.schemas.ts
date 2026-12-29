@@ -203,6 +203,33 @@ export interface OkAntwort {
   ok: boolean;
 }
 
+export type AnhangOriginBy = typeof AnhangOriginBy[keyof typeof AnhangOriginBy];
+
+
+export const AnhangOriginBy = {
+  lukas: 'lukas',
+} as const;
+
+export type AnhangOriginKind = typeof AnhangOriginKind[keyof typeof AnhangOriginKind];
+
+
+export const AnhangOriginKind = {
+  'motion-video': 'motion-video',
+} as const;
+
+/**
+ * Only for a file Lukas made. Names the models that wrote the script and built the film.
+ */
+export type AnhangOrigin = {
+  by: AnhangOriginBy;
+  kind: AnhangOriginKind;
+  script: string;
+  film: string;
+  cut: string;
+  source: string;
+  seconds: number;
+};
+
 export interface Anhang {
   id: number;
   /** @nullable */
@@ -212,6 +239,8 @@ export interface Anhang {
   sizeBytes: number;
   kind: string;
   url: string;
+  /** Only for a file Lukas made. Names the models that wrote the script and built the film. */
+  origin?: AnhangOrigin;
   createdAt: string;
 }
 

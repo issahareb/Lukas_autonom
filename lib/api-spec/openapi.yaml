@@ -4807,6 +4807,18 @@ components:
         sizeBytes: { type: integer }
         kind: { type: string }
         url: { type: string }
+        origin:
+          type: object
+          description: Only for a file Lukas made. Names the models that wrote the script and built the film.
+          required: [by, kind, script, film, cut, source, seconds]
+          properties:
+            by: { type: string, enum: [lukas] }
+            kind: { type: string, enum: [motion-video] }
+            script: { type: string }
+            film: { type: string }
+            cut: { type: string }
+            source: { type: string }
+            seconds: { type: number }
         createdAt: { type: string, format: date-time }
     HiggsfieldModell:
       type: object

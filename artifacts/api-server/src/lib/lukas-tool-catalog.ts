@@ -299,6 +299,25 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "motion_video",
+      description: localizedCopy.motionVideoFromWebsite,
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: localizedCopy.motionVideoUrl },
+          brief: { type: "string", description: localizedCopy.motionVideoBrief },
+          format: { type: "string", enum: ["9:16", "16:9", "1:1"], description: localizedCopy.motionVideoFormat },
+          seconds: { type: "integer", minimum: 10, maximum: 60, description: localizedCopy.motionVideoSeconds },
+          language: { type: "string", description: localizedCopy.motionVideoLanguage },
+          voice: { type: "boolean", description: localizedCopy.motionVideoVoice },
+        },
+        required: ["url"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "web_search",
       description:
         localizedCopy.searchWebCurrentFactsSources,

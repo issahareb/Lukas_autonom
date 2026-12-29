@@ -6,7 +6,7 @@
  * tool-labels.test.ts compares this list with the tools the server registers.
  */
 export type ToolIcon = "terminal" | "users" | "globe" | "search" | "brain" | "mail" | "image" | "heart" | "wrench"
-  | "file" | "code" | "target" | "phone" | "message" | "calendar" | "chart" | "book" | "question" | "wallet";
+  | "file" | "code" | "target" | "phone" | "message" | "calendar" | "chart" | "book" | "question" | "wallet" | "film";
 type Forms = [done: string, running: string, request: string];
 
 const TOOLS: Record<string, { icon: ToolIcon; de: Forms; en: Forms }> = {
@@ -17,6 +17,7 @@ const TOOLS: Record<string, { icon: ToolIcon; de: Forms; en: Forms }> = {
   wallet: { icon: "wallet", de: ["In der Wallet nachgesehen", "Sieht in der Wallet nach", "Wallet benutzen"], en: ["Checked the wallet", "Checking the wallet", "Use the wallet"] },
   browser_uebergabe: { icon: "globe", de: ["Um Übernahme im Browser gebeten", "Bittet dich in den Browser", "Browser übergeben"], en: ["Asked you to take over the browser", "Asking you to take over the browser", "Hand over the browser"] },
   browse_page: { icon: "globe", de: ["Seite geöffnet", "Öffnet eine Seite", "Seite öffnen"], en: ["Opened page", "Opening a page", "Open page"] },
+  motion_video: { icon: "film", de: ["Motion-Video gemacht", "Macht ein Motion-Video", "Motion-Video machen"], en: ["Made a motion video", "Making a motion video", "Make a motion video"] },
   fetch_url: { icon: "globe", de: ["Seite gelesen", "Liest eine Seite", "Seite abrufen"], en: ["Read page", "Reading a page", "Fetch page"] },
   web_search: { icon: "search", de: ["Im Netz gesucht", "Sucht im Netz", "Im Netz suchen"], en: ["Searched the web", "Searching the web", "Search the web"] },
   ask_subagent: { icon: "users", de: ["Team gefragt", "Fragt das Team", "Team fragen"], en: ["Asked the team", "Asking the team", "Ask the team"] },

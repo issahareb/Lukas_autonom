@@ -16,6 +16,10 @@ import { escalatedRoute, escalationCause, escalationMode, escalationReason, logM
 import { frontierOptions, frontierRoute, modelName, routePermitted, type FrontierOption } from "../../../../lib/lukas-core/src/model/frontier";
 
 export const FRONTIER_WAIT_MS = 120_000;
+/** A motion video has no cheaper way: without a yes there is no film, so Lukas waits longer. */
+export const VIDEO_WAIT_MS = 10 * 60_000;
+/** Script and film come from these families only, in this version or newer. */
+export const VIDEO_MODELS: Record<string, number[]> = { opus: [5, 6], astra: [6, 3] };
 const MAX_QUESTIONS = 2;
 const REMEMBER_MS = 6 * 60 * 60_000;
 
@@ -108,14 +112,14 @@ export class FrontierTurn {
   }
 
   /** Show the card and wait for the click, or for two minutes, or for the end of the turn. */
-  async ask(route: ModelRoute, cause: FrontierCard["grund"], reason: string, models: FrontierOption[]): Promise<void> {
+  async ask(route: ModelRoute, cause: FrontierCard["grund"], reason: string, models: FrontierOption[], ms = FRONTIER_WAIT_MS): Promise<void> {
     const { conversationId, send, present, waitFor, note } = this.options;
     this.asked.add(cause);
     const wait = present();
     const open: Open = {
       card: {
         id: randomUUID(), grund: cause, bisher: modelName(route.model), modelle: models,
-        status: wait ? "offen" : "weiter", bis: new Date(Date.now() + (wait ? FRONTIER_WAIT_MS : 0)).toISOString(),
+        status: wait ? "offen" : "weiter", bis: new Date(Date.now() + (wait ? ms : 0)).toISOString(),
       },
       wake: new Set(),
     };
@@ -126,7 +130,7 @@ export class FrontierTurn {
       open.wake.add(done);
       signal.addEventListener("abort", done, { once: true });
       if (signal.aborted || open.decision) done();
-    }), FRONTIER_WAIT_MS);
+    }), ms);
     if (open.decision) return this.settle(route, reason);
     open.card = { ...open.card, status: "weiter" };
     send({ frontier: open.card });
@@ -155,6 +159,25 @@ export class FrontierTurn {
     if (!models.length) return null;
     await this.ask(route, cause, reason, models);
     return this.allowed(route);
+  }
+
+  /**
+   * The model for a motion video. A matching model that is already at work or allowed for this task
+   * needs no second click. null: not allowed. undefined: none of the two families is connected.
+   */
+  async video(route: ModelRoute, reason: string): Promise<ModelRoute | null | undefined> {
+    this.settle(route, reason);
+    const models = frontierOptions(route, "chat", VIDEO_MODELS);
+    if (!models.length) return undefined;
+    const working = `${route.provider}:${route.model}`;
+    let spec = models.find((m) => m.spec === this.chosen || m.spec === working)?.spec;
+    if (!spec && escalationMode() === "automatisch") spec = models[0].spec;
+    // Without a page that can show the card nobody can agree.
+    if (!spec && this.options.canShow && this.options.present()) {
+      await this.ask(route, "video", reason, models, VIDEO_WAIT_MS);
+      spec = models.find((m) => m.spec === this.chosen)?.spec;
+    }
+    return spec ? frontierRoute(spec, "general", "Motion-Video") : null;
   }
 
   /** The answer is finished: nothing is left to decide. */

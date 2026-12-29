@@ -220,7 +220,7 @@ jobs:
           command -v ffmpeg
           command -v ffprobe
           LUKAS_TEST_VIDEO=1 node artifacts/api-server/bench/regression/attachment-scope.mjs
-          FFMPEG_BIN="$(command -v ffmpeg)" LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs scripts/video-modes.test.mjs scripts/attachment-video.test.mjs scripts/media-capacity.test.mjs
+          FFMPEG_BIN="$(command -v ffmpeg)" LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs scripts/video-modes.test.mjs scripts/attachment-video.test.mjs scripts/media-capacity.test.mjs scripts/motion-cut.test.mjs
           node --import tsx --test artifacts/api-server/bench/regression/media-export.test.mjs
           node artifacts/api-server/bench/regression/media-export-sql.mjs
           node artifacts/api-server/bench/regression/workspace-evidence.mjs
@@ -381,7 +381,7 @@ jobs:
         working-directory: services/browser
         run: |
           npm ci --ignore-scripts --no-audit
-          node --test --test-concurrency=1 test.mjs wallet-security.test.mjs wallet-guards.test.mjs
+          node --test --test-concurrency=1 test.mjs film.test.mjs wallet-security.test.mjs wallet-guards.test.mjs
 
       - name: Local reviewer demo with real policy and synthetic checkout
         run: node --test scripts/approval-demo/demo.test.mjs

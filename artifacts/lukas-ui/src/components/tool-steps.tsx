@@ -9,7 +9,7 @@ import {
   SheetTitle,
   SheetDescription,
 } from "@/components/ui/sheet";
-import {
+import { Clapperboard,
   Terminal,
   Users,
   Globe,
@@ -46,7 +46,7 @@ export type ToolStep = {
 const ICONS: Record<ToolIcon, LucideIcon> = {
   terminal: Terminal, users: Users, globe: Globe, search: Search, brain: Brain, mail: Mail, image: ImageIcon,
   heart: Heart, wrench: Wrench, file: FileText, code: Code2, target: Target, phone: Phone, message: MessageSquareText,
-  calendar: CalendarClock, chart: BarChart3, book: BookOpen, question: HelpCircle, wallet: Wallet,
+  calendar: CalendarClock, chart: BarChart3, book: BookOpen, question: HelpCircle, wallet: Wallet, film: Clapperboard,
 };
 
 /*

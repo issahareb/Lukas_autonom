@@ -20,7 +20,7 @@ writeFileSync(entry, `export * from "${core}frontier";
 export * from "${core}escalation";
 export { withChatCancellation, stopConversationWork, stopWishes } from "../src/lib/chat-work-state";
 export { readEnvelope, INSTANCE_ID } from "../src/lib/instance-bus";
-export { FrontierTurn, decideFrontier, openFrontierCard, FRONTIER_WAIT_MS } from "../src/lib/frontier-consent";`);
+export { FrontierTurn, decideFrontier, openFrontierCard, FRONTIER_WAIT_MS, VIDEO_WAIT_MS } from "../src/lib/frontier-consent";`);
 let m;
 try {
   await build({ entryPoints: [entry], outfile: join(dir, "b.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent", packages: "external",
@@ -155,6 +155,34 @@ assert.equal(await waiting, null);
 m.stopWishes.delete(a.id);
 a.t.end();
 
+// A motion video needs one of two families. Without a click there is no model for it.
+assert.equal(m.VIDEO_WAIT_MS, 600_000);
+a = turn();
+waiting = a.t.video(terra, "video"); await tick();
+card = m.openFrontierCard(a.id);
+assert.deepEqual([card.grund, card.modelle.map(o => o.name)], ["video", ["GPT-6.3 Astra", "Claude Opus 5.6"]]);
+m.decideFrontier(a.id, card.id, true, "anthropic:claude-opus-5-6");
+assert.equal((await waiting).model, "claude-opus-5-6");
+assert.equal((await a.t.video(terra, "video")).model, "claude-opus-5-6", "one yes holds for this task");
+assert.equal(a.sent.length, 2);
+a.t.end();
+a = turn();
+waiting = a.t.video(terra, "video"); await tick();
+m.decideFrontier(a.id, m.openFrontierCard(a.id).id, false);
+assert.equal(await waiting, null, "declined: no video model, and no other one instead");
+a.t.end();
+a = turn({ wait: 20 });
+assert.equal(await a.t.video(terra, "video"), null, "nobody answered");
+a.t.end();
+a = turn({ present: () => false, waitFor: () => assert.fail("must not wait") });
+assert.equal(await a.t.video(terra, "video"), null, "nobody there who could agree");
+assert.equal(a.sent.length, 0);
+assert.equal((await a.t.video({ ...terra, model: "gpt-6.3-astra" }, "video")).model, "gpt-6.3-astra", "a matching model at work needs no card");
+process.env.LUKAS_ROUTE_POLICY = JSON.stringify({ chat: ["openai:gpt-6.1-terra"] });
+assert.equal(await a.t.video(terra, "video"), undefined, "neither family is available");
+delete process.env.LUKAS_ROUTE_POLICY;
+a.t.end();
+
 // The setting.
 m.setEscalationMode("aus");
 a = turn();
@@ -164,6 +192,7 @@ m.setPremiumCandidates(m.premiumCandidates(today));
 m.setEscalationMode("automatisch");
 assert.equal((await a.t.route(terra, hard)).model, "gpt-6.3-astra", "automatic: no card");
 assert.deepEqual([a.sent.length, a.notes], [0, [["switched", "GPT-6.3 Astra"]]]);
+assert.equal((await turn().t.video(terra, "video")).model, "gpt-6.3-astra");
 m.setEscalationMode("fragen");
 
 // A click can arrive on another instance. Only well-formed messages pass.

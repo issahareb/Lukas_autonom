@@ -41,7 +41,7 @@ The table gives examples. Check `riskFor`, `checkPolicy` and the service-specifi
 | Tier | Typical action | Control |
 |---|---|---|
 | R0 | Read memory, search the web or retrieve a public page | Usually automatic. Reads can introduce untrusted content or disclose data to providers. |
-| R1 | Save a memory, update a goal or run an isolated command | Usually automatic within the configured environment. Some tools require additional checks. |
+| R1 | Save a memory, update a goal, make a motion video from a public website or run an isolated command | Usually automatic within the configured environment. Some tools require additional checks. |
 | R2 | Send email or SMS, call a contact | Requires applicable authorization. |
 | R3 | Interact with a browser using `browser_do` or run a host command on any host backend | Requires approval. Service restrictions still apply. |
 

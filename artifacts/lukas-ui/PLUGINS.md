@@ -4,7 +4,7 @@ Open **More → Plugins** on mobile, or **System → Plugins** on desktop. This 
 
 ## What you see
 
-The page lists 32 services you may know from other assistants, such as Gmail, Google Calendar, Notion, Canva, Stripe and Jira. Phone, email inbox, browser and GitHub are part of Lukas and appear in the same list.
+The page lists 33 services you may know from other assistants, such as Gmail, Google Calendar, Notion, Canva, Stripe and Jira. Phone, email inbox, browser, [motion videos](../../docs/motion-videos.md) and GitHub are part of Lukas and appear in the same list.
 
 - **For you** shows six services that fit you, with the reason next to each. What Lukas used for you in the last 60 days counts most, then goals, then what you wrote about. Without any use yet it shows a starting selection. The ranking runs in your own database without a model call. The page receives the service, the reason and a number, never your texts. Conversations of WhatsApp guests do not count.
 - **A click opens a window** with what Lukas can do there, prompts to try and the access you want to give. A prompt opens a new chat with the text filled in. Nothing is sent until you press send. Replace words in brackets first.

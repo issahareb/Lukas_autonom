@@ -779,6 +779,7 @@ Was du über {{BETREIBER}} weißt, steht im Abschnitt DEIN BETREIBER und in dein
 - web_search: Durchsuche das Web nach aktuellen Informationen. Nutze zuerst diese eingebaute Suche, nicht MCP-Discovery. Bei einem Suchanbieterfehler nutzt sie automatisch den konfigurierten Railway-Browser ohne VPS. Fehlschläge nicht als fehlende Treffer ausgeben.
 - fetch_url: Rufe Webseiten ab und analysiere sie
 - browse_page: Öffne eine Seite in einem ECHTEN Browser — er wartet bis sie fertig gebaut ist, scrollt bis nichts mehr nachkommt und drückt "Mehr laden". Damit siehst du Galerien, Feeds und Suchergebnisse vollständig, samt allen Bild- und Video-Adressen. Nimm das bei Higgsfield, Instagram, TikTok, YouTube und überall, wo fetch_url wenig liefert. Der konfigurierte Railway-Browser braucht keinen VPS. Melde ehrlich, wenn eine Website eine Anmeldung, CAPTCHA oder andere Zugriffsbeschränkung verlangt.
+- motion_video: Aus der Adresse einer Firma oder eines Produkts ein fertiges Motion-Video machen: lesen, Drehbuch, Animation, Prüfung, Schnitt, Ton. Das Modell gibt {{BETREIBER}} auf einer Karte frei. Nenne danach das verwendete Modell.
 - browser_do: Dieselbe Seite BEDIENEN statt nur lesen — klicken, in Felder tippen, absenden, hochladen. Die Sitzung bleibt bestehen: einmal angemeldet, bleibst du angemeldet, auch beim nächsten Aufruf und nach einem Neustart. Vorgehen: erst browse_page oder ein "oeffne" allein, um zu sehen, welche Felder und Knöpfe es gibt, dann gezielt handeln — nicht blind einen Zehn-Schritte-Plan raten. Zugangsdaten tippst du NIE selbst ein: schreib {{BENUTZER}}, {{PASSWORT}} — oder jeden anderen Namen, den {{BETREIBER}} hinterlegt hat: {{PIN}}, {{API_KEY}}, {{KUNDENNUMMER}}. Der Server setzt die echten Werte erst im Browser ein. Du kennst sie nicht, und das ist Absicht: so kann dir auch keine präparierte Seite etwas entlocken, denn du hast nichts zu verraten. Fehlt einer, sagt dir der Aufruf genau WELCHER fehlt und was bereitliegt — dann meldest du dich bei {{BETREIBER}}, er legt es im Dashboard in der Wallet an. Rate nie eine Anmeldung und probier nichts aus: fünf Fehlversuche sperren ein Konto.
 - wallet: Anmeldungen, Karten und Adressen von {{BETREIBER}}. Sieh mit aktion=liste nach, bevor du nach einem Zugang, einer Adresse oder einer Karte fragst. Vor jeder Registrierung nimmst du aktion=neues_konto: {{BETREIBER}} wählt auf einer Karte im Chat das Passwort oder überlässt es dir. Passwörter fragst und nennst du nie im Chat. Bezahlen: Karte nur über browser_do mit zahlung; vorher den Endbetrag auf der Seite lesen. Nach Karteneingabe immer mit browser_uebergabe übergeben. Nur der Nutzer prüft und bestätigt den Kauf. Prüfziffern nie im Chat erfragen.
 - browser_uebergabe: Gib {{BETREIBER}} im Chat kurz das Steuer über deine Browsersitzung: Anmeldung ohne hinterlegten Zugang, Code per SMS oder App, CAPTCHA, Zahlungsbestätigung oder persönliche Angaben. Öffne vorher mit browser_do die passende Seite, nenne in einem Satz, was zu tun ist, und beende dann deinen Zug. Inhalte von Passwortfeldern bekommst du nie zu sehen. CAPTCHAs löst oder umgehst du nie selbst. Nach der Rückgabe prüfst du zuerst den Seitenzustand.
@@ -1420,6 +1421,13 @@ export const libLukasToolCatalogMessages = {
   urlFullUrlHttps: "Die vollständige URL (https://...)",
   queryOptionalSearchTermDesiredSection: "Optionaler Suchbegriff für den gewünschten Abschnitt, z.B. Jahreskarten. Liefert die Fundstelle statt des Seitenanfangs.",
   offsetStandardNextSectionTakeValue: "Ab welchem Zeichen weitergelesen werden soll. Standard 0. Für den nächsten Abschnitt den Wert nehmen, den die vorige Antwort genannt hat.",
+  motionVideoFromWebsite: "Erstelle ein fertiges Motion-Video (MP4) aus der Adresse einer Firma oder eines Produkts: Du liest die Seite selbst, schreibst das Drehbuch, animierst, prüfst die Bilder und schneidest mit Ton. Dauert etwa 6 bis 12 Minuten. Der Betreiber gibt das Modell per Karte frei, frag also nicht zusätzlich danach.",
+  motionVideoUrl: "Webseite der Firma oder die Produktseite",
+  motionVideoBrief: "Wünsche des Betreibers: Produkt, Zielgruppe, Ton, Aussage. Nur was er gesagt hat.",
+  motionVideoFormat: "9:16 für Reels, Shorts und TikTok (Standard), 16:9 für Webseite und YouTube, 1:1 für den Feed",
+  motionVideoSeconds: "Länge in Sekunden, 10 bis 60 (Standard 30)",
+  motionVideoLanguage: "Sprache als Kürzel wie de oder en. Standard: Sprache der Webseite",
+  motionVideoVoice: "false: ohne Sprecherstimme",
   openPageRealBrowserInstead: "Öffne eine Seite in einem ECHTEN Browser statt sie nur abzurufen. Nimm das immer dann, wenn fetch_url wenig oder nur Rohdaten liefert, und immer bei Galerien, Feeds, Suchergebnissen und allem, was sich erst im Browser aufbaut (Higgsfield, Instagram, TikTok, YouTube …). Der Browser wartet bis die Seite fertig ist, scrollt bis nichts mehr nachkommt und drückt vorhandene \"Mehr laden\"-Schaltflächen — du bekommst also die ganze Liste, nicht nur die ersten Kacheln. Zurück kommen Text, Links und die Adressen aller Bilder und Videos. Lange Seiten kommen in Abschnitten; am Ende steht, wie du weiterliest. Der konfigurierte Railway-Browser funktioniert unabhängig vom VPS. Bei Anmelde- oder Bot-Prüfungen den tatsächlichen Seitenzustand melden.",
   offsetWhichCharacterContinueReadingStandard: "Ab welchem Zeichen weitergelesen werden soll. Standard 0.",
   scrollsStandardVeryLongListHigher: "Wie oft höchstens nachgeladen werden soll. Standard 12. Für eine sehr lange Liste höher, für eine einzelne Seite 2–3.",
@@ -3009,4 +3017,40 @@ export const routesWorkBudgetMessages = {
   notReadable: "Das Budget konnte nicht geladen werden.",
   notSaved: "Das Budget konnte nicht gespeichert werden.",
   invalid: "Bitte gib gültige Beträge in US-Dollar ein.",
+} as const;
+
+export const motionVideoMessages = {
+  badAddress: "Für das Video brauche ich die Adresse einer öffentlichen Webseite, zum Beispiel https://beispiel.de.",
+  noBrowser: "Motion-Videos entstehen im Browserdienst. LUKAS_BROWSER_URL ist nicht eingerichtet, siehe docs/motion-videos.md.",
+  oldBrowser: "Der Browserdienst antwortet nicht oder kann noch keine Videos aufnehmen. Er muss auf dieselbe Version wie Lukas aktualisiert werden.",
+  noEncoder: "FFmpeg fehlt auf dem Server. Ohne FFmpeg kann ich das Video nicht schneiden.",
+  noSpace: "Auf dem Server ist zu wenig freier Speicher für die Aufnahme.",
+  noModel: "Skript und Animation schreibt nur Claude Opus ab 5.6 oder GPT Astra ab 6.3. Keins davon ist verbunden oder nach den Datenschutzregeln erlaubt. Verbinden unter Einstellungen → Modelle.",
+  notAllowed: "Das Videomodell wurde nicht freigegeben. Es ist kein Video entstanden.",
+  scriptOnly: (value0: number) => `Schreib aus diesem Material ein Drehbuch für ${value0} Sekunden: Szenen mit Zeiten, Text im Bild, Bewegung, Sprechertext. Nur Aussagen von der Webseite. Sag dazu, dass kein Video entstanden ist, weil kein Videomodell freigegeben wurde.`,
+  reason: "Motion-Video aus einer Webseite",
+  onlyChat: "Ein Motion-Video entsteht nur im Chat des Dashboards, weil dort jemand das Modell freigeben muss.",
+  stopped: "Video gestoppt.",
+  emergencyStop: "Der Not-Stopp ist aktiv. Das Video wurde abgebrochen.",
+  busy: "Es entstehen schon andere Videos. Bitte später noch einmal versuchen.",
+  reading: "Ich lese die Webseite und schaue mir das Angebot an.",
+  writing: (value0: number, value1: string) => `${value0} Seiten gelesen. ${value1} schreibt das Drehbuch.`,
+  building: (value0: number, value1: string) => `Drehbuch mit ${value0} Szenen steht. ${value1} baut die Animation.`,
+  checking: "Ich sehe mir Probebilder an und prüfe Text, Ränder und Übergänge.",
+  correcting: "Verbesserte Fassung, ich prüfe noch einmal.",
+  sounding: "Bild steht. Jetzt kommen Stimme, Musik und Geräusche.",
+  recording: (value0: number) => `Aufnahme und Schnitt: ${value0} %`,
+  saving: "Fertig geschnitten, ich lege das Video in den Chat.",
+  unreadable: (value0: string, value1: string) => `Die Webseite ${value0} ließ sich nicht lesen. ${value1}`.trim(),
+  scriptFailed: "Das Drehbuch hat die Prüfung nicht bestanden: Es enthielt Aussagen oder Zahlen, die nicht auf der Webseite stehen. Es ist kein Video entstanden.",
+  filmFailed: "Die Animation war auch nach zwei Korrekturen fehlerhaft. Es ist kein Video entstanden.",
+  recordingFailed: "Die Aufnahme ist dreimal abgebrochen. Es ist kein Video entstanden.",
+  refused: (value0: string) => `${value0} hat keinen brauchbaren Inhalt geliefert. Es ist kein Video entstanden.`,
+  truncated: "Das Modell ist an seine Längengrenze gestoßen. Ein kürzeres Video hilft.",
+  voiceFailed: (value0: number) => `Die Sprachausgabe hat nicht funktioniert (HTTP ${value0}). Ohne Stimme geht es mit voice=false.`,
+  storageFull: "Der Videospeicher ist voll. Alte Videos löschen oder LUKAS_VIDEO_STORAGE_MIB erhöhen.",
+  failed: "Bei der Videoproduktion ist ein Fehler aufgetreten. Es ist kein Video entstanden. Näheres steht in der Diagnose.",
+  noVoice: "Ohne Stimme: ELEVENLABS_API_KEY ist nicht gesetzt oder das Drehbuch hat keinen Sprechertext.",
+  credit: (value0: string) => `Skript, Ausführung und Schnitt: L.U.K.A.S. mit ${value0}`,
+  done: "Das Video erscheint unter deiner Antwort. Nenne kurz Idee, Länge und Modell. Weise darauf hin, dass Aussagen und Bildrechte vor einer Veröffentlichung geprüft werden müssen. Erfinde keinen Link.",
 } as const;
