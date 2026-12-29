@@ -16,8 +16,28 @@ export async function checkPrivatePlayback(m, base) {
       import { createRoot } from "react-dom/client";
       import { BusinessCall } from "@/components/business-call";
       window.buffers = [];
+      window.truncated = 0;
+      const createGain = AudioContext.prototype.createGain;
+      AudioContext.prototype.createGain = function() {
+        window.audioContext = this;
+        const gain = createGain.call(this);
+        const meter = this.createAnalyser();
+        gain.connect(meter);
+        const samples = new Float32Array(meter.fftSize);
+        window.signal = () => {
+          meter.getFloatTimeDomainData(samples);
+          return Math.max(...samples) - Math.min(...samples);
+        };
+        return gain;
+      };
+      const stop = AudioBufferSourceNode.prototype.stop;
+      AudioBufferSourceNode.prototype.stop = function(...args) {
+        if (this.context.currentTime + 0.01 < this.expectedEnd) window.truncated++;
+        return stop.apply(this,args);
+      };
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function(...args) {
+        this.expectedEnd = args[0] + this.buffer.duration;
         window.buffers.push([args[0], this.buffer.sampleRate, this.buffer.length, this.buffer.getChannelData(0)[0]]);
         return start.apply(this,args);
       };
@@ -44,31 +64,46 @@ export async function checkPrivatePlayback(m, base) {
     });
     await page.goto(base);
     await page.addScriptTag({ content:ui.outputFiles[0].text });
+    const posts = [];
+    page.on("request", r => { if (r.method()==="POST") posts.push(r.url()); });
+    await page.getByText("Live-Ton testen (ohne Anruf)").click();
+    await page.waitForFunction(()=>window.signal?.()>0.05);
+    await page.getByText(/Tontest beendet/).waitFor();
+    assert.equal(posts.length,0);
+    await page.evaluate(()=>{window.buffers=[];});
     await page.getByText("Einmalig 90 Sekunden auf Anruf warten").click();
     await page.getByText(/Bereit für 90 Sekunden/).waitFor();
+    await page.evaluate(()=>window.audioContext.suspend());
+    await page.getByText("Live-Ton fortsetzen",{exact:true}).click();
+    await page.waitForFunction(()=>window.audioContext.state === "running");
     const xml = m.claimBusinessCall("browser-fixture");
     const path = xml.match(/url="wss:\/\/lukas.example.test(\/api\/telefon\/business-audio\?ticket=[a-f0-9]{64})"/)[1];
     provider = new WebSocket(base.replace("http:", "ws:") + path, { headers: headersFor(path) });
     await once(provider,"open");
     provider.send(JSON.stringify({ event:"start", stream_id:"private-source", start:{ call_control_id:"browser-fixture",
       media_format:{ encoding:"PCMU", sample_rate:8000, channels:1 } } }));
-    for (let i=0;i<10;i++) provider.send(JSON.stringify({ event:"media", stream_id:"private-source", media:{
-      track:"inbound", chunk:String(i+1), timestamp:String((0xffffff60+i*160)>>>0), payload:Buffer.alloc(160,0x80).toString("base64"),
+    for (let i=0;i<40;i++) provider.send(JSON.stringify({ event:"media", stream_id:"private-source", media:{
+      track:"inbound", chunk:String(i+1), timestamp:String((0xffffff60+i*160)>>>0), payload:Buffer.from(Array.from({length:160},(_,j)=>j%16<8?0x80:0)).toString("base64"),
     } }));
+    provider.send('{"event":"stop"}');
     await page.getByText(/Audiosignal empfangen/).waitFor();
-    await page.waitForFunction(()=>window.buffers.length===10);
+    await page.waitForFunction(()=>window.signal()>0.5);
+    await page.waitForFunction(()=>window.buffers.length===40);
+    assert.deepEqual(posts,[base + "/api/lukas/telefon/business-call"]);
     const frames = await page.evaluate(()=>window.buffers);
     for(const [i,[at,rate,length,value]] of frames.entries()) {
       assert.equal(rate,8000); assert.equal(length,160); assert.equal(value,32124/32768);
       assert.ok(Math.abs(at - frames[0][0] - i*0.02)<1e-6);
     }
-    provider.send('{"event":"stop"}');
     await page.getByText("Privater Anruf beendet.").waitFor();
+    assert.equal(await page.evaluate(()=>window.truncated),0,"the end event must not cut off queued speech");
     await page.getByText("Ansage speichern").click();
     await page.getByText(/Bereit für 90 Sekunden/).waitFor();
+    assert.equal(await page.getByText("Einmalig 90 Sekunden auf Anruf warten").count(),0);
+    assert.equal(await page.getByText("Privater Anruf beendet.").count(),0);
+    await page.goto(base + "/");
     const recorded = m.claimBusinessCall("app-switch");
     const address = recorded.match(/url="wss:\/\/lukas.example.test(\/api\/telefon\/business-audio\?ticket=[a-f0-9]{64})"/)[1];
-    await page.goto(base + "/");
     provider = new WebSocket(base.replace("http:", "ws:") + address, { headers: headersFor(address) });
     await once(provider,"open");
     provider.send(JSON.stringify({ event:"start", stream_id:"second", start:{ call_control_id:"app-switch",
@@ -82,7 +117,14 @@ export async function checkPrivatePlayback(m, base) {
     await ended;
     await page.addScriptTag({ content:ui.outputFiles[0].text });
     await page.getByText(/Ansage bereit/).waitFor();
+    assert.equal(await page.getByText("Einmalig 90 Sekunden auf Anruf warten").count(),0);
     await page.waitForFunction(()=>document.querySelector("audio")?.duration===1);
+    const samples = await page.evaluate(async () => {
+      const bytes = await (await fetch(document.querySelector("audio").src)).arrayBuffer();
+      const pcm = new Int16Array(bytes, 44);
+      return [pcm.length, Math.min(...pcm), Math.max(...pcm)];
+    });
+    assert.deepEqual(samples,[8000,-7932,7932]);
     await page.evaluate(()=>document.querySelector("audio").play());
     await page.waitForFunction(()=>document.querySelector("audio").currentTime>0.15);
     await page.getByText("Stoppen und löschen").click();
@@ -91,7 +133,7 @@ export async function checkPrivatePlayback(m, base) {
     assert.deepEqual(await page.evaluate(()=>Object.keys(sessionStorage)),[]);
     assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage)),["lukas_token"]);
     console.log("PASS private replay after full navigation, one second of synthetic G.711 decoded by native audio player and deleted");
-    console.log("PASS Chromium",browser.version(),"private dashboard, owner POST, inbound WebSocket, 10 decoded Web Audio buffers, wrap, end");
+    console.log("PASS Chromium",browser.version(),"private dashboard, owner POST, inbound WebSocket, 40 decoded Web Audio buffers, wrap, end");
   } finally {
     provider?.terminate();
     m.stopBusinessCall();

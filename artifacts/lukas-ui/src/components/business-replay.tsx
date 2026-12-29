@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 
@@ -15,7 +15,7 @@ async function access(method: "GET" | "POST" | "DELETE", key: string, signal: Ab
     headers: { Authorization: "Bearer " + token, "X-Replay-Key": key } });
 }
 
-export function BusinessReplay({ live }: { live: boolean }) {
+export function BusinessReplay({ live, onRecording }: { live: boolean; onRecording?: (active: boolean) => void }) {
   const t = useT();
   const [key, setKey] = useState(stored);
   const [status, setStatus] = useState("");
@@ -24,6 +24,11 @@ export function BusinessReplay({ live }: { live: boolean }) {
   const [retry, setRetry] = useState(0);
   const action = useRef<AbortController | null>(null);
   const player = useRef<HTMLAudioElement>(null);
+
+  // Both modes claim the same incoming call. Lock live reception even during POST
+  // and when restoring a tab, before the next browser paint.
+  useLayoutEffect(() => { onRecording?.(busy || !!key); }, [busy, key, onRecording]);
+  useEffect(() => { if (live) setStatus(""); }, [live]);
 
   function forget(message: string) {
     sessionStorage.removeItem(slot);
@@ -62,7 +67,7 @@ export function BusinessReplay({ live }: { live: boolean }) {
         if (response.status === 202) {
           const info = await response.json();
           if (controller.signal.aborted) return;
-          setStatus(info.state === "waiting" ? t("Ready for 90 seconds. Request the Apple call now.") : t("Call received. Waiting for the announcement to finish."));
+          setStatus(info.state === "waiting" ? t("Recording ready for 90 seconds. Request the Apple call now. The recording will appear here after the call.") : t("Call received. Waiting for the announcement to finish."));
           timer = window.setTimeout(check, 2500);
           return;
         }
@@ -107,7 +112,7 @@ export function BusinessReplay({ live }: { live: boolean }) {
       if (key && (response.status === 204 || response.status === 404)) return forget(t("Reception stopped and audio deleted."));
       if (!key && response.status === 202) {
         setKey(secret);
-        setStatus(t("Ready for 90 seconds. Request the Apple call now."));
+        setStatus(t("Recording ready for 90 seconds. Request the Apple call now. The recording will appear here after the call."));
         return;
       }
       if (!key) return forget(response.status === 409
@@ -122,7 +127,7 @@ export function BusinessReplay({ live }: { live: boolean }) {
   }
 
   return <div className="space-y-2 border-t pt-3">
-    <p className="text-sm">{t("Save the next caller only if you have permission. Identity is not verified. Up to 60 seconds of audio, automatically deleted from the server five minutes after the call. Return to this tab to listen.")}</p>
+    {!key && <p className="text-sm">{t("Save the next caller only if you have permission. Identity is not verified. Up to 60 seconds of audio, automatically deleted from the server five minutes after the call. Return to this tab to listen.")}</p>}
     {!key && <Button disabled={busy || live} onClick={change}>{t("Save announcement")}</Button>}
     {status && <p role="status" className="text-sm">{status}</p>}
     {url && <audio ref={player} src={url} controls controlsList="nodownload" preload="metadata" className="w-full" aria-label={t("Private announcement")} />}

@@ -58,6 +58,7 @@ export class PhoneAudio {
   private codec: "PCMU" | "PCMA" = "PCMU";
   private streamId = "";
   private base: number | null = null;
+  private scheduledEnd = 0;
   private peak = 0;
   private lastFrame = -Infinity;
   private latestTimestamp = -Infinity;
@@ -109,12 +110,16 @@ export class PhoneAudio {
     source.buffer = buffer; source.connect(this.gain);
     this.sources.add(source);
     source.onended = () => { this.sources.delete(source); source.disconnect(); };
-    source.start(Math.max(now, at));
+    const start = Math.max(now, at);
+    source.start(start);
+    this.scheduledEnd = Math.max(this.scheduledEnd, start + samples.length / 8000);
     return true;
   }
+  queuedMs() { return Math.max(0, Math.ceil((this.scheduledEnd - this.context.currentTime) * 1000)); }
   mute(active: boolean) { this.gain.gain.value = active ? 0 : 0.7; }
   pegel() { return this.context.currentTime - this.lastFrame < 0.5 ? this.peak : 0; }
   private clear() {
+    this.scheduledEnd = 0;
     for (const s of this.sources) { s.onended = null; try { s.stop(); } catch {} s.disconnect(); }
     this.sources.clear();
   }
