@@ -68,8 +68,17 @@ export class PhoneAudio {
     this.gain.connect(context.destination);
   }
   format(codec: "PCMU" | "PCMA", streamId: string) {
-    if (streamId !== this.streamId) { this.clear(); this.streamId = streamId; this.base = null; this.seen.clear(); this.latestTimestamp = -Infinity; }
+    this.reset();
+    this.streamId = streamId;
     this.codec = codec;
+  }
+  reset() {
+    this.clear();
+    this.streamId = "";
+    this.base = null;
+    this.seen.clear();
+    this.latestTimestamp = this.lastFrame = -Infinity;
+    this.peak = 0;
   }
   play(frame: { streamId: string; track: string; chunk: number; timestamp: number; payload: string }) {
     if (frame.streamId !== this.streamId || this.context.state !== "running") return false;
@@ -84,7 +93,7 @@ export class PhoneAudio {
     this.lastFrame = now;
     if (this.base === null) this.base = now + 0.18 - frame.timestamp / 1000;
     let at = this.base + frame.timestamp / 1000;
-    // Both tracks share one stream clock. A delayed older frame must never
+    // Both RTP origins have been aligned to server milliseconds. A delayed older frame must never
     // reset it and stop fresh audio already queued on either track.
     // Older frames arriving before their playout time remain valid.
     if (frame.timestamp < this.latestTimestamp && at < now) return false;

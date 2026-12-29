@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libCallMonitorMessages as localizedCopy } from "../locales/de";
+import { businessReceiver, stopBusinessCall } from "./business-call";
 import { randomBytes } from "node:crypto";
 import type { Server } from "node:http";
 import type { Request, Response } from "express";
@@ -8,6 +9,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { db, phoneCalls, phoneNumbers, type PhoneCall } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { checkMonitorTicket } from "./telnyx";
+import { mediaCounter, PhoneRtpClock } from "./phone-rtp";
 import { logger } from "./logger";
 
 const ended = new Set(["completed", "busy", "no-answer", "failed", "canceled"]);
@@ -119,12 +121,13 @@ export function streamAudio(message: Record<string, any>, format: Format, onReje
   // media events may arrive out of order. Validate the envelope, not packet order/size.
   const rawTrack = m?.track;
   const track = rawTrack === "inbound_track" ? "inbound" : rawTrack === "outbound_track" ? "outbound" : rawTrack;
-  const timestamp = Number(m?.timestamp), chunk = Number(m?.chunk);
+  const timestamp = mediaCounter(m?.timestamp, 0xffff_ffff);
+  const chunk = mediaCounter(m?.chunk, Number.MAX_SAFE_INTEGER);
   const payload = m?.payload;
   if ((message.stream_id ?? message.streamSid) !== format.streamId) return reject("stream_id");
   if (!["inbound", "outbound"].includes(track)) return reject("track");
-  if (!Number.isSafeInteger(timestamp) || timestamp < 0 || timestamp > 43200000) return reject("timestamp");
-  if (!Number.isSafeInteger(chunk) || chunk < 0) return reject("chunk");
+  if (timestamp === null) return reject("timestamp");
+  if (chunk === null) return reject("chunk");
   if (typeof payload !== "string" || payload.length < 4 || payload.length > 12288 || payload.length % 4 !== 0 ||
     !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return reject("payload_envelope");
   // Reject malformed base64 without assuming a fixed Telnyx packet duration.
@@ -144,6 +147,13 @@ export function startPhoneMonitor(server: Server): () => void {
     let context: string | null = null;
     try {
       const url = new URL(req.url, "https://localhost");
+      if (url.pathname === "/api/telefon/business-audio") {
+        const receive = businessReceiver(url.searchParams.get("ticket"), req.headers["telnyx-timestamp"] ?? "",
+          req.headers["telnyx-signature-ed25519"] ?? "", streamFormat, streamAudio);
+        if (!receive) { socket.destroy(); return; }
+        wss.handleUpgrade(req, socket, head, receive);
+        return;
+      }
       if (url.pathname === "/api/telefon/live-player") {
         const ticket = url.searchParams.get("ticket") ?? "";
         const grant = browserTickets.get(ticket); browserTickets.delete(ticket);
@@ -190,6 +200,7 @@ export function startPhoneMonitor(server: Server): () => void {
         logger.info({ callId: k.id, phase: "provider_connected" }, "Live telephone audio");
         let format: Format | null = null, starting = false, windowStart = Date.now(), bytes = 0;
         // Count fixed reasons only. Provider values and audio must never reach logs.
+        const clock = new PhoneRtpClock();
         const rejectedFrames: Partial<Record<MediaRejectReason, number>> = {};
         const rejected = (reason: MediaRejectReason) => {
           const count = (rejectedFrames[reason] ?? 0) + 1;
@@ -253,6 +264,8 @@ export function startPhoneMonitor(server: Server): () => void {
             // Keep monitoring after a malformed frame; log once per fixed reason.
             if (!frame) return;
             if (k.frames[frame.track]++ === 0) logger.info({ callId: k.id, phase: "first_audio", track: frame.track }, "Live telephone audio");
+            // The browser and SSE contract uses milliseconds, never raw RTP ticks.
+            frame.timestamp = clock.milliseconds(frame.track, frame.timestamp, frame.chunk, performance.now());
             k.lastAudio = Date.now(); sendForAgent(k, frame);
           }
         });
@@ -274,7 +287,7 @@ export function startPhoneMonitor(server: Server): () => void {
   }, 1000);
   timer.unref();
   return () => {
-    stopping = true; browserTickets.clear(); clearInterval(timer); server.off("upgrade", upgrade);
+    stopping = true; stopBusinessCall(); browserTickets.clear(); clearInterval(timer); server.off("upgrade", upgrade);
     for (const k of channelsValue.values()) endForAgent(k, localizedCopy.startPhoneMonitorServerRestartsPleaseReconnect);
     for (const ws of wss.clients) ws.terminate();
     wss.close();

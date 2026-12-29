@@ -7,18 +7,25 @@ import Phone from "./phone";
 
 const contact = { id: 7, nummer: "4915112345678", name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true,
   aufnahmeZustimmung: true, aufnahmeQuelle: "homepage", aufnahmeBestaetigtAm: "2026-10-04T10:00:00Z" };
-function setup(numbers: unknown[] = [], callsValue: unknown[] = [], callbacks: Array<Record<string, unknown>> = []) {
+function setup(numbers: unknown[] = [], callsValue: unknown[] = [], callbacks: Array<Record<string, unknown>> = [], businessCall = false) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), init });
     if (String(url).endsWith("/stornieren")) callbacks.forEach(r => { r.status = "storniert"; });
     const body = String(url).endsWith("/rueckrufe") ? callbacks : String(url).endsWith("/telnyx") ? {} : String(url).endsWith("/sms") ? { sms: [], bereit: false }
-      : { nummern: numbers, anrufe: callsValue, bereit: { webhook: true, anrufen: true }, anbieter: "telnyx" };
+      : { nummern: numbers, anrufe: callsValue, bereit: { webhook: true, anrufen: true, businessCall }, anbieter: "telnyx" };
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   });
   return calls;
 }
 describe("Telefonkontakte", () => {
+  it("shows a private receiver only when enabled and never arms it on render", async () => {
+    const calls = setup([], [], [], true);
+    render(<Phone />);
+    await screen.findByText("Geschäftsnummer bei Apple bestätigen");
+    expect(calls.some(c => c.url.endsWith("/business-call"))).toBe(false);
+  });
+
   it("does not count unconfirmed old calls as ongoing conversations", async () => {
     setup([contact], [
       { id: 1, nummer: contact.nummer, richtung: "ausgehend", ergebnis: "unbekannt", createdAt: "2026-10-04T10:05:00Z" },
@@ -26,6 +33,7 @@ describe("Telefonkontakte", () => {
     ]);
     render(<Phone />);
     await screen.findByText("Dein direkter Draht");
+    expect(screen.queryByText("Geschäftsnummer bei Apple bestätigen")).toBeNull();
     expect(screen.queryByText(/Gespräche laufen|Gespräch läuft|Anrufe laufen/)).toBeNull();
     await userEvent.click(screen.getByRole("tab", { name: /Anrufe/ }));
     expect(screen.queryByRole("region", { name: "Laufende Anrufe" })).toBeNull();

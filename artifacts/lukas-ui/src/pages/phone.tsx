@@ -6,6 +6,7 @@ import { useT, useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Phone, PhoneIncoming, PhoneOutgoing, Plus, Trash2, ShieldAlert, MessageSquare, Search, Settings2, ChevronRight, AudioLines } from "lucide-react";
+import { BusinessCall } from "@/components/business-call";
 import { LiveMonitor } from "@/components/call-monitor";
 import { Page } from "@/components/page";
 import { PhoneGuide } from "@/components/phone-guide";
@@ -58,7 +59,7 @@ type TwilioStatus = {
 type Answer = {
   nummern: Number[];
   anrufe: Call[];
-  bereit: { webhook: boolean; anrufen: boolean };
+  bereit: { businessCall?: boolean; webhook: boolean; anrufen: boolean };
   anbieter?: "twilio" | "telnyx";
 };
 
@@ -558,6 +559,7 @@ export default function PhoneForAgent() {
       <div><strong>{!dataValue ? t("Phone overview") : continuous.length ? `${continuous.length} ${continuous.length === 1 ? t("active call") : t("active calls")}` : t("Your direct line")}</strong><p>{dataValue ? t("{v1} contacts · {v2} recordings ready from recent calls", { v1: contacts.length, v2: recordings.length }) : errorValue ? t("Current status unavailable") : t("Loading contacts and conversations …")}</p></div>
       <span className="phone-summary-icon"><Phone size={22} aria-hidden="true" /></span>
     </section>
+    {dataValue?.bereit.businessCall && <BusinessCall />}
     <Tabs value={area} onValueChange={change} className="space-y-4">
       <div ref={navigation} className="sticky top-0 z-10 space-y-3 bg-background/95 pb-3 pt-1 backdrop-blur-xl">
         <TabsList aria-label={t("Phone sections")} className="grid h-auto w-full grid-cols-4 rounded-2xl p-1">
