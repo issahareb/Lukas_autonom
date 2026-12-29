@@ -48,7 +48,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     else if(path==='/api/lukas/modelle')data={anbieter:[],plaetze:[],wahl:{}};
     else if(path==='/api/lukas/ki/zugaenge')data={zugaenge:[],vorlagen:[],tresor:false};
     else if(path==='/api/lukas/betrieb')data={
-      betrieb:{herzschlagMin:30,ruhetaktMin:0,premiumErlaubt:false,anbieterWechselErlaubt:false},
+      betrieb:{herzschlagMin:30,ruhetaktMin:0},
       herzschlag:{minuten:30,quelle:'dashboard'},ruhetakt:{minuten:0,quelle:'dashboard'},premiumKandidaten:{}
     };
     else if(path==='/api/lukas/work-budget')data={status:'available',separateAccount:false,monthlyUsd:20,dailyUsd:2,suggestedUsd:20,spentUsd:4.2,heldUsd:.35,todayUsd:.8,remainingUsd:15.45,limitedBy:null,resetsAt:'2027-01-01T00:00:00.000Z',waitingJobs:0,pricesChecked:'2026-12-22',rates:{},models:[{id:'openai:synthetic-model-with-a-long-name-2026-12-22',basis:'fallback',inputUsd:10,outputUsd:50}]};

@@ -23,6 +23,10 @@ was a development state, including the number 1.0.0 in `package.json`.
 - **Prompt cache for GPT-5.6 and later.** Follow-up messages, new conversations and
   the running phone note now read what they repeat instead of storing it again.
   See [Model routing](docs/model-routing.md).
+- **Strongest model for hard tasks.** When a task gets stuck, Lukas now always switches
+  to the strongest connected model for the rest of it, also at another connected
+  provider. The two switches in the settings are gone. An empty model answer is asked
+  for once more instead of ending in an error. See [Model routing](docs/model-routing.md).
 - **English approvals** in the chat, with the same rules as the German ones. See
   [Security model](docs/SECURITY-MODEL.md).
 - **Releases.** The installer selects the newest published version and does not
@@ -37,6 +41,8 @@ was a development state, including the number 1.0.0 in `package.json`.
 
 ### Upgrading
 
+- Task data can now reach every AI provider you connect. To restrict that, set
+  `LUKAS_MODEL_PRIVACY` or `LUKAS_ROUTE_POLICY`.
 - An installation that followed `main` can be newer than this version. The installer
   then changes nothing. Keep using `LUKAS_REF=main` or wait for the next version.
 - Take the backup described in [Updates and recovery](docs/operations/README.md#updates-and-recovery).

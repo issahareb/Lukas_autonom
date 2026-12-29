@@ -3830,7 +3830,7 @@ export const getGetLukasBetriebUrl = () => {
 }
 
 /**
- * @summary Get heartbeat, idle schedule, premium escalation and effective settings
+ * @summary Get heartbeat, idle schedule, strongest models and effective settings
  */
 export const getLukasBetrieb = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -3901,7 +3901,7 @@ export function useGetLukasBetrieb<TData = Awaited<ReturnType<typeof getLukasBet
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Get heartbeat, idle schedule, premium escalation and effective settings
+ * @summary Get heartbeat, idle schedule, strongest models and effective settings
  */
 
 export function useGetLukasBetrieb<TData = Awaited<ReturnType<typeof getLukasBetrieb>>, TError = ErrorType<void>>(
@@ -3931,7 +3931,7 @@ export const getUpdateLukasBetriebUrl = () => {
 }
 
 /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. Use premiumErlaubt and anbieterWechselErlaubt to control escalation.
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. The switch to the strongest connected model for hard tasks is always on and has no setting.
  */
 export const updateLukasBetrieb = async (updateLukasBetriebBody: UpdateLukasBetriebBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -3997,7 +3997,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateLukasBetriebMutationVariables = {data: BodyType<UpdateLukasBetriebBody>}
 
     /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. Use premiumErlaubt and anbieterWechselErlaubt to control escalation.
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. The switch to the strongest connected model for hard tasks is always on and has no setting.
  */
 export const useUpdateLukasBetrieb = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasBetrieb>>, TError,UpdateLukasBetriebMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

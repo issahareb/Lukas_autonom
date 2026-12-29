@@ -115,7 +115,7 @@ router.post("/lukas/ki/openrouter/code", async (req, res) => {
   }
 });
 
-/* - - - - - - - Operation: heartbeat, resting beat, premium escalation - -- --- */
+/* - - - - - - - Operation: heartbeat, resting beat - -- --- */
 
 router.get("/lukas/betrieb", async (_req, res) => {
   res.set("Cache-Control", "no-store");
@@ -127,10 +127,7 @@ router.put("/lukas/betrieb", async (req, res) => {
     const raw = req.body ?? {};
     if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(localizedCopy.expectObject);
     for (const k of Object.keys(raw)) {
-      if (!["herzschlagMin", "ruhetaktMin", "premiumErlaubt", "anbieterWechselErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
-    }
-    for (const k of ["premiumErlaubt", "anbieterWechselErlaubt"] as const) {
-      if (k in raw && typeof raw[k] !== "boolean") throw new Error(localizedCopy.mustTrueFalse(`${k}`));
+      if (!["herzschlagMin", "ruhetaktMin"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
     }
     for (const k of ["herzschlagMin", "ruhetaktMin"] as const) {
       if (k in raw && !(typeof raw[k] === "number" && Number.isFinite(raw[k]) && raw[k] >= 0)) throw new Error(localizedCopy.mustNumber(`${k}`));

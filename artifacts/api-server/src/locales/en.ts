@@ -2987,7 +2987,6 @@ export const routesSetupWizardMessages = {
   providerNotConnected: (value0: string) => `${value0} provider is not connected.`,
   notConnected: "Not connected",
   expectObject: "Expect an object",
-  mustTrueFalse: (value0: string) => `${value0} must be true or false`,
   mustNumber: (value0: string) => `${value0} must be a number from 0`,
   pleaseEnterName: "Please enter a name.",
   invalidId: "Invalid ID",

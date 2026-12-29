@@ -1,10 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Operational settings: heartbeat/rest limits (lib/operation.ts) and the optional premium escalation
- * (lib/lukas-core/src/model/escalation.ts). What matters: - Without approval, nothing ever
- * escalates, no matter how hard the task seems. - With approval only for real difficulty signs, and
- * never "down". - The resting beat is never more quiver than the heartbeat (otherwise ineffective).
+ * Operational settings: heartbeat/rest limits (lib/operation.ts) and the escalation to the strongest model
+ * (lib/lukas-core/src/model/escalation.ts). What matters: - It is always on, but only for real
+ * difficulty signs, and never "down". - A provider the privacy rules refuse is never chosen. - The resting beat is never more quiver than the heartbeat (otherwise ineffective).
  */
 import assert from "node:assert/strict";
 import { build } from "esbuild";
@@ -23,7 +22,8 @@ await build({
   // The database is not needed here; cleanup is pure.
   plugins: [{ name: "ohne-db", setup(b) {
     b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: "db", namespace: "attrappe" }));
-    b.onLoad({ filter: /.*/, namespace: "attrappe" }, () => ({ contents: "export const db = {}; export const profileTable = {};" }));
+    b.onResolve({ filter: /(^|\/)logger(\.ts)?$/ }, () => ({ path: "logger", namespace: "attrappe" }));
+    b.onLoad({ filter: /.*/, namespace: "attrappe" }, () => ({ contents: "export const db = {}; export const profileTable = {}; export const logger = { info() {}, warn() {}, error() {} };" }));
   } }],
 });
 const m = await import(pathToFileURL(join(dir, "b.mjs")));
@@ -47,16 +47,8 @@ m.setzePremiumKandidaten(k);
 const route = { provider: "openai", model: "gpt-6.3-terra", profile: "general", reason: "test" };
 const severe = { fehlrunden: 2 };
 
-// - - Without permission never -
-m.setzeEskalationErlaubt(false);
-ok(m.eskalierteRoute(route, severe) === null, "Ohne Freigabe: keine Eskalation trotz zwei gescheiterter Runden");
-ok(m.eskalierteRoute(route, { weiterHinweise: 2, runde: 60 }) === null, "Ohne Freigabe: auch nicht bei unfertig und langer Arbeit");
-m.setzeEskalationErlaubt("true");
-ok(m.eskalationErlaubt() === false, "Nur echtes true schaltet frei (kein String)");
-
-// --- With permission -
-m.setzeEskalationErlaubt(true);
-ok(m.eskalierteRoute(route, { fehlrunden: 1, runde: 3 }) === null, "Mit Freigabe, aber leichte Aufgabe: bleibt beim normalen Modell");
+// --- Always active ---
+ok(m.eskalierteRoute(route, { fehlrunden: 1, runde: 3 }) === null, "Leichte Aufgabe: bleibt beim normalen Modell");
 const e = m.eskalierteRoute(route, severe);
 ok(e?.provider === "openai" && e?.model === "gpt-6.3-astra", "Zwei gescheiterte Runden: Wechsel auf Premium desselben Anbieters");
 ok(/Eskalation/.test(e?.reason ?? "") && e?.profile === "general", "Grund ist benannt, Profil bleibt");
@@ -64,14 +56,25 @@ ok(m.eskalierteRoute(route, { weiterHinweise: 1 })?.model === "gpt-6.3-astra", "
 ok(m.eskalierteRoute(route, { runde: 25 })?.model === "gpt-6.3-astra", "Lange Arbeit (25 Runden): Wechsel");
 ok(m.eskalierteRoute({ ...route, model: "gpt-6.3-astra" }, severe) === null, "Schon Premium: kein Wechsel");
 const local = { provider: "local", model: "llama-4", profile: "code", reason: "t" };
-ok(m.eskalierteRoute(local, severe) === null, "Anbieter ohne Kandidat: kein Wechsel zu einem anderen Anbieter (Standard)");
-m.setzeAnbieterWechselErlaubt("true");
-ok(m.anbieterWechselIstErlaubt() === false, "Anbieterwechsel nur mit echtem true");
-m.setzeAnbieterWechselErlaubt(true);
-const fremd = m.eskalierteRoute(local, severe);
-ok(fremd?.provider === "openai", "Mit erlaubtem Anbieterwechsel: weicht auf einen verbundenen aus");
-ok(m.eskalierteRoute(route, severe)?.provider === "openai", "Eigener Anbieter hat Kandidat: bleibt auch mit Erlaubnis dort");
-m.setzeAnbieterWechselErlaubt(false);
+process.env.ANTHROPIC_API_KEY = "test-not-a-key";
+process.env.LUKAS_LOCAL_BASE_URL = "http://127.0.0.1:11434/v1";
+ok(m.eskalierteRoute(local, severe)?.model === "gpt-6.3-astra", "Anbieter ohne staerkeres Modell: naechster verbundener uebernimmt");
+ok(m.eskalierteRoute({ ...route, provider: "anthropic", model: "claude-sonnet-5-5" }, severe)?.model === "claude-opus-5-5", "Eigener Anbieter hat ein staerkeres Modell: bleibt dort");
+ok(m.eskalierteRoute({ ...route, provider: "anthropic", model: "claude-opus-5-5" }, severe)?.model === "gpt-6.3-astra", "Schon das Staerkste des eigenen Anbieters: Premium eines anderen");
+m.setzePremiumKandidaten({ anthropic: k.anthropic });
+ok(m.eskalierteRoute({ ...route, model: "gpt-6.2-sol" }, severe) === null, "Kein seitlicher Wechsel zwischen grossen Modellen verschiedener Anbieter");
+delete process.env.ANTHROPIC_API_KEY;
+ok(m.eskalierteRoute(route, severe) === null, "Nicht verbundener Anbieter wird nicht gewaehlt");
+m.setzePremiumKandidaten(k);
+process.env.LUKAS_MODEL_PRIVACY = "local";
+ok(m.eskalierteRoute(local, severe) === null, "Nur lokale Modelle erlaubt: kein Wechsel in die Cloud");
+delete process.env.LUKAS_MODEL_PRIVACY;
+process.env.LUKAS_ROUTE_POLICY = JSON.stringify({ chat: ["openai:gpt-6.3-astra"], privat: [["local:llama-4", "http://127.0.0.1:11434/v1"]] });
+ok(m.eskalierteRoute(local, severe, "privat") === null, "Datenregel verbietet das Premium-Modell: kein Wechsel");
+ok(m.eskalierteRoute(local, severe, "chat")?.model === "gpt-6.3-astra", "Datenregel erlaubt es: Wechsel");
+delete process.env.LUKAS_ROUTE_POLICY;
+m.leereModellWechselProtokoll();
+m.eskalierteRoute(local, severe); m.eskalierteRoute(route, severe);
 
 // --- Protokoll ---
 const prot = m.modellWechselProtokoll();
@@ -90,24 +93,18 @@ ok(m.eskalierteRoute(route, severe)?.model === "gpt-6.3-astra", "Fehler beim Mel
 m.beiModellWechsel(null);
 m.setzePremiumKandidaten({});
 ok(m.eskalierteRoute(route, severe) === null, "Kein Kandidat bekannt: kein Wechsel");
-m.setzeEskalationErlaubt(false);
 
 // - Clean up the operation ---
 const b = m.bereinigeBetrieb({});
-ok(b.herzschlagMin === m.HERZSCHLAG_STANDARD && b.premiumErlaubt === false, "Leer: Standard-Herzschlag, Premium aus");
-ok(b.anbieterWechselErlaubt === false, "Leer: Anbieterwechsel aus");
-ok(m.bereinigeBetrieb({ anbieterWechselErlaubt: "ja" }).anbieterWechselErlaubt === false, "anbieterWechselErlaubt nur als echtes boolean");
-m.setzeBetrieb({ premiumErlaubt: true, anbieterWechselErlaubt: true });
-ok(m.anbieterWechselIstErlaubt() === true && m.eskalationErlaubt() === true, "setzeBetrieb schaltet beide Freigaben im Kern");
-m.setzeBetrieb({});
-ok(m.anbieterWechselIstErlaubt() === false, "setzeBetrieb ohne Angabe: Anbieterwechsel wieder aus");
+ok(b.herzschlagMin === m.HERZSCHLAG_STANDARD, "Leer: Standard-Herzschlag");
+const old = m.bereinigeBetrieb({ herzschlagMin: 60, premiumErlaubt: false, anbieterWechselErlaubt: false });
+ok(old.herzschlagMin === 60 && Object.keys(old).length === 2, "Fruehere Schalter in gespeicherten Daten werden ignoriert");
 ok(m.bereinigeBetrieb({ herzschlagMin: 1 }).herzschlagMin === 10, "Herzschlag unter 10 min wird auf 10 angehoben");
 ok(m.bereinigeBetrieb({ herzschlagMin: 99999 }).herzschlagMin === 1440, "Herzschlag hoechstens 24 h");
 ok(m.bereinigeBetrieb({ herzschlagMin: 0 }).herzschlagMin === 0, "Herzschlag 0 = aus bleibt erhalten");
 ok(m.bereinigeBetrieb({ herzschlagMin: 120, ruhetaktMin: 30 }).ruhetaktMin === 120, "Ruhetakt nie kuerzer als der Herzschlag");
 ok(m.bereinigeBetrieb({ herzschlagMin: 120, ruhetaktMin: 0 }).ruhetaktMin === 0, "Ruhetakt 0 = nur bei Anlass");
-ok(m.bereinigeBetrieb({ premiumErlaubt: "ja" }).premiumErlaubt === false, "premiumErlaubt nur als echtes boolean");
-ok(m.bereinigeBetrieb({ herzschlagMin: 60 }, { herzschlagMin: 30, ruhetaktMin: 300, premiumErlaubt: true, anbieterWechselErlaubt: false }).premiumErlaubt === true, "Teilaenderung behaelt die uebrigen Werte");
+ok(m.bereinigeBetrieb({ herzschlagMin: 60 }, { herzschlagMin: 30, ruhetaktMin: 300 }).ruhetaktMin === 300, "Teilaenderung behaelt die uebrigen Werte");
 ok(!("fremd" in m.bereinigeBetrieb({ fremd: 1 })), "Unbekannte Felder fallen weg");
 
 console.log(`OK — Betrieb & Premium-Eskalation: ${n} Prüfungen`);

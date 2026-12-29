@@ -1,28 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
- * Operational settings from the dashboard: heartbeat and premium escalation. HEART-BLAG — how often
- * Lukas looks on his own to see if there is something to do. In addition, it automatically wakes up
- * earlier when something moves (new response, target or approval change, several new errors —
- * autonomie-anlagen.ts), and at the times of its continuous submissions (schedule.ts). RUHETAKT —
- * how long he waits without any reason at all, until he still works. Never more kuerzer than the
- * heartbeat (otherwise ineffective, see autonomie-anschluss.ts). "Only on occasion" = 0. PREMIUM —
- * is Lukas allowed to switch to expensive models for heavy tasks? Standard off
- * (lib/lukas-core/src/model/escalation.ts).Supplier change — may this escalation go to another
- * connected provider if your own has no stronger model? Priority as in the model selection: a set
- * environment variable wins at the hoster (LUKAS_AUTONOMY_INTERVAL_MIN,
- * LUKAS_AutONOMY-MIN_PAUSE_MIN); the dashboard shows this.
+ * Operational settings from the dashboard: the heartbeat. HEARTBEAT: how often Lukas looks on his own
+ * to see if there is something to do. In addition, he wakes up earlier when something moves (new
+ * response, target or approval change, several new errors, autonomie-anlagen.ts), and at the times of
+ * his standing orders (schedule.ts). IDLE: how long he waits without any reason at all until he still
+ * works. Never shorter than the heartbeat (otherwise ineffective, see autonomie-anschluss.ts).
+ * "Only on occasion" = 0. For hard tasks Lukas always switches to the strongest connected model;
+ * there is no setting for it (lib/lukas-core/src/model/escalation.ts). Priority as in the model
+ * selection: a set environment variable wins at the hoster (LUKAS_AUTONOMY_INTERVAL_MIN,
+ * LUKAS_AUTONOMY_MIN_PAUSE_MIN); the dashboard shows this.
  */
-import { setEscalationAllowed, setProviderSwitchAllowed, premiumCandidatesNow, modelSwitchLog } from "../../../../lib/lukas-core/src/model/escalation";
+import { premiumCandidatesNow, modelSwitchLog } from "../../../../lib/lukas-core/src/model/escalation";
 
 export type Runtime = {
   /** Minutes between two heartbeats; 0 = heartbeat off. */
   herzschlagMin: number;
   /** At most, as many minutes without an occasion; 0 = only on occasion. */
   ruhetaktMin: number;
-  premiumErlaubt: boolean;
-  /** Escalation may change providers (standard: no). */
-  anbieterWechselErlaubt: boolean;
 };
 
 export const HEARTBEAT_STANDARD = 270;
@@ -30,7 +25,7 @@ export const HEARTBEAT_MIN = 10;
 export const HEARTBEAT_MAX = 24 * 60;
 export const IDLE_INTERVAL_MAX = 7 * 24 * 60;
 
-const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD, premiumErlaubt: false, anbieterWechselErlaubt: false };
+const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD };
 
 function whole(value: unknown): number | undefined {
   const n = typeof value === "string" && value.trim() ? Number(value) : value;
@@ -44,9 +39,7 @@ export function cleanRuntime(raw: unknown, basis: Runtime = STANDARD): Runtime {
   if (heart !== 0) heart = Math.min(HEARTBEAT_MAX, Math.max(HEARTBEAT_MIN, heart));
   let idle = whole(r.ruhetaktMin) ?? basis.ruhetaktMin;
   if (idle !== 0) idle = Math.min(IDLE_INTERVAL_MAX, Math.max(heart || HEARTBEAT_MIN, idle));
-  const premium = typeof r.premiumErlaubt === "boolean" ? r.premiumErlaubt : basis.premiumErlaubt;
-  const change = typeof r.anbieterWechselErlaubt === "boolean" ? r.anbieterWechselErlaubt : basis.anbieterWechselErlaubt;
-  return { herzschlagMin: heart, ruhetaktMin: idle, premiumErlaubt: premium, anbieterWechselErlaubt: change };
+  return { herzschlagMin: heart, ruhetaktMin: idle };
 }
 
 let current: Runtime = STANDARD;
@@ -55,8 +48,6 @@ const observer = new Set<() => void>();
 export function setRuntime(raw: unknown): void {
   const before = current;
   current = Object.freeze(cleanRuntime(raw, STANDARD));
-  setEscalationAllowed(current.premiumErlaubt);
-  setProviderSwitchAllowed(current.anbieterWechselErlaubt);
   if (before.herzschlagMin !== current.herzschlagMin || before.ruhetaktMin !== current.ruhetaktMin) {
     for (const f of observer) f();
   }

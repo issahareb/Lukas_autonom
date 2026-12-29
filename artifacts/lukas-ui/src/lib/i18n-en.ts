@@ -373,16 +373,12 @@ export const EN: Record<string, string> = {
   "Speichern fehlgeschlagen": "Saving failed",
 
   // Operation: Premium & Heartbeat
-  "Bei schweren Aufgaben auf Premium-Modelle wechseln": "Switch to premium models for hard tasks",
-  "Scheitert das normale Modell mehrmals, bleibt eine Antwort unfertig oder dauert eine Aufgabe sehr lange, wechselt Lukas für den Rest dieser Aufgabe auf das stärkste Modell. Premium-Modelle kosten ein Vielfaches.":
-    "If the regular model fails repeatedly, leaves an answer unfinished or a task drags on, Lukas switches to the strongest model for the rest of that task. Premium models cost several times as much.",
-  "Würde wechseln auf: {modelle}": "Would switch to: {modelle}",
-  "Auch zu einem anderen Anbieter wechseln": "Also switch to another provider",
-  "Aus: Lukas bleibt beim Anbieter des normalen Modells, deine Daten gehen an niemand Neues. Hat dieser Anbieter kein stärkeres Modell, wird nicht gewechselt.":
-    "Off: Lukas stays with the provider of the regular model, so your data goes to no one new. If that provider has no stronger model, nothing is switched.",
+  "Stärkstes Modell für schwere Aufgaben": "Strongest model for hard tasks",
+  "Kommt eine Aufgabe nicht voran, wechselt Lukas bis zu ihrem Ende auf das stärkste verbundene Modell. Es kostet ein Vielfaches.":
+    "If a task gets stuck, Lukas switches to the strongest connected model until it is done. That model costs several times as much.",
+  "Verfügbar: {modelle}": "Available: {modelle}",
   "Letzte Modellwechsel ({anzahl})": "Recent model switches ({anzahl})",
   "anderer Anbieter": "other provider",
-  "Noch kein Premium-Modell gefunden — die Modellliste wird beim nächsten Abruf geprüft.": "No premium model found yet — the model list is checked on the next refresh.",
   "Budget für selbstständige Arbeit": "Budget for autonomous work",
   "So viel darf Lukas im Monat für KI ausgeben, wenn er ohne dich arbeitet: Daueraufträge, Ziele und eigene Prüfungen. Käufe und Überweisungen gehören nicht dazu. Der Chat läuft unabhängig davon.": "What Lukas may spend on AI per month when he works without you: scheduled tasks, goals and his own reviews. Purchases and transfers are not part of it. Chat works independently.",
   "Auf diesem Server ist ein getrenntes Ausgabenkonto eingerichtet. Es gilt anstelle eines Monatsbetrags.": "A separate spending account is configured on this server. It applies instead of a monthly amount.",

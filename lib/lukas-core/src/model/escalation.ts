@@ -1,40 +1,24 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelEscalationMessages as localizedCopy } from "../locales/de.ts";
-import type { LukasProvider, ModelRoute } from "./model-router";
+import { localBaseUrl, providerAvailable, type LukasProvider, type ModelRoute } from "./model-router";
+import { checkRoute } from "./route-policy";
 import { tier, version, type AutoCatalog } from "./auto-selection";
 
 /*
- * Escalation to premium models — only if the operator allows it. The automatic choice never takes a
- * premium model (Astra, Fable, Ultra, Deep Think ...): which cost many times over. However, the
- * normal model does not manage some tasks – it fails round after round on the same tools, breaks off
- * unfinished or rotates in circles for a long time. If you want to, the dashboard unlocks then Lukas
- * switches to the strongest model of a connected provider by itself. Standard: off. Changed only for
- * the rest of this move; the next one starts again with the normal model. The change is visible in
- * the workflow. PROVIDER RESISTS: By default, the escalation remains with the provider of the normal
- * model. Data is thus never sent to a provider that the operator has not chosen for this task (data
- * protection, order processing). If this provider does not have a stronger model, it will not
- * change. The operator must allow the change to another connected provider. PROTOCOL: Each change is
- * recorded with time, reason, old and new model (last 100, visible in the dashboard). The same
- * escalation in successive rounds counts once.
+ * Escalation to the strongest model, always active. The automatic choice never takes a premium model
+ * (Astra, Fable, Ultra, Deep Think ...): they cost many times over. The normal model does not manage
+ * some tasks though: it fails round after round on the same tools, breaks off unfinished or rotates
+ * in circles for a long time. Then Lukas switches to the strongest model by itself, only for the rest
+ * of this move; the next one starts again with the normal model. The change is visible in the
+ * workflow. PROVIDER: the provider of the normal model comes first. If it has nothing stronger, the
+ * next connected provider takes over. LUKAS_MODEL_PRIVACY and LUKAS_ROUTE_POLICY still decide which
+ * providers may receive data; a refused route is never chosen. PROTOCOL: Each change is recorded with
+ * time, reason, old and new model (last 100, visible in the dashboard). The same escalation in
+ * successive rounds counts once.
  */
 
-let allowed = false;
-let providerSwitchAllowed = false;
 let candidates: Partial<Record<LukasProvider, string>> = {};
-
-export function setEscalationAllowed(value: unknown): void {
-  allowed = value === true;
-}
-export function escalationAllowed(): boolean {
-  return allowed;
-}
-export function setProviderSwitchAllowed(value: unknown): void {
-  providerSwitchAllowed = value === true;
-}
-export function providerSwitchIsAllowed(): boolean {
-  return providerSwitchAllowed;
-}
 
 export type ModelSwitch = { zeit: string; von: string; nach: string; grund: string; anbieterGewechselt: boolean };
 const LOG_MAX = 100;
@@ -121,33 +105,42 @@ export function escalationReason(s: Difficulty): string | null {
   return null;
 }
 
+/** Connected and allowed by the operator's privacy rules for this kind of data. */
+function permitted(route: ModelRoute, category: string): boolean {
+  if (!providerAvailable(route.provider)) return false;
+  try {
+    checkRoute(route, category, route.provider === "local" ? localBaseUrl() : undefined);
+    return true;
+  } catch { return false; }
+}
+
 /**
- * Premium route for a hard-looking task. Same provider (same tool format, same cache, no new data
- * recommender); another connected only if the operator has allowed the change of provider. null: not
- * allowed, no reason, no candidate or already premium.
+ * Strongest permitted route for a hard-looking task. The own provider comes first (same tool format,
+ * same cache), then the other connected ones. null: no reason, already premium or nothing stronger.
  */
-export function escalatedRoute(route: ModelRoute, s: Difficulty): ModelRoute | null {
-  if (!allowed) return null;
+export function escalatedRoute(route: ModelRoute, s: Difficulty, category = "sonstige"): ModelRoute | null {
   const reasonValue = escalationReason(s);
   if (!reasonValue) return null;
-  if (tier(route.model) === "premium") return null;
-  const spec = candidates[route.provider] ?? (providerSwitchAllowed ? Object.values(candidates)[0] : undefined);
-  if (!spec) return null;
-  const i = spec.indexOf(":");
-  const provider = spec.slice(0, i) as LukasProvider;
-  const model = spec.slice(i + 1);
-  if (provider === route.provider && model === route.model) return null;
-  if (provider !== route.provider && !providerSwitchAllowed) return null;
-  const newValue: ModelRoute = { provider, model, profile: route.profile, reason: `Eskalation (${reasonValue})` };
-  logForAgent(route, newValue, reasonValue);
-  return newValue;
+  const now = tier(route.model);
+  if (now === "premium") return null;
+  const specs = [candidates[route.provider], ...Object.entries(candidates).filter(([id]) => id !== route.provider).map(([, spec]) => spec)];
+  for (const spec of specs) {
+    if (!spec) continue;
+    const i = spec.indexOf(":");
+    const provider = spec.slice(0, i) as LukasProvider;
+    const model = spec.slice(i + 1);
+    if (provider === route.provider && model === route.model) continue;
+    // Another provider only for a real step up, never sideways.
+    if (provider !== route.provider && now === "gross" && tier(model) !== "premium") continue;
+    const newValue: ModelRoute = { provider, model, profile: route.profile, reason: `Eskalation (${reasonValue})` };
+    if (!permitted(newValue, category)) continue;
+    logForAgent(route, newValue, reasonValue);
+    return newValue;
+  }
+  return null;
 }
 
 // Preserve the existing module API for consumers.
-export { setEscalationAllowed as setzeEskalationErlaubt };
-export { escalationAllowed as eskalationErlaubt };
-export { setProviderSwitchAllowed as setzeAnbieterWechselErlaubt };
-export { providerSwitchIsAllowed as anbieterWechselIstErlaubt };
 export type { ModelSwitch as ModellWechsel };
 export { modelSwitchLog as modellWechselProtokoll };
 export { atModelSwitch as beiModellWechsel };

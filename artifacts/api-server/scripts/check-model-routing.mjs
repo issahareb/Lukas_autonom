@@ -74,10 +74,10 @@ try {
   for (const text of ["Was ist Python?", "Was bedeutet JSON?", "Erklär mir kurz Docker", "Was ist eine API?", "Was ist eine Strategie?", "Danke für den Commit!", "Danke für die Analyse!", "Wie spät ist es?", "Hallo", "Was heißt SQL?", "What is React?"]) {
     equal("Billige Frage: " + text, routeLukasModel({ userText: text }).profile, "fast");
   }
-  equal("Analyse auf Sol", routeLukasModel({ userText: "Analysiere die Ursachen und begründe deine Empfehlung" }).model, "gpt-6-sol");
-  equal("Code auf 6.1", routeLukasModel({ userText: "Fix den Fehler in router.ts" }).model, "gpt-6.1-sol");
+  equal("Analyse auf Sol", routeLukasModel({ userText: "Analysiere die Ursachen und begründe deine Empfehlung" }).model, "gpt-6.2-sol");
+  equal("Code auf Sol", routeLukasModel({ userText: "Fix den Fehler in router.ts" }).model, "gpt-6.2-sol");
   equal("FAST auf Luna", directRoute("fast").model, "gpt-6-luna");
-  equal("GENERAL auf Terra", directRoute("general").model, "gpt-5.6-terra");
+  equal("GENERAL auf Terra", directRoute("general").model, "gpt-6.1-terra");
   for (const profile of ["fast", "general", "reasoning", "code", "vision", "long_context"]) ok("Astra nur explizit: " + profile, !directRoute(profile).model.includes("astra"));
   equal("Code-Fortsetzung", routeLukasModel({ userText: "Ja, mach das", previousUserText: "Implementiere den Cache in router.ts" }).profile, "code");
   const continued = [{ role: "user", content: "Fix router.ts" }, { role: "assistant", content: "Entwurf" }, { role: "user", content: "weiter" }, { role: "user", content: "weiter" }];

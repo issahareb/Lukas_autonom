@@ -24,11 +24,11 @@ const PROFILES: ModelProfile[] = ["fast", "general", "reasoning", "code", "visio
 // via LUKAS_MODEL_REASONING.
 export const MODEL_DEFAULTS: Record<ModelProfile, string> = {
   fast: "openai:gpt-6-luna",
-  general: "openai:gpt-5.6-terra",
-  vision: "openai:gpt-5.6-terra",
-  reasoning: "openai:gpt-6-sol",
-  code: "openai:gpt-6.1-sol",
-  long_context: "openai:gpt-6.1-sol",
+  general: "openai:gpt-6.1-terra",
+  vision: "openai:gpt-6.1-terra",
+  reasoning: "openai:gpt-6.2-sol",
+  code: "openai:gpt-6.2-sol",
+  long_context: "openai:gpt-6.2-sol",
 };
 function nonEmpty(...values: Array<string | undefined>): string | undefined {
   return values.find((v) => v?.trim())?.trim();

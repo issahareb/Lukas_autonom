@@ -529,6 +529,14 @@ function rejectsStreaming(raw: string): boolean {
 export class TruncatedOutputError extends Error {
   constructor(message: string) { super(message); this.name = "AusgabeAbgeschnitten"; }
 }
+/** Finished normally, but without text and without a tool call. */
+export class EmptyAnswerError extends Error {
+  constructor(message: string) { super(message); this.name = "LeereAntwort"; }
+}
+const FINISHED = new Set(["stop", "end_turn", "completed"]);
+export function isEmptyAnswer(result: { content: string; toolCalls: unknown[]; finishReason: string | null }): boolean {
+  return !result.content.trim() && !result.toolCalls.length && FINISHED.has(String(result.finishReason ?? "").toLowerCase());
+}
 function positiveInteger(value: unknown): number | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   const n = Number(value);
@@ -685,6 +693,8 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    */
   if (!content && toolCalls.length === 0) {
     const reasonValue = response.incomplete_details?.reason ?? response.status ?? "unbekannt";
+    // Completed without a word: more output budget would not help, a second attempt usually does.
+    if (reasonValue === "completed") throw new EmptyAnswerError(localizedCopy.callOpenAiEmptyAnswer(`${input.route.model}`));
     throw new (reasonValue === "max_output_tokens" ? TruncatedOutputError : Error)(
       localizedCopy.callOpenAiModelHasNotDeliveredAnything(`${input.route.model}`, `${reasonValue}`) +
         localizedCopy.callOpenAiMaxOutputTokensHelpsBigger,
@@ -1139,9 +1149,11 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     const increased = extensionLimit(previous);
     const canRetry = !input.videoReview && !input.attemptLimit && !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
       && (!retryCap || positiveInteger(retryCap) !== undefined) && increased > previous;
+    const canAskAgain = !input.videoReview && !input.attemptLimit;
     let retrying = false;
     try {
       let result: LukasModelResult | undefined;
+      let empty = false, askedAgain = false;
       try {
         result = await calls(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start");
       } catch (err) {
@@ -1158,11 +1170,26 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
           input.signal?.throwIfAborted();
           prepared.onDelta = undefined;
           result = await calls(prepared, "stream_compatibility");
-        } else if (!(err instanceof TruncatedOutputError) || !canRetry) throw err;
+        } else if (err instanceof EmptyAnswerError && canAskAgain) empty = true;
+        else if (!(err instanceof TruncatedOutputError) || !canRetry) throw err;
       }
       input.signal?.throwIfAborted();
+      // Small models sometimes end a turn after a tool result without saying anything. Ask exactly
+      // once more, at the end of the unchanged history, so its cached beginning is read again.
+      if (empty || (result && canAskAgain && isEmptyAnswer(result))) {
+        retrying = askedAgain = true;
+        hold = undefined;
+        prepared.messages = [...prepared.messages, { role: "system", content: localizedCopy.emptyAnswerAskAgain }];
+        await fund(previous);
+        await reserveModelAttempt(route, previous, undefined, receipt => { hold = receipt; });
+        input.signal?.throwIfAborted();
+        logger.warn({ ...route }, "Empty answer, one-time repetition");
+        safe(input.onDelta)({ art: "neu" });
+        result = await calls(prepared, "leere_antwort");
+        input.signal?.throwIfAborted();
+      }
       // Empty responses and partial responses share one retry, including failures.
-      if (!result || (canRetry && isTruncated(result))) {
+      if (!result || (canRetry && !askedAgain && isTruncated(result))) {
         retrying = true;
         hold = undefined;
         await fund(increased);
