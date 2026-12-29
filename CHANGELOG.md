@@ -40,6 +40,14 @@ was a development state, including the number 1.0.0 in `package.json`.
   model. New versions appear by themselves. The settings also offer "Automatic" and "Off".
   An empty model answer is asked for once more instead of ending in an error. See
   [Model routing](docs/model-routing.md).
+- **The right model for every task.** Before each answer Lukas calculates how much model
+  the task needs. Short questions and lookups go to a small model, demanding ones to the
+  newest large family. The menu beside the chat input shows the result. See
+  [Model routing](docs/model-routing.md).
+- **Own servers for quick answers.** Add one or more servers with Ollama, vLLM, llama.cpp
+  or LM Studio under Settings. They take the small tasks first. If one is down or slow, the
+  next one or the small model of your provider answers. See
+  [Local and open models](docs/local-models.md).
 - **Motion videos from a website.** Name a company address in the chat. Lukas analyses the
   offer, writes the script, animates, adds sound and cuts an MP4 that plays in the chat.
   Only Claude Opus 5.6 or newer, or GPT Astra 6.3 or newer, may do this, and the credit
@@ -57,6 +65,8 @@ was a development state, including the number 1.0.0 in `package.json`.
 - No independent evaluation and no completed pilot yet. All published results are
   self-reported.
 - The effect of corrections on answer quality has not been measured.
+- Own servers were tested with simulated servers. Which open models answer well enough
+  has not been measured.
 - WhatsApp and phone do not store typed corrections.
 - For motion videos, code checks quotes and numbers against the website. Whether a film
   is good and every statement fair still needs your eyes.

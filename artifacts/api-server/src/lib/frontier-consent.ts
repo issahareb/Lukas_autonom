@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import type { ModelRoute } from "../../../../lib/lukas-core/src/model/model-router";
 import { escalatedRoute, escalationCause, escalationMode, escalationReason, logModelSwitch, type Difficulty, type EscalationCause } from "../../../../lib/lukas-core/src/model/escalation";
-import { frontierOptions, frontierRoute, modelName, routePermitted, type FrontierOption } from "../../../../lib/lukas-core/src/model/frontier";
+import { frontierOptions, frontierRoute, modelName, routePermitted, type FrontierModel } from "../../../../lib/lukas-core/src/model/frontier";
 
 export const FRONTIER_WAIT_MS = 120_000;
 /** A motion video has no cheaper way: without a yes there is no film, so Lukas waits longer. */
@@ -28,7 +28,7 @@ export type FrontierCard = {
   grund: EscalationCause | "video";
   /** The model at work without permission. */
   bisher: string;
-  modelle: FrontierOption[];
+  modelle: FrontierModel[];
   /** "weiter": nobody clicked in time, the normal model is working, a click still counts. */
   status: "offen" | "weiter" | "erlaubt" | "abgelehnt";
   /** Until when Lukas waits (ISO). */
@@ -112,7 +112,7 @@ export class FrontierTurn {
   }
 
   /** Show the card and wait for the click, or for two minutes, or for the end of the turn. */
-  async ask(route: ModelRoute, cause: FrontierCard["grund"], reason: string, models: FrontierOption[], ms = FRONTIER_WAIT_MS): Promise<void> {
+  async ask(route: ModelRoute, cause: FrontierCard["grund"], reason: string, models: FrontierModel[], ms = FRONTIER_WAIT_MS): Promise<void> {
     const { conversationId, send, present, waitFor, note } = this.options;
     this.asked.add(cause);
     const wait = present();

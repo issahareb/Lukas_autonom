@@ -135,6 +135,8 @@ export const modelModelClientMessages = {
   emptyAnswerAskAgain: "Deine letzte Antwort war leer. Liefere jetzt die verlangte Antwort. Stütze dich nur auf die vorliegenden Ergebnisse und sage offen, was noch fehlt oder nicht geklappt hat. Wiederhole keine Aktion, deren Ergebnis schon vorliegt.",
   openaiStreamStreamWithoutClosing: "Stream ohne Abschluss",
   openaiStreamResponseFailed: "Antwort fehlgeschlagen",
+  fastServerTooSlow: "Der eigene Server hat nicht rechtzeitig geantwortet",
+  fastServerNoUsableAnswer: "Der eigene Server hat keine brauchbare Antwort geliefert",
   callLocalLukasLocalBaseUrlNot: "LUKAS_LOCAL_BASE_URL ist nicht gesetzt",
   callLocalLocalModelDidNotDeliver: (value0: string) => `Lokales Modell hat kein JSON geliefert: ${value0}`,
   lastErrorCallNoConfiguredAchievableModel: "Kein konfiguriertes, erreichbares Modell fuer ",
@@ -143,11 +145,8 @@ export const modelModelClientMessages = {
 
 export const modelModelRouterMessages = {
   filterFallbackRoutesReplacement: "Ersatz fuer ",
+  demandReason: (kind: string): string => ({ chat: "kurzes Gespräch", question: "kurze Frage", data: "Frage zu eigenen Daten", web: "kurze Internetabfrage", text: "Text oder längeres Gespräch", effect: "Außenwirkung (Mail, Anruf, Angebot)", code: "Code", analysis: "Analyse oder Planung", long: "sehr langer Text" } as Record<string, string>)[kind] ?? kind,
   chosenInChat: "im Chat gewählt",
-  reasonRouteLukasContinuationPreviousMandate: "Fortsetzung des bisherigen Auftrags",
-  reasonRouteLukasExpenditureCurrentTask: "Aufwand der aktuellen Aufgabe",
-  routeLukasModelCurrentCodeRepoArbeit: "laufende Code-/Repo-Arbeit",
-  routeLukasModelExternalImpactMailCallOffer: "Aussenwirkung (Mail, Anruf, Angebot) — nicht das kleinste Modell",
   directModelDirectModelSupportsOpenAi: "directModel unterstuetzt nur OpenAI; directRoute/callLukasModel verwenden",
 } as const;
 

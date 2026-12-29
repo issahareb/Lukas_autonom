@@ -9,14 +9,15 @@ import { FrontierCard, frontierQuestion, type FrontierQuestion } from "./frontie
 
 const question: FrontierQuestion = {
   id: "c1", grund: "schwer", bisher: "GPT-6.1 Terra", status: "offen",
-  modelle: [{ spec: "openai:gpt-6.3-astra", name: "GPT-6.3 Astra", factor: 8 }, { spec: "anthropic:claude-opus-5-6", name: "Claude Opus 5.6" }],
+  modelle: [{ spec: "openai:gpt-6.3-astra", name: "GPT-6.3 Astra" }, { spec: "anthropic:claude-opus-5-6", name: "Claude Opus 5.6" }],
 };
 
-it("asks in plain words, shows the price and sends the chosen model with one click", async () => {
+it("asks in plain words, without a price comparison, and sends the chosen model with one click", async () => {
   const calls = serverMock(() => ({ body: { karte: { ...question, status: "erlaubt", modell: "anthropic:claude-opus-5-6" } } })), decided = vi.fn();
   render(<FrontierCard frage={question} conversationId={7} onEntschieden={decided} />);
   expect(screen.getByRole("heading")).toHaveTextContent("Darf ich dafür ein Spitzenmodell nutzen?");
-  expect(screen.getByRole("radio", { name: /GPT-6.3 Astra.*8-mal so viel wie GPT-6.1 Terra.*Empfohlen/ })).toBeChecked();
+  expect(screen.getByRole("radio", { name: /GPT-6.3 Astra.*Empfohlen/ })).toBeChecked();
+  expect(screen.queryByText(/so viel wie|Kostet mehr/)).not.toBeInTheDocument();
   expect(screen.getByText(/zwei Minuten nicht antwortest, mache ich mit GPT-6.1 Terra weiter/)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("radio", { name: /Claude Opus 5.6/ }));
   await userEvent.click(screen.getByRole("button", { name: "Für diese Aufgabe erlauben" }));

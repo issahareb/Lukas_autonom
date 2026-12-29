@@ -664,7 +664,7 @@ describe("Real chat site: navigation and input",()=>{
     sessionStorage.setItem('lukas_active_chat','51');localStorage.removeItem('lukas_chat_modell');localStorage.removeItem('lukas_chat_denken');
     const bodies:Record<string,unknown>[]=[];
     vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
-      if(String(url).endsWith('/messages')){bodies.push(JSON.parse(String(init?.body)));return new Response('data: {"savedMessageId":3}\n\ndata: {"modell":"anthropic:claude-x","denktiefe":"high"}\n\ndata: {"done":true}\n\n',{headers:{'Content-Type':'text/event-stream'}});}
+      if(String(url).endsWith('/messages')){bodies.push(JSON.parse(String(init?.body)));return new Response('data: {"savedMessageId":3}\n\ndata: {"modell":"anthropic:claude-x","denktiefe":"high","bedarf":{"art":"data","stufe":"small","punkte":1},"eigenerServer":true}\n\ndata: {"done":true}\n\n',{headers:{'Content-Type':'text/event-stream'}});}
       if(String(url).endsWith('/lukas/modelle'))return Response.json({anbieter:[
         {id:'anthropic',name:'Anthropic',verbunden:true,schluessel:'x',modelle:[{id:'claude-x',name:'Claude X',denken:['low','high']},{id:'claude-alt',name:'Claude Alt'},{id:'nur-text',name:'Nur Text',ohneWerkzeuge:true}]},
         {id:'openai',name:'OpenAI',verbunden:false,schluessel:'y',modelle:[{id:'gpt',name:'GPT'}]}]});
@@ -677,7 +677,7 @@ describe("Real chat site: navigation and input",()=>{
     expect(bodies[0]).not.toHaveProperty('modell');expect(bodies[0]).not.toHaveProperty('denktiefe');
     await user.click(await screen.findByRole('button',{name:'Modell und Denktiefe: Auto, Auto'}));
     expect(screen.getAllByRole('radio').map(r=>r.textContent)).toEqual(['Auto','Niedrig','Mittel','Hoch','Sehr hoch','Maximal']);
-    expect(await screen.findByText(/Zuletzt benutzt: Claude X · Hoch/)).toBeInTheDocument();
+    expect(await screen.findByText(/Zuletzt benutzt: Claude X · Hoch · auf deinem eigenen Server/)).toHaveTextContent('Frage zu deinen Daten: ein kleines Modell reicht');
     await user.click(screen.getByRole('button',{name:/Modell auswählen/}));
     expect(screen.queryByText('GPT')).not.toBeInTheDocument();
     expect(screen.queryByText('Nur Text')).not.toBeInTheDocument();

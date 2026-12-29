@@ -1129,7 +1129,7 @@ export const GetLukasModelleNeu = {
 export type UpdateLukasModellwahlBody = { [key: string]: unknown };
 
 /**
- * schluessel?, basisUrl? (endpoint only), bezeichnung?
+ * schluessel?, basisUrl? (endpoint and server), bezeichnung?. The ID server adds one more own server for quick answers, all other IDs replace their single connection.
  */
 export type ConnectLukasKiZugangBody = { [key: string]: unknown };
 

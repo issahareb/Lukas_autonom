@@ -3,7 +3,6 @@
 import { localBaseUrl, providerAvailable, type LukasProvider, type ModelProfile, type ModelRoute } from "./model-router";
 import { checkRoute } from "./route-policy";
 import { isChatModel, latest, tier, version } from "./auto-selection";
-import { rateFor } from "../usage/prices";
 
 /*
  * The strongest models a person can allow for a hard task. No version is written down here: a family
@@ -20,10 +19,6 @@ const FAMILIES: Array<[family: string, pattern: RegExp]> = [
   ["gemini-deep-think", /gemini.*deep-?think/i],
 ];
 export type FrontierModel = { spec: string; name: string; family: string; provider: LukasProvider };
-export type FrontierOption = FrontierModel & {
-  /** How many times the output price of the current model. Missing: one of the two prices is unknown. */
-  factor?: number;
-};
 type Catalog = Array<{ id: LukasProvider; verbunden: boolean; modelle: Array<{ id: string; name?: string; ohneWerkzeuge?: true }> }>;
 
 /** "gpt-6.3-astra" -> "GPT-6.3 Astra". A name the provider publishes wins. */
@@ -71,9 +66,9 @@ export function frontierRoute(spec: string, profile: ModelProfile, reason: strin
 
 /** Connected, and the operator's privacy rules let this kind of data go there. */
 export function routePermitted(route: ModelRoute, category: string): boolean {
-  if (!providerAvailable(route.provider)) return false;
+  if (!route.base && !providerAvailable(route.provider)) return false;
   try {
-    checkRoute(route, category, route.provider === "local" ? localBaseUrl() : undefined);
+    checkRoute(route, category, route.provider === "local" ? route.base ?? localBaseUrl() : undefined);
     return true;
   } catch { return false; }
 }
@@ -91,38 +86,13 @@ function atLeast(model: string, minimum: number[]): boolean {
  * What a person can choose from for this task. The provider already in use comes first: the task data
  * stays there. Empty when a frontier model is already at work or none is connected and permitted.
  */
-export function frontierOptions(route: ModelRoute, category: string, only?: Record<string, number[]>): FrontierOption[] {
+export function frontierOptions(route: ModelRoute, category: string, only?: Record<string, number[]>): FrontierModel[] {
   const spec = `${route.provider}:${route.model}`;
   if (!only && current.some((m) => m.spec === spec)) return [];
-  const base = rateFor(route);
   return current
     .filter((m) => !only || (Object.hasOwn(only, m.family) && atLeast(m.spec.slice(m.spec.indexOf(":") + 1), only[m.family])))
     .filter((m) => routePermitted(frontierRoute(m.spec, route.profile, ""), category))
     // Same size under another name is not a step up.
     .filter((m) => only || tier(m.spec) === "premium" || tier(route.model) !== "gross")
-    .map((m) => {
-      const own = rateFor(frontierRoute(m.spec, route.profile, ""));
-      const factor = base.basis !== "fallback" && own.basis !== "fallback" && base.rate.output > 0
-        ? Math.round(own.rate.output / base.rate.output * 10) / 10 : undefined;
-      return factor === undefined ? m : { ...m, factor };
-    })
     .sort((a, b) => Number(b.provider === route.provider) - Number(a.provider === route.provider));
-}
-
-const DEMAND = /\b(?:komplex\w*|gründlich\w*|ausführlich\w*|umfassend\w*|tiefgehend\w*|detaillierte?[rsn]?|strategie\w*|architektur\w*|gesamtkonzept|businessplan|gutachten|beweis\w*|migration\w*|migrier\w*|refactor\w*|von grund auf|complex|thorough\w*|in[- ]depth|comprehensive|architecture|strategy|from scratch|prove|proof|end[- ]to[- ]end)\b/gi;
-const PRODUCT = /\b(?:programmier|entwickel|entwickl|bau|implementier|erstell|build|develop|implement|creat)\w*\b[^.!?\n]{0,90}\b(?:web-?app|app|plattform|platform|software|system|online-?shop|shop|anwendung|application|backend|compiler|engine)\b/i;
-const EXPLICIT = /\b(?:(?:sehr |richtig |ziemlich |echt )?(?:schwere?|schwierige?|knifflige?)[rsn]? (?:aufgabe|problem|fall)|(?:hard|difficult|tricky) (?:task|problem)|(?:bestes?|beste[ns]?|stärkste[ns]?|staerkste[ns]?|best|strongest) (?:ki-?)?modell?|frontier|premium-?modell?)\b/i;
-
-/**
- * Does the wording alone already describe a hard task? Deliberately strict: a card on every second
- * message would be clicked away unread. Everything else shows itself while working (escalation.ts).
- */
-export function looksHard(text: string, profile: ModelProfile): boolean {
-  if (EXPLICIT.test(text)) return true;
-  if (!["code", "reasoning", "long_context"].includes(profile)) return false;
-  const demands = new Set((text.match(DEMAND) ?? []).map((word) => word.toLowerCase().slice(0, 7))).size;
-  const parts = (text.match(/^\s*(?:[-*•]|\d{1,2}[.)])\s+\S/gm) ?? []).length;
-  const score = 1 + (demands ? 2 : 0) + (demands > 1 ? 1 : 0) + (PRODUCT.test(text) ? 2 : 0) +
-    (parts >= 3 ? 1 : 0) + (text.length >= 400 ? 1 : 0) + (text.length >= 1500 ? 1 : 0);
-  return score >= 4;
 }

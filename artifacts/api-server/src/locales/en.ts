@@ -30,6 +30,23 @@ export const libActionReceiptsMessages = {
   correctionHintCorrectAnswerDescribeWhatOpen: "Correct the answer. Describe what is open or unclear. Don't re-execute if the outcome is uncertain.",
 } as const satisfies { [K in keyof typeof import("./de").libActionReceiptsMessages]: typeof import("./de").libActionReceiptsMessages[K] extends string ? string : typeof import("./de").libActionReceiptsMessages[K] };
 
+export const libOwnServersMessages = {
+  notReachable: "Not responding right now. The other models take over until it does.",
+  contextTooSmall: (tokens: string) => `The context window of ${tokens} tokens is too small. Lukas needs at least 16,000, in Ollama for example OLLAMA_CONTEXT_LENGTH=32768.`,
+  noToolModel: "No model on this server can use tools. Qwen3 or Mistral Small are suitable, for example.",
+  resting: "Did not answer in time recently and is taking a short break.",
+  blockedByRules: "The privacy or budget rules of this installation do not allow own servers.",
+  unencrypted: "The connection is not encrypted. Use https or a private network (VPN).",
+  addressNeeded: "Please enter the address of the server, for example https://ai.mycompany.com or http://10.0.0.5:11434",
+  placeholder: "This looks like a placeholder, not a real key.",
+  vaultMissing: "Keys can only be saved once LUKAS_TRESOR_SCHLUESSEL is set.",
+  alreadyThere: "This server is already configured at the host.",
+  tooMany: (count: string) => `More than ${count} servers are not possible.`,
+  keyRejected: "The server rejects the key.",
+  noAnswer: "The server does not respond. Check address, port and network.",
+  noModel: "No language model is loaded on this server yet.",
+} as const satisfies { [K in keyof typeof import("./de").libOwnServersMessages]: typeof import("./de").libOwnServersMessages[K] extends string ? string : typeof import("./de").libOwnServersMessages[K] };
+
 export const libAiCredentialsMessages = {
   modelsRetrieveProviderRejectsKeyInvalidWithout: "The provider rejects the key (invalid or without authorization).",
   modelsRetrieveProviderReportsTooManyRequests: "The provider reports too many requests or no credit.",
@@ -2331,6 +2348,7 @@ export const libSelfImageMessages = {
   selfImageWriteAnswerTaskRouterDials: (value0: string, value1: string, value2: string) => `- You write this answer with ${value0}: ${value1} (task: ${value2}).The router dials for each message; tool rounds can use a different profile.`,
   selfImageModelsPerTask: "- Models per task: ",
   selfImageConnectedVendorsIfOneModel: (value0: string) => `- Connected vendors: ${value0}. If one model fails, a replacement model jumps in.`,
+  selfImageOwnServers: (count: number, models: string, resting: number) => `- Own servers for short questions and lookups: ${count} (${models})${resting ? `, currently not usable: ${resting}` : ""}. Larger tasks go to the models above.`,
   selfImageChangeChoiceDashboardUnderSettings: "- Change the choice in the dashboard under Settings → Models; API keys are located at the hoster.",
   selfImageVersionHostRunsSinceNode: (value0: string, value1: string, value2: string, value3: string) => `- Version: ${value0}; Host: ${value1}; runs since ${value2}; Node ${value3}.`,
 } as const satisfies { [K in keyof typeof import("./de").libSelfImageMessages]: typeof import("./de").libSelfImageMessages[K] extends string ? string : typeof import("./de").libSelfImageMessages[K] };

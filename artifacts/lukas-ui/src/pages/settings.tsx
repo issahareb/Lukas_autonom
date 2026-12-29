@@ -11,6 +11,7 @@ import { Page, Card, Error as ErrorValue } from "@/components/page";
 import { MemoryImport } from "@/components/memory-import";
 import { ModelSelection } from "@/components/model-selection";
 import { AiConnect } from "@/components/connect-ai";
+import { OwnServers } from "@/components/own-servers";
 import { LanguageSelect } from "@/components/language-select";
 import { useLanguage, useT } from "@/lib/i18n";
 import { HeartbeatSetting, FrontierSetting } from "@/components/runtime-settings";
@@ -120,6 +121,8 @@ export default function Settings() {
         </Card>
 
         <AiConnectionsCard />
+
+        <Card><OwnServers /></Card>
 
         <Card>
           <ModelSelection />

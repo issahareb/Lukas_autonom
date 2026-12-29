@@ -80,7 +80,7 @@ export function premiumCandidatesNow(): Partial<Record<LukasProvider, string>> {
 }
 
 export type Difficulty = {
-  /** The task itself already describes hard work (frontier.ts, looksHard). */
+  /** The task itself already needs the top level (task-demand.ts). */
   schwer?: boolean;
   /** Rounds in a row in which tools failed. */
   fehlrunden?: number;
@@ -94,6 +94,37 @@ export const ESCALATION_FROM_FAILED_ROUNDS = 2;
 export const ESCALATION_FROM_ROUND = 25;
 
 export type EscalationCause = "schwer" | "fehlrunden" | "unfertig" | "lang";
+/**
+ * First the larger normal model, then the question for a frontier one. A task that looked small and
+ * gets stuck was estimated too low: the large model of the provider takes over for the rest of the
+ * turn and starts with a clean slate. Only if that one gets stuck too, a frontier model comes up.
+ */
+export class ModelSteps {
+  private raised?: Required<Pick<Difficulty, "fehlrunden" | "weiterHinweise" | "runde">>;
+
+  next(routeFor: (stuck: boolean) => ModelRoute, now: Difficulty): { route: ModelRoute; difficulty: Difficulty; raised: boolean } {
+    const seen = { fehlrunden: now.fehlrunden ?? 0, weiterHinweise: now.weiterHinweise ?? 0, runde: now.runde ?? 0 };
+    if (this.raised) {
+      // A round that worked resets the count of failures.
+      this.raised.fehlrunden = Math.min(this.raised.fehlrunden, seen.fehlrunden);
+      return {
+        route: routeFor(true), raised: false,
+        difficulty: { schwer: now.schwer, fehlrunden: seen.fehlrunden - this.raised.fehlrunden, weiterHinweise: seen.weiterHinweise - this.raised.weiterHinweise, runde: seen.runde - this.raised.runde },
+      };
+    }
+    const route = routeFor(false);
+    if (escalationCause({ ...now, schwer: false })) {
+      const larger = routeFor(true);
+      if (larger.provider !== route.provider || larger.model !== route.model) {
+        this.raised = seen;
+        logModelSwitch(route, larger, escalationReason({ ...now, schwer: false }) ?? "");
+        return { route: larger, difficulty: { schwer: now.schwer }, raised: true };
+      }
+    }
+    return { route, difficulty: now, raised: false };
+  }
+}
+
 /** What makes this task hard, or null while it is not (yet). */
 export function escalationCause(s: Difficulty): EscalationCause | null {
   if ((s.fehlrunden ?? 0) >= ESCALATION_FROM_FAILED_ROUNDS) return "fehlrunden";

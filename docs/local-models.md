@@ -4,7 +4,46 @@ Lukas was hanging on an account: everything went to OpenAI. He can now use any m
 
 The code doesn't know a single model name for that. It knows an address.
 
-## Switch on
+There are two ways, and they can be combined:
+
+| You want | Use |
+|---|---|
+| short questions and lookups on one or more own servers, everything else as before | **Own servers for quick answers** (next section) |
+| a fixed task or everything on one open model | `LUKAS_LOCAL_BASE_URL` (from "One endpoint for chosen tasks") |
+
+## Own servers for quick answers
+
+Lukas calculates for every message how much model it needs ([Model routing](model-routing.md)). What a small model can do goes to your servers: "How much revenue did we make this month?", "Which appointments do I have on Friday?", a quick web lookup, small talk. If a server is down or too slow, the next one takes over, then the small model of your provider.
+
+**1. Prepare the server.** With Ollama on a machine with a graphics card:
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen3:8b
+```
+
+Set these two for the Ollama service and restart it:
+
+```
+OLLAMA_CONTEXT_LENGTH=32768   # the preset window can be too small for instructions, tools and conversation
+OLLAMA_KEEP_ALIVE=-1          # keep the model in memory, otherwise the first answer waits for loading
+```
+
+The model must be able to call tools. Lukas skips models that cannot and models with a window under 16,000 tokens. As a rough guide with this window: `qwen3:8b` for a graphics card with 12 GB, `qwen3:14b` for 16 GB, `mistral-small` for 24 GB. We have tested the connection with simulated servers, not yet the answers of each model. Try your usual questions before you rely on it.
+
+**2. Make it reachable, but not for everybody.** An open port on the internet gives strangers your computing power and lets others read along. Use a private network such as Tailscale or WireGuard, or a reverse proxy with https and a key. The settings page warns about an address without encryption.
+
+**3. Add it.** Open **Settings → Own servers for quick answers**, enter the address and, if needed, the key. Lukas asks the server for its models first and stores the key encrypted. The host can set the same without the dashboard:
+
+```
+LUKAS_FAST_SERVERS=https://gpu1.example.com,http://100.101.1.2:11434
+LUKAS_FAST_SERVER_KEYS=key-of-the-first-server,
+LUKAS_FAST_SERVER_WAIT_MS=15000
+```
+
+The keys are in the same order as the addresses. Leave a place empty for a server without a key.
+
+## One endpoint for chosen tasks
 
 Two variables, nothing more:
 

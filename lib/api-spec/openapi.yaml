@@ -724,7 +724,7 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: 'zugaenge, vorlagen, tresor' }
+        "200": { description: 'zugaenge, vorlagen, tresor, server [{ id, name, adresse, quelle, erreichbar, modelle, hinweis? }]' }
         "401": { description: "Sign-in required" }
   /lukas/ki/zugaenge/{id}:
     put:
@@ -737,12 +737,12 @@ paths:
         - in: path
           name: id
           required: true
-          schema: { type: string, enum: [openai, anthropic, google, openrouter, endpunkt] }
+          schema: { type: string, enum: [openai, anthropic, google, openrouter, endpunkt, server] }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: "schluessel?, basisUrl? (endpoint only), bezeichnung?" }
+            schema: { type: object, description: "schluessel?, basisUrl? (endpoint and server), bezeichnung?. The ID server adds one more own server for quick answers, all other IDs replace their single connection." }
       responses:
         "200": { description: "Same as GET plus the model count" }
         "400": { description: "Placeholder, wrong provider, rejected credentials or missing vault" }
@@ -750,7 +750,7 @@ paths:
     delete:
       operationId: disconnectLukasKiZugang
       tags: [lukas]
-      summary: "Disconnect a dashboard credential without changing host variables"
+      summary: "Disconnect a dashboard credential or remove an own server (server-xxxxxxxx) without changing host variables"
       security:
         - LukasBearer: []
       parameters:
@@ -3608,7 +3608,7 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
-        "200": { description: "karte: null or { id, grund, bisher, modelle [{ spec, name, factor? }], status, bis, modell? }" }
+        "200": { description: "karte: null or { id, grund, bisher, modelle [{ spec, name }], status, bis, modell? }" }
         "400": { description: "Invalid ID" }
         "401": { description: "Sign-in required" }
     post:

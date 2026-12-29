@@ -55,7 +55,7 @@ m.setFrontierModels(m.frontierModels(today));
 const terra = { provider: "openai", model: "gpt-6.1-terra", profile: "general", reason: "test" };
 const options = m.frontierOptions(terra, "chat");
 assert.deepEqual(options.map(o => o.name), ["GPT-6.3 Astra", "Claude Fable 5.2", "Claude Opus 5.6"]);
-assert.ok(options.every(o => o.factor > 1), "the price compared with the normal model is known");
+assert.ok(options.every(o => !("factor" in o)), "no price comparison on the card");
 const sonnet = { ...terra, provider: "anthropic", model: "claude-sonnet-5-6" };
 assert.equal(m.frontierOptions(sonnet, "chat")[0].provider, "anthropic", "the provider already in use comes first");
 assert.deepEqual(m.frontierOptions({ ...terra, model: "gpt-6.3-astra" }, "chat"), [], "a frontier model is already at work");
@@ -65,16 +65,6 @@ delete process.env.LUKAS_ROUTE_POLICY;
 const video = { opus: [5, 6], astra: [6, 3] };
 assert.deepEqual(m.frontierOptions(terra, "chat", video).map(o => o.name), ["GPT-6.3 Astra", "Claude Opus 5.6"], "a job can name families and a minimum version");
 assert.deepEqual(m.frontierOptions(terra, "chat", { opus: [5, 7] }), [], "an older version is not enough");
-
-// --- When is a task hard enough to ask? ---
-for (const text of ["Wie wird das Wetter morgen?", "Danke dir!", "Fasse diese E-Mail kurz zusammen.", "Schreib eine freundliche Antwort an den Kunden.",
-  "Kannst du den Termin auf Dienstag legen?", "Behebe den Tippfehler in der README.", "What does this error mean?"])
-  assert.equal(m.looksHard(text, "code"), false, text);
-for (const text of ["Entwickle eine komplette Web-App für Terminbuchung mit umfassender Architektur und Tests.",
-  "Das ist eine schwere Aufgabe: finde heraus, warum die Buchungen doppelt ankommen.",
-  "Nimm dafür das stärkste Modell.", "Build a booking platform from scratch with a thorough migration plan."])
-  assert.equal(m.looksHard(text, "code"), true, text);
-assert.equal(m.looksHard("Entwickle eine komplette Web-App mit umfassender Architektur.", "fast"), false, "quick questions never ask");
 
 // --- The question ---
 let conversation = 100;

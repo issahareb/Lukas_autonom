@@ -14,7 +14,7 @@ export type FrontierQuestion = {
   /** The model that works without permission. */
   bisher: string;
   /** Newest frontier models of the connected providers, best match first. */
-  modelle: Array<{ spec: string; name: string; factor?: number }>;
+  modelle: Array<{ spec: string; name: string }>;
   status: "offen" | "weiter" | "erlaubt" | "abgelehnt";
   modell?: string;
 };
@@ -31,7 +31,7 @@ export function frontierQuestion(value: unknown): FrontierQuestion | null {
 export function FrontierCard({ frage: question, conversationId, onEntschieden: onDecided, onSichtbar: onVisible }: {
   frage: FrontierQuestion; conversationId: number; onEntschieden: (question: FrontierQuestion) => void; onSichtbar?: () => void;
 }) {
-  const { t, locale } = useLanguage();
+  const { t } = useLanguage();
   const [picked, setPicked] = useState(question.modelle[0].spec);
   const [sending, setSending] = useState<"ja" | "nein" | null>(null);
   const [error, setError] = useState("");
@@ -69,8 +69,6 @@ export function FrontierCard({ frage: question, conversationId, onEntschieden: o
     lang: t("This takes longer than expected with {model}. May I use a frontier model?", names),
     video: t("I need a frontier model for the video. Which one may I use?"),
   }[question.grund] ?? t("This is a demanding task. May I use a frontier model for it?");
-  const price = (factor?: number) => factor && factor > 1
-    ? t("About {n} times the price of {model}", { n: factor.toLocaleString(locale), ...names }) : t("Costs more than {model}", names);
 
   return (
     <section className="frage-karte" aria-label={heading} aria-busy={!!sending}>
@@ -80,7 +78,7 @@ export function FrontierCard({ frage: question, conversationId, onEntschieden: o
         {question.modelle.map((m, i) => (
           <button key={m.spec} type="button" role="radio" aria-checked={picked === m.spec} disabled={!!sending} onClick={() => setPicked(m.spec)}>
             <span className="frage-nummer">{picked === m.spec ? <Check aria-hidden="true" /> : i + 1}</span>
-            <span className="frage-wort"><b>{m.name}</b><small>{price(m.factor)}</small></span>
+            <span className="frage-wort"><b>{m.name}</b></span>
             {i === 0 && question.modelle.length > 1 && <em>{t("Recommended")}</em>}
           </button>
         ))}

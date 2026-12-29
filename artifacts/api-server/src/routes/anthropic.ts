@@ -15,7 +15,7 @@ import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot,latestInput} from "../lib/child-results";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { isFailure } from "../lib/tool-result";
-import { looksHard } from "../../../../lib/lukas-core/src/model/frontier";
+import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
 import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
 import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
@@ -47,7 +47,7 @@ import { checkedInline, CHUNKED_VIDEO, videoBytes } from "../lib/attachment-vide
 import { markCurrentInput } from "../lib/memory-evidence";
 import { operatorName } from "../lib/operator";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
-import { chosenRoute, isTaskContinuation, routeLukasModel, directRoute, profileField, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
+import { chosenRoute, demandOf, isTaskContinuation, routeLukasModel, directRoute, profileField, previousRoutingTask, activeRoutingTask, type RouteInput } from "../lib/ai/model-router";
 import { isEffort } from "../../../../lib/lukas-core/src/model/reasoning";
 import { isModelSpec } from "../../../../lib/lukas-core/src/model/model-selection";
 import { providerConnected } from "../lib/model-catalog";
@@ -602,15 +602,16 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const approved = await approvedCall(req.body.freigabe, convId);
     if (approved) offeredTools = mergeDiscoveredTools(offeredTools, await allLukasTools(undefined, [approved.tool]), blockedTools);
     /** The task sets the profile. A model chosen by hand replaces only the model. */
-    const routeNow = (iteration: number) => {
-      const route = routeLukasModel({
-        userText: routingInput,
-        previousUserText: routingTask,
-        hasAttachments: pendingAttachments.length > 0 || imagesSeen,
-        attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
-        usedTools,
-        iteration,
-      });
+    const routeInput = (iteration: number, stuck = false): RouteInput => ({
+      userText: routingInput,
+      previousUserText: routingTask,
+      hasAttachments: pendingAttachments.length > 0 || imagesSeen,
+      attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
+      usedTools, iteration, stuck,
+      quick: { category: "chat", conversation: String(convId) },
+    });
+    const routeNow = (iteration: number, stuck = false) => {
+      const route = routeLukasModel(routeInput(iteration, stuck));
       return videoRoute ?? (chosenModel ? chosenRoute(chosenModel, route.profile) : route);
     };
     const depth = () => fixedEffort ? { fixedEffort }
@@ -631,7 +632,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         send({ denken: text });
       },
     });
-    const hardTask = askFrontier && !approved && looksHard(routingTask, routeNow(1).profile);
+    const hardTask = askFrontier && !approved && demandOf(routeInput(1)).level === "top";
+    const steps = new ModelSteps();
+    let raisedModel = false;
+    const demandForDisplay = (input: RouteInput) => { const { kind, level, points } = demandOf(input); return { art: kind, stufe: level, punkte: points }; };
     while (loop.canContinue() && !stoppedValue()) {
       if (req.body.freigabe != null && !approved) {
         lastRound = language === "en" ? "Approval unavailable. Check the action history before retrying."
@@ -640,10 +644,13 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         break;
       }
       const iteration = loop.nextRound();
-      const route = routeNow(iteration);
-      // Hard task: a frontier model for the rest of the train, if the operator allows it.
-      const premium = askFrontier
-        ? await turn.route(route, { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration }) : null;
+      // Stuck: first the larger normal model, then a frontier model for the rest of the turn, if the
+      // operator allows it.
+      const { route, difficulty, raised } = steps.next((stuck) => routeNow(iteration, stuck),
+        { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
+      raisedModel ||= raised;
+      if (raised) logger.info({ conversationId: convId, model: route.model }, "Estimated too low, the larger model continues");
+      const premium = askFrontier ? await turn.route(route, difficulty) : null;
       if (stoppedValue()) break;
       const roundsRoute = premium ?? route;
       currentRoute = roundsRoute;
@@ -694,6 +701,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (!replay) send({
         modell: `${used.provider}:${used.model}`, denktiefe: requestEffort({ route: used, ...depth() }) ?? null,
         auto: { modell: !chosenModel, denktiefe: !fixedEffort },
+        ...(chosenModel || videoRoute || premium ? {} : { bedarf: demandForDisplay(routeInput(iteration, raisedModel)) }),
+        ...(used.base ? { eigenerServer: true } : {}),
       });
 
       loop.recordUsage(result.usage);

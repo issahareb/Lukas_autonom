@@ -30,6 +30,23 @@ export const libActionReceiptsMessages = {
   correctionHintCorrectAnswerDescribeWhatOpen: "Korrigiere die Antwort. Beschreibe, was offen oder unklar ist. Bei ungewissem Ausgang nicht erneut ausführen.",
 } as const;
 
+export const libOwnServersMessages = {
+  notReachable: "Antwortet gerade nicht. Bis dahin übernehmen die anderen Modelle.",
+  contextTooSmall: (tokens: string) => `Das Kontextfenster ist mit ${tokens} Token zu klein. Lukas braucht mindestens 16.000, bei Ollama zum Beispiel OLLAMA_CONTEXT_LENGTH=32768.`,
+  noToolModel: "Kein Modell auf diesem Server kann Werkzeuge benutzen. Geeignet sind zum Beispiel Qwen3 oder Mistral Small.",
+  resting: "Hat zuletzt nicht rechtzeitig geantwortet und pausiert kurz.",
+  blockedByRules: "Die Datenschutz- oder Budgetregeln dieses Servers lassen eigene Server nicht zu.",
+  unencrypted: "Die Verbindung ist unverschlüsselt. Nutze https oder ein privates Netz (VPN).",
+  addressNeeded: "Bitte gib die Adresse des Servers an, zum Beispiel https://ki.meinefirma.de oder http://10.0.0.5:11434",
+  placeholder: "Das sieht nach einem Platzhalter aus, nicht nach einem echten Schlüssel.",
+  vaultMissing: "Schlüssel lassen sich erst speichern, wenn LUKAS_TRESOR_SCHLUESSEL gesetzt ist.",
+  alreadyThere: "Dieser Server ist bereits beim Hoster eingetragen.",
+  tooMany: (count: string) => `Mehr als ${count} Server sind nicht möglich.`,
+  keyRejected: "Der Server lehnt den Schlüssel ab.",
+  noAnswer: "Der Server antwortet nicht. Prüfe Adresse, Port und Netzwerk.",
+  noModel: "Auf dem Server ist noch kein Sprachmodell geladen.",
+} as const;
+
 export const libAiCredentialsMessages = {
   modelsRetrieveProviderRejectsKeyInvalidWithout: "Der Anbieter lehnt den Schlüssel ab (ungültig oder ohne Berechtigung).",
   modelsRetrieveProviderReportsTooManyRequests: "Der Anbieter meldet zu viele Anfragen oder kein Guthaben. Später erneut versuchen.",
@@ -2283,6 +2300,7 @@ export const libSelfImageMessages = {
   selfImageWriteAnswerTaskRouterDials: (value0: string, value1: string, value2: string) => `- Diese Antwort schreibst du mit ${value0}:${value1} (Aufgabe: ${value2}). Der Router wählt je Nachricht neu; Werkzeugrunden können ein anderes Profil nutzen.`,
   selfImageModelsPerTask: "- Modelle je Aufgabe: ",
   selfImageConnectedVendorsIfOneModel: (value0: string) => `- Verbundene Anbieter: ${value0}. Fällt ein Modell aus, springt ein Ersatzmodell ein.`,
+  selfImageOwnServers: (count: number, models: string, resting: number) => `- Eigene Server für kurze Fragen und Abfragen: ${count} (${models})${resting ? `, davon gerade nicht nutzbar: ${resting}` : ""}. Größere Aufgaben gehen an die Modelle oben.`,
   selfImageChangeChoiceDashboardUnderSettings: "- Ändern lässt sich die Wahl im Dashboard unter Einstellungen → Modelle; API-Schlüssel liegen beim Hoster.",
   selfImageVersionHostRunsSinceNode: (value0: string, value1: string, value2: string, value3: string) => `- Version: ${value0}; Host: ${value1}; läuft seit ${value2}; Node ${value3}.`,
 } as const;

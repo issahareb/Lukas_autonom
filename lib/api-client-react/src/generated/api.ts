@@ -3471,7 +3471,7 @@ export function useGetLukasKiZugaenge<TData = Awaited<ReturnType<typeof getLukas
 
 
 
-export const getConnectLukasKiZugangUrl = (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt',) => {
+export const getConnectLukasKiZugangUrl = (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt' | 'server',) => {
 
 
 
@@ -3482,7 +3482,7 @@ export const getConnectLukasKiZugangUrl = (id: 'openai' | 'anthropic' | 'google'
 /**
  * @summary Verify a key or endpoint with the provider before storing encrypted credentials
  */
-export const connectLukasKiZugang = async (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt',
+export const connectLukasKiZugang = async (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt' | 'server',
     connectLukasKiZugangBody: ConnectLukasKiZugangBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
@@ -3544,7 +3544,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ConnectLukasKiZugangMutationResult = NonNullable<Awaited<ReturnType<typeof connectLukasKiZugang>>>
     export type ConnectLukasKiZugangMutationBody = BodyType<ConnectLukasKiZugangBody>
     export type ConnectLukasKiZugangMutationError = ErrorType<void>
-    export type ConnectLukasKiZugangMutationVariables = {id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt';data: BodyType<ConnectLukasKiZugangBody>}
+    export type ConnectLukasKiZugangMutationVariables = {id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt' | 'server';data: BodyType<ConnectLukasKiZugangBody>}
 
     /**
  * @summary Verify a key or endpoint with the provider before storing encrypted credentials
@@ -3569,7 +3569,7 @@ export const getDisconnectLukasKiZugangUrl = (id: string,) => {
 }
 
 /**
- * @summary Disconnect a dashboard credential without changing host variables
+ * @summary Disconnect a dashboard credential or remove an own server (server-xxxxxxxx) without changing host variables
  */
 export const disconnectLukasKiZugang = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -3621,7 +3621,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DisconnectLukasKiZugangMutationVariables = {id: string}
 
     /**
- * @summary Disconnect a dashboard credential without changing host variables
+ * @summary Disconnect a dashboard credential or remove an own server (server-xxxxxxxx) without changing host variables
  */
 export const useDisconnectLukasKiZugang = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasKiZugang>>, TError,DisconnectLukasKiZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

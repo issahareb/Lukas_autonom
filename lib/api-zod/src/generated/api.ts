@@ -608,18 +608,18 @@ export const GetLukasKiZugaengeResponse = zod.unknown()
  * @summary Verify a key or endpoint with the provider before storing encrypted credentials
  */
 export const ConnectLukasKiZugangParams = zod.object({
-  "id": zod.enum(['openai', 'anthropic', 'google', 'openrouter', 'endpunkt'])
+  "id": zod.enum(['openai', 'anthropic', 'google', 'openrouter', 'endpunkt', 'server'])
 })
 
 export const ConnectLukasKiZugangBody = zod.looseObject({
 
-}).describe('schluessel?, basisUrl? (endpoint only), bezeichnung?')
+}).describe('schluessel?, basisUrl? (endpoint and server), bezeichnung?. The ID server adds one more own server for quick answers, all other IDs replace their single connection.')
 
 export const ConnectLukasKiZugangResponse = zod.unknown()
 
 
 /**
- * @summary Disconnect a dashboard credential without changing host variables
+ * @summary Disconnect a dashboard credential or remove an own server (server-xxxxxxxx) without changing host variables
  */
 export const DisconnectLukasKiZugangParams = zod.object({
   "id": zod.coerce.string()

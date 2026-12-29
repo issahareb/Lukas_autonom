@@ -654,7 +654,7 @@ export default function Chat() {
             const frage = frontierQuestion(parsed.frontier);
             if (frage) setFrontier({ chat: activeId, frage });
           }
-          if (parsed.modell) setUsedModel({ modell: String(parsed.modell), denktiefe: (parsed.denktiefe as UsedModel["denktiefe"]) ?? null });
+          if (parsed.modell) setUsedModel({ modell: String(parsed.modell), denktiefe: (parsed.denktiefe as UsedModel["denktiefe"]) ?? null, bedarf: parsed.bedarf as UsedModel["bedarf"], eigenerServer: parsed.eigenerServer === true });
           if (parsed.delta) {
             if (!reply) history = withPhase(history, "schreiben");
             verified = false;
