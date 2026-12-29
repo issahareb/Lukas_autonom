@@ -32,3 +32,19 @@ node --test scripts/comfy-import/test-api.mjs
 node scripts/comfy-import/test-flow.mjs
 (cd artifacts/lukas-ui && ../../node_modules/.bin/vitest run src/components/model-import.test.tsx src/pages/chat-flow.test.tsx)
 ```
+
+## Bildstudio direkt auf dem Pod
+
+Das Dashboard kann das L.U.K.A.S.-Bildstudio in einem eigenen Tab auf dem angemeldeten Pod öffnen. Beide Anwendungen haben getrennte Ursprünge. Die Cloud-App speichert die beim Öffnen bestätigte Pod-ID nur im Browser. Sie erhält weder das Pod-Passwort noch Bildtexte, Referenzbilder, Ergebnisse oder Workflow-Daten. Für die Bildoberfläche ist keine laufende Importkopplung erforderlich.
+
+Voraussetzung ist ein vertrauenswürdiger Pod mit geschütztem ComfyUI-Webzugang auf Port 8188. Die vier statischen Dateien aus dem Unterordner studio gemeinsam als neues Verzeichnis lukas-studio-v1 im aktiven statischen Webverzeichnis von ComfyUI bereitstellen. Bereits vorhandene Dateien unverändert lassen. Prüfen, dass der Server ohne Anmeldung den Zugriff verweigert und nach Anmeldung die Originaldateien ausliefert. Bei einem Containerwechsel oder nach einer Neuinstallation der ComfyUI-Oberfläche muss der Ordner gegebenenfalls erneut bereitgestellt werden. Keine zusätzliche öffentliche Schnittstelle öffnen.
+
+Im Dashboard „Bildstudio auf RunPod“ auswählen, die eigene Pod-ID bestätigen und „Bildstudio öffnen“ antippen. Vor der Anmeldung die Zieldomain mit dem eigenen RunPod-Konto vergleichen. Das Studio verwendet die vorhandene Browser-Anmeldung des Pods. Keine Passwörter in Links oder in den Chat einfügen. Der Pod kann Bildtexte und Dateien im Eingangs- und Ausgabeordner, in PNG-Metadaten und im Verlauf speichern. Die Exportfunktion erstellt eine neue PNG-Datei aus den Bildpunkten. Die Hardware- und Modellkosten des Pods bleiben vom Dashboard unabhängig.
+
+Das Studio ermittelt vollständige Pakete anhand der erwarteten Dateinamen in den Modelllisten der Loader. Der Importer übernimmt die Integritätsprüfung. Bei einem Modellwechsel lädt ComfyUI die Gewichte erst mit dem nächsten Auftrag. Qwen unterstützt bis zu drei Referenzen, andere Profile verwenden eine Vorlage für Bild-zu-Bild über den VAE. Den Auftrag erst nach Kontrolle des Textes und der Modellwahl starten. Bei unterbrochenem Abruf „Ergebnis abrufen“ wählen. Es erfolgt keine automatische Wiederholung der Generierung.
+
+Der Offline-Test im Projektstamm verwendet einen bereits vorhandenen Playwright-Browser und simulierte Antworten.
+
+```sh
+node scripts/comfy-import/test-studio.mjs
+```
