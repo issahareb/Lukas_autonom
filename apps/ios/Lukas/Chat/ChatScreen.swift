@@ -105,7 +105,7 @@ struct ConversationView: View {
         }
     }
 
-    private var reconnect: (String, () -> Void) { (t("Connect again", "Neu verbinden"), { app.isConnecting = true }) }
+    private var reconnect: (title: String, run: () -> Void) { (t("Connect again", "Neu verbinden"), { app.isConnecting = true }) }
 
     private func explain(_ error: LukasError) -> String {
         switch error {
