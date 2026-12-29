@@ -24,6 +24,7 @@ Banking and tax forms are only needed for paid apps or purchases. This app is fr
 | Field | Value |
 | --- | --- |
 | Name, subtitle, description, keywords | `de-DE/` and `en-US/`, limits checked by `scripts/store-texts.mjs` |
+| Screenshots | Artifact `app-store-screenshots` of the workflow *iPhone app*, 1206 × 2622, six per language |
 | Bundle ID | `digital.hareb.lukas` |
 | Category | Productivity, second: Business |
 | Price | Free, no purchases |

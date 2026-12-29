@@ -24,7 +24,8 @@ npm run build && node apps/ios/scripts/live-check.mjs   # against a real server 
 ```
 
 `.github/workflows/ios.yml` builds the app on a Mac for every pull request, runs the UI tests
-in German and English, light and dark, and keeps a picture of every screen.
+in German and English, light and dark, and keeps a picture of every screen. Six of them become App
+Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
 ## Connect
 

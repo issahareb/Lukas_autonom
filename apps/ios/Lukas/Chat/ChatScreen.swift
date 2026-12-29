@@ -64,6 +64,13 @@ struct ConversationView: View {
         .overlay { if isEmpty { EmptyChat(chat: chat) } }
         .overlay { if chat.isLoading { ProgressView() } }
         .safeAreaInset(edge: .bottom, spacing: 0) { Composer(chat: chat, open: open) }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if app.isSignedOut {
+                ProblemNote(text: t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
+                            action: reconnect)
+                    .padding(.horizontal, 18).padding(.vertical, 8).background(Color.paper)
+            }
+        }
         .task { await chat.load() }
         .quickLookPreview($preview)
         .sheet(item: $reported) { ReportView(chat: chat, message: $0) }
@@ -79,6 +86,8 @@ struct ConversationView: View {
 
     @ViewBuilder private func note(_ problem: ChatModel.Problem) -> some View {
         switch problem {
+        case .couldNotLoad(.unauthorized), .notSent(.unauthorized):
+            ProblemNote(text: explain(.unauthorized), action: reconnect)
         case .couldNotLoad(let error):
             ProblemNote(text: explain(error), action: (t("Try again", "Nochmal"), { Task { await chat.load() } }))
         case .notSent(let error):
@@ -95,6 +104,8 @@ struct ConversationView: View {
             ProblemNote(text: t("Your decision was not saved. The card shows the current state.", "Deine Entscheidung wurde nicht gespeichert. Die Karte zeigt den aktuellen Stand."))
         }
     }
+
+    private var reconnect: (String, () -> Void) { (t("Connect again", "Neu verbinden"), { app.isConnecting = true }) }
 
     private func explain(_ error: LukasError) -> String {
         switch error {

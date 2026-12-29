@@ -66,7 +66,12 @@ struct ConnectView: View {
             .navigationDestination(item: $candidate) { ConsentView(candidate: $0) }
         }
         .sheet(isPresented: $scans) { ScannerView { found in scans = false; take(found) } }
-        .onAppear { if app.pairing == nil && address.isEmpty { field = .address } }
+        .onAppear {
+            guard app.pairing == nil && address.isEmpty else { return }
+            // Someone who is connected already, for example after a new access code, keeps the address.
+            address = app.address?.url.absoluteString ?? ""
+            field = address.isEmpty ? .address : .code
+        }
         .onChange(of: app.pairing, initial: true) { _, found in if let found { take(found) } }
         .onChange(of: address) { problem = nil }
         .onChange(of: code) { problem = nil }
