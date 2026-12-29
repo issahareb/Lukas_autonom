@@ -10,7 +10,8 @@ mkdir -p build
 log="build/ios-$1.log"
 options=(-project apps/ios/Lukas.xcodeproj -scheme Lukas)
 case "$1" in
-  simulator) options+=(build-for-testing -destination "platform=iOS Simulator,name=${LUKAS_SIMULATOR:-iPhone 17 Pro}" -derivedDataPath build/ios
+  # Any simulator will do for building: a fresh Mac sometimes needs minutes to list its devices.
+  simulator) options+=(build-for-testing -destination "generic/platform=iOS Simulator" -derivedDataPath build/ios ARCHS="$(uname -m)"
     # Signed for this Mac only: without any signature iOS refuses the app its keychain.
     CODE_SIGN_IDENTITY=-) ;;
   device) options+=(build -configuration Release -destination "generic/platform=iOS" -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO) ;;

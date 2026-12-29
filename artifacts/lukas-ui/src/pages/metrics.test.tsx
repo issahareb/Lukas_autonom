@@ -30,7 +30,7 @@ const emptyTag = (i: number) => ({
 function withData(data: unknown) {
   vi.stubGlobal("fetch", (url: string) =>
     Promise.resolve(
-      new Response(JSON.stringify(String(url).endsWith("/verbrauch") ? { stand: new Date().toISOString(), tageswerte: [], modelle: [], liveModelle: [], guthaben: null } : data), {
+      new Response(JSON.stringify(String(url).endsWith("/verbrauch") ? { stand: new Date().toISOString(), tageswerte: [], modelle: [], liveModelle: [] } : data), {
         status: 200,
         headers: { "content-type": "application/json" },
       }),
@@ -160,7 +160,7 @@ describe("Kennzahlen", () => {
     vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
       calls.push({ url: String(url), init });
       return Promise.resolve(
-        new Response(JSON.stringify(String(url).endsWith("/verbrauch") ? { stand: new Date().toISOString(), tageswerte: [], modelle: [], liveModelle: [], guthaben: null } : basic), {
+        new Response(JSON.stringify(String(url).endsWith("/verbrauch") ? { stand: new Date().toISOString(), tageswerte: [], modelle: [], liveModelle: [] } : basic), {
           status: 200,
           headers: { "content-type": "application/json" },
         }),

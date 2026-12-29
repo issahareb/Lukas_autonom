@@ -107,6 +107,9 @@ final class DemoTests: XCTestCase {
         keep("13-stopped")
         app.buttons["release"].tap()
         _ = find(app.buttons["emergency-stop"])
+        scrollTo(app.buttons[t("Balance topped up?", "Guthaben aufgeladen?")].firstMatch)
+        app.swipeUp(velocity: .slow)
+        keep("16-today")
         let leave = app.buttons["leave"]
         scrollTo(leave)
         keep("14-settings")

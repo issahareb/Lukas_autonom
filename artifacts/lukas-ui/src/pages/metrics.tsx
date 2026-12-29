@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useLanguage } from "@/lib/i18n";
+import { TodayPanel } from "@/components/usage-card";
 import Usage from "@/components/usage";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "wouter";
@@ -227,6 +228,7 @@ export default function MetricsPage() {
       }
     >
       <div className="kennzahlen space-y-10">
+      <TodayPanel />
       {loading && <div className="grid gap-3 sm:grid-cols-3"><Skeleton className="h-36 rounded-3xl" /><Skeleton className="h-36 rounded-3xl" /><Skeleton className="h-36 rounded-3xl" /></div>}
 
       {!loading && !data && (

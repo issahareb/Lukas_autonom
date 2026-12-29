@@ -862,6 +862,43 @@ paths:
         "200": { description: "Saved settings in GET format" }
         "400": { description: "Invalid value" }
         "401": { description: "Sign-in required" }
+  /lukas/limits:
+    get:
+      operationId: getLimits
+      tags: [lukas]
+      summary: "What is left and what today cost, for the usage card"
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time }, description: "Midnight in the time zone of the person, at most 26 hours ago. Without it the UTC day counts." }
+      responses:
+        "200": { description: "credits (one entry for each connected account with leftUsd, leftPercent, totalUsd, spentUsd, basis provider or entered, asOf), today (usd, tokens, cachedPercent, calls, unpriced), running tasks, and plan. plan is null on an own server. Amounts are calculated from list prices." }
+        "400": { description: "Invalid time" }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Usage not readable" }
+  /lukas/limits/credit/{account}:
+    put:
+      operationId: enterCredit
+      tags: [lukas]
+      summary: "Enter the current balance of an API account. Measured calls are subtracted from then on."
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string, enum: [openai, anthropic, google, openrouter] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [usd]
+              properties: { usd: { type: number, minimum: 0, maximum: 1000000 } }
+      responses:
+        "200": { description: "Saved" }
+        "400": { description: "Invalid account or amount" }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Not saved" }
   /lukas/work-budget:
     get:
       operationId: getWorkBudget
@@ -1564,12 +1601,12 @@ paths:
         - { name: bis, in: query, schema: { type: string, format: date }, description: "Last UTC day inclusive. Maximum range of 90 days." }
       responses:
         "200":
-          description: "Usage with measurement gaps and optional balance"
+          description: "Usage with measurement gaps"
           content:
             application/json:
               schema:
                 type: object
-                required: [stand, zeitzone, tageswerte, modelle, liveModelle, guthaben]
+                required: [stand, zeitzone, tageswerte, modelle, liveModelle]
                 properties:
                   stand: { type: string, format: date-time }
                   zeitzone: { type: string, enum: [UTC] }
@@ -1585,10 +1622,6 @@ paths:
                     type: array
                     items: { type: object, additionalProperties: true }
                     description: model, quelle, sekunden, sitzungen, ohneMesswert, offen.
-                  guthaben:
-                    anyOf:
-                      - $ref: "#/components/schemas/OpenaiGuthaben"
-                      - type: "null"
         "401":
           description: "Access required."
         "503":
@@ -1986,37 +2019,6 @@ paths:
         "400": { description: "Invalid review or job not found" }
         "401": { description: Owner-Zugang erforderlich. }
         "503": { description: "Review not saved" }
-  /lukas/openai-guthaben:
-    put:
-      operationId: confirmOpenaiGuthaben
-      tags: [lukas]
-      summary: "Confirm a manually observed OpenAI credit balance"
-      description: "No automatic deduction of usage or automatic provider billing query"
-      security:
-        - LukasBearer: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [usd, organisation]
-              properties:
-                usd: { type: number, minimum: -1000000, maximum: 10000000 }
-                organisation: { type: string, minLength: 1, maxLength: 120 }
-      responses:
-        "200":
-          description: "Stored balance with server confirmation time"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OpenaiGuthaben"
-        "400":
-          description: "Invalid amount or organization"
-        "401":
-          description: "Access required."
-        "503":
-          description: "Balance not saved"
   /lukas/meldungen/{id}/bestaetigen:
     post:
       operationId: confirmMeldungAktuell
@@ -5053,14 +5055,6 @@ components:
         letzter_lauf: { type: string, format: date-time, nullable: true }
         letzter_status: { type: string }
         text: { type: string, description: "Human-readable plan supplied at creation" }
-    OpenaiGuthaben:
-      type: object
-      required: [id, usd, organisation, bestaetigtAt]
-      properties:
-        id: { type: integer }
-        usd: { type: number }
-        organisation: { type: string }
-        bestaetigtAt: { type: string, format: date-time }
     HealthStatus:
       type: object
       properties:

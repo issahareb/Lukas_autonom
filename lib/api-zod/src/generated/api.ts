@@ -691,6 +691,35 @@ export const UpdateLukasBetriebResponse = zod.unknown()
 
 
 /**
+ * @summary What is left and what today cost, for the usage card
+ */
+export const GetLimitsQueryParams = zod.object({
+  "since": zod.date().optional().describe('Midnight in the time zone of the person, at most 26 hours ago. Without it the UTC day counts.')
+})
+
+export const GetLimitsResponse = zod.unknown()
+
+
+/**
+ * @summary Enter the current balance of an API account. Measured calls are subtracted from then on.
+ */
+export const EnterCreditParams = zod.object({
+  "account": zod.enum(['openai', 'anthropic', 'google', 'openrouter'])
+})
+
+export const enterCreditBodyUsdMin = 0;
+export const enterCreditBodyUsdMax = 1000000;
+
+
+
+export const EnterCreditBody = zod.object({
+  "usd": zod.number().min(enterCreditBodyUsdMin).max(enterCreditBodyUsdMax)
+})
+
+export const EnterCreditResponse = zod.unknown()
+
+
+/**
  * @summary Get the monthly budget for work that Lukas starts alone
  */
 export const GetWorkBudgetResponse = zod.unknown()
@@ -1163,13 +1192,7 @@ export const GetVerbrauchResponse = zod.object({
   "zeitzone": zod.enum(['UTC']),
   "tageswerte": zod.array(zod.record(zod.string(), zod.unknown())).describe('tag, erfasst, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt, liveSekunden, liveSitzungen, liveOhneMesswert, liveOffen.'),
   "modelle": zod.array(zod.record(zod.string(), zod.unknown())).describe('provider, model, quelle, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt.'),
-  "liveModelle": zod.array(zod.record(zod.string(), zod.unknown())).describe('model, quelle, sekunden, sitzungen, ohneMesswert, offen.'),
-  "guthaben": zod.union([zod.object({
-  "id": zod.int(),
-  "usd": zod.number(),
-  "organisation": zod.string(),
-  "bestaetigtAt": zod.coerce.date()
-}),zod.null()])
+  "liveModelle": zod.array(zod.record(zod.string(), zod.unknown())).describe('model, quelle, sekunden, sitzungen, ohneMesswert, offen.')
 })
 
 
@@ -1479,30 +1502,6 @@ export const CreateVerbrauchAbnahmeBody = zod.object({
 })
 
 export const CreateVerbrauchAbnahmeResponse = zod.record(zod.string(), zod.unknown())
-
-
-/**
- * No automatic deduction of usage or automatic provider billing query
- * @summary Confirm a manually observed OpenAI credit balance
- */
-export const confirmOpenaiGuthabenBodyUsdMin = -1000000;
-export const confirmOpenaiGuthabenBodyUsdMax = 10000000;
-
-export const confirmOpenaiGuthabenBodyOrganisationMax = 120;
-
-
-
-export const ConfirmOpenaiGuthabenBody = zod.object({
-  "usd": zod.number().min(confirmOpenaiGuthabenBodyUsdMin).max(confirmOpenaiGuthabenBodyUsdMax),
-  "organisation": zod.string().min(1).max(confirmOpenaiGuthabenBodyOrganisationMax)
-})
-
-export const ConfirmOpenaiGuthabenResponse = zod.object({
-  "id": zod.int(),
-  "usd": zod.number(),
-  "organisation": zod.string(),
-  "bestaetigtAt": zod.coerce.date()
-})
 
 
 /**

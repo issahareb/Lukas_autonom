@@ -9,6 +9,7 @@ struct HomeView: View {
     @Environment(\.openURL) private var openURL
     @State private var status: LukasStatus?
     @State private var stop: EmergencyStop?
+    @State private var usage: (card: UsageToday, arrived: Date)?
     @State private var problem: String?
     @State private var isStopping = false
     @State private var asksToStop = false
@@ -21,11 +22,15 @@ struct HomeView: View {
             Form {
                 Section { face }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if app.isDemo { Section { DemoNote() }.plainRow() }
+                Section { emergency } footer: {
+                    Text(t("The stop blocks actions with outside effects, such as emails, calls and orders, and work Lukas starts on its own. You can keep chatting.",
+                           "Der Stopp sperrt Aktionen mit Wirkung nach außen, zum Beispiel Mails, Anrufe und Bestellungen, und Arbeit, die Lukas selbst beginnt. Schreiben könnt ihr weiter."))
+                }
+                .listRowBackground(Color.sunken)
+                if let usage {
+                    Section { TodayCard(usage: usage.card, arrived: usage.arrived, enter: enter) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                }
                 Group {
-                    Section { emergency } footer: {
-                        Text(t("The stop blocks actions with outside effects, such as emails, calls and orders, and work Lukas starts on its own. You can keep chatting.",
-                               "Der Stopp sperrt Aktionen mit Wirkung nach außen, zum Beispiel Mails, Anrufe und Bestellungen, und Arbeit, die Lukas selbst beginnt. Schreiben könnt ihr weiter."))
-                    }
                     if !app.isDemo {
                         Section {
                             Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
@@ -56,8 +61,9 @@ struct HomeView: View {
             .scrollContentBackground(.hidden).background(Color.paper).tint(.olive)
             .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
             .navigationTitle("Lukas").navigationBarTitleDisplayMode(.inline)
-            .refreshable { await load() }
+            .refreshable { await load(); await loadUsage() }
             .task { await load() }
+            .task { await followUsage() }
         }
         .alert(t("Notifications are switched off for this app.", "Mitteilungen sind für diese App ausgeschaltet."), isPresented: $asksForNotifications) {
             Button(t("Open settings", "Einstellungen öffnen")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
@@ -167,6 +173,26 @@ struct HomeView: View {
         } catch {
             problem = ChatModel.reason(error) == .unauthorized ? t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.") : t("Lukas cannot be reached.", "Lukas ist nicht erreichbar.")
         }
+    }
+
+    /// Only while this screen is open. Running work wants a fresher number.
+    private func followUsage() async {
+        while !Task.isCancelled {
+            await loadUsage()
+            try? await Task.sleep(for: .seconds(usage?.card.running.isEmpty == false ? 5 : 30))
+        }
+    }
+
+    private func loadUsage() async {
+        guard let service = app.service, let card = try? await service.usage(since: Calendar.current.startOfDay(for: .now)) else { return }
+        usage = (card, .now)
+    }
+
+    private func enter(_ credit: UsageToday.Credit, _ usd: Double) async -> Bool {
+        guard let service = app.service else { return false }
+        do { try await service.enter(balance: usd, for: credit.id) } catch { return false }
+        await loadUsage()
+        return true
     }
 
     private func setStop(_ active: Bool) {

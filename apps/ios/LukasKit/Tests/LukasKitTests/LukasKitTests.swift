@@ -263,3 +263,30 @@ import Testing
         }
     }
 }
+
+@Suite struct UsageCard {
+    private func card(_ json: String) throws -> UsageToday { try LukasCoding.decoder.decode(UsageToday.self, from: Data(json.utf8)) }
+    private let now = #""now":"2026-12-29T10:00:00.000Z""#
+    private let today = #""today":{"usd":1.24,"tokens":1600000,"cachedPercent":43,"calls":12,"unpriced":1,"since":"2026-12-28T23:00:00.000Z"}"#
+
+    @Test func balanceAndRunningWork() throws {
+        let card = try card(#"{\#(now),"plan":null,"credits":[{"id":"openai","name":"OpenAI","leftUsd":18.33,"leftPercent":91,"totalUsd":20,"spentUsd":1.67,"basis":"entered","asOf":"2026-12-29T09:00:00.000Z"},{"id":"anthropic","name":"Anthropic","leftUsd":null,"leftPercent":null,"totalUsd":null,"spentUsd":null,"basis":null,"asOf":null}],\#(today),"running":[{"id":"a","source":"chat","conversationId":7,"startedAt":"2026-12-29T09:59:06.000Z","model":null,"outputTokens":3000,"usd":0.16}]}"#)
+        #expect(card.plan == nil && card.credits.map(\.leftPercent) == [91, nil] && card.credits.map(\.basis) == [.entered, nil])
+        #expect(card.today.unpriced == 1 && UsageToday.clock(card.now.timeIntervalSince(card.running[0].startedAt)) == "0:54")
+    }
+
+    @Test func sessionAndWeekOfASubscription() throws {
+        let card = try card(#"{\#(now),"plan":{"name":"Pro","session":{"leftPercent":72,"resetsAt":"2026-12-29T12:30:00.000Z","seconds":18000},"week":{"leftPercent":1,"resetsAt":"2026-12-28T10:00:00.000Z","seconds":604800}},"credits":[],\#(today),"running":[]}"#)
+        let plan = try #require(card.plan)
+        #expect(plan.session.timeLeft(at: card.now) == 0.5)
+        #expect(plan.week.timeLeft(at: card.now) == 0, "a window that is over has no time left")
+    }
+
+    @Test(arguments: [("12,50", 12.5), ("25", 25), (" 7.5 ", 7.5), ("", nil), ("-1", nil), ("1.234,56", nil), ("viel", nil)] as [(String, Double?)])
+    func amounts(text: String, usd: Double?) { #expect(UsageToday.amount(text) == usd) }
+
+    @Test func durations() {
+        #expect([54, 3725, -5].map(UsageToday.clock) == ["0:54", "1:02:05", "0:00"])
+        #expect([59, 7020, 200_000].map(UsageToday.rest) == ["0min", "1h 57min", "2d 7h"])
+    }
+}

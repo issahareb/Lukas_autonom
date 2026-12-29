@@ -2855,8 +2855,6 @@ export const routesLukasMessages = {
   reportNotFound: "Bericht nicht gefunden.",
   archiveNotAvailable: "Archiv nicht verfügbar.",
   acceptanceNotStored: "Abnahme nicht gespeichert.",
-  validUsdAmountOpenAi: "Gültigen USD-Betrag und die OpenAI-Organisation angeben.",
-  balanceCouldNotStored: "Guthabenstand konnte nicht gespeichert werden.",
   failedGetMessages: "Meldungen konnten nicht geladen werden.",
   invalidNoticeReply: "Gib eine Antwort als Text ein.",
   noticeReplyUnavailable: "Auf diese Meldung kannst du nicht antworten.",
@@ -3051,6 +3049,13 @@ export const workBudgetMessages = {
   unavailableNext: "Bitte prüfe das Ausgabenkonto auf dem Server. Der Chat mit mir läuft unabhängig davon weiter.",
   scheduleMissing: "Achtung: Der Betreiber hat noch kein Monatsbudget für selbstständige Arbeit festgelegt. Bis dahin läuft der Dauerauftrag nicht. Sag das deutlich und verweise auf Einstellungen → Budget für selbstständige Arbeit. Du kannst das Budget nicht selbst setzen.",
   schedulePaused: "Achtung: Das Budget für selbstständige Arbeit reicht gerade nicht. Der Dauerauftrag läuft erst, wenn wieder Budget vorhanden ist. Sag das deutlich. Du kannst das Budget nicht selbst ändern.",
+} as const;
+
+export const routesUsageCardMessages = {
+  notReadable: "Der Verbrauch konnte nicht geladen werden.",
+  notSaved: "Das Guthaben konnte nicht gespeichert werden.",
+  invalid: "Bitte gib einen gültigen Betrag in US-Dollar ein.",
+  badTime: "Der Tagesbeginn muss in den letzten 26 Stunden liegen.",
 } as const;
 
 export const routesWorkBudgetMessages = {

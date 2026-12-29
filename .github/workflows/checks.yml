@@ -276,6 +276,11 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-connected-websites-sql.mjs
 
+      - name: Usage card on PostgreSQL
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-usage-card-sql.mjs
+
       - name: Daily reports and fact checks on PostgreSQL
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

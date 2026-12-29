@@ -32,6 +32,9 @@ struct LiveServer {
         _ = try await lukas.conversations()
         _ = try await lukas.approvals(conversation: nil)
         _ = try await lukas.notices()
+        let card = try #require(try await lukas.usage(since: Calendar.current.startOfDay(for: .now)))
+        #expect(card.plan == nil && card.today.usd >= 0 && abs(card.now.timeIntervalSinceNow) < 60)
+        await #expect(throws: LukasError.self) { try await lukas.enter(balance: -1, for: "openai") }
     }
 
     @Test func aConversationFromStartToDeletion() async throws {

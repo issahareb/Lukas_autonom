@@ -10,6 +10,9 @@ public protocol LukasService: Sendable {
     func status() async throws -> LukasStatus
     func waiting() async throws -> Waiting
     func providers() async throws -> [AIProvider]
+    /// nil: this server is older than the app and does not know the card.
+    func usage(since midnight: Date) async throws -> UsageToday?
+    func enter(balance usd: Double, for account: String) async throws
 
     func conversations() async throws -> [Conversation]
     func createConversation(title: String) async throws -> Conversation

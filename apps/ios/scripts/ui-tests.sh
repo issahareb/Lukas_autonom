@@ -8,6 +8,8 @@ folder="$1" language="$2" dark="$3" class="$4"
 results="build/results/$folder.xcresult"
 mkdir -p build/results "build/pictures/$folder"
 device="${LUKAS_SIMULATOR:-iPhone 17 Pro}"
+# A fresh Mac sometimes needs minutes to list its devices.
+for _ in $(seq 60); do xcrun simctl list devices available | grep -qF "$device (" && break; sleep 5; done
 # The status bar as Apple shows it: 9:41, full signal, full battery. Without it the pictures still count.
 xcrun simctl bootstatus "$device" -b >/dev/null 2>&1 || true
 xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \

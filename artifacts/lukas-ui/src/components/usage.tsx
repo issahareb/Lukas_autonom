@@ -13,7 +13,6 @@ type Report = {
   cacheHinweis?: string;
   auftraege?: { id: string; conversationId: number | null; quelle: string; status: string; gestartetAt: string; gesamt: number; ohneMesswert: number;
     aufrufe: {id: string; quelle: string; model: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; kontext: {systemZeichen: number; verlaufZeichen: number; ergebnisZeichen: number; schemaZeichen: number; werkzeuge: number}}[] }[];
-  guthaben: { usd: number; organisation: string; bestaetigtAt: string } | null;
 };
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 const headers = () => ({ Authorization: `Bearer ${localStorage.getItem("lukas_token") ?? ""}` });
@@ -33,10 +32,6 @@ export default function Usage() {
   };
   const [data, setData] = useState<Report | null>(null);
   const [error, setError] = useState("");
-  const [amount, setAmount] = useState("");
-  const [organisation, setOrganisation] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState("");
   const load = useCallback(async () => {
     try {
       const r = await fetch(`${BASE}/api/lukas/verbrauch`, { headers: headers() });
@@ -47,21 +42,9 @@ export default function Usage() {
     } catch { setError(t("Could not refresh usage. Any figures shown are from the last successful update.")); }
   }, []);
   useEffect(() => { void load(); const timer = setInterval(load, 60000); return () => clearInterval(timer); }, [load]);
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault(); setNotice("");
-    const usd = Number(amount.replace(",", "."));
-    if (!amount.trim() || !Number.isFinite(usd) || !organisation.trim()) { setNotice(t("Enter the amount and organization.")); return; }
-    setSaving(true);
-    try {
-      const r = await fetch(`${BASE}/api/lukas/openai-guthaben`, { method: "PUT", headers: { ...headers(), "Content-Type": "application/json" }, body: JSON.stringify({ usd, organisation }) });
-      if (!r.ok) throw new Error();
-      setAmount(""); setNotice(t("Balance saved.")); await load();
-    } catch { setNotice(t("Could not save the balance. The previous balance is still on file.")); }
-    finally { setSaving(false); }
-  };
   const reported = data?.tageswerte.filter(day => day.erfasst) ?? [];
   const total = reported.reduce((sum, day) => sum + day.gesamt, 0);
-  return <section className="space-y-4" aria-label={t("Usage and OpenAI balance")}>
+  return <section className="space-y-4" aria-label={t("Usage details")}>
     <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold">{t("Usage details")}</h2><button onClick={load} className="rounded-full border px-4 py-2 text-sm">{t("Refresh")}</button></div>
     <UsageCaseStudy />
     {error && <p role="alert" className="text-sm text-[color:var(--warn)]">{t(error)}</p>}
@@ -71,17 +54,6 @@ export default function Usage() {
         <p className="text-sm text-muted-foreground">{data.tageswerte.length === 1 ? t("Recorded model tokens · 1 UTC day") : t("Recorded model tokens · {days} UTC days", {days:numberValue(data.tageswerte.length)})}</p>
         <p className="text-3xl font-semibold tabular-nums">{reported.length ? numberValue(total) : t("No measurements for this period.")}</p>
         <p className="text-xs text-muted-foreground">{t("Each total counts input, cache reads, cache writes and output once. Provider invoices may differ.")} {t("Updated")} {stamp(data.stand)}</p>
-      </div>
-      <div className="card-soft rounded-3xl p-5 space-y-3"><h3 className="font-medium">{t("OpenAI balance")}</h3>
-        <p className="text-2xl font-semibold">{data.guthaben ? new Intl.NumberFormat(locale, {style:"currency",currency:"USD"}).format(data.guthaben.usd) : t("No confirmed balance yet")}</p>
-        {data.guthaben && <p className="text-xs text-muted-foreground">{data.guthaben.organisation} · {t("Manually confirmed on")} {stamp(data.guthaben.bestaetigtAt)}</p>}
-        <p className="text-sm text-muted-foreground">{t("This saved balance excludes usage, top-ups and expired credits since the date shown. It does not update automatically.")}</p>
-        <a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noreferrer" className="inline-block text-sm underline">{t("View current balance on OpenAI")}</a>
-        <details><summary className="cursor-pointer text-sm">{t("Record balance")}</summary><form onSubmit={save} className="mt-3 flex flex-col gap-3">
-          <label className="text-sm">{t("OpenAI organization")}<input aria-label={t("OpenAI organization")} value={organisation} onChange={e=>setOrganisation(e.target.value)} maxLength={120} required className="mt-1 block w-full rounded-xl border bg-background p-3" /></label>
-          <label className="text-sm">{t("Balance in USD")}<input aria-label={t("Balance in USD")} inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} required className="mt-1 block w-full rounded-xl border bg-background p-3" /></label>
-          <button disabled={saving} className="rounded-full bg-primary px-4 py-2 text-sm text-primary-foreground disabled:opacity-50">{saving ? t("Saving …") : t("Save current balance")}</button>
-        </form></details>{notice && <p role="status" className="text-sm">{t(notice)}</p>}
       </div>
       <details className="card-soft rounded-3xl p-5"><summary className="cursor-pointer font-medium">{t("Daily usage")}</summary>
       <div className="grid gap-2 sm:grid-cols-2">

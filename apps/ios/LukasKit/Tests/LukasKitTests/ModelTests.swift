@@ -14,6 +14,8 @@ private final class Shaky: LukasService, @unchecked Sendable {
     enum Cut { case none, beforeArrival, afterArrival, afterSaved, refused }
     let demo = DemoLukas(language: "en", pace: 0)
     var cut: Cut = .none
+    /// A slow line for the files of a conversation.
+    var slowFiles = Duration.zero
     var sent: [OutgoingMessage] = []
     var isDemo: Bool { true }
 
@@ -41,6 +43,8 @@ private final class Shaky: LukasService, @unchecked Sendable {
     func status() async throws -> LukasStatus { try await demo.status() }
     func waiting() async throws -> Waiting { try await demo.waiting() }
     func providers() async throws -> [AIProvider] { try await demo.providers() }
+    func usage(since midnight: Date) async throws -> UsageToday? { try await demo.usage(since: midnight) }
+    func enter(balance usd: Double, for account: String) async throws { try await demo.enter(balance: usd, for: account) }
     func conversations() async throws -> [Conversation] { try await demo.conversations() }
     func createConversation(title: String) async throws -> Conversation { try await demo.createConversation(title: title) }
     func conversation(_ id: Int) async throws -> ConversationDetail { try await demo.conversation(id) }
@@ -58,7 +62,10 @@ private final class Shaky: LukasService, @unchecked Sendable {
     func markRead(notice: Int) async throws { try await demo.markRead(notice: notice) }
     func emergencyStop() async throws -> EmergencyStop { try await demo.emergencyStop() }
     func setEmergencyStop(_ active: Bool, reason: String) async throws -> EmergencyStop { try await demo.setEmergencyStop(active, reason: reason) }
-    func attachments(conversation: Int) async throws -> [ChatFile] { try await demo.attachments(conversation: conversation) }
+    func attachments(conversation: Int) async throws -> [ChatFile] {
+        if slowFiles > .zero { try? await Task.sleep(for: slowFiles) }
+        return try await demo.attachments(conversation: conversation)
+    }
     func upload(_ files: [FileToSend], to conversation: Int) async throws -> [ChatFile] { try await demo.upload(files, to: conversation) }
     func removeAttachment(_ id: Int) async throws { try await demo.removeAttachment(id) }
     func content(of attachment: ChatFile) async throws -> Data { try await demo.content(of: attachment) }
@@ -165,6 +172,16 @@ private final class Shaky: LukasService, @unchecked Sendable {
         await until("the answer") { !chat.isBusy }
         #expect(chat.pending.isEmpty && chat.files(of: chat.messages[0]).map(\.filename) == ["a.png"])
         #expect(service.sent[0].text == "Please take a look at this.")
+    }
+
+    /// The picture must not vanish between the end of the answer and the next look at the files.
+    @Test func aSentPictureStaysInView() async {
+        let service = Shaky(), chat = model(service)
+        await chat.attach([FileToSend(name: "a.png", mimeType: "image/png", data: Data([1]))])
+        service.slowFiles = .milliseconds(150)
+        chat.send()
+        await until("the answer") { !chat.isBusy }
+        #expect(chat.files(of: chat.messages[0]).map(\.filename) == ["a.png"])
     }
 
     @Test func theInboxCountsAndDecides() async {

@@ -2903,8 +2903,6 @@ export const routesLukasMessages = {
   reportNotFound: "Report not found.",
   archiveNotAvailable: "Archive not available.",
   acceptanceNotStored: "Acceptance not stored.",
-  validUsdAmountOpenAi: "Valid USD amount and the OpenAI organization.",
-  balanceCouldNotStored: "Balance could not be stored.",
   failedGetMessages: "Could not load notifications.",
   invalidNoticeReply: "Enter a text reply.",
   noticeReplyUnavailable: "This notification cannot accept replies.",
@@ -3099,6 +3097,13 @@ export const workBudgetMessages = {
   scheduleMissing: "Note: the operator has not set a monthly budget for autonomous work yet. The scheduled task does not run until then. Say so clearly and point to Settings → Budget for autonomous work. You cannot set the budget yourself.",
   schedulePaused: "Note: the budget for autonomous work is currently too low. The scheduled task runs once there is budget again. Say so clearly. You cannot change the budget yourself.",
 } as const satisfies { [K in keyof typeof import("./de").workBudgetMessages]: typeof import("./de").workBudgetMessages[K] extends string ? string : typeof import("./de").workBudgetMessages[K] };
+
+export const routesUsageCardMessages = {
+  notReadable: "The usage could not be loaded.",
+  notSaved: "The balance could not be saved.",
+  invalid: "Please enter a valid amount in US dollars.",
+  badTime: "The start of the day must lie within the last 26 hours.",
+} as const satisfies Record<keyof typeof import("./de").routesUsageCardMessages, string>;
 
 export const routesWorkBudgetMessages = {
   notReadable: "The budget could not be loaded.",

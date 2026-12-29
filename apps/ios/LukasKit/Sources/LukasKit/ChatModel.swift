@@ -83,17 +83,24 @@ public final class ChatModel {
         messages = detail.messages.filter { $0.role != .system }
     }
 
-    private func loadSides(_ id: Int) async {
+    private typealias Sides = (files: [ChatFile]?, requests: [Approval]?)
+
+    private func sides(_ id: Int) async -> Sides {
         async let files = try? service.attachments(conversation: id)
         async let requests = try? service.approvals(conversation: id)
-        let (loadedFiles, loadedRequests) = await (files, requests)
-        if let loadedFiles {
-            attachments = loadedFiles
-            let known = Set(pending.map(\.id))
-            pending = loadedFiles.filter { known.contains($0.id) && $0.messageId == nil }
-        }
-        if let loadedRequests { approvals = loadedRequests }
+        return await (files, requests)
     }
+
+    private func take(_ sides: Sides) {
+        if let files = sides.files {
+            attachments = files
+            let known = Set(pending.map(\.id))
+            pending = files.filter { known.contains($0.id) && $0.messageId == nil }
+        }
+        if let requests = sides.requests { approvals = requests }
+    }
+
+    private func loadSides(_ id: Int) async { take(await sides(id)) }
 
     // MARK: Sending
 
@@ -213,9 +220,10 @@ public final class ChatModel {
     private func finishSaved() async {
         guard let id = conversationId else { return finishTurn() }
         if let detail = try? await service.conversation(id) {
+            let sides = await sides(id)
             finishTurn()
             take(detail)
-            await loadSides(id)
+            take(sides)
         } else {
             let answered = live
             finishTurn()

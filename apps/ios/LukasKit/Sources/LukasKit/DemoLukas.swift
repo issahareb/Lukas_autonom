@@ -16,6 +16,7 @@ public actor DemoLukas: LukasService {
     private var files: [Int: [ChatFile]] = [:]
     private var stopFlag: Set<Int> = []
     private var card: FrontierCard?
+    private var balance = 20.0
     /// The steps of the answer that is being written, per conversation.
     private var history: [Int: [WorkStep]] = [:]
     private var halted = EmergencyStop(aktiv: false, grund: "", geaendertAt: nil, startsperre: nil)
@@ -45,6 +46,13 @@ public actor DemoLukas: LukasService {
         Waiting(gesamt: .init(meldungen: messages.filter(\.isOpen).count, freigaben: requests.filter(\.isOpen).count))
     }
     public func providers() async throws -> [AIProvider] { [] }
+    public func usage(since midnight: Date) async throws -> UsageToday? {
+        UsageToday(now: .now, plan: nil,
+                   credits: [.init(id: "openai", name: "OpenAI", leftUsd: balance - 1.67, leftPercent: (100 * (balance - 1.67) / balance).rounded(.down), totalUsd: balance,
+                                   basis: .entered, asOf: Calendar.current.date(byAdding: .day, value: -3, to: .now))],
+                   today: .init(usd: 0.42, tokens: 640_000, cachedPercent: 78, unpriced: 0), running: [])
+    }
+    public func enter(balance usd: Double, for account: String) async throws { balance = max(usd, 2) }
 
     // MARK: Conversations
 

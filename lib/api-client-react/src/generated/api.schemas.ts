@@ -402,13 +402,6 @@ export interface Dauerauftrag {
   text?: string;
 }
 
-export interface OpenaiGuthaben {
-  id: number;
-  usd: number;
-  organisation: string;
-  bestaetigtAt: string;
-}
-
 export interface HealthStatus {
   status: string;
 }
@@ -1174,6 +1167,21 @@ export type LoginLukasOpenrouterBody = { [key: string]: unknown };
  */
 export type UpdateLukasBetriebBody = { [key: string]: unknown };
 
+export type GetLimitsParams = {
+/**
+ * Midnight in the time zone of the person, at most 26 hours ago. Without it the UTC day counts.
+ */
+since?: string;
+};
+
+export type EnterCreditBody = {
+  /**
+     * @minimum 0
+     * @maximum 1000000
+     */
+  usd: number;
+};
+
 /**
  * Prices in USD per million tokens, keyed by provider:model. Replaces all saved prices. Omit to keep them.
  */
@@ -1566,7 +1574,6 @@ export type GetVerbrauch200 = {
   modelle: GetVerbrauch200ModelleItem[];
   /** model, quelle, sekunden, sitzungen, ohneMesswert, offen. */
   liveModelle: GetVerbrauch200LiveModelleItem[];
-  guthaben: OpenaiGuthaben | null;
 };
 
 export type SetNotstoppBody = {
@@ -1798,19 +1805,6 @@ export type CreateVerbrauchAbnahmeBody = {
 };
 
 export type CreateVerbrauchAbnahme201 = { [key: string]: unknown };
-
-export type ConfirmOpenaiGuthabenBody = {
-  /**
-     * @minimum -1000000
-     * @maximum 10000000
-     */
-  usd: number;
-  /**
-     * @minLength 1
-     * @maxLength 120
-     */
-  organisation: string;
-};
 
 export type MergeMeldungenBody = {
   /** @minimum 1 */

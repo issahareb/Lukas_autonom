@@ -88,6 +88,14 @@ public final class HTTPLukas: LukasService {
         } + (overview.server ?? []).map { AIProvider(id: $0.id, name: $0.name, own: true) }
     }
 
+    public func usage(since midnight: Date) async throws -> UsageToday? {
+        do { return try await get("/lukas/limits", query: ["since": midnight.formatted(.iso8601)]) }
+        catch LukasError.server(status: 404, message: _) { return nil }
+    }
+    public func enter(balance usd: Double, for account: String) async throws {
+        _ = try await call("PUT", "/lukas/limits/credit/\(account)", body: ["usd": usd])
+    }
+
     // MARK: Conversations
 
     public func conversations() async throws -> [Conversation] { try await get("/anthropic/conversations") }

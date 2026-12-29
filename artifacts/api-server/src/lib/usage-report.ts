@@ -3,7 +3,7 @@
 import { libUsageReportMessages as localizedCopy } from "../locales/de";
 import { byRoot, measuredUsage } from "./usage-analysis";
 import { usagePeriod } from "./usage-period";
-import { db, dailyCostsTable, liveUsageTable, openaiBalanceTable, usageJobs, usageCalls } from "@workspace/db";
+import { db, dailyCostsTable, liveUsageTable, usageJobs, usageCalls } from "@workspace/db";
 import { gte, lt, lte, and, isNull, desc, inArray } from "drizzle-orm";
 import { drainUsageWrites } from "./usage-source";
 
@@ -56,15 +56,14 @@ export async function usageReport(period: number | {von?: unknown; bis?: unknown
     von: new Date(now.getTime() - (period-1)*TAG).toISOString().slice(0,10), bis: now.toISOString().slice(0,10),
   } : period,now);
   const days = z.tage; const sinceTag = z.von;
-  const [cost, live, balance, jobs] = await Promise.all([
+  const [cost, live, jobs] = await Promise.all([
     db.select().from(dailyCostsTable).where(and(gte(dailyCostsTable.tag, sinceTag), lte(dailyCostsTable.tag,z.bis))),
     db.select().from(liveUsageTable).where(and(gte(liveUsageTable.gestartetAt,z.seit),lt(liveUsageTable.gestartetAt,z.bisExklusiv))),
-    db.select().from(openaiBalanceTable).limit(1),
     db.select().from(usageJobs).where(and(isNull(usageJobs.parentId), gte(usageJobs.gestartetAt,z.seit), lt(usageJobs.gestartetAt,z.bisExklusiv))).orderBy(desc(usageJobs.gestartetAt)).limit(30),
   ]);
   const callsValue = jobs.length ? await db.select().from(usageCalls).where(inArray(usageCalls.rootId, jobs.map(a => a.id))).orderBy(usageCalls.gestartetAt) : [];
   const callsByRoot = byRoot(callsValue);
-  return { ...summarizeUsage(cost, live, days, new Date(z.bis+"T12:00:00Z")), stand:now.toISOString(), zeitraum:z, guthaben: balance[0] ?? null,
+  return { ...summarizeUsage(cost, live, days, new Date(z.bis+"T12:00:00Z")), stand:now.toISOString(), zeitraum:z,
     cacheHinweis: localizedCopy.cacheHinweisUsageOpenAiDoesNotReport,
     auftraege: jobs.map(a => {
       const calls = callsByRoot.get(a.id) ?? [];
@@ -80,15 +79,7 @@ export function formatUsage(report: ReturnType<typeof summarizeUsage>) {
     localizedCopy.formatUsageTotalTokensEachReportedCategory(`${rows.reduce((s,m) => s + m.gesamt, 0)}`);
 }
 
-export async function confirmBalance(usd: number, organisation: string) {
-  const value = { id: 1, usd, organisation, bestaetigtAt: new Date() };
-  const [row] = await db.insert(openaiBalanceTable).values(value)
-    .onConflictDoUpdate({ target: openaiBalanceTable.id, set: value }).returning();
-  return row;
-}
-
 // Preserve the existing module API for consumers.
 export { summarizeUsage as fasseVerbrauchZusammen };
 export { usageReport as verbrauchsbericht };
 export { formatUsage as formatiereVerbrauch };
-export { confirmBalance as bestaetigeGuthaben };
