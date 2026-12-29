@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesApprovalsMessages as localizedCopy } from "../locales/de";
+import { WALLET_TENANT } from "../lib/wallet-scope";
 import { APPROVAL_REVISION } from "../lib/approval-revision";
 import { Router } from "express";
 import { db } from "@workspace/db";
@@ -29,7 +30,7 @@ router.get("/lukas/approvals", async (req, res) => {
     const rows = await db
       .select()
       .from(approvals)
-      .where(conversation === null ? undefined : eq(approvals.conversationId, conversation))
+      .where(and(eq(approvals.tenantId, WALLET_TENANT), conversation === null ? undefined : eq(approvals.conversationId, conversation)))
       .orderBy(desc(approvals.createdAt))
       .limit(50);
     res.json(rows.map(serialize));
@@ -61,7 +62,7 @@ async function decide(
    * here. If one of them is not true, then the caller silently reverts to the one-time share and
    * experiences it on the returned data set.
    */
-  const [existing] = await db.select().from(approvals).where(eq(approvals.id, id)).limit(1);
+  const [existing] = await db.select().from(approvals).where(and(eq(approvals.id, id),eq(approvals.tenantId, WALLET_TENANT))).limit(1);
   const alsJob =
     forJob &&
     status === "allowed" &&
@@ -87,7 +88,7 @@ async function decide(
     .set(values)
     .where(
       and(
-        eq(approvals.id, id),
+        eq(approvals.id, id), eq(approvals.tenantId, WALLET_TENANT),
         eq(approvals.status, "pending"),
         eq(approvals.policyRevision, APPROVAL_REVISION),
         gt(approvals.expiresAt, now),

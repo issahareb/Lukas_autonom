@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libPolicyMessages as localizedCopy } from "../locales/de";
+import { WALLET_TENANT, needsWalletStamp, walletStamp } from "./wallet-scope";
 import { APPROVAL_REVISION } from "./approval-revision";
 import crypto from "node:crypto";
 import { classifyOutboundData } from "../../../../lib/lukas-core/src/agent/outbound-data.mjs";
@@ -185,6 +186,7 @@ export function setMcpRiskTiers(servers: Array<{ slug: string; riskTier: string 
 }
 
 export function riskFor(tool: string, input: Record<string, unknown> = {}, conversationId?: number | null): RiskTier {
+  if (tool === "wallet" && input.aktion === "benutzername") return "R3";
   if (purchaseEffect(tool, input)) return "R3";
   if (tool === "firmenwissen_speichern" && input.oeffentlich === true) return "R2";
   const basis = basisTier(tool);
@@ -313,7 +315,7 @@ async function chatConsent(
   // select IDs here since previews can contain private recipient details.
   const pending = await db.select({ id: approvals.id }).from(approvals)
     .where(and(eq(approvals.conversationId, conversationId),
-      eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.status, "pending"), gt(approvals.expiresAt, now)))
+      eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.status, "pending"), gt(approvals.expiresAt, now)))
     .limit(2);
   return pending.length === 1 && pending[0]!.id === id;
 }
@@ -414,7 +416,7 @@ export function argumentsFromPreview(tool: string, text: string): Record<string,
 }
 
 export type PolicyDecision =
-  | { allow: true; authorization?: PurchaseAuthorization }
+  | { allow: true; walletVersion?: string; authorization?: PurchaseAuthorization }
   | { allow: false; approvalId?: number; message: string };
 
 const APPROVAL_TTL_MINUTES = 30;
@@ -476,10 +478,15 @@ export async function checkPolicy(
   // Bind one-off approvals to the real conversation or durable job. Existing
   // unscoped grants must not be silently promoted to this stronger contract.
   const scope = durableSourceScope(conversationId, progressKey) ?? sourceCacheKey(conversationId);
+  // Bind the entire tenant snapshot. Even a changed implicit default (one address)
+  // must invalidate consent. No secrets are read to construct a review.
+  const walletVersion = needsWalletStamp(tool, input) ? walletStamp((await db.execute<{id:number; revision:string}>(
+    sql`SELECT id, revision FROM lukas_wallet WHERE tenant_id = ${WALLET_TENANT}`
+  )).rows) : undefined;
   const hash = contract ? orderReviewHash(tool, scope, argumentsPreview) : hashArguments(tool, {
     scope,
     // Previously issued one-off approvals may have shown only a prefix.
-    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: input,
+    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: input, ...(walletVersion ? {walletVersion} : {}),
     ...(voiceAction ? {voiceScope: voice!.scope} : {}),
     ...(connector ? {connectorScope:connector.scope} : {}),
   });
@@ -500,7 +507,7 @@ export async function checkPolicy(
     const [claimed] = await db.update(approvals)
       .set({status:"used", decidedAt:now, verbleibend:0})
       .where(and(eq(approvals.id,voice.redeem),eq(approvals.conversationId,conversationId),
-        eq(approvals.tool,tool),eq(approvals.riskTier,"R2"),eq(approvals.policyRevision,APPROVAL_REVISION),eq(approvals.argumentsHash,hash),
+        eq(approvals.tool,tool),eq(approvals.riskTier,"R2"),eq(approvals.tenantId,WALLET_TENANT),eq(approvals.policyRevision,APPROVAL_REVISION),eq(approvals.argumentsHash,hash),
         eq(approvals.status,"pending"),eq(approvals.geltung,"einmal"),gt(approvals.expiresAt,now)))
       .returning({id:approvals.id});
     return claimed ? {allow:true} : denied;
@@ -513,7 +520,7 @@ export async function checkPolicy(
       .set({ status: "used", decidedAt: now, verbleibend: 0 })
       .where(and(
         eq(approvals.id, phoneApprovalId), eq(approvals.conversationId, conversationId),
-        eq(approvals.tool, "ruf_an"), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
+        eq(approvals.tool, "ruf_an"), eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
         eq(approvals.status, "allowed"), gt(approvals.expiresAt, now),
         sql`(${approvals.geltung} = 'einmal' OR (${approvals.geltung} = 'auftrag' AND ${approvals.verbleibend} > 0))`,
       )).returning({ id: approvals.id });
@@ -535,7 +542,7 @@ export async function checkPolicy(
           eq(approvals.tool, tool),
           eq(approvals.conversationId, conversationId),
           eq(approvals.geltung, "auftrag"),
-          eq(approvals.policyRevision, APPROVAL_REVISION),
+          eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION),
           ...(exactDraft ? [eq(approvals.argumentsHash, hash)] : []),
           ...(connector ? [eq(approvals.connectorScope, connector.scope)] : []),
           eq(approvals.status, "allowed"),
@@ -565,7 +572,7 @@ export async function checkPolicy(
     .set({ status: "used", decidedAt: now })
     .where(
       and(
-        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
+        eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
         eq(approvals.status, "allowed"),
         eq(approvals.geltung, "einmal"),
         gt(approvals.expiresAt, now),
@@ -575,7 +582,7 @@ export async function checkPolicy(
 
   if (redeemed) {
     logger.info({ tool, approvalId: redeemed.id }, "Approval revoked");
-    return { allow: true };
+    return walletVersion ? { allow: true, walletVersion } : { allow: true };
   }
 
   // Is there an open request for these arguments?
@@ -584,7 +591,7 @@ export async function checkPolicy(
     .from(approvals)
     .where(
       and(
-        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
+        eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash),
         eq(approvals.status, "pending"),
         gt(approvals.expiresAt, now),
       ),
@@ -629,7 +636,7 @@ export async function checkPolicy(
           : { status: "used", decidedAt: now },
       )
       .where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending"),
-        eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), gt(approvals.expiresAt, new Date())))
+        eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), gt(approvals.expiresAt, new Date())))
       .returning();
     if (confirmed) {
       logger.info(
@@ -644,7 +651,7 @@ export async function checkPolicy(
   // to a used draft must never mint another pending copy for a later sibling.
   if (!pending && rawUserMessage && isAffirmation(rawUserMessage) && tier === "R2") {
     const [consumed] = await db.select({ id: approvals.id }).from(approvals)
-      .where(and(eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), eq(approvals.status, "used"), gt(approvals.expiresAt, now)))
+      .where(and(eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), eq(approvals.status, "used"), gt(approvals.expiresAt, now)))
       .limit(1);
     if (consumed) return {
       allow: false, approvalId: consumed.id,
@@ -657,13 +664,14 @@ export async function checkPolicy(
     // Never use a request discovered here to authorize the current turn.
     await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${"approval:" + hash}, 0))`);
     const [existing] = await tx.select().from(approvals)
-      .where(and(eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), eq(approvals.status, "pending"),
+      .where(and(eq(approvals.tenantId, WALLET_TENANT), eq(approvals.policyRevision, APPROVAL_REVISION), eq(approvals.argumentsHash, hash), eq(approvals.status, "pending"),
         gt(approvals.expiresAt, new Date())))
       .limit(1);
     if (existing) return existing;
     const [created] = await tx
         .insert(approvals)
         .values({
+          tenantId: WALLET_TENANT,
           conversationId: conversationId ?? null,
           tool,
           riskTier: tier,

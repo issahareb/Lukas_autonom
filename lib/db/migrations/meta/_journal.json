@@ -330,6 +330,13 @@
       "when": 1797980400000,
       "tag": "0046_wallet",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797984000000,
+      "tag": "0047_wallet_scope",
+      "breakpoints": true
     }
   ]
 }

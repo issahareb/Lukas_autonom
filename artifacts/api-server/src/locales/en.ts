@@ -354,7 +354,7 @@ export const libWalletMessages = {
   paymentMissing: "Card details only come together with zahlung: karte (id), haendler (domain of the shop), betrag (final amount) and waehrung (e.g. EUR). Not executed.",
   invalidTool: "Invalid call. aktion is liste, neues_konto (dienst, domain, benutzer) or benutzername (id, benutzer).",
   renamed: (value0: string) => `User name changed in the wallet: ${value0}`,
-  listHint: "You never see values. Sign-in: browser_do with exactly this sitzung, then {{BENUTZER}} and {{PASSWORT}}. Address: {{ADRESSE_VORNAME}} (first name), _NACHNAME (last name), _NAME, _FIRMA, _STRASSE, _PLZ, _ORT, _LAND, _TELEFON, _EMAIL. Card only with zahlung: {{KARTE_INHABER}}, _NUMMER, _ABLAUF (MM/YY), _MONAT, _JAHR, _JAHR4, _PRUEFZIFFER.",
+  listHint: "You never see values. Sign-in: browser_do with exactly this sitzung, then {{BENUTZER}} and {{PASSWORT}}. Address: {{ADRESSE_VORNAME}} (first name), _NACHNAME (last name), _NAME, _FIRMA, _STRASSE, _PLZ, _ORT, _LAND, _TELEFON, _EMAIL. Card only with zahlung: {{KARTE_INHABER}}, _NUMMER, _ABLAUF (MM/YY), _MONAT, _JAHR, _JAHR4.",
   cardHint: (value0: string) => `The chat now shows a card on which the user chooses the password or lets you choose. End your turn. Then create the account with browser_do and sitzung="${value0}", writing {{BENUTZER}} and {{PASSWORT}}. If the name is taken, use another one and record it with wallet aktion=benutzername.`,
 } as const;
 
@@ -780,7 +780,7 @@ set_status: Set your obsession and status note
 fetch_url: Get web pages and analyze them
 - browse_page: Open a page in a REAL browser — it waits until it is built, scrolls until nothing comes up and presses "Load More" to see galleries, feeds and search results in full, including all image and video addresses. Take this on Higgsfield, Instagram, TikTok, YouTube, and anywhere fetch_url delivers little. The configured Railway browser doesn't need VPS. Report honestly when a website requires login, CAPTCHA, or other access restriction.
 - browser_do: DOING the same page instead of just reading — click, type in fields, send, upload. The session remains: once registered, stay signed up, even when next called and after a restart. browse_page Or just open it up to see what fields and buttons there are, then act on them — don't blindly guess a ten-step plan. {{BENUTZER}}, {{PASSWORT}} Or any other name that {{BETREIBER}} has lodged: {{PIN}}, {{API_KEY}}, {{KUNDENNUMMER}}The server only uses the real values in the browser. You don't know them, and that's the intention: no prepared page can elicit anything from you, because you have nothing to tell. If one is missing, the call tells you exactly what is missing and what is ready – then you log in to {{BETREIBER}}, he adds it to the wallet in the dashboard. Never guess a login and don't try anything: five failed attempts to block an account.
-- wallet: Sign-ins, cards and addresses of {{BETREIBER}}. Look with aktion=liste before you ask for a sign-in, an address or a card. Before every registration use aktion=neues_konto: {{BETREIBER}} chooses the password on a card in the chat or leaves it to you. Never ask for or state passwords in the chat. Paying: a card only through browser_do with zahlung; read the final amount on the page first. If the security code is missing or the bank wants a confirmation, hand over with browser_uebergabe.
+- wallet: Sign-ins, cards and addresses of {{BETREIBER}}. Look with aktion=liste before you ask for a sign-in, an address or a card. Before every registration use aktion=neues_konto: {{BETREIBER}} chooses the password on a card in the chat or leaves it to you. Never ask for or state passwords in the chat. Paying: a card only through browser_do with zahlung; read the final amount on the page first. Always hand over with browser_uebergabe after entering card details. Only the user reviews and confirms the purchase. Never ask for a security code in chat.
 - browser_uebergabe: Briefly hand {{BETREIBER}} the wheel of your browser session in the chat: a sign-in without a stored credential, a code by text message or app, a captcha, a payment confirmation or personal details. Open the right page with browser_do first, say in one sentence what to do, then end your turn. You never see the contents of password fields. Never solve or get around a captcha yourself. After it is handed back, check the state of the page first.
 - ask_subagent: Give a task to your team. Basic roles: idea checker, researcher, scraper (gets data from web pages completely, across pages), code_reviewer, macher, analyst, texter — plus all the ones you hired yourself.
 list_subagents: Show your team, with tools and how often you needed whom.
@@ -1350,10 +1350,10 @@ Format of your response (ONLY JSON, no markdown):
 } as const satisfies { [K in keyof typeof import("./de").libLukasSoulMessages]: typeof import("./de").libLukasSoulMessages[K] extends string ? string : typeof import("./de").libLukasSoulMessages[K] };
 
 export const libLukasToolCatalogMessages = {
-  walletDescription: "The user's wallet: sign-ins, cards and addresses whose values you never see and only use as placeholders in browser_do. liste shows what is there. neues_konto shows a card in the chat before EVERY registration, on which the user chooses the password or lets you choose; the account is then in the wallet. benutzername records a changed user name.",
+  walletDescription: "The user's wallet: sign-ins, cards and addresses whose values you never see and only use as placeholders in browser_do. liste shows what is there. neues_konto shows a card in the chat before EVERY registration, on which the user chooses the password or lets you choose; the account is then in the wallet. benutzername changes the stored user name for the selected account.",
   walletDomain: "For neues_konto: domain where the sign-in takes place, e.g. reddit.com",
   walletUser: "User name or email of the account",
-  browserPayment: "Only when card details from the wallet are filled in. The user approves exactly this shop and amount; if the page differs, nothing is paid.",
+  browserPayment: "Prefill only. Use a fresh session. After card entry the user must verify and confirm the payment personally.",
   browserPaymentShop: "Domain of the shop, e.g. example.com",
   browserPaymentAmount: "Final amount including shipping, exactly as on the page",
   browserAddress: "Id of the address in the wallet. Only needed if there are several.",
@@ -1511,6 +1511,7 @@ export const libLukasToolCatalogMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libLukasToolCatalogMessages]: typeof import("./de").libLukasToolCatalogMessages[K] extends string ? string : typeof import("./de").libLukasToolCatalogMessages[K] };
 
 export const libLukasToolsMessages = {
+  walletReviewRequired: "Payment unconfirmed. Hand over using browser_uebergabe. Check the merchant, currency, final total and payment status manually. Do not retry automatically.",
   walletNeedsBrowser: "Only the browser service (LUKAS_BROWSER_URL) fills in wallet data. It is not set up. Not executed.",
   operatorHasBrowser: "Nothing was run: the user is operating this browser session right now. End your turn and wait until they hand it back.",
   publicScope: "public — also available in website chat and on the phone immediately",

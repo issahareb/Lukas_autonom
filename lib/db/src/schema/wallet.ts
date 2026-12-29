@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, index, integer, pgTable, serial, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 /*
  * Sign-ins, cards and addresses that Lukas may use without reading them. One encrypted value per
@@ -11,6 +11,8 @@ import { check, index, integer, pgTable, serial, text, timestamp, uniqueIndex } 
 export const walletTable = pgTable(
   "lukas_wallet",
   {
+    tenantId: text("tenant_id").notNull().default("personal"),
+    revision: uuid("revision").notNull().defaultRandom(),
     id: serial("id").primaryKey(),
     art: text("art").notNull().$type<"anmeldung" | "karte" | "adresse">(),
     titel: text("titel").notNull(),
@@ -27,7 +29,7 @@ export const walletTable = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
-    uniqueIndex("lukas_wallet_sitzung_idx").on(t.sitzung),
+    uniqueIndex("lukas_wallet_sitzung_idx").on(t.tenantId, t.sitzung),
     index("lukas_wallet_art_idx").on(t.art),
     check("lukas_wallet_art", sql`${t.art} IN ('anmeldung', 'karte', 'adresse')`),
     check("lukas_wallet_anmeldung", sql`${t.art} <> 'anmeldung' OR (${t.domain} IS NOT NULL AND ${t.sitzung} IS NOT NULL)`),
@@ -38,7 +40,8 @@ export const walletTable = pgTable(
 export const walletCodeTable = pgTable(
   "lukas_wallet_code",
   {
-    id: integer("id").primaryKey().default(1),
+    tenantId: text("tenant_id").primaryKey().default("personal"),
+    id: integer("id").notNull().default(1),
     hash: text("hash").notNull(),
     fehlversuche: integer("fehlversuche").notNull().default(0),
     gesperrtBis: timestamp("gesperrt_bis", { withTimezone: true }),

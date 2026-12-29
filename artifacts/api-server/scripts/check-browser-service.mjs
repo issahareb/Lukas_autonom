@@ -19,7 +19,10 @@ try{
  assert.equal(calls[0].options.headers.Authorization,'Bearer test-token-only');
  assert.equal(JSON.parse(calls[0].options.body).scrolls,0);
  await operatePage('same-session',[{art:'tippe',wahl:'#password',text:'{{PASSWORT}}'}],{PASSWORT:'test-secret'});
- assert.equal(JSON.parse(calls.at(-1).options.body).sitzung,'same-session');
+ const session=JSON.parse(calls.at(-1).options.body).sitzung;
+ assert.match(session,/^[a-f0-9]{64}$/);
+ await operatePage('same-session',[{art:'warte',ms:1}]);
+ assert.equal(JSON.parse(calls.at(-1).options.body).sitzung,session);
  assert.match(await webSearch('kommende Proteste'),/Verified source/);
  assert.equal(calls.at(-1).url,'http://browser.internal:8080/search-independent');
  assert.equal(calls.filter(c=>c.url.includes('duckduckgo')).length,1);

@@ -22,6 +22,7 @@ let fixture;
 const dir = await mkdtemp(join(process.cwd(), ".check-daily-report-sql-"));
 let client, m, server;
 try {
+  process.env.LUKAS_WALLET_TENANT = "personal";
   delete process.env.LUKAS_DAILY_REPORT_LANGUAGE;
   delete process.env.LUKAS_TAGESBERICHT_STUNDE;
   delete process.env.LUKAS_TAGESBERICHT;
@@ -71,7 +72,11 @@ try {
   await client.query(`INSERT INTO lukas_verbrauch_aufrufe (id, auftrag_id, root_id, model, provider, quelle, phase, status, eingabe, ausgabe, kontext, dauer_ms, gestartet_at) VALUES
     ('v1','a','a','m','p','chat','x','ok',1000,200,'{}',5,$1),('v2','a','a','m','p','chat','x','ok',500,100,'{}',5,$1),('v3','a','a','m','p','chat','x','ok',7,7,'{}',5,$2)`, [drin, before]);
 
+  await client.query(`INSERT INTO lukas_approvals (tenant_id, tool, risk_tier, arguments_hash, arguments_preview, status, created_at, expires_at) VALUES
+    ('second-organization','browser_do','R3','h4','other-wallet-fixture','used',$1, now() + interval '1 day'),
+    ('second-organization','wallet','R3','h5','other-wallet-fixture','pending',$1, now() + interval '1 day')`, [drin]);
   const text = await m.erstelleTagesbericht(TAG);
+  assert.doesNotMatch(text, /other-wallet-fixture/);
   assert.match(text, /^Tagesbericht für 16\.12\.2026/);
   assert.match(text, /AKTIONEN MIT WIRKUNG NACH AUSSEN: 2 \(1 erfolgreich, 1 unklar\)/);
   assert.match(text, /email_send · erfolgreich — Mail an kunde@example.com gesendet/);

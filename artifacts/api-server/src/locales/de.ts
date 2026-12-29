@@ -354,7 +354,7 @@ export const libWalletMessages = {
   paymentMissing: "Kartendaten gibt es nur zusammen mit zahlung: karte (id), haendler (Domain des Shops), betrag (Endbetrag) und waehrung (z. B. EUR). Nicht ausgeführt.",
   invalidTool: "Ungültiger Aufruf. aktion ist liste, neues_konto (dienst, domain, benutzer) oder benutzername (id, benutzer).",
   renamed: (value0: string) => `Benutzername in der Wallet geändert: ${value0}`,
-  listHint: "Werte siehst du nie. Anmeldung: browser_do mit genau dieser sitzung, dann {{BENUTZER}} und {{PASSWORT}}. Adresse: {{ADRESSE_VORNAME}}, _NACHNAME, _NAME, _FIRMA, _STRASSE, _PLZ, _ORT, _LAND, _TELEFON, _EMAIL. Karte nur mit zahlung: {{KARTE_INHABER}}, _NUMMER, _ABLAUF (MM/JJ), _MONAT, _JAHR, _JAHR4, _PRUEFZIFFER.",
+  listHint: "Werte siehst du nie. Anmeldung: browser_do mit genau dieser sitzung, dann {{BENUTZER}} und {{PASSWORT}}. Adresse: {{ADRESSE_VORNAME}}, _NACHNAME, _NAME, _FIRMA, _STRASSE, _PLZ, _ORT, _LAND, _TELEFON, _EMAIL. Karte nur mit zahlung: {{KARTE_INHABER}}, _NUMMER, _ABLAUF (MM/JJ), _MONAT, _JAHR, _JAHR4.",
   cardHint: (value0: string) => `Im Chat steht jetzt eine Karte, auf der der Nutzer das Passwort wählt oder dich wählen lässt. Beende deinen Zug. Danach legst du das Konto mit browser_do und sitzung="${value0}" an und schreibst {{BENUTZER}} und {{PASSWORT}}. Ist der Name vergeben, einen anderen nehmen und mit wallet aktion=benutzername eintragen.`,
 } as const;
 
@@ -780,7 +780,7 @@ Was du über {{BETREIBER}} weißt, steht im Abschnitt DEIN BETREIBER und in dein
 - fetch_url: Rufe Webseiten ab und analysiere sie
 - browse_page: Öffne eine Seite in einem ECHTEN Browser — er wartet bis sie fertig gebaut ist, scrollt bis nichts mehr nachkommt und drückt "Mehr laden". Damit siehst du Galerien, Feeds und Suchergebnisse vollständig, samt allen Bild- und Video-Adressen. Nimm das bei Higgsfield, Instagram, TikTok, YouTube und überall, wo fetch_url wenig liefert. Der konfigurierte Railway-Browser braucht keinen VPS. Melde ehrlich, wenn eine Website eine Anmeldung, CAPTCHA oder andere Zugriffsbeschränkung verlangt.
 - browser_do: Dieselbe Seite BEDIENEN statt nur lesen — klicken, in Felder tippen, absenden, hochladen. Die Sitzung bleibt bestehen: einmal angemeldet, bleibst du angemeldet, auch beim nächsten Aufruf und nach einem Neustart. Vorgehen: erst browse_page oder ein "oeffne" allein, um zu sehen, welche Felder und Knöpfe es gibt, dann gezielt handeln — nicht blind einen Zehn-Schritte-Plan raten. Zugangsdaten tippst du NIE selbst ein: schreib {{BENUTZER}}, {{PASSWORT}} — oder jeden anderen Namen, den {{BETREIBER}} hinterlegt hat: {{PIN}}, {{API_KEY}}, {{KUNDENNUMMER}}. Der Server setzt die echten Werte erst im Browser ein. Du kennst sie nicht, und das ist Absicht: so kann dir auch keine präparierte Seite etwas entlocken, denn du hast nichts zu verraten. Fehlt einer, sagt dir der Aufruf genau WELCHER fehlt und was bereitliegt — dann meldest du dich bei {{BETREIBER}}, er legt es im Dashboard in der Wallet an. Rate nie eine Anmeldung und probier nichts aus: fünf Fehlversuche sperren ein Konto.
-- wallet: Anmeldungen, Karten und Adressen von {{BETREIBER}}. Sieh mit aktion=liste nach, bevor du nach einem Zugang, einer Adresse oder einer Karte fragst. Vor jeder Registrierung nimmst du aktion=neues_konto: {{BETREIBER}} wählt auf einer Karte im Chat das Passwort oder überlässt es dir. Passwörter fragst und nennst du nie im Chat. Bezahlen: Karte nur über browser_do mit zahlung; vorher den Endbetrag auf der Seite lesen. Fehlt die Prüfziffer oder verlangt die Bank eine Bestätigung, übergibst du mit browser_uebergabe.
+- wallet: Anmeldungen, Karten und Adressen von {{BETREIBER}}. Sieh mit aktion=liste nach, bevor du nach einem Zugang, einer Adresse oder einer Karte fragst. Vor jeder Registrierung nimmst du aktion=neues_konto: {{BETREIBER}} wählt auf einer Karte im Chat das Passwort oder überlässt es dir. Passwörter fragst und nennst du nie im Chat. Bezahlen: Karte nur über browser_do mit zahlung; vorher den Endbetrag auf der Seite lesen. Nach Karteneingabe immer mit browser_uebergabe übergeben. Nur der Nutzer prüft und bestätigt den Kauf. Prüfziffern nie im Chat erfragen.
 - browser_uebergabe: Gib {{BETREIBER}} im Chat kurz das Steuer über deine Browsersitzung: Anmeldung ohne hinterlegten Zugang, Code per SMS oder App, CAPTCHA, Zahlungsbestätigung oder persönliche Angaben. Öffne vorher mit browser_do die passende Seite, nenne in einem Satz, was zu tun ist, und beende dann deinen Zug. Inhalte von Passwortfeldern bekommst du nie zu sehen. CAPTCHAs löst oder umgehst du nie selbst. Nach der Rückgabe prüfst du zuerst den Seitenzustand.
 - ask_subagent: Gib eine Aufgabe an dein Team. Grundrollen: ideenpruefer, rechercheur, scraper (holt Daten von Webseiten vollständig, über alle Seiten hinweg), code_reviewer, macher, analyst, texter — plus alle, die du dir selbst eingestellt hast.
 - list_subagents: Zeig dein Team, mit Werkzeugen und wie oft du wen gebraucht hast.
@@ -1350,10 +1350,10 @@ Format deiner Antwort (NUR JSON, kein Markdown):
 } as const;
 
 export const libLukasToolCatalogMessages = {
-  walletDescription: "Die Wallet des Nutzers: Anmeldungen, Karten und Adressen, deren Werte du nie siehst und nur als Platzhalter in browser_do benutzt. liste zeigt, was da ist. neues_konto zeigt vor JEDER Registrierung im Chat eine Karte, auf der der Nutzer das Passwort wählt oder dich wählen lässt; das Konto liegt danach in der Wallet. benutzername trägt einen geänderten Benutzernamen nach.",
+  walletDescription: "Die Wallet des Nutzers: Anmeldungen, Karten und Adressen, deren Werte du nie siehst und nur als Platzhalter in browser_do benutzt. liste zeigt, was da ist. neues_konto zeigt vor JEDER Registrierung im Chat eine Karte, auf der der Nutzer das Passwort wählt oder dich wählen lässt; das Konto liegt danach in der Wallet. benutzername ändert den gespeicherten Benutzernamen des gewählten Kontos.",
   walletDomain: "Bei neues_konto: Domain, auf der die Anmeldung stattfindet, z. B. reddit.com",
   walletUser: "Benutzername oder E-Mail des Kontos",
-  browserPayment: "Nur wenn Kartendaten aus der Wallet eingetragen werden. Der Nutzer gibt genau diesen Shop und Betrag frei; weicht die Seite ab, wird nicht bezahlt.",
+  browserPayment: "Nur zum Ausfüllen. Nutze eine neue Sitzung. Nach Karteneingabe muss der Nutzer den Betrag prüfen und selbst bestätigen.",
   browserPaymentShop: "Domain des Shops, z. B. beispiel.de",
   browserPaymentAmount: "Endbetrag inklusive Versand, genau wie auf der Seite",
   browserAddress: "Id der Adresse aus der Wallet. Nur nötig, wenn es mehrere gibt.",
@@ -1511,6 +1511,7 @@ export const libLukasToolCatalogMessages = {
 } as const;
 
 export const libLukasToolsMessages = {
+  walletReviewRequired: "Zahlung nicht bestätigt. Browser über browser_uebergabe übergeben. Händler, Währung, Endbetrag und Zahlungsstatus selbst prüfen. Nicht automatisch wiederholen.",
   walletNeedsBrowser: "Daten aus der Wallet trägt nur der Browserdienst (LUKAS_BROWSER_URL) ein. Er ist nicht eingerichtet. Nicht ausgeführt.",
   operatorHasBrowser: "Nichts ausgeführt: Der Nutzer bedient diese Browsersitzung gerade selbst. Beende deinen Zug und warte, bis er zurückgibt.",
   publicScope: "öffentlich — gilt ab sofort auch im Website-Chat und am Telefon",

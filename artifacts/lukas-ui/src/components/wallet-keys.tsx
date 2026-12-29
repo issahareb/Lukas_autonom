@@ -14,7 +14,7 @@ export function WalletKeys({ seite: site, geheim: secret, onEinsetzen: onInsert,
   const [state, setState] = useState<WalletState | null>(null), [failed, setFailed] = useState(false);
   const [wanted, setWanted] = useState<{ id: number; field: string } | null>(null);
   useEffect(() => { loadWallet().then(setState).catch(() => setFailed(true)); }, []);
-  const items = (state?.eintraege ?? []).filter(item => item.art === "anmeldung" ? belongsTo(item, site) : !secret || item.art === "karte");
+  const items = (state?.eintraege ?? []).filter(item => item.art === "anmeldung" && belongsTo(item, site));
   const choose = (id: number, field: string) => { const code = keptCode(); if (code) onInsert(id, field, code); else setWanted({ id, field }); };
   const fields = (item: WalletItem) => WALLET_FIELDS[item.art].filter(([name]) => item.art !== "anmeldung" || (secret ? name === "PASSWORT" : name === "BENUTZER"));
   return (

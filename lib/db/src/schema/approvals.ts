@@ -11,6 +11,7 @@ import { z } from "zod";
  * longer fits and requires a new approval.
  */
 export const approvals = pgTable("lukas_approvals", {
+  tenantId: text("tenant_id").notNull().default("personal"),
   id: serial("id").primaryKey(),
   conversationId: integer("conversation_id"),
   tool: text("tool").notNull(),

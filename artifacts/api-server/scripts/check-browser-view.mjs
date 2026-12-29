@@ -24,18 +24,23 @@ try {
   delete process.env.LUKAS_BROWSER_URL;
   assert.equal((await post('sicht', { sitzung: 'shop' })).status, 404);
   assert.throws(() => m.requestHandover({ sitzung: 'shop', grund: 'Bitte anmelden', art: 'anmeldung' }, 7), /Browserdienst/);
-  process.env.LUKAS_BROWSER_URL = 'http://browser.internal:8080'; process.env.LUKAS_BROWSER_TOKEN = 'test-token-only';
+  process.env.LUKAS_BROWSER_URL = 'https://browser.internal:8080'; process.env.LUKAS_BROWSER_TOKEN = 'test-token-only';
 
   const calls = []; let answer = { ok: true, offen: true };
-  globalThis.fetch = async (url, options) => { calls.push({ url: String(url), body: JSON.parse(options.body) }); return answer ? Response.json(answer) : new Response('', { status: 404 }); };
+  let protocol = 1;
+  globalThis.fetch = async (url, options) => { if (String(url).endsWith('/healthz')) return Response.json({walletProtocol:protocol}); calls.push({ url: String(url), body: JSON.parse(options.body) }); return answer ? Response.json(answer) : new Response('', { status: 404 }); };
   const view = await post('sicht', { sitzung: 'shop' });
-  assert.equal(view.status, 200); assert.equal(view.cache, 'no-store'); assert.equal(calls.at(-1).url, 'http://browser.internal:8080/watch');
-  assert.equal((await post('uebernahme', { sitzung: 'shop', an: true, breite: 390, hoehe: 640 })).status, 200); assert.equal(calls.at(-1).url, 'http://browser.internal:8080/takeover');
+  assert.equal(view.status, 200); assert.equal(view.cache, 'no-store'); assert.equal(calls.at(-1).url, 'https://browser.internal:8080/watch');
+  assert.equal((await post('uebernahme', { sitzung: 'shop', an: true, breite: 390, hoehe: 640 })).status, 200); assert.equal(calls.at(-1).url, 'https://browser.internal:8080/takeover');
   assert.equal((await post('eingabe', { sitzung: 'shop', eingaben: [{ art: 'text', text: 'my-own-password' }, { art: 'taste', taste: 'Enter' }] })).status, 200);
   assert.equal(calls.at(-1).body.eingaben[0].text, 'my-own-password');
   const insert = code => post('eingabe', { sitzung: 'shop', eingaben: [{ art: 'wallet', id: 3, feld: 'PASSWORT', code }] }), untouched = calls.length;
   assert.equal((await insert('wrong')).status, 403); assert.equal(calls.length, untouched, 'Without the code nothing goes out');
+  assert.equal((await insert('246810')).status, 503);
+  assert.equal(calls.length, untouched, 'no wallet payload to an old browser service');
+  protocol = 2;
   const inserted = await insert('246810'); assert.equal(inserted.status, 200); assert.doesNotMatch(JSON.stringify(inserted.body), /stored-/, 'The value does not come back');
+  assert.ok(calls.at(-1).url.endsWith('/wallet/v2/control'));
   assert.deepEqual(calls.at(-1).body.eingaben, [{ art: 'einsetzen', wert: 'stored-3-PASSWORT', domain: 'shop.example', passwort: true }]);
   assert.doesNotMatch(m.lines.join('\n'), /my-own-password|shop|stored-|246810/, 'Nothing typed reaches the log');
   const sent = calls.length;

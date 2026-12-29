@@ -6,6 +6,7 @@ import { libDailyReportMessages as en } from "../locales/en";
  * model calls. The dashboard receives a copy. Optional email delivery uses
  * the fixed LUKAS_TAGESBERICHT_EMAIL address.
  */
+import { WALLET_TENANT } from "./wallet-scope";
 import { pool } from "@workspace/db";
 import { closeAutomaticNotice, notificationTransaction } from "./notification-transaction";
 import { storedReport } from "./notification-policy";
@@ -76,8 +77,8 @@ export async function createDailyReport(tag: string, q: Q = pool, language: Lang
   const copy = language === "en" ? en : de;
   const [actions, approvals, pending, web, calls, enquiries, findings, callsValue] = await Promise.all([
     q.query(`SELECT werkzeug, status, ergebnis FROM lukas_aktionen WHERE ${onReportDay("created_at AT TIME ZONE 'UTC'")} ORDER BY id`, [tag]),
-    q.query(`SELECT tool, status, arguments_preview FROM lukas_approvals WHERE ${onReportDay("created_at")} ORDER BY id`, [tag]),
-    q.query(`SELECT count(*)::int n FROM lukas_approvals WHERE status='pending' AND expires_at > now()`),
+    q.query(`SELECT tool, status, arguments_preview FROM lukas_approvals WHERE tenant_id=$2 AND ${onReportDay("created_at")} ORDER BY id`, [tag, WALLET_TENANT]),
+    q.query(`SELECT count(*)::int n FROM lukas_approvals WHERE tenant_id=$1 AND status='pending' AND expires_at > now()`, [WALLET_TENANT]),
     q.query(`SELECT coalesce(sum(antworten),0)::int n FROM lukas_kanal_antworten WHERE tag=$1::date AND kanal='web'`, [tag]),
     q.query(`SELECT richtung, count(*)::int n FROM lukas_telefon_anrufe WHERE ${onReportDay("created_at")} GROUP BY richtung`, [tag]),
     q.query(`SELECT count(*)::int n FROM lukas_telefon_anfragen WHERE NOT EXISTS (SELECT 1 FROM lukas_phone_inbox_settings WHERE id=1 AND personal_number=nummer) AND ${onReportDay("created_at")}`, [tag]),

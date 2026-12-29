@@ -27,7 +27,7 @@ it("formats what people type without getting in the way", () => {
 
 it("offers a sign-in on its own website only", () => {
   const item = { domain: "reddit.com" } as WalletItem;
-  expect(["reddit.com", "old.reddit.com", "notreddit.com", "reddit.com.evil.example", ""].map(site => belongsTo(item, site))).toEqual([true, true, false, false, false]);
+  expect(["reddit.com", "old.reddit.com", "notreddit.com", "reddit.com.evil.example", ""].map(site => belongsTo(item, site))).toEqual([true, false, false, false, false]);
 });
 
 it("forgets the code after two minutes", () => {

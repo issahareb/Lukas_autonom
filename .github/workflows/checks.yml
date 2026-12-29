@@ -279,7 +279,7 @@ jobs:
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         working-directory: artifacts/api-server
-        run: node scripts/check-wallet.mjs
+        run: node scripts/check-wallet.mjs --security --shared-db
 
       - name: Prompt suggestions on PostgreSQL
         env:
@@ -375,6 +375,12 @@ jobs:
 
       - name: Install the integration browser
         run: npx playwright install --with-deps chromium
+
+      - name: Browser wallet regression tests with synthetic local pages
+        working-directory: services/browser
+        run: |
+          npm ci --ignore-scripts --no-audit
+          node --test --test-concurrency=1 test.mjs wallet-security.test.mjs wallet-guards.test.mjs
 
       - name: Benchmark link picker and offline download page
         run: node bench/check-page.mjs
