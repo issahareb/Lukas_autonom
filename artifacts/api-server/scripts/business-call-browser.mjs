@@ -39,7 +39,7 @@ export async function checkPrivatePlayback(m, base) {
     await page.route("**/*",route => {
       const url = route.request().url();
       if (url === base + "/") return route.fulfill({ contentType:"text/html", body:"<main></main>" });
-      if (url === base + "/api/lukas/telefon/business-call") return route.continue();
+      if (url === base + "/api/lukas/telefon/business-call" || url === base + "/api/lukas/telefon/business-call/replay") return route.continue();
       return route.abort();
     });
     await page.goto(base);
@@ -55,7 +55,7 @@ export async function checkPrivatePlayback(m, base) {
     for (let i=0;i<10;i++) provider.send(JSON.stringify({ event:"media", stream_id:"private-source", media:{
       track:"inbound", chunk:String(i+1), timestamp:String((0xffffff60+i*160)>>>0), payload:Buffer.alloc(160,0x80).toString("base64"),
     } }));
-    await page.getByText(/Du hörst jetzt den Anrufer/).waitFor();
+    await page.getByText(/Audiosignal empfangen/).waitFor();
     await page.waitForFunction(()=>window.buffers.length===10);
     const frames = await page.evaluate(()=>window.buffers);
     for(const [i,[at,rate,length,value]] of frames.entries()) {
@@ -64,7 +64,33 @@ export async function checkPrivatePlayback(m, base) {
     }
     provider.send('{"event":"stop"}');
     await page.getByText("Privater Anruf beendet.").waitFor();
+    await page.getByText("Ansage speichern").click();
+    await page.getByText(/Bereit für 90 Sekunden/).waitFor();
+    const recorded = m.claimBusinessCall("app-switch");
+    const address = recorded.match(/url="wss:\/\/lukas.example.test(\/api\/telefon\/business-audio\?ticket=[a-f0-9]{64})"/)[1];
+    await page.goto(base + "/");
+    provider = new WebSocket(base.replace("http:", "ws:") + address, { headers: headersFor(address) });
+    await once(provider,"open");
+    provider.send(JSON.stringify({ event:"start", stream_id:"second", start:{ call_control_id:"app-switch",
+      media_format:{ encoding:"PCMU", sample_rate:8000, channels:1 } } }));
+    for (let i=0;i<50;i++) provider.send(JSON.stringify({ event:"media", stream_id:"second", media:{
+      track:"inbound", chunk:String(i+1), timestamp:String(1000+i*160),
+      payload:Buffer.from(Array.from({length:160},(_,j)=>j%16<8?0xa0:0x20)).toString("base64"),
+    } }));
+    const ended = once(provider,"close");
+    provider.send('{"event":"stop"}');
+    await ended;
+    await page.addScriptTag({ content:ui.outputFiles[0].text });
+    await page.getByText(/Ansage bereit/).waitFor();
+    await page.waitForFunction(()=>document.querySelector("audio")?.duration===1);
+    await page.evaluate(()=>document.querySelector("audio").play());
+    await page.waitForFunction(()=>document.querySelector("audio").currentTime>0.15);
+    await page.getByText("Stoppen und löschen").click();
+    await page.getByText(/Aufnahme gelöscht/).waitFor();
+    assert.equal(await page.locator("audio").count(),0);
+    assert.deepEqual(await page.evaluate(()=>Object.keys(sessionStorage)),[]);
     assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage)),["lukas_token"]);
+    console.log("PASS private replay after full navigation, one second of synthetic G.711 decoded by native audio player and deleted");
     console.log("PASS Chromium",browser.version(),"private dashboard, owner POST, inbound WebSocket, 10 decoded Web Audio buffers, wrap, end");
   } finally {
     provider?.terminate();

@@ -5,6 +5,23 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "Die Ansage ist nicht mehr verfügbar.": "The announcement is no longer available.",
+  "Kein Ton empfangen. Es wurde nichts gespeichert.": "No audio received. Nothing was saved.",
+  "Anruf eingegangen. Die Aufnahme läuft.": "Call received. Waiting for the announcement to finish.",
+  "Die Aufnahme enthält nur Stille.": "The recording contains only silence.",
+  "Ansage bereit. Zum Anhören auf Play tippen.": "Announcement ready. Press play to listen.",
+  "Ansage konnte nicht geprüft werden. Bitte Status aktualisieren.": "Could not check the announcement. Refresh its status.",
+  "Empfang beendet und Aufnahme gelöscht.": "Reception stopped and audio deleted.",
+  "Ein anderer Empfang oder eine Aufnahme ist noch aktiv.": "Another reception or recording is still active.",
+  "Privater Aufnahmeempfang konnte nicht gestartet werden.": "Could not start private recording.",
+  "Verbindung unterbrochen. Vor einem neuen Versuch den Status prüfen.": "Request interrupted. Check the status before trying again.",
+  "Nur mit Erlaubnis aufnehmen. Der nächste Anrufer wird nicht auf seine Identität geprüft. Bis zu 60 Sekunden Ton, automatische Löschung auf dem Server fünf Minuten nach Gesprächsende. Zum Anhören in diesen Tab zurückkehren.": "Save the next caller only if you have permission. Identity is not verified. Up to 60 seconds of audio, automatically deleted from the server five minutes after the call. Return to this tab to listen.",
+  "Ansage speichern": "Save announcement",
+  "Private Ansage": "Private announcement",
+  "Status aktualisieren": "Refresh status",
+  "Stoppen und löschen": "Stop and delete",
+  "Verbunden. Warte auf Ton.": "Connected. Waiting for audio.",
+  "Audiosignal empfangen.": "Audio signal received.",
   "Privaten Empfang verbinden …": "Connecting to the private receiver…",
   "Bereit für 90 Sekunden. Jetzt den Anruf bei Apple anfordern.": "Ready for 90 seconds. Request the Apple call now.",
   "Verbunden. Du hörst jetzt den Anrufer.": "Connected. Listen to the caller.",

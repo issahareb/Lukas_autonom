@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { BusinessReplay } from "./business-replay";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/lib/i18n";
 import { activatePhonePlayback, PhoneAudio } from "@/lib/phone-audio";
@@ -60,11 +61,12 @@ export function BusinessCall() {
           if (event.type === "ready") setStatus(t("Ready for 90 seconds. Request the Apple call now."));
           if (event.type === "format") {
             player.format(event.codec, event.streamId);
-            setStatus(t("Connected. Listen to the caller."));
+            setStatus(t("Connected. Waiting for audio."));
           }
           if (event.type === "audio") {
             if (audio.state !== "running") throw Error();
             player.play(event);
+            if (player.pegel() > 0.001) setStatus(t("Audio signal received."));
           }
           if (event.type === "end") {
             if (event.reason === "expired") setStatus(t("Time expired. No call received."));
@@ -88,5 +90,6 @@ export function BusinessCall() {
       {running ? t("End private reception") : t("Listen once for 90 seconds")}
     </Button>
     {status && <p role="status" className="text-sm">{status}</p>}
+    <BusinessReplay live={running} />
   </section>;
 }

@@ -8,9 +8,24 @@ import { sameToken } from "../middlewares/safeguards";
 import { isTelnyx, telnyxReady, telnyxSignature, telnyxStatusUrl } from "./telnyx";
 import { PhoneRtpClock } from "./phone-rtp";
 
-// One owner, one process, one incoming call. No audio buffer, storage or speech tools.
+import { BusinessWave } from "./business-wave";
+
+// Live reception never retains audio. Only the explicit replay route allocates a buffer.
+type Replay = {
+  key: string; frames: BusinessWave; codec: "PCMU" | "PCMA";
+  clip?: { wav: Buffer; silent: boolean }; expires: number; expiry?: NodeJS.Timeout;
+};
+let replay: Replay | undefined;
+function erase() {
+  if (!replay) return;
+  clearTimeout(replay.expiry);
+  replay.frames.clear();
+  replay.clip?.wav.fill(0);
+  replay = undefined;
+}
+
 type Slot = {
-  res: Response; endpoint: URL; timer: NodeJS.Timeout; heartbeat: NodeJS.Timeout;
+  res?: Response; recording?: Replay; endpoint: URL; timer: NodeJS.Timeout; heartbeat?: NodeJS.Timeout;
   sid?: string; ticket?: string; provider?: WebSocket;
 };
 let current: Slot | undefined;
@@ -28,27 +43,71 @@ function finish(slot: Slot, reason: string) {
   clearTimeout(slot.timer);
   clearInterval(slot.heartbeat);
   slot.provider?.close();
-  if (!slot.res.destroyed) slot.res.end(JSON.stringify({ type: "end", reason }) + "\n");
+  if (slot.recording) {
+    const item = slot.recording;
+    item.clip = item.frames.render(item.codec);
+    item.expires = Date.now() + 300000;
+    item.expiry = setTimeout(erase, 300000);
+  }
+  if (slot.res && !slot.res.destroyed) slot.res.end(JSON.stringify({ type: "end", reason }) + "\n");
 }
 
 export function stopBusinessCall() {
   if (current) finish(current, "closed");
+  erase();
 }
 
 function send(slot: Slot, event: object) {
+  if (!slot.res) return;
   if (slot.res.writableLength > 65536) return finish(slot, "error");
   slot.res.write(JSON.stringify(event) + "\n");
 }
 
 export function handleBusinessCall(req: Request, res: Response) {
+  receive(req, res, false);
+}
+
+export function handleBusinessReplay(req: Request, res: Response) {
+  res.set({ "Cache-Control": "private, no-store, no-transform", "X-Content-Type-Options": "nosniff" });
+  receive(req, res, true);
+}
+
+function receive(req: Request, res: Response, save: boolean) {
   if (!businessCallEnabled()) return void res.sendStatus(404);
   if (!sameToken(req.get("authorization"), "Bearer " + process.env.LUKAS_API_TOKEN!.trim())) return void res.sendStatus(403);
+  const key = save ? req.get("X-Replay-Key") : undefined;
+  if (save && (!key || !/^[a-f0-9]{64}$/.test(key))) return void res.sendStatus(400);
+  if (replay && Date.now() >= replay.expires) erase();
+  if (save && req.method !== "POST") {
+    if (!replay || !sameToken(key, replay.key)) return void res.sendStatus(404);
+    if (req.method === "DELETE") {
+      if (current?.recording === replay) finish(current, "closed");
+      erase();
+      return void res.status(204).end();
+    }
+    if (current?.recording === replay) return void res.status(202).json({ state: current.sid ? "receiving" : "waiting" });
+    if (!replay.clip) {
+      erase();
+      return void res.status(204).end();
+    }
+    res.set({ "Content-Type": "audio/wav", "X-Remaining-Ms": String(replay.expires - Date.now()),
+      "X-Audio-Silent": String(replay.clip.silent) });
+    return void res.end(Buffer.from(replay.clip.wav));
+  }
   if (current) return void res.sendStatus(409);
+  if (save && replay) return void res.sendStatus(409);
   let endpoint: URL;
   try {
     endpoint = new URL("/api/telefon/business-audio", telnyxStatusUrl());
     endpoint.protocol = "wss:";
   } catch { return void res.sendStatus(503); }
+  if (key) {
+    const recording: Replay = { key, frames: new BusinessWave(), codec: "PCMU", expires: Infinity };
+    replay = recording;
+    const slot: Slot = { recording, endpoint, timer: setTimeout(() => finish(slot, "expired"), 90000) };
+    current = slot;
+    return void res.status(202).json({ state: "waiting" });
+  }
   res.set({ "Content-Type": "application/x-ndjson", "Cache-Control": "private, no-store, no-transform", "X-Accel-Buffering": "no" });
   const slot: Slot = {
     endpoint, res,
@@ -110,12 +169,14 @@ export function businessReceiver(ticket: string | null, timestamp: string, signa
         if (!format) return fail();
         clearTimeout(slot.timer);
         slot.timer = setTimeout(() => finish(slot, "limit"), 60000);
+        if (slot.recording) slot.recording.codec = format.codec;
         return send(slot, { ...format, streamId: "private" });
       }
       if (msg?.event === "stop") return finish(slot, "done");
       if (msg?.event !== "media") return fail();
       const frame = audioOf(msg, format);
       if (frame?.track !== "inbound") return fail();
+      if (slot.recording) return slot.recording.frames.add(frame.chunk, frame.payload);
       frame.timestamp = clock.milliseconds(frame.track, frame.timestamp, frame.chunk, performance.now());
       send(slot, { ...frame, streamId: "private" });
     });

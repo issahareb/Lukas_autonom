@@ -96,6 +96,59 @@ export async function checkBusinessCall(m, base, sockets) {
     await abort.body.cancel();
     await closed;
     assert.match(m.claimBusinessCall("abort"), /Hangup/);
+    const key = "a".repeat(64), other = "b".repeat(64);
+    const replay = (method, secret = key, auth = "Bearer test-owner") => fetch(path + "/replay", {
+      method, headers: { Authorization: auth, "X-Replay-Key": secret }, signal: AbortSignal.timeout(6000),
+    });
+    for (const verb of ["POST", "GET", "DELETE"]) {
+      assert.equal((await replay(verb, key, "Bearer other")).status, 401);
+      assert.equal((await replay(verb, "")).status, 400);
+      assert.equal((await replay(verb, "x".repeat(64))).status, 400);
+    }
+    assert.equal((await replay("GET")).status, 404);
+    assert.equal((await replay("POST")).status, 202);
+    assert.equal((await replay("POST", other)).status, 409);
+    assert.equal((await replay("GET", other)).status, 404);
+    assert.equal((await replay("DELETE", other)).status, 404);
+    assert.deepEqual(await (await replay("GET")).json(), {state:"waiting"});
+    const call = await connect(extract(m.claimBusinessCall("saved")));
+    assert.deepEqual(await (await replay("GET")).json(), {state:"receiving"});
+    call.send(JSON.stringify({...start,start:{...start.start,call_control_id:"saved"}}));
+    for (const [chunk,payload] of [[2,"/38="],[1,"AIA="],[1,"/38="]]) {
+      call.send(JSON.stringify({...audio,media:{...audio.media,chunk,payload}}));
+    }
+    const ended = once(call,"close");
+    call.send('{"event":"stop"}');
+    await ended;
+    assert.equal((await replay("GET", other)).status, 404);
+    assert.equal((await replay("POST", other)).status, 409);
+    const result = await replay("GET");
+    assert.equal(result.status, 200);
+    assert.match(result.headers.get("cache-control"),/private, no-store/);
+    assert.equal(result.headers.get("content-type"),"audio/wav");
+    assert.equal(result.headers.get("x-audio-silent"),"false");
+    assert.ok(Number(result.headers.get("x-remaining-ms")) > 290000);
+    const wav = Buffer.from(await result.arrayBuffer());
+    assert.equal(wav.toString("ascii",0,4),"RIFF");
+    assert.equal(wav.toString("ascii",8,16),"WAVEfmt ");
+    assert.equal(wav.toString("ascii",36,40),"data");
+    assert.deepEqual([4,16,24,28,40].map(n=>wav.readUInt32LE(n)),[44,16,8000,16000,8]);
+    assert.deepEqual([20,22,32,34].map(n=>wav.readUInt16LE(n)),[1,1,2,16]);
+    assert.deepEqual([44,46,48,50].map(n=>wav.readInt16LE(n)),[-32124,32124,0,0]);
+    assert.deepEqual(Buffer.from(await (await replay("GET")).arrayBuffer()), wav);
+    assert.equal((await replay("DELETE")).status,204);
+    assert.equal((await replay("GET")).status,404);
+    assert.equal((await replay("POST")).status,202);
+    assert.equal((await replay("DELETE")).status,204);
+    assert.equal(m.claimBusinessCall("after-cancel"),undefined);
+    assert.equal((await replay("POST")).status,202);
+    const empty = await connect(extract(m.claimBusinessCall("empty")));
+    const closedEmpty = once(empty,"close");
+    empty.close();
+    await closedEmpty;
+    assert.equal((await replay("GET")).status,204);
+    assert.equal((await replay("GET")).status,404);
+    checkWave(m);
     checkDeadlines(m, start, audio, extract, headersFor);
   } finally {
     m.stopBusinessCall();
@@ -114,6 +167,26 @@ function checkDeadlines(m, start, audio, extract, headersFor) {
   };
   try {
     let n = 0;
+    const access = method => {
+      const req = {method,get: name => name === "authorization" ? "Bearer test-owner" : "c".repeat(64)};
+      const res = { set() {}, status(code) { this.code = code; return this; }, end() {}, json() {}, sendStatus(code) { this.code = code; } };
+      m.handleBusinessReplay(req,res);
+      return res.code;
+    };
+    assert.equal(access("POST"),202);
+    timers.get(90000)();
+    assert.equal(typeof timers.get(300000), "function");
+    timers.get(300000)();
+    assert.equal(access("GET"),404);
+    const now = Date.now;
+    try {
+      let time = now();
+      Date.now = () => time;
+      assert.equal(access("POST"),202);
+      timers.get(90000)();
+      time += 300000;
+      assert.equal(access("GET"),404);
+    } finally { Date.now = now; }
     function open(auth = "Bearer test-owner") {
       const events = [];
       const res = Object.assign(new EventEmitter(), { set() {}, write: line => events.push(JSON.parse(line)),
@@ -170,4 +243,23 @@ function checkDeadlines(m, start, audio, extract, headersFor) {
       assert.ok(!events.some(evt => evt.type === "audio"));
     }
   } finally { Object.assign(globalThis, saved); }
+}
+
+function checkWave({BusinessWave}) {
+  const wave = new BusinessWave();
+  const add = (...bytes) => wave.add(1,Buffer.from(bytes).toString("base64"));
+  assert.equal(wave.render("PCMU"),undefined);
+  add(0xd5,0x55);
+  assert.equal(wave.render("PCMA").silent,true);
+  add(0xd5,0x55,0xaa,0x2a);
+  const a = wave.render("PCMA");
+  assert.equal(a.silent,false);
+  assert.deepEqual([44,46,48,50].map(i=>a.wav.readInt16LE(i)),[8,-8,32256,-32256]);
+  add(255,127);
+  assert.equal(wave.render("PCMU").silent,true);
+  wave.add(0,Buffer.alloc(480000,128).toString("base64"));
+  add(0);
+  assert.equal(wave.render("PCMU").wav.length,960044);
+  for (let i=0;i<12001;i++) wave.add(i,"AA==");
+  assert.equal(wave.render("PCMU").wav.length,24044);
 }

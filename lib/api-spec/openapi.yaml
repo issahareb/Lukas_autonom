@@ -2231,6 +2231,66 @@ paths:
           description: "Session missing or permission mismatch"
         "502":
           description: "Could not end session"
+  /lukas/telefon/business-call/replay:
+    post:
+      operationId: startBusinessReplay
+      tags: [private-stream]
+      security:
+        - LukasBearer: []
+      summary: "Start the private five-minute business announcement"
+      parameters:
+        - in: header
+          name: X-Replay-Key
+          required: true
+          schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '202': { description: Waiting or receiving }
+        '409': { description: A receiver or saved announcement already exists }
+        '503': { description: Missing secure endpoint }
+        '400': { description: Invalid replay key }
+        '401': { description: Owner authentication required }
+        '403': { description: Invalid token }
+        '404': { description: Disabled or unavailable }
+    get:
+      operationId: readBusinessReplay
+      tags: [private-stream]
+      security:
+        - LukasBearer: []
+      summary: "Read the private five-minute business announcement"
+      parameters:
+        - in: header
+          name: X-Replay-Key
+          required: true
+          schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '200':
+          description: "Private PCM audio with X-Remaining-Ms and X-Audio-Silent headers"
+          content:
+            audio/wav:
+              schema: { type: string, format: binary }
+        '202': { description: Waiting or receiving }
+        '204': { description: Deleted or no audio received }
+        '400': { description: Invalid replay key }
+        '401': { description: Owner authentication required }
+        '403': { description: Invalid token }
+        '404': { description: Disabled or unavailable }
+    delete:
+      operationId: deleteBusinessReplay
+      tags: [private-stream]
+      security:
+        - LukasBearer: []
+      summary: "Delete the private five-minute business announcement"
+      parameters:
+        - in: header
+          name: X-Replay-Key
+          required: true
+          schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+      responses:
+        '204': { description: Deleted or no audio received }
+        '400': { description: Invalid replay key }
+        '401': { description: Owner authentication required }
+        '403': { description: Invalid token }
+        '404': { description: Disabled or unavailable }
   /lukas/telefon/business-call:
     post:
       operationId: listenToBusinessCall
