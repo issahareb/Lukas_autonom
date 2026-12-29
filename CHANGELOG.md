@@ -15,6 +15,11 @@ was a development state, including the number 1.0.0 in `package.json`.
   prompts from your repositories, connections and open work. The inbox, reports and
   widgets follow below. Conversations stand in the sidebar, and the phone has a
   floating bar. See [Start page](artifacts/lukas-ui/HOME_WIDGETS.md).
+- **Visitor chat that stays current.** The website chat knows its own abilities from the
+  running code and reads your published facts from your websites and public GitHub profile
+  every 15 minutes. See [Visitor widget](docs/engineering/VISITOR-WIDGET.md).
+- **Shorter waits in the dashboard chat.** Lukas searches the memory while the rest of the
+  prompt is put together, and the next message can be sent sooner after an answer.
 - **Wallet** for sign-ins, cards and addresses. Lukas can fill them in without the
   value reaching the model. See [Wallet](docs/wallet.md).
 - **Typed corrections** in the dashboard chat. "Too long" or "from now on in German"

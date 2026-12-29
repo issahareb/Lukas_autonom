@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Page, Card, EmptyState, Loading, Error as ErrorValue, Chip, stagger } from "@/components/page";
+import { LiveKnowledge } from "@/components/live-knowledge";
 import { CompanyKnowledgeImport } from "@/components/company-knowledge-import";
 import { api, AREA_NAMES, type KnowledgeEntry } from "@/lib/lukas-api";
 import { queueChat } from "@/lib/chat-draft";
@@ -140,6 +141,7 @@ export default function CompanyKnowledge() {
       }
     >
       {changeError && <p role="alert" className="mb-3 text-destructive">{changeError}</p>}
+      <LiveKnowledge />
       <AnimatePresence>
         {importPending && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="mb-5 overflow-hidden">

@@ -181,7 +181,7 @@ The shared model client does not grant access to all Personal tools.
 - The report and inbox notification are saved together. Set `LUKAS_TAGESBERICHT_EMAIL` only for an authorized recipient. This optional copy can include contact details, tool results, approval previews and transcript excerpts. The winning writer attempts email after committing. A crash or uncertain provider response can leave the inbox report without a delivered email. There is no automatic resend.
 - `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Provide initial profile and company settings.
 - `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · [`LUKAS_PROJECTS`](../project-context.md) · `LUKAS_PROJEKTE` — Configure website analytics and project recognition.
-- `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Control the widget, optional follow-up calls, sales origins and enquiry destination.
+- `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_PUBLIC_SOURCES` · `LUKAS_ANFRAGEN_EMAIL` — Control the widget, optional follow-up calls, sales origins and enquiry destination.
 
 ## Updates and recovery
 

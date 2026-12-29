@@ -1,0 +1,17 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.live-knowledge { margin-bottom: 12px; }
+.live-knowledge-head { display: flex; justify-content: space-between; align-items: start; gap: 12px 20px; flex-wrap: wrap; }
+.live-knowledge-head > div { flex: 1 1 280px; }
+.live-knowledge-head p + p { margin-top: 2px; max-width: 62ch; text-wrap: pretty; }
+.live-knowledge ul { display: grid; gap: 2px; margin-top: 12px; }
+.live-knowledge li { display: grid; grid-template-columns: 17px minmax(0, auto) 1fr; align-items: center; gap: 10px; min-height: 36px; font-size: 14px; }
+.live-knowledge li > svg { color: var(--hd-muted); }
+.live-knowledge li > a { font-weight: 600; overflow-wrap: anywhere; }
+.live-knowledge li > a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.live-knowledge li > span { color: var(--hd-muted); text-align: right; }
+.live-knowledge li > .live-knowledge-missing { color: var(--destructive, #b3261e); }
+@container knowledge (max-width: 520px) {
+  .live-knowledge li { grid-template-columns: 17px 1fr; row-gap: 0; padding-block: 6px; }
+  .live-knowledge li > span { grid-column: 2; text-align: left; }
+}

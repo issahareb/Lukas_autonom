@@ -57,22 +57,28 @@ function chatRules(language: WebsiteLanguage): string {
 
 /** Synchronous preview for a trusted local profile. Public requests always
  * use currentSalesPrompt so a stale cache cannot undo revocation. */
-export function websiteChatPrompt(offer?: string, language: WebsiteLanguage = "de"): string {
+export function websiteChatPrompt(offer?: string, language: WebsiteLanguage = "de", current: readonly string[] = []): string {
   const terms = offer ?? offerSection("web", publicKnowledge("web", undefined, language), language);
   const sections = [
     chatRules(language),
     authorHint({ language }),
     salesCopy(language).areDistributorProfessionalAdvisoryDurable,
     terms,
+    ...current.filter(Boolean),
   ];
   return withOperator(sections.join("\n\n"), language);
 }
 
 export async function currentSalesPrompt(language: WebsiteLanguage = "de") {
   const { customerKnowledge } = await import("./customer-knowledge");
-  const knowledge = await customerKnowledge("web", language);
+  const { livePublicKnowledge } = await import("./public-sources");
+  const [knowledge, current] = await Promise.all([customerKnowledge("web", language), livePublicKnowledge(language)]);
   const offer = offerSection("web", knowledge, language);
-  return { prompt: websiteChatPrompt(offer, language), offer, sources: [knowledge] };
+  return {
+    prompt: websiteChatPrompt(offer, language, [current.facts, current.self]),
+    offer,
+    sources: [knowledge, current.facts],
+  };
 }
 
 /** Incoming business calls retain their phone-specific instructions. */

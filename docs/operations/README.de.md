@@ -187,7 +187,7 @@ Der gemeinsame Modellclient verleiht keinen pauschalen Zugriff auf Personal-Werk
 - Der Bericht und die Posteingangsmeldung werden gemeinsam gespeichert. Trage in `LUKAS_TAGESBERICHT_EMAIL` nur eine berechtigte Person ein. Die optionale Kopie kann Kontaktdaten, Werkzeugergebnisse, Freigabevorschauen und Gesprächsauszüge enthalten. Die Instanz, die den Bericht speichert, versucht anschließend den Versand. Bei einem Absturz oder einer unklaren Anbieterantwort kann der Bericht im Posteingang stehen, obwohl die E-Mail fehlt. Es gibt keinen automatischen Neuversand.
 - `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Lege anfängliche Profil- und Firmendaten fest.
 - `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · [`LUKAS_PROJECTS`](../project-context.md) · `LUKAS_PROJEKTE` — Richte Website-Analysen und Projekterkennung ein.
-- `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Konfiguriere Widget, optionale Folgefragen, erlaubte Chat-Ursprünge und das Anfrageziel.
+- `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_PUBLIC_SOURCES` · `LUKAS_ANFRAGEN_EMAIL` — Konfiguriere Widget, optionale Folgefragen, erlaubte Chat-Ursprünge und das Anfrageziel.
 
 ## Updates und Wiederherstellung
 

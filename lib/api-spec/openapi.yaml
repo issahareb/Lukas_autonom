@@ -1099,6 +1099,26 @@ paths:
         "404": { description: "No such entry" }
         "409": { description: "No wallet code set yet" }
         "429": { description: "Locked for 15 minutes after five wrong attempts" }
+  /lukas/firmenwissen/quellen:
+    get:
+      operationId: listPublicSources
+      tags: [lukas]
+      summary: "List the websites and the GitHub profile the visitor chat reads by itself"
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: "Sources with their last check, last change and error" }
+        "401": { description: "Sign-in required" }
+  /lukas/firmenwissen/quellen/pruefen:
+    post:
+      operationId: refreshPublicSources
+      tags: [lukas]
+      summary: "Read all public sources now"
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: "Sources after the check" }
+        "401": { description: "Sign-in required" }
   /lukas/firmenwissen:
     get:
       operationId: listFirmenwissen

@@ -13,6 +13,7 @@ globalThis.__liveSessionTest = fixture;
 process.env.LUKAS_OWNER_NAME = "Anna Beispiel";
 const stubSources = {
   "../daily-report": 'export const recordFactCheck = (channel, finding, replaced) => { (globalThis.__liveSessionTest.findings ??= []).push({ channel, numbers: finding.fehlend, replaced }); };',
+  "./public-sources": 'export const livePublicKnowledge = async () => ({ self: "", facts: "" });',
   "./customer-knowledge": 'export const customerKnowledge = async () => "Standard 890 EUR.";',
   "../owner-phone-chat": `export async function createOwnerPhoneChat(contactId) {
     const f=globalThis.__liveSessionTest; if(f.ownerCreateError)throw Error("private conversation unavailable"); (f.ownerChats??=[]).push(contactId);
@@ -47,7 +48,7 @@ await build({
   stdin: { contents: 'export * from "./src/lib/ai/live-session.ts"; export { aktuellerAnruf } from "./src/lib/current-call.ts";', resolveDir: resolve(dirname(fileURLToPath(import.meta.url)), ".."), loader: "ts" },
   outfile: output, bundle: true, platform: "node", target: "node22", format: "esm", logLevel: "silent",
   plugins: [{ name: "live-isolation", setup(builder) {
-    builder.onResolve({ filter: /^(undici|\.\.\/daily-report|\.\/customer-knowledge|\.\.\/live-usage|\.\.\/logger|\.\/voice-session|\.\.\/lukas-brain|\.\/phone-memory|\.\.\/phone-enquiries|\.\.\/owner-phone-chat)$/ },
+    builder.onResolve({ filter: /^(undici|\.\.\/daily-report|\.\/customer-knowledge|\.\/public-sources|\.\.\/live-usage|\.\.\/logger|\.\/voice-session|\.\.\/lukas-brain|\.\/phone-memory|\.\.\/phone-enquiries|\.\.\/owner-phone-chat)$/ },
       (args) => ({ path: args.path, namespace: "live-stub" }));
     builder.onLoad({ filter: /.*/, namespace: "live-stub" }, (args) => ({ contents: stubSources[args.path], loader: "js" }));
   } }],
