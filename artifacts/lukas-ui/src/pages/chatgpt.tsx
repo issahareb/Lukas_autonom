@@ -8,33 +8,33 @@ import { Textarea } from "@/components/ui/textarea";
 import { useLanguage } from "@/lib/i18n";
 import { api } from "@/lib/lukas-api";
 
-type Session = { key: string; code?: string };
+import { Link } from "wouter";
+import {
+  planPreference,
+  preference,
+  previous,
+  readSession,
+  store,
+  type Session,
+} from "@/lib/plan-session";
 type Status = {
   online: boolean;
   models: string[];
   remaining: number;
   job?: { id: string; model: string; state: string; text?: string };
 };
-const store = "lukas.plan.session";
-function readSession(): Session | null {
-  try {
-    return JSON.parse(sessionStorage.getItem(store) || "null");
-  } catch {
-    return null;
-  }
-}
-
 export default function ChatGPTPlan() {
   const { sprache } = useLanguage();
   const tr = (de: string, en: string) => (sprache === "de" ? de : en);
   const [session, setSession] = useState(readSession);
   const [status, setStatus] = useState<Status>();
   const [model, setModel] = useState("");
+  const [automatic, setAutomatic] = useState(planPreference);
   const [task, setTask] = useState("");
-  useEffect(()=>{
-    const draft=takePlanDraft();
-    if(draft)setTask(draft);
-  },[]);
+  useEffect(() => {
+    const draft = takePlanDraft();
+    if (draft) setTask(draft);
+  }, []);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -61,6 +61,8 @@ export default function ChatGPTPlan() {
         });
         if (!live) return;
         setStatus(next);
+        if (next.job && !["running", "queued"].includes(next.job.state))
+          sessionStorage.setItem(previous, next.job.id);
         if (next.models.length && session?.code) remember({ key: session.key });
         setModel((m) => (next.models.includes(m) ? m : next.models[0] || ""));
       } catch (e) {
@@ -95,7 +97,22 @@ export default function ChatGPTPlan() {
       if (op === "start") {
         const s = await api<Session>("/plan/start", { body: {} });
         setCopied(false);
+        sessionStorage.removeItem(previous);
         remember(s);
+      } else if (op === "automatic") {
+        const requested = automatic ? null : model;
+        if (session) {
+          const result = await api<{ automatic: string | null }>(
+            "/plan/automatic",
+            {
+              body: { key: session.key, model: requested },
+            },
+          );
+          if (result.automatic !== requested) throw new Error();
+        }
+        if (requested) sessionStorage.setItem(preference, requested);
+        else sessionStorage.removeItem(preference);
+        setAutomatic(requested);
       } else {
         await api("/plan/" + op, {
           body:
@@ -103,12 +120,15 @@ export default function ChatGPTPlan() {
               ? {
                   key: session?.key,
                   id: crypto.randomUUID(),
-                  model,
+                  model: automatic || model,
                   prompt: task.trim(),
                 }
               : { key: session?.key, id: job?.id },
         });
         if (op === "disconnect") {
+          sessionStorage.removeItem(preference);
+          sessionStorage.removeItem(previous);
+          setAutomatic(null);
           remember(null);
           setStatus(undefined);
           setModel("");
@@ -172,10 +192,19 @@ export default function ChatGPTPlan() {
       <Card className="space-y-4">
         <p className="text-sm text-muted-foreground">
           {tr(
-            "Nur diese Aufträge nutzen dein Abo. Dein normales Lukas-Modell bleibt unverändert. Kein API-Ersatz bei einem Limit. In ChatGPT können freigegebene Zusatzguthaben verbraucht werden.",
-            "Only these tasks use your plan. Your usual Lukas model stays unchanged. No API fallback at a limit. ChatGPT may use credits if enabled.",
+            "Du kannst einzelne Aufträge starten oder die Automatik im Chat einschalten. Kein API-Ersatz bei einem Limit. In ChatGPT können freigegebene Zusatzguthaben verbraucht werden.",
+            "Run individual tasks or enable automatic routing in chat. No API fallback at a limit. ChatGPT may use credits if enabled.",
           )}
         </p>
+        {automatic && !session && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => act("automatic")}
+          >
+            {tr("Pausierte Automatik ausschalten", "Turn off paused routing")}
+          </Button>
+        )}
         {!session && (
           <>
             <p>
@@ -195,7 +224,7 @@ export default function ChatGPTPlan() {
                 "Setup for Windows, macOS and Linux",
               )}
             </a>
-            <Button disabled={busy} onClick={() => act("start")}>
+            <Button disabled={busy || !!automatic} onClick={() => act("start")}>
               {tr("Kopplung starten", "Start pairing")}
             </Button>
           </>
@@ -238,7 +267,8 @@ export default function ChatGPTPlan() {
               {tr("Modell", "Model")}
               <select
                 className="block w-full bg-background rounded-xl border p-3 mt-2"
-                value={model}
+                disabled={!!automatic || busy}
+                value={automatic || model}
                 onChange={(e) => setModel(e.target.value)}
               >
                 {status?.models.map((m) => (
@@ -246,6 +276,39 @@ export default function ChatGPTPlan() {
                 ))}
               </select>
             </label>
+            <div className="rounded-xl border p-3 space-y-2">
+              <label className="flex items-center gap-3 font-medium [overflow-wrap:anywhere]">
+                <input
+                  type="checkbox"
+                  className="size-5 shrink-0"
+                  checked={!!automatic}
+                  disabled={
+                    busy ||
+                    (!automatic &&
+                      (!status?.online ||
+                        !model ||
+                        !status.remaining ||
+                        job?.state === "limit"))
+                  }
+                  onChange={() => act("automatic")}
+                />
+                {tr("Abo-Automatik im Chat", "Automatic plan routing in chat")}
+              </label>
+              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                {tr(
+                  "In diesem Tab sendet der Chat bei „Auto“ geeignete Texte direkt über Connect an OpenAI. Nur die aktuelle Eingabe, ohne Verlauf. Prüfe vor dem Senden die Anzeige im Chat. Andere Nachrichten brauchen deine Bestätigung. Der nächste Auftrag ersetzt das Ergebnis.",
+                  "In this tab, Auto sends suitable chat texts through Connect to OpenAI. Only the current input, without history. Check the route before sending. Other messages ask for confirmation. The next task replaces the result.",
+                )}
+              </p>
+              {automatic && (
+                <p className="text-sm [overflow-wrap:anywhere]">
+                  {automatic} ·{" "}
+                  <Link href="/chat" className="underline">
+                    {tr("Zum Chat", "Go to chat")}
+                  </Link>
+                </p>
+              )}
+            </div>
             <label className="block">
               {tr("Auftrag", "Task")}
               <Textarea

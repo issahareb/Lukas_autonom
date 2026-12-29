@@ -110,6 +110,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const logout = () => {
     const planSession = sessionStorage.getItem("lukas.plan.session");
     sessionStorage.removeItem("lukas.plan.session");
+    sessionStorage.removeItem("lukas.plan.automatic");
+    sessionStorage.removeItem("lukas.plan.observed");
     if (planSession) {
       try {
         void fetch(import.meta.env.BASE_URL+"api/plan/disconnect", {

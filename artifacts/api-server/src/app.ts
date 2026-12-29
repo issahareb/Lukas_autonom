@@ -103,7 +103,7 @@ app.post("/api/model-import/worker", imports);
 app.post("/api/model-import/owner", lukasAuth, imports);
 const subscriptions = planJobs();
 app.post(["/api/plan/claim", "/api/plan/poll", "/api/plan/finish"], subscriptions);
-app.post(["/api/plan/start", "/api/plan/status", "/api/plan/submit", "/api/plan/cancel", "/api/plan/disconnect"], lukasAuth, subscriptions);
+app.post(["/api/plan/start", "/api/plan/status", "/api/plan/submit", "/api/plan/automatic", "/api/plan/dispatch", "/api/plan/cancel", "/api/plan/disconnect"], lukasAuth, subscriptions);
 const shadow = shadowRelay();
 app.post(["/api/shadow/claim", "/api/shadow/wait", "/api/shadow/plan"], shadow);
 app.post(["/api/shadow/start", "/api/shadow/status", "/api/shadow/send"], lukasAuth, shadow);

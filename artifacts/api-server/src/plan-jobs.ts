@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { standalonePlanText } from "@workspace/lukas-core/agent/plan-routing";
 import { checkRoute } from "@workspace/lukas-core/model/route-policy";
 import { randomBytes } from "node:crypto";
 import type { Request, Response } from "express";
@@ -27,6 +28,7 @@ type Task = {
 type Session = {
   code?: string;
   device?: string;
+  automatic?: string;
   models: string[];
   expires: number;
   last: number;
@@ -135,6 +137,7 @@ export function planJobs(permitted = allowed, clock = Date.now) {
       return void res.json({
         online: !!s.device && now - s.last < 30000,
         models: s.models,
+        automatic: s.automatic,
         remaining: 10 - s.used.size,
         job: job && {
           id: job.id,
@@ -154,7 +157,32 @@ export function planJobs(permitted = allowed, clock = Date.now) {
       delete job.prompt;
       return void res.json({});
     }
-    if (op === "submit") {
+    if (op === "automatic") {
+      if (model === null) delete s.automatic;
+      else {
+        if (
+          !s.device ||
+          now - s.last >= 30000 ||
+          !s.models.includes(model) ||
+          !routeAllowed(model) ||
+          s.used.size >= 10 ||
+          job?.state === "limit"
+        )
+          return void res.sendStatus(409);
+        s.automatic = model;
+      }
+      return void res.json({ automatic: s.automatic ?? null });
+    }
+    if (op === "submit" || op === "dispatch") {
+      // Separate endpoint so an older deployment cannot mistake an automatic
+      // request for a manually reviewed task. Never replace an unseen result.
+      if (
+        op === "dispatch" &&
+        (!s.automatic ||
+          s.automatic !== model ||
+          (job?.id ?? null) !== req.body.previous)
+      )
+        return void res.sendStatus(409);
       if (
         !s.device ||
         now - s.last >= 30000 ||
@@ -168,7 +196,8 @@ export function planJobs(permitted = allowed, clock = Date.now) {
         !/^[a-f0-9-]{36}$/.test(id) ||
         !s.models.includes(model) ||
         !routeAllowed(model) ||
-        !safeText(prompt, 32000)
+        !safeText(prompt, 32000) ||
+        (op === "dispatch" && !standalonePlanText(prompt))
       )
         return void res.sendStatus(400);
       // Reserve synchronously before any await. The worker must check the
