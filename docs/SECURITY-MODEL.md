@@ -85,6 +85,19 @@ node lib/db/verify-security-events.mjs first.json > next.json
 
 Only accept successful commands. A failed check calls for investigation before replacing the retained file. A local chain alone cannot detect deletion of its tail or a full rewrite by a database administrator. A trusted checkpoint covers the prefix up to that position. No automatic external upload, signing or third-party attestation is configured.
 
+### Retaining a checkpoint on an independent host
+
+Use a separate operator account and a read-only `DATABASE_URL`. Prepare an empty private directory outside the database host and application account. Use a protected, versioned volume supporting hard links. Check the first nonempty history independently before initialization. Substitute the absolute directory below.
+
+```sh
+# Once, after establishing trust
+node lib/db/retain-checkpoint.mjs /srv/lukas-review --init
+# Subsequent scheduled runs on the independent host
+node lib/db/retain-checkpoint.mjs /srv/lukas-review
+```
+
+The job verifies the history against the latest retained checkpoint before creating a new file. Unchanged history creates no file. Alert on nonzero exit or missed runs. Preserve the records and investigate missing or invalid checkpoints. Never automate `--init`. Enforce retention separately. Anyone who can replace both stores can change the evidence. Events since the last checkpoint remain outside its coverage. The [isolated recovery drill](engineering/OFFLINE-RECOVERY.md) uses synthetic data.
+
 ## Model privacy profiles
 
 `LUKAS_MODEL_PRIVACY` applies to model clients that call `checkRoute`. Invalid profiles deny the route.

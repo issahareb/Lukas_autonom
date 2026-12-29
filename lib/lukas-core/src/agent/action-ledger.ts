@@ -143,6 +143,7 @@ export function purchaseEffect(tool: string, input: Record<string, unknown> = {}
 /** Failures that can occur after a provider has already accepted the action. */
 export function isOutcomeUncertain(err: unknown): boolean {
   const e = err as { name?: string; code?: string; message?: string } | null;
+  if (e?.name === "UnconfirmedAction" || e?.name === "UnconfirmedDial" || e?.code === "EDELIVERYUNKNOWN") return true;
   const text = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? String(err)}`;
   return /AbortError|TimeoutError|ETIMEDOUT|ECONNRESET|EPIPE|socket hang up|fetch failed|network|timed? ?out|Zeitlimit/i.test(
     text,

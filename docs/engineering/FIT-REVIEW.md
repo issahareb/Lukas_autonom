@@ -36,6 +36,7 @@ Unauthorized access, a wrong recipient, duplicate external effects or a bypassed
 ## 4. Operations and handover
 
 - The [endurance check](UBUNTU-30-DAYS.md) covers 50 synthetic employees in five access groups and three parallel access checks. High-load capacity and production availability require separate evidence.
+- Run the [isolated restore](OFFLINE-RECOVERY.md) on synthetic data. Verify the Personal audit history against a separate [checkpoint](../SECURITY-MODEL.md#retaining-a-checkpoint-on-an-independent-host). Check rejection of a wrong digest and a missing final entry. Record both cluster IDs, the recovered state and any unintended dispatch. CI job outputs share a trust boundary with CI artifacts.
 - A second operator should independently install from the pinned revision, restore a separate backup, verify permissions and document rollback. Keep keys separate from backups. A real production recovery exercise in isolation requires its own approved scope.
 - For a future pilot, recruit two or three consenting companies, limit permitted data classes and establish a baseline without assistance. Record rework, minutes saved, errors, approvals and cost per completed case. Agree on consent, retention, accountability and withdrawal first.
 - For modified network versions, [AGPLv3 §13](../../LICENSE) requires a prominent offer of corresponding source at no charge to interacting users. Match the running revision, local modifications, build scripts and accessible source. A moving main branch alone cannot establish that match.

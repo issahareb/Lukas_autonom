@@ -167,13 +167,14 @@ jobs:
           node --test artifacts/api-server/bench/regression/outbound-data.test.mjs
           node artifacts/api-server/bench/regression/security-events.mjs
           node artifacts/api-server/bench/regression/host-command-policy.mjs
-          node artifacts/api-server/bench/regression/delivery-sql.mjs
+          node artifacts/api-server/bench/regression/delivery-sql.mjs --zones
           node artifacts/api-server/bench/regression/live-actions.mjs
+          node artifacts/api-server/bench/regression/lost-response.mjs
           node artifacts/api-server/bench/regression/rollback-check.mjs
           node artifacts/api-server/bench/regression/resume-actions.mjs
           node artifacts/api-server/bench/regression/crash-matrix.mjs --smoke
           node --import tsx artifacts/api-server/bench/regression/purchases.mjs
-          node artifacts/api-server/bench/regression/intents-sql.mjs
+          node artifacts/api-server/bench/regression/intents-sql.mjs --zones
           node --import tsx artifacts/api-server/bench/regression/provider-proof.mjs
           node --import tsx artifacts/api-server/bench/regression/order-proof.mjs
           node artifacts/api-server/bench/regression/outcomes-sql.mjs

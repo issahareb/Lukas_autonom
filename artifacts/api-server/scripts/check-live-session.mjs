@@ -454,7 +454,35 @@ try {
   input(mailbox, "Bitte hinterlassen Sie nach dem Signal"); input(mailbox, "ton eine Nachricht."); await settle();
   assert.ok(endings.includes("mailbox")); assert.equal(mailbox.readyState, 3);
 
+  for (const [index, greeting] of [
+    "Willkommen in der Vodafone-Mailbox von Max.",
+    "Hier spricht der automatische Anrufbeantworter von Anna.",
+    "Sie sind mit der Sprachbox von Max verbunden.",
+    "Sie haben die Mobilbox von Max erreicht.",
+    "Bitte hinterlassen Sie Ihre Nachricht nach dem Piep-Ton.",
+    "Nach dem Signalton können Sie eine Nachricht hinterlassen.",
+    "Ich bin gerade nicht erreichbar. Hinterlass mir bitte eine Nachricht.",
+    "Your call has been forwarded to an automatic voice messaging system.",
+    "Please leave your message after the beep.",
+  ].entries()) {
+    const line = await phone("announcement_" + index);
+    const before = endings.length;
+    const split = Math.floor(greeting.length / 2);
+    input(line, greeting.slice(0, split));
+    say(line, "Hallo, hier ist Lukas.");
+    input(line, greeting.slice(split));
+    await settle();
+    assert.deepEqual(endings.slice(before), ["mailbox"], greeting);
+    assert.equal(line.readyState, 3);
+  }
+
   const normalHangup = await phone("normal_hangup");
+  input(normalHangup, "Sie haben die Mailbox noch nicht eingerichtet. ");
+  input(normalHangup, "Bitte hinterlassen Sie Ihre Nachricht bei meiner Kollegin. ");
+  input(normalHangup, "Der Teilnehmer ist gerade nicht erreichbar. Bitte warten Sie.");
+  say(normalHangup, "Willkommen in der Mailbox.");
+  await settle();
+  assert.equal(normalHangup.readyState, 1);
   const liveRow = { kontextId: "context_normal_hangup", ergebnis: "verbunden", createdAt: new Date(0) };
   assert.equal(api.aktuellerAnruf(liveRow).ergebnis, "verbunden", "An actual live session confirms an ongoing call");
   const endingsBeforeHangup = endings.length;

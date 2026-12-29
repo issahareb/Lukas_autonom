@@ -1,14 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Transcript fragments are incremental. Keep only the current speaker's short tail. */
+// Match announcements, never a bare mention of a mailbox or an unavailable person.
+const greetings = [
+  /\b(?:willkommen (?:in|bei)|hier (?:ist|spricht)|das ist|verbunden mit|sie sprechen mit|sie sind mit) (?:der |die |dem |den )?(?:automatische[nr]? |telekom |vodafone |o2 |a1 |magenta )?(?:mail ?box|mobil ?box|sprach ?box|voice ?mail|anruf ?beantworter)\b/,
+  /\bsie haben (?:die |den )?(?:[\wäöüß]+ ){0,3}(?:mail ?box|mobil ?box|sprach ?box|voice ?mail|anruf ?beantworter) (?:von|erreicht|angewählt)\b/,
+  /\b(?:sprechen sie|hinterlassen sie|hinterlass[e]?).{0,65}nach dem (?:signal ?|piep ?|pfeif ?)?ton\b/,
+  /\bnach dem (?:signal ?|piep ?|pfeif ?)?ton\b.{0,70}\b(?:sprechen|nachricht|hinterlassen)\b/,
+  /\b(?:nicht erreichbar|nicht ans telefon|nicht da|nicht entgegennehmen)\b.{0,55}\bhinterlass(?:e|en)?\b.{0,35}\bnachricht\b/,
+  /\b(?:please (?:leave|record) (?:a |your )?message.{0,50}(?:tone|beep)|(?:after|at) the (?:tone|beep).{0,40}(?:record|leave).{0,20}message|your call has been forwarded to (?:an? )?(?:automated |automatic )?(?:voice ?mail|voice messaging system))\b/,
+];
+
 export class PhoneConversation {
+  private incoming = "";
+  private lastInput = 0;
   private role = "";
   private text = "";
   private farewell = false;
   private timer?: ReturnType<typeof setTimeout>;
   private readonly started = Date.now();
   private done = false;
-  constructor(private end: (reason: "mailbox" | "verabschiedet") => void) {}
+  constructor(private end: (reason: "mailbox" | "verabschiedet") => void, private detectMailbox = true) {}
   observe(role: "user" | "assistant", delta: string) {
     if (this.done) return;
     if (role !== this.role) { this.text = ""; this.role = role; }
@@ -16,8 +27,14 @@ export class PhoneConversation {
     clearTimeout(this.timer);
     if (role === "user") {
       this.farewell = false;
-      // Strong announcement phrases, only near call start. Merely mentioning a mailbox is not enough.
-      if (Date.now() - this.started < 60000 && /(?:sprechen sie|hinterlassen sie|hinterlasse bitte).{0,60}(?:nach dem (?:signal|piep)ton|nach dem ton)|(?:hier ist|das ist|sie haben|willkommen bei|verbunden mit).{0,50}(?:die mailbox|der mailbox|den anrufbeantworter)|please (?:leave|record) (?:a |your )message.{0,50}(?:tone|beep)/i.test(this.text)) {
+      const now = Date.now();
+      if (!this.detectMailbox || now - this.started >= 60000) return;
+      // Input and output deltas can interleave while Lukas is greeting the recipient.
+      if (now - this.lastInput > 5000) this.incoming = "";
+      this.lastInput = now;
+      this.incoming = (this.incoming + delta).slice(-600);
+      const words = this.incoming.toLowerCase().replace(/[^a-z0-9äöüß]+/g, " ").trim();
+      if (greetings.some(pattern => pattern.test(words))) {
         this.done = true; this.end("mailbox");
       }
       return;

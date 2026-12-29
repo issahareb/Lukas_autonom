@@ -174,6 +174,19 @@ node lib/db/verify-security-events.mjs erster-stand.json > naechster-stand.json
 
 Nur erfolgreiche Prüfungen übernehmen. Den bisherigen Prüfstand unabhängig von der Datenbank schreibgeschützt aufbewahren. Er schützt die Nachweisbarkeit bis zu seiner Position. Wer die Datenbank vollständig kontrolliert, kann eine rein lokale Kette neu schreiben oder am Ende kürzen. Eine automatische externe Verankerung ist nicht eingerichtet.
 
+### Prüfstände getrennt aufbewahren
+
+Ein separates Betriebskonto mit einer nur lesenden `DATABASE_URL` verwenden. Ein leeres, privates Verzeichnis auf einem zweiten Rechner einrichten, auf das die Anwendung und der Datenbankserver keinen Schreibzugriff haben. Das geschützte, versionierte Laufwerk muss Hardlinks unterstützen. Vor der Ersteinrichtung die ersten Protokolleinträge unabhängig prüfen. Den absoluten Pfad anpassen.
+
+```sh
+# Einmalig nach der Erstprüfung
+node lib/db/retain-checkpoint.mjs /srv/lukas-review --init
+# Danach regelmäßig auf dem zweiten Rechner ausführen
+node lib/db/retain-checkpoint.mjs /srv/lukas-review
+```
+
+Der Auftrag gleicht das Protokoll vor jedem neuen Prüfstand mit dem zuletzt gespeicherten ab. Bei unverändertem Stand entsteht keine neue Datei. Fehlende Läufe oder Fehler melden lassen, vorhandene Nachweise sichern und die Ursache untersuchen. `--init` nie automatisieren. Die Aufbewahrung separat absichern. Wer beide Speicher ändern kann, kann auch die Nachweise verändern. Spätere Einträge sind erst ab dem nächsten Prüfstand abgedeckt. Die [isolierte Wiederherstellungsprobe](engineering/OFFLINE-RECOVERY.md) verwendet synthetische Daten.
+
 ## 5. Die Angriffe, gegen die etwas steht
 
 | Angriff | Abwehr | Prüfung |
