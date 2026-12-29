@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesWebsiteAnalyticsMessages as localizedCopy } from "../locales/de";
-import { Router, text, type Request, type Response } from 'express';
+import { Router, text, type NextFunction, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { EventEmitter } from 'node:events';
 import { pool } from '@workspace/db';
 import { sameToken } from '../middlewares/safeguards';
-import { createRateLimiter } from '../lib/client-ip';
+import { clientIp } from '../lib/client-ip';
 import { websiteBatch } from '../lib/website-event-schema';
 import { websiteBreakdown, BREAKDOWN_DAYS } from '../lib/website-breakdown';
 import { connectWebsite, connectedWebsites, disconnectWebsite, lastEvents, originBelongs, sendsEventsHere, websiteByKey, websiteDomain } from '../lib/connected-websites';
@@ -20,7 +21,6 @@ let retentionAt=0;
  * Numbers from connected websites come straight from visitors' browsers. Their key is public, so
  * these limits keep a loop or a stranger from filling the database.
  */
-const rateLimit=createRateLimiter();
 const DAILY_EVENTS=50_000;
 const today=new Map<string,{day:string;n:number}>();
 function withinDailyLimit(site:string,events:number){
@@ -30,14 +30,23 @@ function withinDailyLimit(site:string,events:number){
   today.set(site,{day,n});return true;
 }
 
+function parseEvents(req:Request,res:Response,next:NextFunction){
+  if(typeof req.body==='string')try{req.body=JSON.parse(req.body)}catch{return void res.status(400).json({error:'Invalid events'})}
+  next();
+}
+const publicKey=(body:unknown)=>body&&typeof body==='object'?(body as {key?:unknown}).key:undefined;
+// A website's own server reports many visitors from one address and shows its secret token instead.
+const browserLimit=rateLimit({
+  windowMs:60_000,limit:120,keyGenerator:clientIp,skip:req=>publicKey(req.body)===undefined,
+  standardHeaders:'draft-7',legacyHeaders:false,handler:(_req,res)=>{res.status(429).end()},
+});
+
 // text/plain needs no separate permission request from the browser and still arrives when a page closes.
-router.post("/public/website-events",text({type:'text/plain',limit:'48kb'}),async(req,res)=>{
+router.post("/public/website-events",text({type:'text/plain',limit:'48kb'}),parseEvents,browserLimit,async(req,res)=>{
   let body:unknown=req.body;
-  if(typeof body==='string')try{body=JSON.parse(body)}catch{return void res.status(400).json({error:'Invalid events'})}
-  const key=body&&typeof body==='object'?(body as {key?:unknown}).key:undefined;
+  const key=publicKey(body);
   let connected:string|undefined;
   if(key!==undefined){
-    if(!rateLimit(req,120,60_000,'website-events'))return void res.status(429).end();
     try{
       const website=await websiteByKey(key);
       if(!website||!originBelongs(req.get('origin'),website.domain))return void res.status(403).end();

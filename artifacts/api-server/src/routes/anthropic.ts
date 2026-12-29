@@ -668,7 +668,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (stoppedValue()) break;
       const roundsRoute = premium ?? route;
       currentRoute = roundsRoute;
-      const replay = approved && iteration === 1 ? approved : null;
+      // The allowed action runs before the model is asked: once, and exactly as it was approved.
+      const replay = approved && iteration === 0 ? approved : null;
       // Do not stream a direct sight claim before the omission guard runs.
       const onDelta = imagesSeen && onlyTextModel(roundsRoute) ? undefined : streamDeltas;
 
