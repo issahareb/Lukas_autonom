@@ -198,12 +198,14 @@ sind unverschlüsselt. Halte Platz für eine zweite Datenbank und eine zusätzli
 Sicherung frei. Nutze dasselbe Benutzerkonto, Verzeichnis, Docker-Ziel und Compose-Projekt.
 
 1. Prüfe das aktuelle Installationsskript und starte `bash install.sh` erneut.
-   Es wählt die neueste veröffentlichte Version. Vor der ersten Veröffentlichung
-   nimmt es `main` und weist darauf hin. Mit `LUKAS_REF` bestimmst du Tag, Branch
-   oder Commit selbst, mit `LUKAS_REF=main` folgst du der Entwicklung. Ist die
-   installierte Version nicht älter als die Veröffentlichung, ändert das Skript
-   nichts, weil eine Datenbank nicht auf einen früheren Stand zurückkann.
-   Vorabversionen wählt es nie von selbst. Es ermittelt den Commit, prüft die Version des geladenen
+   Es wählt die neueste stabile Version. Fehlt sie, etwa nach dem Rückzug der
+   einzigen Veröffentlichung, stoppt es vor Änderungen an der Installation.
+   Ältere Kopien können noch `main` wählen. Lade vor dem Update das aktuelle Skript.
+   Die automatische Auswahl lehnt ältere oder abweichende Entwicklungszweige ab
+   und bricht bei einem fehlgeschlagenen Vergleich ab. Ein explizites `LUKAS_REF`
+   (Tag, Branch oder Commit) umgeht diese Prüfung. Nutze `LUKAS_REF=main` nur
+   bewusst für die Entwicklung. Die Rückkehr zur lokalen Sicherung funktioniert
+   ohne Versionsabfrage. Das Skript ermittelt den Commit, prüft die Version des geladenen
    Images, speichert dessen Prüfsumme und prüft mit installiertem `cosign` die
    Signatur. Netzwerkeinstellungen bleiben erhalten. `LUKAS_BUILD=1` baut
    das Image lokal und verwendet einen lokalen Tag.

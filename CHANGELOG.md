@@ -29,8 +29,9 @@ was a development state, including the number 1.0.0 in `package.json`.
   answer is asked for once more instead of ending in an error. See [Model routing](docs/model-routing.md).
 - **English approvals** in the chat, with the same rules as the German ones. See
   [Security model](docs/SECURITY-MODEL.md).
-- **Releases.** The installer selects the newest published version and does not
-  replace a newer installation with an older one.
+- **Releases.** The installer selects a published stable version and refuses
+  automatic downgrades. If no stable release is available, installation and
+  updates stop before Docker setup. Local rollback remains available.
 
 ### Known limits
 
@@ -44,6 +45,8 @@ was a development state, including the number 1.0.0 in `package.json`.
 - Task data can now reach every AI provider you connect. To restrict that, set
   `LUKAS_MODEL_PRIVACY` or `LUKAS_ROUTE_POLICY`, or turn off the premium models. A
   setting you saved earlier is kept, so check it if it was off before.
-- An installation that followed `main` can be newer than this version. The installer
-  then changes nothing. Keep using `LUKAS_REF=main` or wait for the next version.
+- Download the current installer. Older copies can fall back to `main` after a
+  withdrawal. If your installation is ahead of this release, wait for the next
+  version. An explicit `LUKAS_REF` bypasses the downgrade check. Use
+  `LUKAS_REF=main` only to follow development intentionally.
 - Take the backup described in [Updates and recovery](docs/operations/README.md#updates-and-recovery).
