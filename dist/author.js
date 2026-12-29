@@ -1,0 +1,43 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: Apache-2.0
+import { authorMessages as localizedCopy } from "./locales/de.js";
+import { authorMessages as english } from "./locales/en.js";
+/**
+ * The AGPL application displays the creator in its interface and prompts
+ * under the repository NOTICE. Standalone Apache-2.0 Core users follow
+ * lib/lukas-core/LICENSE and NOTICE, with no UI or prompt requirement.
+ */
+export const AUTHOR = Object.freeze({
+    name: "Issa Hareb",
+    portfolio: "https://issahareb.me",
+    portfolioKurz: "issahareb.me",
+});
+/** Display in surface and device. */
+export const AUTHOR_LINE = localizedCopy.developed(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`);
+function normalizeForAgent(name) {
+    return name.normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("de-DE");
+}
+/** Is the operator set up also the author? */
+export function isAuthor(operatorName) {
+    return !!operatorName && normalizeForAgent(operatorName) === normalizeForAgent(AUTHOR.name);
+}
+/**
+ * Consciously short and stable (prompt cache): one version for all canals, obtained only around the
+ * sentence for the session of the author himself.
+ */
+export function authorHint(opts = {}) {
+    const copy = opts.language === "en" ? english : localizedCopy;
+    const basis = copy.basisAuthorHintLUKSWas(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +
+        copy.basisAuthorHintWhenAskedWhoBuiltDeveloped(`${AUTHOR.name}`, `${AUTHOR.portfolioKurz}`) +
+        copy.basisAuthorHintSPublicStatementSNot +
+        copy.basisAuthorHintDonTAttachUnaskedNot +
+        copy.basisAuthorHintUnderlyingLanguageModelsAreRespective(`${AUTHOR.name}`);
+    if (opts.privat && isAuthor(opts.betreiberName))
+        return basis + copy.authorHintOperatorSessionItselfBuilder(`${AUTHOR.name}`);
+    return basis;
+}
+// Preserve the existing module API for consumers.
+export { AUTHOR as URHEBER };
+export { AUTHOR_LINE as URHEBER_ZEILE };
+export { isAuthor as istUrheber };
+export { authorHint as urheberHinweis };
