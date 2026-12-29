@@ -5,6 +5,16 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  * English texts. Key = original German text (lib/i18n.tsx).
  */
 export const EN: Record<string, string> = {
+  "Privaten Empfang verbinden …": "Connecting to the private receiver…",
+  "Bereit für 90 Sekunden. Jetzt den Anruf bei Apple anfordern.": "Ready for 90 seconds. Request the Apple call now.",
+  "Verbunden. Du hörst jetzt den Anrufer.": "Connected. Listen to the caller.",
+  "Zeit abgelaufen. Kein Anruf eingegangen.": "Time expired. No call received.",
+  "Privater Anruf beendet.": "Private call ended.",
+  "Privater Empfang nicht verfügbar oder unterbrochen. Vor einem neuen Versuch Verbindung prüfen.": "Private reception unavailable or interrupted. Check before trying again.",
+  "Geschäftsnummer bei Apple bestätigen": "Verify your business number with Apple",
+  "Du hörst den nächsten Anrufer für höchstens 60 Sekunden. Seine Identität wird nicht geprüft. Lass diese Seite geöffnet. Telefonkosten sind möglich.": "The next caller will be connected for up to 60 seconds. Caller identity is unverified. Keep this page open. Carrier charges may apply.",
+  "Privaten Empfang beenden": "End private reception",
+  "Einmalig 90 Sekunden auf Anruf warten": "Listen once for 90 seconds",
   "Hilf mir, mein E-Mail-Postfach mit dir zu verbinden. Führe mich Schritt für Schritt und warte nach jedem Schritt auf mich. Erkläre mir, wie ich bei meinem Anbieter ein App-Passwort anlege und dass ich EMAIL_USER und EMAIL_APP_PASSWORD selbst auf dem Server eintrage, nicht hier im Chat. Prüfe am Ende, ob du das Postfach lesen kannst. Sende dabei nichts. Mein Anbieter ist: ": "Help me connect my email inbox to you. Guide me step by step and wait for me after each step. Explain how I create an app password at my provider and that I enter EMAIL_USER and EMAIL_APP_PASSWORD on the server myself, not here in the chat. At the end, check whether you can read the inbox. Don't send anything. My provider is: ",
   "Hilf mir, GitHub mit dir zu verbinden. Führe mich Schritt für Schritt und warte nach jedem Schritt auf mich. Erkläre mir, wie ich ein Token mit möglichst wenig Rechten anlege und dass ich es als GITHUB_TOKEN selbst auf dem Server eintrage, nicht hier im Chat. Prüfe am Ende, ob du lesen kannst. Diese Repositories sollst du sehen: ": "Help me connect GitHub to you. Guide me step by step and wait for me after each step. Explain how I create a token with as few permissions as possible and that I enter it as GITHUB_TOKEN on the server myself, not here in the chat. At the end, check whether you can read. You should see these repositories: ",
   "Hilf mir, deinen Browser einzurichten, damit du Webseiten für mich bedienen kannst. Führe mich Schritt für Schritt und warte nach jedem Schritt auf mich. Erkläre mir, welcher zusätzliche Dienst dafür läuft und dass ich LUKAS_BROWSER_URL und LUKAS_BROWSER_TOKEN selbst auf dem Server eintrage, nicht hier im Chat. Mein Server läuft bei: ": "Help me set up your browser so you can operate websites for me. Guide me step by step and wait for me after each step. Explain which additional service runs for this and that I enter LUKAS_BROWSER_URL and LUKAS_BROWSER_TOKEN on the server myself, not here in the chat. My server runs at: ",
@@ -1249,6 +1259,8 @@ export const EN: Record<string, string> = {
   "Deine Stimme wird nicht ins Telefonat übertragen. Beim Einsprechen ist das Mithören kurz stumm.": "Your voice stays out of the call. Monitoring is muted briefly while you record.",
 
   // call-monitor.tsx
+  "Gesprächsaudio wird erneut verbunden …": "Reconnecting to call audio …",
+  "Mithören pausiert. Bei der Rückkehr wird die Verbindung wiederhergestellt.": "Listening paused. Returning to this page will reconnect.",
   "Mithören beendet.": "Listening ended.",
   "Mithören pausiert. Zum Fortsetzen erneut starten und diese Seite geöffnet lassen.": "Listening paused. Restart to continue and keep this page open.",
   "Warte auf Gesprächsaudio …": "Waiting for call audio …",

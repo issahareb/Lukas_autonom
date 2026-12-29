@@ -34,8 +34,8 @@ export default defineConfig({
       override: {
         transformer: titleTransformer,
       },
-      // Document provider callbacks without generating dashboard requests for them.
-      filters: { mode: "exclude", tags: ["webhooks"], includeUnreferencedSchemas: true },
+      // Keep provider callbacks and non-buffered audio outside the generated query client.
+      filters: { mode: "exclude", tags: ["webhooks", "private-stream"], includeUnreferencedSchemas: true },
     },
     output: {
       workspace: apiClientReactSrc,
@@ -66,8 +66,8 @@ export default defineConfig({
       override: {
         transformer: titleTransformer,
       },
-      // Document provider callbacks without generating dashboard requests for them.
-      filters: { mode: "exclude", tags: ["webhooks"], includeUnreferencedSchemas: true },
+      // Keep provider callbacks and non-buffered audio outside the generated query client.
+      filters: { mode: "exclude", tags: ["webhooks", "private-stream"], includeUnreferencedSchemas: true },
     },
     output: {
       workspace: apiZodSrc,

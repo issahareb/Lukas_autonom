@@ -36,6 +36,7 @@ import { recordDebugEvent } from "../lib/debug-log";
 import { telnyxStatusInbox, updateCall } from "../lib/phone-status";
 import { telnyxRecordingInbox, loadPhoneRecording, PhoneRecordingError } from "../lib/phone-recording";
 
+import { businessCallEnabled, claimBusinessCall, handleBusinessCall } from "../lib/business-call";
 import { handleCallMonitoring, handleMonitorTicket } from "../lib/call-monitor";
 
 export const phoneWebhookRouter = Router();
@@ -92,6 +93,8 @@ phoneWebhookRouter.post("/telefon/telnyx/texml", async (req, res) => {
   try {
     const sourceValue = typeof req.body.From === "string" && /^\+[1-9]\d{5,14}$/.test(req.body.From) ? req.body.From : "";
     res.setHeader("Cache-Control", "no-store");
+    const direct = claimBusinessCall(req.body.CallSid);
+    if (direct) return void res.type("text/xml").send(direct);
     res.type("text/xml").send(telnyxXml(sourceValue, "eingehend"));
     logger.info({ route: "telnyx/texml", outcome: "xml_returned", httpStatus: 200 }, "Telnyx-TeXML for SIP forwarding");
   } catch {
@@ -288,6 +291,7 @@ router.get("/lukas/telefon", async (_req, res) => {
       // So that the dashboard can say what is missing instead of silently doing nothing.
       anbieter: isTelnyx() ? "telnyx" : "twilio",
       bereit: {
+        businessCall: businessCallEnabled(),
         webhook: Boolean(process.env.OPENAI_WEBHOOK_SECRET),
         anrufen: isTelnyx() ? telnyxReady() : Boolean(twilioAccess() && process.env.TWILIO_NUMMER && process.env.OPENAI_PROJECT_ID),
       },
@@ -298,6 +302,7 @@ router.get("/lukas/telefon", async (_req, res) => {
   }
 });
 
+router.post("/lukas/telefon/business-call", handleBusinessCall);
 router.get("/lukas/telefon/anrufe/:id/live", handleCallMonitoring);
 router.post("/lukas/telefon/anrufe/:id/live-ticket", handleMonitorTicket);
 router.post("/lukas/telefon/anrufe/:id/hinweis", async (req, res) => {

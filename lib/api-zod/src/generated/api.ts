@@ -3309,6 +3309,7 @@ export const GetTelefonOverviewResponse = zod.object({
   "anrufe": zod.array(zod.record(zod.string(), zod.unknown())),
   "anbieter": zod.enum(['telnyx', 'twilio']),
   "bereit": zod.object({
+  "businessCall": zod.boolean().optional(),
   "webhook": zod.boolean(),
   "anrufen": zod.boolean()
 })
