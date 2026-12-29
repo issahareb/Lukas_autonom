@@ -182,8 +182,10 @@ test("stop during download blocks publication", async () => {
   assert.equal((await pod("publish", cmd)).status, 403);
 });
 test("temporary binding requires owner opt-in and accepts proof only from paired worker", async () => {
-  const { createHash } = await import("node:crypto");
-  const fingerprint = createHash("sha256").update(token).digest("hex");
+  const { createHmac } = await import("node:crypto");
+  const fingerprint = createHmac("sha256", Buffer.from(token, "hex"))
+    .update("lukas/comfy/pairing/v1")
+    .digest("hex");
   delete process.env.COMFY_IMPORT_TOKEN;
   delete process.env.COMFY_IMPORT_ENABLED;
   try {
@@ -248,4 +250,34 @@ test("bundle, then select only a verified model with explicit confirmation", asy
     action: "template",
   });
   assert.equal((await pod("poll")).status, 204);
+});
+
+test("worker pairing matches the Pod and cannot reuse the owner's credential", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const fingerprint = (v) =>
+    execFileSync(
+      "python3",
+      [
+        "-ISB",
+        "-c",
+        "import sys,runpy;print(runpy.run_path('scripts/comfy-import/worker.py')['pairing_fingerprint'](sys.stdin.read()))",
+      ],
+      { input: v, encoding: "utf8" },
+    ).trim();
+  delete process.env.COMFY_IMPORT_TOKEN;
+  delete process.env.COMFY_IMPORT_ENABLED;
+  try {
+    const { user, pod, send } = setup();
+    await user("pair", { fingerprint: fingerprint(owner), confirm: true });
+    assert.equal(
+      (await send("/worker", owner, { op: "poll", worker })).status,
+      401,
+    );
+    await user("disconnect");
+    await user("pair", { fingerprint: fingerprint(token), confirm: true });
+    assert.equal((await pod("poll")).status, 204);
+  } finally {
+    process.env.COMFY_IMPORT_TOKEN = token;
+    process.env.COMFY_IMPORT_ENABLED = "1";
+  }
 });

@@ -32,7 +32,7 @@ function validLink(value: unknown): value is string {
 export function podCommand(host: string) {
   if (!/^[a-z0-9][a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return "";
   return (
-    'f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/issahareb/Lukas_autonom/7c0b1ed501513e320121bb13ca19834ca450107e/scripts/comfy-import/worker.py && echo "bdedef9fc663908e5acf3fb1038d496932966557263d8689335bc8d348265bc1  $f" | sha256sum -c - && python3 -ISB "$f" --pair ' +
+    'f=$(mktemp) && curl -fsSLo "$f" https://raw.githubusercontent.com/issahareb/Lukas_autonom/9507cfce875f2cd1b044d0be3c15a72cde825df1/scripts/comfy-import/worker.py && echo "936325596f30c3fc9a7cede19277a7ec94c952d0ebffa8af3e7be8f86daee76a  $f" | sha256sum -c - && python3 -ISB "$f" --pair ' +
     host
   );
 }
@@ -286,7 +286,7 @@ export function ModelImport({
                   </div>
                 )}
                 <Input
-                  aria-label="Pod-ID SHA-256"
+                  aria-label="Pod fingerprint"
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}

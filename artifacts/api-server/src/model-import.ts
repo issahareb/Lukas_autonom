@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
 
 type Choice = {
@@ -124,18 +124,20 @@ export function modelImport(allowed = policy, clock = Date.now) {
     const auth = req.headers.authorization ?? "";
     if (agent) {
       const token = /^Bearer ([a-f0-9]{64})$/.exec(auth)?.[1];
-      const digest = fixed
-        ? createHash("sha256").update(fixed).digest("hex")
-        : paired;
-      if (
-        !token ||
-        !digest ||
-        !timingSafeEqual(
-          createHash("sha256").update(token).digest(),
-          Buffer.from(digest, "hex"),
-        )
-      )
+      if (!token || token === owner || (!fixed && !paired))
         return void res.sendStatus(401);
+      // The service credential and the owner credential are separate. A temporary
+      // Pod proves possession of a random 32-byte key bound to this purpose.
+      const presented = Buffer.from(token, "hex");
+      const valid = fixed
+        ? timingSafeEqual(presented, Buffer.from(fixed, "hex"))
+        : timingSafeEqual(
+            createHmac("sha256", presented)
+              .update("lukas/comfy/pairing/v1")
+              .digest(),
+            Buffer.from(paired, "hex"),
+          );
+      if (!valid) return void res.sendStatus(401);
     } else {
       const expected = Buffer.from("Bearer " + owner),
         actual = Buffer.from(auth);
