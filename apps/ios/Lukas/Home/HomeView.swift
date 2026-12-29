@@ -74,29 +74,39 @@ struct HomeView: View {
     }
 
     private var face: some View {
-        VStack(spacing: 12) {
-            FaceView(expression: stop?.aktiv == true ? .sleepy : expression).frame(width: 128, height: 128)
-            if let status {
-                Text(Words.mood(status.mood)).font(.title3.bold())
-                if !status.note.isEmpty { Text(status.note).font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center).lineLimit(4) }
-                HStack(spacing: 22) {
-                    number(status.activeGoalsCount, t("goals", "Ziele"))
-                    number(status.memoriesCount, t("memories", "Erinnerungen"))
+        VStack(spacing: 14) {
+            VStack(spacing: 8) {
+                FaceView(expression: isHalted ? .sleepy : expression, antenna: .spark).frame(width: 148, height: 148)
+                if let status {
+                    Text(isHalted ? t("On hold", "Angehalten") : Words.mood(status.mood)).font(.title.weight(.heavy))
+                    if !status.note.isEmpty && !isHalted { Text(status.note).font(.subheadline).multilineTextAlignment(.center).lineLimit(4) }
+                    HStack(spacing: 10) {
+                        number(status.activeGoalsCount, t("goals", "Ziele"))
+                        number(status.memoriesCount, t("memories", "Erinnerungen"))
+                    }
+                    .padding(.top, 8)
                 }
-                .padding(.top, 4)
             }
+            .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 16).frame(maxWidth: .infinity)
+            .foregroundStyle(isHalted ? Color.ink : .onLime)
+            .background(isHalted ? Color.sunken : .lime, in: .rect(cornerRadius: 32, style: .continuous))
+            .animation(.smooth, value: isHalted)
             if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }
         }
-        .foregroundStyle(.ink).frame(maxWidth: .infinity).padding(.vertical, 12)
+        .padding(.vertical, 6)
     }
 
     private func number(_ value: Int, _ label: String) -> some View {
         VStack(spacing: 1) {
-            Text(value.formatted(.number.locale(AppLanguage.locale))).font(.headline).monospacedDigit()
-            Text(label).font(.caption).foregroundStyle(.muted)
+            Text(value.formatted(.number.locale(AppLanguage.locale))).font(.title2.weight(.bold)).monospacedDigit()
+            Text(label).font(.caption.weight(.medium))
         }
+        .padding(.vertical, 11).frame(maxWidth: .infinity)
+        .background(isHalted ? Color.card : .white.opacity(0.42), in: .rect(cornerRadius: 20, style: .continuous))
         .accessibilityElement(children: .combine)
     }
+
+    private var isHalted: Bool { stop?.aktiv == true }
 
     private var expression: FaceExpression {
         switch status?.mood {

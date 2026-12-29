@@ -18,8 +18,7 @@ struct ApprovalCard: View {
         let preview = ApprovalPreview(tool: approval.tool, text: approval.argumentsPreview)
         VStack(alignment: .leading, spacing: 15) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: ToolLabels.symbol(approval.tool)).foregroundStyle(.olive)
-                    .frame(width: 40, height: 40).background(Color.limeSoft, in: .circle)
+                RowSymbol(name: ToolLabels.symbol(approval.tool))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(ToolLabels.label(approval.tool, .request, language: language)).font(.headline).foregroundStyle(.ink)
                     if let target = preview.target { Text(target).font(.subheadline).foregroundStyle(.muted).lineLimit(2) }

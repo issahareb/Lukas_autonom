@@ -47,8 +47,8 @@ struct InboxView: View {
             if !inbox.isLoaded && inbox.error == nil { ProgressView() }
             else if inbox.isLoaded && inbox.count == 0 && inbox.error == nil {
                 VStack(spacing: 16) {
-                    FaceView(expression: .sleepy).frame(width: 92, height: 92)
-                    Text(t("Nothing is waiting", "Nichts wartet auf dich")).font(.title3.bold())
+                    Portrait(expression: .sleepy, size: 124)
+                    Text(t("Nothing is waiting", "Nichts wartet auf dich")).font(.title2.weight(.heavy))
                     Text(t("When Lukas needs a decision, it appears here.", "Wenn Lukas eine Entscheidung braucht, steht sie hier.")).font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center)
                 }
                 .foregroundStyle(.ink).padding(32)
@@ -60,7 +60,7 @@ struct InboxView: View {
     }
 
     private func heading(_ text: String) -> some View {
-        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(.muted).padding(.top, 8).accessibilityAddTraits(.isHeader)
+        Text(text).font(.title3.weight(.bold)).foregroundStyle(.ink).padding(.top, 10).accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -76,11 +76,17 @@ struct NoticeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if notice.dringend { Text(t("Urgent", "Dringend")).font(.caption.weight(.semibold)).foregroundStyle(.warn) }
-                Text(notice.createdAt.short).font(.caption).foregroundStyle(.muted)
+            HStack(alignment: .top, spacing: 12) {
+                RowSymbol(name: notice.dringend ? "exclamationmark" : "text.bubble", color: notice.dringend ? .warn : .olive, surface: notice.dringend ? .warnSoft : .limeSoft)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(notice.betreff).font(.headline).foregroundStyle(.ink)
+                    HStack(spacing: 6) {
+                        if notice.dringend { Text(t("Urgent", "Dringend")).fontWeight(.semibold).foregroundStyle(.warn) }
+                        Text(notice.createdAt.short).foregroundStyle(.muted)
+                    }
+                    .font(.caption)
+                }
             }
-            Text(notice.betreff).font(.headline).foregroundStyle(.ink)
             MarkdownView(text: notice.text).font(.subheadline).textSelection(.enabled)
             if let mode { field(mode) } else { buttons }
         }

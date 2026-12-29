@@ -42,6 +42,7 @@ struct MarkdownView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 Text(code).font(.system(.footnote, design: .monospaced)).textSelection(.enabled).padding(14)
             }
+            .clipShape(.rect(cornerRadius: 16, style: .continuous))
             .background(Color.sunken, in: .rect(cornerRadius: 16, style: .continuous))
         case .table(let header, let rows): table(header, rows)
         case .rule: Divider()
@@ -65,6 +66,7 @@ struct MarkdownView: View {
             }
             .padding(16)
         }
+        .clipShape(.rect(cornerRadius: 18, style: .continuous))
         .cardSurface(18)
     }
 

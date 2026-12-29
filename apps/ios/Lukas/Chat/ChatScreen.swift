@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
+import QuickLook
 import SwiftUI
 
 struct ChatScreen: View {
@@ -132,33 +133,51 @@ struct DemoNote: View {
 
 private struct EmptyChat: View {
     let chat: ChatModel
-    @Environment(\.verticalSizeClass) private var height
-    private var suggestions: [String] {
+    private struct Suggestion: Identifiable {
+        let symbol: String
+        let text: String
+        var id: String { text }
+    }
+    private var suggestions: [Suggestion] {
         chat.service.isDemo
-            ? [t("How much revenue did we have in November?", "Wie viel Umsatz hatten wir im November?"),
-               t("Send Mara the quote by email", "Schick Mara das Angebot per Mail"),
-               t("Make a plan for the next four weeks", "Mach einen Plan für die nächsten vier Wochen")]
-            : [t("What happened since yesterday?", "Was ist seit gestern passiert?"),
-               t("What can you do for me?", "Was kannst du für mich tun?"),
-               t("What is on my calendar this week?", "Was steht diese Woche im Kalender?")]
+            ? [Suggestion(symbol: "chart.bar", text: t("How much revenue did we have in November?", "Wie viel Umsatz hatten wir im November?")),
+               Suggestion(symbol: "envelope", text: t("Send Mara the quote by email", "Schick Mara das Angebot per Mail")),
+               Suggestion(symbol: "checklist", text: t("Make a plan for the next four weeks", "Mach einen Plan für die nächsten vier Wochen"))]
+            : [Suggestion(symbol: "clock.arrow.circlepath", text: t("What happened since yesterday?", "Was ist seit gestern passiert?")),
+               Suggestion(symbol: "calendar", text: t("What is on my calendar this week?", "Was steht diese Woche im Kalender?")),
+               Suggestion(symbol: "wand.and.stars", text: t("What can you do for me?", "Was kannst du für mich tun?"))]
     }
 
+    /// With the keyboard open there is less room: first the face goes, then the suggestions.
     var body: some View {
-        VStack(spacing: 18) {
-            if height != .compact { FaceView(expression: .happy).frame(width: 104, height: 104) }
-            Text(t("What can I do for you?", "Was kann ich für dich tun?")).font(.title2.bold()).multilineTextAlignment(.center)
-            VStack(spacing: 8) {
-                ForEach(suggestions, id: \.self) { text in
-                    Button { chat.draft = text; chat.send() } label: {
-                        Text(text).font(.subheadline).multilineTextAlignment(.center)
-                            .padding(.horizontal, 16).padding(.vertical, 11)
-                            .overlay { Capsule().strokeBorder(Color.line) }
-                    }
-                    .buttonStyle(.plain).foregroundStyle(.muted)
-                }
+        ViewThatFits(in: .vertical) {
+            content(face: true, rows: true)
+            content(face: false, rows: true)
+            content(face: false, rows: false)
+        }
+        .foregroundStyle(.ink).padding(.horizontal, 18).padding(.vertical, 12)
+    }
+
+    private func content(face: Bool, rows: Bool) -> some View {
+        VStack(spacing: 0) {
+            if face { Portrait(size: 132).padding(.bottom, 22) }
+            Text(t("What can I do for you?", "Was kann ich für dich tun?")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
+            if rows {
+                VStack(spacing: 10) { ForEach(suggestions) { row($0) } }.padding(.top, 24)
             }
         }
-        .foregroundStyle(.ink).padding(24)
+    }
+
+    private func row(_ suggestion: Suggestion) -> some View {
+        Button { chat.draft = suggestion.text; chat.send() } label: {
+            HStack(spacing: 13) {
+                RowSymbol(name: suggestion.symbol)
+                Text(suggestion.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 9).cardSurface(29).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -93,7 +93,7 @@ struct LockView: View {
         ZStack {
             Color.paper.ignoresSafeArea()
             VStack(spacing: 28) {
-                FaceView(expression: .sleepy).frame(width: 116, height: 116)
+                Portrait(expression: .sleepy, size: 148)
                 if app.isLocked {
                     Button(t("Unlock", "Entsperren")) { Task { await app.unlock() } }.buttonStyle(.lime)
                 }

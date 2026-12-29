@@ -8,6 +8,7 @@ import SwiftUI
 struct FaceView: View {
     var expression: FaceExpression = .neutral
     var thinks = false
+    var antenna: Color = Color(uiColor: UIColor(hex: 0xD2F36F))
     @State private var blink = 1.0
     @State private var gaze = CGSize.zero
     @Environment(\.accessibilityReduceMotion) private var still
@@ -16,12 +17,12 @@ struct FaceView: View {
         GeometryReader { space in
             let unit = min(space.size.width, space.size.height) / 80
             ZStack(alignment: .topLeading) {
-                part(4, 35, 8, 18, 4, Color(uiColor: UIColor(hex: 0xAAA99D)))
-                part(68, 35, 8, 18, 4, Color(uiColor: UIColor(hex: 0xAAA99D)))
+                part(4, 35, 8, 18, 4, shade(0xB9B8AC, 0x8F8E82))
+                part(68, 35, 8, 18, 4, shade(0xB9B8AC, 0x8F8E82))
                 Line(commands: PathCommand.parse("M42 18L47 9")).stroke(Color(uiColor: UIColor(hex: 0x8D8C80)), style: .init(lineWidth: 2.4 * unit, lineCap: .round))
-                part(44, 4, 8, 8, 4, Color(uiColor: UIColor(hex: 0xD2F36F)))
-                part(9, 17, 62, 51, 21, Color(uiColor: UIColor(hex: 0xE8E5DC)))
-                part(15, 27, 50, 33, 14, Color(uiColor: UIColor(hex: 0x171917)))
+                part(44, 4, 8, 8, 4, antenna)
+                part(9, 17, 62, 51, 21, shade(0xF8F6EF, 0xD5D1C4))
+                part(15, 27, 50, 33, 14, shade(0x2A2D28, 0x111311))
                 features(unit).offset(x: gaze.width * unit, y: gaze.height * unit)
             }
             .frame(width: 80 * unit, height: 80 * unit)
@@ -33,8 +34,13 @@ struct FaceView: View {
         .accessibilityHidden(true)
     }
 
-    private func part(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ radius: Double, _ color: Color) -> some View {
+    private func part(_ x: Double, _ y: Double, _ width: Double, _ height: Double, _ radius: Double, _ color: some ShapeStyle) -> some View {
         Block(x: x, y: y, width: width, height: height, radius: radius).fill(color)
+    }
+
+    /// Light from above gives the head a body.
+    private func shade(_ top: UInt32, _ bottom: UInt32) -> LinearGradient {
+        LinearGradient(colors: [Color(uiColor: UIColor(hex: top)), Color(uiColor: UIColor(hex: bottom))], startPoint: .top, endPoint: .bottom)
     }
 
     @ViewBuilder private func features(_ unit: Double) -> some View {
