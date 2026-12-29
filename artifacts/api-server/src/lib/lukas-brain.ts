@@ -24,6 +24,7 @@ import { revokeWorkspaceEvidence } from "./workspace-evidence";
 import { revokeToolResults } from "./ai/result-store";
 import { ContextController, roundContextSignals } from "@workspace/lukas-core/model/context-tier";
 import { escalatedRoute, ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
+import { quickTask } from "./ai/quick-task";
 import { feelTool } from "./emotion-engine";
 import { logger } from "./logger";
 import { errorText, diagnoseNetwork } from "./error-message";
@@ -209,7 +210,7 @@ export async function runLukasTurn(opts: {
           usedTools,
           iteration: i,
           stuck,
-          quick: { category: source, conversation: String(opts.conversationId ?? "") },
+          quick: quickTask(source, String(opts.conversationId ?? "")),
         })), { fehlrunden: failedRounds, runde: i });
     // Leave budget consciously open — see callOpenAI : for reasoning models
     // Thinking and answering share the same max_output_tokens.

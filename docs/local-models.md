@@ -33,7 +33,7 @@ The model must be able to call tools. Lukas skips models that cannot and models 
 
 **2. Make it reachable, but not for everybody.** An open port on the internet gives strangers your computing power and lets others read along. Use a private network such as Tailscale or WireGuard, or a reverse proxy with https and a key. The settings page warns about an address without encryption.
 
-**3. Add it.** Open **Settings → Own servers for quick answers**, enter the address and, if needed, the key. Lukas asks the server for its models first and stores the key encrypted. The host can set the same without the dashboard:
+**3. Add it.** Open **Settings → Own servers for quick answers**, enter the address and, if needed, the key. Lukas asks the server for its models first and stores the key encrypted. Private addresses are fine. Link-local addresses and the metadata services of cloud providers are refused, and redirects are not followed. The host can set the same without the dashboard:
 
 ```
 LUKAS_FAST_SERVERS=https://gpu1.example.com,http://100.101.1.2:11434

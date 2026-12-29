@@ -14,7 +14,6 @@
 import { createHash } from "node:crypto";
 import { checkRoute } from "./route-policy";
 import { isChatModel } from "./auto-selection";
-import { needsKnownPrice } from "../usage/spend-policy.ts";
 import type { ModelRoute } from "./model-router";
 
 export type FastModel = { id: string; /** The server says this model cannot call tools. */ ohneWerkzeuge?: boolean; /** Published context window in tokens. */ kontext?: number };
@@ -69,7 +68,6 @@ const spread = (key: string, base: string) => createHash("sha256").update(key + 
  */
 export function fastServerRoutes(work: { lookup: boolean; category: string; conversation?: string; reason: string }): ModelRoute[] {
   // Autonomous work pays from the budget. Nobody knows what a request to an own server costs.
-  if (needsKnownPrice(work.category)) return [];
   const found: Array<{ route: ModelRoute; order: string; fit: number }> = [];
   for (const server of servers) {
     if (rests(server.base)) continue;

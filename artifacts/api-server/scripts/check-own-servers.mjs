@@ -41,11 +41,12 @@ export { callLukasModel } from "${core}model-client";
 export { routeLukasModel, fallbackRoutes } from "${core}model-router";
 export { withoutThinking, readChatStream } from "${core}stream";
 export { inSpendScope } from "../../../lib/lukas-core/src/usage/spend-policy";
+export { quickTask } from "../src/lib/ai/quick-task";
 export * from "../src/lib/own-servers";`);
 let m;
 try {
   await build({ entryPoints: [entry], outfile: join(dir, "b.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent",
-    external: ["pg", "pino", "pino-pretty"],
+    external: ["pg", "pino", "pino-pretty", "undici"],
     plugins: [{ name: "stub", setup(b) {
       b.onResolve({ filter: /(^|\/)logger(\.ts)?$|^@workspace\/db$|^drizzle-orm$|^@workspace\/integrations-openai-ai/ }, () => ({ path: stub }));
     } }] });
@@ -60,6 +61,7 @@ async function start(models, more = {}) {
     req.on("data", (part) => { body += part; }).on("end", async () => {
       const reply = (data, status = 200) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
       if (state.key && req.headers.authorization !== "Bearer " + state.key) return reply({ error: "key" }, 401);
+      if (state.redirect) { res.writeHead(302, { Location: state.redirect }); return res.end(); }
       if (req.url === "/v1/models") return reply({ data: state.models });
       if (req.url === "/api/ps" && state.running) return reply({ models: state.running });
       if (req.url === "/api/show" && state.capabilities) return reply({ capabilities: state.capabilities[JSON.parse(body).model] ?? [] });
@@ -97,7 +99,7 @@ try {
   // --- Addresses and names ---
   assert.equal(m.serverAddress("http://10.0.0.5:11434"), "http://10.0.0.5:11434/v1", "the usual path is added");
   assert.equal(m.serverAddress(" https://ki.example.com/v1/chat/completions "), "https://ki.example.com/v1");
-  for (const bad of ["10.0.0.5", "ftp://x/v1", "https://user:pw@x/v1", "https://x/v1?a=1", ""]) assert.equal(m.serverAddress(bad), null, bad);
+  for (const bad of ["10.0.0.5", "ftp://x/v1", "https://user:pw@x/v1", "https://x/v1?a=1", "https://x/v1/a%20b", ""]) assert.equal(m.serverAddress(bad), null, bad);
   for (const safe of ["https://ki.example.com/v1", "http://10.1.2.3/v1", "http://100.101.1.2/v1", "http://ollama:11434/v1", "http://gpu.internal/v1", "http://[fd12::1]/v1"]) assert.equal(m.unencrypted(safe), false, safe);
   for (const open of ["http://5.9.1.2:11434/v1", "http://ki.example.com/v1", "http://100.200.1.2/v1"]) assert.equal(m.unencrypted(open), true, open);
   assert.deepEqual(m.modelSize("qwen3:4b"), { total: 4, active: 4 });
@@ -139,10 +141,11 @@ try {
   delete process.env.LUKAS_ROUTE_POLICY;
   for (const [name, value] of [["LUKAS_SPEND_ACCOUNT", "x"], ["LUKAS_REQUIRE_MODEL_BUDGET", "true"]]) {
     process.env[name] = value;
-    assert.equal(m.fastServerRoutes({ lookup: false, category: "chat", reason: "" }).length, 0, name);
+    assert.equal(m.quickTask("chat", "1"), undefined, name);
     delete process.env[name];
   }
-  assert.equal(m.fastServerRoutes({ lookup: false, category: "autonomie", reason: "" }).length, 0, "background work pays from its budget");
+  assert.equal(m.quickTask("autonomie"), undefined, "background work pays from its budget");
+  assert.deepEqual(m.quickTask("chat", "7"), { category: "chat", conversation: "7" });
 
   // --- Several servers, added in the dashboard ---
   const two = await open([chat("mistral-small-24b", { max_model_len: 32768 })]);
@@ -155,6 +158,14 @@ try {
   assert.deepEqual(m.ownServersOverview().map((s) => [s.quelle, s.erreichbar, s.name]), [["hoster", true, new URL(one.base).host], ["dashboard", true, "Büro"]]);
   for (const [input, why] of [[{ basisUrl: "unsinn" }, /Adresse|address/], [{ basisUrl: one.base }, /Hoster|host/], [{ basisUrl: "http://127.0.0.1:1/v1" }, /antwortet nicht|not respond/], [{ basisUrl: two.base, schluessel: "xxxxxxxx" }, /Platzhalter|placeholder/]])
     await assert.rejects(m.addOwnServer(input), why);
+  // A cloud keeps its access data at these addresses. No request may leave, not even for the check.
+  for (const address of ["http://169.254.169.254", "http://[::ffff:169.254.169.254]", "http://100.100.100.200", "http://[fd00:ec2::254]", "http://[fe80::1]", "http://0.0.0.0"]) {
+    const start = Date.now();
+    await assert.rejects(m.addOwnServer({ basisUrl: address }), /antwortet nicht|not respond/, address);
+    assert.ok(Date.now() - start < 500, address + " is refused without a connection");
+  }
+  const forward = await open([chat("x:7b")], { redirect: two.base + "/models" });
+  await assert.rejects(m.addOwnServer({ basisUrl: forward.base }), /antwortet nicht|not respond/, "no redirects");
   const locked = await open([chat("qwen3:8b")], { key: "right-key-1234" });
   await assert.rejects(m.addOwnServer({ basisUrl: locked.base, schluessel: "wrong-key-1234" }), /Schlüssel ab|rejects the key/);
   await m.addOwnServer({ basisUrl: locked.base, schluessel: "right-key-1234" });

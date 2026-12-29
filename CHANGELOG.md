@@ -60,6 +60,12 @@ was a development state, including the number 1.0.0 in `package.json`.
   rehearsal installs, updates and rolls back with the signed images. See
   [Publish a version](docs/engineering/RELEASING.md).
 
+### Security
+
+- **Internal addresses in IPv6 form.** The guard that keeps Lukas away from internal
+  addresses when he reads websites did not recognize `127.0.0.1` or a cloud's metadata
+  service when a link spelled them as an IPv6 address. It now blocks them as well.
+
 ### Known limits
 
 - No independent evaluation and no completed pilot yet. All published results are

@@ -15,13 +15,17 @@ import {
 import { isChatModel } from "../../../../lib/lukas-core/src/model/auto-selection";
 import { inferenceMode, loopbackEndpoint } from "@workspace/lukas-core/model/inference-mode";
 import { modelRoutePolicyMessages } from "@workspace/lukas-core/locales/de";
+import { quickTask } from "./ai/quick-task";
 import { CredentialError, isPlaceholder } from "./ai-credentials";
+import { operatorFetch } from "./network-guard";
 import { decrypt, encrypt, vaultReady } from "./vault";
 import { logger } from "./logger";
 
 const PREFIX = "server-";
 const ID = /^server-[0-9a-f]{8}$/;
 const MAX_SERVERS = 20;
+/** Host, optional port and a plain path. Everything else is a typing error or an attempt. */
+const ADDRESS = /^https?:\/\/(?:\[[0-9a-f:]{2,39}\]|[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63}){0,10})(?::[0-9]{1,5})?(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]{0,63}){1,6}$/;
 type Row = typeof aiCredentialsTable.$inferSelect;
 type Configured = { id: string; name: string; base: string; key?: string; quelle: "hoster" | "dashboard" };
 type Seen = { reachable: boolean; tooSmall?: number };
@@ -35,7 +39,8 @@ export function serverAddress(value: string): string | null {
   try { url = new URL(value.trim()); } catch { return null; }
   if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.search || url.hash) return null;
   const path = url.pathname.replace(/\/+$/, "").replace(/\/(?:chat\/completions|models)$/, "");
-  return url.origin + (path || "/v1");
+  const address = url.origin + (path || "/v1");
+  return ADDRESS.test(address) ? address : null;
 }
 
 /** Conversations leave this machine readable for everybody on the way. */
@@ -66,8 +71,8 @@ function fromRow(row: Row): Configured[] {
 const headers = (key?: string): Record<string, string> => key ? { Authorization: `Bearer ${key}` } : {};
 
 async function ask(url: string, key?: string, body?: unknown): Promise<any> {
-  const res = await fetch(url, {
-    headers: { ...headers(key), ...(body ? { "Content-Type": "application/json" } : {}) }, redirect: "error",
+  const res = await operatorFetch(url, {
+    headers: { ...headers(key), ...(body ? { "Content-Type": "application/json" } : {}) },
     ...(body ? { method: "POST", body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(5_000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -137,7 +142,7 @@ export type OwnServer = {
 };
 export function ownServersOverview(): OwnServer[] {
   const active = new Map(fastServers().map((server) => [server.base, server]));
-  const blocked = configured.length > 0 && !fastServerRoutes({ lookup: false, category: "chat", reason: "" }).length;
+  const blocked = !quickTask("chat") || !fastServerRoutes({ lookup: false, category: "chat", reason: "" }).length;
   return configured.map(({ id, name, base, quelle }) => {
     const state = seen.get(base), server = active.get(base);
     const models = (server?.models ?? []).filter((m) => isChatModel(m.id));

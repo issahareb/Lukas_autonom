@@ -121,6 +121,11 @@ for (const [ip, intern] of [
   ["fd00::1", true], // Unique Local
   ["fe80::1", true], // Link Local
   ["::ffff:127.0.0.1", true], // Loopback, nur anders geschrieben
+  ["::ffff:7f00:1", true], // the same as a URL spells it
+  ["::ffff:a9fe:a9fe", true], // metadata service, as a URL spells it
+  ["::7f00:1", true],
+  ["64:ff9b::a9fe:a9fe", true], // translated to IPv4 by a NAT64 gateway
+  ["::ffff:5db8:d822", false], // 93.184.216.34
   ["2606:2800:220:1:248:1893:25c8:1946", false],
   ["0177.0.0.1", true], // keine saubere IP → wird abgelehnt statt geraten
   ["nicht-mal-eine-ip", true],
@@ -130,6 +135,9 @@ for (const [ip, intern] of [
     isInternalAddress(ip) === intern,
   );
 }
+
+await denied("http://[::ffff:127.0.0.1]/", "loopback packed into IPv6 stays closed");
+await denied("http://[::ffff:169.254.169.254]/latest/meta-data/", "and the metadata service as well");
 
 // Names are dissolved, not believed
 await allowed("https://harmlos.example/artikel", "eine normale Seite geht durch");

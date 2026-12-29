@@ -17,6 +17,7 @@ import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch,
 import { isFailure } from "../lib/tool-result";
 import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
 import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
+import { quickTask } from "../lib/ai/quick-task";
 import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
 import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
 import { protectWorkspaceText } from "../lib/workspace-safety";
@@ -608,7 +609,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       hasAttachments: pendingAttachments.length > 0 || imagesSeen,
       attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
       usedTools, iteration, stuck,
-      quick: { category: "chat", conversation: String(convId) },
+      quick: quickTask("chat", String(convId)),
     });
     const routeNow = (iteration: number, stuck = false) => {
       const route = routeLukasModel(routeInput(iteration, stuck));
