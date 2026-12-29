@@ -38,10 +38,21 @@ jobs:
       - name: Build the app and its tests
         id: build
         run: |
-          set -o pipefail
           xcodebuild build-for-testing -project apps/ios/Lukas.xcodeproj -scheme Lukas \
             -destination "platform=iOS Simulator,name=iPhone 17 Pro" -derivedDataPath build/ios \
-            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build-ios.log | grep -E "error:|warning: .*swift|\*\* " || { grep -E "error" build-ios.log | head -60; exit 1; }
+            CODE_SIGNING_ALLOWED=NO > build-ios.log 2>&1 || result=$?
+          grep -E "(error|warning): |\*\* " build-ios.log | sort -u | head -80 || true
+          # A crash of the compiler is not an "error:" line. The stack dump names the place.
+          grep -A 14 -E "Stack dump|LLVM ERROR|fatal error|Assertion failed" build-ios.log | cut -c1-600 | head -60 || true
+          exit "${result:-0}"
+      - name: Keep the build log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iphone-build-log
+          path: build-ios.log
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Walk through the demo in German
         run: bash apps/ios/scripts/ui-tests.sh german de 0 DemoTests
       - name: Walk through the demo in English, dark
