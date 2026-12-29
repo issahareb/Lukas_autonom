@@ -285,3 +285,28 @@ To produce a separate copy of the kit from a trusted source tree, run
 `python3 -I -S -B bench/build_review.py --revision YOUR_FULL_COMMIT`.
 The builder uses a fixed file list, timestamps and uncompressed bytes.
 It creates a new file in the current directory and refuses to overwrite a file.
+
+### Compare three restored Claw-SWE passes without inference
+
+Keep the six original private archives, digests and frozen plan digests
+separately. Restore each split as described in the guarded runner guide.
+Stop writers. Use an index outside the repository. The index is a JSON array
+of three objects, each with keys `verified` and `multilingual`. Each value
+has this shape, using absolute paths and digests from the original records.
+
+```json
+{"run":"p1-verified","bench":"/private/bench","work":"/private/work","archive":"/private/p1.zip","archive_sha256":"...","plan_sha256":"..."}
+```
+
+Run `python3 -I -B bench/verify_three.py /private/index.json` from the root.
+The tool rechecks the archives against restored files and the frozen plans
+using the existing pilot verifier. Each split must have complete evidence.
+An empty patch earns zero. An interrupted or inconsistent pass prevents
+aggregation. Keep the original incident reports. Never replace a failed
+attempt to make this comparison pass.
+
+The output includes per-pass resolved counts and fractions for the mean
+and range. Check distinct runtime keys with the reviewer. Separate machines
+can have different Docker daemon IDs. Verify independent execution, archived
+provider logs, evaluator settings, billing and external acceptance separately.
+This tool cannot certify independence or publish a leaderboard result.
