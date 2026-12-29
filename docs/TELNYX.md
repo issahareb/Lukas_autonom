@@ -58,7 +58,7 @@ External phone calls use their own public prompt without an owner biography, por
 
 The dashboard fetches a one-time 30-second ticket with Bearer authentication and receives both G.711 audio tracks via `/api/telefon/live-player` as WebSocket. The previous SSE endpoint remains compatible. Consent is still checked when connecting and every second. Stopping only ends the listening.
 
-Text messages and “Talk in” are available when the call is ongoing. The microphone recording (maximum 20 Sekunden/4 MiB) is transcribed and then transmitted as a confidential client message via the server-side live control connection. No direct microphone transmission to the interlocutor. Listening is muted during recording; if there is an iOS audio interruption, it must be restarted. Notices during the ringing are noted in this server instance until the connection is established for a maximum of two minutes.
+Text messages and “Talk in” are available when the call is ongoing. The microphone recording (maximum 20 Sekunden/4 MiB) is transcribed and then transmitted as a confidential client message via the server-side live control connection. No direct microphone transmission to the interlocutor. Listening is muted during recording; on iOS the player tries to reconnect after an interruption. A new tap may be required. Notices during the ringing are noted in this server instance until the connection is established for a maximum of two minutes.
 
 `telefon_hinweis` complements a previously started call in private chat; `telefon_status` provides the numerical `anruf_id`. Text chats remain tied to their respective call. The private dashboard voice session can also address a specifically selected current call.
 
@@ -67,3 +67,29 @@ If the message is passed, the SIP control system waits five seconds after the la
 Without a different interview assignment, the idea is “Hi, here is Lukas, an assistant”. The addition “AI” is omitted from the idea; direct questions about AI nature are answered truthfully.
 
 When calling incoming numbers, whether foreign or suppressed, the company greeting is “Hi, this is Lukas, the AI assistant of <Firma aus dem Profil> . How can I help you?”. A pronunciation aid for the company name belongs in the company knowledge (telephone area).
+
+## Monitoring diagnostics and controls
+
+The [stream format](https://developers.telnyx.com/docs/voice/programmable-voice/media-streaming#frame-numbering) carries unsigned 32-bit RTP timestamps. For PCMU and PCMA the clock advances by 8,000 ticks per second. Each source can have a different starting value. The monitor converts signed modular differences into milliseconds per track and aligns initial packets on a monotonic server clock. This estimates the relative offset from arrival times. No common sender wall clock is available. The SSE and WebSocket players receive milliseconds. Check accepted frame counts for both tracks, rejected reasons and browser forwarding separately. Do not log tickets, audio or raw numbers.
+
+After a tap, hiding the page stops the listening socket and discards buffered audio. Returning to the visible page requests a fresh one-use ticket. Transient errors back off for 0.5, 1 and 2 seconds. A refusal, end event, manual stop, removal of consent or change of call stops recovery. If iOS prevents the audio context from resuming, tap again. The call stays independent of the listener. Closing the page loses the listening request.
+
+Leave number-level inbound recording off for TeXML. [Telnyx recommends application-controlled recording](https://support.telnyx.com/en/articles/5377454-call-recording). Recording channel settings do not change the live stream. The Voice Mail switch configures the number's inbox. It does not detect an answering machine at a destination.
+
+Native answering machine detection remains off. The [connection-scoped dial route](https://developers.telnyx.com/api-reference/texml-rest-commands/create-a-connection-scoped-texml-call) does not document MachineDetection. The [account-scoped dial route](https://developers.telnyx.com/api-reference/texml-rest-commands/initiate-an-outbound-call) does. Switching would require an explicit choice of paid detection mode, validation of callbacks and call identifiers, and latency testing before use. Do not switch endpoints or redial after an uncertain result.
+
+Run the server monitor check from artifacts/api-server with `node scripts/check-call-monitor.mjs`. From the repository root, `node scripts/check-phone-mutations.mjs` runs targeted mutations in disposable copies. With Playwright Chromium installed, `node scripts/check-phone-browser.mjs` verifies local Web Audio scheduling and socket recovery. CHROMIUM_PATH can specify an installed Chromium binary. No external calls are required.
+
+## Private reception for Apple Business location verification
+
+This is a receive-only, one-call alternative to the normal inbound assistant. It is disabled by default. It neither requests an Apple call nor reads, stores, forwards or submits a code. The owner listens to the original audio and enters the business confirmation code directly in Apple Business. Do not use this for account sign-in.
+
+Before any approved activation, check that only the owner holds the private API token. Use a single API instance, HTTPS, a valid Telnyx TeXML configuration and a proxy that supports WebSocket upgrades and unbuffered POST responses. Disable number-level recording, forwarding and any other independent audio capture. Redact query parameters and keep response bodies out of logs. Telnyx and network operators may retain call metadata and apply charges. The feature cannot check the portal recording toggle.
+
+Only after approval, enable the capability with `LUKAS_BUSINESS_CALL=true`. No listener opens on page load. In the private phone page, explicitly arm the receiver immediately before requesting the Apple call. Keep the page in the foreground with audio enabled. On an iPhone, request the verification from a separate browser or device if switching apps would suspend audio.
+
+The **next** matching signed inbound webhook within 90 seconds consumes the slot. The signature authenticates Telnyx, not the caller. Choose a quiet time and do not request the call until the dashboard indicates readiness. A competing call can consume the slot. A late or subsequent call follows the usual assistant path, which may store content. Do not rely on this feature when other calls are expected. If a call is missed, check the normal call status before retrying.
+
+The provider receives a single-use WSS URL bound to the call ID. The server verifies the Telnyx Ed25519 signature over the exact stream URL before consuming the ticket. The stream must start in 10 seconds. Only the inbound mono G.711 track is accepted. The owner receives private, non-cacheable NDJSON. The connection ends on stop, cancellation, connection loss, invalid media or the 60-second limit. No automatic reconnect, digit recognition, AI session, transcription or application recording for the claimed call. A hash of the claimed call ID stays in process memory for ten minutes to handle retries. A restart loses this transient state. A prompt requiring a keypress cannot be handled by this receive-only mode.
+
+Local checks from `artifacts/api-server` use `node scripts/check-telnyx.mjs` for signed webhooks and `node scripts/check-call-monitor.mjs --browser` for a loopback WebSocket, a real private POST and synthetic audio in Chromium. Set `CHROMIUM_PATH` when needed. These checks do not prove live carrier interoperability or mobile Safari playback.

@@ -7,6 +7,8 @@ servers:
   - url: /api
     description: Base API path
 tags:
+  - name: private-stream
+    description: Private live audio consumed directly without caching
   - name: development
     description: Operator-scoped development in disposable Railway sandboxes
   - name: health
@@ -2182,6 +2184,30 @@ paths:
           description: "Session missing or permission mismatch"
         "502":
           description: "Could not end session"
+  /lukas/telefon/business-call:
+    post:
+      operationId: listenToBusinessCall
+      tags: [private-stream]
+      security:
+        - LukasBearer: []
+      summary: "Listen privately to one incoming business verification call"
+      description: "Only available when explicitly enabled. Waits for the next incoming call for 90 seconds. Disconnect to cancel. Caller identity is unverified. No automatic retry."
+      responses:
+        '200':
+          description: "Newline-delimited events (ready, ping, format, audio, end). Base64 G.711 inbound audio with relative millisecond timing. Never cache or log."
+          content:
+            application/x-ndjson:
+              schema: { type: string, format: binary }
+        '401':
+          description: "Sign-in required"
+        '403':
+          description: "Private bearer token required"
+        '404':
+          description: "Private reception disabled"
+        '409':
+          description: "Another listener is already waiting or connected"
+        '503':
+          description: "Secure stream endpoint unavailable"
   /lukas/telefon/anrufe/{id}/live-ticket:
     post:
       operationId: createTelefonLiveTicket
@@ -4024,6 +4050,7 @@ paths:
                     type: object
                     required: [webhook, anrufen]
                     properties:
+                      businessCall: { type: boolean }
                       webhook: { type: boolean }
                       anrufen: { type: boolean }
     post:

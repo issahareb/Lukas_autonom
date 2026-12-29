@@ -109,7 +109,7 @@ try {
   globalThis.fetch = oldFetch;
   const stub = join(dir, 'stub.mjs');
   writeFileSync(stub, `
-export const db = {}, phoneNumbers = {}, desc = () => {}, eq = () => {};
+export const db = {select: () => ({from: () => ({orderBy: async () => []})})}, phoneNumbers = {}, desc = () => {}, eq = () => {};
 export async function reserveDirectAttempt() { throw Error("Webhook fixture cannot initiate billable work"); }
 export const logger = { warn(...args){ globalThis.telefonLogs?.push(args); }, info(...args){ globalThis.telefonLogs?.push(args); }, error(){} };
 import OpenAI from "openai";
@@ -141,7 +141,7 @@ export const sendSms = async () => ({}), listSms = async () => [], hasSmsCredent
 `);
   const routes = join(dir, 'routes.mjs');
   await build({ entryPoints: ['src/routes/phone.ts'], outfile: routes, bundle: true, platform: 'node', format: 'esm', packages: 'external', plugins: [{ name: 'test-adapters', setup(b) {
-    b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, args => args.path === '../lib/telnyx' ? undefined : { path: stub });
+    b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, args => ['../lib/telnyx','../lib/business-call'].includes(args.path) ? undefined : { path: stub });
   } }] });
   const require = createRequire(import.meta.url);
   symlinkSync(require.resolve('express/package.json').replace(/\/express\/package.json$/, ''), join(dir, 'node_modules'));
@@ -210,6 +210,24 @@ export const sendSms = async () => ({}), listSms = async () => [], hasSmsCredent
   assert.doesNotMatch(JSON.stringify(globalThis.telefonLogs), /4915112345678|49201123456|test-app|test-only|X-Lukas-Context|local-webhook-regression-secret/);
   const incomingXml = await incoming.text();
   assert.match(incomingXml, /<Sip sipRegion="Europe">sip:[^<]+;transport=tls;secure=srtp\?X-Lukas-Context=/, "incoming bridge requires TLS signaling and SRTP audio");
+  delete process.env.LUKAS_BUSINESS_CALL;
+  delete process.env.RAILWAY_REPLICA_COUNT;
+  const overview = async () => (await oldFetch(base + '/lukas/telefon', {headers:{Authorization:'Bearer local-recording-test'}})).json();
+  assert.equal((await overview()).bereit.businessCall, false);
+  process.env.LUKAS_BUSINESS_CALL = 'true';
+  assert.equal((await overview()).bereit.businessCall, true);
+  assert.equal((await oldFetch(base + '/lukas/telefon/business-call', {method:'POST'})).status, 401);
+  const direct = await oldFetch(base + '/lukas/telefon/business-call', {method:'POST', headers:{Authorization:'Bearer local-recording-test'}});
+  assert.equal(direct.status, 200);
+  const privateBody = Buffer.from(body + '&CallSid=v3%3Atest');
+  assert.equal((await request(privateBody, '')).status, 401);
+  assert.equal((await request(Buffer.from(privateBody + '&To=other'))).status, 403);
+  const directXml = await (await request(privateBody)).text();
+  assert.match(directXml, /<Connect><Stream .*track="inbound_track".*<\/Connect><Hangup\/>/);
+  assert.doesNotMatch(directXml, /Sip|Dial|Record|openai|test-app|49151/i);
+  assert.equal(await (await request(privateBody)).text(), directXml);
+  await direct.body.cancel();
+  delete process.env.LUKAS_BUSINESS_CALL;
   const incomingToken = incomingXml.match(/X-Lukas-Context=([^<]+)/)[1];
   assert.equal(t.pruefeTelefonKontext(incomingToken).richtung, 'eingehend');
   const event = { type: 'live.transport.incoming', data: { type: 'sip', session_id: 'live_one', sip_headers: [{ name: 'X-Lukas-Context', value: token }] } };

@@ -1,5 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { checkBusinessCall } from "./business-call-cases.mjs";
+import { checkMonitorRecovery } from "./phone-monitor-cases.mjs";
+import { checkPhoneTiming } from "./phone-rtp-cases.mjs";
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
@@ -17,6 +20,8 @@ try {
 export const phoneCalls = {id:'id',kontextId:'kontextId'}, phoneNumbers = {nummer:'nummer'};
 export const eq = (field,value) => ({field,value});
 export const db = { select:()=>({from:table=>({where:condition=>({limit:async()=>{
+ if(globalThis.monitorDelay) await globalThis.monitorDelay();
+ if(globalThis.monitorDatabaseFailure)throw Error("offline database");
  const rows=table===phoneCalls?[globalThis.liveCall]:[globalThis.liveContact];
  return rows.filter(row=>row && row[condition.field]===condition.value);
 }})})}) };
@@ -27,10 +32,11 @@ export const logger={
 };
 `);
   const out = join(dir, 'live.mjs');
-  await build({ stdin:{contents:'export * from "./src/lib/call-monitor.ts"; export * from "./src/lib/telnyx.ts"; export {lukasAuth} from "./src/middlewares/auth.ts";',resolveDir:process.cwd(),loader:'ts'},
+  await build({ stdin:{contents:'export * from "./src/lib/business-call.ts"; export * from "./src/lib/phone-rtp.ts"; export * from "./src/lib/ai/phone-conversation.ts"; export * from "./src/lib/call-monitor.ts"; export * from "./src/lib/telnyx.ts"; export {lukasAuth} from "./src/middlewares/auth.ts";',resolveDir:process.cwd(),loader:'ts'},
     outfile:out,bundle:true,platform:'node',format:'esm',external:['ws'],
     plugins:[{name:'db',setup(b){b.onResolve({filter:/^(@workspace\/db|drizzle-orm|.*\/logger)$/},()=>({path:stub}));}}] });
   const m=await import(out);
+  checkPhoneTiming(m);
   Object.assign(process.env,{TELNYX_API_KEY:'test-provider',LUKAS_API_TOKEN:'test-owner',LUKAS_PUBLIC_URL:'https://lukas.example.test',OPENAI_PROJECT_ID:'proj_test'});
   const date=new Date('2026-10-04T10:00:00Z');
   globalThis.liveCall={id:1,kontextId:'11111111-1111-4111-8111-111111111111',nummer:'4915112345678',richtung:'ausgehend',providerSid:'v3:root',zielStatus:'in-progress',sipStatus:'in-progress',mithoerenZustimmung:true,mithoerenBestaetigtAm:date};
@@ -50,8 +56,14 @@ export const logger={
   assert.ok(xml.indexOf('<Start>')<xml.indexOf('<Dial'));
   assert.throws(()=>m.telnyxXml('','eingehend','',undefined,false,true));
   const app=express(); app.use(m.lukasAuth); app.get('/api/lukas/telefon/anrufe/:id/live',m.mithoerenAntwort); app.post('/api/lukas/telefon/anrufe/:id/live-ticket',m.mithoerenTicketAntwort);
+  app.post("/api/lukas/telefon/business-call", m.handleBusinessCall);
   server=app.listen(0,'127.0.0.1'); await once(server,'listening'); stop=m.starteTelefonMithoeren(server);
   const base='http://127.0.0.1:'+server.address().port, path='/api/lukas/telefon/anrufe/1/live';
+  await checkBusinessCall(m, base, sockets);
+  if (process.argv.includes("--browser")) {
+    const { checkPrivatePlayback } = await import("./business-call-browser.mjs");
+    await checkPrivatePlayback(m, base);
+  }
   assert.equal((await fetch(base+path)).status,401);
   assert.equal((await fetch(base+path+'?token=test-owner')).status,401);
   liveCall.mithoerenZustimmung=false;
@@ -81,7 +93,12 @@ export const logger={
   const audio=track=>({event:'media',stream_id:'stream-one',media:{track,chunk:'1',timestamp:'0',payload:Buffer.alloc(160,255).toString('base64')}});
   const format = m.streamFormat(start), reasons = [];
   const reject = reason => reasons.push(reason), seed = audio('inbound');
+  for (const timestamp of [0xffffffff,"4294967295",2_500_000_000]) {
+    assert.equal(m.streamAudio({...seed,media:{...seed.media,timestamp}},format,reject)?.timestamp,Number(timestamp));
+  }
   const invalidCases = [
+    ...[null,"",false,-1,"1e2",4294967296].map(timestamp=>["timestamp",{...seed,media:{...seed.media,timestamp}}]),
+    ...[null,"",false,-1,"1e2",Number.MAX_SAFE_INTEGER+1].map(chunk=>["chunk",{...seed,media:{...seed.media,chunk}}]),
     ['stream_id', { ...seed, stream_id: 'private-stream-id-sentinel' }],
     ['track', { ...seed, media: { ...seed.media, track: 'private-track-sentinel' } }],
     ['timestamp', { ...seed, media: { ...seed.media, timestamp: undefined } }],
@@ -104,14 +121,28 @@ export const logger={
   assert.deepEqual(reasons, [], 'valid documented variants never count as rejected');
   for(const track of ['inbound','outbound']){ws.send(JSON.stringify(audio(track)));assert.equal((await listener.next('audio')).track,track);}
   // Telnyx may deliver larger packets and out of order; neither may tear down monitoring.
+  const media = (track,chunk,timestamp) => {
+    const packet=audio(track);
+    Object.assign(packet.media,{chunk:String(chunk),timestamp:String(timestamp)});
+    ws.send(JSON.stringify(packet));
+  };
+  for (const track of ['inbound','outbound']) {
+    const offset=track==='inbound'?0xefffff60:2500000000;
+    media(track,2,offset);
+    const first=await listener.next('audio');
+    media(track,3,offset+160);
+    const second=await listener.next('audio');
+    assert.equal(first.track,track);
+    assert.equal(second.timestamp-first.timestamp,20,'SSE uses ms, not ticks');
+  }
   const large={event:'media',stream_id:'stream-one',media:{track:'inbound_track',chunk:'9',timestamp:'180',payload:Buffer.alloc(4096,127).toString('base64')}};
   ws.send(JSON.stringify(large));const largeFrame=await listener.next('audio');assert.equal(largeFrame.track,'inbound');assert.equal(largeFrame.chunk,9);
   ws.send(JSON.stringify({...audio('outbound'),media:{...audio('outbound').media,chunk:'8',timestamp:'160'}}));
   assert.equal((await listener.next('audio')).chunk,8);
   const warningsBefore = monitorLogs.filter(x=>x.data?.phase==='invalid_media_dropped').length;
   for (let i=0;i<50;i++) ws.send(JSON.stringify({...audio('inbound'),media:{...audio('inbound').media,chunk:'10',payload:'PRIVATE_PAYLOAD_SENTINEL!'}}));
-  ws.send(JSON.stringify(invalidCases[0][1]));
-  ws.send(JSON.stringify(invalidCases[1][1]));
+  ws.send(JSON.stringify(invalidCases.find(([reason])=>reason==='stream_id')[1]));
+  ws.send(JSON.stringify(invalidCases.find(([reason])=>reason==='track')[1]));
   ws.send(JSON.stringify({...audio('outbound'),media:{...audio('outbound').media,chunk:'11'}}));
   assert.equal((await listener.next('audio')).chunk,11,'valid audio continues after rejected frames');
   assert.equal(ws.readyState,WebSocket.OPEN,'malformed frames must not kill monitoring');
@@ -128,6 +159,11 @@ export const logger={
   assert.equal(JSON.parse((await formatEvent)[0]).type,'format');
   const browserAudio=once(browser,'message');ws.send(JSON.stringify(audio('inbound')));
   assert.equal(JSON.parse((await browserAudio)[0]).type,'audio');
+  media('inbound',12,0xffffff60);
+  const beforeWrap=JSON.parse((await once(browser,'message'))[0]);
+  media('inbound',13,0);
+  const afterWrap=JSON.parse((await once(browser,'message'))[0]);
+  assert.equal(afterWrap.timestamp-beforeWrap.timestamp,20,'browser clock crosses uint32 wrap');
   const replay=new WebSocket(browserUrl);sockets.push(replay);
   await assert.rejects(once(replay,'open'),'one-use ticket rejects replay');
   browser.close(); await once(browser,'close');
@@ -159,11 +195,14 @@ export const logger={
   assert.equal(await m.erlaubterMithoerAnruf(1),null,'Re-enabled consent cannot authorize an old call');
   liveContact.mithoerenBestaetigtAm=date;liveCall.zielStatus='completed';
   assert.equal(await m.erlaubterMithoerAnruf(1),null);
+  liveCall.zielStatus='in-progress';
+  await checkMonitorRecovery({m,base,sockets,connect,ticket,start,audio,liveCall,liveContact,server,stop});
+  stop=undefined;
   console.log("OK — Live listening: real WebSocket/SSE audio, both tracks, bearer protection, separate consent, call binding, revocation, no retransmission.");
 } finally {
   rmSync(dir,{recursive:true,force:true});
   for(const controller of aborts)controller.abort();
   stop?.();for(const ws of sockets)ws.terminate();
   if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
-  delete globalThis.liveCall;delete globalThis.liveContact;delete globalThis.monitorLogs;
+  delete globalThis.liveCall;delete globalThis.liveContact;delete globalThis.monitorLogs;delete globalThis.monitorDatabaseFailure;delete globalThis.monitorDelay;
 }

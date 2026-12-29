@@ -2164,6 +2164,7 @@ export const GetTelefonOverview200Anbieter = {
 } as const;
 
 export type GetTelefonOverview200Bereit = {
+  businessCall?: boolean;
   webhook: boolean;
   anrufen: boolean;
 };
