@@ -594,7 +594,7 @@ try {
 const promptFixture = join(dir, "phone-prompt-fixture.mjs");
 writeFileSync(promptFixture, [
   'export const db = { select() { throw new Error("Phone prompt must not query memories"); } };',
-  'export const customerKnowledge = () => { throw Error("No business knowledge on outbound calls"); }; export const privateKnowledgeAllowed = () => true; export const isNull = () => ({}); export const cleanKnowledge=x=>x; export const memoriesTable = {}; export const and = (...args) => args; export const gte = () => ({}); export const eq = () => ({}); export const desc = () => ({});',
+  'export const customerKnowledge = () => { throw Error("No business knowledge on outbound calls"); }; export const livePublicKnowledge = () => { throw Error("No website knowledge on outbound calls"); }; export const privateKnowledgeAllowed = () => true; export const isNull = () => ({}); export const cleanKnowledge=x=>x; export const memoriesTable = {}; export const and = (...args) => args; export const gte = () => ({}); export const eq = () => ({}); export const desc = () => ({});',
   'export const LUKAS_SOUL = "PRIVATE_OWNER_BIOGRAPHY_SENTINEL"; export const lukasSoul = () => LUKAS_SOUL;',
   'export const withOperator = (t) => t; export const profileNow = () => null; export const publicKnowledge = () => ""; export const authorHint = () => "URHEBER_SENTINEL";',
   'export async function getLukasStatus() { throw new Error("Phone prompt must not query mood"); }',

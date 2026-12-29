@@ -383,6 +383,9 @@ jobs:
           npm ci --ignore-scripts --no-audit
           node --test --test-concurrency=1 test.mjs wallet-security.test.mjs wallet-guards.test.mjs
 
+      - name: Local reviewer demo with real policy and synthetic checkout
+        run: node --test scripts/approval-demo/demo.test.mjs
+
       - name: Benchmark link picker and offline download page
         run: node bench/check-page.mjs
 

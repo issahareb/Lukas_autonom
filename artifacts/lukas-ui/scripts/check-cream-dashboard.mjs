@@ -35,6 +35,10 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     if(path==='/api/healthz'||path==='/api/readyz')data={status:'ok'};
     else if(path==='/api/lukas/status')data=status;
     else if(path==='/api/lukas/dashboard')data={status,recentDiary:[],recentMemories:[],activeGoals:[],mediaJobs:[],recentEmotions:[],character:null};
+    else if(path==='/api/lukas/firmenwissen/quellen')data={quellen:[
+      {url:'https://example.org/leistungen/'+'webentwicklung-'.repeat(8),kind:'site',text:'Webentwicklung und Suchmaschinenoptimierung.',checkedAt:Date.parse(stamp),loadedAt:Date.parse(stamp),changedAt:Date.parse(stamp),error:null},
+      {url:'https://github.com/example',kind:'github',text:'',checkedAt:Date.parse(stamp),loadedAt:null,changedAt:null,error:'HTTP 503'},
+    ]};
     else if(path==='/api/lukas/firmenwissen')data={eintraege:Array.from({length:21},(_,i)=>({
       id:i+1,bereich:i<12?'angebot':i<17?'firma':'telefon',quelle:'url',oeffentlich:i%2===0,
       titel:i===1?'Beispiel'.repeat(14):'Angebote und Leistungen für eine Beispielanfrage',

@@ -9,8 +9,17 @@ For individuals running their own open-source Lukas installation. Eligible subsc
 1. Use the same revision of the dashboard, server and helper. Run one API replica with LUKAS_API_TOKEN and HTTPS (HTTP only on localhost or 127.0.0.1). Set no special Shadow flags. Use your own trusted installation. It can submit jobs and see their results.
 2. On Windows, macOS or Linux with Go 1.26+, run `go run .` inside `services/chatgpt`. Alternatively run a verified build of LUKAS-Connect as a regular user. Do not disable operating system protections.
 3. In **Settings → AI connections → ChatGPT plan** or the chat model menu, start pairing. Copy the entire pairing text into Connect within five minutes. Treat it as a secret. Check the displayed dashboard address before typing **yes**. Never paste other people's pairing texts.
-4. Sign in directly with OpenAI on that computer and review the plan permission. Leave Connect running. Choose a model in your dashboard. Review your draft, then press **Run with plan**. Only this text goes to the model. Your normal chats, automations and API provider remain unchanged. No browsing, tools, attachments or access to previous chats.
+4. Sign in directly with OpenAI on that computer and review the plan permission. Leave Connect running. Choose a model in your dashboard. Review your draft, then press **Run with plan**. Only this text goes to the model. Automatic routing starts off. No browsing, tools, attachments or access to previous chats.
 5. Keep the same dashboard tab for the result. The request keeps running while the phone sleeps. Copy the result before the next task. Disconnect to clear it. Ctrl+C stops Connect. Check ChatGPT settings to revoke access if a session ended abruptly.
+
+## Automatic plan routing in chat
+
+After pairing, optionally enable **Automatic plan routing in chat**. The chosen plan model applies to this tab. Choose **Go to chat**, keep model and reasoning depth on **Auto**, and review the route above the input before sending.
+
+- “Write a poem about snow” uses just that text with your plan. Cancel or copy the result on the plan page. The result stays separate from your chat history.
+- “Send an SMS”, attachments, a fixed model or ambiguous requests prompt for confirmation before regular chat submission. API costs may apply. Existing action approvals still apply.
+- With routing enabled, regular home prompts open as drafts in chat. `/today` stays local. Voice, background jobs, ongoing tool chains and approval responses keep their usual routes and may incur costs.
+- Routing uses simple English and German language patterns and can make mistakes. If interrupted, check the plan page first. Lukas does not retry automatically. After expiry you can switch off paused routing and pair again.
 
 ## Limits and privacy
 

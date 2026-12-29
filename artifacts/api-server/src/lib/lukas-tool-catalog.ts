@@ -826,6 +826,10 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       parameters: {
         type: "object",
         properties: {
+          publicRead: {
+            type: "boolean",
+            description: "For public research use true with one oeffne HTTPS step and optionally scrolle (anzahl 1–20). Omit sitzung. No login or saved state. Request a separate exact plan for actions such as submitting or paying.",
+          },
           sitzung: {
             type: "string",
             description:
@@ -871,7 +875,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
             additionalProperties: false,
           },
         },
-        required: ["sitzung", "schritte"],
+        required: ["schritte"],
       },
     },
   },

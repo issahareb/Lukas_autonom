@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { modelCommand } from "@/lib/studio-command";
 import { PrivateImport } from "@/components/private-studio";
+import { usePlanRouting } from "@/components/plan-routing";
 import { apiMessage } from "@/lib/api-message";
 import { activeLanguage, useLanguage } from "@/lib/i18n";
 import { chatTime, relativeDay } from "@/lib/chat-time";
@@ -826,9 +827,9 @@ export default function Chat() {
       setInput("");
       return;
     }
-    if (exportLocked) return;
+    if (exportLocked || streaming || uploading || sendLock.current || plan.busy || (!input.trim() && !pending.length)) return;
     if (media?.direct) { exportAction.current?.click(); return; }
-    void handleSend();
+    void plan.submit(() => { void handleSend(); });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -869,6 +870,10 @@ export default function Chat() {
   const newAccount = newAccountFromSteps(lastSteps, activeId);
   const handover = streaming ? handoverFromSteps(liveSteps, activeId) : handoverFromSteps(lastSteps, activeId);
   const browser = handover?.sitzung ?? (streaming ? browserSession(liveTool) ?? lastSession(liveSteps) : lastSession(lastSteps));
+  const plan = usePlanRouting(input, activeId, Boolean(
+    choice.modell !== "auto" || choice.denktiefe !== "auto" || pending.length || media ||
+    !activeConv || activeConv.laeuft || openApprovals.length || question || handover || awaitingRefresh || pendingOnLateArrival
+  ));
   const face = faceOverride?.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
   const lukasMood = voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : input.trim() ? "listening" : "idle";
   const learnedNote = learned && <LearnedNote row={learned.row} onChange={row => setLearned({ ...learned, row })} />;
@@ -1090,12 +1095,13 @@ export default function Chat() {
                       selection={media} headers={authHeaders} action={exportAction} onLocked={setExportLocked}
                       onVideo={(files, format) => void handleFiles(files, format)}
                       onChat={() => setSendNormally(true)} onDone={() => { setInput(""); setSendNormally(true); }} />}
+                    {!media?.direct && plan.hint}
                     <div className="chat-composer-platz">
                     {/* He looks over the bar, and ducks while older messages are being read. */}
                     <LukasPeek expression={face} reaction={reaction} mood={lukasMood} ducked={!atBottom || !!media} />
                     <div className="chat-composer" data-voice-active={voiceRunning}>
                       <VoiceStatus voice={voice} />
-                      <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder={t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={streaming} className="chat-input" />
+                      <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown} placeholder={t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={streaming || plan.busy} className="chat-input" />
                       <div className="chat-composer-controls">
                         <PlusMenu onFiles={handleFiles} disabled={streaming || uploading} />
                         <ModelMenu planDraft={input} choice={choice} onChange={setChoice} used={usedModel} disabled={streaming} />
@@ -1106,7 +1112,7 @@ export default function Chat() {
                             <Square className="w-5 h-5 fill-current" />
                           </button>
                         ) : (
-                          <button onClick={submitComposer} disabled={exportLocked || uploading || (!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={media?.direct ? t("Start media export") : t("Send")}>
+                          <button onClick={submitComposer} disabled={exportLocked || plan.busy || uploading || (!input.trim() && pending.length === 0)} className="chat-send-button" aria-label={media?.direct ? t("Start media export") : t("Send")}>
                             {media?.direct ? <ArrowDownToLine className="w-5 h-5" /> : <ArrowUp className="w-5 h-5" />}
                           </button>
                         )}

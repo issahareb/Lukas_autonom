@@ -54,6 +54,31 @@ their original language. A short public description of Lukas replaces
 private operating instructions in website requests. Visitors can ask
 about typical capabilities, but the chat cannot use the operator's tools.
 
+## Knowledge that stays current
+
+The visitor chat keeps two things up to date without manual entries.
+
+**About Lukas.** The chat reads the capabilities and limits from the README and
+[changelog](../../CHANGELOG.md) that ship with the running code. A deployment that adds a
+feature also changes the answer.
+
+**About you.** For every website in `LUKAS_WIDGET_HOSTS` and
+`LUKAS_VERTRIEBS_CHAT_ORIGINS`, Lukas reads `https://your-site/llms.txt`. If these files
+name exactly one GitHub profile, it also reads that profile's public repositories.
+Forks, archived and private repositories stay out. Pages are read every 15 minutes, GitHub
+once an hour, always without credentials.
+
+`llms.txt` is a plain text file with your services, prices, projects and contact details.
+Publish only what visitors may quote. A price from this file counts as a shared fact, and it
+takes precedence over an older entry in Company knowledge. A page that answers with 404 is
+dropped at once. An unreachable page keeps its last text for up to 24 hours.
+
+Set `LUKAS_PUBLIC_SOURCES` to add up to four sources, separated by commas. Use an https
+address of a `.txt` or `.md` file, a hostname or a GitHub profile. Set it to `off` to turn
+loading off. **Company knowledge** in the dashboard lists each source with its last check and
+can check them immediately. The [loader](../../artifacts/api-server/src/lib/public-sources.ts)
+accepts plain text only and limits each source to 6,000 characters.
+
 ## How the chat handles prices and deadlines
 
 Each request takes a fresh snapshot of shared facts. The website checks

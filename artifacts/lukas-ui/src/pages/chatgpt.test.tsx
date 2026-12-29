@@ -48,3 +48,42 @@ it("submits only an explicit plan task and stops at a usage limit", async () => 
     expect(sessionStorage.getItem("lukas.plan.session")).toBeNull(),
   );
 });
+
+it("enables automatic routing only after confirmation and preserves the cost guard on expiry", async () => {
+  sessionStorage.setItem(
+    "lukas.plan.session",
+    JSON.stringify({ key: "paired" }),
+  );
+  let expired = false;
+  const calls = serverMock((r) => {
+    if (r.pfad === "/plan/status")
+      return expired
+        ? { status: 403 }
+        : { body: { models: ["sample"], remaining: 10, online: true } };
+    if (r.pfad === "/plan/automatic") {
+      expired = true;
+      return { body: { automatic: "sample" } };
+    }
+    return { status: 404 };
+  });
+  const user = userEvent.setup();
+  render(
+    <LanguageProvider start="de">
+      <ChatGPTPlan />
+    </LanguageProvider>,
+  );
+  const toggle = await screen.findByRole("checkbox");
+  await waitFor(() => expect(toggle).toBeEnabled());
+  expect(toggle).not.toBeChecked();
+  expect(sessionStorage.getItem("lukas.plan.automatic")).toBeNull();
+  await user.click(toggle);
+  await screen.findByText(/Verbindung abgelaufen/);
+  expect(calls.find((r) => r.pfad === "/plan/automatic")?.body).toEqual({
+    key: "paired",
+    model: "sample",
+  });
+  expect(sessionStorage.getItem("lukas.plan.automatic")).toBe("sample");
+  await user.click(screen.getByText("Pausierte Automatik ausschalten"));
+  expect(sessionStorage.getItem("lukas.plan.automatic")).toBeNull();
+  expect(calls.every((r) => r.pfad.startsWith("/plan/"))).toBe(true);
+});

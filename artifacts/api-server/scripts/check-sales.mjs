@@ -102,7 +102,7 @@ try {
     name: 'fakes', setup(b) {
       b.onResolve({ filter: /^@workspace\/integrations-openai-ai$/ }, () => ({ path: 'openai', namespace: 'fake' }));
       b.onResolve({ filter: /^@workspace\/db$/ }, () => ({ path: 'db', namespace: 'fake' }));
-      b.onResolve({ filter: /lib\/(public-prompt|notify|debug-log|logger|daily-report)$|ai\/(model-client|live-session)$|middlewares\/safeguards$/ }, a => ({ path: a.path, namespace: 'fake' }));
+      b.onResolve({ filter: /^\.\/logger$|lib\/(public-prompt|notify|debug-log|logger|daily-report)$|ai\/(model-client|live-session)$|middlewares\/safeguards$/ }, a => ({ path: a.path, namespace: 'fake' }));
       b.onLoad({ filter: /.*/, namespace: 'fake' }, a => {
         if (a.path === 'openai') return { contents: `export const openai = { chat: { completions: { create: async (body) => globalThis.__fakeCreate(body) } } };` };
         if (a.path === 'db') return { contents: `export const db = {}; export const memoriesTable = {};` };

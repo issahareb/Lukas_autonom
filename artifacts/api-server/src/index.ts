@@ -34,6 +34,7 @@ import { startSelfRepair, stopSelfRepair } from "./lib/self-repair";
 import { startSandboxCleanup, stopSandboxCleanup } from "./lib/code-sandbox";
 import { startConsolidationWorker, stopConsolidationWorker } from "./lib/consolidation-worker";
 import { startProfileInterval } from "./lib/profile";
+import { startPublicSources } from "./lib/public-sources";
 import { installShutdownHandlers } from "./lib/farewell";
 import { logger } from "./lib/logger";
 import { shutdownLiveSessions } from "./lib/ai/live-session";
@@ -83,6 +84,8 @@ if (!isolatedWorker) await Promise.race([
   startProfileInterval().catch(() => logger.warn("Profile not readable at start; clock continues")),
   new Promise(resolve => setTimeout(resolve, 5000).unref()),
 ]);
+// Visitor chat: load the operator's published facts in the background, then every 15 minutes.
+if (!isolatedWorker) startPublicSources();
 // Other instances: Reload emergency stop immediately, apply stop a conversation here.
 startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: stopConversationWork });
 let sweepingActions = false;

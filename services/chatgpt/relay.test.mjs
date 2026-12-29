@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import express from "express";
+import { standalonePlanText } from "../../lib/lukas-core/src/agent/plan-routing.ts";
 import { planJobs } from "../../artifacts/api-server/src/plan-jobs.ts";
 import { lukasAuth } from "../../artifacts/api-server/src/middlewares/auth.ts";
 
@@ -51,6 +52,57 @@ test("Independent plan sessions, no redispatch, emergency stop, timeouts", async
   const d2 = await post("claim", b.code, opts);
   await post("poll", a.key, {}, 403);
   await post("status", d.key, {}, 403);
+  const auto = {
+    id: randomUUID(),
+    model: "sample",
+    prompt: "Schreib ein Gedicht über Limonen",
+    previous: null,
+  };
+  await post("automatic", b.key, auto, 401, false);
+  await post("automatic", d2.key, auto, 403);
+  await post("dispatch", b.key, auto, 409);
+  await post("automatic", b.key, { model: "unknown" }, 409);
+  assert.deepEqual(await post("automatic", b.key, { model: "sample" }), {
+    automatic: "sample",
+  });
+  await post("dispatch", a.key, auto, 409);
+  await post("dispatch", b.key, { ...auto, prompt: "Ruf eine Firma an" }, 400);
+  await post(
+    "dispatch",
+    b.key,
+    { ...auto, prompt: "Schreib ein Gedicht password=examplesynthetic123456" },
+    400,
+  );
+  await post("dispatch", b.key, { ...auto, model: "unknown" }, 409);
+  assert.equal((await post("status", b.key)).remaining, 10);
+  await post("dispatch", b.key, auto);
+  await post("dispatch", b.key, auto, 409);
+  assert.deepEqual(await post("poll", d2.key), {
+    id: auto.id,
+    model: auto.model,
+    prompt: auto.prompt,
+  });
+  await post("finish", d2.key, {
+    id: auto.id,
+    state: "done",
+    text: "synthetic",
+  });
+  const followup = { ...auto, id: randomUUID() };
+  await post("dispatch", b.key, followup, 409);
+  assert.equal((await post("status", b.key)).job.text, "synthetic");
+  await post("automatic", b.key, { model: null });
+  await post("dispatch", b.key, { ...followup, previous: auto.id }, 409);
+  await post("automatic", b.key, { model: "sample" });
+  await post("dispatch", b.key, { ...followup, previous: auto.id });
+  await post("poll", d2.key);
+  await post("finish", d2.key, { id: followup.id, state: "limit" });
+  await post(
+    "dispatch",
+    b.key,
+    { ...auto, id: randomUUID(), previous: followup.id },
+    409,
+  );
+  assert.equal((await post("status", b.key)).remaining, 8);
   const task = { id: randomUUID(), model: "sample", prompt: "Test" };
   await post(
     "submit",
@@ -76,7 +128,7 @@ test("Independent plan sessions, no redispatch, emergency stop, timeouts", async
   await post("finish", d.key, finish);
   await post("finish", d.key, { ...finish, text: "duplicate" });
   assert.equal((await post("status", a.key)).job.text, "hello");
-  assert.equal((await post("status", b.key)).job, undefined);
+  assert.equal((await post("status", b.key)).job.state, "limit");
   await post("submit", a.key, task, 409);
   const next = async () => {
     const id = randomUUID();
@@ -104,4 +156,39 @@ test("Independent plan sessions, no redispatch, emergency stop, timeouts", async
   await post("poll", d.key, {}, 403);
   now += 10800001;
   await post("status", b.key, {}, 403);
+});
+
+test("Plan selection accepts standalone writing and asks about tools, context or sensitive content", () => {
+  for (const prompt of [
+    "Lukas, bitte schreib mir ein kurzes Gedicht über den Winter.",
+    "Schreibe eine Python-Funktion für Primzahlen",
+    "Erstelle eine Checkliste für eine Messe",
+    "Erkläre die Photosynthese",
+    "Plan a walking tour of Vienna",
+    "Translate into French: Good morning, friends.",
+    "Fasse zusammen: Am Flughafen entstehen Verspätungen.",
+    "Analyze these numbers: 8, 10, 12, 14",
+  ])
+    assert.equal(standalonePlanText(prompt), true, prompt);
+  for (const prompt of [
+    "/heute",
+    "ok mach weiter",
+    "Ruf Peter an",
+    "Schreib mir ein Gedicht in den Editor",
+    "Schreibe ein Gedicht und sende den Text",
+    "Write a poem and post online",
+    "Schreib den Text aus dem Anhang um",
+    "Schreib einen Plan für meine Kunden",
+    "Explain this again",
+    "Write a plan for today",
+    "Summarize the article",
+    "Write a function and save to disk",
+    "Schreib ein Gedicht ohne Abo",
+    "Write a plan for https://example.com",
+    "Schreib ein Gedicht für +49 12345678",
+    "Erstelle einen Text mit der IBAN",
+    "Write a story about x@example.com",
+    "Schreib ein Gedicht " + "X".repeat(32000),
+  ])
+    assert.equal(standalonePlanText(prompt), false, prompt);
 });

@@ -14,6 +14,7 @@ import {
   type ProfileInput, type KnowledgeInput,
 } from "../lib/profile";
 import { PROVIDER, saveMemories, splitMemories } from "../lib/memory-import";
+import { publicSourcesOverview, refreshPublicSources } from "../lib/public-sources";
 import { structureCompanyKnowledge, readPageForKnowledge } from "../lib/company-knowledge-import";
 import {
   exportOverview, importBackup, checkExport, writeExport, resetPersonalData, countPersonal,
@@ -183,6 +184,19 @@ router.post("/lukas/einrichtung/erneut", async (_req, res) => {
 router.get("/lukas/firmenwissen", async (_req, res) => {
   res.set("Cache-Control", "no-store");
   res.json({ eintraege: await loadKnowledge(), bereiche: AREAS });
+});
+
+/** What the visitor chat reads on its own: the operator's websites and public GitHub profile. */
+router.get("/lukas/firmenwissen/quellen", (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ quellen: publicSourcesOverview() });
+});
+
+router.post("/lukas/firmenwissen/quellen/pruefen", async (_req, res) => {
+  try {
+    await refreshPublicSources();
+    res.json({ quellen: publicSourcesOverview() });
+  } catch (err) { errorForAgent(res, err); }
 });
 
 router.post("/lukas/firmenwissen", async (req, res) => {

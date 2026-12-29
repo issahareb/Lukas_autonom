@@ -229,3 +229,18 @@ describe("English approval controls", () => {
     expect(screen.getByText("Nothing pending")).toBeVisible();
   });
 });
+
+it("previews only visible pending requests without a decision, save or network write", async () => {
+  const internal = {...pending,riskTier:"R2",argumentsPreview:"An:      admin@example.org\nBetreff: Update\n\nReady"};
+  const calls = withApprovals([internal,{...internal,id:43,expired:true},{...internal,id:44,status:"used"}]);
+  render(<Approvals />);
+  await userEvent.click(await screen.findByText("Freigaberegeln testen"));
+  const domain = screen.getByLabelText("Exakte E-Mail-Domain");
+  await userEvent.type(domain,"example.org");
+  expect(screen.getByText("#42")).toHaveAttribute("href","#review-42");
+  expect(screen.queryByText("#43")).toBeNull();
+  expect(screen.queryByText("#44")).toBeNull();
+  await userEvent.clear(domain);
+  expect(screen.queryByText("#42")).toBeNull();
+  expect(calls.every(r => !r.init?.method || r.init.method === "GET")).toBe(true);
+});

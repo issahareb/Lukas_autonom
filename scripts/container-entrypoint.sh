@@ -11,4 +11,11 @@ if [ -z "${LUKAS_DATEN_DIR+x}" ] &&
    ! grep -Eq '^[^ ]+ /daten (tmpfs|ramfs) ' /proc/self/mounts; then
   export LUKAS_DATEN_DIR=/daten
 fi
+if [ "${LUKAS_COMPOSE_BROWSER:-}" = 1 ] && [ -z "${LUKAS_BROWSER_URL+x}" ]; then
+  # Never send the local credential to an externally configured service.
+  LUKAS_BROWSER_TOKEN=$(cat /run/lukas-browser/token)
+  [ "${#LUKAS_BROWSER_TOKEN}" = 64 ] || exit 1
+  export LUKAS_BROWSER_TOKEN
+  export LUKAS_BROWSER_URL=http://browser:8080
+fi
 exec "$@"

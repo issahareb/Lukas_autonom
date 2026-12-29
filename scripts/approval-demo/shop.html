@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+     SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en"><meta charset="utf-8"><title>Folio | Order</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#faf9f5;color:#242422;font:2.6vw Arial,sans-serif}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between}
+header{height:12vw;padding:0 6vw;border-bottom:1px solid #d5d6d1}
+header strong{font:italic bold 6.2vw Georgia;letter-spacing:-.4vw}
+small{font-size:2vw;letter-spacing:.23vw;font-weight:bold}
+article{margin:4vw 6vw;display:flex;align-items:center;gap:4.7vw}
+.still{background:linear-gradient(135deg,#ebe8de,#d8d4c6);border-radius:1.6vw;position:relative;width:32vw;height:20vw;overflow:hidden}
+.book{position:absolute;height:15.7vw;width:11vw;left:8vw;top:2vw;transform:rotate(-13deg);border-radius:.4vw .95vw .95vw .4vw;background:linear-gradient(90deg,#164570,#1e5b98 6%,#114371 10%,#2669ac 13%,#104e89);box-shadow:0 .25vw #e9e2d2,0 .48vw #c8c0ab,0 .73vw #eae5d5,.7vw 1.4vw 2.2vw #27130370;color:white;padding:2vw .4vw 0 2vw;font:italic bold 2.2vw Georgia;letter-spacing:-.15vw}
+.book+b{left:15vw;top:1.7vw;transform:rotate(11deg);background:linear-gradient(90deg,#ba4026,#ea5c32 6%,#bf3818 10%,#ff6e3c 13%,#fa4e1f)}
+.book:after{content:"";position:absolute;right:1.1vw;top:0;width:.45vw;height:100%;background:#0003;box-shadow:inset .1vw 0 #fff4}
+h2{font:bold 4.5vw Georgia;margin:.8vw 0 1.2vw;letter-spacing:-.19vw}
+p{margin:0;color:#62635b;font-size:2.45vw}
+button{color:inherit;border:0;background:none;font:inherit;cursor:pointer}
+#details{position:absolute;left:6vw;top:41vw;width:88vw;height:10.6vw;border-block:1px solid #ccc9bf;padding:0;text-align:left}
+footer{position:absolute;top:55vw;left:6vw;width:88vw}
+footer b{display:block;font-size:4.6vw;letter-spacing:-.19vw}
+#order{background:#242521;color:white;width:44vw;padding:3vw 1vw;border-radius:1.5vw;font-weight:bold;font-size:2.8vw}
+</style>
+<header><strong>Folio.</strong><small>TEST SHOP &nbsp; / &nbsp; CHECKOUT</small></header>
+<article><div class="still"><b class="book">Folio.</b><b class="book">Folio.</b></div>
+<div><small>STUDIO SERIES &nbsp; / &nbsp; 02</small><h2>Notebook duo</h2><p>2 × A5 &nbsp;·&nbsp; Cobalt &amp; Tangerine</p></div></article>
+<button class="row" id="details"><span>Delivery details</span><strong>View ＋</strong></button>
+<footer><div><small>TOTAL</small><b>€ 49.00</b></div><button id="order">Place test order →</button></footer>
+<script>
+const details=document.querySelector("#details"), order=document.querySelector("#order");
+details.onclick=()=>{
+ const open=document.title!=="Folio | Delivery";
+ document.title=open?"Folio | Delivery":"Folio | Order";
+ details.firstChild.textContent=open?"Studio pickup  ·  No shipping fee":"Delivery details";
+ details.lastChild.textContent=open?"Hide −":"View +";
+};
+order.onclick=async()=>{
+ order.disabled=true;
+ const result=await fetch("/folio/orders",{method:"POST",body:"FOLIO-02"});
+ order.textContent=result.ok?"Order received":"Stopped";
+};
+</script></html>

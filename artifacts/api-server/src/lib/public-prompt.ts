@@ -10,6 +10,7 @@ import { lukasSoul } from "./lukas-soul";
 import { getLukasStatus } from "./lukas-status";
 import { withOperator, profileNow } from "./operator";
 import { customerKnowledge } from "./customer-knowledge";
+import { livePublicKnowledge } from "./public-sources";
 import { authorHint } from "../../../../lib/lukas-core/src/author";
 
 export type WebsiteLanguage = "en" | "de";
@@ -19,7 +20,7 @@ export type WebsiteLanguage = "en" | "de";
  * customer terms. A fresh request resolves current visibility again. */
 async function publicContext(channel: "web" | "whatsapp", language: WebsiteLanguage) {
   const copy = language === "en" ? english : localizedCopy;
-  const [publicMemories, status, knowledge] = await Promise.all([
+  const [publicMemories, status, knowledge, current] = await Promise.all([
     privateKnowledgeAllowed()
       ? db
           .select()
@@ -36,6 +37,7 @@ async function publicContext(channel: "web" | "whatsapp", language: WebsiteLangu
       : [],
     getLukasStatus().catch(() => null),
     customerKnowledge(channel, language),
+    channel === "web" ? livePublicKnowledge(language) : { self: "", facts: "" },
   ]);
   const facts = publicMemories.map((item) => cleanKnowledge(item.content));
   const mood = status ? copy.moodLineBuildCurrentVoiceEnergyLetShine(status.mood, status.energy) : "";
@@ -52,10 +54,10 @@ async function publicContext(channel: "web" | "whatsapp", language: WebsiteLangu
     authorHint({ language }),
     channel === "web" ? copy.visitorProfile : lukasSoul(),
     facts.map((fact) => `- ${fact}`).join("\n") || copy.noFacts,
-    knowledge ? `\n${knowledge}\n` : "",
+    [knowledge, current.facts, current.self].filter(Boolean).map((block) => `\n${block}\n`).join(""),
     channel === "whatsapp" ? localizedCopy.channelRulesBuildConversationAboutWhatsappForeignNumber : "",
   );
-  return { prompt: withOperator(prompt, language), sources: [...facts, knowledge] };
+  return { prompt: withOperator(prompt, language), sources: [...facts, knowledge, current.facts] };
 }
 
 export function currentWebsitePrompt(language: WebsiteLanguage = "de") {

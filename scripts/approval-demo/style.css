@@ -1,0 +1,391 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+@font-face {
+  font-family: Manrope;
+  src: url(/font.woff2);
+  font-weight: 200 800;
+}
+:root {
+  color-scheme: dark;
+  --a: #77f5ca;
+  --m: #adbdc5;
+  --line: #2b3841;
+  --amber: #ffd58b;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0 auto;
+  width: min(88%, 1400px);
+  background:
+    radial-gradient(ellipse at 86% 32%, #102b30 0%, transparent 50%), #0a1119;
+  color: #f5fafb;
+  min-height: 100vh;
+  font:
+    500 clamp(14px, 1.25vw, 20px)/1.5 Manrope,
+    sans-serif;
+}
+header,
+footer,
+.brand,
+.bar,
+nav,
+#buttons,
+#tag {
+  display: flex;
+  align-items: center;
+}
+header,
+footer,
+.bar {
+  justify-content: space-between;
+}
+header {
+  height: clamp(72px, 7vw, 116px);
+  border-bottom: 1px solid var(--line);
+}
+.brand {
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  gap: 0.8em;
+  font-size: 1.08em;
+}
+.brand i {
+  width: 1.64em;
+  height: 1.64em;
+  display: inline-block;
+  background: linear-gradient(
+    90deg,
+    transparent 11%,
+    var(--a) 11% 27%,
+    transparent 27% 40%,
+    var(--a) 40% 56%,
+    transparent 56% 69%,
+    var(--a) 69% 85%,
+    transparent 85%
+  );
+  transform: skew(-19deg);
+  border-radius: 40%;
+}
+button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  transition:
+    background 0.16s,
+    color 0.16s;
+}
+button:focus-visible {
+  outline: 3px solid var(--a);
+  outline-offset: 3px;
+}
+button:disabled {
+  cursor: wait;
+}
+nav {
+  gap: 4px;
+  padding: 4px;
+  background: #0a131a;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  margin: 0 1.1em 0 auto;
+}
+nav button,
+#language,
+footer button {
+  padding: 0.49em 0.95em;
+  border-radius: 8px;
+  font-size: 0.88em;
+  color: var(--m);
+  font-weight: 700;
+}
+nav button[aria-pressed="true"],
+nav button:hover,
+#language:hover,
+footer button:hover {
+  background: #23333d;
+  color: #fff;
+}
+#language {
+  border: 1px solid var(--line);
+}
+#scenario {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 45% 51%;
+  justify-content: space-between;
+  padding: clamp(32px, 4.35vw, 76px) 0;
+}
+#tag,
+.bar,
+#evidence span {
+  font:
+    600 0.85em/1.3 ui-monospace,
+    monospace;
+  letter-spacing: 0.07em;
+  color: var(--a);
+}
+#tag:before,
+.bar strong:before {
+  content: "";
+  display: inline-block;
+  width: 0.58em;
+  height: 0.58em;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 0.65em;
+}
+h1 {
+  font-size: clamp(36px, 4.05vw, 68px);
+  line-height: 1.11;
+  letter-spacing: -0.05em;
+  margin: 0.42em 0;
+  font-weight: 800;
+  white-space: pre-line;
+}
+#info {
+  font-size: 1.15em;
+  color: var(--m);
+  max-width: 95%;
+  line-height: 1.55;
+  margin: 0.8em 0 1.55em;
+  text-wrap: pretty;
+}
+#buttons {
+  gap: 0.65em;
+  flex-wrap: wrap;
+}
+#buttons button {
+  background: var(--a);
+  color: #082522;
+  border-radius: 0.68em;
+  padding: 0.91em 1.24em;
+  font-weight: 800;
+}
+#buttons button:hover {
+  background: #b4ffe7;
+}
+#buttons .second {
+  background: #172530;
+  color: #e3edf2;
+  box-shadow: inset 0 0 0 1px #344652;
+}
+#buttons .second:hover {
+  background: #2b404d;
+}
+#buttons .deny {
+  background: #ffbcab;
+  color: #441906;
+}
+#buttons .deny:hover {
+  background: #ffd9cf;
+}
+.panel {
+  box-shadow: 0 1em 4em #02050840;
+  border-radius: 1.2em;
+  overflow: hidden;
+  border: 1px solid #3a4b53;
+  background: #14222c;
+}
+.bar {
+  padding: 1.18em 1.5em;
+  color: #d3dfe4;
+  letter-spacing: 0.02em;
+}
+.bar strong {
+  color: var(--a);
+}
+#screen {
+  position: relative;
+}
+#frame {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.44;
+}
+#details {
+  position: absolute;
+  inset: 59% 6% 25.7%;
+  border: 2px solid #00735b;
+  background: #2ae4b016;
+  border-radius: 5px;
+}
+#details:hover {
+  background: #2ae4b03b;
+}
+#evidence {
+  display: grid;
+  grid-template-columns: 1.13fr 1fr 1fr 0.85fr;
+  border: 1px solid var(--line);
+  border-radius: 1em;
+  padding: 1.4em 0;
+  background: #111c26;
+}
+#evidence div {
+  padding: 0 1.7em;
+}
+#evidence div + div {
+  border-left: 1px solid #30414a;
+}
+#evidence span {
+  display: block;
+  color: #a8bac2;
+  font-size: 0.78em;
+  margin-bottom: 0.45em;
+}
+#evidence b {
+  font-size: 1.22em;
+  letter-spacing: -0.02em;
+}
+#evidence div:last-child b {
+  color: var(--a);
+}
+footer {
+  color: #92a6b0;
+  font-size: 0.88em;
+  padding: 1.35em 0;
+  gap: 12px;
+}
+footer button {
+  font-size: 1em;
+  flex-shrink: 0;
+}
+#error {
+  color: var(--amber);
+  margin: 0;
+}
+#mail {
+  background: #f9f8f2;
+  color: #182029;
+  aspect-ratio: 1.44;
+  padding: 6%;
+}
+#mail small {
+  font-weight: 700;
+  color: #566068;
+}
+#mail h2 {
+  line-height: 1.18;
+  font-size: 1.75em;
+  margin: 0.55em 0;
+}
+#mail p {
+  margin: 0.8em 0;
+}
+#mail blockquote {
+  margin: 1em 0 0;
+  border-left: 0.23em solid #e98645;
+  background: #ffecd9;
+  padding: 0.85em;
+}
+body[data-state="pending"] #tag,
+body[data-state="pending"] .bar strong {
+  color: var(--amber);
+}
+@media (max-width: 850px) {
+  body {
+    width: min(91%, 610px);
+    font-size: 15px;
+  }
+  header {
+    height: 68px;
+  }
+  .brand {
+    font-size: 0.87em;
+    letter-spacing: 0.08em;
+  }
+  .brand i {
+    display: none;
+  }
+  nav {
+    margin-right: 5px;
+  }
+  nav button,
+  #language {
+    padding: 0.52em 0.6em;
+    font-size: 0.79em;
+  }
+  #scenario {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 22px;
+    padding: 26px 0 20px;
+  }
+  h1 {
+    font-size: clamp(31px, 7.5vw, 41px);
+    white-space: normal;
+    margin: 0.32em 0;
+  }
+  #info {
+    font-size: 1em;
+    max-width: 100%;
+    margin: 0.6em 0 1em;
+  }
+  #buttons button {
+    padding: 0.8em 0.96em;
+    font-size: 0.94em;
+  }
+  #evidence {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 15px;
+    padding: 1em 0;
+  }
+  #evidence div {
+    padding: 0 0.9em;
+  }
+  #evidence div:nth-child(3) {
+    border: 0;
+  }
+  #evidence b {
+    font-size: 1em;
+  }
+  #mail {
+    font-size: 14px;
+    aspect-ratio: auto;
+  }
+  footer {
+    font-size: 0.8em;
+  }
+  .bar {
+    font-size: 0.78em;
+  }
+}
+@media (min-width: 851px) and (max-width: 1070px) {
+  body {
+    width: 94%;
+    font-size: 13px;
+  }
+}
+@media (max-width: 370px) {
+  nav button {
+    font-size: 0.71em;
+  }
+  .brand {
+    font-size: 0.72em;
+  }
+  #buttons button {
+    font-size: 0.85em;
+  }
+}
+@media (min-width: 851px) and (min-aspect-ratio: 5/3) {
+  header {
+    height: 5.7vw;
+  }
+  #scenario {
+    padding: 2vw 0;
+  }
+  #evidence {
+    padding: 1.04em 0;
+  }
+  footer {
+    padding: 0.75em 0;
+  }
+}
+body[aria-busy="true"] button {
+  cursor: wait;
+}

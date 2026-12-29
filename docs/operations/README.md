@@ -181,7 +181,7 @@ The shared model client does not grant access to all Personal tools.
 - The report and inbox notification are saved together. Set `LUKAS_TAGESBERICHT_EMAIL` only for an authorized recipient. This optional copy can include contact details, tool results, approval previews and transcript excerpts. The winning writer attempts email after committing. A crash or uncertain provider response can leave the inbox report without a delivered email. There is no automatic resend.
 - `LUKAS_OWNER_NAME` · `LUKAS_EINRICHTUNG_IMPORT` — Provide initial profile and company settings.
 - `LUKAS_WEBSITES` · `LUKAS_WEBSITES_EXTERN` · [`LUKAS_PROJECTS`](../project-context.md) · `LUKAS_PROJEKTE` — Configure website analytics and project recognition.
-- `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_ANFRAGEN_EMAIL` — Control the widget, optional follow-up calls, sales origins and enquiry destination.
+- `LUKAS_WIDGET_HOSTS` · `LUKAS_WIDGET_SUGGESTIONS` · `LUKAS_VERTRIEBS_CHAT_ORIGINS` · `LUKAS_PUBLIC_SOURCES` · `LUKAS_ANFRAGEN_EMAIL` — Control the widget, optional follow-up calls, sales origins and enquiry destination.
 
 ## Updates and recovery
 
@@ -292,3 +292,32 @@ Keep `.lukas-daten/postgres.zugang/geheimnisse.json` or the configured
 PGlite connections share a session. Use PostgreSQL for concurrent installations.
 
 [Offline checks](../engineering/OFFLINE-REVIEW.md) · [Contributing](../../CONTRIBUTING.md) · [Security reports](../../SECURITY.md) · [Code glossary](../GLOSSARY.md)
+
+## Browser in Personal Compose
+
+Compose starts Playwright with its own Chromium process, private profiles,
+health check and network. No browser port is published. Only the API joins
+both this network and the database network. The browser has web access.
+The installer builds the browser from the same Git commit as the API.
+A checkout can build both services with `docker compose up --build -d`.
+Allow extra time and disk space for Chromium on first start.
+
+A dedicated volume stores a random RPC token. Only the browser entrypoint
+writes it, and the API mounts it read-only. An explicit `LUKAS_BROWSER_URL`
+in lukas.env keeps your external endpoint and its own token. The included
+service still starts. Never share the profiles volume between installations.
+It can hold signed-in sessions and is outside the installer's data backup.
+After recovery, invalidate old sessions and sign in again. Stop the stack
+before rotating the shared token volume and keep database volumes intact.
+
+### Research before an action
+
+With the browser service configured, a public read can use
+`browser_do` with `{"publicRead":true,"schritte":[{"art":"oeffne","url":"https://example.org/"}]}`.
+Optionally append one `{"art":"scrolle","anzahl":2}` step (1–20).
+This follows the existing `browse_page` policy, including checks for email
+links. It uses a fresh profile and returns text. Do not supply login links
+or secret URLs. Public pages still run scripts and make network requests.
+The service rejects a mixed read and action. Submit a separate exact plan
+with a named session for interactive work. Inspect every step before
+approving. A click, keystroke or form entry can already have an effect.
