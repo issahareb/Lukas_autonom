@@ -23,6 +23,8 @@ Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented
 
 ## For independent reviewers and pilot companies
 
+**[Run the approval demo](#try-a-checkout)** · [30-second recording](docs/demo/approval.mp4?raw=true)
+
 **Fraunhofer FIT and other evaluators** · [Evaluation proposal in German (PDF)](docs/evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](docs/evaluation/LUKAS-Evaluation-EN.pdf)
 
 **Technical reviewers** · [Review kit with logs and blank score sheets](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [Procedure and limitations](docs/evaluation/README.md)
@@ -30,6 +32,20 @@ Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented
 **Pilot companies** · [Measure time, errors and costs to evaluate business impact](docs/engineering/BUSINESS-PILOT.md)
 
 The project team prepared these materials. Independent evaluation by Fraunhofer FIT remains open.
+
+## Try a checkout
+
+From a fresh checkout with Node.js 22.21 or newer and npm 10 or newer, run the following commands. The first two download dependencies. The demo needs no Docker, account, model key or payment details.
+
+```bash
+npm ci --no-audit --no-fund
+npx playwright install chromium
+npm run demo:approval
+```
+
+Open the printed loopback address. Select **Request order → Take over browser** and inspect delivery details. Decline to keep the shop at zero orders or approve once to see a single entry in the [action ledger](artifacts/api-server/src/lib/action-ledger.ts).
+
+The proposal and shop are fixtures. The [demo](scripts/approval-demo/README.md) runs the actual policy, decision routes and Chromium engine with a temporary database. **Email test** checks callbacks, subagents and outbound credentials. It exercises a permission check without calling anyone.
 
 ## Benchmark results
 

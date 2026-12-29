@@ -23,6 +23,8 @@ Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max 
 
 ## Für unabhängige Prüfer und Pilotbetriebe
 
+**[Freigabedemo selbst testen](#testbestellung)** · [30-Sekunden-Video](docs/demo/approval.mp4?raw=true)
+
 **Fraunhofer FIT und andere Prüfstellen** · [Prüfvorschlag als PDF auf Deutsch](docs/evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](docs/evaluation/LUKAS-Evaluation-EN.pdf)
 
 **Technische Prüfer** · [Prüfkit mit Protokollen und leeren Bewertungsbögen](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [Prüfablauf und Grenzen](docs/evaluation/README.de.md)
@@ -30,6 +32,20 @@ Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max 
 **Pilotbetriebe** · [Mit Zeitaufwand, Fehlern und Kosten den betrieblichen Nutzen prüfen](docs/engineering/BUSINESS-PILOT.md)
 
 Die Unterlagen stammen vom Projektteam. Eine unabhängige Beurteilung durch Fraunhofer FIT steht aus.
+
+## Testbestellung
+
+Führe diese Befehle in einer frischen Kopie des Repositorys mit Node.js 22.21 oder neuer und npm 10 oder neuer aus. Die ersten beiden laden Abhängigkeiten herunter. Du brauchst weder Docker noch Konto, Modellschlüssel oder Zahlungsdaten.
+
+```bash
+npm ci --no-audit --no-fund
+npx playwright install chromium
+npm run demo:approval
+```
+
+Öffne die angezeigte lokale Adresse. Wähle **Bestellung anfragen → Browser übernehmen** und prüfe die Lieferdetails. Bei Ablehnung bleibt der Bestellzähler auf null. Bei einmaliger Freigabe siehst du einen Eintrag im [Aktionsprotokoll](artifacts/api-server/src/lib/action-ledger.ts).
+
+Die Anfrage und der Shop sind vorgegeben. Die [Demo](scripts/approval-demo/README.de.md) nutzt die echte Freigabelogik, die Entscheidungsrouten und Chromium mit einer temporären Datenbank. Der **E-Mail-Test** prüft Rückrufe, Subagenten und den Schutz von Zugangsdaten. Er prüft die Berechtigung, ohne jemanden anzurufen.
 
 ## Benchmark-Ergebnisse
 
