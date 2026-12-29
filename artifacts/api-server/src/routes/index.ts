@@ -22,6 +22,7 @@ import telefonAnfragenRouter from "./phone-enquiries";
 import notstoppRouter from "./emergency-stop";
 import plaeneRouter from "./plans";
 import workBudgetRouter from "./work-budget";
+import promptSuggestionsRouter from "./prompt-suggestions";
 import browserViewRouter from "./browser-view";
 import walletRouter from "./wallet";
 
@@ -58,6 +59,7 @@ router.use(telefonAnfragenRouter);
 router.use(notstoppRouter);
 router.use(plaeneRouter);
 router.use(workBudgetRouter);
+router.use(promptSuggestionsRouter);
 router.use(browserViewRouter);
 router.use(walletRouter);
 router.use(rueckrufRouter);

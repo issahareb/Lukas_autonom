@@ -696,6 +696,25 @@ export const UpdateWorkBudgetResponse = zod.unknown()
 
 
 /**
+ * @summary Material for prompt suggestions: interrupted work, repositories, connections, goals and the last conversation. No model call.
+ */
+export const getPromptSuggestionsResponseSuggestionsMax = 8;
+
+
+
+export const GetPromptSuggestionsResponse = zod.object({
+  "pending": zod.boolean(),
+  "suggestions": zod.array(zod.object({
+  "kind": zod.enum(['resume', 'pulls', 'repository', 'connection', 'mail', 'calls', 'goal', 'conversation']),
+  "subject": zod.string().describe('Name of the repository, connection, goal or conversation. Empty for mail and calls.'),
+  "count": zod.int().optional(),
+  "conversationId": zod.int().optional(),
+  "purpose": zod.enum(['calendar', 'mail', 'tasks', 'numbers', 'files', 'other']).optional()
+})).max(getPromptSuggestionsResponseSuggestionsMax)
+})
+
+
+/**
  * @summary See the page Lukas has open. Pictures are neither stored nor logged.
  */
 export const watchBrowserBodySitzungMax = 200;

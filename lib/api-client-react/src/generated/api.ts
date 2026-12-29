@@ -98,6 +98,7 @@ import type {
   GetLukasModelleParams,
   GetMemoriesParams,
   GetPersonalPhoneNumber200,
+  GetPromptSuggestions200,
   GetPublicBrainTopology200,
   GetPublicVoiceSession200,
   GetPublicVoiceSessionParams,
@@ -4197,6 +4198,107 @@ export const useUpdateWorkBudget = <TError = ErrorType<void>,
       > => {
       return useMutation(getUpdateWorkBudgetMutationOptions(options), queryClient);
     }
+
+export const getGetPromptSuggestionsUrl = () => {
+
+
+
+
+  return `/api/lukas/prompt-suggestions`
+}
+
+/**
+ * @summary Material for prompt suggestions: interrupted work, repositories, connections, goals and the last conversation. No model call.
+ */
+export const getPromptSuggestions = async ( options?: Parameters<typeof customFetch>[1]): Promise<GetPromptSuggestions200> => {
+
+  return customFetch<GetPromptSuggestions200>(getGetPromptSuggestionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPromptSuggestionsQueryKey = () => {
+    return [
+    `/api/lukas/prompt-suggestions`
+    ] as const;
+    }
+
+
+export const getGetPromptSuggestionsQueryOptions = <TData = Awaited<ReturnType<typeof getPromptSuggestions>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptSuggestions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPromptSuggestionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPromptSuggestions>>> = ({ signal }) => getPromptSuggestions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPromptSuggestions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPromptSuggestionsQueryResult = NonNullable<Awaited<ReturnType<typeof getPromptSuggestions>>>
+export type GetPromptSuggestionsQueryError = ErrorType<void>
+
+
+export function useGetPromptSuggestions<TData = Awaited<ReturnType<typeof getPromptSuggestions>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptSuggestions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPromptSuggestions>>,
+          TError,
+          Awaited<ReturnType<typeof getPromptSuggestions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPromptSuggestions<TData = Awaited<ReturnType<typeof getPromptSuggestions>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptSuggestions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPromptSuggestions>>,
+          TError,
+          Awaited<ReturnType<typeof getPromptSuggestions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPromptSuggestions<TData = Awaited<ReturnType<typeof getPromptSuggestions>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptSuggestions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Material for prompt suggestions: interrupted work, repositories, connections, goals and the last conversation. No model call.
+ */
+
+export function useGetPromptSuggestions<TData = Awaited<ReturnType<typeof getPromptSuggestions>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPromptSuggestions>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPromptSuggestionsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getWatchBrowserUrl = () => {
 
