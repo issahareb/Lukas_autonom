@@ -48,6 +48,8 @@ export async function model() {
   head.traverse((part) => { part.visible = true; part.scale.set(1, 1, 1); });
   const alone = new THREE.Scene();
   alone.add(head);
+  // The writer reads the matrix of every part, and only drawing or this line works them out.
+  alone.updateMatrixWorld(true);
   const bytes = await new USDZExporter().parseAsync(alone, { quickLookCompatible: false });
   scene.add(head);
   return base64(smaller(new Uint8Array(bytes)));

@@ -124,9 +124,10 @@ struct DemoNote: View {
         HStack(spacing: 10) {
             Text(t("Demo with invented data", "Demo mit erfundenen Daten")).font(.footnote.weight(.medium)).foregroundStyle(.muted)
             Spacer(minLength: 0)
-            Button(t("Connect my Lukas", "Meinen Lukas verbinden")) { app.isConnecting = true }.font(.footnote.weight(.semibold))
+            Button(t("Connect", "Verbinden")) { app.isConnecting = true }.font(.footnote.weight(.semibold))
+                .accessibilityLabel(t("Connect my Lukas", "Meinen Lukas verbinden"))
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, 14).padding(.vertical, 11)
         .background(Color.limeSoft, in: .rect(cornerRadius: 16, style: .continuous))
     }
 }

@@ -289,7 +289,7 @@ struct ReportView: View {
                 if failed { Section { ProblemNote(text: t("Not saved. Please try again.", "Nicht gespeichert. Bitte versuch es noch einmal.")).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } }
             }
             .scrollContentBackground(.hidden).background(Color.paper)
-            .navigationTitle(t("Report answer", "Antwort melden")).navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(t("Report", "Melden")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

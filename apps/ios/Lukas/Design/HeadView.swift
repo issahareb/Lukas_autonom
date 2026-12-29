@@ -12,15 +12,17 @@ struct HeadView: View {
     var thinks = false
     var plays = false
     @State private var model: HeadModel?
+    @State private var isDrawn = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ZStack {
-            if let model {
-                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, still: still).transition(.opacity)
-            } else {
-                // The same head as a picture, until the model is there and on phones without 3D graphics.
+            if !isDrawn {
+                // The same head as a picture, until the model is on the screen and on phones without 3D graphics.
                 Image(uiImage: UIImage(named: "Head-\(expression.rawValue)") ?? UIImage()).resizable()
+            }
+            if let model {
+                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, still: still) { isDrawn = true }
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -128,8 +130,9 @@ private struct HeadScene: UIViewRepresentable {
     let thinks: Bool
     let plays: Bool
     let still: Bool
+    let drawn: () -> Void
 
-    func makeCoordinator() -> HeadPlayer { HeadPlayer(model) }
+    func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
     func makeUIView(context: Context) -> SCNView {
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
         return context.coordinator.view
@@ -141,7 +144,7 @@ private struct HeadScene: UIViewRepresentable {
 }
 
 /// Moves one head. Nothing is drawn while he holds still, which saves the battery.
-@MainActor private final class HeadPlayer: NSObject, UIGestureRecognizerDelegate {
+@MainActor private final class HeadPlayer: NSObject, UIGestureRecognizerDelegate, SCNSceneRendererDelegate {
     let view = SCNView()
     private let head: SCNNode
     private let face: SCNNode?
@@ -151,9 +154,11 @@ private struct HeadScene: UIViewRepresentable {
     private var life: Task<Void, Never>?
     private var reaction: Task<Void, Never>?
     private var isHeld = false
+    private let drawn: () -> Void
 
-    init(_ model: HeadModel) {
+    init(_ model: HeadModel, drawn: @escaping () -> Void) {
         let made = model.scene()
+        self.drawn = drawn
         head = made.head
         face = made.head.childNode(withName: "Face", recursively: true)
         eyes = (face?.childNode(withName: "EyeLeft", recursively: true), face?.childNode(withName: "EyeRight", recursively: true))
@@ -164,6 +169,7 @@ private struct HeadScene: UIViewRepresentable {
         view.isOpaque = false
         view.antialiasingMode = .multisampling4X
         view.preferredFramesPerSecond = 60
+        view.delegate = self
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
         view.addGestureRecognizer(pull)
@@ -176,6 +182,16 @@ private struct HeadScene: UIViewRepresentable {
         self.thinks = thinks
         if reaction == nil { show(expression, animated: animated) }
         if still { life?.cancel(); life = nil; look(0, 0, seconds: 0) } else if life == nil { life = Task { [weak self] in await self?.live() } }
+    }
+
+    /// The first drawing takes a moment. Only then may the picture go, or the place would be empty for that long.
+    nonisolated func renderer(_ renderer: any SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        Task { @MainActor in
+            guard view.delegate != nil else { return }
+            view.delegate = nil
+            try? await Task.sleep(for: .milliseconds(60))
+            drawn()
+        }
     }
 
     func stop() {

@@ -57,7 +57,7 @@ final class DemoTests: XCTestCase {
         _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch)
         keep("02-answer")
         app.buttons[t("Report a bad answer", "Schlechte Antwort melden")].firstMatch.tap()
-        _ = find(app.navigationBars[t("Report answer", "Antwort melden")])
+        _ = find(app.navigationBars[t("Report", "Melden")])
         keep("03-report")
         app.buttons[t("Save", "Speichern")].tap()
     }

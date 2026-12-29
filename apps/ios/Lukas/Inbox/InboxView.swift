@@ -107,7 +107,8 @@ struct NoticeCard: View {
         .lineLimit(1).minimumScaleFactor(0.8).disabled(isBusy)
     }
 
-    private func open(_ new: Mode) { withAnimation(.snappy) { mode = new }; isWriting = true }
+    /// A question can also be picked, so the keyboard does not cover the choices.
+    private func open(_ new: Mode) { withAnimation(.snappy) { mode = new }; isWriting = new == .answer }
 
     private var questions: [String] {
         [t("Explain this in simple words.", "Erklär mir das in einfachen Worten."),
@@ -119,19 +120,30 @@ struct NoticeCard: View {
         VStack(alignment: .leading, spacing: 11) {
             if mode == .question {
                 ForEach(questions, id: \.self) { question in
-                    Button { app.ask(about: notice, question) } label: { Text(question).font(.subheadline).frame(maxWidth: .infinity, minHeight: 40, alignment: .leading).contentShape(.rect) }
-                        .buttonStyle(.plain).foregroundStyle(.olive)
+                    Button { app.ask(about: notice, question) } label: {
+                        Text(question).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 10)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).background(Color.limeSoft, in: .rect(cornerRadius: 22, style: .continuous))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.olive)
                 }
             }
-            TextField(mode == .answer ? t("Your reply", "Deine Antwort") : t("Your question", "Deine Frage"), text: $text, axis: .vertical)
-                .lineLimit(1...8).focused($isWriting).padding(13)
-                .background(Color.sunken, in: .rect(cornerRadius: 16, style: .continuous))
-            Text(mode == .answer ? t("Settles the notification. Lukas works with your reply.", "Erledigt die Meldung. Lukas arbeitet mit deiner Antwort weiter.")
-                                 : t("Opens a conversation. The notification stays open.", "Öffnet ein Gespräch. Die Meldung bleibt offen."))
-                .font(.caption).foregroundStyle(.muted)
-            HStack(spacing: 9) {
-                Button(t("Cancel", "Abbrechen")) { withAnimation(.snappy) { self.mode = nil }; text = "" }.buttonStyle(.quietWide)
-                Button(t("Send", "Senden")) { send(mode) }.buttonStyle(.limeWide).disabled(clean.isEmpty || isBusy)
+            // The button sits in the field, so it stays above the keyboard.
+            HStack(alignment: .bottom, spacing: 4) {
+                TextField(mode == .answer ? t("Your reply", "Deine Antwort") : t("Your question", "Deine Frage"), text: $text, axis: .vertical)
+                    .lineLimit(1...8).focused($isWriting).padding(.leading, 16).padding(.vertical, 13)
+                Button { send(mode) } label: {
+                    Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.onLime).frame(width: 36, height: 36).background(Color.lime, in: .circle)
+                        .frame(width: 46, height: 46).contentShape(.circle)
+                }
+                .buttonStyle(.plain).disabled(clean.isEmpty || isBusy).opacity(clean.isEmpty || isBusy ? 0.4 : 1).accessibilityLabel(t("Send", "Senden"))
+            }
+            .background(Color.sunken, in: .rect(cornerRadius: 23, style: .continuous))
+            HStack(spacing: 12) {
+                Text(mode == .answer ? t("Settles the notification. Lukas works with your reply.", "Erledigt die Meldung. Lukas arbeitet mit deiner Antwort weiter.")
+                                     : t("Opens a conversation. The notification stays open.", "Öffnet ein Gespräch. Die Meldung bleibt offen."))
+                    .font(.caption).foregroundStyle(.muted).frame(maxWidth: .infinity, alignment: .leading)
+                Button { withAnimation(.snappy) { self.mode = nil }; text = "" } label: { Text(t("Cancel", "Abbrechen")).font(.footnote.weight(.semibold)).frame(minHeight: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).foregroundStyle(.olive)
             }
         }
     }

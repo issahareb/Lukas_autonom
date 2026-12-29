@@ -35,7 +35,13 @@ if (preview) {
 } else {
   const model = path("../Lukas/Model/");
   mkdirSync(model, { recursive: true });
-  save(model + "Lukas.usdz", await page.evaluate(() => lukas.model()));
+  const file = await page.evaluate(() => lukas.model());
+  // Without their positions both eyes lie on top of each other and the antenna hides inside the head.
+  const places = Object.fromEntries(["EyeLeft", "EyeRight", "EarLeft", "EarRight", "Antenna", "Bulb"].map((name) =>
+    [name, new RegExp(`def Xform "${name}"[\\s\\S]*?matrix4d xformOp:transform = \\((?:\\s*\\([^)]*\\),){3}\\s*\\(([^)]*)\\)`).exec(Buffer.from(file, "base64").toString("latin1"))?.[1].split(",").map(Number)]));
+  if (!(places.EyeLeft?.[0] < -5 && places.EyeRight?.[0] > 5 && places.EarLeft?.[0] < -20 && places.EarRight?.[0] > 20 && places.Antenna?.[1] > 20 && places.Bulb?.[1] > 5))
+    throw Error("The parts of the head are not where they belong: " + JSON.stringify(places));
+  save(model + "Lukas.usdz", file);
   save(model + "Studio.png", await page.evaluate(() => lukas.light()));
   for (const expression of Object.keys(faces)) save(`${model}Head-${expression}.png`, await page.evaluate((name) => lukas.still(name), expression));
   const icons = path("../Lukas/Assets.xcassets/AppIcon.appiconset/");

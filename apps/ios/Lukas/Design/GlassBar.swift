@@ -76,14 +76,16 @@ extension View {
             }
     }
 
-    /// What floats at the bottom of a page, over a soft light the glass can bend.
+    /// What floats at the bottom of a page, over a soft light the glass can bend. Text fades out before it reaches the edge.
     func floatingBottom(@ViewBuilder _ content: () -> some View) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) { content(); GlassBar() }
                 .padding(.bottom, 2)
                 .background(alignment: .bottom) {
-                    LinearGradient(stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .limeSoft.opacity(0.85), location: 0.55), .init(color: .lime.opacity(0.55), location: 1)],
+                    LinearGradient(stops: [.init(color: .limeSoft.opacity(0), location: 0), .init(color: .limeSoft.opacity(0.8), location: 0.5), .init(color: .lime.opacity(0.5), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
+                        .background(LinearGradient(stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .paper.opacity(0.9), location: 0.62), .init(color: .paper, location: 1)],
+                                                   startPoint: .top, endPoint: .bottom))
                         .padding(.top, -34).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
                 }
         }

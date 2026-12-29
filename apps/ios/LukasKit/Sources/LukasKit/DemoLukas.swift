@@ -143,7 +143,7 @@ public actor DemoLukas: LukasService {
         } else if ["plan", "strateg", "analys", "konzept", "concept"].contains(where: lower.contains) {
             await think(id, yield, t("Das ist eine größere Aufgabe. Ein stärkeres Modell wäre hier gründlicher, aber das entscheidet der Mensch.",
                           "This is a bigger task. A stronger model would be more thorough here, but a person decides that."))
-            let question = FrontierCard(id: UUID().uuidString.lowercased(), grund: "aufgabe", bisher: t("Normales Modell", "Normal model"),
+            let question = FrontierCard(id: UUID().uuidString.lowercased(), grund: "aufgabe", bisher: t("dem normalen Modell", "the normal model"),
                                         modelle: [.init(spec: "demo:frontier", name: t("Stärkstes Modell (Demo)", "Strongest model (demo)"))],
                                         status: "offen", bis: .now.addingTimeInterval(120), modell: nil)
             card = question
