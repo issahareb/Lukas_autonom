@@ -1,0 +1,35 @@
+# Changelog
+
+Versions follow `MAJOR.MINOR.PATCH`. Before 1.0 a minor version can change
+settings or behaviour. Each entry then says what to do. Published versions are
+listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
+
+## 0.9.0 · not published yet
+
+The first version meant for installation outside the project. Everything before it
+was a development state, including the number 1.0.0 in `package.json`.
+
+### Added
+
+- **Wallet** for sign-ins, cards and addresses. Lukas can fill them in without the
+  value reaching the model. See [Wallet](docs/wallet.md).
+- **Typed corrections** in the dashboard chat. "Too long" or "from now on in German"
+  is stored, shown under your message and can be taken back there. See
+  [Personal corrections](docs/engineering/PERSONAL-CORRECTIONS.md).
+- **English approvals** in the chat, with the same rules as the German ones. See
+  [Security model](docs/SECURITY-MODEL.md).
+- **Releases.** The installer selects the newest published version and does not
+  replace a newer installation with an older one.
+
+### Known limits
+
+- No independent evaluation and no completed pilot yet. All published results are
+  self-reported.
+- The effect of corrections on answer quality has not been measured.
+- WhatsApp and phone do not store typed corrections.
+
+### Upgrading
+
+- An installation that followed `main` can be newer than this version. The installer
+  then changes nothing. Keep using `LUKAS_REF=main` or wait for the next version.
+- Take the backup described in [Updates and recovery](docs/operations/README.md#updates-and-recovery).

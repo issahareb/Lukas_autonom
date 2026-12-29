@@ -36,6 +36,7 @@ The detailed English guides include translated historical reports. For current d
 | [model-routing.md](model-routing.md) | Model routing and cost |
 | [local-models.md](local-models.md) | Local and open models |
 | [prompt-optimization.md](prompt-optimization.md) | Tool and context optimisation |
+| [engineering/RELEASING.md](engineering/RELEASING.md) | How a version is checked, published and withdrawn. Changes are listed in the [changelog](../CHANGELOG.md) |
 | [engineering/BRANCHES.md](engineering/BRANCHES.md) | Branch rules: `main` is the base; open lines not yet merged |
 | [engineering/ACTION-EVIDENCE.md](engineering/ACTION-EVIDENCE.md) | Action evidence, recovery and approval boundaries |
 | [engineering/SIGNED-ORDERS.md](engineering/SIGNED-ORDERS.md) | Optional seller signatures and offline order review |
