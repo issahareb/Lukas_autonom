@@ -36,7 +36,10 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/\bwallet\b|\b(?:passw[oö]rt(?:er|en)?|anmeldedaten|zugangsdaten|kreditkarten?|lieferadresse|passwords?|credit card|shipping address)\b/i, ["wallet"]],
   [/browser_uebergabe|browser.*[uü]bernehm|captcha/i, ["browser_do", "browser_uebergabe"]],
   [/frage_betreiber|r[uü]ckfrag|frage? mich|entscheidungsfrage|auswahlfenster/i, ['frage_betreiber']],
-  [WEBSITE_METRICS, ["lese_website_kennzahlen"]],
+  [WEBSITE_METRICS, ["lese_website_kennzahlen", "website_diagnose"]],
+  [/website.{0,40}(?:diagnos|auswert|verbesser|analysier|abspr[iu]ng|ausstieg)|(?:diagnos|auswert|verbesser|analysier).{0,40}website|\b(?:diagnose|analy[sz]e|improve)\b.{0,40}\b(?:web)?site\b/i, ["website_diagnose", "lese_website_kennzahlen"]],
+  // His own notices in the inbox. "Sag mir Bescheid" and "melde dich" are something else.
+  [/\bmeldung(?:en)?\b|tagesbericht|\b(?:notices?|notifications?|daily report)\b/i, ["lese_meldungen"]],
   [/anfrag|interessent|kunden?anliegen|leads?\b|eingegangen|eingänge|eingange|telefonnotiz|gesprächsnotiz|gespraechsnotiz|(?:anruf|telefonat).*(?:gesagt|wollt|anliegen)|(?:gesagt|wollt|anliegen).*(?:anruf|telefonat)/i, ["lese_anfragen"]],
   [/such|recherch|aktuell|quelle|preis|kostet|internet|öffnungszeit|kommend|protest|news|wetter|ceo|präsident|\bmorgen\b|\bheute\b/i, ["web_search"]],
   [/https?:|webseite|website|fetch|url|link/i, ["fetch_url"]],

@@ -4,6 +4,7 @@ import { libWebsiteMetricsMessages as localizedCopy } from "../locales/de";
 import { pool } from "@workspace/db";
 import { z } from "zod";
 import { readExternalAnalytics, externalWebsites, ownWebsites } from "./websites";
+import { connectedWebsites } from "./connected-websites";
 
 // These are the same aggregate queries as the authenticated dashboard.
 export const WEBSITE_ANALYTICS_PREFIX = "WITH e AS (SELECT * FROM lukas_website_events WHERE site=$1 AND received_at >= now()-($2::int * interval '1 day')) ";
@@ -29,8 +30,10 @@ export async function readWebsiteMetrics(input: Record<string, unknown>) {
       hinweis: hint + localizedCopy.hinweisReadWebsiteSavedBookingsFunnelBookingsAre });
   }
   if (!ownWebsites().some((w) => w.domain === website)) {
-    const known = [...ownWebsites(), ...externalWebsites()].map((w) => w.domain);
-    throw new Error(known.length ? localizedCopy.readWebsiteMetricsUnknownWebsiteSetUpAre(`${known.join(", ")}`) : localizedCopy.readWebsiteMetricsThereNoWebsiteEvaluationSet);
+    const connected = await connectedWebsites();
+    const known = connected.some((w) => w.domain === website) ? null
+      : [...ownWebsites(), ...externalWebsites(), ...connected].map((w) => w.domain);
+    if (known) throw new Error(known.length ? localizedCopy.readWebsiteMetricsUnknownWebsiteSetUpAre(`${known.join(", ")}`) : localizedCopy.readWebsiteMetricsThereNoWebsiteEvaluationSet);
   }
   if (f.tage === 180) throw new Error(localizedCopy.readWebsiteMetricsWebsiteSupportsDays);
   try {

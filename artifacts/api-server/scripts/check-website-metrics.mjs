@@ -18,7 +18,8 @@ try {
   const out=join(dir,'metrics.mjs');
   await build({stdin:{contents:'export * from "./src/lib/website-metrics.ts";',resolveDir:process.cwd(),loader:'ts'},outfile:out,bundle:true,format:'esm',platform:'node',packages:'external',alias:{'@workspace/db':stub},logLevel:'silent'});
   const api=await import(pathToFileURL(out).href);
-  globalThis.__websiteMetricsQuery=async(sql,args)=>{queries++;assert.deepEqual(args,['beispiel.de',7]);return result;};
+  let connected=[];
+  globalThis.__websiteMetricsQuery=async(sql,args)=>{if(sql.includes('FROM lukas_websites')){assert.equal(args,undefined);return {rows:connected};}queries++;assert.deepEqual(args,['beispiel.de',7]);return result;};
   process.env.MARKTBB_ANALYTICS_READ_TOKEN='metrics-test-token';
   globalThis.fetch=async(url,init)=>{reads++;assert.equal(String(url),'https://analytics.marktbb.example/api/analytics/overview?days=7');assert.equal(init.headers['x-analytics-token'],'metrics-test-token');assert.equal(init.redirect,'error');return Response.json(extern);};
   for(const input of [{},{website:'https://attacker.invalid'},{website:'beispiel.de',tage:180},{website:'marktbbkoeln.de',tage:1},{website:'beispiel.de',tage:1.5},{website:'beispiel.de',sql:'SELECT secrets'}])await assert.rejects(()=>api.leseWebsiteKennzahlen(input));

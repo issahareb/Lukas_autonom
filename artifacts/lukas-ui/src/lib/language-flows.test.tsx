@@ -61,7 +61,7 @@ it("localizes offline phone setup without starting any call", () => {
 });
 
 it("has English translations for the dynamic navigation, memory map and provider instructions", () => {
-  const invariant = new Set(["Chat","Studio","Skills","System","Episode","Agent","Team"]);
+  const invariant = new Set(["Chat","Studio","Skills","System","Websites","Episode","Agent","Team"]);
   const keys = [
     ...navigation.flatMap(n => "kurz" in n ? [n.label, n.kurz] : [n.label]),
     ...navigationGroups, ...areas.map(b => b.label),

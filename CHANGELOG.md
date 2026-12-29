@@ -11,6 +11,14 @@ was a development state, including the number 1.0.0 in `package.json`.
 
 ### Added
 
+- **Connect your own websites.** The new page System → Websites shows visits, clicks, forms
+  and exits and says in plain words what stands out. A website is connected with its address
+  and one line of code; visitors are asked first. Lukas can analyze the numbers and check the
+  page. See [Website activity](docs/website-activity.md).
+- **Ask about any notification.** Every report, warning and question has a button that opens a
+  conversation. Lukas already knows the notification, and it stays open.
+- **Pictures and files you can see.** Chosen files appear in the message bar and in the chat,
+  as pictures, videos or cards with name and size.
 - **Quieter dashboard.** The start page shows the question to Lukas and up to three
   prompts from your repositories, connections and open work. The inbox, reports and
   widgets follow below. Conversations stand in the sidebar, and the phone has a

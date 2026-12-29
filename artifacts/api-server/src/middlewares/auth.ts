@@ -4,6 +4,7 @@ import { middlewaresAuthMessages as localizedCopy } from "../locales/de";
 import type { Request, Response, NextFunction } from "express";
 import { logger } from "../lib/logger";
 import { sameToken } from "./safeguards";
+import { opensAttachment } from "../lib/attachment-link";
 
 /*
  * Bearer-Auth for the private API. Always stay open: /healthz Railways Healthcheck — otherwise the
@@ -27,6 +28,8 @@ let warnedAboutMissingToken = false;
 
 export function lukasAuth(req: Request, res: Response, next: NextFunction): void {
   if (isOpenPath(req.path)) return void next();
+  // One file, read only, for as long as its signed address from the private file list is valid.
+  if (opensAttachment(req)) return void next();
 
   // .trim(): some provider UIs (e.g. Railways Variable Editor) have a line break in the value when
   // they are stored. For this access code, this is not a security problem, so we deliberately

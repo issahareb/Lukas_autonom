@@ -58,7 +58,7 @@ export function StartComposer({ value, onChange, onSend, onAttach, voice, disabl
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
-  onAttach: () => void;
+  onAttach: (files: File[]) => void;
   voice: ReturnType<typeof useVoiceSession>;
   disabled?: boolean;
   placeholder?: string;
@@ -67,6 +67,7 @@ export function StartComposer({ value, onChange, onSend, onAttach, voice, disabl
   const t = useT();
   const own = useRef<HTMLTextAreaElement>(null);
   const input = field ?? own;
+  const chooser = useRef<HTMLInputElement>(null);
   const mood = voiceMood(voice);
   const expression = useIdleFace(mood);
   const connecting = voice.status === "verbindet";
@@ -98,7 +99,9 @@ export function StartComposer({ value, onChange, onSend, onAttach, voice, disabl
         aria-label={t("Question for Lukas")}
       />
       <div className="home-composer-actions">
-        <button type="button" className="home-attach" disabled={disabled} onClick={onAttach} aria-label={t("Attach file in chat")}>
+        <input ref={chooser} type="file" multiple hidden aria-label={t("Files")} data-testid="input-start-files"
+          onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onAttach(files); }} />
+        <button type="button" className="home-attach" disabled={disabled} onClick={() => chooser.current?.click()} aria-label={t("Attach file in chat")}>
           <Paperclip size={19} aria-hidden="true" />
         </button>
         {value.trim() && !voice.aktiv && !connecting ? (

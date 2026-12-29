@@ -559,21 +559,31 @@ paths:
     post:
       operationId: ingestWebsiteEvents
       tags: [lukas]
-      summary: First-party consented events; per-site server write token required
+      summary: Consented events, either from a website's server with its write token or from /lukas-visits.js with the public key of a connected website
       parameters:
         - in: header
           name: x-activity-token
-          required: true
+          required: false
+          description: Write token of a website from LUKAS_WEBSITES. Not used together with key.
+          schema: { type: string }
+        - in: header
+          name: origin
+          required: false
+          description: Set by the browser. With key it must be the connected domain or one of its subdomains.
           schema: { type: string }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: 'Version 1 batch, site, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.' }
+            schema: { type: object, description: 'Version 1 batch, site or key, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.' }
+          text/plain:
+            schema: { type: string, description: 'The same batch as JSON text. Browsers send it without a separate permission request.' }
       responses:
         "202": { description: Accepted; duplicate event IDs ignored }
         "400": { description: Invalid or stale events }
         "401": { description: Invalid site write token }
+        "403": { description: "Unknown key, or the request does not come from the connected website" }
+        "429": { description: "More than 120 batches a minute from one visitor, or 50,000 events a day for one connected website" }
         "503": { description: Storage unavailable }
   /lukas/websites/analytics:
     get:
@@ -585,12 +595,12 @@ paths:
       parameters:
         - in: query
           name: site
-          schema: { type: string, maxLength: 253, description: "Domain configured in LUKAS_WEBSITES" }
+          schema: { type: string, maxLength: 253, description: "Domain configured in LUKAS_WEBSITES or connected in the dashboard" }
         - in: query
           name: days
           schema: { type: integer, enum: [1, 7, 30, 90], default: 7 }
       responses:
-        "200": { description: Summary and breakdowns with fetchedAt timestamp }
+        "200": { description: "Summary and breakdowns with fetchedAt timestamp. before holds the summary of the equally long period before, or null when it was not fully recorded." }
         "400": { description: Invalid site or period }
         "401": { description: Authentication required }
         "503": { description: Analytics unavailable }
@@ -612,12 +622,49 @@ paths:
     get:
       operationId: getLukasWebsites
       tags: [lukas]
-      summary: "List domains configured in LUKAS_WEBSITES and LUKAS_WEBSITES_EXTERN without exposing tokens"
+      summary: "List the websites from LUKAS_WEBSITES, LUKAS_WEBSITES_EXTERN and the dashboard without exposing tokens"
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "List of websites with domain and art (eigen or extern)" }
+        "200": { description: "List of websites with domain and art (eigen or extern). Own websites carry letzteDaten, the time of the last event. Websites connected in the dashboard also carry id and the public key schluessel." }
         "401": { description: "Sign-in required" }
+    post:
+      operationId: connectLukasWebsite
+      tags: [lukas]
+      summary: "Connect a website of your own. Its pages then load /lukas-visits.js with the returned key."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              properties:
+                domain: { type: string, maxLength: 300, description: "Address of the website. www, path and protocol are removed." }
+                sprache: { type: string, enum: [de, en], description: "Language of error messages" }
+      responses:
+        "201": { description: "The connected website with domain, id and schluessel" }
+        "400": { description: "Not a website address" }
+        "401": { description: "Sign-in required" }
+        "409": { description: "Already connected, or 20 websites are connected" }
+        "503": { description: "Storage unavailable" }
+  /lukas/websites/{id}:
+    delete:
+      operationId: disconnectLukasWebsite
+      tags: [lukas]
+      summary: "Remove a website connected in the dashboard together with its numbers"
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+      responses:
+        "204": { description: "Removed" }
+        "400": { description: "Invalid ID" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "Not connected" }
+        "503": { description: "Storage unavailable" }
   /lukas/websites/extern/analytics:
     get:
       operationId: getExterneWebsiteAnalytics
@@ -3729,11 +3776,14 @@ paths:
     get:
       operationId: getAttachmentFile
       tags: [anthropic]
-      summary: "Serve an attachment inline without changing its content"
+      summary: "Serve an attachment inline without changing its content. The browser opens pictures without the access code, so the url of an attachment is signed and valid for 6 to 12 hours."
       security:
         - LukasBearer: []
+        - {}
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: until, in: query, required: false, description: "End of validity in seconds since 1970. Part of the signed url.", schema: { type: integer } }
+        - { name: key, in: query, required: false, description: "Signature over id and until. Opens only this attachment for reading.", schema: { type: string } }
       responses:
         "200":
           description: "File content with its stored MIME type"
@@ -5700,6 +5750,14 @@ components:
         createdAt:
           type: string
           format: date-time
+        noticeId:
+          type: integer
+          nullable: true
+          description: The notice this message asks about.
+        noticeSubject:
+          type: string
+          nullable: true
+          description: Subject of that notice. Null when the notice no longer exists.
       required:
         - id
         - conversationId
@@ -5727,6 +5785,11 @@ components:
             type: integer
             minimum: 1
             maximum: 2147483647
+        meldung:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Id of the notice this message asks about. The server adds its stored text for the model as data, and the notice stays open. An unknown id is refused with 404 before anything is saved.
       required:
         - content
     AnthropicConversationWithMessages:

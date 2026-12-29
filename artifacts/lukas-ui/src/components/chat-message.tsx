@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useState, useRef, useEffect } from "react";
+import { Children, useState, useRef, useEffect } from "react";
 import { Check, Copy, ThumbsUp, ThumbsDown, Loader2 } from "lucide-react";
 import { repliedAnswers } from "@/components/clarification";
 import { useT } from "@/lib/i18n";
@@ -40,6 +40,7 @@ export function Bubble({
   pendingValue,
   copyText,
   onEvaluate,
+  files,
   children,
 }: {
   own: boolean;
@@ -47,6 +48,8 @@ export function Bubble({
   pendingValue?: boolean;
   copyText?: string;
   onEvaluate?: (positive: boolean, note: string) => Promise<boolean>;
+  /** Pictures and files stand above the words, without a bubble around them. */
+  files?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const t = useT();
@@ -89,7 +92,8 @@ export function Bubble({
         own ? "chat-message--own items-end" : "chat-message--assistant items-start"
       }`}
     >
-      <div
+      {files}
+      {Children.toArray(children).length > 0 && <div
         className={`chat-bubble min-w-0 ${
           own
             ? "chat-bubble--own"
@@ -97,7 +101,7 @@ export function Bubble({
         }`}
       >
         {children}
-      </div>
+      </div>}
       {timeValue && (
         <div className="chat-message-meta" data-pending={pendingValue || undefined}>
           {pendingValue && <Loader2 className="w-3 h-3 animate-spin" />}

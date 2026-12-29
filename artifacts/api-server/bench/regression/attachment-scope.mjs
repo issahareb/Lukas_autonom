@@ -181,6 +181,24 @@ if (!process.argv[2]) {
         assert.doesNotMatch(failed,/3\/3/);
         assert.equal(outbound.length,2,"partial evidence must not reach the chat answer model");
       });
+      await check("a question about a notice carries its text as data, never as the operator's own message",async()=>{
+        await q("INSERT INTO lukas_conversations(id,title) VALUES(4,'notice')");
+        const {rows:[notice]}=await q("INSERT INTO lukas_meldungen(betreff,text) VALUES('Tagesbericht','Website-Antworten 1 NOTICE_BODY') RETURNING id");
+        const ask=meldung=>request("/anthropic/conversations/4/messages",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({content:"Was heißt das?",attachmentIds:[],meldung})});
+        const before=outbound.length;
+        for(const [value,status] of [["1",400],[0,400],[1.5,400],[null,400],[{},400],[notice.id+1,404]]) assert.equal((await ask(value)).status,status,String(value));
+        assert.equal(outbound.length,before);
+        assert.equal((await q("SELECT 1 FROM lukas_messages WHERE conversation_id=4")).rowCount,0);
+        assert.match(await (await ask(notice.id)).text(),/savedMessageId/);
+        const turn=outbound.slice(before).map(body=>JSON.parse(body)).find(body=>JSON.stringify(body.messages).includes("NOTICE_BODY"));
+        assert.ok(turn,"the model receives the notice");
+        assert.match(JSON.stringify(turn.messages.filter(m=>m.role==="user")),/Was heißt das\?.{0,400}Daten:.{0,200}NOTICE_BODY/s);
+        const [stored]=(await q("SELECT content,notice_id FROM lukas_messages WHERE conversation_id=4 AND role='user'")).rows;
+        assert.deepEqual(stored,{content:"Was heißt das?",notice_id:notice.id});
+        assert.equal((await q("SELECT 1 FROM lukas_source_marks WHERE scope='chat:4'")).rowCount,1);
+        assert.equal((await q("SELECT status FROM lukas_meldungen WHERE id=$1",[notice.id])).rows[0].status,"offen");
+      });
       await check("a concurrent double submit links one message and rolls the other back",async()=>{
         const [file]=await (await upload(3,[["file.txt","text/plain","Race"]])).json();
         const replies=await Promise.all([send(3,[file.id]),send(3,[file.id])]);

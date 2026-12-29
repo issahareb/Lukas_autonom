@@ -15,9 +15,13 @@ export function plainLine(text: unknown, max = 60): string {
 // The dashboard names a new conversation after the time ("Chat 14:05", "Chat 02:05 PM").
 const automatic = /^Chat \d{1,2}[:.]\d{2}(?:\s?[AP]M)?$/iu;
 
+// A message of files alone. The dashboard shows the files instead of this text.
+const filesOnly = /^\((?:Datei angehängt|File attached)\)$/;
+
 /** The first message says more than the time. A name that somebody chose stays. */
 export function conversationTitle(title: string, firstMessage?: string | null): string {
   if (!automatic.test(title)) return title;
   const text = firstMessage?.trim() ?? "";
+  if (filesOnly.test(text)) return title;
   return plainLine(text.startsWith("/") ? text.split(/\s/, 1)[0] : text) || title;
 }

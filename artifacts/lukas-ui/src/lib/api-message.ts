@@ -116,6 +116,7 @@ export const apiErrorKeys = new Map<string, string>([
   ["No browser service is set up for the live view.", "Für die Live-Ansicht ist kein Browserdienst eingerichtet."],
   ["The browser is not responding right now.", "Der Browser antwortet gerade nicht."],
   ["Invalid browser input.", "Ungültige Eingabe für den Browser."],
+  ["Invalid notice.", "Ungültige Meldung."],
   ["Network request failed", "Verbindung zum Server fehlgeschlagen."],
 ]);
 

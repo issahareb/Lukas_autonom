@@ -277,6 +277,14 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       const { readWebsiteMetrics } = await import("./website-metrics");
       return await readWebsiteMetrics(input);
     }
+    case "website_diagnose": {
+      const { diagnoseWebsite } = await import("./website-breakdown");
+      return await diagnoseWebsite(input);
+    }
+    case "lese_meldungen": {
+      const { readNotices } = await import("./read-notices");
+      return await readNotices(input);
+    }
     case "lese_anfragen": {
       const { readEnquiries } = await import("./read-enquiries");
       return await readEnquiries(input);

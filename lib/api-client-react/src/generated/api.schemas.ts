@@ -872,6 +872,10 @@ export interface AnthropicMessage {
   role: string;
   content: string;
   createdAt: string;
+  /** The notice this message asks about. */
+  noticeId?: number | null;
+  /** Subject of that notice. Null when the notice no longer exists. */
+  noticeSubject?: string | null;
 }
 
 export interface AnthropicConversationInput {
@@ -887,6 +891,12 @@ export interface AnthropicMessageInput {
      * @items.maximum 2147483647
      */
   attachmentIds?: number[];
+  /**
+     * Id of the notice this message asks about. The server adds its stored text for the model as data, and the notice stays open. An unknown id is refused with 404 before anything is saved.
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  meldung?: number;
 }
 
 export interface AnthropicConversationWithMessages {
@@ -1063,13 +1073,13 @@ export type CancelScheduledCallback200 = {
 };
 
 /**
- * Version 1 batch, site, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.
+ * Version 1 batch, site or key, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.
  */
-export type IngestWebsiteEventsBody = { [key: string]: unknown };
+export type IngestWebsiteEventsBodyOne = { [key: string]: unknown };
 
 export type GetWebsiteAnalyticsParams = {
 /**
- * Domain configured in LUKAS_WEBSITES
+ * Domain configured in LUKAS_WEBSITES or connected in the dashboard
  * @maxLength 253
  */
 site?: string;
@@ -1085,6 +1095,27 @@ export const GetWebsiteAnalyticsDays = {
   NUMBER_30: 30,
   NUMBER_90: 90,
 } as const;
+
+/**
+ * Language of error messages
+ */
+export type ConnectLukasWebsiteBodySprache = typeof ConnectLukasWebsiteBodySprache[keyof typeof ConnectLukasWebsiteBodySprache];
+
+
+export const ConnectLukasWebsiteBodySprache = {
+  de: 'de',
+  en: 'en',
+} as const;
+
+export type ConnectLukasWebsiteBody = {
+  /**
+     * Address of the website. www, path and protocol are removed.
+     * @maxLength 300
+     */
+  domain: string;
+  /** Language of error messages */
+  sprache?: ConnectLukasWebsiteBodySprache;
+};
 
 export type GetExterneWebsiteAnalyticsParams = {
 /**
@@ -2061,6 +2092,17 @@ export type ExportPrivateMediaBody = {
 export type UploadAttachmentsBody = {
   /** @maxItems 5 */
   files: (Blob | File)[];
+};
+
+export type GetAttachmentFileParams = {
+/**
+ * End of validity in seconds since 1970. Part of the signed url.
+ */
+until?: number;
+/**
+ * Signature over id and until. Opens only this attachment for reading.
+ */
+key?: string;
 };
 
 export type GetHiggsfieldModels200 = {

@@ -83,7 +83,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
   await page.route(url=>new URL(url).origin!==base,route=>route.abort());
   return {context,page,errors,writes};
 }
-const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/plugins','Plugins'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/wallet','Wallet'],['/diagnostics','Diagnose']];
+const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/plugins','Plugins'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/websites','Websites'],['/wallet','Wallet'],['/diagnostics','Diagnose']];
 
 const luminance = color => {
   const rgb=color.match(/[\d.]+/g)?.slice(0,3).map(Number);

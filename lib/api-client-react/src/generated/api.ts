@@ -53,6 +53,7 @@ import type {
   ConfirmOpenaiGuthabenBody,
   ConfirmPersonalPluginBody,
   ConnectLukasKiZugangBody,
+  ConnectLukasWebsiteBody,
   ConnectMcpServer200,
   ConnectPersonalPluginBody,
   ControlBrowserBody,
@@ -89,6 +90,7 @@ import type {
   ExportPrivateMediaBody,
   ExportSicherung200,
   GeneratedPrompt,
+  GetAttachmentFileParams,
   GetBrain200,
   GetClaimsParams,
   GetDiaryEntriesParams,
@@ -127,7 +129,7 @@ import type {
   ImportSicherungBody,
   ImportSkill200,
   ImportSkillBody,
-  IngestWebsiteEventsBody,
+  IngestWebsiteEventsBodyOne,
   KnowledgeClaim,
   LearnSkills200,
   ListAktionen200Item,
@@ -2340,29 +2342,15 @@ export const getIngestWebsiteEventsUrl = () => {
 }
 
 /**
- * @summary First-party consented events; per-site server write token required
+ * @summary Consented events, either from a website's server with its write token or from /lukas-visits.js with the public key of a connected website
  */
-export const ingestWebsiteEvents = async (ingestWebsiteEventsBody: IngestWebsiteEventsBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+export const ingestWebsiteEvents = async (ingestWebsiteEventsBody: IngestWebsiteEventsBodyOne | string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<void>(getIngestWebsiteEventsUrl(),
+  return customFetch<void>(getIngestWebsiteEventsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    method: 'POST'
+    ,
     body: JSON.stringify(ingestWebsiteEventsBody)
   }
 );}
@@ -2401,12 +2389,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type IngestWebsiteEventsMutationResult = NonNullable<Awaited<ReturnType<typeof ingestWebsiteEvents>>>
-    export type IngestWebsiteEventsMutationBody = BodyType<IngestWebsiteEventsBody>
+    export type IngestWebsiteEventsMutationBody = BodyType<IngestWebsiteEventsBodyOne | string>
     export type IngestWebsiteEventsMutationError = ErrorType<void>
-    export type IngestWebsiteEventsMutationVariables = {data: BodyType<IngestWebsiteEventsBody>}
+    export type IngestWebsiteEventsMutationVariables = {data: BodyType<IngestWebsiteEventsBodyOne | string>}
 
     /**
- * @summary First-party consented events; per-site server write token required
+ * @summary Consented events, either from a website's server with its write token or from /lukas-visits.js with the public key of a connected website
  */
 export const useIngestWebsiteEvents = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestWebsiteEvents>>, TError,IngestWebsiteEventsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -2637,7 +2625,7 @@ export const getGetLukasWebsitesUrl = () => {
 }
 
 /**
- * @summary List domains configured in LUKAS_WEBSITES and LUKAS_WEBSITES_EXTERN without exposing tokens
+ * @summary List the websites from LUKAS_WEBSITES, LUKAS_WEBSITES_EXTERN and the dashboard without exposing tokens
  */
 export const getLukasWebsites = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2708,7 +2696,7 @@ export function useGetLukasWebsites<TData = Awaited<ReturnType<typeof getLukasWe
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List domains configured in LUKAS_WEBSITES and LUKAS_WEBSITES_EXTERN without exposing tokens
+ * @summary List the websites from LUKAS_WEBSITES, LUKAS_WEBSITES_EXTERN and the dashboard without exposing tokens
  */
 
 export function useGetLukasWebsites<TData = Awaited<ReturnType<typeof getLukasWebsites>>, TError = ErrorType<void>>(
@@ -2728,6 +2716,168 @@ export function useGetLukasWebsites<TData = Awaited<ReturnType<typeof getLukasWe
 
 
 
+
+export const getConnectLukasWebsiteUrl = () => {
+
+
+
+
+  return `/api/lukas/websites`
+}
+
+/**
+ * @summary Connect a website of your own. Its pages then load /lukas-visits.js with the returned key.
+ */
+export const connectLukasWebsite = async (connectLukasWebsiteBody: ConnectLukasWebsiteBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getConnectLukasWebsiteUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(connectLukasWebsiteBody)
+  }
+);}
+
+
+
+
+
+export const getConnectLukasWebsiteMutationKey = () => ['connectLukasWebsite'] as const;
+
+export const getConnectLukasWebsiteMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectLukasWebsite>>, TError,ConnectLukasWebsiteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof connectLukasWebsite>>, TError,ConnectLukasWebsiteMutationVariables, TContext> => {
+
+const mutationKey = getConnectLukasWebsiteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof connectLukasWebsite>>, ConnectLukasWebsiteMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  connectLukasWebsite(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConnectLukasWebsiteMutationResult = NonNullable<Awaited<ReturnType<typeof connectLukasWebsite>>>
+    export type ConnectLukasWebsiteMutationBody = BodyType<ConnectLukasWebsiteBody>
+    export type ConnectLukasWebsiteMutationError = ErrorType<void>
+    export type ConnectLukasWebsiteMutationVariables = {data: BodyType<ConnectLukasWebsiteBody>}
+
+    /**
+ * @summary Connect a website of your own. Its pages then load /lukas-visits.js with the returned key.
+ */
+export const useConnectLukasWebsite = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectLukasWebsite>>, TError,ConnectLukasWebsiteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof connectLukasWebsite>>,
+        TError,
+        ConnectLukasWebsiteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConnectLukasWebsiteMutationOptions(options), queryClient);
+    }
+
+export const getDisconnectLukasWebsiteUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/websites/${id}`
+}
+
+/**
+ * @summary Remove a website connected in the dashboard together with its numbers
+ */
+export const disconnectLukasWebsite = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDisconnectLukasWebsiteUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisconnectLukasWebsiteMutationKey = () => ['disconnectLukasWebsite'] as const;
+
+export const getDisconnectLukasWebsiteMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasWebsite>>, TError,DisconnectLukasWebsiteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasWebsite>>, TError,DisconnectLukasWebsiteMutationVariables, TContext> => {
+
+const mutationKey = getDisconnectLukasWebsiteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disconnectLukasWebsite>>, DisconnectLukasWebsiteMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  disconnectLukasWebsite(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisconnectLukasWebsiteMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectLukasWebsite>>>
+
+    export type DisconnectLukasWebsiteMutationError = ErrorType<void>
+    export type DisconnectLukasWebsiteMutationVariables = {id: number}
+
+    /**
+ * @summary Remove a website connected in the dashboard together with its numbers
+ */
+export const useDisconnectLukasWebsite = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasWebsite>>, TError,DisconnectLukasWebsiteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof disconnectLukasWebsite>>,
+        TError,
+        DisconnectLukasWebsiteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDisconnectLukasWebsiteMutationOptions(options), queryClient);
+    }
 
 export const getGetExterneWebsiteAnalyticsUrl = (params: GetExterneWebsiteAnalyticsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -15043,20 +15193,29 @@ export const useUploadAttachments = <TError = ErrorType<void>,
       return useMutation(getUploadAttachmentsMutationOptions(options), queryClient);
     }
 
-export const getGetAttachmentFileUrl = (id: number,) => {
+export const getGetAttachmentFileUrl = (id: number,
+    params?: GetAttachmentFileParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/attachments/file/${id}`
+  return stringifiedParams.length > 0 ? `/api/attachments/file/${id}?${stringifiedParams}` : `/api/attachments/file/${id}`
 }
 
 /**
- * @summary Serve an attachment inline without changing its content
+ * @summary Serve an attachment inline without changing its content. The browser opens pictures without the access code, so the url of an attachment is signed and valid for 6 to 12 hours.
  */
-export const getAttachmentFile = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+export const getAttachmentFile = async (id: number,
+    params?: GetAttachmentFileParams, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
-  return customFetch<Blob>(getGetAttachmentFileUrl(id),
+  return customFetch<Blob>(getGetAttachmentFileUrl(id,params),
   {
     ...options,
     method: 'GET'
@@ -15069,23 +15228,25 @@ export const getAttachmentFile = async (id: number, options?: Parameters<typeof 
 
 
 
-export const getGetAttachmentFileQueryKey = (id: number,) => {
+export const getGetAttachmentFileQueryKey = (id: number,
+    params?: GetAttachmentFileParams,) => {
     return [
-    `/api/attachments/file/${id}`
+    `/api/attachments/file/${id}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetAttachmentFileQueryOptions = <TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetAttachmentFileQueryOptions = <TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(id: number,
+    params?: GetAttachmentFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetAttachmentFileQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetAttachmentFileQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAttachmentFile>>> = ({ signal }) => getAttachmentFile(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAttachmentFile>>> = ({ signal }) => getAttachmentFile(id,params, { signal, ...requestOptions });
 
 
 
@@ -15099,7 +15260,8 @@ export type GetAttachmentFileQueryError = ErrorType<void>
 
 
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
- id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>> & Pick<
+ id: number,
+    params: undefined |  GetAttachmentFileParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAttachmentFile>>,
           TError,
@@ -15109,7 +15271,8 @@ export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttach
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>> & Pick<
+ id: number,
+    params?: GetAttachmentFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAttachmentFile>>,
           TError,
@@ -15119,19 +15282,21 @@ export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttach
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: number,
+    params?: GetAttachmentFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Serve an attachment inline without changing its content
+ * @summary Serve an attachment inline without changing its content. The browser opens pictures without the access code, so the url of an attachment is signed and valid for 6 to 12 hours.
  */
 
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: number,
+    params?: GetAttachmentFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetAttachmentFileQueryOptions(id,options)
+  const queryOptions = getGetAttachmentFileQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

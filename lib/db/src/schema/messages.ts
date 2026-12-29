@@ -31,6 +31,8 @@ export const messages = pgTable("lukas_messages", {
   role: text("role").notNull(),
   content: text("content").notNull(),
   steps: jsonb("steps").$type<ToolStep[]>(),
+  /** The notice this message asks about. No reference: the question outlives the notice. */
+  noticeId: integer("notice_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
@@ -38,6 +40,7 @@ export const insertMessageSchema = createInsertSchema(messages).omit({
   id: true,
   createdAt: true,
   steps: true,
+  noticeId: true,
 });
 
 export type Message = typeof messages.$inferSelect;

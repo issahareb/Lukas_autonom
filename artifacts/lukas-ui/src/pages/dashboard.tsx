@@ -21,7 +21,7 @@ import { useMoney, useWorkBudget, type WorkBudgetAnswer } from "@/components/wor
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import "./dashboard.css";
 import { HomeWidgets } from "@/components/home-widgets";
-import { queueChat, readHandoff, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
+import { queueChat, queueFiles, readHandoff, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
 
 function gruss(name: string | null | undefined, now = new Date()) {
   const hourValue = Number(now.toLocaleString("de-DE", { hour: "numeric", hour12: false, timeZone: "Europe/Berlin" }));
@@ -120,7 +120,7 @@ export default function Dashboard() {
           <p className="start-gruss">{gruss(setup.stand?.profil?.name)}</p>
           <h1>{language.aktiv ? t("I’m all ears.") : <>{t("What shall we work on today")}?</>}</h1>
           <StartComposer value={text} onChange={setText} onSend={send} voice={language} field={field}
-            onAttach={() => { handOver('draft', text); navigate('/chat'); }} />
+            onAttach={files => { queueFiles(files); handOver('draft', text); navigate('/chat'); }} />
           <p className="home-voice-state" aria-live="polite">{voiceText}</p>
           <PromptSuggestions onFill={fill} hidden={!!text || language.aktiv || language.status === "verbindet"}>
             <button type="button" onClick={showDay}><CalendarClock size={16} aria-hidden="true" />{t("Show my day")}</button>
@@ -181,14 +181,14 @@ export default function Dashboard() {
             </motion.button>
           ),
           website: (
-            <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/kennzahlen")}>
+            <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/websites")}>
               <span className="kachel-kopf">
                 <span className="kachel-titel">{website?.domain ?? "Website"}</span>
                 {website && website.aktiv > 0 && <span className="kachel-live"><i aria-hidden="true" />live</span>}
                 <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
               </span>
               <span className="kachel-wert">{website ? <NumberValue wert={website.aktiv} /> : "–"}</span>
-              <span className="kachel-text">{website ? t("on the site now · {v1} visits in 7 days", { v1: website.besuche.toLocaleString(locale) }) : t("No website connected yet")}</span>
+              <span className="kachel-text">{website ? t("on the site now · {v1} visits in 7 days", { v1: website.besuche.toLocaleString(locale) }) : t("Connect your website")}</span>
             </motion.button>
           ),
           usage: (

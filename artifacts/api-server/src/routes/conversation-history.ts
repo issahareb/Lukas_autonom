@@ -7,6 +7,7 @@ import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/a
 import { routesAnthropicMessages as localizedCopy } from "../locales/de";
 import { runningTurns } from "../lib/chat-work-state";
 import { conversationTitle } from "../lib/plain-line";
+import { noticeSubjects } from "../lib/read-notices";
 import { recordRating } from "../lib/learning";
 import { reviewFromChatRating } from "../lib/usage-case-study";
 import { logger } from "../lib/logger";
@@ -49,11 +50,13 @@ router.get("/anthropic/conversations/:id", async (req, res) => {
       .where(eq(messages.conversationId, id))
       .orderBy(asc(messages.createdAt));
     const since = runningTurns.get(id);
+    const subjects = await noticeSubjects([...new Set(msgs.flatMap((m) => m.noticeId ?? []))]);
     res.json({
       ...conv,
       title: conversationTitle(conv.title, msgs.find((m) => m.role === "user")?.content),
       createdAt: conv.createdAt.toISOString(),
-      messages: msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString() })),
+      messages: msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString(),
+        ...(m.noticeId ? { noticeSubject: subjects.get(m.noticeId) ?? null } : {}) })),
       // So that the surface can continue to ask, instead of giving up after two minutes while Lukas
       // is still working.
       laeuft: since !== undefined,

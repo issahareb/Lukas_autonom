@@ -73,7 +73,7 @@ vi.mock("@/components/work-budget", async (original) => ({
 }));
 
 import Dashboard from "./dashboard";
-import { clearHandoff, queueChat, readHandoff, readHomeDraft } from "@/lib/chat-draft";
+import { clearHandoff, queueChat, readHandoff, readHomeDraft, takeFiles } from "@/lib/chat-draft";
 import { LanguageProvider } from "@/lib/i18n";
 
 beforeEach(() => {
@@ -155,9 +155,18 @@ describe("First screen", () => {
     leave = render(<Dashboard />).unmount;
     await user.type(screen.getByRole("textbox"), "Ein Gedanke");
     expect(readHomeDraft()).toBe("Ein Gedanke");
-    await user.click(screen.getByRole("button", { name: button }));
+    const picture = new File(["bild"], "foto.jpg", { type: "image/jpeg" });
+    if (mode === "draft") {
+      // The button opens the file selection. Nothing leaves the page before a file is chosen.
+      const opened = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+      await user.click(screen.getByRole("button", { name: button }));
+      expect(opened).toHaveBeenCalledOnce();
+      expect(readHandoff()).toBeNull();
+      await user.upload(screen.getByTestId("input-start-files"), picture);
+    } else await user.click(screen.getByRole("button", { name: button }));
     expect(readHandoff()).toMatchObject({ content: "Ein Gedanke", mode });
     expect(readHomeDraft()).toBe("");
+    expect(takeFiles()).toEqual(mode === "draft" ? [picture] : []);
   });
 
   it("keeps the inbox below until it is asked for", async () => {

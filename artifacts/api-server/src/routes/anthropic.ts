@@ -71,6 +71,7 @@ import { createThoughtTranslator, thoughtLanguage, translationMessages } from ".
 import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
+import { noticeContext, noticeExists } from "../lib/read-notices";
 import { handoverRoutingText } from "../lib/browser-view";
 import { walletRoutingText } from "../lib/wallet";
 
@@ -239,6 +240,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       return void res.status(400).json({ error: "Invalid attachment selection." });
     }
     const selected: number[] = attachmentIds ?? [];
+    // The notice this message asks about. Its text is looked up here, never taken from the browser.
+    const noticeId: unknown = req.body.meldung;
+    if (noticeId !== undefined && (typeof noticeId !== "number" || !Number.isSafeInteger(noticeId) || noticeId < 1 || noticeId > 2147483647)) {
+      return void res.status(400).json({ error: "Invalid notice." });
+    }
     const plan = videoPlan(req.body.videoMode, req.body.videoAt, req.body.videoRegion);
     if (!plan) return void res.status(400).json({error: (req.body.sprache==="en" ? english : localizedCopy).videoInvalidSelection});
     // Model and thinking level from the message bar. Missing or "auto": Lukas decides by task.
@@ -257,6 +263,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
 
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
+
+    if (noticeId && !await noticeExists(noticeId)) {
+      return void res.status(404).json({ error: (req.body.sprache === "en" ? english : localizedCopy).noticeUnknown });
+    }
 
     const pending = and(eq(attachmentsTable.conversationId, convId), isNull(attachmentsTable.messageId), isNull(attachmentsTable.origin));
     // An older text-only client must never consume drafts from another tab.
@@ -280,7 +290,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     }
     // SMS status with a selected file or workspace request follows the
     // ordinary turn, including its scope checks.
-    const question = !selected.length && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
+    const question = !selected.length && !noticeId && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
       ? parseSmsStatusQuestion(content) : null;
     if (day || question) {
       const language = day?.language ?? question?.language ?? (req.acceptsLanguages("de","en") === "en" ? "en" : "de");
@@ -376,7 +386,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
 
     const saveMessage = async (target: Pick<typeof db, "insert">) => {
       const [row] = await target.insert(messages)
-        .values({ conversationId: convId, role: "user", content }).returning();
+        .values({ conversationId: convId, role: "user", content, ...(noticeId ? { noticeId } : {}) }).returning();
       return row;
     };
     const { userMessage, pendingAttachments } = selected.length
@@ -422,9 +432,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (!step.ok || !["set_expression", "mcp_call"].includes(step.tool)) continue;
       try { const result = JSON.parse(step.result); if (result.ok === true && result.surface === "lukas-web-chat" && ["neutral","happy","sad","angry","frustrated","surprised","curious","sleepy","wink"].includes(result.expression)) expression = result.expression; } catch {}
     }
+    const aboutNotice = await noticeContext(history);
+    // Notices can quote visitors, mails and websites.
+    if (noticeId) await markExternalContent(convId, "lese_meldungen");
     const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: "system", content: systemPrompt + localizedCopy.convoCurrentVisibleFacialExpressionWebchat(`${selfImage(routeLukasModel({ userText: routingInput, previousUserText: routingTask, hasAttachments: pendingAttachments.length > 0, attachmentKinds: pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename)), usedTools: [], iteration: 1 }))}`, `${expression}`) },
-      ...history.map((m) => ({ role: m.role as "user" | "assistant", content: withClarificationContext(m, convId) })),
+      ...history.map((m) => ({ role: m.role as "user" | "assistant", content: withClarificationContext(m, convId) + aboutNotice(m) })),
     ];
 
     const language = thoughtLanguage(req.body.sprache);

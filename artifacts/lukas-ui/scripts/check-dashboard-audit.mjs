@@ -101,6 +101,7 @@ const routes=[
   ['/telefonanfragen','Telefonanfragen','Phone inquiries'],
   ['/gehirn','Gehirn','Brain'],
   ['/kennzahlen','Kennzahlen','Metrics'],
+  ['/websites','Websites','Websites'],
   ['/wallet','Wallet','Wallet'],
   ['/diagnostics','Diagnose','Diagnostics'],
   ['/skills','Skills','Skills'],

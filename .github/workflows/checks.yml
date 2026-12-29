@@ -271,6 +271,11 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-setup-sql.mjs
 
+      - name: Connected websites and questions about notices on PostgreSQL
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-connected-websites-sql.mjs
+
       - name: Daily reports and fact checks on PostgreSQL
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
@@ -401,6 +406,9 @@ jobs:
 
       - name: Visitor widget and local installation preview in Chromium
         run: node --test artifacts/api-server/scripts/check-widget-browser.mjs
+
+      - name: Visit counting script for connected websites in Chromium
+        run: node --test artifacts/api-server/scripts/check-visits-browser.mjs
 
       - name: Mobile dashboard workflows with local API fixtures
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs

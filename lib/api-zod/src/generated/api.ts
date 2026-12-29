@@ -495,15 +495,16 @@ export const CancelScheduledCallbackResponse = zod.object({
 
 
 /**
- * @summary First-party consented events; per-site server write token required
+ * @summary Consented events, either from a website's server with its write token or from /lukas-visits.js with the public key of a connected website
  */
 export const IngestWebsiteEventsHeader = zod.object({
-  "x-activity-token": zod.string()
+  "x-activity-token": zod.string().optional().describe('Write token of a website from LUKAS_WEBSITES. Not used together with key.'),
+  "origin": zod.string().optional().describe('Set by the browser. With key it must be the connected domain or one of its subdomains.')
 })
 
 export const IngestWebsiteEventsBody = zod.looseObject({
 
-}).describe('Version 1 batch, site, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.')
+}).describe('Version 1 batch, site or key, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.')
 
 export const IngestWebsiteEventsResponse = zod.void()
 
@@ -530,9 +531,38 @@ export const StreamWebsiteAnalyticsResponse = zod.unknown()
 
 
 /**
- * @summary List domains configured in LUKAS_WEBSITES and LUKAS_WEBSITES_EXTERN without exposing tokens
+ * @summary List the websites from LUKAS_WEBSITES, LUKAS_WEBSITES_EXTERN and the dashboard without exposing tokens
  */
 export const GetLukasWebsitesResponse = zod.unknown()
+
+
+/**
+ * @summary Connect a website of your own. Its pages then load /lukas-visits.js with the returned key.
+ */
+export const connectLukasWebsiteBodyDomainMax = 300;
+
+
+
+export const ConnectLukasWebsiteBody = zod.object({
+  "domain": zod.string().max(connectLukasWebsiteBodyDomainMax).describe('Address of the website. www, path and protocol are removed.'),
+  "sprache": zod.enum(['de', 'en']).optional().describe('Language of error messages')
+})
+
+export const ConnectLukasWebsiteResponse = zod.void()
+
+
+/**
+ * @summary Remove a website connected in the dashboard together with its numbers
+ */
+export const disconnectLukasWebsitePathIdMax = 2147483647;
+
+
+
+export const DisconnectLukasWebsiteParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(disconnectLukasWebsitePathIdMax)
+})
+
+export const DisconnectLukasWebsiteResponse = zod.void()
 
 
 /**
@@ -2701,7 +2731,9 @@ export const GetAnthropicConversationResponse = zod.object({
   "conversationId": zod.int(),
   "role": zod.string(),
   "content": zod.string(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "noticeId": zod.int().nullish().describe('The notice this message asks about.'),
+  "noticeSubject": zod.string().nullish().describe('Subject of that notice. Null when the notice no longer exists.')
 })),
   "laeuft": zod.boolean().optional().describe('Whether the conversation has an active turn. The dashboard continues polling while this is true.'),
   "laeuftSeit": zod.coerce.date().nullish()
@@ -2730,7 +2762,9 @@ export const ListAnthropicMessagesResponseItem = zod.object({
   "conversationId": zod.int(),
   "role": zod.string(),
   "content": zod.string(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "noticeId": zod.int().nullish().describe('The notice this message asks about.'),
+  "noticeSubject": zod.string().nullish().describe('Subject of that notice. Null when the notice no longer exists.')
 })
 export const ListAnthropicMessagesResponse = zod.array(ListAnthropicMessagesResponseItem)
 
@@ -2746,11 +2780,14 @@ export const sendAnthropicMessageBodyAttachmentIdsItemMax = 2147483647;
 
 export const sendAnthropicMessageBodyAttachmentIdsMax = 25;
 
+export const sendAnthropicMessageBodyMeldungMax = 2147483647;
+
 
 
 export const SendAnthropicMessageBody = zod.object({
   "content": zod.string(),
-  "attachmentIds": zod.array(zod.int().min(1).max(sendAnthropicMessageBodyAttachmentIdsItemMax)).max(sendAnthropicMessageBodyAttachmentIdsMax).optional().describe('The exact pending attachments selected in this conversation, in display order. Send an empty array for text only. If omitted while files are pending, the server asks for a selection.')
+  "attachmentIds": zod.array(zod.int().min(1).max(sendAnthropicMessageBodyAttachmentIdsItemMax)).max(sendAnthropicMessageBodyAttachmentIdsMax).optional().describe('The exact pending attachments selected in this conversation, in display order. Send an empty array for text only. If omitted while files are pending, the server asks for a selection.'),
+  "meldung": zod.int().min(1).max(sendAnthropicMessageBodyMeldungMax).optional().describe('Id of the notice this message asks about. The server adds its stored text for the model as data, and the notice stays open. An unknown id is refused with 404 before anything is saved.')
 })
 
 export const SendAnthropicMessageResponse = zod.unknown()
@@ -3000,10 +3037,15 @@ export const UploadAttachmentsResponse = zod.array(UploadAttachmentsResponseItem
 
 
 /**
- * @summary Serve an attachment inline without changing its content
+ * @summary Serve an attachment inline without changing its content. The browser opens pictures without the access code, so the url of an attachment is signed and valid for 6 to 12 hours.
  */
 export const GetAttachmentFileParams = zod.object({
   "id": zod.coerce.number().int()
+})
+
+export const GetAttachmentFileQueryParams = zod.object({
+  "until": zod.coerce.number().int().optional().describe('End of validity in seconds since 1970. Part of the signed url.'),
+  "key": zod.coerce.string().optional().describe('Signature over id and until. Opens only this attachment for reading.')
 })
 
 export const GetAttachmentFileResponse = zod.unknown()

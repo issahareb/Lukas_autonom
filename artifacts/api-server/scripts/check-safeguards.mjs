@@ -200,6 +200,7 @@ check("and allows the public part", rule?.origin === true);
   // The widget is embedded in foreign pages – their CSP applies there.
   const { res } = through(securityHeaders, enquiry("/widget.js"));
   check("The widget does not have a CSP", !res.kopf["Content-Security-Policy"]);
+  check("nor does the visit counter", !through(securityHeaders, enquiry("/lukas-visits.js")).res.kopf["Content-Security-Policy"]);
 }
 {
   process.env.LUKAS_CSP = "report";

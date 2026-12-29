@@ -29,6 +29,7 @@ try {
       if (name) { assert.match(name, /^[A-Za-z_$][\w$]*$/); names.add(name); }
     }
   }
+  // Part of the access check itself, so it stays real: ../lib/attachment-link.
   const special = new Set(["logger", "recordDebugEvent", "buildSystemPrompt", "createLiveWebRtcSession", "closeLiveSession"]);
   const stub = join(dir, "adapters.mjs");
   writeFileSync(stub, [
@@ -44,7 +45,7 @@ try {
   await build({
     stdin: { contents: 'export { default as router } from "./src/routes/lukas.ts";\nexport { lukasAuth } from "./src/middlewares/auth.ts";', resolveDir: process.cwd(), sourcefile: "live-owner-test-entry.ts", loader: "ts" },
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
-    plugins: [{ name: "owner-live-test-adapters", setup(b) { b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, () => ({ path: stub })); } }],
+    plugins: [{ name: "owner-live-test-adapters", setup(b) { b.onResolve({ filter: /^(@workspace\/|drizzle-orm$|\.\.\/lib\/)/ }, args => args.path === "../lib/attachment-link" ? undefined : ({ path: stub })); } }],
   });
   const { router, lukasAuth } = await import(pathToFileURL(out).href);
   const app = express(); app.use(express.json({ limit: "96kb" })); app.use("/api", lukasAuth, router);

@@ -4,6 +4,7 @@ import { routesAttachmentsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { attachmentContent, positiveId, previewable } from "../lib/attachment-content";
+import { attachmentLink } from "../lib/attachment-link";
 import multer from "multer";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
@@ -160,7 +161,7 @@ router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
     }, {isolationLevel:"read committed"});
     res.status(201).json(rows.map(({ id, filename, mimeType, sizeBytes, createdAt }) => ({
       id, filename, mimeType, sizeBytes, kind: attachmentKind(mimeType, filename),
-      url: `/api/attachments/file/${id}`, createdAt: createdAt.toISOString(),
+      url: attachmentLink(id), createdAt: createdAt.toISOString(),
     })));
   } catch (error) {
     if (error instanceof StorageFull) return void res.status(507).json({
@@ -194,6 +195,8 @@ router.get("/attachments/file/:id", async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    // Its address opens the file without a header. No other website may embed it.
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     res.setHeader(
       "Content-Disposition",
       `${previewable(row.mimeType) ? "inline" : "attachment"}; filename="${encodeURIComponent(row.filename)}"`,
@@ -242,7 +245,7 @@ router.get("/attachments/:conversationId", async (req, res) => {
         mimeType: r.mimeType,
         sizeBytes: r.sizeBytes,
         kind: attachmentKind(r.mimeType, r.filename),
-        url: `/api/attachments/file/${r.id}`,
+        url: attachmentLink(r.id),
         ...(r.origin ? { origin: r.origin } : {}),
         createdAt: r.createdAt.toISOString(),
       })),

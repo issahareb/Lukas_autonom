@@ -125,6 +125,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   read_usage: "R0",
   lese_anfragen: "R0",
   lese_website_kennzahlen: "R0",
+  website_diagnose: "R0",
+  lese_meldungen: "R0",
 
   // Applying a saved proposal requires a separate dashboard decision.
   read_code_proposal: "R0",
