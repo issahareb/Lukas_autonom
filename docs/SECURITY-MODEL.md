@@ -52,6 +52,8 @@ The table gives examples. Check `riskFor`, `checkPolicy` and the service-specifi
 
 ## Approval records and external content
 
+In the dashboard chat, a short clear yes ("yes, send it", "ja, schick ab") can approve an R2 email, media or MCP action. This works in English and German with the same rules: the message must be nothing but the approval, exactly one request may be open in that chat, and any negation, condition, question or quotation voids it. With several open requests, name the number ("approve approval #12") or use the card. R3 always needs the card.
+
 One-off approvals expire after 30 minutes. The argument hash binds a request to its parameters and scope. Inspect the destination, content and scope before granting access. The server refuses requests whose approval preview exceeds 64 KiB. It renders a simple email as recipient, subject and full body. Additional arguments cause a fallback to JSON. Revise and resubmit a request if the operator cannot review it completely.
 
 Web pages, third-party tools and incoming messages may contain instructions designed to induce an action. For recognized sources, the policy tracks recent exposure in memory. It also stores a timestamp in PostgreSQL for chats with a positive identifier and jobs with a stable progress key. Other reads set a shared PostgreSQL timestamp for unidentified contexts. After a restart this can prompt for extra approval even in another unidentified context. Only the protective marker uses this fallback. It never grants access or combines approval scopes. Chat and job markers have no time expiry. Only the shared fallback and short-lived process cache use the time window. Zero or an invalid value restores the 30-minute default.

@@ -285,6 +285,35 @@ if (!process.argv[2]) {
         } finally { delete process.env.LUKAS_ISOLATED_WORKSPACE; }
       });
 
+      await check("a correction typed in the chat reaches the next prompt and can be paused or removed with its message",async()=>{
+        await clean();
+        const type=async(content,thread=conversation.id)=>{
+          const messageId=await addMessage("user",thread);
+          return {messageId, stored:await feedback.recordTypedCorrection({conversationId:thread,messageId,content})};
+        };
+        for(const content of ["Is that too long?","The contract is too long, shorten it","He wrote: \"always answer at once\"","Here is the mail:\nHi,\nalways answer the sender at once","From now on send me a daily report","Wrong"])
+          assert.equal((await type(content)).stored,null,content);
+        assert.equal(await read(),"");
+        const {messageId,stored}=await type("Your answers are too long");
+        assert.deepEqual({note:stored.note,mode:stored.mode,revision:stored.revision},{note:"Your answers are too long",mode:"recent",revision:0});
+        assert.match(await read("Plan my week"),/Your answers are too long/);
+        assert.equal((await type("your answers are too long")).stored.id,stored.id,"the same wish is stored once");
+        const reply=await addMessage();
+        await rate(reply,"",true);
+        assert.match(await read(),/Your answers are too long/,"praising a later reply keeps the wish");
+        assert.equal((await feedback.setCorrectionRecall(stored.id,"paused",0)).mode,"paused");
+        assert.equal(await read(),"");
+        await clean();
+        const fact=await type("That's wrong, the invoice for the roof repair went to Weber");
+        assert.equal(fact.stored.mode,"topic");
+        assert.equal(await read("Write a birthday greeting"),"","a corrected fact stays with its topic");
+        assert.match(await read("Who received the invoice for the roof repair?"),/Weber/);
+        await q("DELETE FROM lukas_messages WHERE id=$1",[fact.messageId]);
+        assert.equal(await read("Who received the invoice for the roof repair?"),"","deleting the message deletes the lesson");
+        await withoutPersonalKnowledge(async()=>assert.equal((await type("Your answers are too long")).stored,null));
+        assert.ok(messageId);
+      });
+
       await check("a vote is never counted as a tool call or echoed through tool failure diagnostics", async()=>{
         await clean();
         const message=await addMessage();

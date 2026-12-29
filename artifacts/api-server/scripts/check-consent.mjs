@@ -59,6 +59,23 @@ const CASES = [
   // An assignment is not a confirmation of a concrete draft: here Lukas should first show WHAT he
   // wants to send, and then ask.
   ["Schreib Müller eine Mail", false],
+
+  // English: the same rules, including typographic and missing apostrophes.
+  ["Yes", true], ["yes, please", true], ["Yep", true], ["Sure", true], ["Approved", true], ["Confirm", true], ["Go ahead", true], ["Yes, go ahead and send it.", true],
+  ["Ok, do it", true], ["Send it!", true], ["Please send the email now", true], ["Yes, send it off", true], ["Okay, approve it please", true],
+  ["No", false], ["No, don't send it yet", false], ["No, don’t send it yet", false], ["dont send it", false], ["do not send it", false], ["Don’t approve it", false], ["Never send it", false],
+  ["Wait, do it later", false], ["Hold on", false], ["Stop, do it", false], ["Cancel it", false], ["Yes, but later", false], ["Yes, if the price is right", false], ["Yes, unless he replied", false],
+  ["Yes, once he has replied", false], ["Yes, only the first one", false], ["Maybe do it", false], ["Not approved", false], ["Disapprove it", false], ["Yes and show me the last invoice", false],
+  ["Yes to the discount", false], ["Yes? Let me think", false], ["Should I send it?", false], ["Can you send it", false], ["He said \"yes\"", false], ["I only quoted yes", false],
+  ["Send me the draft", false], ["Send me the email", false], ["Send an email to Miller", false], ["Yeah right", false], ["Sure thing, show me the draft", false], ["send", true],
+  ["Approve all", false], ["Yes to all", false], ["Approve both", false], ["Send them", false], ["Approve approval 7", false],
+];
+
+// With a number the message must name the approval, and it must be this one (7).
+const NUMBERED = [
+  ["Approval 7", true], ["approval #7", true], ["#7", true], ["Approve #7", true], ["Yes, approve approval 7", true], ["Please confirm approval #7.", true], ["Approve approval 7 and then show me the calendar", true],
+  ["Freigabe 7 freigeben", true], ["Freigabe #7", true], ["Approve 7", false], ["Yes 7", false], ["7", false], ["ticket 7", false], ["Approve approval 8", false], ["Approve approval 7 and 8", false], ["Approve approval 77", false],
+  ["Don’t approve approval 7", false], ["Do not approve #7", false], ["I don’t want this, approve approval 7", false], ["Approve approval 7 if he paid", false], ["Reject approval 7", false], ["Approval 7 declined", false], ["Yes", true], ["Send 7 emails", false], ["Approve approval 7 but only tomorrow", false],
 ];
 
 // Store within the package so that the external imports (drizzle-orm, pg, ...) can be dissolved via
@@ -101,6 +118,10 @@ try {
   const failures = [];
   for (const [message, expected] of CASES) {
     const actual = isAffirmation(message);
+    if (actual !== expected) failures.push({ message, expected, actual });
+  }
+  for (const [message, expected] of NUMBERED) {
+    const actual = isAffirmation(message, 7);
     if (actual !== expected) failures.push({ message, expected, actual });
   }
 
@@ -357,6 +378,25 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
     false,
   );
 
+  // English takes the same path: one draft, one yes, one delivery.
+  globalThis.__zeilen = [];
+  await checkPolicy("email_send", mail, 1, "Show me the draft");
+  globalThis.__zeilen[0].expiresAt = validUntil();
+  check("'Don’t send it yet' releases nothing", (await checkPolicy("email_send", mail, 1, "Don’t send it yet")).allow, false);
+  check("'Yes, send it' releases the draft", (await checkPolicy("email_send", mail, 1, "Yes, send it")).allow, true);
+  check("and only once", (await checkPolicy("email_send", mail, 1, "Yes, send it")).allow, false);
+
+  // A yes never chooses between two open actions, in neither language.
+  globalThis.__zeilen = [];
+  await checkPolicy("email_send", mail, 1, "Show me both drafts");
+  await checkPolicy("email_send", { ...mail, body: "A second draft." }, 1, "Show me both drafts");
+  for (const row of globalThis.__zeilen) row.expiresAt = validUntil();
+  check("two requests are open", globalThis.__zeilen.length, 2);
+  for (const yes of ["Yes", "Yes, send it", "Go ahead", "Ja", "Ja, schick ab"])
+    check(`"${yes}" does not choose between two`, (await checkPolicy("email_send", mail, 1, yes)).allow, false);
+  check("the number does", (await checkPolicy("email_send", mail, 1, `Approve approval #${globalThis.__zeilen[0].id}`)).allow, true);
+  check("and leaves the other one open", globalThis.__zeilen[1].status, "pending");
+
   // Autonomous run: no user text, so no abbreviation.
   globalThis.__zeilen = [];
   await checkPolicy("email_send", mail, undefined, undefined);
@@ -378,6 +418,8 @@ export const logger = { info() {}, warn() {}, error() {}, debug() {} };
   check("browser: individual approval",grant.riskTier,"R3");
   grant.expiresAt = validUntil();
   check("browser: no chat shortcut", (await checkPolicy("browser_do",plan,1,"Ja, mach")).allow,false);
+  check("browser: no English shortcut", (await checkPolicy("browser_do",plan,1,"Yes, go ahead")).allow,false);
+  check("browser: no shortcut by number", (await checkPolicy("browser_do",plan,1,`Approve approval #${grant.id}`)).allow,false);
   grant.status="allowed";
   check("browser: different conversation", (await checkPolicy("browser_do",plan,2)).allow,false);
   check("browser: different session", (await checkPolicy("browser_do",{...plan,sitzung:"other"},1)).allow,false);

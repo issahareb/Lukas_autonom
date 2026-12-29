@@ -676,7 +676,7 @@ export const libLearningMessages = {
   invalidScope: "Invalid correction or scope.",
   reloadCorrection: "Reload the current correction before changing it.",
   writeFailed: "Could not save this setting.",
-  operatorCorrectionsTextBetreiberGrossSCorrectionsLast: "{{BETREIBER_GROSS}} S CORRECTIONS TO YOUR LAST ANSWER (he marked them with thumbs down):\n",
+  operatorCorrectionsTextBetreiberGrossSCorrectionsLast: "CORRECTIONS FROM {{BETREIBER_GROSS}} TO YOUR ANSWERS (marked with thumbs down or typed in the chat):\n",
   operatorCorrectionsTextTakeSeriouslyHisDirectJudgment: "\nTake this seriously: it is his direct judgment of your answers, not a guess.",
   woLines: (value0: string) => ` with ${value0}`,
   linesToolLessonsAttemptsSucceeded: (value0: string, value1: string, value2: string, value3: string, value4: string) => `- ${value0} ${value1} : ${value2} from ${value3} Attempts succeeded ${value4}`,

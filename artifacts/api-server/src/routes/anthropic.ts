@@ -29,7 +29,7 @@ import { allLukasTools, executeLukasTool } from "../lib/lukas-tools";
 import { ownerCallGrantFromMessage } from "../lib/owner-call-grant";
 import { takeImages, invalidateOldImages } from "../lib/image-storage";
 import { withImageOmission, onlyTextModel, toolImageWithSources as toolImageMessage } from "../../../../lib/lukas-core/src/model/media";
-import { recordExperience } from "../lib/learning";
+import { recordExperience, recordTypedCorrection } from "../lib/learning";
 import { feelTool } from "../lib/emotion-engine";
 import { maybeReflect } from "../lib/reflection";
 import { buildSystemPrompt } from "../lib/system-prompt";
@@ -369,6 +369,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const previousUserText = previousRoutingTask(history, String(content));
     const routingTask = workProgressTask(activeRoutingTask(routingInput, previousUserText));
     const privateTurn = process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace" && !req.body.fallstudie;
+    // Store it before the prompt is built, so this very answer already follows it.
+    const learned = privateTurn ? await recordTypedCorrection({ conversationId: convId, messageId: userMessage.id, content: String(content) })
+      .catch(err => { logger.warn({ err }, "Typed correction could not be stored"); return null; }) : null;
+    if (learned && !res.writableEnded) res.write(`data: ${JSON.stringify({ korrektur: learned })}\n\n`);
     const guided = privateTurn && researchMode(content);
     const sources = privateTurn ? new ResearchSources() : null;
     const systemPrompt = await buildSystemPrompt(routingTask.slice(0, 1000), {

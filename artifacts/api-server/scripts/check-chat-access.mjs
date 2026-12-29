@@ -81,7 +81,7 @@ export const withUsageJob=(_q,_id,fn)=>fn();
   }};`,
   'owner-call-grant': 'export const ownerCallGrantFromMessage=()=>undefined;',
   'image-storage': 'export const takeImages=()=>[]; export const invalidateOldImages=()=>{}; export const IMAGE_MARKER="";',
-  'learning': 'export const recordExperience=()=>{}; export const recordRating=async()=>{};',
+  'learning': 'export const recordExperience=()=>{}; export const recordRating=async()=>{}; export const recordTypedCorrection=async()=>null;',
   'usage-case-study': 'export const reviewFromChatRating=async()=>null;',
   'emotion-engine': 'export const feelTool=()=>{};',
   'reflection': 'export const maybeReflect=()=>{};',

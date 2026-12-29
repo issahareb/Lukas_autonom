@@ -275,15 +275,18 @@ function canApproveInChat(tool: string): boolean {
   return CONSENT_TOOLS.has(tool) || EXTERNAL_CONTENT_GOALS.has(tool) || tool === "mcp_call" || tool.startsWith("mcp__");
 }
 
-// An isolated "ja" may confirm one pending action. Do not decide on the
+// An isolated "ja" or "yes" may confirm one pending action. Do not decide on the
 // basis of a keyword embedded in another request, question or quotation.
-const SHORT_CONFIRMATION = /^(?:ja|jep|jup|genau|passt(?: so)?|ok(?:ay)?|los|einverstanden|freigeben|bestätigen|genehmigen)$/iu;
+const SHORT_CONFIRMATION = /^(?:ja|jep|jup|genau|passt(?: so)?|ok(?:ay)?|los|einverstanden|freigeben|bestätigen|genehmigen|(?:(?:yes|yep|yeah|yup|sure)(?:,? please)?|agreed|approved?|confirm(?:ed)?))$/iu;
 const SHORT_ACTION = /^(?:(?:ja|jep|jup|genau|ok(?:ay)?|passt(?: so)?|los)[ ,]+)?(?:bitte )?(?:mach(?:s| es| das)?(?: so)?|abschicken|absenden|raus damit|(?:send(?:e|en)?|schick(?:e|en)?|verschick(?:e|en)?)(?: das| es| die mail| die e-mail)?(?: jetzt)?(?: ab)?|freigeben|bestätigen|genehmigen)(?: bitte)?$/iu;
+// English follows the same rules. When in doubt it is not an approval: asking again costs a sentence.
+const SHORT_ACTION_EN = /^(?:(?:yes|yep|yeah|yup|ok(?:ay)?|sure)[ ,]+)?(?:please )?(?:go ahead(?: and send (?:it|that|this))?|do (?:it|that|this)|send (?:it|that|this|the (?:e-?mail|message))(?: off| out)?(?: now)?|(?:approve|confirm)(?: it| that| this)?)(?:,? please)?$/iu;
 const NEGATION = /(?:^|[^\p{L}])(?:nicht|nein|ne|nö|kein\p{L}*|warte\p{L}*|stopp?|abbrechen|lass\p{L}*|später|zurück|niemals|nie|widersprech\p{L}*|ablehn\p{L}*|widerruf\p{L}*|falls|wenn|erst|außer|vielleicht|bevor|ob|aber|nur|ohne|eventuell|verboten|verhindern)(?!\p{L})/iu;
+const NEGATION_EN = /(?:^|[^\p{L}])(?:no|not|nope|nah|never|none|neither|nor|cannot|(?:do|does|did|is|are|was|were|ca|wo|have|has|had|should|would|could|must)n[’‘´]?t|wait\p{L}*|hold|stop\p{L}*|cancel\p{L}*|abort\p{L}*|later|back|undo|reject\p{L}*|den(?:y|ied)|declin\p{L}*|refus\p{L}*|disapprov\p{L}*|revok\p{L}*|withdr[ae]w\p{L}*|against|if|unless|until|when|once|before|first|except|instead|maybe|perhaps|possibly|might|whether|but|only|without|almost|yet|forbid\p{L}*|prevent\p{L}*)(?!\p{L})/iu;
 
 export function isAffirmation(message: string, approvalId?: number): boolean {
   const text = message.trim().normalize("NFC");
-  if (!text || text.length > 512 || /[?？\r\n"'„“”«»\x60]/u.test(text) || NEGATION.test(text)) return false;
+  if (!text || text.length > 512 || /[?？\r\n"'„“”«»\x60]/u.test(text) || NEGATION.test(text) || NEGATION_EN.test(text)) return false;
   const normal = text.replace(/[ \t]+/g, " ").replace(/[.!]+$/u, "");
   if (/\p{N}/u.test(normal)) {
     if (!Number.isSafeInteger(approvalId) || !approvalId || approvalId < 1) return false;
@@ -291,10 +294,11 @@ export function isAffirmation(message: string, approvalId?: number): boolean {
     if (numbers?.length !== 1 || numbers[0] !== String(approvalId)) return false;
     // A longer message may explicitly reference and redeem one approval.
     // A ticket number, an amount or a bare number is never permission.
-    return /^(?:freigabe *#? *|#)\d+$/iu.test(normal) ||
-      /(?:^|, *)(?:(?:ja|ok(?:ay)?)[ ,]+)?(?:bitte )?freigabe *#? *\d+ (?:bitte )?(?:einlösen|freigeben|bestätigen|genehmigen)(?: und danach .+)?$/iu.test(normal);
+    return /^(?:(?:freigabe|approval) *#? *|#)\d+$/iu.test(normal) ||
+      /(?:^|, *)(?:(?:ja|ok(?:ay)?)[ ,]+)?(?:bitte )?freigabe *#? *\d+ (?:bitte )?(?:einlösen|freigeben|bestätigen|genehmigen)(?: und danach .+)?$/iu.test(normal) ||
+      /(?:^|, *)(?:(?:yes|ok(?:ay)?)[ ,]+)?(?:please )?(?:approve|confirm|redeem) (?:approval *#? *|#)\d+(?:,? please)?(?: and then .+)?$/iu.test(normal);
   }
-  return text.length <= 120 && (SHORT_CONFIRMATION.test(normal) || SHORT_ACTION.test(normal));
+  return text.length <= 120 && (SHORT_CONFIRMATION.test(normal) || SHORT_ACTION.test(normal) || SHORT_ACTION_EN.test(normal));
 }
 
 async function chatConsent(

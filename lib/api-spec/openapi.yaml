@@ -2330,7 +2330,7 @@ paths:
       operationId: listReplyCorrections
       tags: [lukas]
       summary: Read the personal corrections eligible for review
-      description: Returns at most 96 current notes from existing assistant replies in the last 60 days. Paused notes remain visible to the operator.
+      description: Returns at most 96 current notes from the last 60 days, given with a rating or typed in the dashboard chat. Paused notes remain visible to the operator.
       responses:
         "200":
           description: Recent corrections ordered by newest rating first

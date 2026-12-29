@@ -28,7 +28,17 @@ class Installer(unittest.TestCase):
         self.stub("openssl", 'if [ "$FAIL" = random ]; then exit 1; fi; echo synthetic-token-abcdefghijklmnopqrstuvwxyz')
         self.stub("curl", """
 case "$*" in
-  *api.github.com*) echo "$REVISION" ;;
+  *releases/latest*)
+    while [ "$1" != -o ]; do shift; done
+    case "$RELEASE" in
+      '') printf 404 ;;
+      offline) printf 000; exit 6 ;;
+      *) printf '{"url":"x","tag_name": "%s","name":"L.U.K.A.S."}' "$RELEASE" > "$2"; printf 200 ;;
+    esac ;;
+  *api.github.com*/compare/*)
+    [ "$ORDER" != unknown ] || exit 22
+    printf '{"url":"x","status": "%s","files":[{"status": "modified"}]}' "$ORDER" ;;
+  *api.github.com*) echo "$*" >> "$HOME/refs"; echo "$REVISION" ;;
   *docker-compose.yml*)
     [ "$FAIL" != download ] || exit 1
     while [ "$1" != -o ]; do shift; done
@@ -160,6 +170,37 @@ esac
         second = self.invoke(ok=True, LUKAS_INSTALL_LANG="de")
         self.assertIn("Login-Token unverändert", second)
         self.assertNotIn("synthetic-token", second)
+
+    def test_newest_release_is_the_default(self):
+        refs = lambda: (self.root / "refs").read_text().split()[-1].rsplit("/", 1)[-1]
+        self.assertIn("No release is published yet", self.invoke(ok=True))
+        self.assertEqual(refs(), "main")
+        result = self.invoke(ok=True, RELEASE="v0.9.0", ORDER="ahead", revision="b", live=True)
+        self.assertNotIn("No release is published yet", result)
+        self.assertEqual(refs(), "v0.9.0")
+        self.assertEqual(self.settings()["LUKAS_VERSION"], "b" * 7)
+        self.invoke(ok=True, RELEASE="v0.9.0", LUKAS_REF="main", revision="b")
+        self.assertEqual(refs(), "main")
+
+    def test_release_lookup_never_guesses(self):
+        for release, message in (("offline", "Could not look up the latest release"),
+                                 ("nightly", "has no version tag"), ("v1;id", "has no version tag")):
+            with self.subTest(release=release):
+                self.assertIn(message, self.invoke(RELEASE=release))
+                self.assertFalse((self.root / "refs").exists())
+        self.assertIn("nicht abrufbar", self.invoke(RELEASE="offline", LUKAS_INSTALL_LANG="de"))
+
+    def test_older_release_does_not_replace_a_newer_installation(self):
+        self.invoke(ok=True, LUKAS_REF="main")
+        before = self.snapshot()
+        for order in ("behind", "diverged", "unknown", ""):
+            with self.subTest(order=order):
+                result = self.invoke(RELEASE="v0.9.0", ORDER=order, revision="b", live=True)
+                self.assertIn("Nothing was changed", result)
+                self.assertEqual(self.snapshot(), before)
+        # An explicit choice stays possible, and the same version is no downgrade.
+        self.invoke(ok=True, RELEASE="v0.9.0", ORDER="unknown")
+        self.invoke(ok=True, LUKAS_REF="v0.9.0", ORDER="behind", revision="b", live=True)
 
     def test_missing_installation_and_missing_docker(self):
         self.assertIn("No installation found", self.invoke(LUKAS_ZURUECK="1"))

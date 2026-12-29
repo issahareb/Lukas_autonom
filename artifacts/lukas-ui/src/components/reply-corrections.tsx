@@ -102,7 +102,7 @@ function CorrectionList({ locale }: { locale: string }) {
   return (
     <div className="border-t px-4 pb-2 text-sm">
       <p className="pt-3 leading-relaxed text-muted-foreground">
-        {t("Notes on replies can guide future answers for 60 days. Topic matching uses words in the note. Pausing a note keeps the original rating.")}
+        {t("Notes on replies and corrections typed in the chat can guide future answers for 60 days. Topic matching uses words in the note. Pausing a note keeps the original rating.")}
       </p>
       {failed && <div role="alert" className="my-3 space-y-2">
         <p>{t("Could not confirm your correction settings. Reload before trying again.")}</p>
