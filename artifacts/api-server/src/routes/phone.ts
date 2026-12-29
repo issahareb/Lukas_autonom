@@ -36,7 +36,7 @@ import { recordDebugEvent } from "../lib/debug-log";
 import { telnyxStatusInbox, updateCall } from "../lib/phone-status";
 import { telnyxRecordingInbox, loadPhoneRecording, PhoneRecordingError } from "../lib/phone-recording";
 
-import { businessCallEnabled, claimBusinessCall, handleBusinessCall } from "../lib/business-call";
+import { businessCallEnabled, claimBusinessCall, handleBusinessCall, handleBusinessReplay } from "../lib/business-call";
 import { handleCallMonitoring, handleMonitorTicket } from "../lib/call-monitor";
 
 export const phoneWebhookRouter = Router();
@@ -303,6 +303,9 @@ router.get("/lukas/telefon", async (_req, res) => {
 });
 
 router.post("/lukas/telefon/business-call", handleBusinessCall);
+router.post("/lukas/telefon/business-call/replay", handleBusinessReplay);
+router.get("/lukas/telefon/business-call/replay", handleBusinessReplay);
+router.delete("/lukas/telefon/business-call/replay", handleBusinessReplay);
 router.get("/lukas/telefon/anrufe/:id/live", handleCallMonitoring);
 router.post("/lukas/telefon/anrufe/:id/live-ticket", handleMonitorTicket);
 router.post("/lukas/telefon/anrufe/:id/hinweis", async (req, res) => {

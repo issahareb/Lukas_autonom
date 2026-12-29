@@ -4,9 +4,9 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import { BusinessCall } from "./business-call";
 
-const audio = vi.hoisted(() => ({ play: vi.fn(), format: vi.fn(), close: vi.fn(), release: vi.fn() }));
+const audio = vi.hoisted(() => ({ level: vi.fn(()=>0.5), play: vi.fn(), format: vi.fn(), close: vi.fn(), release: vi.fn() }));
 vi.mock("@/lib/phone-audio", () => ({
-  PhoneAudio: class { play = audio.play; format = audio.format; close = audio.close; },
+  PhoneAudio: class { pegel = audio.level; play = audio.play; format = audio.format; close = audio.close; },
   activatePhonePlayback: () => audio.release,
 }));
 vi.mock("@/lib/i18n", () => ({ useT: () => (s: string) => s }));
@@ -21,7 +21,7 @@ function setup() {
   const request = vi.fn(async (_url: string, _options: RequestInit) => response);
   vi.stubGlobal("fetch", request);
   const view = render(<BusinessCall />);
-  const click = () => fireEvent.click(screen.getByRole("button"));
+  const click = () => fireEvent.click(screen.getByRole("button", { name: /Listen once|End private/ }));
   const send = (s: string) => stream.enqueue(new TextEncoder().encode(s));
   return { request, click, view, context, send, stream };
 }
@@ -39,7 +39,7 @@ it("uses an explicit tap, private POST, partial frames and original audio only",
     method: "POST", cache: "no-store", signal: expect.anything(), headers: { Authorization: "Bearer only-owner" },
   });
   send('{"type":"format","codec":"PCMU","streamId":"private"}\n' + JSON.stringify(frame) + "\n");
-  await screen.findByText(/Connected/);
+  await screen.findByText(/Audio signal received/);
   expect(audio.format).toHaveBeenCalledWith("PCMU", "private");
   expect(audio.play).toHaveBeenCalledWith(frame);
   send('{"type":"end","reason":"done"}\n');
@@ -99,4 +99,14 @@ it("cannot overwrite a later session when stopped during the last playback buffe
   click();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 500)); });
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+it("distinguishes a connected stream from a signal",async()=>{
+  const { click, send } = setup();
+  audio.level.mockReturnValueOnce(0);
+  click();
+  send('{"type":"format","codec":"PCMU","streamId":"private"}\n' + JSON.stringify(frame) + "\n");
+  await screen.findByText(/Connected. Waiting for audio/);
+  expect(screen.queryByText(/Audio signal received/)).toBeNull();
+  click();
 });
