@@ -101,7 +101,7 @@ function Saved({ sichtbar: visible }: { sichtbar: boolean }) {
 export function PremiumToggle() {
   const { t, locale } = useLanguage();
   const { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set } = useRuntime();
-  const on = data?.betrieb.premiumErlaubt ?? true;
+  const on = data?.betrieb?.premiumErlaubt ?? true;
   const candidates = Object.values(data?.premiumKandidaten ?? {});
   const change = data?.modellWechsel ?? [];
   return (
