@@ -26,8 +26,7 @@ was a development state, including the number 1.0.0 in `package.json`.
 - **Quieter dashboard.** The start page shows the question to Lukas and up to three
   prompts from your repositories, connections and open work. The inbox, reports and
   widgets follow below. Conversations stand in the sidebar, and the phone has a
-  floating bar. Lukas looks over the chat bar and takes out his own phone now and then.
-  See [Start page](artifacts/lukas-ui/HOME_WIDGETS.md).
+  floating bar. See [Start page](artifacts/lukas-ui/HOME_WIDGETS.md).
 - **Plugins you recognize.** The page now lists 33 familiar services with an explanation,
   prompts for a new chat and two clear access levels, sorted by what you use. Looking
   something up can run without a question, a change always asks. See [Plugins](artifacts/lukas-ui/PLUGINS.md).
