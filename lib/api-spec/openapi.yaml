@@ -796,19 +796,19 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "betrieb { herzschlagMin, ruhetaktMin }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
+        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
         "401": { description: "Sign-in required" }
     put:
       operationId: updateLukasBetrieb
       tags: [lukas]
-      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. The switch to the strongest connected model for hard tasks is always on and has no setting."
+      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true)."
       security:
         - LukasBearer: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?' }
+            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premiumErlaubt?' }
       responses:
         "200": { description: "Saved settings in GET format" }
         "400": { description: "Invalid value" }

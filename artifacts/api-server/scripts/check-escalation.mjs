@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /*
  * Operational settings: heartbeat/rest limits (lib/operation.ts) and the escalation to the strongest model
- * (lib/lukas-core/src/model/escalation.ts). What matters: - It is always on, but only for real
+ * (lib/lukas-core/src/model/escalation.ts). What matters: - It is on until the operator turns it off, but only for real
  * difficulty signs, and never "down". - A provider the privacy rules refuse is never chosen. - The resting beat is never more quiver than the heartbeat (otherwise ineffective).
  */
 import assert from "node:assert/strict";
@@ -47,7 +47,7 @@ m.setzePremiumKandidaten(k);
 const route = { provider: "openai", model: "gpt-6.3-terra", profile: "general", reason: "test" };
 const severe = { fehlrunden: 2 };
 
-// --- Always active ---
+// --- On without any setting ---
 ok(m.eskalierteRoute(route, { fehlrunden: 1, runde: 3 }) === null, "Leichte Aufgabe: bleibt beim normalen Modell");
 const e = m.eskalierteRoute(route, severe);
 ok(e?.provider === "openai" && e?.model === "gpt-6.3-astra", "Zwei gescheiterte Runden: Wechsel auf Premium desselben Anbieters");
@@ -76,6 +76,15 @@ delete process.env.LUKAS_ROUTE_POLICY;
 m.leereModellWechselProtokoll();
 m.eskalierteRoute(local, severe); m.eskalierteRoute(route, severe);
 
+// --- Turned off in the dashboard ---
+m.setzeBetrieb({ premiumErlaubt: false });
+ok(m.eskalierteRoute(route, severe) === null, "Schalter aus: kein Wechsel, auch nicht bei schweren Aufgaben");
+m.setzeBetrieb({ herzschlagMin: 60 });
+ok(m.eskalierteRoute(route, severe)?.model === "gpt-6.3-astra", "Ohne gespeicherten Schalter: an");
+m.setzeBetrieb({});
+m.leereModellWechselProtokoll();
+m.eskalierteRoute(local, severe); m.eskalierteRoute(route, severe);
+
 // --- Protokoll ---
 const prot = m.modellWechselProtokoll();
 ok(prot.length >= 2, "Jeder Wechsel steht im Protokoll");
@@ -96,15 +105,16 @@ ok(m.eskalierteRoute(route, severe) === null, "Kein Kandidat bekannt: kein Wechs
 
 // - Clean up the operation ---
 const b = m.bereinigeBetrieb({});
-ok(b.herzschlagMin === m.HERZSCHLAG_STANDARD, "Leer: Standard-Herzschlag");
+ok(b.herzschlagMin === m.HERZSCHLAG_STANDARD && b.premiumErlaubt === true, "Leer: Standard-Herzschlag, Premium an");
 const old = m.bereinigeBetrieb({ herzschlagMin: 60, premiumErlaubt: false, anbieterWechselErlaubt: false });
-ok(old.herzschlagMin === 60 && Object.keys(old).length === 2, "Fruehere Schalter in gespeicherten Daten werden ignoriert");
+ok(old.premiumErlaubt === false && !("anbieterWechselErlaubt" in old), "Gespeichertes Aus bleibt aus, der fruehere Anbieter-Schalter faellt weg");
+ok(m.bereinigeBetrieb({ premiumErlaubt: "nein" }).premiumErlaubt === true, "premiumErlaubt nur als echter Wahrheitswert");
 ok(m.bereinigeBetrieb({ herzschlagMin: 1 }).herzschlagMin === 10, "Herzschlag unter 10 min wird auf 10 angehoben");
 ok(m.bereinigeBetrieb({ herzschlagMin: 99999 }).herzschlagMin === 1440, "Herzschlag hoechstens 24 h");
 ok(m.bereinigeBetrieb({ herzschlagMin: 0 }).herzschlagMin === 0, "Herzschlag 0 = aus bleibt erhalten");
 ok(m.bereinigeBetrieb({ herzschlagMin: 120, ruhetaktMin: 30 }).ruhetaktMin === 120, "Ruhetakt nie kuerzer als der Herzschlag");
 ok(m.bereinigeBetrieb({ herzschlagMin: 120, ruhetaktMin: 0 }).ruhetaktMin === 0, "Ruhetakt 0 = nur bei Anlass");
-ok(m.bereinigeBetrieb({ herzschlagMin: 60 }, { herzschlagMin: 30, ruhetaktMin: 300 }).ruhetaktMin === 300, "Teilaenderung behaelt die uebrigen Werte");
+ok(m.bereinigeBetrieb({ herzschlagMin: 60 }, { herzschlagMin: 30, ruhetaktMin: 300, premiumErlaubt: false }).premiumErlaubt === false, "Teilaenderung behaelt die uebrigen Werte");
 ok(!("fremd" in m.bereinigeBetrieb({ fremd: 1 })), "Unbekannte Felder fallen weg");
 
 console.log(`OK — Betrieb & Premium-Eskalation: ${n} Prüfungen`);

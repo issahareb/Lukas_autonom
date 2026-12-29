@@ -2939,6 +2939,7 @@ export const routesSetupWizardMessages = {
   providerNotConnected: (value0: string) => `Anbieter für ${value0} ist nicht verbunden. Schlüssel beim Hoster hinterlegen.`,
   notConnected: "Nicht verbunden",
   expectObject: "Erwartet ein Objekt",
+  mustTrueFalse: (value0: string) => `${value0} muss true oder false sein`,
   mustNumber: (value0: string) => `${value0} muss eine Zahl ab 0 sein`,
   pleaseEnterName: "Bitte gib einen Namen ein.",
   invalidId: "Ungültige ID",

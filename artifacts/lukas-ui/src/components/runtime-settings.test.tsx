@@ -3,12 +3,12 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { HeartbeatSetting, StrongModelNote, type RuntimeAnswer } from "./runtime-settings";
+import { HeartbeatSetting, PremiumToggle, type RuntimeAnswer } from "./runtime-settings";
 import { serverMock } from "@/test/mock-server";
 import { LanguageProvider } from "@/lib/i18n";
 
 function stand(b: Partial<RuntimeAnswer["betrieb"]> = {}, extra: Partial<RuntimeAnswer> = {}): RuntimeAnswer {
-  const runtime = { herzschlagMin: 270, ruhetaktMin: 270, ...b };
+  const runtime = { herzschlagMin: 270, ruhetaktMin: 270, premiumErlaubt: true, ...b };
   return {
     betrieb: runtime,
     herzschlag: { minuten: runtime.herzschlagMin, quelle: "dashboard" },
@@ -28,16 +28,20 @@ function server(start: RuntimeAnswer) {
   });
 }
 
-describe("Strongest model", () => {
-  it("names the models and the last switches, without anything to turn off", async () => {
+describe("Premium models", () => {
+  it("is on, names the models and the last switches, and can be turned off", async () => {
     const change = [{ zeit: new Date().toISOString(), von: "local:llama-4", nach: "openai:gpt-6.3-astra", grund: "2 Runden in Folge gescheitert", anbieterGewechselt: true }];
     const calls = server(stand({}, { modellWechsel: change }));
-    render(<StrongModelNote />);
+    render(<PremiumToggle />);
     expect(await screen.findByText("Verfügbar: gpt-6.3-astra")).toBeInTheDocument();
     expect(screen.getByText(/Letzte Modellwechsel \(1\)/)).toBeInTheDocument();
     expect(screen.getByText(/local:llama-4 → openai:gpt-6.3-astra \(anderer Anbieter\)/)).toBeInTheDocument();
-    expect(screen.queryByRole("switch")).toBeNull();
-    expect(calls.some((r) => r.methode === "PUT")).toBe(false);
+    const toggle = screen.getByRole("switch", { name: "Premium-Modelle für schwere Aufgaben" });
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    expect(calls.filter((r) => r.methode === "PUT").map((r) => r.body)).toEqual([{ premiumErlaubt: false }]);
+    expect(screen.queryByText("Verfügbar: gpt-6.3-astra")).toBeNull();
   });
 });
 

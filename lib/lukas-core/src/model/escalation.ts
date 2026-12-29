@@ -6,7 +6,7 @@ import { checkRoute } from "./route-policy";
 import { tier, version, type AutoCatalog } from "./auto-selection";
 
 /*
- * Escalation to the strongest model, always active. The automatic choice never takes a premium model
+ * Escalation to the strongest model, on unless the operator turns it off in the dashboard. The automatic choice never takes a premium model
  * (Astra, Fable, Ultra, Deep Think ...): they cost many times over. The normal model does not manage
  * some tasks though: it fails round after round on the same tools, breaks off unfinished or rotates
  * in circles for a long time. Then Lukas switches to the strongest model by itself, only for the rest
@@ -19,6 +19,12 @@ import { tier, version, type AutoCatalog } from "./auto-selection";
  */
 
 let candidates: Partial<Record<LukasProvider, string>> = {};
+
+let allowed = true;
+/** Only a deliberate "false" turns it off. */
+export function setEscalationAllowed(value: unknown): void {
+  allowed = value !== false;
+}
 
 export type ModelSwitch = { zeit: string; von: string; nach: string; grund: string; anbieterGewechselt: boolean };
 const LOG_MAX = 100;
@@ -116,9 +122,10 @@ function permitted(route: ModelRoute, category: string): boolean {
 
 /**
  * Strongest permitted route for a hard-looking task. The own provider comes first (same tool format,
- * same cache), then the other connected ones. null: no reason, already premium or nothing stronger.
+ * same cache), then the other connected ones. null: turned off, no reason, already premium or nothing stronger.
  */
 export function escalatedRoute(route: ModelRoute, s: Difficulty, category = "sonstige"): ModelRoute | null {
+  if (!allowed) return null;
   const reasonValue = escalationReason(s);
   if (!reasonValue) return null;
   const now = tier(route.model);
@@ -141,6 +148,7 @@ export function escalatedRoute(route: ModelRoute, s: Difficulty, category = "son
 }
 
 // Preserve the existing module API for consumers.
+export { setEscalationAllowed as setzeEskalationErlaubt };
 export type { ModelSwitch as ModellWechsel };
 export { modelSwitchLog as modellWechselProtokoll };
 export { atModelSwitch as beiModellWechsel };

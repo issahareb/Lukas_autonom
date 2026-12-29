@@ -373,7 +373,7 @@ export const EN: Record<string, string> = {
   "Speichern fehlgeschlagen": "Saving failed",
 
   // Operation: Premium & Heartbeat
-  "Stärkstes Modell für schwere Aufgaben": "Strongest model for hard tasks",
+  "Premium-Modelle für schwere Aufgaben": "Premium models for hard tasks",
   "Kommt eine Aufgabe nicht voran, wechselt Lukas bis zu ihrem Ende auf das stärkste verbundene Modell. Es kostet ein Vielfaches.":
     "If a task gets stuck, Lukas switches to the strongest connected model until it is done. That model costs several times as much.",
   "Verfügbar: {modelle}": "Available: {modelle}",

@@ -30,7 +30,7 @@ Without a choice in the dashboard, Lukas does not take a permanently registered 
 
 Premium models (Astra, Fable, Ultra, Deep Think) are never the starting choice. Preview and experimental models are used only when a level has nothing stable.
 
-For hard tasks Lukas switches to the strongest connected model for the rest of that task: after two failed rounds in a row, after an unfinished answer, or from round 25. This is always on and has no setting. The provider of the normal model comes first. If it has nothing stronger, the next connected provider takes over, so task data can reach every provider you connect. `LUKAS_MODEL_PRIVACY` and `LUKAS_ROUTE_POLICY` still apply, and a model chosen by hand in the chat stays. Background work keeps to its budget.
+For hard tasks Lukas switches to the strongest connected model for the rest of that task: after two failed rounds in a row, after an unfinished answer, or from round 25. This is on by default and can be turned off in the settings under the model choice. The provider of the normal model comes first. If it has nothing stronger, the next connected provider takes over, so task data can reach every provider you connect. `LUKAS_MODEL_PRIVACY` and `LUKAS_ROUTE_POLICY` still apply, and a model chosen by hand in the chat stays. Background work keeps to its budget.
 
 If a model finishes without text or a tool call, Lukas asks it once more. A second empty answer is reported as an error. The dashboard and the completion of the setup assistant show which model is automatically selected (Rules: `lib/lukas-core/src/model/auto-selection.ts` ).
 

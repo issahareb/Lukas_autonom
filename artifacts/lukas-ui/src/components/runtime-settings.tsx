@@ -4,6 +4,7 @@ import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { Check, HeartPulse, Loader2, Rocket, Zap } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { Error as ErrorValue } from "@/components/page";
 import { api } from "@/lib/lukas-api";
 import { useLanguage, useT } from "@/lib/i18n";
@@ -17,7 +18,7 @@ import { BUDGET_CHANGED } from "@/components/work-budget";
  */
 export type RuntimeAnswer = {
   autonomousSpending?: "missing" | "exhausted" | "unavailable" | "local" | "available";
-  betrieb: { herzschlagMin: number; ruhetaktMin: number; };
+  betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
   ruhetakt: { minuten: number; quelle: "variable" | "dashboard" };
   premiumKandidaten: Record<string, string>;
@@ -96,21 +97,22 @@ function Saved({ sichtbar: visible }: { sichtbar: boolean }) {
   );
 }
 
-/** Under the model selection: which model takes over hard tasks, and when that happened last. */
-export function StrongModelNote() {
+/** Under the model selection: may the strongest model take over hard tasks, and when did it last. */
+export function PremiumToggle() {
   const { t, locale } = useLanguage();
-  const { daten: data, fehler: error } = useRuntime();
+  const { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set } = useRuntime();
+  const on = data?.betrieb.premiumErlaubt ?? true;
   const candidates = Object.values(data?.premiumKandidaten ?? {});
   const change = data?.modellWechsel ?? [];
   return (
     <div className="mt-5 flex items-start gap-3 border-t border-border/60 pt-4">
       <Rocket size={18} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <p className="font-medium">{t("Strongest model for hard tasks")}</p>
+        <label htmlFor="premium-schalter" className="font-medium">{t("Premium models for hard tasks")}</label>
         <p className="text-sm text-muted-foreground">
           {t("If a task gets stuck, Lukas switches to the strongest connected model until it is done. That model costs several times as much.")}
         </p>
-        {candidates.length > 0 && <p className="mt-2 text-sm [overflow-wrap:anywhere]">{t("Available: {modelle}", { modelle: candidates.map((c) => c.slice(c.indexOf(":") + 1)).join(", ") })}</p>}
+        {on && candidates.length > 0 && <p className="mt-2 text-sm [overflow-wrap:anywhere]">{t("Available: {modelle}", { modelle: candidates.map((c) => c.slice(c.indexOf(":") + 1)).join(", ") })}</p>}
         {change.length > 0 && (
           <details className="mt-3 text-sm">
             <summary className="cursor-pointer text-muted-foreground">{t("Recent model switches ({anzahl})", { anzahl: String(change.length) })}</summary>
@@ -125,6 +127,12 @@ export function StrongModelNote() {
           </details>
         )}
         {error && <ErrorValue text={error} />}
+      </div>
+      <div className="flex items-center gap-2">
+        <Saved sichtbar={saved === "premium"} />
+        {saving === "premium" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+        <Switch id="premium-schalter" checked={on} disabled={!data || saving === "premium"}
+          onCheckedChange={(v) => void set("premium", { premiumErlaubt: v })} />
       </div>
     </div>
   );
