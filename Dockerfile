@@ -8,6 +8,7 @@
 # DATABASE_URL — AI providers and models are then selected in the dashboard.
 
 FROM node:22-bookworm-slim AS build
+ARG VITE_PRIVATE_STUDIO=0
 ARG SOURCE_COMMIT
 ARG LUKAS_SOURCE_URL
 ARG LUKAS_REQUIRE_PINNED_SOURCE

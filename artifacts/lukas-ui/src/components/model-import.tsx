@@ -11,12 +11,6 @@ import {
 import { useLanguage } from "@/lib/i18n";
 import { api } from "@/lib/lukas-api";
 
-export function modelCommand(input: string) {
-  return (
-    /^\/(?:modell|model)(?:\s+([\s\S]*))?$/i.exec(input.trim())?.[1]?.trim() ??
-    (/^\/(?:modell|model)$/i.test(input.trim()) ? "" : null)
-  );
-}
 function validLink(value: unknown): value is string {
   return (
     typeof value === "string" &&

@@ -979,6 +979,12 @@ it("keeps a model install command out of the conversation",async()=>{
   await user.click(screen.getByRole("button",{name:'Erstes Gespräch'}));
   const field=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
   await user.type(field,"/modell https://huggingface.co/demo/test{Enter}");
-  expect(await screen.findByLabelText("Modell-URL")).toHaveValue("https://huggingface.co/demo/test");
+  if (import.meta.env.VITE_PRIVATE_STUDIO === "1") {
+    expect(await screen.findByLabelText("Modell-URL")).toHaveValue("https://huggingface.co/demo/test");
+  } else {
+    expect(await screen.findByText(/Dieser Befehl ist nicht verfügbar/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Modell-URL")).toBeNull();
+    expect(field).toHaveValue("/modell https://huggingface.co/demo/test");
+  }
   expect(sent).toHaveLength(0);
 });

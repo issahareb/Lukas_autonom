@@ -72,7 +72,7 @@ finally:
 `,
   ],
   {
-    env: { PATH: process.env.PATH },
+    env: { PATH: process.env.PATH, TMPDIR: process.env.TMPDIR },
     cwd: import.meta.dirname,
     stdio: ["pipe", "pipe", "inherit"],
     timeout: 10000,

@@ -54,6 +54,13 @@ const cases = [
 ];
 
 let errorValue = 0;
+for (const [type, models] of Object.entries(HIGGSFIELD_MODELS)) {
+  for (const { id, name } of models) {
+    if (!name?.trim() || higgsfieldMediaType(id) !== type || resolveHiggsfieldModel(type, id) !== id) {
+      throw new Error("Invalid Studio entry: " + id);
+    }
+  }
+}
 for (const [type, input, expected] of cases) {
   const is = type === "typ" ? higgsfieldMediaType(input) : resolveHiggsfieldModel(type, input);
   if (is !== expected) {

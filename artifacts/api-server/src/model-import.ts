@@ -114,9 +114,9 @@ export function modelImport(allowed = policy, clock = Date.now) {
     // Without a fixed key only a logged-in owner can opt into a temporary pairing.
     if (
       !owner ||
-      (mode !== undefined && mode !== "1") ||
+      mode !== "1" ||
       (fixed !== undefined &&
-        (mode !== "1" || !/^[a-f0-9]{64}$/.test(fixed) || fixed === owner))
+        (!/^[a-f0-9]{64}$/.test(fixed) || fixed === owner))
     )
       return void res.sendStatus(503);
     if (paired && clock() >= until) reset();
