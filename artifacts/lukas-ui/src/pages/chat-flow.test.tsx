@@ -456,6 +456,18 @@ describe("Real chat site: navigation and input",()=>{
     expect(screen.getByRole('button',{name:'Gute Antwort'})).toBeVisible();
   });
 
+  it("shows what Lukas noted from a message once and keeps it when the saved message arrives",async()=>{
+    const {p,view,closeValue}=await streamingChat();
+    await act(async()=>{
+      p({savedMessageId:9}); p({korrektur:{id:4,note:'Zu lang',mode:'recent',revision:0,createdAt:new Date().toISOString()}});
+    });
+    expect(screen.getByText('Für alle Antworten gemerkt')).toBeVisible();
+    await act(async()=>{ p({content:'Kurz.'}); p({done:true}); closeValue(); });
+    state.messages=[{id:9,role:'user',content:'Worauf läufst du?',createdAt:new Date().toISOString()},{id:10,role:'assistant',content:'Kurz.',createdAt:new Date().toISOString()}];
+    view.rerender(<Chat/>);
+    expect(screen.getAllByText('Für alle Antworten gemerkt')).toHaveLength(1);
+  });
+
   it("preserves pending notes, drops a superseded draft and cancels pending updates on stop",async()=>{
     const {p,user}=await streamingChat();
     await act(async()=>{ p({delta:'Eine Notiz'}); p({zwischen:true}); p({delta:'Alter Text'}); p({neustart:true}); });

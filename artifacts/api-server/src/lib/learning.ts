@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { RATING } from "./experience-kind";
 import { prepareMemoryQuery } from "./memory-relevance";
+import { typedCorrection } from "./typed-corrections";
 import { projectsInText } from "./project-aliases";
 import { cleanKnowledge, privateKnowledgeAllowed } from "@workspace/lukas-core/agent/knowledge-privacy";
 import { libLearningMessages as localizedCopy } from "../locales/de";
@@ -234,8 +235,7 @@ function currentCorrections() {
     sql`EXISTS (
       SELECT 1 FROM lukas_messages AS reply
       WHERE reply.conversation_id = ${experiencesTable.conversationId}
-        AND reply.role = 'assistant'
-        AND ${experiencesTable.kontext} = 'nachricht:' || reply.id::text
+        AND ${experiencesTable.kontext} = CASE reply.role WHEN 'assistant' THEN 'nachricht:' WHEN 'user' THEN 'eingabe:' END || reply.id::text
     )`,
     sql`NOT EXISTS (
       SELECT 1 FROM lukas_erfahrungen AS later
@@ -251,6 +251,24 @@ function currentCorrections() {
 function correctionNote(text: string): string {
   return cleanKnowledge(text.normalize("NFC").replace(/\s+/gu, " ").trim())
     .slice(0, 300).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+/**
+ * A correction typed in the chat counts like a thumbs-down with a note. It hangs on the operator's own
+ * message, so rating a reply later does not remove it. Returns what was stored, for the chat to show.
+ */
+export async function recordTypedCorrection(input: { conversationId: number; messageId: number; content: string }) {
+  if (!privateKnowledgeAllowed()) return null;
+  const found = typedCorrection(input.content);
+  const note = found ? correctionNote(found.note) : "";
+  if (!found || !note) return null;
+  const same = (await listReplyCorrections()).corrections.find(row => row.mode !== "paused" && row.note.toLowerCase() === note.toLowerCase());
+  if (same) return same;
+  const [row] = await db.insert(experiencesTable).values({
+    werkzeug: RATING, kontext: `eingabe:${input.messageId}`, gelungen: false, grund: note,
+    conversationId: input.conversationId, recallMode: found.mode,
+  }).returning(correctionFields());
+  return row ? publicCorrection(row) : null;
 }
 
 export type CorrectionMode = "recent" | "topic" | "paused";

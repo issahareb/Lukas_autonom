@@ -11,6 +11,7 @@ import {
   useGetAnthropicConversation,
   getListAnthropicConversationsQueryKey,
   getGetAnthropicConversationQueryKey,
+  type ReplyCorrection,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ import { useReportLukasState } from "@/lib/lukas-state";
 import { expressionFromSteps, type Expression } from "@/lib/expression";
 import "./chat.css";
 import { BrowserCard } from "@/components/browser-card";
+import { LearnedNote, learnedFrom } from "@/components/learned-note";
 import { NewAccountCard } from "@/components/new-account-card";
 import { newAccountFromSteps } from "@/lib/wallet";
 import { browserSession, handoverFromSteps, lastSession } from "@/lib/browser-view";
@@ -143,6 +145,7 @@ export default function Chat() {
   useReportLukasState("chat", streaming ? "thinking" : "idle");
   const [streamContent, setStreamContent] = useState("");
   // Keep the verified reply visible between "done" and the conversation refetch.
+  const [learned, setLearned] = useState<{ messageId?: number; row: ReplyCorrection } | null>(null);
   const [finishedTurn, setFinishedTurn] = useState<{
     conversation: number; userId: number; prompt: string; answer: string;
   } | null>(null);
@@ -369,6 +372,7 @@ export default function Chat() {
       clearHandoff(transfer.id); setHandoff(null);
     }
     setFinishedTurn(null);
+    setLearned(null);
     setActiveId(id); setInput(readDraft(id));
     setPending([]); setUploadError(null); setStreamError(null);
     setLiveSteps([]); setPendingOnLateArrival(false); setNavigationError(null);
@@ -545,6 +549,7 @@ export default function Chat() {
     // Files in the message bar belong to the next message, not to an approval.
     if (!approvalId) setPending([]);
     setFinishedTurn(null);
+    setLearned(null);
     setOptimisticMsg(msg);
     if (approvalId === undefined && !questionId) react(text);
     setVideoProgress("");
@@ -638,6 +643,8 @@ export default function Chat() {
             savedUserId = parsed.savedMessageId;
             expectedReply.current = { chat: activeId, user: parsed.savedMessageId };
           }
+          const noted = learnedFrom(parsed.korrektur);
+          if (noted) setLearned({ messageId: savedUserId, row: noted });
           // Only presentation is batched. Confirmations and tool events stay immediate.
           if (typeof parsed.videoProgress === 'string') setVideoProgress(parsed.videoProgress);
           if (parsed.runde) {
@@ -879,6 +886,7 @@ export default function Chat() {
   const browser = handover?.sitzung ?? (streaming ? browserSession(liveTool) ?? lastSession(liveSteps) : lastSession(lastSteps));
   const face = faceOverride?.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
   const lukasMood = voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : input.trim() ? "listening" : "idle";
+  const learnedNote = learned && <LearnedNote row={learned.row} onChange={row => setLearned({ ...learned, row })} />;
   const isMobile = useIsMobile();
   const showList = !isMobile || activeId === null;
   const showChat = !isMobile || activeId !== null;
@@ -993,6 +1001,7 @@ export default function Chat() {
                             </div>
                           )}
                         </Bubble>
+                        {own && learned?.messageId === m.id && learnedNote}
                         {approvalCards(approvalsUntil(before ? new Date(before.createdAt).getTime() : 0, new Date(m.createdAt).getTime()))}
                         </Fragment>
                       );
@@ -1010,6 +1019,7 @@ export default function Chat() {
                         <OwnText text={optimisticMsg} />
                       </Bubble>
                     )}
+                    {optimisticMsg && !allMessages.some(m => m.id === learned?.messageId) && learnedNote}
 
                     {streaming && (
                       <Bubble own={false}>
