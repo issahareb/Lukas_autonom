@@ -18,7 +18,13 @@ if (!process.argv[2]) {
   const url = privateUrl(process.env.DATABASE_URL);
   isolate();
   const calls = [];
-  let open = 0, peak = 0;
+  // Keep the accepted calls outstanding until every contender has either
+  // reached the receiver or failed admission. A sleep lets fast settlements
+  // release credit while other clients are still establishing connections.
+  let open = 0, peak = 0, rejected = 0, release, allDecided;
+  const gate = new Promise(resolve => { release = resolve; });
+  const decisions = new Promise(resolve => { allDecided = resolve; });
+  const checkGate = () => { if (open + rejected === 12) allDecided(); };
   const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
@@ -29,7 +35,8 @@ if (!process.argv[2]) {
     if (request.model === "lost") return req.socket.destroy();
     if (request.model === "slow") {
       peak = Math.max(peak, ++open);
-      await new Promise(done => setTimeout(done, 150));
+      checkGate();
+      await gate;
       open--;
     }
     res.setHeader("Content-Type", "application/json");
@@ -141,7 +148,22 @@ if (!process.argv[2]) {
     await pool.query("TRUNCATE lukas_work_charges");
     await save({ monthlyUsd: 0.35, rates });
     const attempts = calls.length;
-    const results = await Promise.allSettled(Array.from({ length: 12 }, () => call("autonomie", "slow")));
+    const pending = Array.from({ length: 12 }, () => call("autonomie", "slow").catch(error => {
+      rejected++;
+      checkGate();
+      throw error;
+    }));
+    const settled = Promise.allSettled(pending);
+    let timer;
+    try {
+      await Promise.race([decisions, new Promise((_,reject) => {
+        timer=setTimeout(()=>reject(Error("Not all budget attempts reached a decision")),5000);
+      })]);
+      const holds = await rows("SELECT count(*)::int AS n, sum(held_microusd)::int AS held FROM lukas_work_charges");
+      assert.equal(holds[0].n,3);
+      assert(holds[0].held > 300000 && holds[0].held <= 350000);
+    } finally { clearTimeout(timer); release(); }
+    const results = await settled;
     const accepted = results.filter(r => r.status === "fulfilled").length;
     assert.ok(one.heldMicros > 100_000 && one.heldMicros < 117_000);
     assert.equal(accepted, 3, "Three holds fit into the amount");
