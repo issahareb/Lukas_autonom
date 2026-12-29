@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { apiMessage } from "@/lib/api-message";
 import { useT, useLanguage } from "@/lib/i18n";
-import { useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback } from "react";
 import {
   useGenerateHiggsfieldPrompt,
   useGenerateMedia,
@@ -33,14 +33,13 @@ import {
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
-import { PodStudio, initialPod } from "@/components/pod-studio";
-import { ModelImport } from "@/components/model-import";
+import { PrivateStudio } from "@/components/private-studio";
 import { PageHeader } from "@/components/page-header";
 import { Error as ErrorValue } from "@/components/page";
 
 type MediaType = "image" | "video";
 type Step = "vision" | "prompt" | "generating" | "done";
-type CatalogModel = { id: string; wofuer: string };
+type CatalogModel = { id: string; name?: string; wofuer: string };
 
 interface GeneratedPromptData {
   prompt: string;
@@ -139,23 +138,28 @@ function JobCard({ job }: { job: { id: number; requestId?: string | null; status
 }
 
 export default function Studio() {
-  const [direct, setDirect] = useState(() => !!initialPod());
-  const [cloudOpened, setCloudOpened] = useState(!direct);
-  const de = useLanguage().sprache === "de";
+  const [direct, setDirect] = useState(false);
+  const { sprache } = useLanguage();
+  if (!PrivateStudio) return <CloudStudio />;
   return <>
     {direct && <div className="studio-links flex min-w-0 flex-col lg:h-full">
       <PageHeader title="Studio" />
       <ScrollArea className="lg:flex-1">
-        <div className="max-w-2xl py-5"><PodStudio onCloud={() => { setCloudOpened(true); setDirect(false); }} /></div>
+        <div className="max-w-2xl py-5">
+          <Suspense fallback={<Loader2 className="animate-spin" />}>
+            <PrivateStudio onCloud={() => setDirect(false)} />
+          </Suspense>
+        </div>
       </ScrollArea>
     </div>}
-    {cloudOpened && <div style={{ display: direct ? "none" : "contents" }}>
-      <CloudStudio openPod={() => setDirect(true)} podLabel={de ? "Bildstudio auf RunPod" : "RunPod image studio"} />
-    </div>}
+    <div style={{ display: direct ? "none" : "contents" }}>
+      <CloudStudio openPod={() => setDirect(true)}
+        podLabel={sprache === "de" ? "Privates Bildstudio" : "Private image studio"} />
+    </div>
   </>;
 }
 
-function CloudStudio({ openPod, podLabel }: { openPod: () => void; podLabel: string }) {
+function CloudStudio({ openPod, podLabel }: { openPod?: () => void; podLabel?: string }) {
   const t = useT();
   const qc = useQueryClient();
   const [step, setStep] = useState<Step>("vision");
@@ -200,7 +204,7 @@ function CloudStudio({ openPod, podLabel }: { openPod: () => void; podLabel: str
         for (const type of ["image", "video"]) {
           const list = data?.[type];
           if (!Array.isArray(list) ||
-              list.some(m => typeof m?.id !== "string" || !m.id.trim() || typeof m.wofuer !== "string") ||
+              list.some(m => typeof m?.id !== "string" || !m.id.trim() || typeof m.wofuer !== "string" || (m.name !== undefined && typeof m.name !== "string")) ||
               new Set(list.map(m => m.id)).size !== list.length) throw Error();
         }
         if (!controller.signal.aborted) {
@@ -304,7 +308,7 @@ function CloudStudio({ openPod, podLabel }: { openPod: () => void; podLabel: str
 
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
-            <div className="flex flex-wrap gap-2"><Button type="button" onClick={openPod}><Image className="size-4" />{podLabel}</Button><ModelImport /></div>
+            {openPod && <div><Button type="button" onClick={openPod}><Image className="size-4" />{podLabel}</Button></div>}
             <a className="inline-flex items-center gap-2 text-sm underline" href={import.meta.env.BASE_URL+"plugins?app=higgsfield"}>Higgsfield · {t("Manage connection")} <ExternalLink size={15}/></a>
             {catalogError && <>
               <ErrorValue text={t("Could not load the model catalog. Your draft is still here.")} />
@@ -330,6 +334,12 @@ function CloudStudio({ openPod, podLabel }: { openPod: () => void; podLabel: str
                     <Film className="w-4 h-4" /> Video
                   </button>
                 </div>
+
+                {models.length > 0 && (
+                  <p className="text-sm text-muted-foreground break-words">
+                    {models.map(m => m.name || m.id).join(" · ")}
+                  </p>
+                )}
 
                 <div className="space-y-2">
                   <label className="text-xs text-muted-foreground">{t("Your idea")}</label>
@@ -393,7 +403,7 @@ function CloudStudio({ openPod, podLabel }: { openPod: () => void; podLabel: str
                     <label className="text-xs text-muted-foreground">{t("Prompt (editable)")}</label>
                     {chosenModel !== generatedPrompt.suggestedModel && (
                       <Badge variant="outline" className="text-xs">
-                        {t("Lukas suggested")} {generatedPrompt.suggestedModel}
+                        {t("Lukas suggested")} {models.find(m => m.id === generatedPrompt.suggestedModel)?.name || generatedPrompt.suggestedModel}
                       </Badge>
                     )}
                   </div>
@@ -425,7 +435,7 @@ function CloudStudio({ openPod, podLabel }: { openPod: () => void; podLabel: str
                       {!knownModel && <option value="" disabled>{t("Choose an available model")}</option>}
                       {models.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.id} — {m.wofuer}
+                          {m.name || m.id} — {m.wofuer}
                         </option>
                       ))}
                     </select>

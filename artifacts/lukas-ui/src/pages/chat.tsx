@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { ModelImport, modelCommand } from "@/components/model-import";
+import { modelCommand } from "@/lib/studio-command";
+import { PrivateImport } from "@/components/private-studio";
 import { apiMessage } from "@/lib/api-message";
 import { activeLanguage, useLanguage } from "@/lib/i18n";
 import { chatTime, relativeDay } from "@/lib/chat-time";
@@ -817,6 +818,10 @@ export default function Chat() {
   const submitComposer = () => {
     const model = modelCommand(input);
     if (model !== null) {
+      if (!PrivateImport) {
+        setUploadError(t("This command is unavailable. Nothing was sent."));
+        return;
+      }
       setModelLink(model);
       setInput("");
       return;
@@ -876,7 +881,7 @@ export default function Chat() {
 
   return (
     <div className="chat-page" data-chat-view={activeId ? "thread" : "list"}>
-      {modelLink !== null && <ModelImport initial={modelLink} onDismiss={() => setModelLink(null)} />}
+      {PrivateImport && modelLink !== null && <PrivateImport initial={modelLink} onDismiss={() => setModelLink(null)} />}
       {navigationError && <div role="alert" className="p-3 text-sm">{navigationError}<button type="button" onClick={() => { handoffStarted.current = false; window.location.reload(); }}>{t("Try again #2")}</button></div>}
       <div className="chat-workspace">
         {listOnly ? (

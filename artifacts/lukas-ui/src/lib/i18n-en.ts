@@ -1876,6 +1876,7 @@ export const EN: Record<string, string> = {
   "Lukas wollte": "Lukas suggested",
   "Was vermieden werden soll": "What to avoid",
   "Modell": "Model",
+  "Dieser Befehl ist nicht verfügbar. Es wurde nichts gesendet.": "This command is unavailable. Nothing was sent.",
   "Bitte verfügbares Modell wählen": "Choose an available model",
   " (Hochkant, TikTok/Reels)": " (portrait, TikTok/Reels)",
   " (Quer)": " (landscape)",

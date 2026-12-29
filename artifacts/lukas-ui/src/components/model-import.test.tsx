@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi, afterEach } from "vitest";
-import { ModelImport, modelCommand, podCommand } from "./model-import";
+import { modelCommand } from "@/lib/studio-command";
+import { ModelImport, podCommand } from "./model-import";
 afterEach(() => vi.unstubAllGlobals());
 const link = "https://huggingface.co/example/cube";
 it("only intercepts explicit local model commands", () => {

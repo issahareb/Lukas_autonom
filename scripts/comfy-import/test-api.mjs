@@ -89,6 +89,25 @@ test("disabled by default", async () => {
     process.env.COMFY_IMPORT_ENABLED = "1";
   }
 });
+test("temporary and managed access both require an explicit operator opt-in", async () => {
+  try {
+    for (const key of [token, undefined]) {
+      if (key) process.env.COMFY_IMPORT_TOKEN = key;
+      else delete process.env.COMFY_IMPORT_TOKEN;
+      for (const mode of [undefined, "0", "true", ""]) {
+        if (mode === undefined) delete process.env.COMFY_IMPORT_ENABLED;
+        else process.env.COMFY_IMPORT_ENABLED = mode;
+        const {user, pod} = setup();
+        assert.equal((await user("pair", { fingerprint: secret(), confirm: true })).status, 503);
+        assert.equal((await user("inspect", { link })).status, 503);
+        assert.equal((await pod("poll")).status, 503);
+      }
+    }
+  } finally {
+    process.env.COMFY_IMPORT_TOKEN = token;
+    process.env.COMFY_IMPORT_ENABLED = "1";
+  }
+});
 test("private mode and policy block new work", async () => {
   const { user, pod, stop } = setup();
   await pod("poll");
@@ -187,7 +206,7 @@ test("temporary binding requires owner opt-in and accepts proof only from paired
     .update("lukas/comfy/pairing/v1")
     .digest("hex");
   delete process.env.COMFY_IMPORT_TOKEN;
-  delete process.env.COMFY_IMPORT_ENABLED;
+  process.env.COMFY_IMPORT_ENABLED = "1";
   try {
     const { user, pod, send, tick } = setup();
     assert.equal((await pod("poll")).status, 401);
@@ -265,7 +284,7 @@ test("worker pairing matches the Pod and cannot reuse the owner's credential", a
       { input: v, encoding: "utf8" },
     ).trim();
   delete process.env.COMFY_IMPORT_TOKEN;
-  delete process.env.COMFY_IMPORT_ENABLED;
+  process.env.COMFY_IMPORT_ENABLED = "1";
   try {
     const { user, pod, send } = setup();
     await user("pair", { fingerprint: fingerprint(owner), confirm: true });

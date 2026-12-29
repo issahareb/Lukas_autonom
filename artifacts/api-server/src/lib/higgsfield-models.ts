@@ -18,19 +18,19 @@ export type HiggsfieldMediaType = "image" | "video";
 /** Models from the MCP catalogue, with the what set from the server description. */
 export const HIGGSFIELD_MODELS: Record<
   HiggsfieldMediaType,
-  Array<{ id: string; wofuer: string }>
+  Array<{ id: string; name: string; wofuer: string }>
 > = {
   image: [
-    { id: "soul_2", wofuer: "Portraits, Fashion, UGC, Editorial, Charakter-Referenzen" },
-    { id: "nano_banana_pro", wofuer: localizedCopy.wofuerImageKImagesTextThemDiagrams },
-    { id: "marketing_studio_image", wofuer: "Werbung, Produktbilder, Commercial" },
-    { id: "soul_cast", wofuer: "Charakter/Avatar rein aus Text" },
+    { id: "soul_2", name: "Soul 2", wofuer: "Portraits, Fashion, UGC, Editorial, Charakter-Referenzen" },
+    { id: "nano_banana_pro", name: "Nano Banana Pro", wofuer: localizedCopy.wofuerImageKImagesTextThemDiagrams },
+    { id: "marketing_studio_image", name: "Marketing Studio Image", wofuer: "Werbung, Produktbilder, Commercial" },
+    { id: "soul_cast", name: "Soul Cast", wofuer: "Charakter/Avatar rein aus Text" },
   ],
   video: [
-    { id: "seedance_2_5", wofuer: localizedCopy.wofuerVideoStandardTextVideoReferenceConsistency },
-    { id: "kling3_0", wofuer: "mehrere Einstellungen, Ton, Motion Transfer" },
-    { id: "minimax_h3", wofuer: "2K, Keyframes, Bild-/Video-/Audio-Referenzen" },
-    { id: "marketing_studio_video", wofuer: localizedCopy.wofuerVideoAdvertisingProductVideos },
+    { id: "seedance_2_5", name: "Seedance 2.5", wofuer: localizedCopy.wofuerVideoStandardTextVideoReferenceConsistency },
+    { id: "kling3_0", name: "Kling 3.0", wofuer: "mehrere Einstellungen, Ton, Motion Transfer" },
+    { id: "minimax_h3", name: "MiniMax H3", wofuer: "2K, Keyframes, Bild-/Video-/Audio-Referenzen" },
+    { id: "marketing_studio_video", name: "Marketing Studio Video", wofuer: localizedCopy.wofuerVideoAdvertisingProductVideos },
   ],
 };
 
