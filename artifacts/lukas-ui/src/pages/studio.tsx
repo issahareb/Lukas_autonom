@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
+import { ModelImport } from "@/components/model-import";
 import { PageHeader } from "@/components/page-header";
 import { Error as ErrorValue } from "@/components/page";
 
@@ -286,6 +287,7 @@ export default function Studio() {
 
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
+            <div><ModelImport /></div>
             <a className="inline-flex items-center gap-2 text-sm underline" href={import.meta.env.BASE_URL+"plugins?app=higgsfield"}>Higgsfield · {t("Manage connection")} <ExternalLink size={15}/></a>
             {catalogError && <>
               <ErrorValue text={t("Could not load the model catalog. Your draft is still here.")} />

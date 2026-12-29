@@ -960,3 +960,13 @@ describe("Private media actions in the composer", () => {
     });
   });
 });
+
+it("keeps a model install command out of the conversation",async()=>{
+  const user=userEvent.setup();
+  render(<Chat/>);
+  await user.click(screen.getByRole("button",{name:/^Erstes Gespräch\s*Begonnen/}));
+  const field=screen.getByRole("textbox",{name:"Nachricht an Lukas"});
+  await user.type(field,"/modell https://huggingface.co/demo/test{Enter}");
+  expect(await screen.findByLabelText("Modell-URL")).toHaveValue("https://huggingface.co/demo/test");
+  expect(sent).toHaveLength(0);
+});
