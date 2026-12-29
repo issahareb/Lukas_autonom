@@ -27,6 +27,8 @@ Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max 
 
 **Fraunhofer FIT und andere Prüfstellen** · [Prüfvorschlag als PDF auf Deutsch](docs/evaluation/LUKAS-Evaluation-DE.pdf) · [English PDF](docs/evaluation/LUKAS-Evaluation-EN.pdf)
 
+**[Direkt mit der Prüfung beginnen](docs/evaluation/START.de.md)** · Kurztest ohne Schlüssel oder Modell · [Zwölf Aufgaben für Testpersonen](docs/evaluation/USER-STUDY.de.md)
+
 **Technische Prüfer** · [Prüfkit mit Protokollen und leeren Bewertungsbögen](https://raw.githubusercontent.com/issahareb/Lukas_autonom/326c6d365f605479994154a3cdb0fce80672096c/LUKAS-Review-Kit.zip) · [Prüfablauf und Grenzen](docs/evaluation/README.de.md)
 
 **Pilotbetriebe** · [Mit Zeitaufwand, Fehlern und Kosten den betrieblichen Nutzen prüfen](docs/engineering/BUSINESS-PILOT.md)

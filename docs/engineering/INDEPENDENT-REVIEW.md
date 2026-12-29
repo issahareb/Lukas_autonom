@@ -223,7 +223,9 @@ The implementation team cannot sign off its own independent review.
 | Disaster recovery | Isolated recovery workflow and OFFLINE-RECOVERY.md | Source removed before restore. All records match. Recovery remains isolated. |
 
 Run these extra tests after the build against a private local PostgreSQL test
-server as described above. No service credentials are required.
+server as described above. No service credentials are required. Run the last
+command with an unprivileged account because it creates its own clusters and
+PostgreSQL refuses to start as root.
 
 ```sh
 p=artifacts/api-server/bench/regression

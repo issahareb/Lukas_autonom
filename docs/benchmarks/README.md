@@ -138,6 +138,24 @@ and recovery, use the [separate Enterprise procedure](../engineering/INDEPENDENT
 
 ## Engineering checks
 
+### 29 December 2026
+
+Repeated on [source revision d86695a8](https://github.com/issahareb/Lukas_autonom/tree/d86695a80a3fc22369b8cf3083778ba153c36b2e)
+with Node 22.23.5 and PostgreSQL 16.15. No model was called.
+
+| Area | Observation |
+|---|---|
+| Server and agent core | 71.46% of lines and 83.55% of functions. This driver did not exercise 68 of 363 files. The line share is lower than on 21 December, and CI fails below 70%. |
+| Dashboard | 611/611 tests passed. Line coverage was 5,533 of 7,802 (70.91%). |
+| Simulated year | Unchanged at 11/12 older facts, 6/6 latest updates, 10/12 notes and 2/6 unknown queries. |
+
+**What the 2/6 means.** The search ranked an unrelated note first for four of
+six unknown questions. The model does not receive such a note as a plain fact.
+Five of the six results carried the notice "partial match, check the source and
+leave missing facts open" and the sixth was empty. Of 32 answerable questions,
+30 came without that notice. Whether a model then declines to answer is not
+covered by this test.
+
 ### 21 December 2026
 
 These local checks used [source revision 57086bc](https://github.com/issahareb/Lukas_autonom/tree/57086bced83486aae7800cf4562602e3349057e6),
