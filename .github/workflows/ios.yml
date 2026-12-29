@@ -28,6 +28,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
       - name: Tool names match the dashboard
         run: node apps/ios/scripts/labels.mjs --check
       - name: App Store texts fit
@@ -35,6 +36,7 @@ jobs:
       - name: Test the core of the app
         run: swift test --package-path apps/ios/LukasKit
       - name: Build the app and its tests
+        id: build
         run: |
           set -o pipefail
           xcodebuild build-for-testing -project apps/ios/Lukas.xcodeproj -scheme Lukas \
@@ -43,10 +45,14 @@ jobs:
       - name: Walk through the demo in German
         run: bash apps/ios/scripts/ui-tests.sh german de 0 DemoTests
       - name: Walk through the demo in English, dark
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: bash apps/ios/scripts/ui-tests.sh english en 1 DemoTests
       - name: Build Lukas
-        run: npm ci && npm run build
+        id: lukas
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run typecheck:libs && npm run build -w @workspace/api-server && npm run build:ui
       - name: Connect the app to a real Lukas
+        if: ${{ !cancelled() && steps.lukas.outcome == 'success' }}
         run: node apps/ios/scripts/live-check.mjs -- bash apps/ios/scripts/ui-tests.sh server de 0 ServerTests
       - name: Keep the pictures
         if: always()
