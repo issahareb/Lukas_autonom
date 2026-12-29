@@ -44,6 +44,10 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     else if(path==='/api/lukas/diary')data=[{id:1,content:'Synthetic diary entry',mood:'focused',energy:'normal',createdAt:stamp}];
     else if(['/api/lukas/approvals','/api/lukas/proposals','/api/lukas/meldungen','/api/lukas/debug-log','/api/higgsfield/jobs','/api/anthropic/conversations'].includes(path))data=[];
     else if(path==='/api/lukas/skills')data=[];
+    else if(path==='/api/lukas/firmenwissen/quellen')data={quellen:[
+      {url:'https://example.org/leistungen/'+'webentwicklung-'.repeat(8),kind:'site',text:'Webentwicklung und Suchmaschinenoptimierung.',checkedAt:Date.parse(stamp),loadedAt:Date.parse(stamp),changedAt:Date.parse(stamp),error:null},
+      {url:'https://github.com/example',kind:'github',text:'',checkedAt:Date.parse(stamp),loadedAt:null,changedAt:null,error:'HTTP 503'},
+    ]};
     else if(path==='/api/lukas/firmenwissen')data={eintraege:[]};
     else if(path==='/api/lukas/modelle')data={anbieter:[],plaetze:[],wahl:{}};
     else if(path==='/api/lukas/ki/zugaenge')data={zugaenge:[],vorlagen:[],tresor:false};
