@@ -874,7 +874,7 @@ export default function Chat() {
     choice.modell !== "auto" || choice.denktiefe !== "auto" || pending.length || media ||
     !activeConv || activeConv.laeuft || openApprovals.length || question || handover || awaitingRefresh || pendingOnLateArrival
   ));
-  const face = faceOverride?.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
+  const face = faceOverride && faceOverride.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
   const lukasMood = voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : input.trim() ? "listening" : "idle";
   const learnedNote = learned && <LearnedNote row={learned.row} onChange={row => setLearned({ ...learned, row })} />;
   const isMobile = useIsMobile();

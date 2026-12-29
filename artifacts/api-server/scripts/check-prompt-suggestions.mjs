@@ -18,7 +18,7 @@ try {
   const deploy = spawnSync("npm", ["run", "db:deploy"], { cwd: join(process.cwd(), "../.."), env: process.env, encoding: "utf8" });
   assert.equal(deploy.status, 0, deploy.stdout + deploy.stderr);
   writeFileSync(stub, "export const lines=[];const keep=(...a)=>{lines.push(JSON.stringify(a))};export const logger={info:keep,warn:keep,error:keep};");
-  await build({ stdin: { contents: `export * from "./src/lib/prompt-suggestions"; export * from "./src/lib/plain-line"; export { default as router } from "./src/routes/prompt-suggestions";
+  await build({ stdin: { contents: `export * from "./src/lib/prompt-suggestions"; export * from "./src/lib/plain-line"; export { rankPluginUse } from "./src/lib/plugin-use"; export { default as router } from "./src/routes/prompt-suggestions";
     export { default as history } from "./src/routes/conversation-history"; export { default as express } from "express"; export { pool } from "@workspace/db"; export { lines } from ${JSON.stringify(stub)};`, resolveDir: process.cwd(), loader: "ts" },
     bundle: true, platform: "node", format: "esm", outfile: out, external: ["pg-native", "ssh2", "cpu-features"], logLevel: "silent", banner: { js: 'import{createRequire as r}from"node:module";const require=r(import.meta.url);' },
     plugins: [{ name: "stub", setup(b) { b.onResolve({ filter: /\/logger$/ }, () => ({ path: stub })); } }] });
@@ -80,6 +80,29 @@ try {
   ]);
   assert.ok(!JSON.stringify(body).includes("geheimer Auftrag"), "The journal itself stays private");
 
+  // Which services fit: what was used first, then what the operator wrote about, then goals. Guests do not count.
+  const step = (tool, more = {}) => ({ tool, input: "{}", ok: true, ...more });
+  const reply = (id, steps, age = "1 day") => sql(`INSERT INTO lukas_messages(conversation_id,role,content,steps,created_at) VALUES($1,'assistant','geheime Antwort',$2,now()-interval '${age}')`, [id, JSON.stringify(steps)]);
+  await sql("INSERT INTO lukas_mcp_servers(name,slug,url,status,enabled,tools) VALUES('Notion','notion','https://mcp.notion.com/mcp','connected',true,'[]'),('Fremd','fremd','https://mcp.notion.com.example/mcp','connected',true,'[]')");
+  const first = await chat("Chat 12:00", "Was steht in Linear?"), second = await chat("Chat 12:30", "Und noch einmal Linear, geheimer Kunde");
+  await reply(first, [step("mcp__notion__search"), step("mcp__notion__search"), step("mcp__fremd__search"), step("email_send", { ok: false })]);
+  await reply(second, [step("mcp_call", { input: '{"server":"notion","tool":"search"}' }), step("generate_image")]);
+  await reply(second, [step("github_list_repos")], "70 days");
+  const guest = await chat("WhatsApp Gast 4915100000001", "Miro und Webflow bitte"); await reply(guest, [step("browser_do")]);
+  await sql("INSERT INTO lukas_goals(title,description,priority,status) VALUES('Umzug nach Airtable','x','high','active'),('Todoist aufräumen','x','high','completed')");
+  const fits = await get("/lukas/plugin-use"); assert.equal(fits.status, 200); assert.equal(fits.cache, "no-store");
+  assert.deepEqual(fits.body.plugins, [
+    { id: "notion", reason: "used", count: 2 }, { id: "higgsfield", reason: "used", count: 1 },
+    // The goal about a new website.
+    { id: "browser", reason: "goal", count: 1 },
+    { id: "linear", reason: "mentioned", count: 2 }, { id: "airtable", reason: "goal", count: 1 },
+    // From the invoices and the newsletter in the conversations above.
+    { id: "mail", reason: "mentioned", count: 1 }, { id: "paypal", reason: "mentioned", count: 1 }, { id: "mailchimp", reason: "mentioned", count: 1 },
+  ]);
+  assert.deepEqual(fits.body.ready, []);
+  assert.ok(!/geheim|Kunde|Gast|49151/.test(JSON.stringify(fits.body)), "The answer names services, never what was written");
+  assert.deepEqual(m.rankPluginUse([], [], [], []), []);
+
   // GitHub: archived and malformed repositories are left out, requests are shared and kept, a slow answer never blocks.
   const requests = []; let release; let broken = false; const gate = new Promise(r => { release = r; });
   globalThis.fetch = async (url, init) => {
@@ -113,7 +136,9 @@ try {
   assert.equal((await sql("SELECT title FROM lukas_conversations WHERE id=$1", [stopped])).rows[0].title, "Chat 09:12");
 
   await sql("ALTER TABLE lukas_goals RENAME TO lukas_goals_away");
-  const failed = await get("/lukas/prompt-suggestions"); assert.equal(failed.status, 503); assert.ok(!JSON.stringify(failed.body).includes("lukas_goals"));
+  for (const path of ["/lukas/prompt-suggestions", "/lukas/plugin-use"]) {
+    const failed = await get(path); assert.equal(failed.status, 503); assert.ok(!JSON.stringify(failed.body).includes("lukas_goals"));
+  }
   console.log("PASS prompt suggestions: unfinished work, usable connections, kept GitHub answers, readable names.");
 } finally {
   globalThis.fetch = realFetch;

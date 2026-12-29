@@ -26,6 +26,12 @@ if (!process.argv[2]) {
     const tools = ["lookup", "write_file", "optional"].map(name => ({
       name, inputSchema: { type: "object", properties: { query: {type:"string"} } },
     }));
+    // The vendor marks one tool as reading. "remove_all" claims the same, but its name says otherwise.
+    const marked = [
+      {...tools[0], annotations:{readOnlyHint:true}}, {...tools[1], annotations:{readOnlyHint:false}}, tools[2],
+      {name:"remove_all", inputSchema:{type:"object"}, annotations:{readOnlyHint:true}},
+    ];
+    let catalog;
     const localFetch=globalThis.fetch;
     const target = "https://service.example.invalid/mcp";
     let next, calls=[], inits=0, redirects=[];
@@ -42,6 +48,7 @@ if (!process.argv[2]) {
         if (next) { const invoke=next; next=undefined; await invoke(); }
         return new Response(null,{status:202});
       }
+      if (msg.method==="tools/list" && catalog) return reply({tools:catalog});
       if (msg.method==="tools/list")
         return reply(msg.params?.cursor==="page2" ? {tools:tools.slice(2)} : {tools:tools.slice(0,2),nextCursor:"page2"});
       assert.equal(msg.method,"tools/call");
@@ -266,6 +273,73 @@ if (!process.argv[2]) {
           await denied(()=>invoke(created.id,"write_file",{}));
         } finally {await q("DELETE FROM lukas_mcp_servers WHERE id=$1",[created.id]);}
       });
+      await check("a known service uses the listed address, is added once and starts without any permission",async()=>{
+        await fresh();
+        await request("","POST",{app:"unknown"},400);
+        // A built-in ability has no address, so there is nothing to connect.
+        await request("","POST",{app:"phone"},400);
+        const created=await request("","POST",{app:"notion",url:"https://copycat.invalid/mcp",name:"Copy"},201);
+        try {
+          assert.deepEqual([created.app,created.name,created.url],["notion","Notion","https://mcp.notion.com/mcp"]);
+          assert.deepEqual([created.permittedTools,created.directTools,created.riskTier],[[],[],"R2"]);
+          assert.equal((await request("","POST",{app:"notion"},200)).id,created.id);
+          assert.equal((await card()).app,null);
+        } finally {await q("DELETE FROM lukas_mcp_servers WHERE id=$1",[created.id]);}
+      });
+      await check("Google signs in with the operator's own app and asks for the listed access only",async()=>{
+        await fresh();
+        const fixtureFetch=globalThis.fetch, mail="https://gmailmcp.googleapis.com/mcp/v1", asked=[];
+        let login="https://accounts.google.com/o/oauth2/v2/auth", form;
+        globalThis.fetch=async(to,init)=>{
+          const url=String(to); asked.push(url);
+          if(url.includes("oauth-protected-resource")) return Response.json({resource:mail,authorization_servers:["https://accounts.google.com"],
+            scopes_supported:["https://mail.google.com/","https://www.googleapis.com/auth/gmail.readonly"]});
+          if(url.startsWith("https://accounts.google.com/.well-known/")) return Response.json({issuer:"https://accounts.google.com",authorization_endpoint:login,
+            token_endpoint:"https://oauth2.googleapis.com/token",response_types_supported:["code"],code_challenge_methods_supported:["S256"],token_endpoint_auth_methods_supported:["client_secret_post"]});
+          if(url==="https://oauth2.googleapis.com/token"){
+            form=new URLSearchParams(String(init.body));
+            return Response.json({access_token:"fixture-access",refresh_token:"fixture-refresh",token_type:"Bearer",expires_in:3600});
+          }
+          assert.equal(url,mail);
+          assert.equal(new Headers(init.headers).get("authorization"),"Bearer fixture-access");
+          return fixtureFetch(target,init);
+        };
+        process.env.LUKAS_PUBLIC_URL="https://owner.invalid";
+        catalog=[{name:"search_threads",inputSchema:{type:"object"},annotations:{readOnlyHint:true}},{name:"create_draft",inputSchema:{type:"object"},annotations:{readOnlyHint:false}}];
+        const {id:gmail}=await request("","POST",{app:"gmail"},201);
+        const back=async query=>{
+          const answer=await localFetch("http://127.0.0.1:"+listener.address().port+"/lukas/mcp/callback?"+query,{redirect:"manual"});
+          return [answer.status,answer.headers.get("location")];
+        };
+        try {
+          assert.deepEqual(await request("/"+gmail+"/connect","POST",{},409),{error:"google_app_missing"});
+          Object.assign(process.env,{GOOGLE_CLIENT_ID:"fixture-client",GOOGLE_CLIENT_SECRET:"fixture-secret"});
+          const start=await request("/"+gmail+"/connect","POST",{});
+          const page=new URL(start.authorizationUrl), ask=name=>page.searchParams.get(name);
+          assert.equal(page.origin,"https://accounts.google.com");
+          assert.equal(ask("scope"),"https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose");
+          assert.deepEqual([ask("access_type"),ask("prompt"),ask("client_id"),ask("redirect_uri"),ask("code_challenge_method")],
+            ["offline","consent","fixture-client","https://owner.invalid/api/lukas/mcp/callback","S256"]);
+          assert.ok(!start.authorizationUrl.includes("fixture-secret"));
+          assert.equal(asked.includes(mail),false,"Nothing is read before the sign-in");
+          assert.deepEqual(await back("error=access_denied&state="+ask("state")),[303,"/plugins?connected=0&app=gmail"]);
+          assert.equal((await back("code=x&state=guessed"))[0],400);
+          assert.deepEqual(await back("code=fixture&state="+ask("state")),[303,"/plugins?connected=1&app=gmail"]);
+          assert.deepEqual([form.get("client_id"),form.get("client_secret"),form.get("code")],["fixture-client","fixture-secret","fixture"]);
+          assert.equal((await back("code=fixture&state="+ask("state")))[0],400,"The answer of the provider counts once");
+          const row=(await request()).servers.find(server=>server.id===gmail);
+          assert.deepEqual([row.app,row.status,row.permittedTools,row.directTools,row.readingTools],["gmail","connected",[],[],["search_threads"]]);
+          assert.ok(!/fixture-(?:access|refresh|secret)/.test(JSON.stringify(row)));
+          // A changed answer from the provider must not lead the operator to another sign-in page.
+          await q("UPDATE lukas_mcp_servers SET tokens=NULL WHERE id=$1",[gmail]);
+          login="https://accounts.google.com.copycat.invalid/auth";
+          assert.equal((await request("/"+gmail+"/connect","POST",{},400)).authorizationUrl,undefined);
+        } finally {
+          globalThis.fetch=fixtureFetch; catalog=undefined;
+          for(const name of ["LUKAS_PUBLIC_URL","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET"]) delete process.env[name];
+          await q("DELETE FROM lukas_mcp_servers WHERE id=$1",[gmail]);
+        }
+      });
       await check("access can be reduced without leaking other tools to generic dispatch or discovery",async()=>{
         await fresh();
         const before=await card();
@@ -291,6 +365,57 @@ if (!process.argv[2]) {
         await grant([]);
         await denied(()=>invoke(id,"optional",{}));
         await grant(tools.map(t=>t.name));
+      });
+      await check("looking something up can run without a question, a change in the same service still asks",async()=>{
+        const {reviewTool}=await import("../../src/lib/mcp-contract.ts");
+        const {riskFor,setMcpRiskTiers}=await import("../../src/lib/policy.ts");
+        const fetchMode=globalThis.fetch;
+        await fresh();
+        catalog=marked;
+        try {
+          await connectAndListTools(id);
+          assert.deepEqual((await card()).readingTools,["lookup"]);
+          const all=async(direct,status=200)=>request("/"+id,"PATCH",{
+            access:{version:1,tools:["lookup","write_file","optional","remove_all"],direct,revision:(await card()).accessRevision},
+          },status);
+          for (const wrong of [["write_file"],["optional"],["remove_all"],["unknown"]]) await all(wrong,400);
+          await request("/"+id,"PATCH",{access:{version:1,tools:["write_file"],direct:["lookup"],revision:(await card()).accessRevision}},400);
+          const row=await all(["lookup"]);
+          assert.deepEqual(row.directTools,["lookup"]);
+          assert.equal(row.riskTier,"R2");
+          const live=async name=>reviewTool((await activeServers())[0],name).riskTier;
+          assert.equal(await live("lookup"),"R1");
+          assert.equal(await live("write_file"),"R2");
+          assert.equal(await live("remove_all"),"R2");
+          setMcpRiskTiers([{slug:"sample",riskTier:"R2",direct:row.directTools}]);
+          assert.equal(riskFor("mcp__sample__lookup"),"R1");
+          assert.equal(riskFor("mcp__sample__write_file"),"R2");
+          assert.equal(riskFor("mcp_call",{server:"sample",tool:"lookup"}),"R1");
+          assert.equal(riskFor("mcp_call",{tool:"mcp__sample__lookup"}),"R1");
+          assert.equal(riskFor("mcp_call",{tool:"lookup"}),"R2");
+          assert.equal(riskFor("mcp_call",{server:"other",tool:"mcp__sample__lookup"}),"R2");
+          assert.equal(riskFor("mcp_call",{server:"sample",tool:"write_file"}),"R2");
+          // An older page that knows nothing about the choice must neither widen nor lose it.
+          const kept=await request("/"+id,"PATCH",{access:{version:1,tools:["lookup","write_file"],revision:(await card()).accessRevision}});
+          assert.deepEqual(kept.directTools,["lookup"]);
+          await request("/"+id,"PATCH",{access:{version:1,tools:["write_file"],revision:kept.accessRevision}});
+          await request("/"+id,"PATCH",{access:{version:1,tools:["lookup","write_file"],revision:(await card()).accessRevision}});
+          assert.deepEqual((await card()).directTools,[]);
+          await all(["lookup"]);
+          // The strictest level applies to every tool.
+          assert.deepEqual((await request("/"+id,"PATCH",{riskTier:"R3"})).directTools,[]);
+          assert.equal(await live("lookup"),"R3");
+          assert.deepEqual((await request("/"+id,"PATCH",{riskTier:"R2"})).directTools,["lookup"]);
+          // The vendor takes the marking back: the tool stays allowed, but asks again.
+          catalog=marked.map(tool=>tool.name==="lookup"?{...tool,annotations:{readOnlyHint:false}}:tool);
+          await connectAndListTools(id);
+          assert.deepEqual((await card()).permittedTools.includes("lookup"),true);
+          assert.deepEqual((await card()).directTools,[]);
+          assert.equal(await live("lookup"),"R2");
+        } finally {
+          catalog=undefined; globalThis.fetch=fetchMode; setMcpRiskTiers([]);
+          await q("UPDATE lukas_mcp_servers SET access_contract=NULL WHERE id=$1",[id]);
+        }
       });
       await check("a remote tool definition or destination change cannot inherit a grant",async()=>{
         await fresh();

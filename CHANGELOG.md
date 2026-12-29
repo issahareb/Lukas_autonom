@@ -15,6 +15,9 @@ was a development state, including the number 1.0.0 in `package.json`.
   prompts from your repositories, connections and open work. The inbox, reports and
   widgets follow below. Conversations stand in the sidebar, and the phone has a
   floating bar. See [Start page](artifacts/lukas-ui/HOME_WIDGETS.md).
+- **Plugins you recognize.** The page now lists 32 familiar services with an explanation,
+  prompts for a new chat and two clear access levels, sorted by what you use. Looking
+  something up can run without a question, a change always asks. See [Plugins](artifacts/lukas-ui/PLUGINS.md).
 - **Visitor chat that stays current.** The website chat knows its own abilities from the
   running code and reads your published facts from your websites and public GitHub profile
   every 15 minutes. See [Visitor widget](docs/engineering/VISITOR-WIDGET.md).
@@ -49,6 +52,8 @@ was a development state, including the number 1.0.0 in `package.json`.
 - Task data can now reach every AI provider you connect. To restrict that, set
   `LUKAS_MODEL_PRIVACY` or `LUKAS_ROUTE_POLICY`, or turn off the premium models. A
   setting you saved earlier is kept, so check it if it was off before.
+- A Google app that you registered for the plugin page needs a second redirect URI,
+  `/api/lukas/mcp/callback`, before Gmail, Calendar and Drive work in chats.
 - An installation that followed `main` can be newer than this version. The installer
   then changes nothing. Keep using `LUKAS_REF=main` or wait for the next version.
 - Take the backup described in [Updates and recovery](docs/operations/README.md#updates-and-recovery).

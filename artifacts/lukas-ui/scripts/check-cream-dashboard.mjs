@@ -58,6 +58,8 @@ async function fixture(viewport,fail=[],locale='de-DE'){
     else if(path==='/api/lukas/aktionen')data=[];
     else if(path==='/api/lukas/wartet')data={meldungen:[],freigaben:[],gesamt:{meldungen:0,freigaben:0}};
     else if(path==='/api/lukas/mcp')data={servers:[],callbackUrl:''};
+    else if(path==='/api/plugins')data={setup:{google:{source:'missing',revision:0},'google-ads':{source:'missing',revision:0},'meta-ads':{source:'missing',revision:0},callback:base+'/api/plugins/google/callback'},registry:true,servers:[],plugins:['gmail','drive','google-ads','meta-ads','higgsfield'].map(id=>({id,ready:false,connected:false,revision:0,lastRead:null,pending:null,rule:null})),vault:true,studioTools:[],studioEnv:false,writes:false,watching:false,cap:null,actions:[]};
+    else if(path==='/api/lukas/plugin-use')data={plugins:[{id:'notion',reason:'used',count:4},{id:'calendar',reason:'mentioned',count:3},{id:'canva',reason:'goal',count:1}],ready:['mail','phone']};
     else if(path==='/api/lukas/wallet')data={bereit:true,code:false,browser:true,eintraege:[]};
     else if(path==='/api/lukas/zugaenge')data={bereit:true,zugaenge:[]};
     else if(path==='/api/lukas/telefon')data={nummern:[],anrufe:[],anbieter:'telnyx',bereit:{webhook:true,anrufen:true}};
@@ -81,7 +83,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
   await page.route(url=>new URL(url).origin!==base,route=>route.abort());
   return {context,page,errors,writes};
 }
-const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/wallet','Wallet'],['/diagnostics','Diagnose']];
+const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/plugins','Plugins'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/wallet','Wallet'],['/diagnostics','Diagnose']];
 
 const luminance = color => {
   const rgb=color.match(/[\d.]+/g)?.slice(0,3).map(Number);

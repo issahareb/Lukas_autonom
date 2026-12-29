@@ -252,7 +252,7 @@ export function PlusMenu({ onFiles, disabled }: { onFiles: (files: FileList | nu
               {plugin.status === "connected" && <Switch checked={plugin.enabled} disabled={saving !== null} onCheckedChange={on => void toggle(plugin, on)} aria-label={plugin.name} />}
             </label>
           ))}
-          <Link href="/mcp" className="chat-menue-link">{t("Manage plugins")}<ChevronRight size={15} aria-hidden="true" /></Link>
+          <Link href="/plugins" className="chat-menue-link">{t("Manage plugins")}<ChevronRight size={15} aria-hidden="true" /></Link>
         </PopoverContent>
       </Popover>
     </>

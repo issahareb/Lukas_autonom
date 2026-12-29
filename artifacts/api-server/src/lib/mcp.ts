@@ -5,9 +5,11 @@ import { evidenceVersion, revokeWorkspaceEvidence } from "./workspace-evidence";
 import { checkWorkspaceReceipt, mcpOutput } from "./mcp-images";
 import { workspaceFetch, workspaceWaitMs } from "./workspace-transport";
 import { sealRegistry, openRegistry } from "../plugins/registry";
+import { providerSettings } from "../plugins/provider-settings";
+import { pluginAppFor, type PluginApp } from "@workspace/lukas-core/plugin-apps";
 import { safeFetch } from "./network-guard";
 import crypto from "node:crypto";
-import { db } from "@workspace/db";
+import { db, pool } from "@workspace/db";
 import { mcpServers, type McpServer, type McpToolSpec } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
 import { emergencyStopTable } from "@workspace/db";
@@ -18,7 +20,7 @@ import {
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
-import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { auth, UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import type {
   OAuthClientInformationFull,
@@ -79,6 +81,7 @@ class DbOAuthProvider implements OAuthClientProvider {
     private readonly serverId: number,
     private readonly serverName: string,
     private readonly registryOrigin?: string,
+    private readonly app?: PluginApp,
   ) {}
 
   get redirectUrl(): string {
@@ -91,7 +94,7 @@ class DbOAuthProvider implements OAuthClientProvider {
       redirect_uris: [callbackUrl()],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
-      token_endpoint_auth_method: "client_secret_post",
+      token_endpoint_auth_method: this.app?.publicClient ? "none" : "client_secret_post",
     };
   }
 
@@ -109,6 +112,12 @@ class DbOAuthProvider implements OAuthClientProvider {
   }
 
   async clientInformation(): Promise<OAuthClientInformationFull | undefined> {
+    if (this.app?.scopes) {
+      // Google has no automatic registration. The operator's own app from the plugin setup signs in.
+      const google = (await providerSettings(pool)).config.google;
+      if (!google) throw new GoogleAppMissing();
+      return { client_id: google.clientId, client_secret: google.clientSecret, redirect_uris: [callbackUrl()] };
+    }
     const row = await this.row();
     if(this.registryOrigin && row.clientInfo)
       return openRegistry<OAuthClientInformationFull>(row.id,this.registryOrigin,"clientInfo",row.clientInfo.sealed);
@@ -171,8 +180,21 @@ class DbOAuthProvider implements OAuthClientProvider {
   redirectToAuthorization(authorizationUrl: URL): void {
     if (this.registryOrigin && (authorizationUrl.origin!==this.registryOrigin ||
         authorizationUrl.username || authorizationUrl.password)) throw Error("Unexpected OAuth destination");
+    if (this.app?.scopes) {
+      if (authorizationUrl.origin !== "https://accounts.google.com") throw Error("Unexpected OAuth destination");
+      // The server advertises every scope it knows, deleting included. Ask for the listed ones only,
+      // and for a refresh token, which Google issues with a fresh consent.
+      authorizationUrl.searchParams.set("scope", this.app.scopes.join(" "));
+      authorizationUrl.searchParams.set("access_type", "offline");
+      authorizationUrl.searchParams.set("prompt", "consent");
+    }
     throw new AuthorizationRequired(authorizationUrl.toString(),!!this.registryOrigin);
   }
+}
+
+/** The operator's Google app is not registered here yet. The plugin page offers the setup. */
+export class GoogleAppMissing extends Error {
+  constructor() { super("google_app_missing"); this.name = "GoogleAppMissing"; }
 }
 
 /** Signaled: Operator must log in, here is the URL for it. */
@@ -220,7 +242,8 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
   if (restricted && authorizationCode) throw Error("OAuth unavailable for restricted MCP");
   const url = new URL(row.url);
   const registry = row.slug.startsWith("registry-");
-  const provider = restricted ? undefined : new DbOAuthProvider(row.id,row.name,registry ? url.origin : undefined);
+  const app = registry ? undefined : pluginAppFor(row.url);
+  const provider = restricted ? undefined : new DbOAuthProvider(row.id,row.name,registry ? url.origin : undefined,app);
   const bridge = isolated ? workspaceFetch(url, signal) : undefined;
   const attempt = async (kind: "http" | "sse") => {
     const client = new Client({ name: "lukas", version: "1.0.0" });
@@ -259,6 +282,9 @@ async function connect(row: McpServer, authorizationCode?: string, review?: Conn
         : new SSEClientTransport(url, options);
     try {
       if (authorizationCode) await transport.finishAuth(authorizationCode);
+      // Google lists its tools without a sign-in, so nothing would ever ask for one.
+      else if (provider && app?.scopes && !row.tokens)
+        await auth(provider,{serverUrl:url,scope:app.scopes.join(" "),fetchFn:checkedFetch});
       await client.connect(transport, { signal, timeout: 15000 });
       return client;
     } catch (err) { await client.close().catch(() => {}); throw err; }
@@ -296,7 +322,9 @@ export async function connectAndListTools(id: number, authorizationCode?: string
     do {
       const result = await client.listTools(cursor === undefined ? undefined : { cursor });
       for (const t of result.tools) {
-        tools.push({name:t.name, ...(t.description === undefined ? {} : {description:t.description}), inputSchema:t.inputSchema});
+        const hint = t.annotations?.readOnlyHint;
+        tools.push({name:t.name, ...(t.description === undefined ? {} : {description:t.description}), inputSchema:t.inputSchema,
+          ...(typeof hint === "boolean" ? {readOnly:hint} : {})});
         if (tools.length > MAX_CATALOG) throw Error("MCP catalog exceeds the size limit");
       }
       cursor = result.nextCursor;
@@ -305,6 +333,8 @@ export async function connectAndListTools(id: number, authorizationCode?: string
       seen.add(cursor);
     } while (true);
     if (!validCatalog(tools)) throw Error("Invalid or ambiguous MCP tool registration");
+    // Where a vendor marks its tools at all, a missing mark means "not marked as reading".
+    if (tools.some(tool => tool.readOnly !== undefined)) for (const tool of tools) tool.readOnly = tool.readOnly === true;
     await db.transaction(async tx => {
       const [current] = await tx.select().from(mcpServers).where(eq(mcpServers.id,id)).for("update");
       if (!current || current.url !== row.url || current.slug !== row.slug)

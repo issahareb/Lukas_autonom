@@ -244,8 +244,17 @@ export interface McpServer {
   /** @nullable */
   lastError?: string | null;
   tools: McpServerToolsItem[];
+  /**
+     * Known service behind this address
+     * @nullable
+     */
+  app: string | null;
+  /** Tools that only look something up */
+  readingTools: string[];
   selectedTools: string[];
   permittedTools: string[];
+  /** Granted tools that look something up without a question */
+  directTools: string[];
   /** @pattern ^[0-9a-f]{64}$ */
   accessRevision: string;
   /** @nullable */
@@ -1179,6 +1188,41 @@ export type GetPromptSuggestions200 = {
   suggestions: GetPromptSuggestions200SuggestionsItem[];
 };
 
+export type GetPluginUse200PluginsItemReason = typeof GetPluginUse200PluginsItemReason[keyof typeof GetPluginUse200PluginsItemReason];
+
+
+export const GetPluginUse200PluginsItemReason = {
+  used: 'used',
+  mentioned: 'mentioned',
+  goal: 'goal',
+} as const;
+
+export type GetPluginUse200PluginsItem = {
+  id: string;
+  reason: GetPluginUse200PluginsItemReason;
+  /**
+     * Conversations for used and mentioned, goals for goal.
+     * @minimum 1
+     */
+  count: number;
+};
+
+export type GetPluginUse200ReadyItem = typeof GetPluginUse200ReadyItem[keyof typeof GetPluginUse200ReadyItem];
+
+
+export const GetPluginUse200ReadyItem = {
+  github: 'github',
+  mail: 'mail',
+  phone: 'phone',
+  browser: 'browser',
+} as const;
+
+export type GetPluginUse200 = {
+  plugins: GetPluginUse200PluginsItem[];
+  /** Built-in abilities that are configured on the server. */
+  ready: GetPluginUse200ReadyItem[];
+};
+
 export type WatchBrowserBody = {
   /**
      * @minLength 1
@@ -2039,6 +2083,9 @@ export type CreateMcpServerBody = {
   /** @maxLength 500 */
   url: string;
 } | {
+  /** Identifier of a known service. The server supplies name and address. */
+  app: string;
+} | {
   registry: {
   name: string;
   version: string;
@@ -2072,6 +2119,12 @@ export type UpdateMcpServerBodyAccess = {
      * @items.pattern ^[a-zA-Z0-9._-]{1,128}$
      */
   tools: string[];
+  /**
+     * Granted reading tools that run without a question. Left out, the earlier choice stays for the tools that remain.
+     * @maxItems 4096
+     * @items.pattern ^[a-zA-Z0-9._-]{1,128}$
+     */
+  direct?: string[];
 };
 
 export type UpdateMcpServerBody = {

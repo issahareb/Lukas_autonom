@@ -14,7 +14,16 @@ approved action are three separate things.
 3. Check **Allow access** only for tools that this installation needs. The
    separate picker controls which tools are easiest for the model to find.
    It cannot grant access. A stale change receives HTTP 409. Reload and review.
-4. To withdraw a grant, uncheck it, revoke all tool permissions or disable the
+4. On an R2 connection the grant can mark single tools as `direct`. Lukas may
+   then use them without a question. Only tools that read can be marked. The
+   vendor has to declare this with `readOnlyHint`, and a name with a verb such as
+   delete, send or update is refused even then. For a catalog without any
+   declaration only names that begin with get, list, search, read, fetch or find
+   count. The choice is part of the pinned definition. It ends when the tool
+   changes or the vendor withdraws the declaration, and it has no effect on R3.
+   The declaration is a claim by the vendor and cannot enforce its behavior.
+   The [plugin page](../../artifacts/lukas-ui/PLUGINS.md) sets it for you.
+5. To withdraw a grant, uncheck it, revoke all tool permissions or disable the
    connection. Review pending approvals before allowing a changed tool again.
 
 A legacy Personal row with a null contract keeps its **stored** catalog until

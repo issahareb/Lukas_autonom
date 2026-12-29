@@ -715,6 +715,22 @@ export const GetPromptSuggestionsResponse = zod.object({
 
 
 /**
+ * @summary Known services in the order that fits the operator, counted from their own use. No model call.
+ */
+
+
+
+export const GetPluginUseResponse = zod.object({
+  "plugins": zod.array(zod.object({
+  "id": zod.string(),
+  "reason": zod.enum(['used', 'mentioned', 'goal']),
+  "count": zod.int().min(1).describe('Conversations for used and mentioned, goals for goal.')
+})),
+  "ready": zod.array(zod.enum(['github', 'mail', 'phone', 'browser'])).describe('Built-in abilities that are configured on the server.')
+})
+
+
+/**
  * @summary See the page Lukas has open. Pictures are neither stored nor logged.
  */
 export const watchBrowserBodySitzungMax = 200;
@@ -3036,8 +3052,11 @@ export const ListMcpServersResponse = zod.object({
   "name": zod.string(),
   "description": zod.string().nullish()
 })),
+  "app": zod.string().nullable().describe('Known service behind this address'),
+  "readingTools": zod.array(zod.string()).describe('Tools that only look something up'),
   "selectedTools": zod.array(zod.string()),
   "permittedTools": zod.array(zod.string()),
+  "directTools": zod.array(zod.string()).describe('Granted tools that look something up without a question'),
   "accessRevision": zod.string().regex(listMcpServersResponseServersItemAccessRevisionRegExp),
   "toolsUpdatedAt": zod.coerce.date().nullish(),
   "riskTier": zod.enum(['R1', 'R2', 'R3']),
@@ -3061,6 +3080,8 @@ export const CreateMcpServerBody = zod.union([zod.object({
   "name": zod.string().min(1).max(createMcpServerBodyOneNameMax),
   "url": zod.url().max(createMcpServerBodyOneUrlMax)
 }),zod.object({
+  "app": zod.string().describe('Identifier of a known service. The server supplies name and address.')
+}),zod.object({
   "registry": zod.object({
   "name": zod.string(),
   "version": zod.string(),
@@ -3082,8 +3103,11 @@ export const CreateMcpServerResponse = zod.object({
   "name": zod.string(),
   "description": zod.string().nullish()
 })),
+  "app": zod.string().nullable().describe('Known service behind this address'),
+  "readingTools": zod.array(zod.string()).describe('Tools that only look something up'),
   "selectedTools": zod.array(zod.string()),
   "permittedTools": zod.array(zod.string()),
+  "directTools": zod.array(zod.string()).describe('Granted tools that look something up without a question'),
   "accessRevision": zod.string().regex(createMcpServerResponseAccessRevisionRegExp),
   "toolsUpdatedAt": zod.coerce.date().nullish(),
   "riskTier": zod.enum(['R1', 'R2', 'R3']),
@@ -3108,6 +3132,9 @@ export const updateMcpServerBodyAccessRevisionRegExp = new RegExp('^[0-9a-f]{64}
 export const updateMcpServerBodyAccessToolsItemRegExp = new RegExp('^[a-zA-Z0-9._-]{1,128}$');
 export const updateMcpServerBodyAccessToolsMax = 4096;
 
+export const updateMcpServerBodyAccessDirectItemRegExp = new RegExp('^[a-zA-Z0-9._-]{1,128}$');
+export const updateMcpServerBodyAccessDirectMax = 4096;
+
 
 
 export const UpdateMcpServerBody = zod.object({
@@ -3117,7 +3144,8 @@ export const UpdateMcpServerBody = zod.object({
   "access": zod.object({
   "version": zod.literal(1),
   "revision": zod.string().regex(updateMcpServerBodyAccessRevisionRegExp),
-  "tools": zod.array(zod.string().regex(updateMcpServerBodyAccessToolsItemRegExp)).max(updateMcpServerBodyAccessToolsMax).describe('Exact allowlist. An empty list denies access to all tools.')
+  "tools": zod.array(zod.string().regex(updateMcpServerBodyAccessToolsItemRegExp)).max(updateMcpServerBodyAccessToolsMax).describe('Exact allowlist. An empty list denies access to all tools.'),
+  "direct": zod.array(zod.string().regex(updateMcpServerBodyAccessDirectItemRegExp)).max(updateMcpServerBodyAccessDirectMax).optional().describe('Granted reading tools that run without a question. Left out, the earlier choice stays for the tools that remain.')
 }).optional()
 })
 
@@ -3135,8 +3163,11 @@ export const UpdateMcpServerResponse = zod.object({
   "name": zod.string(),
   "description": zod.string().nullish()
 })),
+  "app": zod.string().nullable().describe('Known service behind this address'),
+  "readingTools": zod.array(zod.string()).describe('Tools that only look something up'),
   "selectedTools": zod.array(zod.string()),
   "permittedTools": zod.array(zod.string()),
+  "directTools": zod.array(zod.string()).describe('Granted tools that look something up without a question'),
   "accessRevision": zod.string().regex(updateMcpServerResponseAccessRevisionRegExp),
   "toolsUpdatedAt": zod.coerce.date().nullish(),
   "riskTier": zod.enum(['R1', 'R2', 'R3']),

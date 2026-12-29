@@ -16,6 +16,8 @@ type Props = {
   id: string;
   setup: Setup;
   save: (id: Target, body: Record<string, unknown>) => Promise<void>;
+  /** The address Google returns to for Gmail, Calendar and Drive in chats. */
+  second?: string;
 };
 
 function targets(id: string): Target[] {
@@ -39,7 +41,7 @@ export function correctSite(setup: Setup) {
 
 // Read a Google Web client export in this tab. The only submitted fields are
 // the two client values and the server's own callback, never a provider URL.
-export function parseClient(text: string, callback: string) {
+export function parseClient(text: string, callback: string, second?: string) {
   const web = JSON.parse(text)?.web;
   if (
     !web ||
@@ -47,6 +49,7 @@ export function parseClient(text: string, callback: string) {
     typeof web.client_secret !== "string" ||
     !Array.isArray(web.redirect_uris) ||
     !web.redirect_uris.includes(callback) ||
+    (second && !web.redirect_uris.includes(second)) ||
     !/^[0-9]+-[a-zA-Z0-9-]+\.apps\.googleusercontent\.com$/.test(
       web.client_id,
     ) ||
@@ -56,7 +59,7 @@ export function parseClient(text: string, callback: string) {
   return { clientId: web.client_id, clientSecret: web.client_secret };
 }
 
-export function ProviderSetup({ id, setup, save }: Props) {
+export function ProviderSetup({ id, setup, save, second }: Props) {
   const { t } = useLanguage();
   const target = needsSetup(id, setup);
   const [manual, setManual] = useState(false);
@@ -98,7 +101,7 @@ export function ProviderSetup({ id, setup, save }: Props) {
           };
         } else {
           if (!selected || selected.size > 32768) throw Error();
-          input = parseClient(await selected.text(), uri);
+          input = parseClient(await selected.text(), uri, second);
         }
         input.redirectUri = uri;
       } else {
@@ -123,7 +126,7 @@ export function ProviderSetup({ id, setup, save }: Props) {
           <h3>{t("Set up Google once")}</h3>
           <p>
             {t(
-              "One Google app covers Gmail, Drive and Ads. Each connection needs separate consent.",
+              "One Google app covers Gmail, Calendar, Drive and Ads. Each connection needs separate consent.",
             )}
           </p>
           <ol>
@@ -134,16 +137,19 @@ export function ProviderSetup({ id, setup, save }: Props) {
             </li>
             <li>
               {t(
-                "Create a Web application client and add this exact authorized redirect URI.",
+                second
+                  ? "Create a Web application client and add both authorized redirect URIs exactly as shown."
+                  : "Create a Web application client and add this exact authorized redirect URI.",
               )}
             </li>
           </ol>
           <code>{uri}</code>
+          {second && <code>{second}</code>}
           <button
             type="button"
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(uri);
+                await navigator.clipboard.writeText(second ? uri + "\n" + second : uri);
                 setCopied(true);
               } catch {
                 setError(t("Select and copy the address above."));

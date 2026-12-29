@@ -887,6 +887,37 @@ paths:
                         purpose: { type: string, enum: [calendar, mail, tasks, numbers, files, other] }
         "401": { description: "Sign-in required" }
         "503": { description: "Suggestions not readable" }
+  /lukas/plugin-use:
+    get:
+      operationId: getPluginUse
+      tags: [lukas]
+      summary: "Known services in the order that fits the operator, counted from their own use. No model call."
+      security:
+        - LukasBearer: []
+      responses:
+        "200":
+          description: "Services with a reason, the most likely first. Services without any sign of use are left out."
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [plugins, ready]
+                properties:
+                  plugins:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, reason, count]
+                      properties:
+                        id: { type: string }
+                        reason: { type: string, enum: [used, mentioned, goal] }
+                        count: { type: integer, minimum: 1, description: "Conversations for used and mentioned, goals for goal." }
+                  ready:
+                    type: array
+                    description: "Built-in abilities that are configured on the server."
+                    items: { type: string, enum: [github, mail, phone, browser] }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Use not readable" }
   /lukas/browser/sicht:
     post:
       operationId: watchBrowser
@@ -3838,6 +3869,11 @@ paths:
                     name: { type: string, minLength: 1, maxLength: 80 }
                     url: { type: string, format: uri, maxLength: 500 }
                 - type: object
+                  additionalProperties: false
+                  required: [app]
+                  properties:
+                    app: { type: string, description: "Identifier of a known service. The server supplies name and address." }
+                - type: object
                   required: [registry]
                   properties:
                     registry:
@@ -3848,6 +3884,11 @@ paths:
                         version: { type: string }
                         url: { type: string, format: uri }
       responses:
+        "200":
+          description: "The known service was already added"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/McpServer" }
         "201":
           description: "Created but not connected"
           content:
@@ -3887,6 +3928,12 @@ paths:
                     tools:
                       type: array
                       description: Exact allowlist. An empty list denies access to all tools.
+                      uniqueItems: true
+                      maxItems: 4096
+                      items: { type: string, pattern: '^[a-zA-Z0-9._-]{1,128}$' }
+                    direct:
+                      type: array
+                      description: Granted reading tools that run without a question. Left out, the earlier choice stays for the tools that remain.
                       uniqueItems: true
                       maxItems: 4096
                       items: { type: string, pattern: '^[a-zA-Z0-9._-]{1,128}$' }
@@ -3931,6 +3978,7 @@ paths:
                   tools: { type: integer }
                   authorizationUrl: { type: string }
         "400": { description: "Connection failed" }
+        "409": { description: "The operator's own Google app is not registered yet" }
   /lukas/mcp/callback:
     get:
       operationId: mcpOAuthCallback
@@ -3947,6 +3995,7 @@ paths:
           content:
             text/html:
               schema: { type: string }
+        "303": { description: "Back to the plugin page of a known service" }
         "400": { description: "Cancelled, incomplete, unknown state or verification failed" }
   /lukas/telefon:
     get:
@@ -4735,7 +4784,7 @@ components:
         wofuer: { type: string }
     McpServer:
       type: object
-      required: [id, slug, name, url, status, tools, selectedTools, permittedTools, accessRevision, riskTier, enabled, authorized, createdAt]
+      required: [id, slug, app, name, url, status, tools, readingTools, selectedTools, permittedTools, directTools, accessRevision, riskTier, enabled, authorized, createdAt]
       properties:
         id: { type: integer }
         slug: { type: string }
@@ -4751,8 +4800,11 @@ components:
             properties:
               name: { type: string }
               description: { type: [string, "null"] }
+        app: { type: [string, "null"], description: "Known service behind this address" }
+        readingTools: { type: array, description: "Tools that only look something up", items: { type: string } }
         selectedTools: { type: array, items: { type: string } }
         permittedTools: { type: array, items: { type: string } }
+        directTools: { type: array, description: "Granted tools that look something up without a question", items: { type: string } }
         accessRevision: { type: string, pattern: '^[0-9a-f]{64}$' }
         toolsUpdatedAt: { type: [string, "null"], format: date-time }
         riskTier: { type: string, enum: [R1, R2, R3] }
