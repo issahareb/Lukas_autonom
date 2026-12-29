@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { modelResultStoreMessages as localizedCopy } from "../locales/de.ts";
 /** Task-local result storage. The same payload gets the same keyed handle
  * within one task. Nested tasks are isolated. Handles expire after 30 minutes. */

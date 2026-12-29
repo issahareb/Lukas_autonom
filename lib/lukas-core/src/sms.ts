@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /** Count GSM septets or UTF-16 code units, including extension and surrogate pairs. */
 const GSM =
   "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?" +

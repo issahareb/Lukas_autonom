@@ -2,6 +2,14 @@
 
 [Deutsch](README.de.md) · [Contributing](../../CONTRIBUTING.md) · [Glossary](../../docs/GLOSSARY.md)
 
+## Standalone use
+
+Original code in this directory is under [Apache-2.0](LICENSE).
+See [NOTICE](NOTICE) and dependency licenses. After `npm ci` at the
+repository root, `npm run pack:core` creates a [standalone package](PORTABLE.md)
+in `dist/` without AGPL adapters. The full workspace also uses the AGPL
+packages `@workspace/db` and `@workspace/integrations-openai-ai`.
+
 The [personal API](../../artifacts/api-server) and [Enterprise](../../services/enterprise/README.en.md)
 use the same library for common decisions. Each product owns its data,
 permissions and entry points. A module in this workspace must remain usable

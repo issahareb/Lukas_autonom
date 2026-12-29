@@ -2,7 +2,11 @@ L.U.K.A.S.
 Copyright (C) 2026 Issa Hareb — https://issahareb.me
 
 This program is licensed under the GNU Affero General Public License,
-version 3.0 only (see LICENSE).
+version 3.0 only (see LICENSE), except as separately indicated.
+The original code in lib/lukas-core is separately available under
+Apache-2.0 (see that directory's LICENSE and NOTICE). The following
+attribution term applies to the AGPL application only. It imposes no
+additional condition on separate use of the Apache-licensed Core.
 
 Additional term under section 7(b) of the AGPL-3.0:
 Modified and unmodified versions must preserve the author attribution
@@ -13,6 +17,9 @@ Modified and unmodified versions must preserve the author attribution
   - this NOTICE file.
 The attribution may be shown together with the name of whoever operates or
 modifies a copy; it must not be removed or presented as someone else's work.
+
+Für den separat unter Apache-2.0 lizenzierten Core gilt die folgende
+Bedingung der AGPL-Anwendung bei eigenständiger Nutzung nicht.
 
 Zusätzliche Bedingung nach Abschnitt 7(b) der AGPL-3.0 (deutsche Fassung,
 massgeblich ist die englische): Die Urhebernennung „Issa Hareb

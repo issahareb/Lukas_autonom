@@ -58,7 +58,16 @@ def check_sources(header,run):
     expected={'study.mjs':digest(controller)}
     for f in ('portfolio.mjs','answers.json','PROTOCOL.md','responses.mjs','sources.mjs',
               '../../src/lib/linked-decision.ts','../../../../lib/lukas-core/src/agent/linked-decision.ts'):
-        expected[f]=digest((SOURCE/f).read_bytes())
+        content=(SOURCE/f).read_bytes()
+        # The published runs predate the Core license change. Reconstruct the
+        # exact historical bytes for this one reviewed header-only revision.
+        # New runs keep their original hash. Any code difference still fails.
+        if (f == '../../../../lib/lukas-core/src/agent/linked-decision.ts'
+                and header['hashes'].get(f) == 'c7b4327c3bad6a74fe48a775fe767c944abe3bf17b8fa1c4bbdb5a51ccbe6ef5'
+                and digest(content) == 'ac10c8642579ed2b5a8b246577d5d09d47f8bdaf3d088efc7189d59b1a9d4155'):
+            content=content.replace(b'// SPDX-License-Identifier: Apache-2.0',
+                                    b'// SPDX-License-Identifier: AGPL-3.0-only', 1)
+        expected[f]=digest(content)
     assert header['hashes']==expected, "Different task, protocol or implementation"
 
 

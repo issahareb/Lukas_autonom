@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { agentActionLedgerMessages as localizedCopy } from "../locales/de.ts";
 // Personal and Enterprise share the dispatch rule. A durable reservation
 // precedes the provider call. An unresolved handoff blocks a repeat until

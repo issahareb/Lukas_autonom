@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /*
  * The last step before the model: use placeholders. Prompts, tool descriptions and tool results
  * write the operator as {{BETREIBER}} (see api-server/src/lib/operator.ts). Most places put the name

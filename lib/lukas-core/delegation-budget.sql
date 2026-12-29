@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: Apache-2.0
 -- Optional opt-in after spend.sql. No data or rates are seeded.
 -- The account includes the full value of all outstanding holds. A crash
 -- retains unused funds until an operator has verified the crashed job.

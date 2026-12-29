@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { usageMethodologyMessages as localizedCopy } from "../locales/de.ts";
 /** No model call and no prompt text is persisted by this classifier. Labels are descriptive, never a proof of equal difficulty. */
 export const MEASUREMENT_VERSION = 2;

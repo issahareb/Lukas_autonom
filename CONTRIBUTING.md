@@ -1,5 +1,11 @@
 # Contributing to L.U.K.A.S.
 
+Check the [license boundary](DISTRIBUTION.md#choosing-the-right-package)
+before contributing. Original contributions to `lib/lukas-core` use Apache-2.0.
+The application defaults to AGPL-3.0-only. Keep third-party terms intact.
+Do not copy AGPL-only code into Core. Review new portable entry points and
+dependencies explicitly in `scripts/pack-core.mjs`.
+
 Use English for new source names, comments and technical documentation.
 Import the English binding directly. The [glossary](docs/GLOSSARY.md) maps
 older names to the same functions, types and data tables. Keep translated

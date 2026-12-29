@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { agentArgumentSchemaMessages as localizedCopy } from "../locales/de.ts";
 /*
  * Check tool arguments against the offered scheme before a tool runs. What the prompt requires

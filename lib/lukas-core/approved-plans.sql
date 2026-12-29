@@ -1,5 +1,5 @@
 -- SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
--- SPDX-License-Identifier: AGPL-3.0-only
+-- SPDX-License-Identifier: Apache-2.0
 -- Optional operator-owned schema. Requires application migrations and spend.sql.
 -- Provision with a trusted database owner. Do not grant the agent access to
 -- approval, project or tariff configuration. No plans or funding are seeded.

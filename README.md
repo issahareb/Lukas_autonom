@@ -2,6 +2,8 @@
 
 English · [Deutsch](README.de.md)
 
+[Core for your own applications · Apache-2.0](lib/lukas-core/PORTABLE.md) · [Application license](#license)
+
 **A self-hosted AI assistant for customer enquiries and recurring work.**
 L.U.K.A.S. takes calls, checks documents and drafts replies. You choose the
 model and decide which actions need approval. The dashboard shows costs
@@ -343,9 +345,13 @@ FFMPEG_BIN path. Standard application containers include Debian FFmpeg and
 its matching source archive.
 
 Created by **Issa Hareb** ([issahareb.me](https://issahareb.me)).
-Original source code is [AGPL-3.0-only](LICENSE). Preserve attribution under
-section 7(b) as described in [NOTICE](NOTICE). Third-party work, names, logos
-and media retain their own terms, including [Manrope](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt).
+The [Core](lib/lukas-core/README.en.md) is available under [Apache-2.0](lib/lukas-core/LICENSE).
+Run `npm run pack:core` after `npm ci` to build the [standalone modules](lib/lukas-core/PORTABLE.md)
+for integration into your own products. See the [Core notice](lib/lukas-core/NOTICE).
+
+The full application and Enterprise remain [AGPL-3.0-only](LICENSE).
+Preserve attribution under section 7(b) as described in [NOTICE](NOTICE).
+Third-party work, names, logos and media retain their own terms, including [Manrope](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt).
 
 Some engineering notes, identifiers and model instructions remain in German.
 [Contribute](CONTRIBUTING.md) · [Code glossary](docs/GLOSSARY.md)

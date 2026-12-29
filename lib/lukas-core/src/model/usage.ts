@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 
 /** Native Converse and Anthropic report cache buckets beside fresh input.
  * OpenAI and LiteLLM include them in the prompt total, even if LiteLLM

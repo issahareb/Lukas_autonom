@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 // Trusted code shared verbatim by the guest and the optional offline starter.
 // Only the three fixed web assets are served. No command, database path or SQL
 // statement comes from the model. The SQLite database belongs to one test.

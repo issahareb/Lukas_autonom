@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { usageReservationMessages as localizedCopy } from "../locales/de.ts";
 import { planCharge } from "./goal-budget.ts";
 import { debitDelegationHold } from "./delegation-budget.ts";

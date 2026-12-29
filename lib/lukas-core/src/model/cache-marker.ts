@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /*
  * The boundary between the stable and the changing part of the system prompt. WOFUER: Anthropic
  * compares prefixes only on set cache brands. If there is exactly one at the end of the whole system

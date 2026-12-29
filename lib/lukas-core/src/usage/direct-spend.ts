@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { checkRoute } from "../model/route-policy.ts";
 import { assertSpendingPolicy, SpendingDenied, usesWorkBudget } from "./spend-policy.ts";
 import { reserveModelAttempt } from "./reservation.ts";

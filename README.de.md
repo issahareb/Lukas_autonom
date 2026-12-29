@@ -2,6 +2,8 @@
 
 [English](README.md) · Deutsch
 
+[Core für eigene Anwendungen · Apache-2.0](lib/lukas-core/PORTABLE.md) · [Lizenz der App](#lizenz)
+
 **Ein selbst gehosteter KI-Assistent für Kundenanfragen und Aufgaben, die regelmäßig anfallen.**
 L.U.K.A.S. nimmt Anrufe entgegen, prüft Dokumente und bereitet Antworten vor.
 Du wählst das Modell und legst fest, welche Aktionen eine Freigabe brauchen.
@@ -356,9 +358,13 @@ den absoluten Programmpfad setzen. Die Standardcontainer bringen das
 Debian-Paket und dessen FFmpeg-Quellarchiv mit.
 
 Entwickelt von **Issa Hareb** ([issahareb.me](https://issahareb.me)).
-Für den eigenen Quellcode gilt [AGPL-3.0-only](LICENSE). Die Namensnennung nach
-Abschnitt 7(b) ist gemäß [NOTICE](NOTICE) zu erhalten. Für Drittmaterial, Namen, Logos
-und Medien gelten eigene Bedingungen, auch für [Manrope](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt).
+Der [Core](lib/lukas-core/README.de.md) steht unter [Apache-2.0](lib/lukas-core/LICENSE).
+Mit `npm run pack:core` erhältst du nach `npm ci` die [eigenständig nutzbaren Module](lib/lukas-core/PORTABLE.md)
+für die Integration in eigene Produkte. Beachte den [Core-Hinweis](lib/lukas-core/NOTICE).
+
+Die vollständige App und Enterprise bleiben unter [AGPL-3.0-only](LICENSE).
+Die Namensnennung nach Abschnitt 7(b) ist gemäß [NOTICE](NOTICE) zu erhalten.
+Für Drittmaterial, Namen, Logos und Medien gelten eigene Bedingungen, auch für [Manrope](artifacts/lukas-ui/public/fonts/OFL-Manrope.txt).
 
 Einige technische Notizen, Bezeichner und Modellanweisungen sind weiterhin auf Deutsch.
 [Mitwirken](CONTRIBUTING.md) · [Glossar](docs/GLOSSARY.md)

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { modelRoutePolicyMessages as localizedCopy } from "../locales/de.ts";
 import { inferenceMode, EUROPE_API, loopbackEndpoint } from "./inference-mode.ts";
 import { parseStrictJson } from "../agent/strict-json.ts";

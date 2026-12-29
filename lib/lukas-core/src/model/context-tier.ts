@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /**
  * Each task starts at the smallest context tier. Reading a prior result,
  * repeated failures, a full window or a long task can raise the tier. Space

@@ -29,6 +29,26 @@ class EvidenceTest(unittest.TestCase):
     def substitute(self, fn, **overrides):
         return patch.dict(CHECKS[fn].__globals__, overrides)
 
+    def test_core_license_transition_preserves_exact_source_check(self):
+        study = ROOT / "artifacts/api-server/bench/business"
+        with patch.object(sys, "path", [str(study), *sys.path]):
+            check = runpy.run_path(str(study / "analysis.py"))["check_sources"]
+        journal = ROOT / "docs/benchmarks/grok-4.7/data/portfolio-live.jsonl"
+        with journal.open(encoding="utf-8") as records:
+            header = json.loads(next(records))
+        check(header, 1)
+        read = Path.read_bytes
+
+        def changed(path):
+            data = read(path)
+            if path.resolve() == ROOT / "lib/lukas-core/src/agent/linked-decision.ts":
+                return data + b"\nexport const changed = true;\n"
+            return data
+
+        with patch.object(Path, "read_bytes", changed):
+            with self.assertRaisesRegex(AssertionError, "Different task"):
+                check(header, 1)
+
     def test_driver_includes_all_seven_sources(self):
         with patch.object(sys, "argv", ["check_docs.py"]), patch.object(subprocess, "run") as call:
             with contextlib.redirect_stdout(io.StringIO()):

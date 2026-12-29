@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /*
  * Who runs Lukas decides for himself which AI he uses: OpenAI, Anthropic, Google, OpenRouter or a
  * separate endpoint. The API keys are located as environment variables in the hoster (Railway, VPS);

@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /*
  * The core doesn't know whether it's in personal Lukas or Enterprise. What's product-dependent
  * (permanent daily budget, own accounting) hangs in here. Without a hook, nothing happens: a product

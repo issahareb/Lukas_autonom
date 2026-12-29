@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /*
  * Reciprocal Rank Fusion. Full text (word root), meaning (embedding) and keyword proximity measure
  * on different scales. Adding their raw values means calculating apples with pears; their RAENGE, on

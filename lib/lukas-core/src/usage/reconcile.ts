@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 // An observation is never proof of a charge. Keep invoices, provider reports,
 // common-price estimates, infrastructure and outstanding holds independent.
 type Unit = number | null;

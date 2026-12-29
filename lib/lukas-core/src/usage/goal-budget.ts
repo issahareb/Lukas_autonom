@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 import { usageGoalBudgetMessages as localizedCopy } from "../locales/de.ts";
 
 import { AsyncLocalStorage } from "node:async_hooks";
