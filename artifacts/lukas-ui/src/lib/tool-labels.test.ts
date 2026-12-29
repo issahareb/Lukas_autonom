@@ -11,6 +11,14 @@ import { approvalPreview, approvalTarget } from "./approval-preview";
 const source = (file: string) => readFileSync(join(__dirname, "../../../api-server/src/lib", file), "utf8");
 
 describe("tool labels", () => {
+  it("shows each browser step and keeps every argument for approval", () => {
+    const schritte = [{art:"oeffne",url:"https://shop.example"}, {art:"taste",taste:"Enter",extra:42}];
+    const plan = {sitzung:"shop",schritte,extra:"review this"};
+    const {felder} = approvalPreview("browser_do",JSON.stringify(plan));
+    expect(felder.map(f => f.name)).toEqual(["sitzung","schritte [1/2]","schritte [2/2]","extra"]);
+    expect(felder.slice(1,3).map(f => JSON.parse(f.wert))).toEqual(schritte);
+    expect(felder.at(-1)?.wert).toBe(plan.extra);
+  });
   it("covers every tool the server registers", () => {
     const names = [...source("lukas-tool-catalog.ts").matchAll(/name: "([a-z][a-z_]+)"/g)].map(match => match[1]);
     expect(names.length).toBeGreaterThan(40);

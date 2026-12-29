@@ -87,6 +87,17 @@ export function approvalPreview(tool: string, text: string): ApprovalPreview {
   if (!record(value)) return { form: "text", text, felder: [] };
   const plan = tool === "browser_do" ? browserPlan(value) : null;
   if (plan) return { form: "browser", felder: plan };
+  if (tool === "browser_do") {
+    // Preserve all arguments, including unknown ones. Never infer that a
+    // click or keypress is harmless from its label or position in the plan.
+    const fields = Object.entries(value).flatMap(([name, item]) =>
+      name === "schritte" && Array.isArray(item) && item.length
+        ? item.map((step, index): ApprovalField => ({
+            art: "code", name: `schritte [${index + 1}/${item.length}]`, wert: JSON.stringify(step, null, 2),
+          }))
+        : field(name, item));
+    return { form: "felder", felder: fields };
+  }
   const keys = Object.keys(value);
   if (keys.length === 2 && record(value.connector) && record(value.arguments)) {
     const { connector } = value;
