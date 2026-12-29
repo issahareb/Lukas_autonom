@@ -41,7 +41,6 @@ export default function Diary() {
   const visible = entries.filter(e => e.content.toLocaleLowerCase("de").includes(search.trim().toLocaleLowerCase("de")));
   return (
     <Page
-      icon={BookOpen}
       titel={t("Journal")}
       unterzeile={t("Thoughts, observations and new insights in Lukas’s own words.")}
       unterKopf={<label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search journal")} placeholder={t("Search the last 50 entries")} value={search} onChange={e => setSearch(e.target.value)} /></label>}

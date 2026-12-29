@@ -1,24 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  ArrowUpRight,
-  Boxes,
-  Check,
-  ChevronRight,
-  Film,
-  Globe,
-  FolderOpen,
-  Mail,
-  Megaphone,
-  Plug,
-  RefreshCw,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Store,
-  X,
-} from "lucide-react";
+import { ArrowUpRight, Boxes, Check, ChevronRight, Film, Globe, FolderOpen, Mail, Megaphone, Plug, RefreshCw, Search, ShieldCheck, Sparkles, X } from "lucide-react";
 import {
   ProviderSetup,
   ManageSetup,
@@ -967,7 +950,7 @@ export default function Plugins() {
   const matches = (value: string) =>
     value.toLowerCase().includes(search.trim().toLowerCase());
   return (
-    <Page icon={Store} titel={t("Plugin marketplace")} breit>
+    <Page titel={t("Plugin marketplace")} breit>
       <div className="plugin-shop">
         <div className="plugin-intro">
           <ShieldCheck size={18} />

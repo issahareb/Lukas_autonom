@@ -36,7 +36,7 @@ export default function Wallet() {
   const tiles: [Filter, string, typeof WalletIcon, number | null][] = [...KINDS.map(([id, , Icon]) => [id, id === "anmeldung" ? "Anmeldungen" : id === "karte" ? "Karten" : "Adressen", Icon, items.filter(item => item.art === id).length] as [Filter, string, typeof WalletIcon, number]), ["weitere", "Weitere", Ellipsis, null]];
   const current = open?.art === "eintrag" ? items.find(item => item.id === open.id) : undefined;
   return (
-    <Page icon={WalletIcon} titel={t("Wallet")} unterzeile={t("Lukas uses these sign-ins, cards and addresses without seeing their values.")}
+    <Page titel={t("Wallet")} unterzeile={t("Lukas uses these sign-ins, cards and addresses without seeing their values.")}
       aktionen={state?.bereit ? <Button onClick={() => setOpen({ art: "neu" })}><Plus aria-hidden="true" />{t("Add")}</Button> : undefined}>
       {failed && <div role="alert" className="wallet-warnung"><AlertTriangle aria-hidden="true" /><div><b>{t("Could not load the wallet.")}</b><button type="button" className="wallet-link" onClick={() => void load()}>{t("Try again")}</button></div></div>}
       {!state && !failed && <Loading />}

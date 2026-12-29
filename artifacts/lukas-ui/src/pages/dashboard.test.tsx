@@ -9,13 +9,14 @@
  * microphone without asking. 3 The question is not lost. It is passed to the chat; if it does not
  * arrive there, it has been typed for free.
  */
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const navigated: string[] = [];
+let leave: (() => void) | null = null;
 vi.mock("wouter", () => ({
-  useLocation: () => ["/", (goal: string) => navigated.push(goal)],
+  useLocation: () => ["/", (goal: string) => { navigated.push(goal); leave?.(); }],
 }));
 
 // The voice channel is provided: a real WebRTC connection has lost nothing in a test, and here is
@@ -72,11 +73,11 @@ vi.mock("@/components/work-budget", async (original) => ({
 }));
 
 import Dashboard from "./dashboard";
-import { clearHandoff, queueChat, readHandoff } from "@/lib/chat-draft";
+import { clearHandoff, queueChat, readHandoff, readHomeDraft } from "@/lib/chat-draft";
 import { LanguageProvider } from "@/lib/i18n";
 
 beforeEach(() => {
-  navigated.length = 0;
+  navigated.length = 0; leave = null;
   const pending = readHandoff();
   if (pending) clearHandoff(pending.id);
   sessionStorage.clear();
@@ -134,6 +135,49 @@ describe("Private day shortcut", () => {
     expect(navigated).toEqual([]);
     expect(readHandoff()).toEqual(pending);
     expect(screen.getByRole("alert").textContent).toContain("Chat");
+  });
+});
+
+describe("First screen", () => {
+  it("puts a prompt into the field without sending it", async () => {
+    const user = userEvent.setup();
+    render(<Dashboard />);
+    await user.click(await screen.findByRole("button", { name: "Was ist heute wichtig?" }));
+    expect(screen.getByRole("textbox")).toHaveValue("Was ist heute wichtig?");
+    expect(navigated).toEqual([]);
+    expect(readHandoff()).toBeNull();
+    // The prompts step back while something is written.
+    expect(screen.queryByRole("button", { name: "Was ist heute wichtig?" })).toBeNull();
+  });
+
+  it.each([["Datei anhängen (im Chat)", "draft"], ["Senden", "send"]])("hands the text over once with „%s“, even when the page is gone at once", async (button, mode) => {
+    const user = userEvent.setup();
+    leave = render(<Dashboard />).unmount;
+    await user.type(screen.getByRole("textbox"), "Ein Gedanke");
+    expect(readHomeDraft()).toBe("Ein Gedanke");
+    await user.click(screen.getByRole("button", { name: button }));
+    expect(readHandoff()).toMatchObject({ content: "Ein Gedanke", mode });
+    expect(readHomeDraft()).toBe("");
+  });
+
+  it("keeps the inbox below until it is asked for", async () => {
+    const user = userEvent.setup();
+    render(<Dashboard />);
+    const overview = screen.getByRole("region", { name: "Überblick" });
+    expect(overview).not.toHaveAttribute("data-offen");
+    expect(overview).toContainElement(screen.getByRole("heading", { name: "Posteingang" }));
+    await user.click(screen.getByRole("button", { name: "Überblick" }));
+    expect(overview).toHaveAttribute("data-offen");
+    expect(overview).toHaveFocus();
+  });
+
+  it("opens the overview as soon as someone scrolls", () => {
+    const { container } = render(<div className="app-scroll"><Dashboard /></div>);
+    const scroller = container.querySelector(".app-scroll")!;
+    scroller.scrollTop = 10; fireEvent.scroll(scroller);
+    expect(screen.getByRole("region", { name: "Überblick" })).not.toHaveAttribute("data-offen");
+    scroller.scrollTop = 60; fireEvent.scroll(scroller);
+    expect(screen.getByRole("region", { name: "Überblick" })).toHaveAttribute("data-offen");
   });
 });
 

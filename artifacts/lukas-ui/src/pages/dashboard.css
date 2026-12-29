@@ -1,117 +1,32 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/*
- * ════≡═══=═══≦═══—═══–═══_—══——═————–———=———══=——––——–=——=–——==——-———-–——--——- ———— (———)——— ———
- * (=——) ———– (——) Of which: live tiles that count what is going on and morph when tapping on their
- * side.
- */
-.cockpit { container-type: inline-size; max-width: 1240px; margin: 0 auto; padding: 28px clamp(16px, 3vw, 40px) 56px; }
-
-/* ── Kopf ─────────────────────────────────────────────────────────────── */
-.cockpit-kopf {
-  --figur: clamp(210px, 23vw, 290px);
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--figur);
-  grid-template-rows: 1fr auto;
-  column-gap: clamp(20px, 3vw, 48px);
-  row-gap: 22px;
-  padding: clamp(28px, 3vw, 44px);
-  border-radius: 32px;
-  overflow: hidden;
-  background: radial-gradient(circle 460px at calc(100% - var(--figur) / 2 - 44px) 48%, var(--hd-stage-light), transparent) var(--hd-stage);
-}
-/* Lukas on his stage: the same rings and the same shadow as in the setup. */
-.home-character { grid-column: 2; grid-row: 1 / -1; align-self: center; position: relative; display: grid; place-items: center; width: var(--figur); aspect-ratio: 1; margin-block: -20px; }
-.home-character .lukas-avatar { width: 100%; height: 100%; position: relative; }
-.home-character::before { content: ""; position: absolute; inset: -7%; border-radius: 50%; border: 1.5px solid var(--hd-stage-line); outline: 1.5px solid color-mix(in srgb, var(--hd-stage-line) 60%, transparent); outline-offset: 44px; }
-.home-character::after { content: ""; position: absolute; left: 20%; right: 20%; bottom: 4%; height: 9%; border-radius: 50%; background: var(--hd-stage-shadow); filter: blur(10px); }
-.cockpit-kopf.is-active .home-character::before { animation: kopf-hoert 1.6s var(--ease-in-out) infinite; }
-@keyframes kopf-hoert { 50% { transform: scale(1.06); border-color: color-mix(in srgb, var(--hd-ink) 30%, transparent); } }
-.cockpit-kopf-text { min-width: 0; grid-column: 1; align-self: end; }
-.cockpit-gruss { font-size: 15px; font-weight: 600; color: color-mix(in srgb, var(--hd-ink) 78%, transparent); }
-.cockpit-kopf h1 { margin-top: 8px; font-size: clamp(34px, 4.5vw, 60px); font-weight: 600; letter-spacing: -.04em; line-height: 1.02; text-wrap: balance; }
-.home-voice-state { margin-top: 12px; font-size: 14px; color: color-mix(in srgb, var(--hd-ink) 78%, transparent); min-height: 20px; }
-.home-composer {
-  grid-column: 1;
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  padding: 9px 9px 9px 22px;
-  border-radius: 24px;
-  background: var(--hd-raised);
-  box-shadow: 0 14px 34px -18px var(--hd-stage-shadow);
-  transition: box-shadow var(--dur);
-}
-.home-composer:focus-within { box-shadow: 0 0 0 2px var(--hd-ink), 0 14px 34px -18px var(--hd-stage-shadow); }
-.home-composer textarea, .app-shell .home-composer textarea:focus-visible { outline: none; }
-.home-composer textarea { flex: 1; min-width: 0; display: block; resize: none; border: 0; background: transparent; color: var(--hd-ink); font: inherit; font-size: 17px; line-height: 1.5; padding: 10px 0; min-height: 46px; max-height: 128px; }
-.home-composer textarea::placeholder { color: var(--hd-muted); }
-.home-composer-actions { display: flex; align-items: center; gap: 6px; }
-.home-attach { border: 0; background: transparent; color: var(--hd-muted); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; transition: background var(--dur-fast), color var(--dur-fast); }
-.home-attach:hover { background: var(--hd-hover); color: var(--hd-ink); }
-.home-speak, .home-send { display: grid; place-items: center; width: 46px; height: 46px; border: 0; border-radius: 50%; background: var(--hd-visor); color: var(--hd-visor-ink); transition: transform var(--dur-fast) var(--ease-out), background var(--dur); animation: knopf-ein var(--dur) var(--ease-out); }
-.home-send { background: var(--hd-lime); color: var(--on-lime); }
-.home-speak:active, .home-send:active { transform: scale(.94); }
-.home-speak.is-active { background: var(--bad); color: #fff; }
-@keyframes knopf-ein { from { transform: scale(.8); opacity: 0; } }
-.home-transcript { grid-column: 1; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; max-height: 150px; overflow: auto; }
-.home-transcript span { display: block; color: var(--hd-muted); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
-.home-voice-error { grid-column: 1; color: var(--bad); font-size: 14px; }
-.home-fetch-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 12px 16px; border-radius: 14px; background: var(--bad-soft); color: var(--bad); font-size: 14px; }
+/* The start page: one question first. What runs in the background stands quietly below it. */
+.cockpit { container-type: inline-size; height: 100%; max-width: 920px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 40px); }
+/* The first screen, exactly as high as the window: Lukas, the bar, three suggestions, a handle. */
+.start-buehne { display: flex; flex-direction: column; align-items: center; min-height: 100%; padding: 14px 0 12px; }
+.start-buehne > .notstopp { align-self: stretch; margin: 0; }
+.start-buehne > .start-kopf { margin-block: auto; padding-block: 12px 28px; }
+.start-griff { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: none; color: var(--hd-muted); font-size: 14px; font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
+.start-griff:hover { background: var(--hd-hover); color: var(--hd-ink); }
+.start-griff svg { transition: transform var(--dur) var(--ease-out); }
+.start-griff:hover svg { transform: translateY(3px); }
+.start-griff:has(.kachel-zaehler) { color: var(--hd-ink); }
+/* What waits and what runs: only on the way down. */
+.ueberblick { padding: 28px 0 72px; }
+.ueberblick > * { transition: opacity .5s var(--ease-out), transform .5s var(--ease-out); }
+.ueberblick:not([data-offen]) > * { opacity: 0; transform: translateY(28px); }
+.app-shell .ueberblick:focus-visible { outline: none; }
+.home-voice-state { font-size: 14px; color: var(--hd-muted); }
+.home-voice-state:not(:empty) { margin-top: 14px; }
+.home-fetch-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border-radius: 14px; background: var(--bad-soft); color: var(--bad); font-size: 14px; }
 .home-fetch-error button { border: 0; background: none; color: inherit; font-weight: 700; text-decoration: underline; }
-
-
-/* Quick action on the left, emergency stop on the right. */
-.cockpit-leiste { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0 14px; }
-.cockpit-leiste .notstopp { margin: 0 0 0 auto; }
-.cockpit-leiste .notstopp:is(.is-aktiv, :has(.notstopp-unklar, .notstopp-hinweis)) { flex: 1 1 100%; order: -1; }
-.home-day button { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--hd-ink); font-size: 14px; font-weight: 600; transition: background var(--dur-fast); }
-.home-day button:hover { background: var(--hd-hover); }
-.home-day p { color: var(--bad); font-size: 14px; margin: 4px 0; }
-
-/* ── Main columns ─────────────────────────────────────────────────────── */
-.cockpit-raster, .cockpit-spalte { display: grid; align-content: start; gap: 14px; min-width: 0; }
-.cockpit-spalten { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 14px; align-items: start; }
-.kachel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-  padding: 22px 24px 24px;
-  border: 0;
-  border-radius: 26px;
-  background: var(--hd-card);
-  box-shadow: var(--hd-shadow);
-  color: var(--hd-ink);
-  text-align: left;
-}
-.kachel-kopf { display: flex; align-items: center; gap: 12px; min-height: 36px; }
-.kachel-kopf h2, .kachel-titel { flex: 1; min-width: 0; font-size: 16px; font-weight: 600; letter-spacing: -.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kachel-symbol { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--hd-sunken); color: var(--hd-ink); flex-shrink: 0; transition: background var(--dur), color var(--dur); }
-.kachel-pfeil, .kachel-mehr { color: var(--hd-faint); transition: transform var(--dur) var(--ease-out), color var(--dur-fast), background var(--dur-fast); }
-.kachel-mehr { display: grid; place-items: center; width: 36px; height: 36px; margin-right: -8px; border: 0; border-radius: 50%; background: transparent; }
-.kachel-mehr:hover { color: var(--hd-ink); background: var(--hd-hover); }
-button.kachel:hover .kachel-pfeil { color: inherit; transform: translate(2px, -2px); }
-.kachel-zaehler { min-width: 28px; height: 28px; padding: 0 9px; display: inline-grid; place-items: center; border-radius: 99px; background: var(--hd-lime); color: var(--on-lime); font-size: 14px; font-weight: 700; }
-.kachel-ruhe { font-size: 15px; line-height: 1.55; color: var(--hd-muted); }
-
-/* His focus sits behind the visor. */
-.kachel--fokus { gap: 26px; background: linear-gradient(155deg, color-mix(in srgb, var(--hd-visor) 88%, #fff), var(--hd-visor) 55%); color: var(--hd-visor-ink); transition: transform var(--dur) var(--ease-out); }
-button.kachel--fokus:hover { transform: translateY(-2px); }
-button.kachel--fokus:active { transform: scale(.99); }
-.kachel--fokus .kachel-symbol { background: color-mix(in srgb, #fff 10%, transparent); color: var(--hd-lime); }
-.kachel--fokus .kachel-pfeil { color: var(--hd-visor-muted); }
-.kachel--fokus h3 { font-size: clamp(24px, 2.3vw, 32px); font-weight: 600; letter-spacing: -.035em; line-height: 1.12; text-wrap: balance; }
-.home-mood { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; font-size: 14px; font-weight: 600; }
-.home-mood small { font-size: 14px; font-weight: 500; color: var(--hd-visor-muted); }
-.home-mood-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--hd-lime); }
 
 /* Emergency stop: quiet as long as it is out; unmistakable as soon as it reaches. */
 .notstopp { display: grid; gap: 8px; margin-bottom: 10px; }
 .notstopp-zeile { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex-wrap: wrap; }
+.notstopp .notstopp-knopf { color: var(--hd-muted); font-weight: 500; }
+.notstopp .notstopp-knopf svg { color: var(--bad); }
+.notstopp .notstopp-knopf:hover { background: var(--bad-soft); color: var(--bad); }
 .notstopp.is-aktiv { padding: 10px 12px; border-radius: 12px; background: var(--bad-soft); box-shadow: inset 0 0 0 1px var(--bad-line); color: var(--bad); }
 .notstopp.is-aktiv .notstopp-zeile { justify-content: space-between; }
 .notstopp.is-aktiv p { flex: 1 1 220px; font-size: 14px; line-height: 1.4; }
@@ -120,33 +35,72 @@ button.kachel--fokus:active { transform: scale(.99); }
 .notstopp-unklar li { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); }
 .notstopp-unklar li { flex-wrap: wrap; }
 .notstopp-unklar li span { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; color: var(--hd-ink, inherit); }
+
+/* ── Panels ───────────────────────────────────────────────────────────── */
+.cockpit-raster { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.kachel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 20px 20px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--hd-card);
+  box-shadow: var(--hd-shadow);
+  color: var(--hd-ink);
+  text-align: left;
+}
+button.kachel { transition: background var(--dur-fast); }
+button.kachel:hover, .zelle:hover { background: var(--hd-rail); }
+.kachel-kopf { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.kachel-kopf h2, .kachel-titel { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; color: var(--hd-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The arrow says where it leads as soon as you are on the panel. */
+.kachel-pfeil, .kachel-mehr { color: var(--hd-faint); transition: transform var(--dur) var(--ease-out), color var(--dur-fast), background var(--dur-fast), opacity var(--dur-fast); }
+.kachel-mehr { display: grid; place-items: center; width: 36px; height: 36px; margin: -4px -8px -4px 0; border: 0; border-radius: 50%; background: transparent; }
+.kachel-mehr:hover { color: var(--hd-ink); background: var(--hd-hover); }
+@media (hover: hover) {
+  button.kachel:not(:hover, :focus-visible) .kachel-pfeil { opacity: 0; transform: translate(-3px, 3px); }
+  button.kachel:hover .kachel-pfeil { color: var(--hd-ink); }
+}
+.kachel-zaehler { min-width: 24px; height: 24px; padding: 0 8px; display: inline-grid; place-items: center; border-radius: 99px; background: var(--hd-lime); color: var(--on-lime); font-size: 13px; font-weight: 650; }
+.kachel-ruhe { font-size: 15px; line-height: 1.55; color: var(--hd-muted); }
+.kachel--fokus h3 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; text-wrap: pretty; }
+.home-mood { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 6px; font-size: 14px; }
+.home-mood small { font-size: 14px; color: var(--hd-muted); }
+.home-mood-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--hd-lime); box-shadow: 0 0 0 1px var(--hd-olive); }
 .kachel-live { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; background: var(--ok-soft); color: var(--ok); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
 .kachel-live i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: live-puls 1.4s var(--ease-in-out) infinite; }
 @keyframes live-puls { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 60%, transparent); } 100% { box-shadow: 0 0 0 9px transparent; } }
 
-/* ── Numbers: one strip instead of four equal cards ───────────────────── */
-.cockpit-zahlen { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1px; border-radius: 26px; overflow: hidden; background: var(--hd-line); box-shadow: var(--hd-shadow); }
-.zelle { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 20px 22px 22px; border: 0; background: var(--hd-card); color: var(--hd-ink); text-align: left; transition: background var(--dur-fast); }
-.zelle:hover { background: var(--hd-raised); }
-.zelle:focus-visible { outline-offset: -4px !important; }
-.zelle-kopf { display: flex; align-items: center; gap: 10px; width: 100%; margin-bottom: 10px; }
-.zelle .kachel-symbol { width: 30px; height: 30px; border-radius: 10px; }
-.zelle .kachel-titel { font-size: 14px; }
-.kachel-wert { font-size: 34px; font-weight: 600; letter-spacing: -.04em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.kachel-wert { font-size: 28px; font-weight: 600; letter-spacing: -.035em; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .kachel-text { font-size: 14px; color: var(--hd-muted); line-height: 1.5; }
 .kachel-zitat { width: 100%; font-size: 13px; color: var(--hd-muted); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.zelle-balken { width: 100%; height: 6px; margin-top: auto; border-radius: 99px; background: var(--hd-sunken); overflow: hidden; }
-.zelle-balken i { display: block; height: 100%; border-radius: inherit; background: var(--hd-ink); transform-origin: left; }
-.zelle-balken[data-voll] i { background: var(--bad); }
 .kachel-linie { width: 100%; height: 34px; margin-top: auto; color: var(--hd-ink); animation: linie-zeichnen .9s var(--ease-out) backwards; }
 @keyframes linie-zeichnen { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* What he may still spend on his own: one line across both columns. */
+.zelle { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; width: 100%; min-width: 0; padding: 14px 20px 16px; border: 0; border-radius: 20px; background: var(--hd-card); box-shadow: var(--hd-shadow); color: var(--hd-ink); text-align: left; overflow-wrap: anywhere; transition: background var(--dur-fast); }
+.zelle .kachel-wert { font-size: 16px; letter-spacing: -.01em; text-align: right; }
+.zelle .kachel-text { grid-column: 1 / -1; }
+.zelle-balken { grid-column: 1 / -1; width: 100%; height: 4px; margin-top: 4px; border-radius: 99px; background: var(--hd-sunken); overflow: hidden; }
+.zelle-balken i { display: block; height: 100%; border-radius: inherit; background: var(--hd-ink); transform-origin: left; }
+.zelle-balken[data-voll] i { background: var(--bad); }
+@container (min-width: 600px) {
+  .zelle { grid-template-columns: 1fr auto auto; }
+  .zelle .kachel-text { grid-column: auto; }
+}
+@container (max-width: 350px) {
+  .zelle { grid-template-columns: minmax(0, 1fr); }
+  .zelle .kachel-wert { text-align: left; }
+}
 
 /* ── Goals and notes ──────────────────────────────────────────────────── */
 .home-goal-list { display: grid; margin: -4px 0; }
 .home-goal-list li + li { border-top: 1px solid var(--hd-line); }
-.home-goal { display: block; width: 100%; padding: 13px 0; border: 0; background: none; text-align: left; color: var(--hd-ink); }
+.home-goal { display: block; width: 100%; padding: 12px 0; border: 0; background: none; text-align: left; color: var(--hd-ink); }
 .home-goal-copy { display: grid; gap: 3px; min-width: 0; }
-.home-goal-copy > span { font-size: 15px; font-weight: 600; line-height: 1.4; }
+.home-goal-copy > span { font-size: 15px; font-weight: 550; line-height: 1.4; }
 .home-goal:hover .home-goal-copy > span { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--hd-line-strong); }
 .home-goal-copy small { font-size: 14px; line-height: 1.5; color: var(--hd-muted); }
 .home-empty { font-size: 15px; line-height: 1.55; color: var(--hd-muted); }
@@ -157,67 +111,22 @@ button.kachel--fokus:active { transform: scale(.99); }
 .kachel-eintrag > span { display: grid; gap: 3px; min-width: 0; }
 .kachel-eintrag small { font-size: 13px; color: var(--hd-muted); }
 .kachel-eintrag > span > span { font-size: 15px; line-height: 1.55; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.kachel-fuss { align-self: flex-start; min-height: 34px; padding: 0 14px; border: 0; border-radius: 99px; background: var(--hd-sunken); color: var(--hd-ink); font-size: 13px; font-weight: 600; transition: background var(--dur-fast); }
-.kachel-fuss:hover { background: color-mix(in srgb, var(--hd-ink) 14%, transparent); }
+.kachel-fuss { align-self: flex-start; min-height: 32px; margin: auto 0 -6px -10px; padding: 0 10px; border: 0; border-radius: 99px; background: none; color: var(--hd-muted); font-size: 13px; font-weight: 500; transition: background var(--dur-fast), color var(--dur-fast); }
+.kachel-fuss:hover { background: var(--hd-hover); color: var(--hd-ink); }
 .home-status-note { font-size: 14px; color: var(--hd-muted); }
 
 /* Open requests are rows of the panel, not cards inside a card. */
+.kachel--wartet:not([data-leer]) .kachel-kopf h2 { font-size: 16px; font-weight: 600; color: var(--hd-ink); }
 .kachel--wartet .wartet-liste > h2 { display: none; }
 .kachel--wartet .wartet-liste { margin: 0; }
 .kachel--wartet .wartet-eintrag { margin: 0; padding: 18px 0; border: 0; border-top: 1px solid var(--hd-line); border-radius: 0; background: none; box-shadow: none; }
 .kachel--wartet .wartet-eintrag:last-child { padding-bottom: 0; }
 
-/* ── Smaller widths ───────────────────────────────────────────────────────
-   Measured on the page itself, because the sidebar takes up to 244 px. */
-@container (max-width: 780px) {
-  .cockpit-spalten { display: flex; flex-direction: column; align-items: stretch; }
-  .cockpit-spalte { display: contents; }
-  .kachel--wissen { order: 1; }
-}
 @media (max-width: 767px) {
-  .cockpit { padding: 12px 12px 28px; }
-}
-@container (max-width: 640px) {
-  .cockpit-kopf { --figur: 116px; grid-template-columns: minmax(0, 1fr) var(--figur); grid-template-rows: auto auto; column-gap: 10px; row-gap: 16px; padding: 20px 16px 16px 20px; border-radius: 28px; background: radial-gradient(circle 190px at calc(100% - 74px) 36%, var(--hd-stage-light), transparent) var(--hd-stage); }
-  .home-character { grid-row: 1; margin: 0; }
-  .cockpit-gruss { font-size: 13px; }
-  .cockpit-kopf h1 { font-size: 29px; }
-  .home-voice-state { margin-top: 8px; font-size: 13px; }
-  .home-composer { grid-column: 1 / -1; margin-left: -4px; padding-left: 16px; border-radius: 22px; }
-  .home-transcript, .home-voice-error { grid-column: 1 / -1; }
-  .kachel { padding: 18px 18px 20px; border-radius: 24px; }
-  .cockpit-zahlen { grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 24px; }
-  .zelle { padding: 16px; }
-  .zelle .kachel-symbol { display: none; }
-  .zelle-kopf { margin-bottom: 4px; }
-  .kachel-wert { font-size: 30px; }
-  .kachel-text { font-size: 13px; }
+  .start-buehne { padding: 8px 0 calc(6px + var(--leiste)); }
+  .ueberblick { padding: 16px 0 calc(24px + var(--leiste)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .cockpit *, .cockpit *::before, .cockpit *::after { animation: none !important; transition: none !important; }
-}
-
-/* The work budget sits above the operator's configurable Home widgets. */
-.cockpit > .zelle {
-  display: grid;
-  width: 100%;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px 12px;
-  margin-bottom: 14px;
-  border-radius: 24px;
-  box-shadow: var(--hd-shadow);
-  overflow-wrap: anywhere;
-}
-.cockpit > .zelle .zelle-kopf { margin: 0; min-width: 0; }
-.cockpit > .zelle .kachel-wert { font-size: 22px; text-align: right; }
-.cockpit > .zelle .kachel-text { grid-column: 1 / -1; }
-.cockpit > .zelle .zelle-balken { grid-column: 1 / -1; margin-top: 4px; }
-@container (min-width: 600px) {
-  .cockpit > .zelle { grid-template-columns: 1fr auto auto; }
-  .cockpit > .zelle .kachel-text { grid-column: auto; }
-}
-@container (max-width: 350px) {
-  .cockpit > .zelle { grid-template-columns: minmax(0, 1fr); }
-  .cockpit > .zelle .kachel-wert { text-align: left; }
+  .ueberblick:not([data-offen]) > * { opacity: 1; transform: none; }
 }

@@ -96,7 +96,6 @@ export default function Skills() {
 
   return (
     <Page
-      icon={GraduationCap}
       titel="Skills"
       unterzeile={t("Review what Lukas has learned. New skills stay in draft until you start a trial or approve them. “Learn from past work” drafts skills from workflows completed successfully at least three times.")}
       aktionen={

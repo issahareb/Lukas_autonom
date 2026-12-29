@@ -1,0 +1,28 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Lines instead of cards. The place is reserved, so nothing jumps when the answer arrives. */
+.ideen { width: 100%; margin-top: 18px; text-align: left; }
+.ideen ul { display: grid; align-content: start; min-height: 132px; margin: 0; padding: 0; list-style: none; }
+.ideen li { min-width: 0; animation: idee-ein .4s var(--ease-out) backwards; }
+.ideen li:nth-child(2) { animation-delay: 50ms; }
+.ideen li:nth-child(3) { animation-delay: 100ms; }
+.ideen button { display: flex; align-items: center; min-height: 44px; border: 0; background: none; transition: background var(--dur-fast), color var(--dur-fast); }
+.ideen li button { gap: 14px; width: 100%; padding: 0 14px 0 20px; border-radius: 14px; color: var(--hd-ink); font-size: 15px; text-align: left; }
+.ideen li button svg { flex-shrink: 0; color: var(--hd-muted); }
+.ideen li button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ideen button:hover { background: var(--hd-hover); }
+.ideen-fuss { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; margin-top: 4px; }
+.ideen-fuss button { gap: 9px; padding: 0 14px; border-radius: 999px; color: var(--hd-muted); font-size: 14px; font-weight: 500; }
+.ideen-fuss button:hover { color: var(--hd-ink); }
+.ideen-fuss button:first-child { padding-left: 20px; }
+.ideen-fuss .ideen-andere:only-child { margin-inline: auto; padding-left: 14px; }
+.ideen-fuss p { flex-basis: 100%; order: 1; padding-left: 20px; color: var(--bad); font-size: 14px; }
+@keyframes idee-ein { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 767px) {
+  .ideen { margin-top: 12px; }
+  .ideen li button, .ideen-fuss button:first-child { padding-left: 12px; }
+  /* Next to another button the symbol is enough; its name stays readable for screen readers. */
+  .ideen-andere:not(:only-child) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (prefers-reduced-motion: reduce) { .ideen li { animation: none; } }

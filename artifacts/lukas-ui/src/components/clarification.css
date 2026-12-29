@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-.frage-karte { width: min(100%, 620px); padding: 18px; border: 1px solid var(--hd-line-strong); border-radius: 24px; background: var(--hd-raised); box-shadow: var(--hd-shadow); animation: freigabe-auf .32s cubic-bezier(.2, .9, .3, 1) backwards; }
+.frage-karte { width: min(100%, 620px); padding: 18px; border: 1px solid var(--hd-line-strong); border-radius: 24px; background: var(--hd-raised); animation: freigabe-auf .32s cubic-bezier(.2, .9, .3, 1) backwards; }
 .frage-kopf { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 600; color: var(--hd-muted); }
 .frage-stand { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; font-size: 12px; }
 .frage-stand i { width: 14px; height: 4px; border-radius: 9px; background: var(--hd-line-strong); transition: background .25s; }

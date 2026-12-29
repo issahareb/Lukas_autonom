@@ -467,7 +467,6 @@ export default function Proposals() {
 
   return (
     <Page
-      icon={Lightbulb}
       titel={t("Suggestions")}
       unterzeile={t("Changes Lukas proposes to its own code.")}
       aktionen={

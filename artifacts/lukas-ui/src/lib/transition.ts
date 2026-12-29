@@ -8,7 +8,7 @@ import { indexInArea } from "./navigation";
  * Wouter gets its own location hook here. Each page change — link, navigate(), back button — goes
  * through `with transition', which grabs the DOM change to `document.startViewTransition'. The
  * browser photographs the old state, React synchronously renders the new one, and everything with
- * the same `view-transition-name' (page icon, title, light pill of navigation) slides from the old
+ * the same `view-transition-name' (title, pill of the section switch) slides from the old
  * to the new location. Without support (Firefox, older Safari, jsdom) or reduced movement, the exact
  * same thing happens without animation.
  */
@@ -100,20 +100,6 @@ export function useTransitionLocation(): [string, typeof navigate] {
 }
 
 /**
- * Name an item before switching so that it morphs into the new page — for example, the clicked tile
- * of the overview in the head of the landing page.
- */
-export function morphSource(el: Element | null, name = "seiten-symbol") {
-  if (!(el instanceof HTMLElement)) return;
-  document.querySelectorAll<HTMLElement>(`[data-morph-quelle]`).forEach((old) => {
-    old.style.viewTransitionName = "";
-    delete old.dataset.morphQuelle;
-  });
-  el.style.viewTransitionName = name;
-  el.dataset.morphQuelle = "";
-}
-
-/**
  * Switching light/dark: the new look grows as a circle from the switch.
  */
 export function switchToDesign(setValue: () => void, trigger?: { clientX: number; clientY: number } | null) {
@@ -131,5 +117,4 @@ export { withTransition as mitUebergang };
 export { registerPreloader as registriereVorlader };
 export { navigate as navigiere };
 export { useTransitionLocation as useUebergangsOrt };
-export { morphSource as morphQuelle };
 export { switchToDesign as wechsleDesign };

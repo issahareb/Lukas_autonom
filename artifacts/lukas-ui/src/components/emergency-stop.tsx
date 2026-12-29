@@ -167,7 +167,7 @@ export function EmergencyStop() {
       ) : (
         <div className="notstopp-zeile">
           {stopStatus.startsperre && <p className="notstopp-hinweis">{t("Autonomous work is blocked")} · {stopStatus.startsperre}</p>}
-          <Button size="sm" variant="destructive" disabled={busy} onClick={() => set(true)} aria-label={t("Emergency stop for actions and autonomous work")}>
+          <Button size="sm" variant="ghost" className="notstopp-knopf" disabled={busy} onClick={() => set(true)} aria-label={t("Emergency stop for actions and autonomous work")}>
             <OctagonX size={14} aria-hidden="true" /> {t("Emergency stop")}
           </Button>
         </div>

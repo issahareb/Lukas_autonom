@@ -1,0 +1,118 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/*
+ * --leiste is the strip at the lower edge that the floating bar covers. Pages run underneath it and
+ * keep that much room at their end. It is zero on wide screens and while the phone keyboard is open.
+ */
+.app-shell { --leiste: 0px; }
+.app-tabbar { display: none; }
+
+@media (max-width: 767px) {
+  .app-shell { --leiste-rand: max(12px, calc(env(safe-area-inset-bottom) - 8px)); --leiste: calc(var(--leiste-rand) + 66px); }
+  .app-shell.keyboard-open { --leiste: 0px; }
+  .app-shell.keyboard-open .app-tabbar { display: none; }
+
+  /* The page dissolves towards the edge, so nothing competes with the symbols. */
+  .app-tabbar {
+    --glas: color-mix(in srgb, var(--hd-raised) 62%, transparent);
+    --glas-rand: #1d1e1b12;
+    --glas-licht: #ffffff;
+    --glas-schatten: 0 1px 3px #1d1e1b14, 0 16px 36px -14px #1d1e1b52;
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 30;
+    display: flex;
+    justify-content: center;
+    padding: 34px 16px var(--leiste-rand);
+    background: linear-gradient(to top, var(--hd-paper) 18%, transparent);
+    pointer-events: none;
+    view-transition-name: leiste;
+  }
+  /* A chat ends above the bar. Nothing runs underneath, so nothing has to dissolve. */
+  .app-shell:has(.chat-page) .app-tabbar { background: none; }
+  .dark .app-tabbar { --glas-rand: #ffffff1a; --glas-licht: #ffffff30; --glas-schatten: 0 1px 3px #0006, 0 18px 40px -14px #000; }
+
+  .app-tabbar-glas {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: min(100%, 400px);
+    height: 58px;
+    padding: 5px;
+    border-radius: 999px;
+    background: var(--glas);
+    box-shadow: inset 0 0 0 1px var(--glas-rand), inset 0 1px 1px var(--glas-licht), var(--glas-schatten);
+    -webkit-backdrop-filter: blur(20px) saturate(1.8);
+    backdrop-filter: blur(20px) saturate(1.8);
+    pointer-events: auto;
+  }
+  .app-tabbar :is(a, button) {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--hd-muted);
+    transition: color var(--dur-fast);
+  }
+  .app-tabbar :is(a, button) svg { transition: transform var(--dur) var(--ease-spring); }
+  .app-tabbar :is(a, button):active svg { transform: scale(.86); }
+  .app-tabbar :is([aria-current="page"], .is-current) { color: var(--on-lime); }
+  .app-tabbar :is([aria-current="page"], .is-current) :is(svg:not(.is-outline), .is-outline path:last-child) { fill: currentColor; }
+
+  /* A drop of lime glass: light enters at the top, gathers at the lower rim and colours the ground. */
+  .app-tabbar-pille {
+    --breite: calc((100% - 10px) / 5);
+    position: absolute;
+    inset-block: 5px;
+    left: calc(5px + var(--i) * var(--breite));
+    right: calc(5px + (4 - var(--i)) * var(--breite));
+    border-radius: 999px;
+    background:
+      radial-gradient(75% 46% at 50% 4%, #ffffffc7, #ffffff00),
+      radial-gradient(70% 46% at 50% 104%, #fbffe0d9, #fbffe000),
+      linear-gradient(to bottom, color-mix(in srgb, var(--hd-lime) 74%, transparent), color-mix(in srgb, var(--hd-lime) 94%, transparent));
+    box-shadow:
+      inset 0 0 0 1px #ffffff73,
+      inset 0 1.5px 1px #ffffffe6,
+      inset 0 -7px 9px -7px #7d9c1f99,
+      inset 5px 0 7px -6px #ffffffb3,
+      inset -5px 0 7px -6px #ffffffb3,
+      0 7px 16px -7px color-mix(in srgb, var(--hd-lime) 62%, #4d6200);
+    transition: left .3s var(--ease-out), right .62s var(--ease-spring), opacity var(--dur);
+  }
+  .app-tabbar-pille[data-vor="true"] { transition: left .62s var(--ease-spring), right .3s var(--ease-out), opacity var(--dur); }
+  .app-tabbar-pille[hidden] { display: block; opacity: 0; }
+
+  .app-tabbar em {
+    position: absolute;
+    top: 3px;
+    left: calc(50% + 3px);
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--hd-lime);
+    color: var(--on-lime);
+    font: 700 11px/18px var(--app-font-sans);
+    text-align: center;
+    animation: zahl-ein var(--dur-slow) var(--ease-spring);
+  }
+  .app-tabbar [aria-current="page"] em { background: var(--on-lime); color: var(--hd-lime); }
+
+  /* Pages run under the bar and end above it. */
+  .app-scroll { scroll-padding-bottom: calc(18px + var(--leiste)); }
+  .app-route:not(:has(> .cockpit)) { padding-bottom: var(--leiste); }
+  .app-route:not(:has(> :is(.chat-page, .cockpit))) { height: auto; }
+}
+@media (max-width: 767px) and (prefers-reduced-transparency: reduce) {
+  .app-tabbar { --glas: var(--hd-raised); }
+}
+@media (max-width: 767px) and (forced-colors: active) {
+  .app-tabbar-glas, .app-tabbar-pille { border: 1px solid; }
+}
+/* The bar stays where it is while the page behind it changes; only the drop moves. */
+::view-transition-old(leiste) { display: none; }
+::view-transition-new(leiste) { animation: none; mix-blend-mode: normal; }

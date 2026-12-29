@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useState, useEffect, useRef } from "react";
 import { takePlanDraft } from "@/components/chat-options";
-import { Plug } from "lucide-react";
 import { Card, Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -164,7 +163,6 @@ export default function ChatGPTPlan() {
   };
   return (
     <Page
-      icon={Plug}
       titel={tr("ChatGPT-Abo", "ChatGPT plan")}
       unterzeile={tr(
         "Textaufträge mit deinem eigenen Kontingent",

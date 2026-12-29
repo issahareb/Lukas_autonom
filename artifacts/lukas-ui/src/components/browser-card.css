@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-.browser-karte { width: min(100%, 620px); padding: 14px; border: 1px solid var(--hd-line-strong); border-radius: 24px; background: var(--hd-raised); box-shadow: var(--hd-shadow); animation: freigabe-auf .32s cubic-bezier(.2, .9, .3, 1) backwards; }
+.browser-karte { width: min(100%, 620px); padding: 14px; border: 1px solid var(--hd-line-strong); border-radius: 24px; background: var(--hd-raised); animation: freigabe-auf .32s cubic-bezier(.2, .9, .3, 1) backwards; }
 .browser-karte[data-bitte] { border-color: var(--hd-ink); }
 .browser-kopf { display: flex; align-items: center; gap: 11px; padding: 2px 4px 12px; }
 .browser-kopf h3 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.35; letter-spacing: -.01em; color: var(--hd-ink); }

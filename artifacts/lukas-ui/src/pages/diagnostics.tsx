@@ -75,7 +75,6 @@ export default function Diagnostics() {
   });
   return (
     <Page
-      icon={AlertTriangle}
       titel={t("Diagnostics")}
       unterzeile={t("Recent errors recorded by the server. This list refreshes every five seconds.")}
       aktionen={

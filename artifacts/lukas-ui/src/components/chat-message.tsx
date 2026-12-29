@@ -99,17 +99,17 @@ export function Bubble({
         {children}
       </div>
       {timeValue && (
-        <div className="chat-message-meta">
+        <div className="chat-message-meta" data-pending={pendingValue || undefined}>
           {pendingValue && <Loader2 className="w-3 h-3 animate-spin" />}
-          <span>{own ? t("You") : "Lukas"}</span><span aria-hidden="true">·</span>{timeValue}
-          {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? t("Copied") : t("Copy message")}>{copied ? <Check size={13} /> : <Copy size={13} />}<span>{copied ? t("Copied") : t("Copy")}</span></button>}
+          {copyText && <button type="button" className="chat-copy" onClick={copy} aria-label={copied ? t("Copied") : t("Copy message")}>{copied ? <Check size={15} /> : <Copy size={15} />}</button>}
           {onEvaluate && (
             <span className="chat-feedback">
-              <button type="button" className="chat-copy" onClick={() => score(true)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "positive"} aria-label={t("Good reply")}><ThumbsUp size={13} /></button>
-              <button type="button" className="chat-copy" onClick={() => score(false)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "negative"} aria-label={t("Poor reply")}><ThumbsDown size={13} /></button>
+              <button type="button" className="chat-copy" onClick={() => score(true)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "positive"} aria-label={t("Good reply")}><ThumbsUp size={15} /></button>
+              <button type="button" className="chat-copy" onClick={() => score(false)} disabled={savingRating || assessed !== null} aria-pressed={assessed === "negative"} aria-label={t("Poor reply")}><ThumbsDown size={15} /></button>
             </span>
           )}
-          <span role="status">{copyError ? t("Could not copy") : ratingFailed ? t("Rating was not saved. Please try again.") : assessed ? t("Thanks for your feedback") : ""}</span>
+          <time>{timeValue}</time>
+          <span role="status">{copied ? t("Copied") : copyError ? t("Could not copy") : ratingFailed ? t("Rating was not saved. Please try again.") : assessed ? t("Thanks for your feedback") : ""}</span>
         </div>
       )}
     </div>

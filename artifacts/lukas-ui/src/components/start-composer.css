@@ -1,0 +1,46 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Lukas in the middle of the bar, larger than in a conversation. */
+.start-leiste { --lukas: 118px; --lukas-rechts: calc(50% - var(--lukas) / 2); width: 100%; padding-top: calc(var(--lukas) * .8); text-align: left; }
+.start-platz { position: relative; }
+
+.home-composer {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 7px 7px 7px 22px;
+  border: 1px solid var(--hd-line-strong);
+  border-radius: 30px;
+  background: var(--hd-raised);
+  box-shadow: var(--hd-float);
+  transition: border-color var(--dur), box-shadow var(--dur);
+}
+.home-composer:focus-within { border-color: color-mix(in srgb, var(--hd-ink) 46%, var(--hd-line)); }
+.home-composer textarea, .app-shell .home-composer textarea:focus-visible { outline: none; }
+.home-composer textarea { flex: 1; min-width: 0; display: block; resize: none; border: 0; background: transparent; color: var(--hd-ink); font: inherit; font-size: 16px; line-height: 24px; padding: 10px 0; min-height: 44px; max-height: 128px; }
+.home-composer textarea::placeholder { color: var(--hd-muted); }
+.home-composer-actions { display: flex; align-items: center; gap: 4px; }
+.home-attach { border: 0; background: transparent; color: var(--hd-muted); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; transition: background var(--dur-fast), color var(--dur-fast); }
+.home-attach:hover { background: var(--hd-hover); color: var(--hd-ink); }
+/* Talking is a piece of his visor. Sending is the next action, so it is lime. */
+.home-speak, .home-send { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--hd-visor); color: var(--hd-lime); transition: transform var(--dur-fast) var(--ease-out), background var(--dur); animation: knopf-ein var(--dur) var(--ease-out); }
+.home-send { background: var(--hd-lime); color: var(--on-lime); }
+.home-speak:active, .home-send:active { transform: scale(.94); }
+.home-speak.is-active { background: var(--bad); color: #fff; }
+.home-transcript { margin-top: 14px; padding-inline: 22px; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; max-height: 150px; overflow: auto; }
+.home-transcript span { display: block; color: var(--hd-muted); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.home-voice-error { margin-top: 12px; padding-inline: 22px; color: var(--bad); font-size: 14px; }
+@keyframes knopf-ein { from { transform: scale(.8); opacity: 0; } }
+
+/* The opening of a page: a greeting, the question, the bar. Nothing else. */
+.start-kopf { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 720px; margin: 0 auto; text-align: center; }
+.start-gruss { font-size: 14px; color: var(--hd-muted); }
+.start-kopf :is(h1, h2) { margin: 8px 0 22px; font-size: clamp(27px, 3vw, 36px); font-weight: 600; letter-spacing: -.035em; line-height: 1.15; text-wrap: balance; }
+
+@media (max-width: 767px) {
+  .start-leiste { --lukas: 104px; }
+  .home-composer { padding-left: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .home-speak, .home-send { animation: none; transition: none; } }

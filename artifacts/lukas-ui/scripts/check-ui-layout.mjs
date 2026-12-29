@@ -83,6 +83,7 @@ try {
       else if (path === "/api/lukas/websites") body = { websites: [{ domain: "beispiel.de", art: "eigen" }] };
       else if (path === "/api/lukas/websites/analytics") body = { site: "beispiel.de", days: 7, fetchedAt: now, summary: { active: 0, sessions: 0, views: 0, seconds: 0, depth: 0 }, pages: [], clicks: [], sections: [], scroll: [], forms: [], exits: [], devices: [], referrers: [], visits: [] };
       else if (path === "/api/lukas/work-budget") body = { status: "available", separateAccount: false, monthlyUsd: 20, dailyUsd: null, suggestedUsd: 20, spentUsd: 4.2, heldUsd: 0, todayUsd: .8, remainingUsd: 15.8, limitedBy: null, resetsAt: now, waitingJobs: 0, pricesChecked: "2026-12-22", rates: {}, models: [] };
+      else if (path === "/api/lukas/prompt-suggestions") body = { pending: false, suggestions: [{ kind: "pulls", subject: "beispiel/ein-besonders-langer-name-fuer-ein-repository-mit-vielen-worten", count: 2 }, { kind: "connection", subject: "Kalender", purpose: "calendar" }] };
       else if (path === "/api/lukas/verbrauch") body = { stand: now, tageswerte: [], modelle: [], liveModelle: [], guthaben: null };
       else if (path === "/api/lukas/telefon" && method === "POST") { newContact = route.request().postDataJSON(); body = { id: 2, ...newContact }; }
       else if (path === "/api/lukas/telefon") body = { anbieter: "telnyx", bereit: { webhook: true, anrufen: true },
@@ -144,7 +145,25 @@ try {
     const orb = await page.locator(".home-character .lukas-avatar").boundingBox();
     assert.ok(orb.width >= 48, "The robot must remain visible on narrow phones");
     assert.ok(shortcuts.y >= hero.y + hero.height, "Tools belong after the conversation hero");
-    // The tiles are directly under the head; no more jumping to the workspace.
+    // The first screen holds the question and prompts only; the inbox and the tiles follow below the fold.
+    const fold = await page.locator(".app-scroll").evaluate(el => el.getBoundingClientRect().bottom);
+    const overview = page.getByRole("region", { name: "Überblick" });
+    assert.ok((await overview.boundingBox()).y >= fold - 1, "The overview starts below the first screen");
+    const handle = await page.getByRole("button", { name: "Überblick", exact: true }).boundingBox();
+    const edge = width < 768 ? (await page.locator(".app-tabbar-glas").boundingBox()).y : fold;
+    assert.ok(handle.y + handle.height <= edge + 1 && handle.height >= 44, "The handle to the overview stays in sight");
+    const prompt = page.getByRole("button", { name: /^2 offene Pull Requests in beispiel/ });
+    const row = await prompt.boundingBox();
+    assert.ok(row.height >= 44 && row.x >= 0 && row.x + row.width <= width, "Prompts fit the screen and can be tapped");
+    await prompt.click();
+    assert.match(await page.getByRole("textbox", { name: "Frage an Lukas" }).inputValue(), /^Schau dir die offenen Pull Requests/);
+    assert.equal(await prompt.isVisible(), false, "Prompts step back while something is written");
+    assert.equal(sent, 0, "A prompt only fills the field");
+    await page.getByRole("textbox", { name: "Frage an Lukas" }).fill("");
+    await page.getByRole("button", { name: "Überblick", exact: true }).click();
+    await page.waitForFunction(() => { const box = document.querySelector(".kachel--wartet").getBoundingClientRect(); return box.top >= 0 && box.top < innerHeight / 2; });
+    await page.waitForFunction(() => getComputedStyle(document.querySelector(".personal-grid")).opacity === "1");
+    await noOverflow(page, "Overview " + name);
     if (name === "desktop" || name === "mobil") await screenshot(page, "arbeitsraum-" + name);
     const question = page.getByRole("textbox", { name: "Frage an Lukas" });
     await question.fill("Ein Gedanke vom Dashboard");
@@ -154,13 +173,31 @@ try {
     await page.getByRole("textbox", { name: "Nachricht an Lukas" }).waitFor();
     assert.equal(await page.getByRole("textbox", { name: "Nachricht an Lukas" }).inputValue(), "Ein Gedanke vom Dashboard", "Attachment-entry draft survives the route change");
     if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
-    await page.getByRole("searchbox", { name: "Gespräche suchen" }).waitFor();
-    assert.equal(await page.locator(".chat-new-button").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the ink button, not legacy mint");
-    await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("STUDIO");
-    assert.equal(await page.locator(".chat-conversation-select").count(), 1, "Search should narrow the conversation list");
-    const select = page.locator(".chat-conversation-select").filter({ hasText: "Ideen für das Studio" });
-    await select.focus();
-    await page.keyboard.press("Enter");
+    const phone = width < 768;
+    if (phone) {
+      await page.getByRole("searchbox", { name: "Gespräche suchen" }).waitFor();
+      assert.equal(await page.locator(".chat-new-button").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the ink button, not legacy mint");
+      await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("STUDIO");
+      assert.equal(await page.locator(".chat-conversation-select").count(), 1, "Search should narrow the conversation list");
+      const select = page.locator(".chat-conversation-select").filter({ hasText: "Ideen für das Studio" });
+      await select.focus();
+      await page.keyboard.press("Enter");
+    } else {
+      // One sidebar: the conversations stand there on every page, and ⌘K searches them.
+      assert.equal(await page.locator(".app-sidebar .chat-conversation-select").count(), conversations.length, "The sidebar lists the conversations");
+      assert.equal(await page.locator(".chat-conversation-list").count(), 1, "The conversations are listed once");
+      await page.keyboard.press("Control+k");
+      const search = page.getByRole("dialog").getByRole("combobox");
+      await search.fill("STUDIO");
+      const hit = page.getByRole("option").filter({ hasText: "Ideen für das Studio" });
+      await hit.waitFor();
+      assert.equal(await page.getByRole("option").filter({ hasText: conversations.find(c => !/studio/i.test(c.title)).title }).count(), 0, "Search should narrow the conversations");
+      await page.keyboard.press("Escape");
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
+      const select = page.locator(".app-sidebar .chat-conversation-select").filter({ hasText: "Ideen für das Studio" });
+      await select.focus();
+      await page.keyboard.press("Enter");
+    }
     const input = page.getByRole("textbox", { name: "Nachricht an Lukas" });
     await input.waitFor();
     assert.equal(await input.inputValue(), "", "Draft from another conversation is not copied into this thread");
@@ -170,9 +207,13 @@ try {
     assert.ok(box && box.y >= 0 && box.y + box.height < height, "Composer remains in the viewport");
     if (width < 768) {
       // The operator asked for the bottom navigation to stay: only the keyboard hides it.
-      const tabs = await page.locator(".app-tabbar").boundingBox();
+      const tabs = await page.locator(".app-tabbar-glas").boundingBox();
       const composerBox = await page.locator(".chat-composer").boundingBox();
-      assert.ok(tabs && Math.abs(tabs.y + tabs.height - height) < 2, "Bottom navigation stays in a chat");
+      const gap = tabs ? height - tabs.y - tabs.height : 0;
+      assert.ok(gap >= 8 && gap <= 40 && tabs.x >= 8 && tabs.x + tabs.width <= width - 8, "Bottom navigation stays in a chat and floats above the edge");
+      const drop = await page.locator(".app-tabbar-pille").boundingBox();
+      const place = await page.locator('.app-tabbar [aria-current="page"]').boundingBox();
+      assert.ok(Math.abs(drop.x - place.x) < 2 && Math.abs(drop.width - place.width) < 2 && place.height >= 44 && place.width >= 44, "The pill marks the open place and can be tapped");
       assert.ok(composerBox.y + composerBox.height <= tabs.y + 1, "Composer sits above the bottom navigation");
       assert.equal(await page.locator(".chat-voice-bar").count(), 0, "No separate voice bar");
       assert.equal(await page.locator(".app-mobile-header").isVisible(), false, "One header in a chat");
@@ -206,19 +247,32 @@ try {
     const reduced = await page.locator(".chat-main").evaluate(el => getComputedStyle(el).animationName);
     if (name !== "desktop") assert.equal(reduced, "none", "Reduced motion must disable chat transitions");
     if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
-    await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("");
+    if (phone) await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("");
     if (name === "desktop" || name === "mobil") await screenshot(page, "chat-liste-" + name);
-    await page.locator(".chat-sidebar").getByRole("button", { name: "Neuer Chat", exact: true }).click();
+    if (phone) {
+      const talk = await page.locator(".chat-list-voice").boundingBox();
+      assert.ok(talk.y + talk.height <= (await page.locator(".app-tabbar-glas").boundingBox()).y, "Talking from the list is not covered by the bar");
+    }
+    await page.locator(phone ? ".chat-liste" : ".app-sidebar").getByRole("button", { name: "Neuer Chat", exact: true }).click();
     await page.getByRole("heading", { name: "Was hast du vor?" }).waitFor();
     await page.getByRole("button", { name: "Was ist heute wichtig?", exact: false }).click();
-    assert.equal(await page.getByRole("textbox", { name: "Nachricht an Lukas" }).inputValue(), "Was ist heute wichtig?");
+    // On a phone a new chat is a conversation already; on a wide screen it begins with the large bar of the start page.
+    const draft = page.getByRole("textbox", { name: phone ? "Nachricht an Lukas" : "Frage an Lukas" });
+    assert.equal(await draft.inputValue(), "Was ist heute wichtig?");
     assert.equal(sent, 0, "A suggestion must only fill the draft");
-    await page.getByRole("button", { name: "Sprachchat starten" }).click();
-    await page.locator(".chat-composer .chat-voice-status").waitFor();
-    assert.ok((await page.locator(".chat-voice-status").innerText()).length > 0, "Voice permission errors remain visible next to the composer");
-    assert.equal(await page.getByRole("button", { name: "Sprachchat starten" }).count(), 1, "Voice can be retried after denied permission");
+    if (!phone) await draft.fill("");
+    const speak = page.getByRole("button", { name: phone ? "Sprachchat starten" : "Mit Lukas sprechen", exact: true });
+    await speak.click();
+    const problem = page.locator(phone ? ".chat-composer .chat-voice-status" : ".home-voice-error");
+    await problem.waitFor();
+    assert.ok((await problem.innerText()).length > 0, "Voice permission errors remain visible next to the composer");
+    assert.equal(await speak.count(), 1, "Voice can be retried after denied permission");
     await page.goto(origin + "/telefon");
     await page.getByRole("heading", { name: "Deine Kontakte" }).waitFor();
+    if (phone) {
+      const end = await page.locator(".app-scroll").evaluate(el => { el.scrollTo(0, el.scrollHeight); const last = [...el.querySelectorAll(".workspace-page > *")].at(-1); const y = last.getBoundingClientRect().bottom; el.scrollTo(0, 0); return y; });
+      assert.ok(end <= (await page.locator(".app-tabbar-glas").boundingBox()).y, "The end of a long page can be scrolled above the floating bar");
+    }
     const firstContact = await page.getByRole("heading", { name: "Max Muster", exact: true }).boundingBox();
     assert.ok(firstContact && firstContact.y < height - 70, "Erster Kontakt ohne langes Scrollen sichtbar");
     await noOverflow(page, "Telefon Kontakte " + name);

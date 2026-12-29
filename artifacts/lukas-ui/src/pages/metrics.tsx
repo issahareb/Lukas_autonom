@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Page, Error } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Activity, AlertTriangle, Info, Inbox, ShieldCheck, Wrench } from "lucide-react";
+import { AlertTriangle, Info, Inbox, ShieldCheck, Wrench } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -232,7 +232,6 @@ export default function MetricsPage() {
 
   return (
     <Page
-      icon={Activity}
       titel={t("Metrics")}
       breit
       unterzeile={t("Fourteen days, compared with the median of previous days.")}

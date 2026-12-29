@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChartNoAxesCombined, Coins, Copy, FileUp, Link2, X } from "lucide-react";
+import { ArrowUpRight, Copy, FileUp, Link2, X } from "lucide-react";
 import type { Feed, Snapshot } from "@workspace/lukas-core/home-metrics";
 import { useLanguage } from "@/lib/i18n";
 import { HistoryLine } from "@/components/history-line";
@@ -93,10 +93,8 @@ function Summary({ report, details = false }: { report: Snapshot; details?: bool
 export function ReportTile({ feed, reports, open }: { feed: Feed; reports: Reports; open: () => void }) {
   const { t, locale } = useLanguage();
   const source = reports.sources?.[feed];
-  const Icon = feed === "revenue" ? Coins : ChartNoAxesCombined;
   return <button type="button" className="kachel report-tile" onClick={open}>
     <span className="kachel-kopf">
-      <span className="kachel-symbol"><Icon size={18}/></span>
       <span className="kachel-titel">{t(title(feed))}</span><ArrowUpRight size={18} className="kachel-pfeil"/>
     </span>
     {source?.snapshot ? <Summary report={source.snapshot}/> : <span className="report-empty">

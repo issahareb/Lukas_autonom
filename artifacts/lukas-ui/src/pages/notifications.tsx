@@ -112,7 +112,6 @@ export default function Notifications() {
 
   return (
     <Page
-      icon={Inbox}
       titel={t("Notifications")}
       unterzeile={t("What Lukas needs from you to continue.")}
       aktionen={

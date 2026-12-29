@@ -11,6 +11,10 @@ was a development state, including the number 1.0.0 in `package.json`.
 
 ### Added
 
+- **Quieter dashboard.** The start page shows the question to Lukas and up to three
+  prompts from your repositories, connections and open work. The inbox, reports and
+  widgets follow below. Conversations stand in the sidebar, and the phone has a
+  floating bar. See [Start page](artifacts/lukas-ui/HOME_WIDGETS.md).
 - **Wallet** for sign-ins, cards and addresses. Lukas can fill them in without the
   value reaching the model. See [Wallet](docs/wallet.md).
 - **Typed corrections** in the dashboard chat. "Too long" or "from now on in German"

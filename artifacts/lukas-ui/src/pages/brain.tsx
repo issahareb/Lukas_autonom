@@ -491,7 +491,7 @@ export default function BrainPage() {
 
   return (
     <div className="gehirn-page" data-view={view}>
-      <PageHeader icon={Network} title={t("Brain")} subtitle={t("Explore memories, relationships and connections.")} actions={
+      <PageHeader title={t("Brain")} subtitle={t("Explore memories, relationships and connections.")} actions={
         <div className="gehirn-heading-actions">
           <button
             type="button"

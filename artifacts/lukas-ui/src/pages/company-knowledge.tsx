@@ -109,7 +109,6 @@ export default function CompanyKnowledge() {
 
   return (
     <Page
-      icon={Building2}
       titel={t("Company knowledge")}
       unterzeile={t("What Lukas knows about your business for website chat, WhatsApp and phone calls. Lukas may share public entries with customers.")}
       aktionen={<>

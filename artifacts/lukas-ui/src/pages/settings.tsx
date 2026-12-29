@@ -3,7 +3,7 @@
 import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, Download, Loader2, RotateCcw, SlidersHorizontal, Sparkles, TriangleAlert, Wand2 } from "lucide-react";
+import { Check, Download, Loader2, RotateCcw, Sparkles, TriangleAlert, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -84,7 +84,7 @@ export default function Settings() {
   const personalSum = counter ? Object.values(counter).reduce((a, b) => a + b, 0) : null;
 
   return (
-    <Page icon={SlidersHorizontal} titel={t("Settings")} unterzeile={t("Manage your profile, AI models, memory imports, backups and reset options.")}>
+    <Page titel={t("Settings")} unterzeile={t("Manage your profile, AI models, memory imports, backups and reset options.")}>
       <div className="grid gap-5">
         {error && <ErrorValue text={error} />}
         <Card><LanguageSelect /></Card>

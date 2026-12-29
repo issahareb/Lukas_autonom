@@ -114,7 +114,6 @@ export default function Approvals() {
   return (
     <Page
       breit
-      icon={ShieldCheck}
       titel={t("Approvals")}
       unterzeile={t("Lukas needs your explicit permission for these actions.")}
       aktionen={

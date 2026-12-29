@@ -1,12 +1,12 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-.freigabe-karte { width: min(100%, 620px); padding: 18px; border: 1px solid var(--warn-line); border-radius: 24px; background: var(--hd-raised); box-shadow: var(--hd-shadow); display: grid; gap: 14px; animation: freigabe-auf .32s cubic-bezier(.2, .9, .3, 1) backwards; }
+.freigabe-karte { width: min(100%, 620px); padding: 18px; border: 1px solid var(--warn-line); border-radius: 24px; background: var(--hd-raised); display: grid; gap: 14px; animation: freigabe-auf .32s cubic-bezier(.2, .9, .3, 1) backwards; }
 @keyframes freigabe-auf { from { opacity: 0; transform: translateY(10px); } }
 .freigabe-frage { margin: 0; font-size: 13px; font-weight: 600; color: var(--warn); }
 
 .freigabe-kopf { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
 .freigabe-kopf > div { min-width: 0; flex: 1; }
-.freigabe-zeichen { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 14px; background: var(--hd-visor); color: var(--hd-lime); }
+.freigabe-zeichen { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 14px; background: var(--hd-sunken); color: var(--hd-ink); }
 .freigabe-kopf h3 { margin: 0; font-size: 16px; font-weight: 650; line-height: 1.35; letter-spacing: -.01em; overflow-wrap: anywhere; color: var(--hd-ink); }
 .freigabe-kopf h3 span { font-weight: 500; color: var(--hd-muted); }
 .freigabe-kopf p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 5px 0 0; font-size: 12px; color: var(--hd-muted); }
