@@ -321,7 +321,7 @@ if (!process.argv[2]) {
           assert.deepEqual([ask("access_type"),ask("prompt"),ask("client_id"),ask("redirect_uri"),ask("code_challenge_method")],
             ["offline","consent","fixture-client","https://owner.invalid/api/lukas/mcp/callback","S256"]);
           assert.ok(!start.authorizationUrl.includes("fixture-secret"));
-          assert.equal(asked.includes(mail),false,"Nothing is read before the sign-in");
+          assert.deepEqual(asked.filter(url=>url===mail),[],"Nothing is read before the sign-in");
           assert.deepEqual(await back("error=access_denied&state="+ask("state")),[303,"/plugins?connected=0&app=gmail"]);
           assert.equal((await back("code=x&state=guessed"))[0],400);
           assert.deepEqual(await back("code=fixture&state="+ask("state")),[303,"/plugins?connected=1&app=gmail"]);

@@ -2269,6 +2269,7 @@ export const EN: Record<string, string> = {
   "Nachricht konnte nicht gesendet werden.": "Failed to send message",
   "Freigaben konnten nicht geladen werden.": "Failed to load approvals",
   "Vorschläge sind gerade nicht verfügbar.": "Prompt suggestions unavailable",
+  "Die passende Reihenfolge der Plugins ist gerade nicht verfügbar.": "The order of the plugins that fits you is unavailable right now.",
   "Nicht gefunden, bereits entschieden oder abgelaufen": "This request is missing, has already been decided or has expired",
   "Freigabe fehlgeschlagen.": "Failed to allow",
   "Ablehnung fehlgeschlagen.": "Failed to deny",
