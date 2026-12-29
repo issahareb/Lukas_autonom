@@ -192,11 +192,13 @@ space for a second database and a safety copy. Use the same user, directory,
 Docker context and Compose project throughout.
 
 1. Review the current installer, then run `bash install.sh` again. It selects the
-   newest published release. Before the first release it uses `main` and says so.
-   `LUKAS_REF` picks a tag, branch or commit instead, and `LUKAS_REF=main` follows
-   development. If the installed version is not older than the release, the
-   installer changes nothing, because a database cannot go back to an earlier
-   version. Pre-releases are never selected automatically. The installer resolves
+   latest stable release. If none is available, including after withdrawal of
+   the only release, it stops before changing the installation. Older copies
+   may still select `main`. Download the current script before an update.
+   Automatic selection refuses older or diverged releases and stops if the
+   comparison fails. An explicit `LUKAS_REF` (tag, branch or commit) bypasses
+   this check. Use `LUKAS_REF=main` only for intentional development installs.
+   Rollback uses the local backup without a release lookup. The installer resolves
    the version to a commit, checks the downloaded image revision, pins its digest
    and verifies the signature if `cosign` is installed. It keeps existing network
    settings. `LUKAS_BUILD=1` builds locally and uses a local tag.

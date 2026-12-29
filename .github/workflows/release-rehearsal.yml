@@ -1,0 +1,50 @@
+name: Release rehearsal
+
+# Install, update and roll back with real Docker, the signed images from GHCR and
+# synthetic data. Needs no provider key. Start it by hand before a version is tagged.
+on:
+  pull_request:
+    paths:
+      - install.sh
+      - docker-compose.yml
+      - services/browser/**
+      - scripts/container-entrypoint.sh
+      - scripts/release-rehearsal.sh
+      - .github/workflows/release-rehearsal.yml
+  workflow_dispatch:
+    inputs:
+      to:
+        description: Full SHA of the commit to publish (default is the current commit)
+        required: false
+      from:
+        description: Full SHA of the installed version before the update (default is the merge before it)
+        required: false
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
+      - name: Install, update and roll back
+        shell: bash
+        env:
+          # A pull request has no published image. It tests its installer with the base commit.
+          TO: ${{ inputs.to || github.event.pull_request.base.sha || github.sha }}
+          FROM: ${{ inputs.from }}
+        run: |
+          set -euo pipefail
+          published() { docker manifest inspect "ghcr.io/issahareb/lukas_autonom:sha-${1:0:7}" >/dev/null 2>&1; }
+          published "$TO" || { echo "No image is published for $TO"; exit 1; }
+          if [ -z "$FROM" ]; then
+            for commit in $(git rev-list --first-parent --skip=1 --max-count=10 "$TO"); do
+              if published "$commit"; then FROM="$commit"; break; fi
+            done
+          fi
+          bash scripts/release-rehearsal.sh "$FROM" "$TO" | tee -a "$GITHUB_STEP_SUMMARY"

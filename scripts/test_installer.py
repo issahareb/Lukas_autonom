@@ -29,16 +29,20 @@ class Installer(unittest.TestCase):
         self.stub("curl", """
 case "$*" in
   *releases/latest*)
-    while [ "$1" != -o ]; do shift; done
+    echo lookup >> "$HOME/lookups"
     case "$RELEASE" in
-      '') printf 404 ;;
-      offline) printf 000; exit 6 ;;
-      *) printf '{"url":"x","tag_name": "%s","name":"L.U.K.A.S."}' "$RELEASE" > "$2"; printf 200 ;;
+      '') printf '%s\\n404' '{"message":"Not Found"}' ;;
+      offline) exit 6 ;;
+      partial) printf '%s\\n200' "$BODY"; exit 18 ;;
+      custom) printf '%s\\n%s' "$BODY" "$STATUS" ;;
+      *) printf '{"url":"x","tag_name": "%s","draft":false,"prerelease":false}\\n200' "$RELEASE" ;;
     esac ;;
+  *get.docker.com*) touch "$HOME/bootstrap"; exit 99 ;;
   *api.github.com*/compare/*)
     [ "$ORDER" != unknown ] || exit 22
+    if [ "$ORDER" = partial ]; then printf '{"status":"ahead"}'; exit 18; fi
     printf '{"url":"x","status": "%s","files":[{"status": "modified"}]}' "$ORDER" ;;
-  *api.github.com*) echo "$*" >> "$HOME/refs"; echo "$REVISION" ;;
+  *api.github.com*) echo "$*" >> "$HOME/refs"; echo "$REVISION"; [ "$FAIL" != partial-ref ] ;;
   *docker-compose.yml*)
     [ "$FAIL" != download ] || exit 1
     while [ "$1" != -o ]; do shift; done
@@ -110,6 +114,7 @@ esac
                                 cwd=self.root, capture_output=True, timeout=15, text=True,
                                 env={"PATH": str(self.root), "HOME": str(self.root), "LUKAS_DIR": str(self.home),
                                      "SYSTEM": system, "FAIL": fail, "REVISION": revision * 40,
+                                     "RELEASE": "v0.9.0", "ORDER": "ahead",
                                      "DIGEST": revision * 64, "LIVE": "1" if live else "0", **env})
         self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
         output = result.stdout + result.stderr
@@ -184,27 +189,77 @@ esac
 
     def test_newest_release_is_the_default(self):
         refs = lambda: (self.root / "refs").read_text().split()[-1].rsplit("/", 1)[-1]
-        self.assertIn("No release is published yet", self.invoke(ok=True))
-        self.assertEqual(refs(), "main")
-        result = self.invoke(ok=True, RELEASE="v0.9.0", ORDER="ahead", revision="b", live=True)
-        self.assertNotIn("No release is published yet", result)
+        self.invoke(ok=True)
         self.assertEqual(refs(), "v0.9.0")
+        self.invoke(ok=True, RELEASE="v0.10.12", revision="b", live=True)
+        self.assertEqual(refs(), "v0.10.12")
         self.assertEqual(self.settings()["LUKAS_VERSION"], "b" * 7)
-        self.invoke(ok=True, RELEASE="v0.9.0", LUKAS_REF="main", revision="b")
-        self.assertEqual(refs(), "main")
+
+    def test_no_stable_release_stops_before_docker_and_directory_creation(self):
+        for lang, message in (("en", "No stable release"), ("de", "Keine stabile Version")):
+            with self.subTest(lang=lang):
+                result = self.invoke(RELEASE="", LUKAS_INSTALL_LANG=lang, LUKAS_REF="")
+                self.assertIn(message, result)
+                self.assertIn("LUKAS_REF=main", result)
+                for name in ("refs", "trace", "install directory"):
+                    self.assertFalse((self.root / name).exists())
+        (self.root / "docker").unlink()
+        self.assertIn("No stable release", self.invoke(RELEASE="", LUKAS_BUILD="1"))
+        self.assertFalse((self.root / "bootstrap").exists())
+
+    def test_withdrawal_preserves_installation_backups_and_offline_rollback(self):
+        self.invoke(ok=True, RELEASE="v0.8.0")
+        self.invoke(ok=True, revision="b", live=True)
+        def snapshot():
+            return {p.relative_to(self.home): p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
+        before = snapshot()
+        self.assertTrue(self.settings()["LUKAS_RESTORE_ID"])
+        refs = (self.root / "refs").read_bytes()
+        trace = (self.root / "trace").read_bytes()
+        for release in ("", "offline", "v0.9.1-rc.1"):
+            with self.subTest(release=release):
+                self.invoke(RELEASE=release, live=True, revision="c", LUKAS_PORT="8077")
+                self.assertEqual(snapshot(), before)
+                self.assertFalse((self.home / ".lukas-install.lock").exists())
+                self.assertEqual((self.root / "refs").read_bytes(), refs)
+                self.assertEqual((self.root / "trace").read_bytes(), trace)
+        (self.root / "lookups").unlink()
+        self.invoke(ok=True, RELEASE="offline", live=True, LUKAS_ROLLBACK="1")
+        self.assertEqual(self.settings()["LUKAS_VERSION"], "a" * 7)
+        self.assertFalse((self.root / "lookups").exists())
+
+    def test_explicit_choices_bypass_release_discovery(self):
+        for ref in ("main", "v0.9.0", "a" * 40):
+            with self.subTest(ref=ref):
+                self.invoke(ok=True, RELEASE="offline", LUKAS_REF=ref)
+                self.assertTrue((self.root / "refs").read_text().strip().endswith("/commits/" + ref))
+                self.assertFalse((self.root / "lookups").exists())
 
     def test_release_lookup_never_guesses(self):
-        for release, message in (("offline", "Could not look up the latest release"),
-                                 ("nightly", "has no version tag"), ("v1;id", "has no version tag")):
-            with self.subTest(release=release):
-                self.assertIn(message, self.invoke(RELEASE=release))
-                self.assertFalse((self.root / "refs").exists())
+        for tag in ("nightly", "v1;id", "v0.9", "v0.9.0-rc.1", "v00.9.0", "v0.9.0+build"):
+            with self.subTest(tag=tag):
+                self.assertIn("stable version tag", self.invoke(RELEASE=tag))
         self.assertIn("nicht abrufbar", self.invoke(RELEASE="offline", LUKAS_INSTALL_LANG="de"))
+        self.assertFalse((self.root / "refs").exists())
+
+    def test_release_metadata_and_transport_must_agree(self):
+        valid = '{ "tag_name": "v0.9.0", "draft": false, "prerelease": false }'
+        for status, body in (("403", valid), ("429", valid), ("503", valid), ("200", ""),
+                             ("200", valid[:-1]), ("200", valid.replace("false", "true", 1)),
+                             ("200", valid.replace('"draft": false,', '')),
+                             ("200", valid.replace('"prerelease": false', '"prerelease": true')),
+                             ("200", valid.replace('"draft"', '"tag_name":"v1.0.0","draft"'))):
+            with self.subTest(status=status, body=body):
+                self.invoke(RELEASE="custom", STATUS=status, BODY=body)
+        self.invoke(RELEASE="partial", BODY=valid)
+        self.assertFalse((self.root / "refs").exists())
+        self.assertFalse(self.home.exists())
+        self.invoke(ok=True, RELEASE="custom", STATUS="200", BODY=valid.replace(", ", ",\n  "))
 
     def test_older_release_does_not_replace_a_newer_installation(self):
         self.invoke(ok=True, LUKAS_REF="main")
         before = self.snapshot()
-        for order in ("behind", "diverged", "unknown", ""):
+        for order in ("behind", "diverged", "unknown", "partial", ""):
             with self.subTest(order=order):
                 result = self.invoke(RELEASE="v0.9.0", ORDER=order, revision="b", live=True)
                 self.assertIn("Nothing was changed", result)
@@ -235,7 +290,7 @@ esac
             self.assertEqual(self.settings()["LUKAS_PORT"], "8077")
 
     def test_failed_release_and_settings_validation_leave_no_configuration(self):
-        for failure in ("random", "short", "wrong-revision", "config", "download"):
+        for failure in ("partial-ref", "random", "short", "wrong-revision", "config", "download"):
             with self.subTest(failure=failure):
                 self.invoke(failure)
                 self.assertEqual(list(self.home.iterdir()), [])

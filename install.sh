@@ -10,7 +10,8 @@
 # LUKAS_DOMAIN=lukas.example.com enables Caddy HTTPS on ports 80 and 443.
 # LUKAS_BIND=0.0.0.0 exposes unencrypted HTTP. Keep the loopback default.
 # LUKAS_PORT=8080 sets the local port.
-# The newest published release is installed. LUKAS_REF=v0.9.0 selects a tag, branch or commit.
+# A stable release is required unless you explicitly select a tag, branch or commit.
+# LUKAS_REF=v0.9.0 selects that tag even if its release has been withdrawn.
 # LUKAS_REF=main follows development between releases.
 # LUKAS_BUILD=1 builds from source instead of downloading an image.
 # LUKAS_ROLLBACK=1 restores the previous version and its paired database backup.
@@ -24,6 +25,7 @@ set -euo pipefail
 REPO="issahareb/Lukas_autonom"
 IMAGE_REPO="ghcr.io/issahareb/lukas_autonom"
 REF="${LUKAS_REF:-}"
+ROLLBACK="${LUKAS_ROLLBACK:-${LUKAS_ZURUECK:-0}}"
 DIR="${LUKAS_DIR:-$([ "$(id -u)" = 0 ] && echo /opt/lukas || echo "$HOME/lukas")}"
 DOMAIN="${LUKAS_DOMAIN:-}"
 BACKUPS_TO_KEEP=5
@@ -59,6 +61,37 @@ case "$(uname -s)" in
     fail "Run this installer in a WSL 2 Linux shell with Docker integration. See https://docs.docker.com/desktop/features/wsl/" \
            "Bitte die Linux-Shell von WSL 2 mit Docker-Integration nutzen. Siehe https://docs.docker.com/desktop/features/wsl/" ;;
 esac
+
+# A 404 also occurs after the only stable release is withdrawn. Resolve the
+# default before installing Docker or creating files. Recovery uses local data.
+DEFAULT_REF=0
+if [ "$ROLLBACK" != 1 ] && [ -z "$REF" ]; then
+  DEFAULT_REF=1
+  response="$(curl -q -sSL --max-time 30 --proto '=https' -H 'Accept: application/vnd.github+json' \
+    -w '\n%{http_code}' "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null)" || response=""
+  case "${response##*$'\n'}" in
+    200)
+      # GitHub returns compact or pretty JSON. Accept only one stable vMAJOR.MINOR.PATCH.
+      body="${response%$'\n'*}"
+      fields="$(printf '%s' "$body" | tr ',\r\n{}' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+      REF="$(printf '%s\n' "$fields" | sed -n 's/^"tag_name":[[:space:]]*"\([^"]*\)"$/\1/p')"
+      number='(0|[1-9][0-9]*)'
+      stable="^v$number[.]$number[.]$number$"
+      [[ "$body" =~ ^[[:space:]]*[{].*[}][[:space:]]*$ && "$REF" =~ $stable ]] &&
+        [[ "$(printf '%s\n' "$fields" | grep -c '^"tag_name":')" = 1 ]] &&
+        [[ "$(printf '%s\n' "$fields" | grep '^"draft":')" =~ ^'"draft":'[[:space:]]*false$ ]] &&
+        [[ "$(printf '%s\n' "$fields" | grep '^"prerelease":')" =~ ^'"prerelease":'[[:space:]]*false$ ]] ||
+        fail "The latest release has no verified stable version tag. Check GitHub Releases." \
+             "Die neueste Version hat keinen bestätigten stabilen Versionsnamen. Prüfe GitHub Releases." ;;
+    404)
+      fail "No stable release is available. Wait for a release or explicitly choose development with LUKAS_REF=main." \
+           "Keine stabile Version verfügbar. Warte auf eine Veröffentlichung oder wähle mit LUKAS_REF=main bewusst den Entwicklungsstand." ;;
+    *) fail "Could not look up the latest release. Check your connection to GitHub or set LUKAS_REF." \
+            "Die neueste Version ist nicht abrufbar. Prüfe die Verbindung zu GitHub oder setze LUKAS_REF." ;;
+  esac
+  unset response fields body
+fi
+
 if ! command -v docker >/dev/null 2>&1; then
   case "$(uname -s)" in
     Linux)
@@ -86,7 +119,7 @@ cd "$DIR"
 lock=.lukas-install.lock
 mkdir "$lock" 2>/dev/null || fail "Installation locked. Check for another installer in $DIR." "Installation gesperrt. Prüfe, ob in $DIR bereits ein Installer läuft."
 cleanup() {
-  rm -f "$lock"/{compose,env,env.next,release,data,db,meta,files,config,state}
+  rm -f "$lock"/{compose,env,env.next,data,db,meta,files,config,state}
   rmdir "$lock" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -330,7 +363,7 @@ SQL
 }
 
 # Restore only the exact, verified set selected by the last update.
-if [ "${LUKAS_ROLLBACK:-${LUKAS_ZURUECK:-0}}" = 1 ]; then
+if [ "$ROLLBACK" = 1 ]; then
   [ -f .env ] || fail "No installation found in $DIR." "Keine Installation in $DIR gefunden."
   PREVIOUS="$(read_setting LUKAS_IMAGE_VORHER)"
   ID="$(read_setting LUKAS_RESTORE_ID)"
@@ -375,31 +408,17 @@ if [ "${LUKAS_ROLLBACK:-${LUKAS_ZURUECK:-0}}" = 1 ]; then
   exit 0
 fi
 
-# 2. Pin the requested revision. Without a choice, use the newest published release.
-DEFAULT_REF=0
-if [ -z "$REF" ]; then
-  code="$(curl -sSL -H 'Accept: application/vnd.github+json' -o "$lock/release" -w '%{http_code}' "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null || true)"
-  case "$code" in
-    200)
-      DEFAULT_REF=1
-      REF="$(tr ',' '\n' < "$lock/release" | sed -n 's/^.*"tag_name": *"\(v[0-9][0-9A-Za-z.-]*\)".*$/\1/p' | head -1)"
-      [ -n "$REF" ] || fail "The latest release has no version tag. Set LUKAS_REF." "Die neueste Version hat keinen Versionsnamen. Bitte LUKAS_REF setzen." ;;
-    404)
-      REF=main
-      warn "No release is published yet. Installing the current development version." "Es gibt noch keine veröffentlichte Version. Installiere den aktuellen Entwicklungsstand." ;;
-    *) fail "Could not look up the latest release. Check your connection to GitHub or set LUKAS_REF." "Die neueste Version ist nicht abrufbar. Prüfe die Verbindung zu GitHub oder setze LUKAS_REF." ;;
-  esac
-fi
+# 2. Pin the requested revision.
 info "Resolving Git revision '$REF'" "Bestimme den Stand von '$REF'"
-COMMIT="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$REF" 2>/dev/null || true)"
+COMMIT="$(curl -q -fsSL --max-time 30 --proto '=https' -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$REF" 2>/dev/null)" || COMMIT=""
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "Could not resolve '$REF'. Check the Git ref and your connection to GitHub." "Stand '$REF' nicht gefunden (GitHub nicht erreichbar oder Name falsch)."
 SHORT_SHA="${COMMIT:0:7}"
 info "Installing commit $SHORT_SHA" "Installiere Commit $SHORT_SHA"
 
 # An installation that followed main can be newer than the release. Its database cannot go back.
 if [ "$FIRST_INSTALL" = 0 ] && [ "$DEFAULT_REF" = 1 ] && [ "$OLD_VERSION" != "$SHORT_SHA" ]; then
-  order="$(curl -fsSL -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/compare/$OLD_VERSION...$COMMIT?per_page=1" 2>/dev/null |
-    tr ',' '\n' | sed -n 's/^.*"status": *"\(ahead\|identical\|behind\|diverged\)".*$/\1/p' | head -1 || true)"
+  order="$(curl -q -fsSL --max-time 30 --proto '=https' -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/$REPO/compare/$OLD_VERSION...$COMMIT?per_page=1" 2>/dev/null |
+    tr ',' '\n' | sed -n 's/^.*"status": *"\(ahead\|identical\|behind\|diverged\)".*$/\1/p')" || order=""
   case "$order" in
     ahead|identical) ;;
     *) fail "The installed version $OLD_VERSION is not older than $REF. Nothing was changed. Use LUKAS_REF=main to keep following development or wait for the next release." \
