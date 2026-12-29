@@ -20,6 +20,9 @@ was a development state, including the number 1.0.0 in `package.json`.
 - **Typed corrections** in the dashboard chat. "Too long" or "from now on in German"
   is stored, shown under your message and can be taken back there. See
   [Personal corrections](docs/engineering/PERSONAL-CORRECTIONS.md).
+- **Prompt cache for GPT-5.6 and later.** Follow-up messages, new conversations and
+  the running phone note now read what they repeat instead of storing it again.
+  See [Model routing](docs/model-routing.md).
 - **English approvals** in the chat, with the same rules as the German ones. See
   [Security model](docs/SECURITY-MODEL.md).
 - **Releases.** The installer selects the newest published version and does not

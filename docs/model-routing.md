@@ -8,7 +8,7 @@ The operator decides which AI Lukas uses under **Settings → Models**. The host
 
 | Providers | Variable with the key | Indication in the dashboard |
 |---|---|---|
-| OpenAI | AI_INTEGRATIONS_OPENAI_API_KEY | `openai:gpt-6.3-luna` |
+| OpenAI | AI_INTEGRATIONS_OPENAI_API_KEY | `openai:gpt-6.2-sol` |
 | Anthropic (Claude) | ANTHROPIC_API_KEY | `anthropic:claude-opus-5` |
 | Google (Gemini) | GEMINI_API_KEY | `google:gemini-…` |
 | OpenRouter (many providers) | OPENROUTER_API_KEY | `local:moonshotai/kimi-k3` |
@@ -24,9 +24,9 @@ Without a choice in the dashboard, Lukas does not take a permanently registered 
 
 | Task | Rules | Example of OpenAI | Example Claude |
 |---|---|---|---|
-| almost | latest small model (mini, nano, haiku, flash, luna) | gpt-6.3-luna | claude-haiku-... |
-| General, vision | Latest medium model | gpt-6.3-terra | claude-sonnet-... |
-| reasoning, code, long_context | Latest top model (opus, pro, sol) | gpt-6.3-sol | claude-opus-... |
+| almost | latest small model (mini, nano, haiku, flash, luna) | gpt-6-luna | claude-haiku-... |
+| General, vision | Latest medium model | gpt-6.1-terra | claude-sonnet-... |
+| reasoning, code, long_context | Latest top model (opus, pro, sol) | gpt-6.2-sol | claude-opus-... |
 
 Premium levels (Astra, Fable, Ultra, Deep Think) never select automatic, Vorschau-/Experimentalmodelle only if there is nothing stable in the level. The dashboard and the completion of the setup assistant show which model is automatically selected (Rules: `lib/lukas-core/src/model/auto-selection.ts` ).
 
@@ -59,6 +59,7 @@ The 6-/6.1-IDs are listed in the official SDK: https://github.com/openai/openai-
 - Old tool results are condensed in all central paths, including in the dashboard.
 - Old dialog turns are removed, current user questions and tool pairs remain together. Systemprompt/aktueller turns may exceed the context goal of 60000 characters.
 - Reflection, Moltbook and Studio Prompts use the same client, including provider selection, replacement and consumption recording.
+- **Prompt cache with GPT-5.6 and later.** Writing to the cache costs 1.25 times the input price, reading a tenth or less. Lukas therefore marks what the next request repeats: the instructions and the earlier questions. Calls without tools write nothing else. All conversations of one channel share the stored instructions; Enterprise customers keep their own cache. A gateway that refuses the two fields (`prompt_cache_options`, `prompt_cache_breakpoint`) gets the plain request from then on. `check-cache-boundaries.mjs` recalculates the effect without paid calls.
 - The day counter records fresh input, Cache-Lesen/-Schreiben and spend once each. For paid compatible hosting LUKAS_LOCAL_BILLABLE=set true.
 
 The daily budget measures tokens, not euros. The default warning is 1,500,000 tokens per UTC day. The default stop is 2,000,000 tokens for unattended starts. Direct operator turns are exempt. An explicit zero disables the stop. Ongoing turns can cross the threshold. Real-time language and the public portfolio widget have their own model paths. Concrete savings in euros require productive consumption data and current provider prices.

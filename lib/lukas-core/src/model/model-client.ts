@@ -20,6 +20,7 @@ import { compactToolResults } from "./compact";
 import { messageTextChars } from "./context-facts.ts";
 import { restrictedView } from "./result-store.ts";
 import { CACHE_SEPARATOR, withoutSeparator, systemBlocks } from "./cache-marker";
+import { supportsCacheBoundaries, withCacheBoundaries, withoutCacheBoundaries } from "./openai-cache";
 import { checkRoute } from "./route-policy";
 import { effortForTask, fitEffort, reasoningLevels, type Effort } from "./reasoning";
 import { reserveModelAttempt } from "../usage/reservation";
@@ -82,12 +83,20 @@ type CallInput = {
   route: ModelRoute;
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[];
   tools?: OpenAI.Chat.Completions.ChatCompletionTool[];
+  /**
+   * Tools the model must NOT call in this request. They only keep the beginning of the request
+   * identical to the round before, so that it is read from the cache (GPT-5.6 and later; other
+   * models never receive them). Never set together with `tools`.
+   */
+  idleTools?: OpenAI.Chat.Completions.ChatCompletionTool[];
   maxTokens?: number;
   /*
    * Directs similar requests to the same machine so that the cache can reach at all. per
    * conversation, not per call: the rounds of ONE turn share the prefix.
    */
   cacheKey?: string;
+  /** The last message is a text of whole lines to which only new lines are added from call to call. */
+  growingText?: boolean;
   /** Cancels a disconnected voice session or an expired delegation. */
   signal?: AbortSignal;
   /**
@@ -557,6 +566,14 @@ export function requestEffort(input: Pick<CallInput, "route" | "effort" | "fixed
 const deep = (input: CallInput) => ["high", "xhigh", "max"].includes(input.fixedEffort ?? "");
 const requestTimeout = (input: CallInput, normal: number) => deep(input) ? Math.max(normal, 600_000) : normal;
 
+/** Set once a gateway in front of OpenAI has refused the cache fields; later calls leave them out. */
+let boundariesRefused = false;
+const cacheBoundaries = (model: string) => !boundariesRefused && supportsCacheBoundaries(model);
+
+function usesIdleTools(input: CallInput): boolean {
+  return !!input.idleTools?.length && input.route.provider === "openai" && cacheBoundaries(input.route.model);
+}
+
 async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   /*
    * Lukas is a tool agent, and the 5.6 reasoning models do not support Function Tools along with
@@ -579,15 +596,30 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    */
   // Without a key of their own, at least by channel: telephone, supervision and reflection have
   // different prefixes and should not move each other.
+  /*
+   * From GPT-5.6 the key no longer steers anything, it only SEPARATES: a key per conversation meant
+   * that every new conversation paid again for the same instructions. There the channel is enough.
+   * Customers (Enterprise) keep their own key and with it their own cache.
+   */
+  const boundaries = cacheBoundaries(input.route.model);
+  const customer = !!input.providerKey || !!input.dataCategory?.startsWith("enterprise");
   request.prompt_cache_key = input.cacheKey ?? `lukas-${input.quelle ?? "sonstige"}`;
+  if (boundaries && !customer) request.prompt_cache_key = `lukas-${input.quelle ?? "sonstige"}`;
   if (input.providerKey || input.videoReview) request.store = false;
   const effort = requestEffort(input);
   if (effort) request.reasoning = { effort };
 
-  const tools = toResponsesTools(input.tools);
+  const idle = !input.tools?.length && usesIdleTools(input);
+  const tools = toResponsesTools(idle ? input.idleTools : input.tools);
   if (tools.length) request.tools = tools;
+  if (idle && tools.length) request.tool_choice = "none";
   // The process depends on whether this call has tools at all.
   request.input = toResponsesInput(input.messages, tools.length > 0);
+  if (boundaries) {
+    const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle, input.growingText);
+    request.input = cached.input;
+    request.prompt_cache_options = { mode: cached.mode };
+  }
   recordToolSchema(tools);
 
   // Loading the SDK only for customer locks: otherwise the platform client is sufficient.
@@ -612,9 +644,18 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     return { route: input.route, content: choice?.message.content ?? "", usage, toolCalls: [],
       finishReason: choice?.message.tool_calls?.length ? "tool_calls" : choice?.finish_reason ?? null };
   }
-  const response: any = await repeatRefused(!input.videoReview && !!input.workCharge, input.signal, () => input.onDelta
-    ? openaiStream(client, request, options, input)
-    : responsesRequest(client, request, options));
+  const send = (body: any) => repeatRefused(!input.videoReview && !!input.workCharge, input.signal, () => input.onDelta
+    ? openaiStream(client, body, options, input)
+    : responsesRequest(client, body, options));
+  const response: any = await send(request).catch(err => {
+    // Refused for its form: nothing was computed or billed, so the same request may be sent plainly.
+    if (!request.prompt_cache_options || (err as { status?: unknown })?.status !== 400 ||
+        !/prompt_cache_(options|breakpoint)/.test(String((err as Error)?.message ?? ""))) throw err;
+    boundariesRefused = true;
+    logger.warn({ model: request.model }, "Cache boundaries refused, continuing without them");
+    if (input.attemptLimit) throw err;
+    return send(withoutCacheBoundaries(request));
+  });
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
   for (const item of response.output ?? []) {
@@ -1015,8 +1056,10 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   // Placeholders like {{CONTROL}} never openly go to a provider.
   const media = mediaForRoute(input.route, restrictedView(input.messages));
   const filtered = filterCall(media.messages, input.tools);
-  input = { ...input, messages: filtered.messages, tools: filtered.tools };
-  const canRetrieve = input.tools?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
+  const idleTools = input.idleTools?.length && !input.tools?.length ? filterCall([], input.idleTools).tools : undefined;
+  input = { ...input, messages: filtered.messages, tools: filtered.tools, idleTools };
+  // Idle tools shorten old results the same way as the round before, or the beginning would differ.
+  const canRetrieve = (idleTools ?? input.tools)?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
   const inputTextChars = messageTextChars(input.messages);
   const compacted = compactToolResults(input.messages, canRetrieve, input.kontext);
   const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
@@ -1052,6 +1095,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       logger.info({ from: input.route.provider, to: route.provider, model: route.model }, "Modellersatz");
       safe(input.onDelta)({ art: "neu" });
     }
+    const declared = usesIdleTools({ ...input, route }) ? idleTools : input.tools;
     const prepared: CallInput = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
     if (input.videoReview) {
       const transmitted = reviewParts(prepared.messages, input.videoReview);
@@ -1065,7 +1109,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     const fund = async (limit: number) => {
       if (!fromWorkBudget) return;
       prepared.workCharge = await reserveWork(route,
-        estimateTokens({ messages: prepared.messages, tools: prepared.tools }), limit).catch(err => {
+        estimateTokens({ messages: prepared.messages, tools: declared }), limit).catch(err => {
         logger.warn({ err }, "Work budget not readable");
         return undefined;
       });
@@ -1085,7 +1129,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     }
     const calls = (p: CallInput, phase: string) =>
       // Only counters enter the context telemetry, never the customer key or text.
-      measureModelCall({ route: p.route, messages: p.messages, tools: p.tools, quelle: p.quelle,
+      measureModelCall({ route: p.route, messages: p.messages, tools: declared, quelle: p.quelle,
         hold, settle: p.workCharge?.settle, textCounts: { inputTextChars, compactedTextChars, windowTextChars } },
         phase, async () => route.provider === "anthropic" ? await callAnthropic(p)
         : route.provider === "google" ? await callGoogle(p)

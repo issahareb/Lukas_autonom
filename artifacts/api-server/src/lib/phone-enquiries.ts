@@ -13,6 +13,23 @@ import { requesterName } from "./sales";
 
 const EXTRACTION = localizedCopy.extractionCreateGermanConversationNoteClient;
 
+/*
+ * The note is rewritten every few seconds while the call grows. As one JSON object its end moved each
+ * time, so the provider stored the whole transcript again and never read it. As lines, the finished
+ * ones no longer change; only the last, open line is new. It stays ONE message: separate ones could
+ * lose the beginning of a long call in the context window.
+ */
+const FRAGMENTS_PER_LINE = 10;
+export function transcriptLines(transcript: string): string {
+  const { fragments, ...rest } = JSON.parse(transcript) as { fragments: unknown[] };
+  const lines: string[] = [];
+  let start = 0;
+  for (; fragments.length - start > FRAGMENTS_PER_LINE; start += FRAGMENTS_PER_LINE) {
+    lines.push(JSON.stringify({ fragments: fragments.slice(start, start + FRAGMENTS_PER_LINE) }));
+  }
+  return [...lines, JSON.stringify({ fragments: fragments.slice(start), ...rest })].join("\n");
+}
+
 export async function preparePhoneEnquiry(sessionId: string, number: string, contextId: string | undefined, acknowledge: (message: string) => void): Promise<PhoneEnquiry | undefined> {
   // Server-supplied identity only. SIP/session IDs never come from model output.
   // Filter before buffering any transcript or requesting a summary. Caller ID
@@ -31,10 +48,9 @@ export async function preparePhoneEnquiry(sessionId: string, number: string, con
           zusammenfassung: localizedCopy.zusammenfassungNoStatementsMadeInterlocutorAre,
           name: "", unternehmen: "", leistungen: "", wuensche: "", website: "", zeitrahmen: "", budget: "", rueckruf: "", email: "", offeneFragen: "Anliegen unbekannt." });
       }
-      // Own key per call: Revisions of the same conversation share the prefix (instruction +
-      // previous transcript) and should meet the provider in the cache.
+      // Own key per call for models before GPT-5.6; newer ones find the finished lines by themselves.
       const result = await callLukasModel({ quelle: "telefon", route: directRoute("fast"), cacheKey: `lukas-telefon-notiz-${sessionId}`,
-        messages: [{ role: "system", content: EXTRACTION }, { role: "user", content: transcript }],
+        messages: [{ role: "system", content: EXTRACTION }, { role: "user", content: transcriptLines(transcript) }], growingText: true,
         tools: [], maxTokens: 2200, signal: AbortSignal.timeout(25000) });
       return enquirySummarySchema.parse(JSON.parse(result.content.replace(/^\s*```(?:json)?\s*/, "").replace(/\s*```\s*$/, "")));
     },
