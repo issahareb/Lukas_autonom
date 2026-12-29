@@ -49,8 +49,9 @@ final class ServerTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["conversations"].waitForExistence(timeout: 20))
         app.buttons["conversations"].tap()
-        XCTAssertTrue(app.staticTexts["Hallo Lukas"].waitForExistence(timeout: 20))
-        app.staticTexts["Hallo Lukas"].firstMatch.tap()
+        let row = app.buttons.matching(NSPredicate(format: "identifier == 'conversation' AND label CONTAINS 'Hallo Lukas'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        row.tap()
         XCTAssertTrue(answer.waitForExistence(timeout: 20))
 
         app.tabBars.buttons.element(boundBy: 2).tap()

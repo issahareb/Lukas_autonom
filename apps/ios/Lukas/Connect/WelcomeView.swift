@@ -43,13 +43,17 @@ struct WelcomeView: View {
                 .buttonStyle(.quietWide).accessibilityIdentifier("demo")
             Text(t("The demo works without a server. Its data is invented.", "Die Demo läuft ohne Server. Ihre Daten sind erfunden."))
                 .font(.footnote).foregroundStyle(.muted).multilineTextAlignment(.center).padding(.top, 2)
-            HStack(spacing: 18) {
-                Link(t("Set up a server", "Server einrichten"), destination: Links.setup)
-                Link(t("Privacy", "Datenschutz"), destination: Links.privacy)
+            HStack(spacing: 6) {
+                Link(destination: Links.setup) { small(t("Set up a server", "Server einrichten")) }
+                Link(destination: Links.privacy) { small(t("Privacy", "Datenschutz")) }
             }
-            .font(.footnote.weight(.medium)).padding(.top, 6)
         }
-        .padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 16)
+        .padding(.horizontal, 24).padding(.top, 26).padding(.bottom, 6)
+    }
+
+    /// Small text, but large enough to hit.
+    private func small(_ text: String) -> some View {
+        Text(text).font(.footnote.weight(.medium)).padding(.horizontal, 10).frame(minHeight: 44).contentShape(.rect)
     }
 }
 

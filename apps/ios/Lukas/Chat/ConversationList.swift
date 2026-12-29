@@ -31,6 +31,7 @@ struct ConversationList: View {
                         .padding(.vertical, 5).contentShape(.rect)
                     }
                     .buttonStyle(.plain).listRowBackground(Color.clear).listRowSeparatorTint(.line)
+                    .accessibilityIdentifier("conversation")
                     .swipeActions { Button(t("Delete", "Löschen"), role: .destructive) { deleting = row } }
                     .contextMenu { Button(t("Delete", "Löschen"), systemImage: "trash", role: .destructive) { deleting = row } }
                 }

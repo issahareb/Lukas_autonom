@@ -67,7 +67,7 @@ final class DemoTests: XCTestCase {
         keep("04-approval")
         scrollTo(allow)
         allow.tap()
-        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("The demo does not send", "verschickt keine echte Mail"))).firstMatch, 30)
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("The demo does not send", "In der Demo geht natürlich keine echte Mail raus"))).firstMatch, 30)
         XCTAssertFalse(app.buttons["allow"].exists, "a decided card must not offer the button again")
         keep("05-after-the-yes")
     }
@@ -116,7 +116,8 @@ final class DemoTests: XCTestCase {
     func testConversationList() {
         enterDemo()
         find(app.buttons["conversations"]).tap()
-        let row = find(app.staticTexts[t("How much revenue did we have in November?", "Wie viel Umsatz hatten wir im November?")].firstMatch)
+        // The empty chat behind the list offers the same question, so the row is found by its name.
+        let row = find(app.buttons.matching(NSPredicate(format: "identifier == 'conversation' AND label CONTAINS %@", t("How much revenue", "Wie viel Umsatz"))).firstMatch)
         keep("15-conversations")
         row.tap()
         _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch)
