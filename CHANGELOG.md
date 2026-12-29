@@ -42,7 +42,9 @@ was a development state, including the number 1.0.0 in `package.json`.
   [Security model](docs/SECURITY-MODEL.md).
 - **Releases.** The installer selects a published stable version and refuses
   automatic downgrades. If no stable release is available, installation and
-  updates stop before Docker setup. Local rollback remains available.
+  updates stop before Docker setup. Local rollback remains available. An automatic
+  rehearsal installs, updates and rolls back with the signed images. See
+  [Publish a version](docs/engineering/RELEASING.md).
 
 ### Known limits
 

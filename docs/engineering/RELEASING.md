@@ -7,12 +7,15 @@ here runs by itself. The project owner decides when to publish.
    [changelog](../../CHANGELOG.md) from "not published yet" to the date and set the
    same number in `package.json` and `package-lock.json`. After the approved merge,
    wait for all checks on the final commit and record its full SHA and image digest.
-2. Before publication, pass the final SHA as `LUKAS_REF` for both a fresh Docker
-   install in an empty directory and an update on an isolated copy of a real
-   installation. Block outbound actions, retain the previous image and follow
-   [updates and recovery](../operations/README.md#updates-and-recovery).
-   Check health, sign-in, data and pending actions. Rehearse
-   `LUKAS_ROLLBACK=1 bash install.sh` and verify the restored version and archive.
+2. Before publication, start the
+   [release rehearsal](../../.github/workflows/release-rehearsal.yml) with the final
+   SHA. It installs the signed image in an empty directory, updates an installation
+   with synthetic data and goes back with `LUKAS_ROLLBACK=1 bash install.sh`. It
+   checks sign-in, stored data, the restored version and the archived database. An
+   update on an isolated copy of a real installation covers what synthetic data
+   cannot. Block outbound actions there, retain the previous image and follow
+   [updates and recovery](../operations/README.md#updates-and-recovery). If you leave
+   it out, say so in the release notes.
 3. Tag the commit as `v0.9.0`. The [image workflow](../../.github/workflows/docker.yml)
    builds and signs the image again. Check `0.9.0` and the installer tag
    `sha-<first seven characters of the commit>` after the build. Verify both
