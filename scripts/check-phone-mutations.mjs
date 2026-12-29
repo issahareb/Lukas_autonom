@@ -54,10 +54,12 @@ const browser = {
   "components/business-call.tsx": [
     ['cache: "no-store"', 'cache: "default"'],
     ['Authorization: "Bearer " + token', 'Authorization: token'],
-    ["player.play(event);", ""], ["player.format(event.codec, event.streamId);", ""],
+    ["player.play(event)", "false"],
+    ["if (queued > 650)", "if (false)"], ["tail + 80", "0"],
+    ["onRecording={onRecording}", "onRecording={undefined}"], ["player.format(event.codec, event.streamId);", ""],
     ['if (control.signal.aborted) return;', 'if (false) return;'],
     ['if (player) player.close();', 'if (player) void 0;'],
-    ['if (!control.signal.aborted) setStatus(t("Private call ended."));', 'setStatus(t("Private call ended."));'],
+    ['if (control.signal.aborted) return;\n              if (receivedSamples', 'if (receivedSamples'],
     ['release();', ''],
   ],
   "lib/phone-listener.ts": [

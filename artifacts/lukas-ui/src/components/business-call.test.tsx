@@ -4,16 +4,19 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import { BusinessCall } from "./business-call";
 
-const audio = vi.hoisted(() => ({ level: vi.fn(()=>0.5), play: vi.fn(), format: vi.fn(), close: vi.fn(), release: vi.fn() }));
+const audio = vi.hoisted(() => ({ level: vi.fn(()=>0.5), play: vi.fn(()=>true), queued: vi.fn(()=>0), format: vi.fn(), close: vi.fn(), release: vi.fn() }));
 vi.mock("@/lib/phone-audio", () => ({
-  PhoneAudio: class { pegel = audio.level; play = audio.play; format = audio.format; close = audio.close; },
+  PhoneAudio: class { queuedMs = audio.queued; pegel = audio.level; play = audio.play; format = audio.format; close = audio.close; },
   activatePhonePlayback: () => audio.release,
 }));
-vi.mock("@/lib/i18n", () => ({ useT: () => (s: string) => s }));
+vi.mock("@/lib/i18n", () => {
+  const translate = (s: string) => s;
+  return { useT: () => translate };
+});
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); localStorage.removeItem("lukas_token"); });
 
 function setup() {
-  const context = { state: "running", resume: vi.fn(async () => {}) };
+  const context = { state: "running", onstatechange:null as null | (()=>void), resume: vi.fn(async () => {}) };
   vi.stubGlobal("AudioContext", class { constructor() { return context; } });
   localStorage.setItem("lukas_token", "only-owner");
   let stream!: ReadableStreamDefaultController<Uint8Array>;
@@ -84,9 +87,22 @@ it.each(["expired", "limit", "error", "interrupted", "denied", "empty", "no toke
     await waitFor(() => expect(request).toHaveBeenCalled());
     context.state = "interrupted";
     send(JSON.stringify(frame) + "\n");
+    await screen.findByText(/Audio paused/);
+    expect(audio.play).not.toHaveBeenCalled();
+    expect(audio.close).not.toHaveBeenCalled();
+    context.resume.mockImplementationOnce(async () => { context.state = "running"; });
+    fireEvent.click(screen.getByRole("button", {name:"Resume live audio"}));
+    await waitFor(()=>expect(screen.queryByText(/Audio paused/)).toBeNull());
+    send(JSON.stringify(frame) + "\n");
+    await screen.findByText(/Audio signal received/);
+    expect(request).toHaveBeenCalledOnce();
+    click();
+    expect(context.onstatechange).toBeNull();
+    return;
   } else send(JSON.stringify({ type: "end", reason }) + "\n");
   if (reason === "expired") await screen.findByText(/Time expired/);
   else if (reason === "limit") await screen.findByText(/Private call ended/);
+  else if (reason === "denied") await screen.findByText(/Another reception/);
   else await error();
   expect(audio.release).toHaveBeenCalledOnce();
   expect(request.mock.calls.length).toBeLessThanOrEqual(1);
@@ -94,6 +110,7 @@ it.each(["expired", "limit", "error", "interrupted", "denied", "empty", "no toke
 it("cannot overwrite a later session when stopped during the last playback buffer", async () => {
   const { click, send } = setup();
   click();
+  audio.queued.mockReturnValueOnce(390);
   send('{"type":"ready"}\n{"type":"end","reason":"done"}\n');
   await screen.findByText(/Ready for 90/);
   click();
@@ -108,5 +125,101 @@ it("distinguishes a connected stream from a signal",async()=>{
   send('{"type":"format","codec":"PCMU","streamId":"private"}\n' + JSON.stringify(frame) + "\n");
   await screen.findByText(/Connected. Waiting for audio/);
   expect(screen.queryByText(/Audio signal received/)).toBeNull();
+  send('{"type":"end","reason":"done"}\n');
+  await screen.findByText(/silent or very quiet/);
+});
+
+it("keeps live reception out of the way from recording start through cancellation", async () => {
+  const { request, click, view } = setup();
+  request.mockResolvedValueOnce(new Response(null, { status: 503 }));
   click();
+  await error();
+  const live = () => screen.queryByRole("button", { name: /Listen once/ });
+  request.mockResolvedValueOnce(new Response(null, {status:202}))
+    .mockResolvedValueOnce(Response.json({state:"waiting"}, {status:202}))
+    .mockResolvedValueOnce(new Response(null, {status:204}));
+  fireEvent.click(screen.getByRole("button", {name:"Save announcement"}));
+  expect(live()).toBeNull();
+  expect(screen.queryByText(/unavailable or interrupted/)).toBeNull();
+  await screen.findByText(/Recording ready/);
+  expect(live()).toBeNull();
+  expect(screen.getAllByRole("status")).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", {name:"Stop and delete"}));
+  await screen.findByText(/audio deleted/);
+  expect(live()).toBeTruthy();
+  expect(request.mock.calls.slice(1).map(([url, opts]) => [url, opts.method])).toEqual(
+    ["POST", "GET", "DELETE"].map(method => ["/api/lukas/telefon/business-call/replay", method]));
+  view.unmount();
+});
+
+it("waits for queued audio at hangup and backs off on bursts", async () => {
+  vi.useFakeTimers();
+  try {
+    const { click, send } = setup();
+    click();
+    audio.queued.mockReturnValueOnce(700).mockReturnValueOnce(590);
+    await act(async () => send(JSON.stringify(frame) + '\n{"type":"end","reason":"done"}\n'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(399); });
+    expect(audio.play).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(audio.play).toHaveBeenCalledOnce();
+    expect(audio.close).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(271); });
+    expect(audio.close).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+it("resumes a suspended context on return without another POST or leaking a listener", async () => {
+  const { click, context, request } = setup();
+  click();
+  await waitFor(()=>expect(request).toHaveBeenCalledOnce());
+  context.state = "interrupted";
+  act(()=>context.onstatechange!());
+  context.resume.mockRejectedValueOnce(Error("tap required"));
+  await act(async()=>fireEvent(window,new Event("pageshow")));
+  expect(screen.getByText(/Audio paused/)).toBeTruthy();
+  context.resume.mockImplementationOnce(async()=>{ context.state = "running"; });
+  await act(async()=>fireEvent(document,new Event("visibilitychange")));
+  expect(screen.queryByText(/Audio paused/)).toBeNull();
+  click();
+  context.state = "interrupted";
+  fireEvent(document,new Event("visibilitychange"));
+  expect(context.resume).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it("ignores an old conflict response after the user stops the live receiver", async () => {
+  const { click, request } = setup();
+  const response = Promise.withResolvers<Response>();
+  request.mockReturnValueOnce(response.promise);
+  click();
+  await waitFor(()=>expect(request).toHaveBeenCalledOnce());
+  click();
+  await act(async()=>response.resolve(new Response(null,{status:409})));
+  expect(screen.queryByRole("status")).toBeNull();
+});
+it("does not schedule an old burst after stop", async () => {
+  vi.useFakeTimers();
+  try {
+    const { click, send } = setup();
+    click();
+    audio.queued.mockReturnValueOnce(810);
+    await act(async()=>send(JSON.stringify(frame)+"\n"));
+    click();
+    await act(async()=>{ await vi.advanceTimersByTimeAsync(600); });
+    expect(audio.play).not.toHaveBeenCalled();
+    expect(screen.queryByRole("status")).toBeNull();
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([true,false])("tests the same decoder without arming, fetching or using a token (%s)", async ok => {
+  const {request} = setup();
+  localStorage.removeItem("lukas_token");
+  audio.play.mockReturnValueOnce(ok);
+  fireEvent.click(screen.getByRole("button",{name:"Test live audio without a call"}));
+  await screen.findByText(ok ? /Sound test finished/ : /Could not start the test tone/);
+  expect(request).not.toHaveBeenCalled();
+  expect(audio.format).toHaveBeenCalledWith("PCMU","test");
+  expect(audio.play).toHaveBeenCalledOnce();
+  expect(audio.close).toHaveBeenCalledOnce();
+  expect(audio.release).toHaveBeenCalledOnce();
 });
