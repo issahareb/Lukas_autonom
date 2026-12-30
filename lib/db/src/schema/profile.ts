@@ -30,10 +30,10 @@ export const profilTable = pgTable("lukas_profil", {
    */
   modellwahl: jsonb("modellwahl").$type<Record<string, string>>(),
   /**
-   * Operation settings from the dashboard: {herzschlagMin, ruhetaktMin, premium}
+   * Operation settings from the dashboard: {herzschlagMin, ruhetaktMin, premium, farbe}
    * (api-server lib/runtime-settings.ts). Older rows may hold further fields; they are ignored.
    */
-  betrieb: jsonb("betrieb").$type<{ herzschlagMin?: number; ruhetaktMin?: number; premium?: string; premiumErlaubt?: boolean }>(),
+  betrieb: jsonb("betrieb").$type<{ herzschlagMin?: number; ruhetaktMin?: number; premium?: string; premiumErlaubt?: boolean; farbe?: string }>(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

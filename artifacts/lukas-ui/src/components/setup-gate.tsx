@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useT } from "@/lib/i18n";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { applyAccent } from "@/lib/accent";
 import { api, type SetupStatus } from "@/lib/lukas-api";
 
 const Setup = lazy(() => import("@/pages/setup-wizard"));
@@ -27,6 +28,8 @@ export function SetupGate({ children }: { children: ReactNode }) {
     try {
       const s = await api<SetupStatus>("/lukas/einrichtung");
       setSetupStatus(s);
+      // Chosen on another device. An older server does not know it.
+      if (s?.farbe) applyAccent(s.farbe);
       setPending(s?.eingerichtet === false);
     } catch {
       setPending(false);

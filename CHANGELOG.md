@@ -8,6 +8,9 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 
 ### Added
 
+- **Lukas' colour is yours to choose**, in the dashboard under *Settings* and in the iPhone app: eight colours or
+  any of your own. His eyes, his mouth, his light and the accents take it on, on every device. Colours too dark
+  for his face are lightened. In the hosted Lukas the choice stays on the iPhone.
 - **Lukas' brain in the iPhone app.** A tap on it flies through his face into his head. Every cell
   can be turned, searched and opened, and connections light up while he thinks.
 - **Talking with Lukas in the iPhone app.** The button in the empty message bar opens a window of its own:
@@ -39,6 +42,7 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 - **Lukas is ice blue instead of lime**, in the app, the dashboard and the company version. His
   head and face keep their shape. Buttons are ink, so the colour belongs to him alone.
   The dashboard's own icon now shows his face too.
+- **A new app icon**: Lukas' face in ice blue on black glass, from edge to edge, in the app and the dashboard.
 - While Lukas works, slow waves of light run behind the message bar.
 
 ## 0.9.0 · 2026-12-29

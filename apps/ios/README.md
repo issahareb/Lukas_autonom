@@ -33,9 +33,12 @@ node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud   
 in German and English, light and dark, and keeps a picture of every screen. Six of them become App
 Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
+His colour can be chosen. `LukasKit/Sources/LukasKit/Accent.swift` calculates every shade from it and does the same
+sums as the dashboard (`artifacts/lukas-ui/src/lib/accent.ts`); both are held to one list of results.
+
 The head is a 3D model. `node apps/ios/scripts/head.mjs` builds it from the face of the dashboard,
-together with its still pictures. `--preview <folder>` only draws it. The app icon is his face from edge
-to edge; `node apps/ios/scripts/icon.mjs` calculates it for the light, dark and tinted home screen.
+together with its still pictures. `--preview <folder>` only draws it. The app icon is his face on
+black glass from edge to edge; `node apps/ios/scripts/icon.mjs` calculates it for the light, dark and tinted home screen.
 
 ## Connect
 

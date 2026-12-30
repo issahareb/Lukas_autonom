@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
 import Metal
+import ModelIO
 import SceneKit
+import SceneKit.ModelIO
 import SwiftUI
 
 /// Lukas' head as a 3D model (scripts/head.mjs). He blinks, looks around while he thinks and changes
@@ -18,13 +20,14 @@ struct HeadView: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let accent = Look.shared.accent
         ZStack {
             if !isDrawn {
                 // The same head as a picture, until the model is on the screen and on phones without 3D graphics.
-                Image(uiImage: UIImage(named: "Head-\(expression.rawValue)") ?? UIImage()).resizable()
+                Image(uiImage: HeadPicture.of(expression, accent)).resizable()
             }
             if let model {
-                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still) { isDrawn = true }
+                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still, accent: accent) { isDrawn = true }
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -41,13 +44,45 @@ struct HeadView: View {
     }
 }
 
-/// The loaded file. Every view gets copies of it, so nothing here changes after loading.
+/// His head as a picture, in the colour he wears.
+@MainActor enum HeadPicture {
+    private static var made: [String: UIImage] = [:]
+    private static var worn = Accent.ice
+
+    static func of(_ expression: FaceExpression, _ accent: Accent) -> UIImage {
+        if accent != worn { worn = accent; made = [:] }
+        if let known = made[expression.rawValue] { return known }
+        let drawn = UIImage(named: "Head-\(expression.rawValue)") ?? UIImage(), picture = drawn.cgImage.flatMap { recoloured($0, accent) }.map { UIImage(cgImage: $0) } ?? drawn
+        made[expression.rawValue] = picture
+        return picture
+    }
+
+    nonisolated static func recoloured(_ picture: CGImage, _ accent: Accent) -> CGImage? {
+        guard accent != .ice else { return picture }
+        let width = picture.width, height = picture.height
+        guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        return pixels.withUnsafeMutableBytes { memory -> CGImage? in
+            guard let canvas = CGContext(data: memory.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            canvas.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+            accent.recolour(memory.bindMemory(to: UInt8.self))
+            return canvas.makeImage()
+        }
+    }
+}
+
+/// The loaded file. Every view gets copies of it that share their materials, so all heads change their colour together.
 final class HeadModel: @unchecked Sendable {
     /// Read once and away from the screen.
     static let shared = Task.detached(priority: .userInitiated) { HeadModel() }
 
     private let head: SCNNode
     private let studio: UIImage?
+    /// The light of his eyes on the glass, as it was drawn.
+    private let shine: CGImage?
+    private let face: [SCNMaterial]
+    private let glass: [SCNMaterial]
+    @MainActor private var worn = Accent.ice
 
     private init?() {
         guard MTLCreateSystemDefaultDevice() != nil, let file = Bundle.main.url(forResource: "Lukas", withExtension: "usdz"),
@@ -65,7 +100,40 @@ final class HeadModel: @unchecked Sendable {
             }
         }
         self.head = head
+        func materials(_ name: String) -> [SCNMaterial] {
+            var all: [SCNMaterial] = []
+            head.childNode(withName: name, recursively: true)?.enumerateHierarchy { node, _ in all += node.geometry?.materials ?? [] }
+            return all
+        }
+        face = materials("Face")
+        glass = materials("Visor")
+        shine = glass.first.flatMap { Self.picture($0.emission.contents) }
         studio = UIImage(named: "Studio")
+    }
+
+    /// SceneKit hands out what its reader of the file made of the picture.
+    private static func picture(_ contents: Any?) -> CGImage? {
+        switch contents {
+        case let image as UIImage: return image.cgImage
+        case let texture as MDLTexture: return texture.imageFromTexture()?.takeUnretainedValue()
+        case let place as URL: return (try? Data(contentsOf: place)).flatMap { UIImage(data: $0)?.cgImage }
+        default:
+            guard let contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
+            return (contents as! CGImage)
+        }
+    }
+
+    @MainActor func wear(_ accent: Accent, animated: Bool) {
+        guard accent != worn else { return }
+        worn = accent
+        let light = UIColor(hex: accent.glow)
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = animated ? 0.35 : 0
+        for material in face { material.diffuse.contents = light; material.emission.contents = light }
+        SCNTransaction.commit()
+        // Without the picture the glass stays dark. Better no shine than one of the wrong colour.
+        let shone = shine.flatMap { HeadPicture.recoloured($0, accent) }
+        for material in glass { if let shone { material.emission.contents = shone } else { material.emission.contents = UIColor.black } }
     }
 
     /// The file has these values too, but not every reader keeps all of them.
@@ -133,15 +201,18 @@ private struct HeadScene: UIViewRepresentable {
     let plays: Bool
     let voice: VoiceModel?
     let still: Bool
+    let accent: Accent
     let drawn: () -> Void
 
     func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
     func makeUIView(context: Context) -> SCNView {
+        model.wear(accent, animated: false)
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
         context.coordinator.talk(voice)
         return context.coordinator.view
     }
     func updateUIView(_ view: SCNView, context: Context) {
+        model.wear(accent, animated: !still)
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still)
         context.coordinator.talk(voice)
     }

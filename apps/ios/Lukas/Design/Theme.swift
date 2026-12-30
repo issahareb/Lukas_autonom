@@ -1,29 +1,39 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
+import Observation
 import SwiftUI
+
+/// The colour Lukas wears. Every view that shows it is drawn again when it changes.
+@Observable final class Look: @unchecked Sendable {
+    static let shared = Look()
+    // Written on the main thread only.
+    private(set) var accent = Accent.ice
+    @MainActor func wear(_ hex: UInt32) { let new = Accent(hex); if new != accent { accent = new } }
+}
 
 /// The colours of the dashboard (lukas-ui/src/index.css), light and dark.
 extension Color {
     private init(_ light: UInt32, _ dark: UInt32) {
         self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
     }
+    private static var worn: Accent { Look.shared.accent }
     static let paper = Color(0xFEFEFC, 0x171815)
     static let card = Color(0xFFFFFF, 0x1F211C)
     static let sunken = Color(0xF3F3EE, 0x262822)
     static let ink = Color(0x1D1E1B, 0xECEBE3)
     static let muted = Color(0x575950, 0xA8AA9C)
     static let line = Color(0xE3E4DB, 0x33362E)
-    /// The light of his eyes: ice blue, straight across the colour wheel from the cream of his shell.
-    static let glow = Color(0xA9C4FF, 0xA9C4FF)
-    static let glowSoft = Color(0xEAF0FF, 0x232A3B)
+    /// The light of his eyes: ice blue, straight across the colour wheel from the cream of his shell, or the colour somebody chose for him.
+    static var glow: Color { Color(worn.glow, worn.glow) }
+    static var glowSoft: Color { Color(worn.soft, worn.darkSoft) }
     static let onGlow = Color(0x1D1E1B, 0x14161B)
-    /// The same blue where it has to be read.
-    static let glowText = Color(0x3A5BC7, 0xB4CBFF)
+    /// The same colour where it has to be read.
+    static var glowText: Color { Color(worn.text, worn.darkText) }
     /// Large surfaces he stands on.
-    static let stage = Color(0xD6E2FF, 0x222A3E)
-    static let stageBright = Color(0xF4F7FF, 0x3A4766)
-    static let stageDeep = Color(0xB9CEFF, 0x171C2A)
+    static var stage: Color { Color(worn.stage, worn.darkStage) }
+    static var stageBright: Color { Color(worn.stageBright, worn.darkStageBright) }
+    static var stageDeep: Color { Color(worn.stageDeep, worn.darkStageDeep) }
     static let onStage = Color(0x1D1E1B, 0xF1EFE9)
     /// The next step. Colour belongs to him, so the button has none.
     static let action = Color(0x1D1E1B, 0xF1EFE9)
@@ -38,6 +48,12 @@ extension Color {
 extension UIColor {
     convenience init(hex: UInt32) {
         self.init(red: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+    /// Without transparency. A colour beyond sRGB goes to its edge.
+    var hex: UInt32 {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        getRed(&red, green: &green, blue: &blue, alpha: nil)
+        return [red, green, blue].reduce(0) { $0 << 8 | UInt32((min(1, max(0, $1)) * 255).rounded()) }
     }
 }
 

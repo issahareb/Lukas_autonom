@@ -681,11 +681,11 @@ export const GetLukasBetriebResponse = zod.unknown()
 
 
 /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen.
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen. farbe is the colour of his eyes and his light.
  */
 export const UpdateLukasBetriebBody = zod.looseObject({
 
-}).describe('herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus')
+}).describe('herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus, farbe?: "#rrggbb"')
 
 export const UpdateLukasBetriebResponse = zod.unknown()
 
@@ -1756,7 +1756,8 @@ export const GetLukasStatusResponse = zod.object({
   "note": zod.string(),
   "lastActive": zod.coerce.date().nullish(),
   "activeGoalsCount": zod.int(),
-  "memoriesCount": zod.int()
+  "memoriesCount": zod.int(),
+  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".')
 })
 
 
@@ -2045,7 +2046,8 @@ export const GetLukasDashboardResponse = zod.object({
   "note": zod.string(),
   "lastActive": zod.coerce.date().nullish(),
   "activeGoalsCount": zod.int(),
-  "memoriesCount": zod.int()
+  "memoriesCount": zod.int(),
+  "accent": zod.string().optional().describe('The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".')
 }),
   "recentDiary": zod.array(zod.object({
   "id": zod.int(),

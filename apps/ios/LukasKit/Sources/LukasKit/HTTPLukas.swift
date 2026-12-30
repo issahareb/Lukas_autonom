@@ -96,6 +96,7 @@ public final class HTTPLukas: LukasService {
     // MARK: State
 
     public func status() async throws -> LukasStatus { try await get("/lukas/status") }
+    public func wear(accent hex: UInt32) async throws { _ = try await call("PUT", "/lukas/betrieb", body: ["farbe": Accent.text(hex)]) }
     public func waiting() async throws -> Waiting { try await get("/lukas/wartet") }
     public func brain() async throws -> Brain { try await get("/lukas/gehirn") }
 

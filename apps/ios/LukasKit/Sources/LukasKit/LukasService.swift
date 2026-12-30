@@ -8,6 +8,8 @@ public protocol LukasService: Sendable {
     var isDemo: Bool { get }
 
     func status() async throws -> LukasStatus
+    /// The colour of his face and his light, for every device.
+    func wear(accent hex: UInt32) async throws
     func waiting() async throws -> Waiting
     /// Everything he remembers, with its connections.
     func brain() async throws -> Brain
@@ -59,6 +61,7 @@ public protocol LukasService: Sendable {
 }
 
 extension LukasService {
+    public func wear(accent hex: UInt32) async throws {}
     public func opensGoogle() async throws -> Bool { true }
 }
 

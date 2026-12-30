@@ -1045,7 +1045,7 @@
   --brain-ink: #f5f6ee;
   --brain-muted: #c6c9ba;
   --brain-line: #3b3f34;
-  --brain-accent: #a9c4ff;
+  --brain-accent: var(--hd-glow);
   background: #12140f;
   color: var(--brain-ink);
   height: max(380px, 82svh);
@@ -1054,7 +1054,7 @@
 .gehirn-stage .gehirn-label { color: var(--brain-ink); }
 .gehirn-stage .gehirn-label:is(:hover, .is-selected) {
   color: #101710;
-  background: #a9c4ff;
+  background: var(--hd-glow);
 }
 @media (min-width: 1151px) {
   .gehirn-page[data-view="raum"] .gehirn-workspace:has(.has-selection) {

@@ -13,6 +13,7 @@ import { ModelSelection } from "@/components/model-selection";
 import { AiConnect } from "@/components/connect-ai";
 import { OwnServers } from "@/components/own-servers";
 import { IPhoneApp } from "@/components/iphone-app";
+import { AccentSetting } from "@/components/accent-setting";
 import { LanguageSelect } from "@/components/language-select";
 import { useLanguage, useT } from "@/lib/i18n";
 import { HeartbeatSetting, FrontierSetting } from "@/components/runtime-settings";
@@ -90,6 +91,7 @@ export default function Settings() {
       <div className="grid gap-5">
         {error && <ErrorValue text={error} />}
         <Card><LanguageSelect /></Card>
+        <Card><AccentSetting /></Card>
 
         <Card>
           <div className="flex flex-wrap items-start justify-between gap-3">

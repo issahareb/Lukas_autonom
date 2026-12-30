@@ -59,7 +59,7 @@ export function LukasAvatar({ className = "", mood = "idle", expression = "neutr
             <stop stopColor="#c9c8bc" /><stop offset="1" stopColor="#86867a" />
           </linearGradient>
           <radialGradient id={`${id}glow`}><stop stopColor="var(--robot-accent)" stopOpacity=".5" /><stop offset="1" stopColor="var(--robot-accent)" stopOpacity="0" /></radialGradient>
-          <radialGradient id={`${id}bulb`} cx=".35" cy=".3" r=".8"><stop stopColor="#f4f8ff" /><stop offset=".5" stopColor="var(--robot-accent)" /><stop offset="1" stopColor="#5f82cf" /></radialGradient>
+          <radialGradient id={`${id}bulb`} cx=".35" cy=".3" r=".8"><stop stopColor="#f4f8ff" /><stop offset=".5" stopColor="var(--robot-accent)" /><stop offset="1" stopColor="color-mix(in srgb, var(--robot-accent) 62%, #16203a)" /></radialGradient>
           <clipPath id={`${id}clip`}><rect x="15" y="27" width="50" height="33" rx="14" /></clipPath>
         </defs>}
         <g className="lukas-head">

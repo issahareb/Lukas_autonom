@@ -84,6 +84,12 @@ final class AppState {
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
     var reminds = false { didSet { defaults.set(reminds, forKey: "remind") } }
 
+    /// The colour somebody chose for Lukas. His own server passes it on to the dashboard and to other phones.
+    private(set) var colour = Accent.iceHex
+    /// Set until the server knows the choice. Until then its older answer does not count.
+    @ObservationIgnored private var newColour: UInt32?
+    @ObservationIgnored private var colourWork: Task<Void, Never>?
+
     @ObservationIgnored private var guest: Candidate?
     @ObservationIgnored private let defaults = UserDefaults.standard
     /// Face ID itself sends the app into the background for a moment. It must not ask in a circle.
@@ -95,6 +101,8 @@ final class AppState {
         confirmsWithFaceID = defaults.bool(forKey: "confirm")
         reminds = defaults.bool(forKey: "remind")
         if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) { choice = known }
+        if let saved = Accent.hex(defaults.string(forKey: "colour")) { wear(saved) }
+        newColour = defaults.bool(forKey: "colourIsNew") ? colour : nil
         FileStore.shared.clear()
 
         let arguments = ProcessInfo.processInfo.arguments
@@ -113,6 +121,37 @@ final class AppState {
 
     var isDemo: Bool { service?.isDemo == true }
     var isHosted: Bool { cloud != nil }
+
+    // MARK: His colour
+
+    private func wear(_ hex: UInt32) {
+        colour = hex
+        Look.shared.wear(hex)
+        defaults.set(Accent.text(hex), forKey: "colour")
+    }
+
+    /// Shows at once and is sent when the hand rests.
+    func choose(colour hex: UInt32) {
+        guard hex != colour else { return }
+        wear(hex)
+        newColour = hex
+        defaults.set(true, forKey: "colourIsNew")
+        colourWork?.cancel()
+        colourWork = Task {
+            try? await Task.sleep(for: .seconds(0.6))
+            if !Task.isCancelled { await sendColour() }
+        }
+    }
+    private func sendColour() async {
+        // The hosted Lukas does not keep it yet, there it belongs to this phone.
+        guard let service, !isHosted, let hex = newColour else { return }
+        do { try await service.wear(accent: hex) } catch { return }
+        if newColour == hex { newColour = nil; defaults.set(false, forKey: "colourIsNew") }
+    }
+    /// What the server says, unless this phone still has a newer choice to tell it.
+    func hear(_ status: LukasStatus) {
+        if newColour != nil { Task { await sendColour() } } else if let hex = Accent.hex(status.accent), hex != colour { wear(hex) }
+    }
 
     // MARK: Connecting
 
@@ -234,7 +273,8 @@ final class AppState {
         brain.forget()
         Keychain.delete()
         shop.close()
-        for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen"] { defaults.removeObject(forKey: key) }
+        colourWork?.cancel(); newColour = nil; wear(Accent.iceHex)
+        for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen", "colour", "colourIsNew"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()
         choice = ModelChoice()
@@ -290,6 +330,7 @@ final class AppState {
         async let who: Void = readAccount()
         if !service.isDemo { await readProviders(service) }
         async let work: Void? = try? loadJobs()
+        if !isHosted, let status = try? await service.status() { hear(status) }
         _ = await (waiting, who, work)
         Reminders.showBadge(service.isDemo ? 0 : isHosted ? news : inbox?.count ?? 0)
     }
