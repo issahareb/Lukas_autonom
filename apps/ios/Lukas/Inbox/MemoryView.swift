@@ -3,8 +3,10 @@
 import LukasKit
 import SwiftUI
 
-/// What Lukas does on his own, and what he remembers about the person. Every line can go: then he stops doing it, and really does not know it any more.
+/// What Lukas does on his own, or what he remembers about the person. Every line can go: then he stops doing it, and really does not know it any more.
 struct MemoryView: View {
+    enum Part { case jobs, facts }
+    let part: Part
     @Environment(AppState.self) private var app
     @State private var facts: [LukasCloud.Fact] = []
     @State private var isLoaded = false
@@ -15,32 +17,31 @@ struct MemoryView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }
-                    if !app.jobs.isEmpty {
-                        heading(t("Jobs", "Aufträge"))
+                    switch part {
+                    case .jobs:
                         ForEach(app.jobs) { job in JobCard(job: job, resume: { resume(job) }) { delete(job) } }
-                    } else if !facts.isEmpty { firstJob.padding(.bottom, 10) }
-                    if !facts.isEmpty {
-                        if !app.jobs.isEmpty { heading(t("What I remember", "Das habe ich mir gemerkt")).padding(.top, 14) }
-                        Text(t("Lukas uses this in every conversation. To change something, just tell him.", "Das nutzt Lukas in jedem Gespräch. Willst du etwas ändern, sag es ihm einfach."))
-                            .font(.subheadline).foregroundStyle(.muted).padding(.bottom, 4)
+                        if !app.jobs.isEmpty { firstJob.padding(.top, 6) }
+                    case .facts:
+                        if !facts.isEmpty {
+                            Text(t("Lukas uses this in every conversation. To change something, just tell him.", "Das nutzt Lukas in jedem Gespräch. Willst du etwas ändern, sag es ihm einfach."))
+                                .font(.subheadline).foregroundStyle(.muted).padding(.bottom, 4)
+                        }
+                        ForEach(facts) { row($0) }
                     }
-                    ForEach(facts) { row($0) }
                 }
                 .padding(.horizontal, 18).padding(.bottom, 24)
             }
             .solidTopEdge().floatingBottom {}
             .background(Color.paper).foregroundStyle(.ink)
-            .navigationTitle(t("Memory", "Gedächtnis"))
+            .navigationTitle(part == .jobs ? t("Jobs", "Aufträge") : t("Memory", "Gedächtnis"))
             .overlay {
-                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && facts.isEmpty && app.jobs.isEmpty && problem == nil { empty }
+                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && problem == nil && (part == .jobs ? app.jobs.isEmpty : facts.isEmpty) { empty }
             }
             .refreshable { await load() }
             // The page stays alive behind the others. Every visit shows the current state.
-            .task(id: app.tab) { if app.tab == .inbox { await load() } }
+            .task(id: app.tab) { if app.tab == (part == .jobs ? .goals : .memory) { await load() } }
         }
     }
-
-    private func heading(_ text: String) -> some View { Text(text).font(.title3.weight(.bold)).accessibilityAddTraits(.isHeader) }
 
     private func row(_ fact: LukasCloud.Fact) -> some View {
         HStack(alignment: .top, spacing: 12) {
@@ -59,11 +60,16 @@ struct MemoryView: View {
     private var empty: some View {
         VStack(spacing: 16) {
             Portrait(expression: .curious, size: 124)
-            Text(t("Tell me about you", "Erzähl mir von dir")).font(.title2.weight(.heavy))
-            Text(t("Say in the chat what I should remember, for example your name or how you like your answers. It then appears here, and you can delete it.",
-                   "Sag mir im Chat, was ich mir merken soll, zum Beispiel deinen Namen oder wie du Antworten magst. Dann steht es hier, und du kannst es löschen."))
+            Text(part == .jobs ? t("What shall I do on my own?", "Was soll ich von allein erledigen?") : t("Tell me about you", "Erzähl mir von dir")).font(.title2.weight(.heavy)).multilineTextAlignment(.center)
+            Text(part == .facts ? t("Say in the chat what I should remember, for example your name or how you like your answers. It then appears here, and you can delete it.",
+                                    "Sag mir im Chat, was ich mir merken soll, zum Beispiel deinen Namen oder wie du Antworten magst. Dann steht es hier, und du kannst es löschen.")
+                 : app.account?.isFree == false ? t("Tell me in the chat what and when. I do it at that time, and the results wait here.", "Sag mir im Chat, was und wann. Ich erledige es dann, und die Ergebnisse warten hier.")
+                 : t("With Pro I work at fixed times, for example on the news every morning.", "Mit Pro arbeite ich zu festen Zeiten, zum Beispiel jeden Morgen an den Neuigkeiten."))
                 .font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center)
-            firstJob.padding(.top, 10)
+            if part == .jobs {
+                if app.account?.isFree == false { firstJob.padding(.top, 10) }
+                else { Button(t("See plans", "Pläne ansehen")) { app.showsPlans = true }.buttonStyle(.quiet).padding(.top, 6) }
+            }
         }
         .foregroundStyle(.ink).padding(32)
     }
@@ -94,9 +100,10 @@ struct MemoryView: View {
     private func load() async {
         guard let cloud = app.cloud else { return }
         do {
-            async let work: Void = app.loadJobs()
-            facts = try await cloud.facts()
-            try await work
+            switch part {
+            case .jobs: try await app.loadJobs()
+            case .facts: facts = try await cloud.facts()
+            }
             isLoaded = true; problem = nil
         } catch is CancellationError {}
         catch { problem = SignInChoices.explain(error) }

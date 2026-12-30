@@ -19,6 +19,11 @@ public enum FaceExpression: String, CaseIterable, Sendable {
         case .delighted: (0.1, 0.1)
         }
     }
-    /// Eyes narrowed with joy.
-    public var hasArcs: Bool { self == .delighted }
+    /// What stands at the place of an eye: the open eye, the arc of joy or the closed lid. All are parts of the model.
+    public enum EyeForm: String, CaseIterable, Sendable { case eye = "Eye", joy = "Joy", lid = "Lid" }
+    /// The same limits as in scripts/head/model.js.
+    public var forms: (left: EyeForm, right: EyeForm) {
+        func form(_ open: Double) -> EyeForm { open < 0.15 ? .joy : open < 0.25 ? .lid : .eye }
+        return (form(eyes.left), form(eyes.right))
+    }
 }

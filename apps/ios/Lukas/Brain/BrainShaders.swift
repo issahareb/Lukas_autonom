@@ -1,40 +1,53 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/// Everything only adds light to the dark, so nothing has to be sorted and overlapping cells glow brighter.
+/// Drawn like vector graphics: every edge is calculated for the pixel it falls on, so it is as sharp from close by as
+/// from afar. What is thinner than a pixel becomes fainter and not wider, and inside a cell a finer pattern appears
+/// with every step closer. Light is added in a way that never burns out ("screen"), so nothing has to be sorted.
 /// Compiled on the phone: building the app then needs no separate Metal tools.
 let brainShaders = """
 #include <metal_stdlib>
 using namespace metal;
 
 struct Frame {
-  float4x4 world;
-  float4 eye;    // place, brightness of everything
-  float4 view;   // width, height, size of one unit at distance one, time
-  float4 tone;   // brightness of the outline
+  float4x4 world; // for places seen from `origin`: tiny distances stay exact there
+  float4 eye;     // place, brightness of everything
+  float4 view;    // width, height, size of one unit at distance one, time
+  float4 tone;    // brightness of the outline, nearness (1: far enough), pieces of a link, how much a cell fills the picture
+  float4 origin;  // the middle of the picture, steps already taken into a cell
 };
 struct Spot { float4 at [[position]]; float size [[point_size]]; float4 color; };
-struct Thread { float4 at [[position]]; float4 color; float side; };
-struct Cell { float4 at [[position]]; float4 color; float2 uv; float2 look; };
+struct Thread { float4 at [[position]]; float4 color; float2 across [[center_no_perspective]]; };
+struct Cell { float4 at [[position]]; float4 color [[flat]]; float4 disc [[flat]]; float steps [[flat]]; };
 
 static float bell(float x) { return exp(-x * x); }
-static float2 heading(float4 a, float4 b, float2 size) {
-  float2 way = (b.xy / max(b.w, .01f) - a.xy / max(a.w, .01f)) * size;
-  return length(way) > .0001f ? normalize(way) : float2(1.f, 0.f);
+// 1 inside, 0 outside, and one pixel between them.
+static float edge(float inside) { return clamp(inside + .5f, 0.f, 1.f); }
+static float chance(float2 p) { float3 q = fract(p.xyx * float3(.1031f, .1030f, .0973f)); q += dot(q, q.yzx + 33.33f); return fract((q.x + q.y) * q.z); }
+// What the camera is about to pass steps aside.
+static float passing(float d, float nearness) { return smoothstep(.1f * nearness, .4f * nearness, d); }
+// Behind what one looks at it gets darker, and the closer one is, the sooner.
+static float fog(float d, float nearness) { return exp(-max(0.f, d - 1.3f * nearness) * mix(1.5f, .24f, nearness * nearness * nearness)); }
+// The way of a line on the screen, also where it runs past the camera.
+static float2 heading(float4 at, float4 along, float2 size) {
+  float2 way = (along.xy * at.w - at.xy * along.w) * size;
+  float far = length(way);
+  return far > 1e-12f ? way / far : float2(1.f, 0.f);
 }
 
 // The folded surface. Its edge shines, and slow waves of light wander over it.
 vertex Spot outline(uint id [[vertex_id]], constant float4 *points [[buffer(0)]], constant Frame &f [[buffer(1)]]) {
   float4 a = points[id];
-  float3 p = a.xyz, v = f.eye.xyz - p;
+  float3 p = a.xyz, q = p - f.origin.xyz, v = f.eye.xyz - q;
   float d = length(v), facing = dot(normalize(p * float3(1.6f, 1.5f, 1.f)), v / d);
   float rim = pow(1.f - abs(facing), 2.2f), front = facing > 0.f ? 1.f : .35f;
   float wave = pow(.5f + .5f * sin(p.z * 3.2f + p.y * 2.1f - f.view.w * .55f), 6.f);
-  float light = a.w * a.w * (front * .55f + rim * .95f + wave * .7f) * smoothstep(.18f, .7f, d) * exp(-max(0.f, d - 3.f) * .3f);
+  float light = a.w * a.w * (front * .55f + rim * .95f + wave * .7f) * smoothstep(.1f, .5f, d) * exp(-max(0.f, d - 3.f) * .3f);
+  float wide = f.view.z * .0036f / d;
   Spot out;
-  out.at = f.world * float4(p, 1.f);
-  out.size = clamp(f.view.z * .0088f / d, 1.5f, f.view.z * .016f);
-  out.color = float4(mix(float3(.44f, .54f, .74f), float3(.70f, .82f, 1.f), rim), light * f.eye.w * f.tone.x);
+  out.at = f.world * float4(q, 1.f);
+  out.size = clamp(wide, 1.6f, 7.f);
+  out.color = float4(mix(float3(.44f, .54f, .74f), float3(.70f, .82f, 1.f), rim), light * 1.7f * f.eye.w * f.tone.x * (1.f - .98f * f.tone.w));
   return out;
 }
 
@@ -42,34 +55,42 @@ vertex Spot outline(uint id [[vertex_id]], constant float4 *points [[buffer(0)]]
 vertex Spot dust(uint id [[vertex_id]], constant float4 *points [[buffer(0)]], constant Frame &f [[buffer(1)]]) {
   float4 a = points[id];
   float time = f.view.w;
-  float3 p = a.xyz + .05f * float3(sin(time * .21f + a.w * 40.f), cos(time * .17f + a.w * 70.f), sin(time * .13f + a.w * 90.f));
-  float d = length(f.eye.xyz - p), blur = smoothstep(.9f, .1f, d);
+  float3 q = a.xyz + .05f * float3(sin(time * .21f + a.w * 40.f), cos(time * .17f + a.w * 70.f), sin(time * .13f + a.w * 90.f)) - f.origin.xyz;
+  float d = length(f.eye.xyz - q);
   Spot out;
-  out.at = f.world * float4(p, 1.f);
-  out.size = clamp(f.view.z * (.004f + .012f * blur) / d, 1.f, f.view.z * .06f);
-  out.color = float4(.62f, .74f, .5f, (.2f + .25f * a.w) * smoothstep(.05f, .35f, d) * exp(-d * .3f) * (1.f - .75f * blur) * f.eye.w);
+  out.at = f.world * float4(q, 1.f);
+  out.size = clamp(f.view.z * .002f / d, 1.4f, 5.f);
+  out.color = float4(.62f, .74f, .5f, (.2f + .3f * a.w) * smoothstep(.05f, .35f, d) * exp(-d * .3f) * f.eye.w * (1.f - .98f * f.tone.w));
   return out;
 }
 
 fragment float4 spot(Spot in [[stage_in]], float2 place [[point_coord]]) {
-  float d = length(place - .5f) * 2.f;
-  return float4(in.color.rgb * in.color.a * exp(-d * d * 3.2f) * (1.f - smoothstep(.8f, 1.f, d)), 0.f);
+  float d = length(place - .5f) * in.size;
+  return float4(in.color.rgb * in.color.a * edge(in.size * .5f - .5f - d), 0.f);
 }
 
-// One link: six rows of numbers, drawn as a ribbon along a curve.
+// A line on the screen: half its width in pixels, never below what one pixel can show.
+static Thread line(float4 at, float2 way, float side, float wide, float glow, float4 color, float2 size) {
+  float real = max(wide, .6f), reach = real + 1.f + glow;
+  at.xy += float2(-way.y, way.x) * side * reach * 2.f / size * at.w;
+  Thread out;
+  out.at = at;
+  out.across = float2(side * reach, real);
+  out.color = float4(color.rgb, color.a * min(1.f, wide / .6f));
+  return out;
+}
+
+// One link: seven rows of numbers, drawn along a curve. It begins and ends at the skin of the cells.
 vertex Thread link(uint id [[vertex_id]], uint number [[instance_id]], constant float4 *rows [[buffer(0)]], constant Frame &f [[buffer(1)]]) {
-  constant float4 *r = rows + number * 6;
-  float t = float(id / 2) / 24.f, side = float(id % 2) * 2.f - 1.f;
-  float3 p[3];
-  float steps[3] = { t, min(1.f, t + .02f), max(0.f, t - .02f) };
-  for (int i = 0; i < 3; i++) {
-    float s = steps[i], u = 1.f - s;
-    p[i] = u * u * u * r[0].xyz + 3.f * u * u * s * r[2].xyz + 3.f * u * s * s * r[3].xyz + s * s * s * r[1].xyz;
-  }
+  constant float4 *r = rows + number * 7;
+  float3 a = r[0].xyz - f.origin.xyz, b = r[2].xyz - f.origin.xyz, c = r[3].xyz - f.origin.xyz, e = r[1].xyz - f.origin.xyz;
+  float t = float(id / 2) / f.tone.z, side = float(id % 2) * 2.f - 1.f;
+  float s = mix(min(.4f, r[6].x / max(3.f * length(b - a), .001f)), 1.f - min(.4f, r[6].y / max(3.f * length(e - c), .001f)), t), u = 1.f - s;
+  float3 p = u * u * u * a + 3.f * u * u * s * b + 3.f * u * s * s * c + s * s * s * e;
+  float3 along3 = u * u * (b - a) + 2.f * u * s * (c - b) + s * s * (e - c);
   float strength = r[0].w, phase = r[1].w, start = r[2].w, forward = r[3].w, shown = r[4].w, traced = r[5].w, time = f.view.w;
-  float4 at = f.world * float4(p[0], 1.f);
-  float2 way = heading(f.world * float4(p[2], 1.f), f.world * float4(p[1], 1.f), f.view.xy);
-  float d = length(f.eye.xyz - p[0]);
+  float4 at = f.world * float4(p, 1.f);
+  float d = length(f.eye.xyz - p);
 
   // The quiet traffic, and more of it on the links of a chosen cell.
   float run = fract(time * (.11f + .1f * fract(phase * 7.3f) + .22f * traced) + phase) * 2.6f - .3f;
@@ -79,65 +100,117 @@ vertex Thread link(uint id [[vertex_id]], uint number [[instance_id]], constant 
   float gone = time - start, head = gone / .7f;
   float thought = gone >= 0.f && gone < 1.6f ? bell((along - head) / .09f) + .35f * exp(-gone * 2.2f) * step(along, head) : 0.f;
 
-  float light = strength * (.18f + .036f * sin(time * .6f + phase * 20.f)) * (1.f + 1.6f * traced) + pulse * .75f * (.35f + strength) + thought * 1.5f;
-  float far = exp(-max(0.f, d - 1.5f) * .24f) * smoothstep(.1f, .5f, d);
-  float wide = clamp(f.view.z * .0021f / d, 1.f, f.view.z * .0045f) * (1.f + (pulse * .9f + thought) * smoothstep(.2f, 1.2f, d));
-  at.xy += float2(-way.y, way.x) * side * wide * 3.2f / f.view.xy * at.w;
-  Thread out;
-  out.at = at;
-  out.side = side;
-  out.color = float4(mix(mix(r[4].xyz, r[5].xyz, t), float3(.90f, .95f, 1.f), clamp(pulse * .55f + thought * .6f, 0.f, .85f)), light * far * shown * f.eye.w);
-  return out;
+  // Where hundreds of links meet, each of them is quieter.
+  float crowd = mix(r[6].z, 1.f, smoothstep(0.f, .5f, length(p - a))) * mix(r[6].w, 1.f, smoothstep(0.f, .5f, length(p - e)));
+  float light = (strength * (.27f + .04f * sin(time * .6f + phase * 20.f)) * (1.f + 1.2f * traced) + pulse * .6f * (.35f + strength)) * crowd + thought * .9f;
+  float far = fog(d, f.tone.y) * passing(d, f.tone.y) * (1.f - .98f * f.tone.w);
+  float wide = f.view.z * (.0005f + .0007f * strength) / d * (1.f + pulse * .5f + thought);
+  float3 color = mix(mix(r[4].xyz, r[5].xyz, t), float3(.90f, .95f, 1.f), clamp(pulse * .45f + thought * .5f, 0.f, .75f));
+  return line(at, heading(at, f.world * float4(along3, 0.f), f.view.xy), side, wide, 3.f * (pulse + thought), float4(color, light * far * shown * f.eye.w), f.view.xy);
 }
 
-// The fine arms of a cell, four rows each. They sway a little and end in nothing.
+// The fine arms of a cell, four rows each. They sway a little, get thinner and end in nothing.
 vertex Thread arm(uint id [[vertex_id]], uint number [[instance_id]], constant float4 *rows [[buffer(0)]], constant Frame &f [[buffer(1)]]) {
   constant float4 *r = rows + number * 4;
-  float t = float(id / 2) / 10.f, side = float(id % 2) * 2.f - 1.f, phase = r[0].w, time = f.view.w;
+  float t = float(id / 2) / 20.f, side = float(id % 2) * 2.f - 1.f, phase = r[0].w, time = f.view.w;
   float3 p[2];
   for (int i = 0; i < 2; i++) {
-    float s = t + .08f * float(i);
-    p[i] = r[0].xyz + r[1].xyz * s + r[2].xyz * (sin(s * 3.1f + phase * 6.f) - sin(phase * 6.f)) * s
-      + .004f * s * float3(sin(time * .7f + phase * 50.f), cos(time * .6f + phase * 30.f), 0.f);
+    float s = mix(r[1].w, 1.f, t + .04f * float(i));
+    p[i] = r[0].xyz - f.origin.xyz + r[1].xyz * s + r[2].xyz * (sin(s * 3.1f + phase * 6.f) - sin(phase * 6.f)) * s
+      + .004f * s * s * float3(sin(time * .7f + phase * 50.f), cos(time * .6f + phase * 30.f), 0.f);
   }
   float4 at = f.world * float4(p[0], 1.f);
-  float2 way = heading(at, f.world * float4(p[1], 1.f), f.view.xy);
-  float d = length(f.eye.xyz - p[0]);
-  float wide = clamp(f.view.z * .003f * (1.f - t * .8f) / d, 1.f, f.view.z * .006f);
-  at.xy += float2(-way.y, way.x) * side * wide * 3.2f / f.view.xy * at.w;
-  Thread out;
-  out.at = at;
-  out.side = side;
-  out.color = float4(r[3].xyz, (1.f - t) * (1.f - t) * .55f * exp(-max(0.f, d - 1.4f) * .35f) * smoothstep(.08f, .4f, d) * r[3].w * f.eye.w);
-  return out;
+  float d = length(f.eye.xyz - p[0]), rest = 1.f - t;
+  float wide = f.view.z * r[2].w * (.16f * rest * rest * rest + .05f * rest + .008f) / d;
+  float light = (.25f + .5f * rest) * smoothstep(0.f, .12f, rest) * smoothstep(0.f, .1f, t) * fog(d, f.tone.y) * passing(d, f.tone.y) * (1.f - .98f * f.tone.w);
+  return line(at, heading(at, f.world * float4(p[1] - p[0], 0.f), f.view.xy), side, wide, 0.f, float4(r[3].xyz, light * r[3].w * f.eye.w), f.view.xy);
 }
 
 fragment float4 thread_light(Thread in [[stage_in]]) {
-  return float4(in.color.rgb * in.color.a * exp(-in.side * in.side * 3.5f), 0.f);
+  float x = abs(in.across.x), wide = in.across.y, reach = max(wide, .001f);
+  float body = edge(wide - x), tube = smoothstep(3.f, 12.f, wide);
+  // From close by a thread is a tube: a bright skin, and finer and finer strands inside.
+  float skin = edge(1.f + wide * .05f - abs(x - wide * .95f));
+  float level = max(0.f, log2(wide / 18.f)), step1 = floor(level), part = level - step1, strands = 0.f;
+  for (int i = 0; i < 2; i++) {
+    float many = exp2(step1 + float(i)) * 1.5f, one = in.across.x / reach * many;
+    strands += edge(.7f - abs(fract(one) - .5f) * reach / many) * (i == 0 ? 1.f - part : part);
+  }
+  float light = body * mix(1.f, .16f + .10f * x / reach, tube) + tube * (skin * .75f + body * strands * .22f * smoothstep(12.f, 30.f, wide));
+  light += .22f * exp(-max(0.f, x - wide) * .55f) * (1.f - body) * (1.f - tube);
+  return float4(in.color.rgb * clamp(in.color.a * light, 0.f, 1.f), 0.f);
 }
 
-// One cell, three rows. Close to the camera it becomes large and soft, like out of focus.
+// One cell, three rows.
 vertex Cell cell(uint id [[vertex_id]], uint number [[instance_id]], constant float4 *rows [[buffer(0)]], constant Frame &f [[buffer(1)]]) {
   constant float4 *r = rows + number * 3;
   float2 uv = float2(float(id % 2), float(id / 2)) * 2.f - 1.f;
-  float d = length(f.eye.xyz - r[0].xyz), gone = f.view.w - r[2].x;
-  float flash = gone >= 0.f ? exp(-gone * 2.4f) : 0.f, breath = .85f + .15f * sin(f.view.w * 1.1f + r[2].y * 30.f), blur = smoothstep(.55f, .12f, d);
-  float4 at = f.world * float4(r[0].xyz, 1.f);
-  at.xy += uv * max(f.view.z * r[0].w * (1.f + .5f * flash + blur * .6f + .35f * r[2].z) * 3.4f / d, 5.f) * 2.f / f.view.xy * at.w;
+  float3 q = r[0].xyz - f.origin.xyz;
+  float d = length(f.eye.xyz - q), gone = f.view.w - r[2].x;
+  float flash = gone >= 0.f ? exp(-gone * 2.4f) : 0.f, breath = .9f + .1f * sin(f.view.w * 1.1f + r[2].y * 30.f);
+  float4 at = f.world * float4(q, 1.f);
+  float wide = max(f.view.z * r[0].w / d, 1.6f);
   Cell out;
+  // The middle in pixels. The distance to it is taken from the pixel itself and stays exact however large the cell is.
+  out.disc = float4((at.xy / max(at.w, 1e-6f) * float2(.5f, -.5f) + .5f) * f.view.xy, wide, r[2].y);
+  at.xy += uv * (wide * 2.3f + 5.f) * 2.f / f.view.xy * at.w;
   out.at = at;
-  out.uv = uv;
-  out.look = float2(max(flash, r[2].z * .7f), blur);
-  out.color = float4(r[1].xyz, r[1].w * breath * exp(-max(0.f, d - 1.6f) * .2f) * smoothstep(.04f, .3f, d) * (1.f - .55f * blur) * f.eye.w);
+  out.steps = f.origin.w * r[2].w;
+  out.color = float4(r[1].xyz * (r[1].w * breath * fog(d, f.tone.y) * passing(d, f.tone.y) * f.eye.w * (1.f - .98f * f.tone.w * (1.f - r[2].w))), max(flash, r[2].z * .7f));
   return out;
 }
 
+// A net of walls, `room` pixels wide. In every room lies a grain or a small cell of its own. x: light, y: which room.
+static float2 net(float2 pixels, float room, float seed) {
+  float2 g = pixels / room + seed * 37.f, home = floor(g), in = g - home, best = float2(9.f), next = float2(9.f);
+  float one = 0.f;
+  for (int i = 0; i < 9; i++) {
+    float2 step2 = float2(float(i % 3) - 1.f, float(i / 3) - 1.f), key = fract((home + step2) / 1024.f) * 1024.f;
+    float2 way = step2 + .15f + .7f * float2(chance(key), chance(key + 57.3f)) - in;
+    if (dot(way, way) < dot(best, best)) { next = best; best = way; one = chance(key + 11.7f); }
+    else if (dot(way, way) < dot(next, next)) { next = way; }
+  }
+  float wall = dot(.5f * (best + next), normalize(next - best)) * room, away = length(best) * room;
+  float round1 = room * (.10f + .12f * fract(one * 7.f)), small = room * (.02f + .05f * one);
+  float grain = one > .55f ? edge(.7f + room * .004f - abs(away - round1)) * .8f + edge(round1 - away) * .10f + edge(round1 * .34f - away) * .7f : edge(small - away) * .75f;
+  return float2(edge(.5f + room * .003f - wall) * .30f + grain, one);
+}
+
 fragment float4 cell_light(Cell in [[stage_in]]) {
-  float d = length(in.uv), flash = in.look.x, blur = in.look.y;
-  if (d > 1.f) discard_fragment();
-  float core = 1.f - smoothstep(mix(.05f, .04f, blur), mix(.15f, .42f, blur), d);
-  float body = (1.f - smoothstep(.2f, .36f, d)) * (.16f + .5f * smoothstep(.12f, .34f, d)) * (1.f - blur);
-  float halo = exp(-d * d * 6.5f) * (.34f + .9f * flash) * (1.f - smoothstep(.75f, 1.f, d));
-  return float4(mix(in.color.rgb, float3(1.f, .99f, .97f), core * .8f) * (core * .95f + halo + body * .7f) * in.color.a, 0.f);
+  float2 pixels = in.at.xy - in.disc.xy;
+  float wide = in.disc.z, seed = in.disc.w, flash = in.color.a, away = length(pixels), turn = atan2(pixels.y, pixels.x);
+  float large = smoothstep(9.f, 26.f, wide);
+  // A living outline, not a perfect circle.
+  float skin = wide * (1.f + large * (.035f * sin(3.f * turn + seed * 40.f) + .022f * sin(5.f * turn - seed * 70.f)));
+  float inside = edge(skin - away), thick = 1.1f + wide * .012f, share = clamp(away / skin, 0.f, 1.f);
+  float2 heart = pixels - wide * .13f * float2(cos(seed * 50.f), sin(seed * 50.f)) * large;
+  float core = length(heart), corewide = wide * mix(.52f, .36f, large), inheart = edge(corewide - core);
+
+  // From afar: a clear dot with a little light around it.
+  float dot1 = inheart + .30f * inside + (.20f + .5f * flash) * exp(-pow(away / wide, 2.f) * 1.3f) * (1.f - large);
+  // From close by: a skin of two layers, a clear body and a nucleus.
+  float layers = edge(thick - abs(away - skin + thick)) + .35f * edge(thick * .5f - abs(away - skin * .955f));
+  float close = layers * .85f + inside * (.05f + .16f * share * share * share * share) + inheart * .20f + edge(thick * .8f - abs(core - corewide)) * .6f;
+  close += (.05f + .35f * flash) * exp(-max(0.f, away - skin) * 5.f / wide) * (1.f - inside) + inside * flash * .12f;
+
+  // The net gets finer with every step closer. Two or three steps are visible and fade into each other.
+  float fine = smoothstep(26.f, 90.f, wide), hue = 0.f;
+  if (fine > 0.f && inside > 0.f) {
+    float level = max(0.f, log2(wide / 150.f)), step1 = floor(level), part = level - step1;
+    float room = wide / exp2(step1) * .42f;
+    // Every size has its own pattern and keeps it, whatever the distance.
+    float deep = step1 + in.steps, own = seed + 1.f;
+    float2 rough = net(pixels, room, own + fract(deep * .381f)), next = net(pixels, room * .5f, own + fract((deep + 1.f) * .381f)), small = net(pixels, room * .25f, own + fract((deep + 2.f) * .381f));
+    float a = rough.x * (1.f - part), b = next.x * mix(.6f, 1.f, part), c = small.x * .6f * part, all = a + b + c;
+    // Rooms differ a little in their colour.
+    hue = fine * (a * rough.y + b * next.y + c * small.y) / max(all, .001f);
+    close += fine * inside * all * mix(.75f, 1.f, inheart);
+  }
+  float light = mix(dot1, close, large);
+  float3 color = mix(in.color.rgb, float3(max(in.color.r, max(in.color.g, in.color.b))), inheart * mix(.72f, .22f, large));
+  color = mix(color, color.brg * 1.1f, hue * .45f);
+  // Clear corners of the square cost nothing.
+  if (light < .002f) discard_fragment();
+  return float4(clamp(color * light, 0.f, 1.f), 0.f);
 }
 """

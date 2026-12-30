@@ -15,16 +15,18 @@ struct BrainPage: View {
     @State private var chosen: Int?
     @State private var area: Brain.Area?
     @State private var searches = false
+    @State private var listHeight = BrainList.low
     @State private var cardHeight: CGFloat = 0
 
     private var space: BrainSpace? { app.brain.space }
+    private var showsList: Bool { isInside && !isLeaving && chosen == nil && space?.nodes.contains { !$0.isSelf } == true }
 
     var body: some View {
         ZStack {
             if isReady {
-                BrainCanvas(entry: entry, model: model, kit: kit, space: space, chosen: $chosen, area: area, covered: chosen == nil ? 0 : cardHeight, isLeaving: isLeaving) {
+                BrainCanvas(entry: entry, model: model, kit: kit, space: space, chosen: $chosen, area: area, covered: chosen != nil ? cardHeight : showsList ? 230 : 0, isLeaving: isLeaving) {
                     app.brain.hidesHead = true
-                } arrived: { withAnimation(.smooth(duration: 0.5)) { isInside = true }; if kit == nil { searches = true } } left: {
+                } arrived: { withAnimation(.smooth(duration: 0.5)) { isInside = true }; if kit == nil { listHeight = .large } } left: {
                     app.brain.hidesHead = false
                     // The small head is back on the page before this one goes.
                     Task { try? await Task.sleep(for: .milliseconds(90)); app.brain.entry = nil }
@@ -44,8 +46,9 @@ struct BrainPage: View {
             isReady = true
             await app.brain.load(app)
         }
-        .sheet(isPresented: $searches) {
-            if let space { BrainList(space: space) { choose($0); searches = false } }
+        // It steps aside for the card of one thought and is back when that is closed.
+        .sheet(isPresented: .constant(showsList)) {
+            if let space { BrainList(space: space, area: $area, height: $listHeight, searches: $searches) { choose($0) } }
         }
         .sensoryFeedback(.selection, trigger: chosen)
     }
@@ -79,35 +82,7 @@ struct BrainPage: View {
                 Text(t("Still empty. With every conversation something is added here.", "Noch leer. Mit jedem Gespräch kommt hier etwas dazu.")).font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center).padding(.bottom, 24)
             } else if let chosen, space.nodes.indices.contains(chosen) {
                 card(space, chosen).id(chosen).transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
-            } else { areas(space).transition(.move(edge: .bottom).combined(with: .opacity)) }
-        }
-    }
-
-    private func areas(_ space: BrainSpace) -> some View {
-        VStack(spacing: 14) {
-            Text(t("Turn it, come closer, tap a cell", "Drehen, näher kommen, eine Zelle antippen")).font(.footnote).foregroundStyle(.muted)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Brain.Area.allCases, id: \.self) { one in
-                        let count = space.nodes.count { $0.area == one && !$0.isSelf && !$0.isHub }
-                        if count > 0 {
-                            Button { area = area == one ? nil : one } label: {
-                                HStack(spacing: 7) {
-                                    Circle().fill(one.color).frame(width: 9, height: 9)
-                                    Text(one.name).fontWeight(.semibold)
-                                    Text(count.formatted(.number.locale(AppLanguage.locale))).foregroundStyle(.muted).monospacedDigit()
-                                }
-                                .font(.footnote).padding(.horizontal, 14).frame(height: 44)
-                                .glass(.capsule, tint: area == one ? one.color.opacity(0.32) : nil, interactive: true)
-                                .contentShape(.capsule)
-                            }
-                            .buttonStyle(.plain).accessibilityAddTraits(area == one ? .isSelected : [])
-                        }
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 4)
             }
-            .padding(.horizontal, -16)
         }
     }
 
@@ -164,6 +139,7 @@ struct BrainPage: View {
 
     private func choose(_ node: Int?) {
         area = nil
+        listHeight = BrainList.low
         chosen = node
     }
 
@@ -174,44 +150,112 @@ struct BrainPage: View {
     }
 }
 
-/// Everything as a list, to search in and for VoiceOver.
+/// What he knows, sorted by categories. It lies below the brain and comes up over it while one scrolls.
 struct BrainList: View {
     let space: BrainSpace
+    @Binding var area: Brain.Area?
+    @Binding var height: PresentationDetent
+    @Binding var searches: Bool
     let choose: (Int) -> Void
     @State private var search = ""
-    @Environment(\.dismiss) private var dismiss
+    @State private var groups: [BrainGroup] = []
+    @State private var isSorted = false
+    @FocusState private var isTyping: Bool
 
-    private var found: [Int] {
-        let words = search.split(whereSeparator: \.isWhitespace)
-        return space.nodes.indices.filter { number in
-            let node = space.nodes[number]
-            return !node.isSelf && words.allSatisfy { node.title.localizedStandardContains($0) || node.text.localizedStandardContains($0) }
-        }
-        .sorted { space.linksOf[$0].count > space.linksOf[$1].count }
-    }
+    static let low = PresentationDetent.height(268)
 
     var body: some View {
-        NavigationStack {
-            List(found, id: \.self) { number in
-                Button { choose(number) } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Circle().fill(space.nodes[number].color).frame(width: 9, height: 9)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(space.nodes[number].title).font(.body.weight(.medium)).foregroundStyle(.ink).lineLimit(2)
-                            Text(space.nodes[number].kindName).font(.footnote).foregroundStyle(.muted)
-                        }
-                        Spacer(minLength: 0)
+        VStack(spacing: 0) {
+            field.padding(.horizontal, 16).padding(.top, 22)
+            areas.padding(.vertical, 10)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+                    ForEach(groups) { group in
+                        Section { ForEach(group.members, id: \.self) { row($0) } } header: { heading(group) }
                     }
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain).listRowBackground(Color.clear).listRowSeparatorTint(.line).accessibilityIdentifier("thought")
+                .padding(.bottom, 24)
             }
-            .listStyle(.plain).scrollContentBackground(.hidden).background(Color.paper)
-            .overlay { if found.isEmpty { ContentUnavailableView.search(text: search) } }
-            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: t("What does Lukas know?", "Was weiß Lukas?"))
-            .navigationTitle(t("Search in the brain", "Im Gehirn suchen")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Fertig")) { dismiss() } } }
+            .scrollDismissesKeyboard(.immediately)
+            .overlay { if isSorted && groups.isEmpty { ContentUnavailableView.search(text: search) } }
         }
-        .presentationDetents([.medium, .large]).presentationBackground(Color.paper).preferredColorScheme(.dark)
+        .foregroundStyle(.ink)
+        .task(id: Question(search: search, area: area)) {
+            // A few letters in a row are one question.
+            if isSorted && !search.isEmpty { try? await Task.sleep(for: .milliseconds(180)) }
+            guard !Task.isCancelled else { return }
+            let space = space, area = area, search = search
+            let found = await Task.detached(priority: .userInitiated) { space.groups(in: area, matching: search) }.value
+            guard !Task.isCancelled else { return }
+            groups = found
+            isSorted = true
+        }
+        .onChange(of: isTyping) { _, typing in if typing { height = .large } }
+        .onChange(of: searches, initial: true) { _, wanted in if wanted { searches = false; height = .large; isTyping = true } }
+        .presentationDetents([Self.low, .medium, .large], selection: $height)
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium)).presentationContentInteraction(.resizes)
+        .presentationDragIndicator(.visible).presentationCornerRadius(32).presentationBackground(.ultraThinMaterial)
+        .interactiveDismissDisabled().preferredColorScheme(.dark)
+    }
+    private struct Question: Equatable { let search: String; let area: Brain.Area? }
+
+    private var field: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").font(.subheadline.weight(.semibold)).foregroundStyle(.muted).accessibilityHidden(true)
+            TextField(t("What does Lukas know?", "Was weiß Lukas?"), text: $search).focused($isTyping).submitLabel(.search).autocorrectionDisabled().accessibilityIdentifier("brain-search")
+            if !search.isEmpty {
+                Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.muted).frame(width: 44, height: 44).contentShape(.rect) }
+                    .buttonStyle(.plain).padding(.trailing, -10).accessibilityLabel(t("Clear search", "Suche leeren"))
+            }
+        }
+        .padding(.horizontal, 15).frame(height: 46).background(.white.opacity(0.09), in: .capsule)
+    }
+
+    private var areas: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Brain.Area.allCases, id: \.self) { one in
+                    let count = space.nodes.count { $0.area == one && !$0.isSelf && !$0.isHub }
+                    if count > 0 {
+                        Button { withAnimation(.smooth(duration: 0.3)) { area = area == one ? nil : one } } label: {
+                            HStack(spacing: 7) {
+                                Circle().fill(one.color).frame(width: 9, height: 9)
+                                Text(one.name).fontWeight(.semibold)
+                                Text(count.formatted(.number.locale(AppLanguage.locale))).foregroundStyle(.muted).monospacedDigit()
+                            }
+                            .font(.footnote).padding(.horizontal, 14).frame(height: 40)
+                            .background(area == one ? one.color.opacity(0.3) : .white.opacity(0.07), in: .capsule)
+                            .contentShape(.capsule)
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(area == one ? .isSelected : [])
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func heading(_ group: BrainGroup) -> some View {
+        HStack(spacing: 9) {
+            Circle().fill(group.area.color).frame(width: 9, height: 9)
+            Text(group.hub.map { space.nodes[$0].title } ?? group.area.name).font(.subheadline.weight(.bold)).lineLimit(1)
+            Text(group.members.count.formatted(.number.locale(AppLanguage.locale))).font(.footnote).foregroundStyle(.muted).monospacedDigit()
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 8)
+        .background(.ultraThinMaterial)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ number: Int) -> some View {
+        let node = space.nodes[number]
+        return Button { isTyping = false; choose(number) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(node.title).font(.body.weight(.medium)).lineLimit(2)
+                if !node.text.isEmpty && node.text != node.title { Text(node.text).font(.footnote).foregroundStyle(.muted).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).padding(.leading, 38).padding(.trailing, 20).padding(.vertical, 9).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("thought")
     }
 }

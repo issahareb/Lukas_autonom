@@ -73,6 +73,8 @@ public final class LukasCloud: Sendable {
         public var invited: Bool?
         /// May invite others.
         public var owner: Bool?
+        /// Whether this service can write news. Everything else about it: `news()`.
+        public var news: Bool?
         /// The computer he has used for this person so far.
         public var computer: Computer?
         /// Questions left without signing in. nil: not a guest.
@@ -101,9 +103,54 @@ public final class LukasCloud: Sendable {
         public var state: State
         /// Open: until then it can be used. Active: until then the plan runs.
         public var until: Date?
+        /// What it may cost at most and what it has cost so far, in USD.
+        public var usd: Double?
+        public var spent: Double?
     }
     /// The code is told this one time. Afterwards nobody can read it anywhere.
     public struct NewInvite: Decodable, Equatable, Sendable { public var code: String; public var invite: Invite }
+    /// News by e-mail. It takes a yes here and one from the mailbox.
+    public struct News: Decodable, Equatable, Sendable {
+        public enum State: String, Decodable, Sendable { case off, waiting, on }
+        public enum Answer: String, Sendable { case yes, no, later }
+        /// The words belong to the consent, so the server gives them and keeps them.
+        public struct Question: Decodable, Equatable, Sendable { public var title: String; public var text: String; public var yes: String; public var no: String }
+        public var possible: Bool
+        /// Now is a good moment for the question.
+        public var ask: Bool
+        public var state: State
+        public var email: String?
+        public var question: Question?
+    }
+    public struct NewsDraft: Encodable, Equatable, Sendable {
+        public var subject = ""
+        public var text = ""
+        public var subjectEn = ""
+        public var textEn = ""
+        public init() {}
+        /// The English version is there as a whole or not at all.
+        public var isComplete: Bool {
+            func has(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            return has(subject) && has(text) && has(subjectEn) == has(textEn)
+        }
+    }
+    public struct NewsMail: Decodable, Equatable, Identifiable, Sendable {
+        public enum State: String, Decodable, Sendable { case draft, sending, sent }
+        public var id: Int
+        public var subject: String
+        public var text: String
+        public var subjectEn: String
+        public var textEn: String
+        public var state: State
+        public var tested: Bool
+        public var reached: Int
+        public var draft: NewsDraft {
+            var draft = NewsDraft()
+            (draft.subject, draft.text, draft.subjectEn, draft.textEn) = (subject, text, subjectEn, textEn)
+            return draft
+        }
+    }
+    public struct NewsMails: Decodable, Equatable, Sendable { public var readers: Int; public var mails: [NewsMail] }
     /// Work Lukas does on his own at a fixed time. It is planned in the chat.
     public struct Job: Decodable, Equatable, Identifiable, Sendable {
         public var id: Int
@@ -227,6 +274,20 @@ public final class LukasCloud: Sendable {
     public func invites() async throws -> [Invite] { try await line.get("/cloud/invites") }
     public func invite(note: String) async throws -> NewInvite { try ServerLine.decoded(NewInvite.self, await line.call("POST", "/cloud/invites", body: ["note": note])) }
     public func end(invite: Int) async throws { _ = try await line.call("DELETE", "/cloud/invites/\(invite)") }
+
+    // MARK: News by e-mail
+
+    public func news() async throws -> News { try await line.get("/cloud/news") }
+    public func answer(news answer: News.Answer) async throws -> News { try ServerLine.decoded(News.self, await line.call("PUT", "/cloud/news", body: ["answer": answer.rawValue])) }
+    public func newsMails() async throws -> NewsMails { try await line.get("/cloud/news-mails") }
+    public func save(news draft: NewsDraft, as id: Int?) async throws -> NewsMail {
+        let body = ["subject": draft.subject, "text": draft.text, "subjectEn": draft.subjectEn, "textEn": draft.textEn]
+        return try ServerLine.decoded(NewsMail.self, await line.call(id == nil ? "POST" : "PUT", "/cloud/news-mails" + (id.map { "/\($0)" } ?? ""), body: body))
+    }
+    /// Only to the owner.
+    public func test(newsMail id: Int) async throws { _ = try await line.call("POST", "/cloud/news-mails/\(id)/test") }
+    public func send(newsMail id: Int) async throws { _ = try await line.call("POST", "/cloud/news-mails/\(id)/send") }
+    public func delete(newsMail id: Int) async throws { _ = try await line.call("DELETE", "/cloud/news-mails/\(id)") }
 
     // MARK: What he does on his own
 

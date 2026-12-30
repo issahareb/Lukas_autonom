@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import UIKit
 import XCTest
 
 extension XCUIElement {
+    /// The screen as the app sees it. The program that runs the tests has an old, smaller one of its own.
+    @MainActor private static let screen = XCUIApplication().frame
+
     /// Whether a finger can hit it, asked only once it stands still. While a list is still rolling, XCTest
     /// finds no point to tap and ends the whole walk instead of answering no.
     @MainActor var isHittableAtRest: Bool {
@@ -12,7 +14,7 @@ extension XCUIElement {
             // A list takes rows away that leave the screen. Asking a missing one for its frame would end the walk.
             guard let now = try? snapshot().frame else { return false }
             // The same end awaits the question about a row that still lies below the edge of the screen.
-            if now == last { return !now.isEmpty && UIScreen.main.bounds.contains(CGPoint(x: now.midX, y: now.midY)) && isHittable }
+            if now == last { return !now.isEmpty && Self.screen.contains(CGPoint(x: now.midX, y: now.midY)) && isHittable }
             last = now
             Thread.sleep(forTimeInterval: 0.2)
         }

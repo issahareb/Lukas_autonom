@@ -74,6 +74,7 @@ struct InvitesView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(invite.note.isEmpty ? t("Without a name", "Ohne Namen") : invite.note).fontWeight(.medium)
                 Text(state(invite)).font(.footnote).foregroundStyle(.muted)
+                if let usd = invite.usd, let spent = invite.spent { Text(t("\(money(spent)) of \(money(usd)) used", "\(money(spent)) von \(money(usd)) verbraucht")).font(.footnote).monospacedDigit().foregroundStyle(.muted) }
             }
             Spacer()
             if invite.state != .ended {
@@ -95,6 +96,9 @@ struct InvitesView: View {
         case .ended: t("Ended", "Beendet")
         }
     }
+
+    /// What the models cost is counted in US dollars, like on the bill of the provider.
+    private func money(_ amount: Double) -> String { amount.formatted(.currency(code: "USD").locale(AppLanguage.locale)) }
 
     private func load() async {
         guard let cloud = app.cloud else { return }

@@ -59,9 +59,14 @@ final class ServerTests: XCTestCase {
         row.tap()
         XCTAssertTrue(answer.waitForExistence(timeout: patience))
 
-        app.buttons["tab-lukas"].tap()
+        open("lukas", in: app)
         XCTAssertTrue(app.buttons["emergency-stop"].waitForExistence(timeout: patience))
         keep("22-real-lukas")
+        // A page of the dashboard, signed in by the app and without its own navigation.
+        open("agents", in: app)
+        XCTAssertTrue(app.webViews.staticTexts["Rechercheur"].waitForExistence(timeout: patience), "the page of the server opens in the app")
+        keep("22a-agents")
+        open("settings", in: app)
         for _ in 0..<8 where !app.buttons["leave"].isHittableAtRest { app.swipeUp() }
         app.buttons["leave"].tap()
         XCTAssertTrue(app.buttons["Trennen"].firstMatch.waitForExistence(timeout: patience))
@@ -91,6 +96,13 @@ final class ServerTests: XCTestCase {
         app.buttons["wheel-done"].tap()
         XCTAssertTrue(app.staticTexts["Ich bin im Browser fertig."].waitForExistence(timeout: patience), "Lukas must hear that he may go on")
         XCTAssertTrue(app.buttons["voice"].waitForExistence(timeout: patience) || app.buttons["send"].exists)
+    }
+
+    private func open(_ tool: String, in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["tab-tools"].waitForExistence(timeout: patience))
+        app.buttons["tab-tools"].tap()
+        XCTAssertTrue(app.buttons["tool-" + tool].waitForExistence(timeout: patience))
+        app.buttons["tool-" + tool].tap()
     }
 
     private func answerTheQuestions(in app: XCUIApplication) {

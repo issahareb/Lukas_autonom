@@ -109,6 +109,14 @@ struct HostedServer {
         #expect(try await String(decoding: mine.export(), as: UTF8.self).contains("Sag Hallo"))
         await #expect(throws: LukasError.self) { try await mine.claim(purchase: "not.from.apple") }
 
+        // News need a yes here and one from the mailbox.
+        #expect(account.news == true)
+        let before = try await mine.news()
+        #expect(before.possible && !before.ask && before.state == .off && before.email == "anna@example.com" && before.question?.no.isEmpty == false)
+        #expect(try await mine.answer(news: .yes).state == .waiting)
+        await #expect(throws: LukasError.self) { try await mine.newsMails() }
+        #expect(try await mine.answer(news: .no).state == .off)
+
         // Signing in again finds the same account. After the deletion nothing is left of it.
         let again = try await signIn("anna@example.com")
         #expect(!again.isNew)
@@ -118,12 +126,36 @@ struct HostedServer {
         #expect(try await signIn("bert@example.com").isNew)
     }
 
+    /// The owner writes to everybody, but reads it first.
+    private func news(of owner: LukasCloud) async throws {
+        #expect(try await owner.newsMails().readers == 0)
+        var draft = LukasCloud.NewsDraft()
+        #expect(!draft.isComplete)
+        (draft.subject, draft.text) = ("Idee", "Hallo")
+        #expect(draft.isComplete)
+        draft.subjectEn = "Idea"
+        #expect(!draft.isComplete)
+        draft.textEn = "Hello"
+        let mail = try await owner.save(news: draft, as: nil)
+        #expect(mail.draft == draft && mail.state == .draft && !mail.tested && mail.reached == 0)
+        await #expect(throws: LukasError.server(status: 409, message: "Schick die Mail zuerst als Test an dich und lies sie dort. Danach geht sie raus.")) { try await owner.send(newsMail: mail.id) }
+        try await owner.test(newsMail: mail.id)
+        #expect(try await owner.newsMails().mails.first?.tested == true)
+        draft.text = "Hallo zusammen"
+        #expect(try await owner.save(news: draft, as: mail.id).tested == false)
+        try await owner.delete(newsMail: mail.id)
+        #expect(try await owner.newsMails().mails.isEmpty)
+    }
+
     @Test func anInvitedFriendGetsALukasOfTheirOwn() async throws {
         #expect(try await service().offer().signIn.invite == true)
         let owner = try service(try await signIn("chef@example.com").token)
         #expect(try await owner.account().owner == true)
+        try await news(of: owner)
         let made = try await owner.invite(note: "Mara")
         #expect(made.invite.state == .open && made.invite.note == "Mara" && made.invite.days == 30)
+        #expect(made.invite.usd == 11.6)
+        #expect(made.invite.spent == 0)
 
         guard case .signedIn(let token, true) = try await service().signIn(invite: made.code) else { throw LukasError.notLukas }
         let friend = try service(token), account = try await friend.account()

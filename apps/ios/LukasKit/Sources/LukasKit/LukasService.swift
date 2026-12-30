@@ -24,8 +24,12 @@ public protocol LukasService: Sendable {
     func createConversation(title: String) async throws -> Conversation
     func conversation(_ id: Int) async throws -> ConversationDetail
     func deleteConversation(_ id: Int) async throws
+    /// The answers up to this message were looked at, on this or another device.
+    func see(message: Int, in conversation: Int) async throws
     func send(_ message: OutgoingMessage, to conversation: Int) -> AsyncThrowingStream<ChatEvent, any Error>
     func stop(conversation: Int, turn: UUID?) async throws
+    /// For the answer that is being written. Refused when it is too late; then the message goes out as the next one.
+    func add(_ text: String, key: UUID, to conversation: Int, language: String) async throws
     func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws
 
     func frontierCard(in conversation: Int) async throws -> FrontierCard?
@@ -37,6 +41,16 @@ public protocol LukasService: Sendable {
     func notices() async throws -> [Notice]
     func answer(notice: Int, text: String) async throws
     func markRead(notice: Int) async throws
+
+    func goals() async throws -> [Goal]
+    func reports(goal: Int) async throws -> [GoalReport]
+    /// nil: a new one.
+    func save(goal: GoalDraft, as id: Int?) async throws -> Goal
+    func move(goal: Int, _ step: GoalStep) async throws -> Goal
+    /// Starts to work on it now. The report follows.
+    func run(goal: Int) async throws -> Goal
+    func delete(goal: Int) async throws
+    func agents() async throws -> [Agent]
 
     func emergencyStop() async throws -> EmergencyStop
     func setEmergencyStop(_ active: Bool, reason: String) async throws -> EmergencyStop
@@ -62,6 +76,8 @@ public protocol LukasService: Sendable {
 
 extension LukasService {
     public func wear(accent hex: UInt32) async throws {}
+    public func add(_ text: String, key: UUID, to conversation: Int, language: String) async throws { throw LukasError.server(status: 409, message: nil) }
+    public func see(message: Int, in conversation: Int) async throws {}
     public func opensGoogle() async throws -> Bool { true }
 }
 

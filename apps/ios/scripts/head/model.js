@@ -173,7 +173,7 @@ function glow() {
   for (const [x, y, r, strength] of [[29, 40, 14, 0.5], [51, 40, 14, 0.5], [21.5, 50, 6.5, 0.26], [59.5, 50, 6.5, 0.26]]) {
     const px = (x - 15) * 6, py = (y - 27) * 6;
     const light = paint.createRadialGradient(px, py, 0, px, py, r * 6);
-    light.addColorStop(0, `rgba(210,243,111,${strength})`); light.addColorStop(0.45, `rgba(210,243,111,${strength * 0.3})`); light.addColorStop(1, "rgba(210,243,111,0)");
+    light.addColorStop(0, `rgba(169,196,255,${strength})`); light.addColorStop(0.45, `rgba(169,196,255,${strength * 0.3})`); light.addColorStop(1, "rgba(169,196,255,0)");
     paint.fillStyle = light; paint.fillRect(0, 0, 300, 198);
   }
   const texture = new THREE.CanvasTexture(canvas);
@@ -231,8 +231,11 @@ export function buildHead(faces) {
   for (const [name, x] of [["EyeLeft", -11], ["EyeRight", 11]]) {
     face.add(mesh(name, relief({ edge: (px, py) => pill(px - x, py - 2.5), box: [x - 5, -4, x + 5, 9], step: 0.5, height: 1.7, round: 4.2, base: 1.1, origin: [x, 2.5] }), "light", [x, 2.5, 0]));
   }
-  // Eyes narrowed with joy.
-  face.add(mesh("Joy", drawn("M22.8 43.4Q29 32.6 35.2 43.4M44.8 43.4Q51 32.6 57.2 43.4", 3.6), "light"));
+  // Eyes narrowed with joy, and closed ones. An eye pressed flat would only be a bar.
+  for (const [side, x] of [["Left", 29], ["Right", 51]]) {
+    face.add(mesh("Joy" + side, drawn(`M${x - 6.2} 43.4Q${x} 32.6 ${x + 6.2} 43.4`, 3.6), "light"));
+    face.add(mesh("Lid" + side, drawn(`M${x - 5} 40.6Q${x} 45.4 ${x + 5} 40.6`, 3), "light"));
+  }
   const filled = new Set(["happy", "wink", "delighted", "frustrated"]);
   for (const [name, { mouth, brows }] of Object.entries(faces)) {
     face.add(mesh("Mouth_" + name, drawn(mouth, 2.5, filled.has(name)), "light"));
@@ -244,13 +247,12 @@ export function buildHead(faces) {
 
 /** Shows one expression by the names in the model. The app does the same. */
 export function show(head, faces, name) {
-  const { eyes, arcs } = faces[name];
-  head.getObjectByName("EyeLeft").scale.y = eyes[0];
-  head.getObjectByName("EyeRight").scale.y = eyes[1];
-  for (const part of head.getObjectByName("Face").children) {
-    if (part.name.startsWith("Eye")) part.visible = !arcs;
-    else part.visible = part.name === "Mouth_" + name || part.name === "Brows_" + name || (part.name === "Joy" && Boolean(arcs));
+  const { eyes } = faces[name], shown = ["Mouth_" + name, "Brows_" + name];
+  for (const [k, side] of ["Left", "Right"].entries()) {
+    head.getObjectByName("Eye" + side).scale.y = eyes[k];
+    shown.push((eyes[k] < 0.15 ? "Joy" : eyes[k] < 0.25 ? "Lid" : "Eye") + side);
   }
+  for (const part of head.getObjectByName("Face").children) part.visible = shown.includes(part.name);
 }
 
 /** A quiet photo studio: large soft lights and a bright floor. */

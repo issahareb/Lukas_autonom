@@ -6,9 +6,11 @@ import SwiftUI
 
 struct ChatScreen: View {
     @Environment(AppState.self) private var app
-    @State private var showsList = false
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
+        // The home screen is already a new conversation.
+        let isHome = app.chat?.conversationId == nil && app.chat?.isBusy != true
         NavigationStack {
             Group {
                 if let chat = app.chat { ConversationView(chat: chat).id(ObjectIdentifier(chat)).transition(.opacity) }
@@ -18,18 +20,22 @@ struct ChatScreen: View {
             .navigationTitle(app.chat?.title.isEmpty == false && app.chat?.messages.isEmpty == false ? app.chat?.title ?? "" : "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showsList = true } label: { Image(systemName: "line.3.horizontal.decrease").accessibilityLabel(t("Conversations", "Gespräche")) }
-                        .accessibilityIdentifier("conversations")
+                if !isHome {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New conversation", "Neues Gespräch")) }
+                            .accessibilityIdentifier("new-chat-here")
+                    }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { app.newChat() } label: { Image(systemName: "square.and.pencil").accessibilityLabel(t("New conversation", "Neues Gespräch")) }
-                        .accessibilityIdentifier("new-chat")
-                }
+                ToolbarItem(placement: .topBarTrailing) { ChatsButton() }
             }
         }
-        .sheet(isPresented: $showsList) { ConversationList() }
+        // An answer counts as read only while somebody can see it.
+        .onChange(of: Sight(chat: app.chat.map { ObjectIdentifier($0) }, isOpen: app.tab == .chat && !app.showsChats && !app.isLocked && phase == .active), initial: true) { _, now in
+            app.chat?.isInView = now.isOpen
+        }
     }
+
+    private struct Sight: Equatable { let chat: ObjectIdentifier?; let isOpen: Bool }
 }
 
 struct ConversationView: View {
@@ -71,11 +77,13 @@ struct ConversationView: View {
                             .transition(.offset(y: 18).combined(with: .opacity))
                     }
                     if let problem = chat.problem { note(problem) }
+                    if app.asksForNews, isCalm, let question = app.letters?.question { NewsCard(question: question).transition(.offset(y: 18).combined(with: .opacity)) }
                     if app.account?.guest == 0, !chat.isBusy { GuestEnd().transition(.offset(y: 26).combined(with: .opacity)) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 14)
                 .animation(still ? nil : .smooth(duration: 0.4), value: chat.openApprovals.map(\.id))
+                .animation(still ? nil : .smooth(duration: 0.4), value: app.asksForNews && isCalm)
                 .animation(still ? nil : .smooth(duration: 0.4), value: [chat.handover?.id, chat.clarification?.id, browser?.view?.offen == true ? browser?.session : nil])
             }
             .defaultScrollAnchor(.bottom).shortContentAtTop().growing(smoothly: follows && !still).solidTopEdge()
@@ -113,6 +121,12 @@ struct ConversationView: View {
         .onAppear { chat.writing.flows = !still }
         .task { await chat.load() }
         .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
+        // A thumbs up or a finished answer. The server says whether it is the moment.
+        .task(id: Moment(praised: chat.ratings.values.count { $0 }, isDone: chat.turn == nil && chat.messages.last?.role == .assistant)) {
+            guard !app.asksForNews, isCalm, chat.messages.last?.role == .assistant else { return }
+            try? await Task.sleep(for: .seconds(1.2))
+            if !Task.isCancelled, isCalm { await app.readNews(mayAsk: true) }
+        }
         // Looks at Lukas' browser: often while he works in it, now and then while it only stays open.
         .task(id: Watch(session: chat.browserSession, isPaused: wheel != nil)) {
             guard let session = chat.browserSession, wheel == nil else { return }
@@ -131,6 +145,10 @@ struct ConversationView: View {
         .alert(t("This file could not be opened.", "Diese Datei ließ sich nicht öffnen."), isPresented: $previewFailed) {}
         .sensoryFeedback(.success, trigger: chat.messages.last?.id) { before, _ in before != nil && chat.messages.last?.role == .assistant }
     }
+
+    private struct Moment: Equatable { let praised: Int; let isDone: Bool }
+    /// Nothing else waits for an answer here.
+    private var isCalm: Bool { !chat.isBusy && chat.problem == nil && chat.openApprovals.isEmpty && chat.clarification == nil && chat.handover == nil }
 
     private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 

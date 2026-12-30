@@ -64,6 +64,7 @@ import Testing
         #expect(ChatEvent.parse(line: "data: nonsense") == [])
         #expect(ChatEvent.parse(line: #"data: {"savedMessageId":7}"#) == [.saved(messageId: 7)])
         #expect(ChatEvent.parse(line: #"data: {"runde":1}"#) == [.round])
+        #expect(ChatEvent.parse(line: #"data: {"hinzugefuegt":{"key":"a-1","messageId":9}}"#) == [.joined(key: "a-1", messageId: 9)])
         #expect(ChatEvent.parse(line: #"data: {"neustart":true,"phase":"pruefen"}"#) == [.restart(checking: true)])
         #expect(ChatEvent.parse(line: #"data: {"modell":"openai:x","denktiefe":null,"eigenerServer":true}"#) == [.model(name: "openai:x", depth: nil, ownServer: true)])
         #expect(ChatEvent.parse(line: #"data: {"modell":"openai:x","denktiefe":"xhigh"}"#) == [.model(name: "openai:x", depth: .xhigh, ownServer: false)])
@@ -172,6 +173,8 @@ import Testing
         #expect(ToolLabels.label("brand_new", .done, language: "de") == "brand new")
         #expect(ToolLabels.field("betreff", language: "en") == "Subject" && ToolLabels.field("xyz", language: "de") == "xyz")
         #expect(ToolLabels.step("Öffnet", language: "en") == "Opens")
+        #expect(ToolLabels.readable("browser_do ist fehlgeschlagen, my_own_word nicht", language: "de") == "„Im Browser arbeiten“ ist fehlgeschlagen, my_own_word nicht")
+        #expect(ToolLabels.readable("email_send failed", language: "en") == "“Send email” failed")
     }
 }
 
@@ -246,7 +249,7 @@ import Testing
     @Test func everyExpressionIsInTheModel() throws {
         let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../Lukas/Model")
         let model = try Data(contentsOf: folder.appending(path: "Lukas.usdz"))
-        for part in ["Head", "Shell", "Visor", "Bulb", "Face", "EyeLeft", "EyeRight", "Joy"] + FaceExpression.allCases.map({ "Mouth_" + $0.rawValue }) {
+        for part in ["Head", "Shell", "Visor", "Bulb", "Face", "EyeLeft", "EyeRight", "JoyLeft", "JoyRight", "LidLeft", "LidRight"] + FaceExpression.allCases.map({ "Mouth_" + $0.rawValue }) {
             #expect(model.range(of: Data("def Xform \"\(part)\"".utf8)) != nil, "\(part)")
         }
         for expression in FaceExpression.allCases {

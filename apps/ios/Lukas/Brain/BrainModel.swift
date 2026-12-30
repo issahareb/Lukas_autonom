@@ -19,7 +19,7 @@ final class BrainModel {
     func load(_ app: AppState) async {
         guard entry == nil || space == nil, let service = app.service else { return }
         do {
-            let brain = if let cloud = app.cloud { Brain(facts: try await cloud.facts()) } else { try await service.brain() }
+            let brain = if let cloud = app.cloud { Brain(facts: try await cloud.facts()) } else { try await service.brain().naming("kategorie", Words.category) }
             let made = await Task.detached(priority: .userInitiated) { BrainSpace(brain) }.value
             guard entry == nil || space == nil else { return }
             space = made

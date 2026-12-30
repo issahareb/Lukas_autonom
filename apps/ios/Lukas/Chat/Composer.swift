@@ -25,6 +25,9 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if hasFocus, !commands.isEmpty { CommandList(commands: commands, choose: choose).transition(.opacity.combined(with: .offset(y: 8))) }
+            let waiting = chat.waiting.filter { $0.state != .sending }
+            if !waiting.isEmpty { WaitingList(chat: chat, list: waiting) { hasFocus = true }.transition(.opacity.combined(with: .offset(y: 8))) }
             if let notice = chat.about { NoticeQuote(subject: notice.betreff) { chat.about = nil } }
             if !chat.pending.isEmpty || chat.isUploading { files }
             OpeningRow(openness: isWriting ? 1 : 0) {
@@ -36,10 +39,12 @@ struct Composer: View {
                 send
             }
         }
-        .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading ? 0 : 6)
+        .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading && chat.waiting.isEmpty ? 0 : 6)
         .glassTile(.rect(cornerRadius: 28, style: .continuous))
         .overlay { EdgeLight(runs: isWriting && !still) }
         .padding(.horizontal, 12)
+        .animation(still ? nil : .snappy(duration: 0.25), value: commands)
+        .animation(still ? nil : .snappy(duration: 0.25), value: chat.waiting)
         .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
@@ -53,6 +58,15 @@ struct Composer: View {
         .alert(t("This file is too large.", "Diese Datei ist zu groß."), isPresented: $tooLarge) {} message: {
             Text(t("Files may have 20 MB, videos 128 MB, five at a time.", "Dateien dürfen 20 MB haben, Videos 128 MB, fünf auf einmal."))
         }
+    }
+
+    private var commands: [SlashCommand] {
+        chat.isBusy ? [] : SlashCommand.matching(chat.draft, in: SlashCommand.all(language: AppLanguage.code, isHosted: app.isHosted))
+    }
+
+    private func choose(_ command: SlashCommand) {
+        chat.draft = command.text
+        if command.sends { press() }
     }
 
     private var free: Int { max(1, 5 - chat.pending.count) }
@@ -76,7 +90,11 @@ struct Composer: View {
     /// Nothing to send: the same button starts a conversation by voice.
     private var talks: Bool { app.speaks && !chat.isBusy && !chat.canSend && chat.pending.isEmpty && !chat.isUploading }
 
+    private var stops: Bool { chat.isBusy && !chat.canWait }
+
     private func press() {
+        // The next message is written already: it waits, and the keyboard stays.
+        if chat.canWait { return chat.wait() }
         if chat.isBusy { return chat.stop() }
         hasFocus = false
         if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
@@ -84,7 +102,7 @@ struct Composer: View {
 
     private var send: some View {
         Button(action: press) {
-            Image(systemName: chat.isBusy ? "stop.fill" : talks ? "waveform" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
+            Image(systemName: stops ? "stop.fill" : talks ? "waveform" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(Color.onAction).frame(width: 40, height: 40)
                 .background(Color.action, in: .circle).padding(2)
         }
@@ -93,7 +111,7 @@ struct Composer: View {
         .animation(.bouncy(duration: 0.35), value: chat.isBusy || chat.canSend || talks)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { button = $0 }
         .sensoryFeedback(.impact(weight: .light), trigger: chat.turn?.question) { _, now in now != nil }
-        .accessibilityLabel(chat.isBusy ? t("Stop", "Stopp") : talks ? t("Talk to Lukas", "Mit Lukas sprechen") : t("Send", "Senden"))
+        .accessibilityLabel(stops ? t("Stop", "Stopp") : chat.canWait ? t("Queue message", "In die Warteschlange") : talks ? t("Talk to Lukas", "Mit Lukas sprechen") : t("Send", "Senden"))
         .accessibilityIdentifier(talks ? "voice" : "send")
     }
 
@@ -185,6 +203,75 @@ struct Composer: View {
             }
             await upload(found)
         }
+    }
+}
+
+/// What was written while Lukas works, above the text field.
+private struct WaitingList: View {
+    let chat: ChatModel
+    let list: [WaitingMessage]
+    let write: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(list) { item in
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.turn.down.right").font(.caption.weight(.semibold)).foregroundStyle(.muted).accessibilityHidden(true)
+                        Text(verbatim: item.text).font(.subheadline).lineLimit(1).foregroundStyle(item.state == .held ? Color.muted : .ink)
+                        Spacer(minLength: 4)
+                        if item.state == .adding {
+                            ProgressView().controlSize(.small).padding(.trailing, 12)
+                                .accessibilityLabel(t("Lukas reads it after this step", "Lukas liest sie nach diesem Schritt"))
+                        } else {
+                            if item.canJoin || !chat.isBusy {
+                                Button(t("Send now", "Jetzt senden")) { chat.sendNow(item) }
+                                    .font(.subheadline.weight(.semibold)).foregroundStyle(.ink).frame(minHeight: 44).accessibilityIdentifier("send-now")
+                            }
+                            Menu {
+                                Button { chat.edit(item); write() } label: { Label(t("Edit", "Bearbeiten"), systemImage: "pencil") }
+                                Button(role: .destructive) { chat.remove(item) } label: { Label(t("Remove", "Entfernen"), systemImage: "trash") }
+                            } label: { Image(systemName: "ellipsis").frame(width: 36, height: 44).contentShape(.rect) }
+                                .foregroundStyle(.muted).accessibilityLabel(t("More for this message", "Mehr zu dieser Nachricht"))
+                        }
+                    }
+                    .padding(.leading, 10).frame(minHeight: 44)
+                }
+            }
+        }
+        .buttonStyle(.plain).scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(CGFloat(list.count), 3.5) * 44)
+        .accessibilityElement(children: .contain).accessibilityLabel(t("Waiting messages", "Wartende Nachrichten")).accessibilityIdentifier("waiting")
+    }
+}
+
+/// What "/" offers. A tap writes the beginning, the person goes on.
+private struct CommandList: View {
+    let commands: [SlashCommand]
+    let choose: (SlashCommand) -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(commands) { command in
+                    Button { choose(command) } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: command.symbol).font(.subheadline.weight(.medium)).foregroundStyle(.glowText).frame(width: 26).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: "/" + command.name).font(.subheadline.weight(.semibold))
+                                Text(verbatim: command.about).font(.caption).foregroundStyle(.muted).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10).frame(minHeight: 48).contentShape(.rect)
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("command-\(command.id)")
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(CGFloat(commands.count), 4.5) * 48)
+        .accessibilityElement(children: .contain).accessibilityLabel(t("Commands", "Befehle"))
     }
 }
 

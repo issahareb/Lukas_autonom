@@ -206,6 +206,7 @@ struct TurnView: View {
         if !chat.messages.contains(where: { $0.id == turn.savedMessageId }) {
             QuestionBubble(text: turn.question, files: chat.sent.files, notice: chat.sent.notice.map { .some($0.betreff) }, service: chat.service, open: open)
         }
+        ForEach(chat.joined.filter { row in !chat.messages.contains { $0.id == row.id } }, id: \.id) { QuestionBubble(text: $0.text, files: [], notice: nil, service: chat.service, open: open) }
         VStack(alignment: .leading, spacing: 12) {
             if turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking {
                 HStack(spacing: 12) {

@@ -134,6 +134,7 @@ const server = spawn(process.execPath, hosted ? ["services/cloud/dist/server.mjs
   env: hosted
     ? { ...basics, DATABASE_URL: database.url, LUKAS_CLOUD_APP: "digital.hareb.lukas", LUKAS_FAST_SERVERS: models,
         LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>", LUKAS_CLOUD_OWNERS: "chef@example.com",
+        LUKAS_CLOUD_NEWS_FROM: "L.U.K.A.S. <post@example.com>", LUKAS_CLOUD_NEWS_IMPRINT: "Test", LUKAS_CLOUD_ADDRESS: "https://lukas.example.com",
         LUKAS_CLOUD_APPLE_TEAM: "TEST", LUKAS_CLOUD_APPLE_KEY_ID: "TEST", LUKAS_CLOUD_APPLE_KEY: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }),
         LUKAS_CLOUD_GUEST_QUESTIONS: "2", LUKAS_CLOUD_JOBS: "on", LUKAS_CLOUD_DEVICECHECK_URL: models.replace(/\/v1$/, "") }
     : { ...basics, LUKAS_PGLITE_DIR: join(folder, "pg"), LUKAS_API_TOKEN: code, LUKAS_LOCAL_BASE_URL: models, LUKAS_LOCAL_MODEL: "test-model",

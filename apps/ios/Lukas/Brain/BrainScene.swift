@@ -63,7 +63,8 @@ final class BrainKit: @unchecked Sendable {
                 color.pixelFormat = .bgra8Unorm
                 color.isBlendingEnabled = true
                 color.sourceRGBBlendFactor = .one
-                color.destinationRGBBlendFactor = .one
+                // Light on light gets brighter, but never burns out.
+                color.destinationRGBBlendFactor = .oneMinusSourceColor
                 color.sourceAlphaBlendFactor = .zero
                 color.destinationAlphaBlendFactor = .one
                 made[name] = try device.makeRenderPipelineState(descriptor: plan)
@@ -93,7 +94,10 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
     private let canvas: MTKView
     private let kit: BrainKit
     private var cells: (any MTLBuffer)?, links: (any MTLBuffer)?, arms: (any MTLBuffer)?
-    private var armOwners: [Int] = []
+    private var drawing: BrainDrawing?
+    /// The cell the camera comes closer to, and how many steps it is already deeper than numbers can say.
+    private var target: Int?
+    private var depth = BrainDepth()
 
     private var space: BrainSpace?
     private var activity: BrainActivity?
@@ -108,7 +112,8 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
     private var lastTouch = 0.0
     private var time: Float = 0, lastDraw = 0.0
     private let still: Bool
-    private var world = simd_float4x4(1)
+    /// Places are seen from the middle of the picture, so that tiny distances there stay exact.
+    private var world = simd_float4x4(1), origin = SIMD3<Float>.zero, nearness: Float = 1
 
     private let names = UIView()
     private var labels: [Int: UILabel] = [:]
@@ -135,7 +140,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
             addSubview(view)
         }
         names.isUserInteractionEnabled = false
-        if isSmall { isUserInteractionEnabled = false; arrival = 1; return }
+        if isSmall { isUserInteractionEnabled = false; arrival = 1; covered = 26; return }
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled)), pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
         pull.delegate = self
         pinch.delegate = self
@@ -154,23 +159,11 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
 
     func show(_ space: BrainSpace) {
         guard self.space == nil else { return }
-        var chance = Chance("phases"), cells: [SIMD4<Float>] = [], links: [SIMD4<Float>] = [], arms: [SIMD4<Float>] = []
-        for (number, node) in space.nodes.enumerated() {
-            let size: Float = node.isSelf ? 0.05 : node.isHub ? 0.02 + 0.0045 * min(5, log2(Float(space.linksOf[number].count + 1))) : 0.011 + 0.009 * Float(node.weight)
-            cells += [SIMD4(space.places[number], size), SIMD4(Self.color(node), 0), SIMD4(-99, chance.next(), 0, 0)]
-        }
-        for (number, link) in space.links.enumerated() {
-            let bend = space.bend(of: number)
-            links += [SIMD4(space.places[link.from], 0.25 + 0.75 * link.weight), SIMD4(space.places[link.to], chance.next()), SIMD4(bend.0, -99), SIMD4(bend.1, 1),
-                      SIMD4(Self.color(space.nodes[link.from]), 0), SIMD4(Self.color(space.nodes[link.to]), 0)]
-        }
-        for arm in space.arms() {
-            arms += [SIMD4(space.places[arm.node], arm.phase), SIMD4(arm.way, 0), SIMD4(arm.bend, 0), SIMD4(Self.color(space.nodes[arm.node]), 0)]
-            armOwners.append(arm.node)
-        }
-        self.cells = kit.buffer(cells)
-        self.links = kit.buffer(links)
-        self.arms = kit.buffer(arms)
+        let drawing = BrainDrawing(space, color: Self.color)
+        cells = kit.buffer(drawing.cells)
+        links = kit.buffer(drawing.links)
+        arms = kit.buffer(drawing.arms)
+        self.drawing = drawing
         activity = BrainActivity(space)
         // They light up one after another, from the middle outwards.
         shown = space.places.map { -1.4 * ($0 * $0).sum().squareRoot() }
@@ -182,14 +175,16 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
     func select(_ node: Int?) {
         guard node != selection, let space else { return }
         selection = node
+        surface()
         pace = 2.6
         lastTouch = CACurrentMediaTime()
         if let node {
+            target = node
             let place = space.places[node], flat = hypot(place.x, place.z)
             goal.center = place
             if flat > 0.05 { goal.turn = Self.near(atan2(place.x, place.z), to: goal.turn) }
             goal.rise = max(-0.5, min(0.6, atan2(place.y, max(flat, 0.2)) * 0.6))
-            goal.far = space.nodes[node].isSelf ? 1.25 : 0.85
+            goal.far = space.nodes[node].isSelf ? 1.1 : 0.6
             activity?.fire(node, at: time, in: space)
         } else {
             goal.center = .zero
@@ -226,9 +221,9 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         guard let space, let rows = links?.contents().assumingMemoryBound(to: SIMD4<Float>.self) else { return }
         for number in space.links.indices {
             let link = space.links[number], isTraced = selection == link.from || selection == link.to
-            rows[number * 6 + 5].w = isTraced ? 1 : 0
+            rows[number * BrainDrawing.linkRows + 5].w = isTraced ? 1 : 0
             // Signals leave the chosen cell.
-            if isTraced { rows[number * 6 + 3].w = selection == link.from ? 1 : -1 }
+            if isTraced { rows[number * BrainDrawing.linkRows + 3].w = selection == link.from ? 1 : -1 }
         }
     }
 
@@ -257,6 +252,23 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         spin = CGPoint(x: spin.x * slower, y: spin.y * slower)
         if !still, selection == nil, now - lastTouch > 3 { goal.turn += 0.07 * seconds }
         pose = still ? goal : pose.moved(to: goal, 1 - exp(-pace * seconds))
+        // Deeper than numbers can say: the same picture from twice as far, and one step more to count.
+        guard let target, let space, pose.center == space.places[target], goal.center == pose.center else { return }
+        let ahead = goal.far / pose.far, before = depth
+        pose.far = depth.settle(pose.far)
+        if depth != before { goal.far = pose.far * ahead }
+    }
+
+    /// Back up from the depth of a cell, for flying somewhere else.
+    private func surface() { depth = BrainDepth() }
+
+    /// How large the cell the camera is at lies in the picture. 1: it fills it.
+    private func fills(_ far: Float, focal: Float) -> Float {
+        guard let target, let space, let drawing else { return 0 }
+        let away = pose.center - space.places[target], size = drawing.sizes[target]
+        guard (away * away).sum().squareRoot() < size else { return 0 }
+        let share = min(1, max(0, (size / far * focal * Float(bounds.height / max(bounds.width, 1)) - 0.45) / 0.55))
+        return share * share * (3 - 2 * share)
     }
 
     // MARK: Drawing
@@ -278,9 +290,13 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         let size = SIMD2(Float(view.drawableSize.width), Float(view.drawableSize.height))
         let here = Self.entry.moved(to: pose, arrival), focal = 1 / tan(Self.field / 2)
         lift += (Float(covered / max(bounds.height, 1)) - lift) * (still ? 1 : 1 - exp(-3 * seconds))
-        world = Self.projection(focal, aspect: size.x / max(size.y, 1), lift: lift * arrival) * Self.look(from: here.eye, to: here.center)
-        let light = min(1, arrival * 3)
-        var frame = Frame(world: world, eye: SIMD4(here.eye, light), view: SIMD4(size.x, size.y, size.y * focal / 2, time), tone: SIMD4(selection == nil ? 1 : 0.55, 0, 0, 0))
+        world = Self.projection(focal, aspect: size.x / max(size.y, 1), lift: lift * arrival, near: 0.02 * min(1, here.far)) * Self.look(from: here.eye - here.center, to: .zero)
+        origin = here.center
+        nearness = min(1, here.far)
+        // From close by a link needs more pieces to stay round.
+        let light = min(1, arrival * 3), pieces = isSmall ? 24 : here.far > 0.5 ? 48 : 144
+        var frame = Frame(world: world, eye: SIMD4(here.eye - here.center, light), view: SIMD4(size.x, size.y, size.y * focal / 2, time),
+                          tone: SIMD4(selection == nil ? 1 : 0.55, nearness, Float(pieces), fills(here.far, focal: focal)), origin: SIMD4(here.center, Float(depth.steps)))
         pen.setVertexBytes(&frame, length: MemoryLayout<Frame>.stride, index: 1)
         func draw(_ name: String, _ data: (any MTLBuffer)?, _ kind: MTLPrimitiveType, _ corners: Int, _ copies: Int = 1) {
             guard let data, let pipeline = kit.pipelines[name], copies > 0 else { return }
@@ -290,8 +306,13 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         }
         draw("dust", kit.dust, .point, BrainKit.dustCount)
         draw("outline", kit.outline, .point, isSmall ? kit.outlineCount * 2 / 5 : kit.outlineCount)
-        draw("link", links, .triangleStrip, 50, space?.links.count ?? 0)
-        draw("arm", arms, .triangleStrip, 22, armOwners.count)
+        // In the small picture many cells lie on top of each other, and their light adds up to white.
+        if isSmall, let count = space?.nodes.count, count > 160 {
+            frame.eye.w = light * max(0.3, (160 / Float(count)).squareRoot())
+            pen.setVertexBytes(&frame, length: MemoryLayout<Frame>.stride, index: 1)
+        }
+        draw("link", links, .triangleStrip, 2 * pieces + 2, space?.links.count ?? 0)
+        draw("arm", arms, .triangleStrip, 42, drawing?.armOwners.count ?? 0)
         draw("cell", cells, .triangleStrip, 4, space?.nodes.count ?? 0)
         pen.endEncoding()
         commands.present(target)
@@ -299,7 +320,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         if !isSmall { placeNames(seconds) }
     }
 
-    private struct Frame { var world: simd_float4x4, eye: SIMD4<Float>, view: SIMD4<Float>, tone: SIMD4<Float> }
+    private struct Frame { var world: simd_float4x4, eye: SIMD4<Float>, view: SIMD4<Float>, tone: SIMD4<Float>, origin: SIMD4<Float> }
 
     /// Thoughts and the fading between bright and dim.
     private func glow(_ seconds: Float) {
@@ -310,25 +331,26 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         let float4 = SIMD4<Float>.self
         if let rows = cells?.contents().assumingMemoryBound(to: float4) {
             for node in shown.indices {
-                rows[node * 3 + 1].w = max(0, shown[node])
-                rows[node * 3 + 2].x = activity?.lit[node] ?? -99
-                rows[node * 3 + 2].z += ((node == selection ? 1 : 0) - rows[node * 3 + 2].z) * share
+                rows[node * BrainDrawing.cellRows + 1].w = max(0, shown[node])
+                rows[node * BrainDrawing.cellRows + 2] = SIMD4(activity?.lit[node] ?? -99, rows[node * BrainDrawing.cellRows + 2].y,
+                                                               rows[node * BrainDrawing.cellRows + 2].z + ((node == selection ? 1 : 0) - rows[node * BrainDrawing.cellRows + 2].z) * share, node == target ? 1 : 0)
             }
         }
         if let rows = links?.contents().assumingMemoryBound(to: float4) {
             for (number, link) in space.links.enumerated() {
                 // As bright as the dimmer end. On a chosen cell both are bright.
                 let light = max(0, min(shown[link.from], shown[link.to]))
-                rows[number * 6 + 4].w = selection == nil || rows[number * 6 + 5].w > 0 ? light : light * 0.5
-                rows[number * 6 + 2].w = activity?.started[number] ?? -99
-                if rows[number * 6 + 5].w == 0 { rows[number * 6 + 3].w = activity?.forward[number] == false ? -1 : 1 }
+                let row = number * BrainDrawing.linkRows
+                rows[row + 4].w = selection == nil || rows[row + 5].w > 0 ? light : light * 0.5
+                rows[row + 2].w = activity?.started[number] ?? -99
+                if rows[row + 5].w == 0 { rows[row + 3].w = activity?.forward[number] == false ? -1 : 1 }
             }
         }
-        if let rows = arms?.contents().assumingMemoryBound(to: float4) { for (number, node) in armOwners.enumerated() { rows[number * 4 + 3].w = max(0, shown[node]) } }
+        if let rows = arms?.contents().assumingMemoryBound(to: float4) { for (number, node) in (drawing?.armOwners ?? []).enumerated() { rows[number * BrainDrawing.armRows + 3].w = max(0, shown[node]) } }
     }
 
-    private static func projection(_ focal: Float, aspect: Float, lift: Float) -> simd_float4x4 {
-        let near: Float = 0.02, far: Float = 30
+    private static func projection(_ focal: Float, aspect: Float, lift: Float, near: Float) -> simd_float4x4 {
+        let far: Float = 30
         return simd_float4x4(SIMD4(focal / aspect, 0, 0, 0), SIMD4(0, focal, 0, 0), SIMD4(0, -lift, far / (near - far), -1), SIMD4(0, 0, near * far / (near - far), 0))
     }
     private static func look(from eye: SIMD3<Float>, to center: SIMD3<Float>) -> simd_float4x4 {
@@ -338,8 +360,8 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
 
     /// Place on the screen and distance. nil: behind the camera.
     private func project(_ place: SIMD3<Float>) -> (point: CGPoint, far: Float)? {
-        let at = world * SIMD4(place, 1)
-        guard at.w > 0.05 else { return nil }
+        let at = world * SIMD4(place - origin, 1)
+        guard at.w > 0.05 * nearness else { return nil }
         return (CGPoint(x: CGFloat(at.x / at.w + 1) / 2 * bounds.width, y: CGFloat(1 - at.y / at.w) / 2 * bounds.height), at.w)
     }
 
@@ -403,21 +425,40 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         guard arrival > 0.98 else { return }
         lastTouch = CACurrentMediaTime()
         pace = 14
-        goal.far = max(0.35, min(overview * 1.3, goal.far / Float(pinch.scale)))
+        let closer = max(0.2, Float(pinch.scale)), before = goal.far
         pinch.scale = 1
+        if pinch.state == .began, selection == nil, before > 0.1 { target = cell(at: pinch.location(in: self), within: 90) ?? target }
+        // There is no end to coming closer: `move` counts the steps.
+        goal.far = min(overview * 1.3, before / closer)
+        guard let space else { return }
+        if closer > 1, selection == nil {
+            // What lies between the fingers comes to the middle.
+            let aim = target.map { space.places[$0] } ?? .zero, size = target.flatMap { drawing?.sizes[$0] } ?? 0.01
+            goal.center = goal.far < size * 6 ? aim : goal.center + (aim - goal.center) * (1 - pow(closer, -2.4))
+        } else if closer < 1, selection == nil {
+            // And on the way out the whole brain does.
+            goal.center *= 1 - (1 - closer * closer) * min(1, max(0, goal.far - 0.4))
+        }
     }
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        guard arrival > 0.98, let space else { return }
-        let finger = tap.location(in: self)
-        let hits = space.places.indices.compactMap { node -> (node: Int, miss: CGFloat)? in
+        guard arrival > 0.98 else { return }
+        let hit = cell(at: tap.location(in: self), within: 26)
+        chose(hit == selection ? nil : hit)
+    }
+
+    /// The cell under a finger. From close by it is as large as it looks.
+    private func cell(at finger: CGPoint, within reach: CGFloat) -> Int? {
+        guard let space, let drawing else { return nil }
+        let unit = bounds.height / 2 / CGFloat(tan(Self.field / 2))
+        return space.places.indices.compactMap { node -> (node: Int, miss: CGFloat)? in
             guard let spot = project(space.places[node]) else { return nil }
             let miss = hypot(spot.point.x - finger.x, spot.point.y - finger.y)
             // Large cells are easier to hit, and the nearer one wins.
-            return miss < (space.nodes[node].isHub || space.nodes[node].isSelf ? 34 : 26) ? (node, miss + CGFloat(spot.far) * 4) : nil
+            let large = CGFloat(drawing.sizes[node]) * unit / CGFloat(max(spot.far, 0.000001))
+            return miss < max(large, space.nodes[node].isHub || space.nodes[node].isSelf ? reach + 8 : reach) ? (node, miss + CGFloat(spot.far) * 4) : nil
         }
-        let hit = hits.min { $0.miss < $1.miss }?.node
-        chose(hit == selection ? nil : hit)
+        .min { $0.miss < $1.miss }?.node
     }
 
     func gestureRecognizer(_ one: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }

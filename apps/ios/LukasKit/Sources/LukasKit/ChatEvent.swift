@@ -24,6 +24,8 @@ public struct LineSplitter: Sendable {
 /// What the server reports while Lukas works. One line can carry several facts.
 public enum ChatEvent: Equatable, Sendable {
     case saved(messageId: Int)
+    /// A message written meanwhile is part of this turn now.
+    case joined(key: String, messageId: Int)
     case round
     case thought(String)
     case text(String)
@@ -54,6 +56,7 @@ public enum ChatEvent: Equatable, Sendable {
             return try? LukasCoding.decoder.decode(type, from: data)
         }
         if let id = object["savedMessageId"] as? Int { events.append(.saved(messageId: id)) }
+        if let joined = object["hinzugefuegt"] as? [String: Any], let key = joined["key"] as? String, let id = joined["messageId"] as? Int { events.append(.joined(key: key, messageId: id)) }
         if object["runde"] != nil { events.append(.round) }
         if let model = text("modell") { events.append(.model(name: model, depth: text("denktiefe").flatMap(ThinkingDepth.init), ownServer: flag("eigenerServer"))) }
         if let card = decode("frontier", as: FrontierCard.self) { events.append(.frontier(card)) }
@@ -105,6 +108,8 @@ public struct ChatTurn: Equatable, Sendable {
         switch event {
         case .saved(let id):
             savedMessageId = id
+        case .joined:
+            break
         case .round:
             phase = .thinking
         case .thought(let text):

@@ -11,7 +11,12 @@ import SwiftUI
 final class AppState {
     static let shared = AppState()
 
-    enum Tab: Hashable { case chat, inbox, lukas }
+    /// Home and goals have their own place in the bar. Everything else opens from the tool menu.
+    enum Tab: Hashable {
+        case chat, goals, inbox, memory, lukas, settings, web
+        /// Where the page lies: home, goals, tools.
+        var place: Int { switch self { case .chat: 0; case .goals: 1; default: 2 } }
+    }
 
     /// A server that answered and accepted the code. Nothing is stored before the user agrees.
     struct Candidate: Identifiable {
@@ -37,6 +42,11 @@ final class AppState {
     private(set) var address: ServerAddress?
     private(set) var inbox: InboxModel?
     private(set) var chat: ChatModel?
+    private(set) var conversations: ConversationsModel?
+    /// What was written while Lukas works, also while another conversation is on the screen.
+    @ObservationIgnored private var waitingRoom = WaitingRoom()
+    /// nil at the hosted Lukas, which has jobs instead.
+    private(set) var goals: GoalsModel?
     private(set) var providers: [AIProvider] = []
     /// AI providers that joined after the user agreed. No message leaves before a new yes.
     private(set) var newProviders: [AIProvider] = []
@@ -46,6 +56,9 @@ final class AppState {
     /// Who is signed in at the hosted Lukas. nil with a server of one's own.
     private(set) var cloud: LukasCloud?
     private(set) var account: LukasCloud.Account?
+    /// Whether Lukas may write news by e-mail, and whether he asks for it now.
+    private(set) var letters: LukasCloud.News?
+    private(set) var asksForNews = false
     /// What the hosted Lukas does on his own.
     private(set) var jobs: [LukasCloud.Job] = []
     /// Jobs with a result that was not opened yet.
@@ -59,7 +72,12 @@ final class AppState {
     var isMeeting = false
     /// The last word after an account was deleted.
     var farewell: String?
-    var tab: Tab = .chat
+    var tab: Tab = .chat { didSet { showsTools = false } }
+    /// The page of the own server that is open in the app.
+    private(set) var webTool = Tool.studio
+    /// The side bar with every conversation.
+    var showsChats = false
+    var showsTools = false
     /// Somebody talks with Lukas. The window grows from this place.
     var voice: CGPoint?
     /// Address and code from a scanned or opened link, waiting for a look and a tap.
@@ -121,6 +139,8 @@ final class AppState {
 
     var isDemo: Bool { service?.isDemo == true }
     var isHosted: Bool { cloud != nil }
+    /// What signs a page of the own server in.
+    var serverCode: String? { isHosted || isDemo ? nil : Keychain.read() }
 
     // MARK: His colour
 
@@ -258,13 +278,23 @@ final class AppState {
         brain.forget()
         if let cloud { shop.listen { [weak self] signed in _ = try await cloud.claim(purchase: signed); await self?.readAccount() } } else { shop.close() }
         inbox = InboxModel(service: service)
-        chat = ChatModel(service: service, language: AppLanguage.code)
-        if choosesModel { chat?.choice = choice }
+        conversations = ConversationsModel(service: service)
+        goals = cloud == nil ? GoalsModel(service: service) : nil
+        waitingRoom = WaitingRoom()
+        chat = newModel(service)
         isSignedOut = false
         pairing = nil
         isConnecting = false
         signIn = nil
         tab = .chat
+        showsChats = false
+    }
+
+    private func newModel(_ service: any LukasService, _ conversation: Int? = nil) -> ChatModel {
+        let model = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code, room: waitingRoom)
+        if choosesModel { model.choice = choice }
+        model.onSeen = { [weak self] in self?.conversations?.saw($0) }
+        return model
     }
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
@@ -278,7 +308,7 @@ final class AppState {
         FileStore.shared.clear()
         Reminders.cancel()
         choice = ModelChoice()
-        service = nil; address = nil; inbox = nil; chat = nil; cloud = nil; account = nil; jobs = []
+        service = nil; address = nil; inbox = nil; chat = nil; conversations = nil; goals = nil; cloud = nil; account = nil; letters = nil; asksForNews = false; jobs = []
         providers = []; newProviders = []
         locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false; isMeeting = false
         confirmsWithFaceID = true
@@ -312,6 +342,25 @@ final class AppState {
         catch {}
     }
 
+    // MARK: News by e-mail
+
+    /// `mayAsk`: an answer has just ended well, so the question would not be in the way.
+    func readNews(mayAsk: Bool = false) async {
+        guard let cloud, account?.news == true, account?.isLoose == false, let now = try? await cloud.news(), cloud === self.cloud else { return }
+        letters = now
+        if now.state == .on { asksForNews = false } else if mayAsk, now.ask { asksForNews = true }
+    }
+    func answer(news answer: LukasCloud.News.Answer) async throws {
+        guard let cloud else { return }
+        letters = try await cloud.answer(news: answer)
+        if answer == .no { asksForNews = false }
+    }
+    /// Closed without an answer: he asks once more in a month, and then never again.
+    func closeNewsCard() {
+        asksForNews = false
+        if letters?.state == .off { Task { try? await answer(news: .later) } }
+    }
+
     // MARK: Who receives the messages
 
     private func agree(to providers: [AIProvider]) {
@@ -330,8 +379,10 @@ final class AppState {
         async let who: Void = readAccount()
         if !service.isDemo { await readProviders(service) }
         async let work: Void? = try? loadJobs()
+        async let talks: Void? = conversations?.load()
+        async let targets: Void? = goals?.load()
         if !isHosted, let status = try? await service.status() { hear(status) }
-        _ = await (waiting, who, work)
+        _ = await (waiting, who, work, talks, targets)
         Reminders.showBadge(service.isDemo ? 0 : isHosted ? news : inbox?.count ?? 0)
     }
 
@@ -375,10 +426,34 @@ final class AppState {
     func open(_ conversation: Int?) {
         guard let service else { return }
         chat?.close()
-        chat = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code)
-        if choosesModel { chat?.choice = choice }
+        chat = newModel(service, conversation)
         tab = .chat
     }
+
+    /// The house in the bar: first back to the open conversation, then to the home screen. A started text comes along.
+    func goHome() {
+        guard tab == .chat else { tab = .chat; return }
+        showsTools = false
+        guard let chat, chat.conversationId != nil || chat.isBusy else { return }
+        let draft = chat.draft
+        newChat()
+        self.chat?.draft = draft
+    }
+
+    /// A page of the server wants to talk about something.
+    func take(_ wish: PageWish) {
+        open(wish.conversation)
+        chat?.draft = wish.text
+        if wish.sends { chat?.send() }
+    }
+
+    func open(_ tool: Tool) {
+        if let page = tool.page { tab = page } else { webTool = tool; tab = .web }
+    }
+    /// Whether this tool is the open page.
+    func isOpen(_ tool: Tool) -> Bool { tool.page.map { $0 == tab } ?? (tab == .web && webTool == tool) }
+    /// What waits behind the tool menu.
+    var waiting: Int { isHosted ? 0 : inbox?.count ?? 0 }
 
     /// The question opens a conversation. The notice stays open.
     func ask(about notice: Notice, _ question: String) {
@@ -392,7 +467,7 @@ final class AppState {
         switch url.host()?.lowercased() {
         // A link can come from anyone. It only fills in the fields, the user connects.
         case "connect": if let found = Pairing(url.absoluteString) { pairing = found; isConnecting = true }
-        case "inbox": tab = .inbox
+        case "inbox": tab = isHosted ? .goals : .inbox
         default: break
         }
     }

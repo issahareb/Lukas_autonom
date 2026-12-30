@@ -3,23 +3,19 @@
 import LukasKit
 import SwiftUI
 
-/// How Lukas is doing, the emergency stop and everything the app may do on this phone.
+/// How Lukas is doing, his brain, the emergency stop and what the day cost.
 struct HomeView: View {
     @Environment(AppState.self) private var app
-    @Environment(\.openURL) private var openURL
     @State private var status: LukasStatus?
     @State private var stop: EmergencyStop?
     @State private var usage: (card: UsageToday, arrived: Date)?
     @State private var problem: String?
     @State private var isStopping = false
     @State private var asksToStop = false
-    @State private var asksToLeave = false
-    @State private var asksForNotifications = false
     @State private var headFrame = CGRect.zero
     @State private var brainKit: BrainKit?
 
     var body: some View {
-        @Bindable var app = app
         NavigationStack {
             Form {
                 Section { face }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
@@ -34,48 +30,6 @@ struct HomeView: View {
                 if let usage {
                     Section { TodayCard(usage: usage.card, arrived: usage.arrived, enter: enter, upgrade: app.account?.isFree == true ? { app.showsPlans = true } : nil) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
-                Group {
-                    Section {
-                        NavigationLink { ColourPage() } label: {
-                            LabeledContent(t("Lukas’ colour", "Lukas’ Farbe")) { Circle().fill(Color.glow).stroke(Color.line).frame(width: 24, height: 24).accessibilityHidden(true) }
-                        }
-                        .accessibilityIdentifier("colour")
-                    }
-                    if app.isHosted {
-                        AccountSections()
-                        Section(t("On this iPhone", "Auf diesem iPhone")) {
-                            Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
-                            if app.account?.isFree == false || app.reminds {
-                                Toggle(t("Tell me when a job is done", "Bescheid geben, wenn ein Auftrag fertig ist"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
-                            }
-                        }
-                        Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
-                    } else if !app.isDemo {
-                        Section {
-                            Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
-                            Toggle(t("Face ID before sensitive approvals", "Face ID vor heiklen Freigaben"), isOn: $app.confirmsWithFaceID)
-                            Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
-                        } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
-                            Text(t("The app looks from time to time, iOS decides when. It can take a while. The notification does not say what it is about.",
-                                   "Die App sieht von Zeit zu Zeit nach, wann genau, entscheidet iOS. Das kann dauern. Der Hinweis verrät nicht, worum es geht."))
-                        }
-                        Section(t("Connection", "Verbindung")) {
-                            LabeledContent(t("Server", "Server"), value: app.address?.host ?? "")
-                            NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients }
-                        }
-                    }
-                    Section(t("About the app", "Über die App")) {
-                        link(t("Help and contact", "Hilfe und Kontakt"), Links.support)
-                        link(t("Privacy", "Datenschutz"), Links.privacy)
-                        link(t("Source code (AGPL-3.0)", "Quellcode (AGPL-3.0)"), Links.source)
-                        LabeledContent(t("Version", "Version"), value: version)
-                    }
-                    Section {
-                        Button(leave, role: .destructive) { asksToLeave = true }
-                            .accessibilityIdentifier("leave")
-                    }
-                }
-                .listRowBackground(Color.sunken)
             }
             .scrollContentBackground(.hidden).background(Color.paper).tint(.glowText)
             .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
@@ -85,26 +39,9 @@ struct HomeView: View {
             .task(id: app.tab) { if app.tab == .lukas { await followUsage() } }
             .task { brainKit = await BrainKit.shared.value }
         }
-        .alert(t("Notifications are switched off for this app.", "Mitteilungen sind für diese App ausgeschaltet."), isPresented: $asksForNotifications) {
-            Button(t("Open settings", "Einstellungen öffnen")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
-            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
-        }
         .confirmationDialog(t("Stop Lukas?", "Lukas anhalten?"), isPresented: $asksToStop, titleVisibility: .visible) {
             Button(t("Stop now", "Jetzt anhalten"), role: .destructive) { setStop(true) }.accessibilityIdentifier("stop-now")
         } message: { Text(t("Takes effect at once and stays until you release it.", "Gilt sofort und bleibt, bis du ihn wieder löst.")) }
-        .confirmationDialog(app.isDemo ? t("Leave the demo?", "Demo verlassen?") : app.isHosted ? t("Sign out?", "Abmelden?") : t("Disconnect from \(app.address?.host ?? "")?", "Verbindung zu \(app.address?.host ?? "") trennen?"),
-                            isPresented: $asksToLeave, titleVisibility: .visible) {
-            Button(app.isDemo ? t("Leave", "Verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Trennen"), role: .destructive) { app.signOut() }.accessibilityIdentifier("leave-now")
-        } message: {
-            if app.account?.isLoose == true {
-                Text(t("You have no sign-in yet, so you could not come back to this Lukas. Add one first if you want to keep him.", "Du hast noch keine Anmeldung und kämst zu diesem Lukas nicht zurück. Füge vorher eine hinzu, wenn du ihn behalten möchtest."))
-            } else if app.isHosted {
-                Text(t("Everything is removed from this iPhone. Your account keeps your conversations for the next time.", "Von diesem iPhone verschwindet alles. Dein Konto behält deine Gespräche für das nächste Mal."))
-            } else if !app.isDemo {
-                Text(t("The access code and all files are removed from this iPhone. Your server keeps its data. You can delete single conversations in the list.",
-                       "Zugangscode und alle Dateien verschwinden von diesem iPhone. Dein Server behält seine Daten. Einzelne Gespräche löschst du in der Liste."))
-            }
-        }
     }
 
     private var face: some View {
@@ -116,7 +53,7 @@ struct HomeView: View {
                     .opacity(app.brain.hidesHead ? 0 : 1)
                 if let status {
                     Text(isHalted ? t("On hold", "Angehalten") : Words.mood(status.mood)).font(.title.weight(.heavy))
-                    if !status.note.isEmpty && !isHalted { Text(status.note).font(.subheadline).multilineTextAlignment(.center).lineLimit(4) }
+                    if !status.note.isEmpty && !isHalted { Text(ToolLabels.readable(status.note, language: AppLanguage.code)).font(.subheadline).multilineTextAlignment(.center).lineLimit(4) }
                 }
             }
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 16).frame(maxWidth: .infinity)
@@ -166,6 +103,7 @@ struct HomeView: View {
         case "frustrated": .frustrated
         case "tired": .sleepy
         case "suspicious", "curious", "scattered": .curious
+        case "hurt": .sad
         case "energized", "inspired": .delighted
         case nil: .neutral
         default: .happy
@@ -187,26 +125,6 @@ struct HomeView: View {
                 if let lock = stop.startsperre, !lock.isEmpty { Text(t("Autonomous work is blocked: \(lock)", "Selbstständige Arbeit ist gesperrt: \(lock)")).font(.footnote).foregroundStyle(.muted) }
             }
         } else { ProgressView() }
-    }
-
-    private var recipients: some View {
-        ScrollView { Recipients(host: app.address?.host ?? "", providers: app.providers, isHosted: app.isHosted).padding(24) }
-            .floatingBottom {}
-            .background(Color.paper).foregroundStyle(.ink)
-            .navigationTitle(t("Recipients", "Empfänger")).navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func link(_ title: String, _ url: URL) -> some View {
-        Link(destination: url) {
-            HStack { Text(title).foregroundStyle(.ink); Spacer(); Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(.muted) }
-        }
-    }
-
-    private var leave: String { app.isDemo ? t("Leave the demo", "Demo verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen") }
-
-    private var version: String {
-        let info = Bundle.main.infoDictionary
-        return "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
     }
 
     private func load() async {
@@ -254,20 +172,22 @@ struct HomeView: View {
         }
     }
 
-    private func remind(_ wanted: Bool) {
-        guard wanted else { app.reminds = false; Reminders.cancel(); return }
-        Task {
-            if await Reminders.allow() { app.reminds = true; Reminders.plan() } else { asksForNotifications = true }
-        }
-    }
 }
 
 /// The server stores moods as English keys.
 enum Words {
     static func mood(_ key: String) -> String {
         let german = ["curious": "Neugierig", "focused": "Konzentriert", "energized": "Aufgedreht", "frustrated": "Gereizt", "cold": "Kühl", "scattered": "Zerstreut",
-                      "suspicious": "Misstrauisch", "inspired": "Inspiriert", "neutral": "Ausgeglichen", "calm": "Ruhig", "tired": "Müde"]
+                      "suspicious": "Misstrauisch", "inspired": "Inspiriert", "neutral": "Ausgeglichen", "calm": "Ruhig", "tired": "Müde", "hurt": "Verletzt", "proud": "Stolz"]
         let text = AppLanguage.code == "de" ? german[key] ?? key : key
         return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// The categories of his memories, with the words of the dashboard (words.ts).
+    static func category(_ key: String) -> String {
+        let names = ["personal": ("Personal", "Persönlich"), "preference": ("Preferences", "Vorlieben"), "goal": ("Goals", "Ziele"), "project": ("Projects", "Projekte"), "finance": ("Finances", "Finanzen"),
+                     "gaming": ("Gaming", "Gaming"), "health": ("Health", "Gesundheit"), "learning": ("Learning", "Lernen"), "trading": ("Trading", "Trading"), "work": ("Work", "Arbeit"),
+                     "conversation": ("Conversations", "Gespräche"), "other": ("Other", "Sonstiges")]
+        return names[key].map { t($0.0, $0.1) } ?? key.prefix(1).uppercased() + key.dropFirst()
     }
 }

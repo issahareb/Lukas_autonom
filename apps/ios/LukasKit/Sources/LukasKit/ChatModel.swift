@@ -41,6 +41,11 @@ public final class ChatModel {
     /// What went out with the running question, until the saved message takes over.
     public private(set) var sent: (files: [ChatFile], notice: Notice?) = ([], nil)
 
+    /// Written while he is working.
+    public private(set) var waiting: [WaitingMessage] = [] { didSet { if let conversationId { room[conversationId] = waiting } } }
+    /// Written while he is working and already part of the running answer.
+    public private(set) var joined: [(id: Int, text: String)] = []
+
     public let service: any LukasService
     public let language: String
     /// How long to wait between two questions while catching up.
@@ -55,17 +60,63 @@ public final class ChatModel {
     @ObservationIgnored private var turnKey: UUID?
     @ObservationIgnored private var granted: [Approval] = []
     @ObservationIgnored private var isBackFromBrowser = false
+    @ObservationIgnored private let room: WaitingRoom
 
-    public init(service: any LukasService, conversationId: Int? = nil, language: String) {
+    public init(service: any LukasService, conversationId: Int? = nil, language: String, room: WaitingRoom = WaitingRoom()) {
+        self.room = room
         self.service = service
         self.conversationId = conversationId
         self.language = language
+        if let conversationId { waiting = room[conversationId] }
     }
 
     public var isBusy: Bool { turn != nil || isCatchingUp }
     public var openApprovals: [Approval] { approvals.filter(\.isOpen) }
     public var canSend: Bool {
         !isBusy && !isUploading && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty)
+    }
+
+    // MARK: Waiting
+
+    /// The draft is text that can wait until he is done. Files go out with a message of their own.
+    public var canWait: Bool { isBusy && pending.isEmpty && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    public func wait() {
+        guard canWait else { return }
+        let newest = max(messages.map(\.id).max() ?? 0, live?.savedMessageId ?? 0, joined.last?.id ?? 0)
+        waiting.append(WaitingMessage(draft.trimmingCharacters(in: .whitespacesAndNewlines), after: newest))
+        draft = ""
+    }
+
+    private func mark(_ id: UUID, _ state: WaitingMessage.State) {
+        waiting = waiting.map { var item = $0; if item.id == id { item.state = state }; return item }
+    }
+
+    /// Right into the running answer. Without one it goes out as a message now.
+    public func sendNow(_ item: WaitingMessage) {
+        guard isBusy, let id = conversationId else { return begin(item, byItself: false) }
+        guard item.canJoin else { return }
+        mark(item.id, .adding)
+        Task { [weak self, service, language] in
+            // Too late or no connection: it goes out by itself after this answer.
+            do { try await service.add(item.text, key: item.id, to: id, language: language) } catch {
+                guard let self, self.waiting.contains(where: { $0.id == item.id && $0.state == .adding }) else { return }
+                self.mark(item.id, .waiting)
+                self.continueWaiting()
+            }
+        }
+    }
+
+    public func remove(_ item: WaitingMessage) { waiting.removeAll { $0.id == item.id } }
+    public func edit(_ item: WaitingMessage) {
+        remove(item)
+        draft = draft.isEmpty ? item.text : draft + "\n\n" + item.text
+    }
+
+    private func begin(_ item: WaitingMessage, byItself: Bool) {
+        guard !isBusy else { return }
+        mark(item.id, .sending)
+        begin(item.text, files: [], approval: nil, isDraft: false, waited: byItself)
     }
 
     // MARK: Cards
@@ -110,7 +161,7 @@ public final class ChatModel {
             take(detail)
             problem = nil
             await loadSides(id)
-            if detail.laeuft == true, !isCatchingUp { catchUp(after: messages.last { $0.role == .user }?.id ?? 0) }
+            if detail.laeuft == true { if !isCatchingUp { catchUp(after: messages.last { $0.role == .user }?.id ?? 0) } } else if !waiting.isEmpty { continueWaiting() }
         } catch {
             if messages.isEmpty { problem = .couldNotLoad(Self.reason(error)) }
         }
@@ -119,6 +170,24 @@ public final class ChatModel {
     private func take(_ detail: ConversationDetail) {
         title = detail.title
         messages = detail.messages.filter { $0.role != .system }
+        waiting = WaitingMessage.settle(waiting, with: messages, isOver: false)
+        markSeen()
+    }
+
+    // MARK: Looked at
+
+    /// Somebody has this conversation in front of them. An answer that arrives meanwhile is not marked as new.
+    public var isInView = false { didSet { if isInView { markSeen() } } }
+    @ObservationIgnored public var onSeen: ((Int) -> Void)?
+    @ObservationIgnored private var seen = 0
+    private func markSeen() {
+        guard isInView, let id = conversationId, let newest = messages.last(where: { $0.role == .assistant })?.id, newest > seen else { return }
+        let before = seen
+        seen = newest
+        onSeen?(id)
+        Task { [weak self, service] in
+            do { try await service.see(message: newest, in: id) } catch { if self?.seen == newest { self?.seen = before } }
+        }
     }
 
     private typealias Sides = (files: [ChatFile]?, requests: [Approval]?)
@@ -150,7 +219,7 @@ public final class ChatModel {
         begin(text.isEmpty ? fallback : text, files: pending, approval: nil, isDraft: true)
     }
 
-    private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool) {
+    private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool, waited: Bool = false) {
         let keptDraft = draft, notice = isDraft ? about : nil
         if isDraft { draft = ""; pending = []; about = nil }
         problem = nil
@@ -158,7 +227,7 @@ public final class ChatModel {
         let start = ChatTurn(question: text)
         live = start
         turn = start
-        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice)
+        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice, hasWaited: waited)
         turnKey = message.turn
         work = Task { [weak self] in
             await self?.run(message, files: files, notice: notice, restore: isDraft ? keptDraft : nil)
@@ -220,6 +289,7 @@ public final class ChatModel {
         let name = notice.map { (language == "de" ? "Rückfrage: " : "Question: ") + $0.betreff.prefix(80) } ?? "Chat \(time)"
         let created = try await service.createConversation(title: name)
         conversationId = created.id
+        room[created.id] = waiting
         title = created.title
         return created.id
     }
@@ -228,6 +298,14 @@ public final class ChatModel {
         live?.apply(event)
         writing.set(live?.reply ?? "", isComplete: { if case .answer = event { true } else { false } }())
         switch event {
+        case .saved:
+            waiting.removeAll { $0.state == .sending }
+            paint()
+        case .joined(let key, let id):
+            if let item = waiting.first(where: { $0.id.uuidString.lowercased() == key }) {
+                joined.append((id, item.text))
+                remove(item)
+            }
         case .text where turn?.reply.isEmpty == false && turn?.phase == .writing:
             break
         case .thought where turn?.phase == live?.phase:
@@ -257,6 +335,7 @@ public final class ChatModel {
         live = nil
         turn = nil
         turnKey = nil
+        joined = []
         writing.clear()
     }
 
@@ -279,6 +358,8 @@ public final class ChatModel {
     public func stop() {
         guard let id = conversationId, isBusy else { return }
         let key = turnKey, service = service
+        // After a stop nothing goes out by itself any more. What was handed over is looked up once more.
+        waiting = waiting.map { var item = $0; if item.state != .sending { item.state = item.state == .adding ? .sending : .held }; return item }
         // Lukas answers a stop with a last sentence. The open line stays, so that it arrives.
         Task { try? await service.stop(conversation: id, turn: key) }
     }
@@ -350,8 +431,8 @@ public final class ChatModel {
             approvals = approvals.map { $0.id == saved.id ? saved : $0 }
             if decision != .deny {
                 granted.append(approval)
-                continueWaiting()
             }
+            continueWaiting()
         } catch {
             problem = .decisionFailed
             if let id = conversationId { await refreshApprovals(id) }
@@ -365,7 +446,12 @@ public final class ChatModel {
             isBackFromBrowser = false
             return begin(language == "de" ? "Ich bin im Browser fertig." : "I'm done in the browser.", files: [], approval: nil, isDraft: false)
         }
-        guard !granted.isEmpty else { return }
+        waiting = WaitingMessage.settle(waiting, with: messages, isOver: true)
+        guard !granted.isEmpty else {
+            // What Lukas asks comes first.
+            if problem == nil, openApprovals.isEmpty, clarification == nil, handover == nil, let next = waiting.first, next.state == .waiting { begin(next, byItself: true) }
+            return
+        }
         let next = granted.removeFirst()
         let action = ToolLabels.label(next.tool, .request, language: language)
         begin(language == "de" ? "Freigabe #\(next.id) erteilt: \(action)" : "Approval #\(next.id) granted: \(action)", files: [], approval: next, isDraft: false)
@@ -433,7 +519,12 @@ public final class InboxModel {
         notices.filter(\.isOpen).sorted { ($0.dringend ? 0 : 1, $1.createdAt) < ($1.dringend ? 0 : 1, $0.createdAt) }
     }
     public var decided: [Approval] { approvals.filter { !$0.isOpen } }
-    public var count: Int { openApprovals.count + openNotices.count }
+    /// What Lukas asks or tells, without the daily reports.
+    public var messages: [Notice] { openNotices.filter { $0.report == nil } }
+    /// The unread daily reports, newest day first.
+    public var reports: [Notice] { openNotices.filter { $0.report != nil }.sorted { ($0.report?.day ?? "") > ($1.report?.day ?? "") } }
+    /// What waits for a person. A quiet daily report waits for nobody.
+    public var count: Int { openApprovals.count + messages.count + reports.count { ($0.report?.toCheck ?? 0) > 0 } }
 
     public func load() async {
         do {
@@ -453,6 +544,10 @@ public final class InboxModel {
     }
     public func markRead(_ notice: Notice) async {
         await act("n\(notice.id)") { try await $0.markRead(notice: notice.id) }
+    }
+    public func markReportsRead() async {
+        let all = reports.map(\.id)
+        await act("reports") { service in for id in all { try await service.markRead(notice: id) }; return true }
     }
 
     @discardableResult

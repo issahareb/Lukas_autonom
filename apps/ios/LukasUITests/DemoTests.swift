@@ -54,8 +54,14 @@ final class DemoTests: XCTestCase {
 
     /// A finger reaches it: on the screen and not behind the floating bar.
     private func isReachable(_ element: XCUIElement) -> Bool {
-        let bar = app.buttons["tab-inbox"]
+        let bar = app.buttons["tab-tools"]
         return element.isHittableAtRest && (!bar.exists || element.frame.maxY <= bar.frame.minY)
+    }
+
+    /// Everything without a place of its own in the bar opens from the tools.
+    private func open(_ tool: String) {
+        find(app.buttons["tab-tools"]).tap()
+        find(app.buttons["tool-" + tool]).tap()
     }
 
     private func scrollTo(_ element: XCUIElement) {
@@ -101,14 +107,31 @@ final class DemoTests: XCTestCase {
     /// Through his face into his brain, to one thought, and back out.
     func testBrain() {
         enterDemo()
-        find(app.buttons["tab-lukas"]).tap()
+        open("lukas")
         let brain = find(app.buttons["brain"])
         keep("46-lukas-with-brain")
         brain.tap()
         let search = find(app.buttons["search-brain"], 60)
+        // Below the brain lies what he knows, by categories. Scrolling brings the list up over it.
+        let row = find(app.buttons["thought"].firstMatch)
+        let field = find(app.textFields["brain-search"])
         keep("47-brain")
-        search.tap()
-        let field = find(app.searchFields.firstMatch)
+        // Close to a cell and into it: still sharp, and there is more to see.
+        for step in ["47b-closer", "47c-into-a-cell"] {
+            app.pinch(withScale: 6, velocity: 5)
+            Thread.sleep(forTimeInterval: 2)
+            keep(step)
+        }
+        for _ in 0..<2 { app.pinch(withScale: 0.15, velocity: -5) }
+        Thread.sleep(forTimeInterval: 1)
+        let low = field.frame.minY
+        row.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThan(field.frame.minY, low - 100, "the list moves up")
+        keep("47a-memories")
+        field.swipeDown()
+        Thread.sleep(forTimeInterval: 1)
+        if search.isHittable { search.tap() }
         field.enter(t("Bakery", "Bäckerei"))
         // The page behind the search has rows of its own, so the row is found by its name.
         find(app.buttons.matching(NSPredicate(format: "identifier == 'thought' AND label CONTAINS[c] %@", t("Bakery", "Bäckerei"))).firstMatch).tap()
@@ -213,7 +236,7 @@ final class DemoTests: XCTestCase {
 
     func testInboxAndEmergencyStop() {
         enterDemo()
-        find(app.buttons["tab-inbox"]).tap()
+        open("inbox")
         _ = find(app.buttons["allow"].firstMatch)
         keep("08-inbox")
         let question = app.buttons[t("Ask about this", "Rückfrage")].firstMatch
@@ -226,7 +249,20 @@ final class DemoTests: XCTestCase {
         suggestion.tap()
         _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch, 30)
         keep("11-notice-answer")
-        app.buttons["tab-lukas"].tap()
+        open("inbox")
+        // Reports: a line per day, the numbers behind it, and all of them read at once.
+        let report = app.buttons["report"].firstMatch
+        scrollTo(report)
+        keep("11a-reports")
+        report.tap()
+        let read = find(app.buttons[t("Mark as read", "Gelesen")].firstMatch)
+        keep("11b-report")
+        read.tap()
+        let all = app.buttons["reports-read"]
+        scrollTo(all)
+        all.tap()
+        XCTAssertTrue(all.waitForNonExistence(timeout: 15), "the read reports leave the inbox")
+        open("lukas")
         let stop = find(app.buttons["emergency-stop"])
         keep("12-lukas")
         stop.tap()
@@ -238,6 +274,7 @@ final class DemoTests: XCTestCase {
         scrollTo(app.buttons[t("Balance topped up?", "Guthaben aufgeladen?")].firstMatch)
         app.swipeUp(velocity: .slow)
         keep("16-today")
+        open("settings")
         let leave = app.buttons["leave"]
         scrollTo(leave)
         keep("14-settings")
@@ -249,7 +286,7 @@ final class DemoTests: XCTestCase {
     /// He takes on a chosen colour everywhere, and it survives a new start of the app.
     func testColour() {
         enterDemo()
-        find(app.buttons["tab-lukas"]).tap()
+        open("settings")
         let row = app.descendants(matching: .any)["colour"].firstMatch
         // The list builds its rows as they come near the screen.
         scrollTo(row)
@@ -261,29 +298,86 @@ final class DemoTests: XCTestCase {
         keep("17-colour")
         app.navigationBars.buttons.firstMatch.tap()
         _ = find(row)
-        for _ in 0..<4 { app.swipeDown() }
+        open("lukas")
+        _ = find(app.buttons["brain"])
         keep("18-colour-lukas")
-        app.buttons["tab-chat"].tap()
+        app.buttons["tab-home"].tap()
         keep("19-colour-chat")
         app.terminate()
         app.launchArguments.removeAll { $0 == "-LukasStartFresh" }
         app.launch()
-        find(app.buttons["tab-lukas"]).tap()
+        open("settings")
         let again = app.descendants(matching: .any)["colour"].firstMatch
         scrollTo(again)
         again.tap()
         XCTAssertTrue(find(app.buttons["colour-" + t("Coral", "Koralle")]).isSelected)
     }
 
+    /// The side bar: conversations by age, search, settings, and home leads to a new chat.
     func testConversationList() {
         enterDemo()
         find(app.buttons["conversations"]).tap()
         // The empty chat behind the list offers the same question, so the row is found by its name.
         let row = find(app.buttons.matching(NSPredicate(format: "identifier == 'conversation' AND label CONTAINS %@", t("How much revenue", "Wie viel Umsatz"))).firstMatch)
         keep("15-conversations")
-        row.tap()
-        _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch)
-        XCTAssertFalse(app.navigationBars[t("Conversations", "Gespräche")].exists)
+        let search = find(app.textFields["search-conversations"])
+        search.enter("xyz")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 15), "the search leaves out what does not fit")
+        search.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 3))
+        find(row).tap()
+        let copy = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch)
+        XCTAssertTrue(app.buttons["close-conversations"].waitForNonExistence(timeout: 15), "the side bar closes")
+        // Away and back it is the same chat. Home a second time is the start.
+        app.buttons["tab-goals"].tap()
+        _ = find(app.buttons["goal"].firstMatch)
+        app.buttons["tab-home"].tap()
+        XCTAssertTrue(copy.waitForExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 1)
+        app.buttons["tab-home"].tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 15), "home leads to the start")
+        app.buttons["conversations"].tap()
+        find(app.buttons["open-settings"]).tap()
+        _ = find(app.descendants(matching: .any)["colour"].firstMatch)
+        keep("15a-settings")
+    }
+
+    /// Goals: one waits for a decision, a new one is set, and "/" offers the same in the chat.
+    func testGoalsToolsAndCommands() {
+        enterDemo()
+        find(app.buttons["tab-goals"]).tap()
+        find(app.buttons["goal"].firstMatch).tap()
+        let reached = find(app.buttons["goal-reached"])
+        keep("70-goal")
+        reached.tap()
+        XCTAssertTrue(reached.waitForNonExistence(timeout: 15))
+        app.navigationBars.buttons.firstMatch.tap()
+        find(app.buttons["new-goal"]).tap()
+        find(app.descendants(matching: .any)["goal-title"].firstMatch).enter(t("Test trading strategies", "Handelsstrategien testen"))
+        keep("71-new-goal")
+        find(app.buttons["save-goal"]).tap()
+        let mine = find(app.buttons.matching(NSPredicate(format: "identifier == 'goal' AND label CONTAINS %@", t("Test trading", "Handelsstrategien"))).firstMatch)
+        keep("72-goals")
+        scrollTo(mine)
+        mine.tap()
+        find(app.buttons["run-goal"]).tap()
+        _ = find(app.descendants(matching: .any)["goal-report"].firstMatch, 30)
+        keep("73-report")
+
+        find(app.buttons["tab-tools"]).tap()
+        _ = find(app.buttons["tool-studio"])
+        keep("74-tools")
+        app.buttons["tool-studio"].tap()
+        XCTAssertTrue(app.buttons["tool-studio"].waitForNonExistence(timeout: 15), "the menu closes with the choice")
+        keep("75-studio")
+
+        app.buttons["tab-home"].tap()
+        let field = find(app.descendants(matching: .any)["message"].firstMatch)
+        field.enter("/")
+        let command = find(app.buttons["command-goal"])
+        keep("76-commands")
+        command.tap()
+        XCTAssertEqual((field.value as? String)?.trimmingCharacters(in: .whitespaces), t("/goal", "/ziel"))
+        XCTAssertTrue(command.waitForNonExistence(timeout: 15))
     }
 
     /// Apple's own check: contrast, text sizes, touch areas and labels.
@@ -296,7 +390,7 @@ final class DemoTests: XCTestCase {
         try audit([.sufficientElementDescription, .hitRegion, .elementDetection])
         enterDemo()
         try audit([.sufficientElementDescription, .elementDetection])
-        app.buttons["tab-inbox"].tap()
+        open("inbox")
         _ = find(app.buttons["allow"].firstMatch)
         try audit([.sufficientElementDescription, .elementDetection])
     }

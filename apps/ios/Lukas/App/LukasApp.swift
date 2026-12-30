@@ -72,44 +72,74 @@ struct RootView: View {
     private var isCovered: Bool { app.isLocked || (app.locksWithFaceID && phase != .active) }
 }
 
-/// The three pages lie side by side, so one always sees where one goes. Each is built on the first visit and
-/// keeps its state. The bar belongs to none of them and stays.
+/// Home, goals and tools lie side by side, so one always sees where one goes. Each page is built on the first
+/// visit and keeps its state. The bar belongs to none of them and stays.
 struct Pages: View {
     @Environment(AppState.self) private var app
+    @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var shown = AppState.Tab.chat
-    @State private var visited: Set<AppState.Tab> = [.chat]
-    private static let order: [AppState.Tab] = [.chat, .inbox, .lukas]
+    @State private var visited: [AppState.Tab] = [.chat]
 
     var body: some View {
         GeometryReader { space in
             let width = space.size.width + space.safeAreaInsets.leading + space.safeAreaInsets.trailing
             ZStack {
-                ForEach(Self.order, id: \.self) { tab in
-                    if visited.contains(tab) {
-                        let away = CGFloat(Self.order.firstIndex(of: tab)! - Self.order.firstIndex(of: shown)!)
-                        page(tab)
-                            .offset(x: still ? 0 : away * width).opacity(still && away != 0 ? 0 : 1)
-                            .allowsHitTesting(away == 0).accessibilityHidden(away != 0)
-                    }
+                ForEach(visited, id: \.self) { tab in
+                    let away = CGFloat(tab.place - shown.place), isOpen = tab == shown
+                    page(tab)
+                        // Two tools share one place. There the new one comes up over the old one.
+                        .offset(x: still ? 0 : away * width).opacity(isOpen || (away != 0 && !still) ? 1 : 0)
+                        .allowsHitTesting(isOpen).accessibilityHidden(!isOpen || app.showsChats)
                 }
             }
+            .offset(x: app.showsChats && !still ? -width * 0.22 : 0)
         }
-        .overlay(alignment: .bottom) { GlassBar().padding(.bottom, 2) }
-        .onAppear { visited.insert(app.tab); shown = app.tab }
+        .overlay {
+            if app.showsTools {
+                Color.paper.opacity(0.55).ignoresSafeArea().contentShape(.rect).onTapGesture { closeTools() }
+                    .transition(.opacity).accessibilityLabel(t("Close the tools", "Werkzeuge schließen")).accessibilityAddTraits(.isButton)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 10) {
+                if app.showsTools { ToolMenu().transition(still ? .opacity : .scale(scale: 0.55, anchor: .bottomTrailing).combined(with: .opacity)) }
+                GlassBar()
+            }
+            .padding(.bottom, 2).accessibilityHidden(app.showsChats)
+        }
+        .overlay { ChatSidebar() }
+        .onAppear { if !visited.contains(app.tab) { visited.append(app.tab) }; shown = app.tab }
         .onChange(of: app.tab) { _, tab in
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             // A new page is built beside the open one first. Then both move.
-            visited.insert(tab)
+            if !visited.contains(tab) { visited.append(tab) }
             Task { withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)) { shown = app.tab } }
         }
+        .animation(.smooth(duration: 0.3), value: app.showsTools)
+        // Where he works and what is new: often while somebody looks at the list or he works, else now and then.
+        .task(id: Watch(isActive: phase == .active, isOpen: app.showsChats)) {
+            guard phase == .active else { return }
+            while !Task.isCancelled {
+                await app.conversations?.load()
+                try? await Task.sleep(for: .seconds(app.showsChats ? 3 : app.conversations?.isWorking == true ? 8 : 60))
+            }
+        }
+        .onChange(of: app.chat?.isBusy) { Task { await app.conversations?.load() } }
     }
+
+    private struct Watch: Equatable { let isActive: Bool; let isOpen: Bool }
+    private func closeTools() { withAnimation(.smooth(duration: 0.25)) { app.showsTools = false } }
 
     @ViewBuilder private func page(_ tab: AppState.Tab) -> some View {
         switch tab {
         case .chat: ChatScreen()
-        case .inbox: if app.isHosted { MemoryView() } else { InboxView() }
+        case .goals: if app.isHosted { MemoryView(part: .jobs) } else { GoalsView() }
+        case .inbox: InboxView()
+        case .memory: MemoryView(part: .facts)
         case .lukas: HomeView()
+        case .settings: SettingsView()
+        case .web: ServerPage()
         }
     }
 }
