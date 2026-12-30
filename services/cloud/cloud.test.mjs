@@ -631,6 +631,16 @@ test("somebody who asks too often waits", async () => {
   assert.match((await visitor.ask("POST", "/cloud/sign-in/email", { email: "x@example.com" }, { "accept-language": "en-GB" })).data.error, /^Too many requests/);
 });
 
+test("no route is without a limit, not even the health check, and an IPv6 block counts as one", async () => {
+  const knock = async (address, route) => { const response = await fetch(base + route, { headers: { "x-real-ip": address } }); await response.arrayBuffer(); return response; };
+  const seen = [];
+  for (let i = 0; i < 901; i += 53) seen.push(...await Promise.all(Array.from({ length: Math.min(53, 901 - i) }, (_, n) => knock(`2001:db8:1::${(i + n).toString(16)}`, "/healthz").then((response) => response.status))));
+  assert.deepEqual([seen.filter((status) => status === 200).length, seen.filter((status) => status === 429).length], [900, 1]);
+  const refused = await knock("2001:db8:1::ffff", "/cloud/account");
+  assert.deepEqual([refused.status, refused.headers.get("cache-control")], [429, "no-store"]);
+  assert.equal((await knock("2001:db8:2::1", "/healthz")).status, 200, "somebody else is not affected");
+});
+
 test("the mail carries the code, in the language of the person", async () => {
   let mail = "";
   const server = net.createServer((socket) => {
