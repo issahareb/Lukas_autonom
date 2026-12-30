@@ -49,7 +49,6 @@ struct WelcomeStage: View {
         .ignoresSafeArea(.keyboard)
         .foregroundStyle(.onStage)
         // The app is already behind it when he goes there.
-        // The app is already behind it when he goes there.
         .allowsHitTesting(app.service == nil || app.isMeeting)
         .task { await introduce() }
         .onChange(of: watches) { _, watches in
