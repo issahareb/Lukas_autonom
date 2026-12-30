@@ -14,6 +14,7 @@ struct Composer: View {
     let open: (ChatFile) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var picksModel = false
+    @State private var searches = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
     @State private var takesPhoto = false
@@ -42,6 +43,9 @@ struct Composer: View {
         .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
+        .sheet(isPresented: $searches) {
+            GoogleSheet(service: chat.service, text: chat.draft.isEmpty ? chat.messages.last { $0.role == .user }?.content ?? "" : chat.draft)
+        }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
@@ -60,11 +64,13 @@ struct Composer: View {
                 Button { takesPhoto = true } label: { Label(t("Camera", "Kamera"), systemImage: "camera") }
             }
             Button { picksFiles = true } label: { Label(t("Files", "Dateien"), systemImage: "doc") }
+            Divider()
+            Button { searches = true } label: { Label(t("Search with Google", "Mit Google suchen"), systemImage: "globe") }.accessibilityIdentifier("google")
         } label: {
             Image(systemName: "plus").font(.title3.weight(.medium)).frame(width: 44, height: 44).contentShape(.circle)
         }
         .foregroundStyle(.ink).disabled(chat.isBusy || chat.isUploading || chat.pending.count >= 5)
-        .accessibilityLabel(t("Attach a file", "Datei anhängen"))
+        .accessibilityLabel(t("Add a file or search with Google", "Datei anhängen oder mit Google suchen")).accessibilityIdentifier("add")
     }
 
     /// Nothing to send: the same button starts a conversation by voice.

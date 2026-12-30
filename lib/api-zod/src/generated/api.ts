@@ -790,6 +790,27 @@ export const GetPluginUseResponse = zod.object({
 
 
 /**
+ * @summary Whether a person may search with Google from here. Asks nobody outside.
+ */
+export const GetGoogleRightsResponse = zod.unknown()
+
+
+/**
+ * @summary Let Google answer one question. The answer is neither stored nor logged and never reaches Lukas.
+ */
+export const researchWithGoogleBodyFrageMax = 2000;
+
+export const researchWithGoogleBodySpracheDefault = `de`;
+
+export const ResearchWithGoogleBody = zod.object({
+  "frage": zod.string().min(1).max(researchWithGoogleBodyFrageMax).describe('At most 300 characters after joining white space. Keys, passwords and internal addresses are refused.'),
+  "sprache": zod.enum(['de', 'en']).default(researchWithGoogleBodySpracheDefault)
+})
+
+export const ResearchWithGoogleResponse = zod.unknown()
+
+
+/**
  * @summary See the page Lukas has open. Pictures are neither stored nor logged.
  */
 export const watchBrowserBodySitzungMax = 200;

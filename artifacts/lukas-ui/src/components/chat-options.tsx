@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { Brain, Camera, Check, ChevronDown, ChevronRight, File as FileIcon, ImageIcon, Loader2, Plug, Plus, Search, Sparkles } from "lucide-react";
+import { Brain, Camera, Check, ChevronDown, ChevronRight, File as FileIcon, Globe, ImageIcon, Loader2, Plug, Plus, Search, Sparkles } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { GoogleSearch } from "@/components/google-search";
 import { Switch } from "@/components/ui/switch";
 import { AI_LOGO_PATHS, AiLogo } from "@/components/ai-logo";
 import type { Provider } from "@/components/model-selection";
@@ -206,8 +207,13 @@ export function ModelMenu({ choice, onChange, used, disabled, planDraft }: {
 
 type Plugin = { id: number; name: string; status: string; enabled: boolean };
 
-export function PlusMenu({ onFiles, disabled }: { onFiles: (files: FileList | null) => Promise<void> | void; disabled?: boolean }) {
+export function PlusMenu({ onFiles, search, disabled }: {
+  onFiles: (files: FileList | null) => Promise<void> | void;
+  /** What a search with Google starts with. */ search: () => string;
+  disabled?: boolean;
+}) {
   const t = useT();
+  const [google, setGoogle] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [plugins, setPlugins] = useState<Plugin[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -259,6 +265,9 @@ export function PlusMenu({ onFiles, disabled }: { onFiles: (files: FileList | nu
           {entry(media, ImageIcon, t("Photos and videos"), t("From your gallery or computer"))}
           {touch && entry(camera, Camera, t("Camera"), t("Take a photo now"))}
           {entry(files, FileIcon, t("Files"), t("PDF, text and other documents, up to 20 MB each"))}
+          <button type="button" className="chat-menue-wahl" onClick={() => { setOpen(false); setGoogle(search()); }}>
+            <span className="chat-menue-zeichen"><Globe size={17} aria-hidden="true" /></span><span><strong>{t("Search with Google")}</strong><small>{t("Opens in your browser")}</small></span>
+          </button>
           <h3>{t("Plugins")}</h3>
           {!plugins && !failed && <p className="chat-menue-text" role="status"><Loader2 size={14} className="animate-spin" /> {t("Loading …")}</p>}
           {failed && <p role="alert" className="chat-menue-text">{t("Could not load or change plugins. Please try again.")}</p>}
@@ -273,6 +282,7 @@ export function PlusMenu({ onFiles, disabled }: { onFiles: (files: FileList | nu
           <Link href="/plugins" className="chat-menue-link">{t("Manage plugins")}<ChevronRight size={15} aria-hidden="true" /></Link>
         </PopoverContent>
       </Popover>
+      {google !== null && <GoogleSearch start={google} onClose={() => setGoogle(null)} />}
     </>
   );
 }

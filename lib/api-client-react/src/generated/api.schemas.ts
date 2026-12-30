@@ -1291,6 +1291,24 @@ export type GetPluginUse200 = {
   ready: GetPluginUse200ReadyItem[];
 };
 
+export type ResearchWithGoogleBodySprache = typeof ResearchWithGoogleBodySprache[keyof typeof ResearchWithGoogleBodySprache];
+
+
+export const ResearchWithGoogleBodySprache = {
+  de: 'de',
+  en: 'en',
+} as const;
+
+export type ResearchWithGoogleBody = {
+  /**
+     * At most 300 characters after joining white space. Keys, passwords and internal addresses are refused.
+     * @minLength 1
+     * @maxLength 2000
+     */
+  frage: string;
+  sprache?: ResearchWithGoogleBodySprache;
+};
+
 export type WatchBrowserBody = {
   /**
      * @minLength 1

@@ -394,6 +394,16 @@ export const routesBrowserViewMessages = {
   unavailable: "Der Browser antwortet gerade nicht.",
 } as const;
 
+export const routesGoogleResearchMessages = {
+  invalid: "Dieser Text kann so nicht an Google gehen. Es dürfen keine Schlüssel, Passwörter oder internen Adressen darin stehen.",
+  running: "Eine Google-Recherche läuft schon. Warte bitte kurz.",
+  off: "Die Google-Recherche ist hier nicht eingeschaltet.",
+  stopped: "Der Not-Stopp ist aktiv. Es geht gerade nichts nach außen.",
+  busy: "Google nimmt gerade keine weiteren Anfragen an. Versuche es später noch einmal.",
+  refused: "Google hat die Anfrage nicht beantwortet.",
+  unclear: "Von Google kam keine Antwort. Ob die Anfrage berechnet wird, ist unklar, deshalb wird sie nicht von selbst wiederholt.",
+} as const;
+
 export const libBrowserMessages = {
   startContainerBrowserContainerDoesNotStart: (value0: string) => `Browser-Container startet nicht: ${value0}`,
   startContainerBrowserCannotStartedAfterInstallation: "Der Browser lässt sich nach der Installation nicht starten:\n",

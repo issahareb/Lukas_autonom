@@ -1,0 +1,17 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.google-fenster { width: calc(100% - 24px); max-height: calc(100dvh - 32px); overflow-y: auto; border-color: var(--hd-line); border-radius: 24px; background: var(--hd-raised); color: var(--hd-ink); }
+.google-fenster textarea { width: 100%; min-height: 60px; padding: 14px 16px; resize: none; field-sizing: content; border: 1px solid var(--hd-line); border-radius: 18px; background: var(--hd-sunken); font-size: 16px; line-height: 1.45; color: inherit; }
+.google-knoepfe { display: flex; flex-wrap: wrap; gap: 10px; }
+.google-knoepfe > * { display: inline-flex; flex: 1 1 190px; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 18px; border-radius: 999px; font-size: 15px; font-weight: 600; }
+.google-los { background: var(--hd-ink); color: var(--hd-raised); }
+.google-ruhig { border: 1px solid var(--hd-line); background: transparent; color: inherit; }
+.google-knoepfe > :disabled { opacity: .45; }
+.google-hinweis { padding: 10px 14px; border-radius: 14px; background: var(--hd-sunken); font-size: 13.5px; line-height: 1.5; }
+.google-klein { font-size: 12.5px; line-height: 1.5; color: var(--hd-muted); }
+.google-antwort { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--hd-line); }
+.google-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; }
+.google-antwort h3 { font-size: 13px; font-weight: 600; color: var(--hd-muted); }
+.google-antwort ol { display: grid; gap: 4px; padding-left: 20px; list-style: decimal; font-size: 14px; }
+.google-antwort li a { display: inline-block; padding: 4px 0; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 2px; }
+.google-antwort iframe { width: 100%; height: 96px; border: 0; border-radius: 14px; background: #fff; }

@@ -72,6 +72,7 @@ try {
     page.setDefaultTimeout(15000);
     page.on("pageerror", (error) => pageErrors.push(error.message));
     let newContact;
+    const researched = [], outside = [];
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       const method = route.request().method();
@@ -105,6 +106,8 @@ try {
       else if (path === "/api/lukas/sms") body = { bereit: false, sms: [] };
       else if (path === "/api/lukas/notstopp") body = { aktiv: false, grund: "", geaendertAt: null, startsperre: null };
       else if (path === "/api/lukas/aktionen") body = [];
+      else if (path === "/api/lukas/google" && method === "GET") body = { open: true, research: true };
+      else if (path === "/api/lukas/google") { researched.push(route.request().postDataJSON()); body = { text: "Der Beispielpark öffnet täglich um neun Uhr.", sources: [{ title: "beispielpark.example", url: "https://beispielpark.example/zeiten" }], searched: true, suggestions: '<script>parent.document.title="fremd"</script><a href="https://www.google.com/search?q=park">Park Öffnungszeiten</a>' }; }
       else if (path === "/api/lukas/wartet") body = { freigaben: [], meldungen: [], gesamt: { freigaben: 0, meldungen: 0 } };
       else if (path === "/api/anthropic/conversations" && method === "GET") body = conversations;
       else if (path === "/api/anthropic/conversations" && method === "POST") body = { id: 3, title: "Neues Gespräch", createdAt: now, updatedAt: now };
@@ -116,7 +119,7 @@ try {
       else { unexpected.push(method + " " + path); body = {}; }
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     });
-    await page.route(url => new URL(url).origin !== origin, route => route.abort());
+    await context.route(url => new URL(url).origin !== origin, route => { outside.push(route.request().url()); return route.abort(); });
     await page.goto(origin);
     await page.getByText(status.obsession, { exact: true }).waitFor();
     await page.evaluate(() => document.fonts.ready);
@@ -248,6 +251,33 @@ try {
       assert.ok(shortComposer.y + shortComposer.height <= 430, "Composer stays visible in a keyboard-sized viewport");
       await page.setViewportSize({ width, height });
     }
+    // Searching with Google: only the text the person sees leaves, and only after a tap.
+    await input.fill("Wann öffnet der Beispielpark?");
+    await page.getByTestId("button-attach").click();
+    await page.getByRole("button", { name: /^Mit Google suchen/ }).click();
+    const google = page.getByRole("dialog", { name: "Mit Google suchen" }), text = google.getByRole("textbox", { name: "Suchtext" });
+    assert.equal(await text.inputValue(), "Wann öffnet der Beispielpark?");
+    await text.fill("Passwort: hund123");
+    await google.getByRole("alert").getByText(/Passwort oder Schlüssel/).waitFor();
+    assert.equal(await google.getByRole("button", { name: "In Google öffnen" }).isDisabled(), true, "A password does not go to Google");
+    await text.fill("Beispielpark Öffnungszeiten");
+    const way = google.getByRole("link", { name: "In Google öffnen" });
+    assert.deepEqual([await way.getAttribute("href"), await way.getAttribute("rel"), await way.getAttribute("target")], ["https://www.google.com/search?q=Beispielpark+%C3%96ffnungszeiten", "noopener noreferrer", "_blank"]);
+    assert.equal(researched.length + outside.filter(url => !new URL(url).hostname.startsWith("fonts.")).length, 0, "Nothing goes out before a tap");
+    if (name === "mobil") await screenshot(page, "google-" + name);
+    await google.getByRole("button", { name: "Mit Google recherchieren" }).click();
+    await google.getByRole("link", { name: "beispielpark.example" }).waitFor();
+    assert.deepEqual(researched, [{ frage: "Beispielpark Öffnungszeiten", sprache: "de" }]);
+    await noOverflow(page, "Google " + name);
+    const pane = await google.boundingBox();
+    assert.ok(pane.x >= 0 && pane.x + pane.width <= width && pane.y >= 0 && pane.y + pane.height <= height, "The window fits the screen");
+    for (const button of await google.locator(".google-knoepfe > *").all()) assert.ok((await button.boundingBox()).height >= 44, "Can be tapped");
+    if (name === "desktop" || name === "mobil") await screenshot(page, "google-antwort-" + name);
+    assert.notEqual(await page.title(), "fremd", "Google's piece of a page runs nothing");
+    await page.keyboard.press("Escape");
+    await google.waitFor({ state: "hidden" });
+    assert.equal(await page.getByText("Der Beispielpark öffnet täglich um neun Uhr.").count(), 0, "The answer does not enter the conversation");
+    assert.equal(sent, 0, "Lukas gets nothing");
     await input.fill("");
     if (name === "desktop" || name === "mobil") await screenshot(page, "chat-" + name);
     assert.equal(await page.getByRole("button", { name: "Nachricht kopieren", exact: true }).count(), messages.length);

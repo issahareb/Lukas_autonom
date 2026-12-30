@@ -53,6 +53,13 @@ public protocol LukasService: Sendable {
     func takeBrowser(_ session: String, width: Double, height: Double) async throws -> BrowserView
     func returnBrowser(_ session: String) async throws
     func operateBrowser(_ session: String, _ inputs: [BrowserInput]) async throws -> BrowserView
+
+    /// Whether a person may take a text to Google from here. An installation that works only locally says no.
+    func opensGoogle() async throws -> Bool
+}
+
+extension LukasService {
+    public func opensGoogle() async throws -> Bool { true }
 }
 
 /// A Lukas without a browser of his own.

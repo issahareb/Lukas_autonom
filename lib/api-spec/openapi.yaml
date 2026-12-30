@@ -1004,6 +1004,41 @@ paths:
                     items: { type: string, enum: [github, mail, phone, browser] }
         "401": { description: "Sign-in required" }
         "503": { description: "Use not readable" }
+  /lukas/google:
+    get:
+      operationId: getGoogleRights
+      tags: [lukas]
+      summary: "Whether a person may search with Google from here. Asks nobody outside."
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: "open (the own browser may open Google) and research (Google may answer here)" }
+        "401": { description: "Sign-in required" }
+    post:
+      operationId: researchWithGoogle
+      tags: [lukas]
+      summary: "Let Google answer one question. The answer is neither stored nor logged and never reaches Lukas."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [frage]
+              properties:
+                frage: { type: string, minLength: 1, maxLength: 2000, description: "At most 300 characters after joining white space. Keys, passwords and internal addresses are refused." }
+                sprache: { type: string, enum: [de, en], default: de }
+      responses:
+        "200": { description: "The answer with its sources and Google's search suggestions" }
+        "400": { description: "Invalid question" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "Switched off" }
+        "409": { description: "Emergency stop, or another research is running" }
+        "429": { description: "Google is busy" }
+        "502": { description: "Google refused or did not answer. Without an answer it may have been billed." }
   /lukas/browser/sicht:
     post:
       operationId: watchBrowser

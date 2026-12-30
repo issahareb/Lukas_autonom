@@ -170,6 +170,12 @@ public final class HTTPLukas: LukasService {
 
     // MARK: Conversations
 
+    public func opensGoogle() async throws -> Bool {
+        struct Rights: Decodable { var open: Bool }
+        // An older server, and the hosted one, have no such rule.
+        do { let rights: Rights = try await get("/lukas/google"); return rights.open } catch LukasError.server(status: 404, message: _) { return true }
+    }
+
     public func conversations() async throws -> [Conversation] { try await get("/anthropic/conversations") }
 
     public func createConversation(title: String) async throws -> Conversation {

@@ -394,6 +394,16 @@ export const routesBrowserViewMessages = {
   unavailable: "The browser is not responding right now.",
 } as const;
 
+export const routesGoogleResearchMessages = {
+  invalid: "This text cannot go to Google like this. It must not contain keys, passwords or internal addresses.",
+  running: "A Google research is already running. Please wait a moment.",
+  off: "Google research is not switched on here.",
+  stopped: "The emergency stop is active. Nothing goes out right now.",
+  busy: "Google does not take more requests right now. Try again later.",
+  refused: "Google did not answer the request.",
+  unclear: "No answer came from Google. Whether the request is billed is unclear, so it is not repeated by itself.",
+} as const;
+
 export const libBrowserMessages = {
   startContainerBrowserContainerDoesNotStart: (value0: string) => `Browser container does not start: ${value0}`,
   startContainerBrowserCannotStartedAfterInstallation: "The browser cannot be started after installation:\n",

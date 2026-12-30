@@ -1157,7 +1157,7 @@ export default function Chat() {
                         onPaste={e => { const { files } = e.clipboardData; if (files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); void handleFiles(files); } }}
                         placeholder={t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={streaming || plan.busy} className="chat-input" />
                       <div className="chat-composer-controls">
-                        <PlusMenu onFiles={handleFiles} disabled={streaming || uploading} />
+                        <PlusMenu onFiles={handleFiles} search={() => input.trim() || allMessages.findLast(m => m.role === "user")?.content || ""} disabled={streaming || uploading} />
                         <ModelMenu planDraft={input} choice={choice} onChange={setChoice} used={usedModel} disabled={streaming} />
                         <span className="chat-composer-luft" />
                         <VoiceButton voice={voice} />

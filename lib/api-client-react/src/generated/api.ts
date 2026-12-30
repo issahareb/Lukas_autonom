@@ -169,6 +169,7 @@ import type {
   ReadPersonalPluginBody,
   RejectProposalBody,
   ReplyCorrection,
+  ResearchWithGoogleBody,
   ResetLukasPersoenlichBody,
   ReviewPersonalPluginBody,
   ReviewSmsHold200,
@@ -4749,6 +4750,195 @@ export function useGetPluginUse<TData = Awaited<ReturnType<typeof getPluginUse>>
 
 
 
+
+export const getGetGoogleRightsUrl = () => {
+
+
+
+
+  return `/api/lukas/google`
+}
+
+/**
+ * @summary Whether a person may search with Google from here. Asks nobody outside.
+ */
+export const getGoogleRights = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetGoogleRightsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetGoogleRightsQueryKey = () => {
+    return [
+    `/api/lukas/google`
+    ] as const;
+    }
+
+
+export const getGetGoogleRightsQueryOptions = <TData = Awaited<ReturnType<typeof getGoogleRights>>, TError = ErrorType<void>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoogleRights>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetGoogleRightsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getGoogleRights>>> = ({ signal }) => getGoogleRights({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getGoogleRights>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetGoogleRightsQueryResult = NonNullable<Awaited<ReturnType<typeof getGoogleRights>>>
+export type GetGoogleRightsQueryError = ErrorType<void>
+
+
+export function useGetGoogleRights<TData = Awaited<ReturnType<typeof getGoogleRights>>, TError = ErrorType<void>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoogleRights>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoogleRights>>,
+          TError,
+          Awaited<ReturnType<typeof getGoogleRights>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetGoogleRights<TData = Awaited<ReturnType<typeof getGoogleRights>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoogleRights>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoogleRights>>,
+          TError,
+          Awaited<ReturnType<typeof getGoogleRights>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetGoogleRights<TData = Awaited<ReturnType<typeof getGoogleRights>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoogleRights>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Whether a person may search with Google from here. Asks nobody outside.
+ */
+
+export function useGetGoogleRights<TData = Awaited<ReturnType<typeof getGoogleRights>>, TError = ErrorType<void>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getGoogleRights>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetGoogleRightsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getResearchWithGoogleUrl = () => {
+
+
+
+
+  return `/api/lukas/google`
+}
+
+/**
+ * @summary Let Google answer one question. The answer is neither stored nor logged and never reaches Lukas.
+ */
+export const researchWithGoogle = async (researchWithGoogleBody: ResearchWithGoogleBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getResearchWithGoogleUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(researchWithGoogleBody)
+  }
+);}
+
+
+
+
+
+export const getResearchWithGoogleMutationKey = () => ['researchWithGoogle'] as const;
+
+export const getResearchWithGoogleMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof researchWithGoogle>>, TError,ResearchWithGoogleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof researchWithGoogle>>, TError,ResearchWithGoogleMutationVariables, TContext> => {
+
+const mutationKey = getResearchWithGoogleMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof researchWithGoogle>>, ResearchWithGoogleMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  researchWithGoogle(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResearchWithGoogleMutationResult = NonNullable<Awaited<ReturnType<typeof researchWithGoogle>>>
+    export type ResearchWithGoogleMutationBody = BodyType<ResearchWithGoogleBody>
+    export type ResearchWithGoogleMutationError = ErrorType<void>
+    export type ResearchWithGoogleMutationVariables = {data: BodyType<ResearchWithGoogleBody>}
+
+    /**
+ * @summary Let Google answer one question. The answer is neither stored nor logged and never reaches Lukas.
+ */
+export const useResearchWithGoogle = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof researchWithGoogle>>, TError,ResearchWithGoogleMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof researchWithGoogle>>,
+        TError,
+        ResearchWithGoogleMutationVariables,
+        TContext
+      > => {
+      return useMutation(getResearchWithGoogleMutationOptions(options), queryClient);
+    }
 
 export const getWatchBrowserUrl = () => {
 

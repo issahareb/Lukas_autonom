@@ -25,6 +25,7 @@ import usageCardRouter from "./usage-card";
 import workBudgetRouter from "./work-budget";
 import promptSuggestionsRouter from "./prompt-suggestions";
 import browserViewRouter from "./browser-view";
+import googleResearchRouter from "./google-research";
 import walletRouter from "./wallet";
 
 import websiteAnalyticsRouter from "./website-analytics";
@@ -63,6 +64,7 @@ router.use(workBudgetRouter);
 router.use(usageCardRouter);
 router.use(promptSuggestionsRouter);
 router.use(browserViewRouter);
+router.use(googleResearchRouter);
 router.use(walletRouter);
 router.use(rueckrufRouter);
 router.use(phoneRouter);

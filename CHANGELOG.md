@@ -26,7 +26,11 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
   Jobs are planned in the chat, run on the server and have their own part of the week.
 - **Dependable web search with the key you already have.** With an OpenAI or a Claude key Lukas
   uses the search of that provider, about 0.01 USD per search plus tokens. `LUKAS_PROVIDER_SEARCH=off`
-  switches it off. See [Browser and search](docs/browser-without-vps.md).
+  switches it off. See [Web search](docs/web-search.md).
+- **Search with Google** in the plus menu of the dashboard and the iPhone app: you see and change the text,
+  then your own browser opens. On your own server "Research with Google" can be switched on as well.
+- **Cheaper web search.** One service after the other, at most one better search when the hits do not
+  fit, no second bill after silence. Lukas with an account takes the fee before a search is sent.
 
 ### Changed
 
