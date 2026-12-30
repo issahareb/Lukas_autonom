@@ -305,6 +305,8 @@ struct ReportView: View {
             }
         }
         .presentationDetents([.medium, .large])
+        // A half-high sheet has a glass surface. The page covers it, so nobody would see what it costs to draw.
+        .presentationBackground(Color.paper)
     }
 
     private var mail: URL? {
