@@ -28,7 +28,8 @@ in German and English, light and dark, and keeps a picture of every screen. Six 
 Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
 The head is a 3D model. `node apps/ios/scripts/head.mjs` builds it from the face of the dashboard,
-together with its still pictures and the app icon. `--preview <folder>` only draws it.
+together with its still pictures. `--preview <folder>` only draws it. The app icon is his face from edge
+to edge; `node apps/ios/scripts/icon.mjs` calculates it for the light, dark and tinted home screen.
 
 ## Connect
 

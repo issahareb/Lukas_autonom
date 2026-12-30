@@ -75,16 +75,4 @@ function smaller(bytes) {
 /** One picture for each expression: shown until the model is loaded, and where 3D graphics are missing. */
 export const still = (expression) => picture({ size: 512, expression });
 
-/** The icon of the app: the same head on lime, on dark and in shades of grey. */
-export function icon({ background, grey }) {
-  const data = picture({ size: 1024, expression: "happy", yaw: -0.12, pitch: 0.05, background, zoom: 0.92, middle: 7 });
-  if (!grey) return data;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1024;
-  const paint = canvas.getContext("2d");
-  paint.filter = "grayscale(1)";
-  paint.drawImage(renderer.domElement, 0, 0);
-  return png(canvas);
-}
-
 export const light = () => png(studio());

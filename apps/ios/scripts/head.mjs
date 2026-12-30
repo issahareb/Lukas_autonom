@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-// Builds the 3D model of Lukas' head, its light, the still pictures for phones without 3D graphics and
-// the app icons. Needs Playwright with Chromium:
+// Builds the 3D model of Lukas' head, its light and the still pictures for phones without 3D graphics.
+// The app icon has its own script, icon.mjs. Needs Playwright with Chromium:
 //   node apps/ios/scripts/head.mjs [--preview <folder>]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -44,13 +44,5 @@ if (preview) {
   save(model + "Lukas.usdz", file);
   save(model + "Studio.png", await page.evaluate(() => lukas.light()));
   for (const expression of Object.keys(faces)) save(`${model}Head-${expression}.png`, await page.evaluate((name) => lukas.still(name), expression));
-  const icons = path("../Lukas/Assets.xcassets/AppIcon.appiconset/");
-  // A screenshot has no alpha channel. The App Store refuses an icon with one.
-  const plain = await browser.newPage({ viewport: { width: 1024, height: 1024 } });
-  for (const [name, look] of Object.entries({ icon: { background: "#d2f36f" }, "icon-dark": { background: "#171815" }, "icon-tinted": { background: "#000000", grey: true } })) {
-    const data = await page.evaluate((look) => lukas.icon(look), look);
-    await plain.setContent(`<style>body{margin:0}img{display:block}</style><img src="data:image/png;base64,${data}">`);
-    await plain.screenshot({ path: `${icons}${name}.png` });
-  }
 }
 await browser.close();
