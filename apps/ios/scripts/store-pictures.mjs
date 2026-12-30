@@ -10,14 +10,17 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const [source, target] = process.argv.slice(2);
 if (!source || !target) { console.error("store-pictures.mjs <pictures> <target>"); process.exit(2); }
 
-/** Six pictures tell what the app is for. The order is the order in the store. */
+/**
+ * Six pictures tell what the app is for. The order is the order in the store. The app itself is shown
+ * as it is: only the stage, the frame and the headline are drawn here (App Review 2.3.3).
+ */
 const shots = [
-  { picture: "02-answer", back: "#d2f36f", ink: "#1d1e1b", de: "Frag nach. Mit Quelle.", en: "Ask. See the source." },
-  { picture: "04-approval", back: "#f3f3ee", ink: "#1d1e1b", de: "Erst fragen, dann senden", en: "He asks before he sends" },
-  { picture: "08-inbox", back: "#1d1e1b", ink: "#d2f36f", de: "Unterwegs entscheiden", en: "Decide on the go" },
-  { picture: "11-notice-answer", back: "#d2f36f", ink: "#1d1e1b", de: "Zu jeder Meldung nachfragen", en: "Question every notice" },
-  { picture: "07-plan", back: "#f3f3ee", ink: "#1d1e1b", de: "Pläne, die weitergehen", en: "Plans that go somewhere" },
-  { picture: "13-stopped", back: "#1d1e1b", ink: "#d2f36f", de: "Ein Druck, alles steht", en: "One tap stops everything" },
+  { picture: "02-answer", de: "Deine Zahlen, klar beantwortet.", en: "Your numbers, clearly answered." },
+  { picture: "04-approval", de: "Nichts geht raus ohne dein Ja.", en: "Nothing goes out without your yes." },
+  { picture: "08-inbox", de: "Jede Entscheidung an einem Ort.", en: "Every decision in one place." },
+  { picture: "07-plan", de: "Aus Zielen werden klare Schritte.", en: "Goals become clear steps." },
+  { picture: "11-notice-answer", de: "Zu jeder Meldung nachfragen.", en: "Ask about any notification." },
+  { picture: "13-stopped", de: "Not-Stopp, jederzeit zur Hand.", en: "Emergency stop, always at hand." },
 ];
 
 /** xcresulttool gives the files random names. manifest.json knows the names from the tests. */
@@ -35,14 +38,24 @@ const page = await browser.newPage({ viewport: { width: 1206, height: 2622 } });
 for (const [folder, language, store] of [["german", "de", "de-DE"], ["english", "en", "en-US"]]) {
   mkdirSync(join(target, store), { recursive: true });
   for (const [index, shot] of shots.entries()) {
+    // One light runs behind all six, so they belong together when the store shows them side by side.
     await page.setContent(`<!doctype html><style>
       @font-face { font-family: Manrope; font-weight: 200 800; src: url(data:font/woff2;base64,${font}) }
       * { margin: 0; box-sizing: border-box }
-      body { width: 1206px; height: 2622px; overflow: hidden; background: ${shot.back}; display: flex; flex-direction: column; align-items: center }
-      h1 { height: 560px; padding: 0 90px; display: grid; place-content: center; text-align: center; text-wrap: balance;
-           font: 800 118px/1.06 Manrope; letter-spacing: -0.035em; color: ${shot.ink} }
-      img { display: block; width: 1000px; border: 22px solid #0c0d0b; border-radius: 150px; box-shadow: 0 0 0 3px #4a4c45, 0 50px 110px rgb(0 0 0 / .28) }
-    </style><h1>${shot[language]}</h1><img src="${find(join(source, folder), shot.picture)}" alt="">`);
+      body { width: 1206px; height: 2622px; overflow: hidden; position: relative; background: #131411 }
+      .light { position: absolute; top: 0; left: ${-index * 1206}px; width: ${shots.length * 1206}px; height: 2622px;
+               background: radial-gradient(2300px 1500px at 24% 58%, rgb(154 180 72 / .30), transparent 70%),
+                           radial-gradient(2600px 1300px at 78% 40%, rgb(154 180 72 / .24), transparent 70%),
+                           linear-gradient(#1b1c18, #0e0f0c) }
+      h1 { position: absolute; left: 125px; right: 90px; top: 112px; height: 330px; display: flex; align-items: flex-end;
+           text-wrap: balance; font: 600 112px/1.1 Manrope; letter-spacing: -0.035em; color: #f6f6f0 }
+      .phone { position: absolute; left: 125px; top: 530px; width: 956px; padding: 8px; border-radius: 160px;
+               background: linear-gradient(135deg, #8f918a, #3a3b37 22%, #5d5f59 50%, #2b2c29 78%, #7b7d76);
+               box-shadow: 0 70px 160px rgb(0 0 0 / .6), 0 0 0 2px rgb(0 0 0 / .5) }
+      .bezel { padding: 18px; border-radius: 152px; background: #050504 }
+      img { display: block; width: 100%; border-radius: 134px }
+    </style><div class="light"></div><h1>${shot[language]}</h1>
+    <div class="phone"><div class="bezel"><img src="${find(join(source, folder), shot.picture)}" alt=""></div></div>`);
     await page.evaluate(async () => { await document.fonts.ready; await document.querySelector("img").decode(); });
     await page.screenshot({ path: join(target, store, `${index + 1}-${shot.picture.slice(3)}.png`) });
   }
