@@ -95,7 +95,7 @@ const server = spawn(process.execPath, hosted ? ["services/cloud/dist/server.mjs
   cwd: root,
   env: hosted
     ? { ...basics, DATABASE_URL: database.url, LUKAS_CLOUD_APP: "digital.hareb.lukas", LUKAS_FAST_SERVERS: models,
-        LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>" }
+        LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>", LUKAS_CLOUD_OWNERS: "chef@example.com" }
     : { ...basics, LUKAS_PGLITE_DIR: join(folder, "pg"), LUKAS_API_TOKEN: code, LUKAS_LOCAL_BASE_URL: models, LUKAS_LOCAL_MODEL: "test-model",
         NODE_OPTIONS: `--import=${new URL("./trace-message.mjs", import.meta.url).href}` },
   stdio: ["ignore", "pipe", "pipe"],

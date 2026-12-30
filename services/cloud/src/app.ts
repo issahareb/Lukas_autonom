@@ -61,7 +61,7 @@ export function createApp({ pool, config, identity, store, chats, web }: Parts):
   app.get("/api/cloud", (_req, res) => {
     res.json({
       service: "lukas-cloud",
-      signIn: { apple: !!config.apple, google: config.google?.client ?? null, email: !!config.mail },
+      signIn: { apple: !!config.apple, google: config.google?.client ?? null, email: !!config.mail, invite: config.owners.size > 0 },
       plans: Object.values(PLANS).map((plan) => ({
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         // How much more than Free, so that the app does not promise a number of its own.

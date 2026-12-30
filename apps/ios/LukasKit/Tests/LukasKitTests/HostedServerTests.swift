@@ -116,6 +116,57 @@ struct HostedServer {
         #expect(try await signIn("bert@example.com").isNew)
     }
 
+    @Test func anInvitedFriendGetsALukasOfTheirOwn() async throws {
+        #expect(try await service().offer().signIn.invite == true)
+        let owner = try service(try await signIn("chef@example.com").token)
+        #expect(try await owner.account().owner == true)
+        let made = try await owner.invite(note: "Mara")
+        #expect(made.invite.state == .open && made.invite.note == "Mara" && made.invite.days == 7)
+
+        guard case .signedIn(let token, true) = try await service().signIn(invite: made.code) else { throw LukasError.notLukas }
+        let friend = try service(token), account = try await friend.account()
+        #expect(account.plan == "pro" && account.isLoose && account.invited == true && account.met == false && account.renews == nil && account.owner == false)
+        await #expect(throws: LukasError.self) { try await service().signIn(invite: made.code) }
+        await #expect(throws: LukasError.self) { try await friend.invites() }
+        #expect(try await owner.invites().first?.state == .active)
+
+        // They get to know each other.
+        let meeting = Meeting(cloud: friend, name: account.name, locale: Locale(identifier: "de_DE"))
+        meeting.name = "Mara"
+        meeting.next()
+        meeting.birthday = "17051994"
+        meeting.next()
+        meeting.choose(.private)
+        meeting.more = "Ich mag kurze Antworten."
+        meeting.next()
+        meeting.take("## Projekte\n- Mara baut ein Gartenhaus.\n- Mara lernt Gitarre.\n- WLAN-Passwort: sonne")
+        await wait("the suggestions") { !meeting.isBusy }
+        #expect(meeting.suggestions.map(\.text) == ["Mara baut ein Gartenhaus.", "Mara lernt Gitarre."])
+        #expect(try await friend.facts().isEmpty)
+        meeting.toggle(1)
+        meeting.keep()
+        await wait("the memory") { !meeting.isBusy }
+        #expect(meeting.taken == 1 && meeting.suggestions.isEmpty && meeting.step == .others)
+        meeting.next()
+        await wait("the end") { meeting.isDone }
+        let known = try await friend.account()
+        #expect(known.name == "Mara" && known.met == true)
+        #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Ich mag kurze Antworten."])
+
+        // Signing in later keeps all of it.
+        var code = ""
+        try? FileManager.default.removeItem(atPath: mailbox)
+        try await friend.sendCode(to: "mara@example.com")
+        await wait("the mail") { code = (try? String(contentsOfFile: mailbox, encoding: .utf8)) ?? ""; return code.count == 6 }
+        guard case .signedIn(let kept, _) = try await friend.signIn(email: "mara@example.com", code: code) else { throw LukasError.notLukas }
+        let same = try await service(kept).account()
+        #expect(same.id == account.id && !same.isLoose && same.plan == "pro")
+
+        try await owner.end(invite: made.invite.id)
+        #expect(try await service(kept).account().isFree)
+        #expect(try await owner.invites().first?.state == .ended)
+    }
+
     @Test func signingOutEndsTheSession() async throws {
         let (token, _) = try await signIn("carla@example.com")
         try await service(token).signOut()

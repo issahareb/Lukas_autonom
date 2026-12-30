@@ -15,6 +15,8 @@ public final class LukasCloud: Sendable {
             /// The Google client of this app. nil: Google is not offered.
             public var google: String?
             public var email: Bool
+            /// Whether somebody can invite others here. Then there is a place for a code.
+            public var invite: Bool?
             public var isEmpty: Bool { !apple && google == nil && !email }
         }
         public struct Plan: Decodable, Equatable, Identifiable, Sendable {
@@ -57,9 +59,39 @@ public final class LukasCloud: Sendable {
         public var until: Date?
         public var renews: Bool?
         public var storage: Storage
+        /// Whether Lukas and the person have introduced themselves.
+        public var met: Bool?
+        /// A plan for some days from an invitation.
+        public var invited: Bool?
+        /// May invite others.
+        public var owner: Bool?
+        /// Came by invitation and has not signed in yet: the account exists only on this phone.
+        public var isLoose: Bool { signIn.isEmpty }
         public var isFree: Bool { plan == "free" }
     }
     public struct Standing: Decodable, Equatable, Sendable { public var plan: String; public var title: String; public var until: Date? }
+    /// What somebody says about themselves. An empty text takes an earlier answer back.
+    public struct Introduction: Encodable, Equatable, Sendable {
+        public enum Use: String, Encodable, Sendable { case `private`, company }
+        public var name = ""
+        /// 1994-05-17
+        public var birthday = ""
+        public var use: Use?
+        public var company = ""
+        public var website = ""
+        public init() {}
+    }
+    public struct Invite: Decodable, Equatable, Identifiable, Sendable {
+        public enum State: String, Decodable, Sendable { case open, active, ended }
+        public var id: Int
+        public var note: String
+        public var days: Int
+        public var state: State
+        /// Open: until then it can be used. Active: until then the plan runs.
+        public var until: Date?
+    }
+    /// The code is told this one time. Afterwards nobody can read it anywhere.
+    public struct NewInvite: Decodable, Equatable, Sendable { public var code: String; public var invite: Invite }
     /// Something Lukas remembers about the person.
     public struct Fact: Decodable, Equatable, Identifiable, Sendable { public var id: Int; public var text: String; public var createdAt: Date }
 
@@ -97,6 +129,9 @@ public final class LukasCloud: Sendable {
         return try await enter("code", body)
     }
 
+    /// Opens a new, empty Lukas for whoever has the code.
+    public func signIn(invite code: String) async throws -> Entry { try await enter("invite", ["code": code]) }
+
     private func enter(_ way: String, _ body: [String: String]) async throws -> Entry {
         var request = line.request("POST", "/cloud/sign-in/\(way)")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -121,6 +156,34 @@ public final class LukasCloud: Sendable {
     public func claim(purchase signed: String) async throws -> Standing {
         try ServerLine.decoded(Standing.self, await line.call("POST", "/cloud/purchase", body: ["signed": signed]))
     }
+
+    /// For somebody who already has an account.
+    public func redeem(invite code: String) async throws { _ = try await line.call("POST", "/cloud/invite", body: ["code": code]) }
+
+    // MARK: Getting to know each other
+
+    public func introduce(_ person: Introduction) async throws {
+        _ = try await line.call("PUT", "/cloud/profile", body: ["name": person.name, "birthday": person.birthday, "use": person.use?.rawValue ?? "",
+                                                                "company": person.company, "website": person.website, "met": true])
+    }
+    /// Lukas reads the page and says what he understood. He keeps nothing of it yet.
+    public func read(website: String) async throws -> [String] { try await suggestions("website", ["website": website]) }
+    /// Takes the answer of another AI apart. Nothing is kept yet here either.
+    public func take(memories text: String) async throws -> [String] { try await suggestions("memories", ["text": text]) }
+    private func suggestions(_ kind: String, _ body: [String: String]) async throws -> [String] {
+        struct Answer: Decodable { var facts: [String] }
+        return try ServerLine.decoded(Answer.self, await line.call("POST", "/cloud/meet/\(kind)", body: body)).facts
+    }
+    /// What the person has confirmed.
+    public func remember(_ facts: [String]) async throws { _ = try await line.call("POST", "/cloud/facts", body: ["facts": facts]) }
+
+    // MARK: Invitations, only for the owner
+
+    public func invites() async throws -> [Invite] { try await line.get("/cloud/invites") }
+    public func invite(note: String) async throws -> NewInvite { try ServerLine.decoded(NewInvite.self, await line.call("POST", "/cloud/invites", body: ["note": note])) }
+    public func end(invite: Int) async throws { _ = try await line.call("DELETE", "/cloud/invites/\(invite)") }
+
+    // MARK: What he remembers
 
     public func facts() async throws -> [Fact] { try await line.get("/cloud/facts") }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }

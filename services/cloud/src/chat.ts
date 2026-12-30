@@ -220,7 +220,7 @@ export class Chats {
     const route = this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
     const messages: Messages = [{ role: "system", content: task }, { role: "user", content: material }], controller = new AbortController();
     const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, finished: Promise.resolve() };
-    const timer = setTimeout(() => controller.abort(), 45_000);
+    const timer = setTimeout(() => controller.abort(), 22_000);
     try {
       return (await this.measured(turn, state.plan, messages, () => callLukasModel({
         route, messages, signal: controller.signal, quelle: "chat", effort: "low", maxTokens: 2_000, allowFallback: !!route.backup,

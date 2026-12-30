@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+import Testing
+@testable import LukasKit
+
+@MainActor
+struct MeetingTests {
+    private func meeting() throws -> Meeting {
+        // Nothing listens there, so everything that needs the server fails quickly.
+        Meeting(cloud: LukasCloud(address: try ServerAddress("http://127.0.0.1:9"), token: "x", language: "de"), locale: Locale(identifier: "de_DE"))
+    }
+
+    @Test func oneAnswerOpensTheNextQuestion() throws {
+        let meeting = try meeting()
+        meeting.next()
+        #expect(meeting.step == .name, "without a name it does not go on")
+        meeting.skip()
+        #expect(meeting.step == .name)
+        meeting.name = "  Anna "
+        meeting.next()
+        #expect(meeting.step == .birthday && meeting.name == "Anna")
+        meeting.birthday = "31021994"
+        #expect(meeting.birthday == "31.02.1994" && meeting.isImpossibleDate)
+        meeting.next()
+        #expect(meeting.step == .birthday)
+        meeting.skip()
+        #expect(meeting.step == .use && meeting.birthday.isEmpty)
+        meeting.choose(.private)
+        #expect(meeting.step == .more && meeting.path == [.name, .birthday, .use, .more, .others])
+        meeting.skip()
+        #expect(meeting.step == .others)
+
+        // An earlier answer can be changed, and that changes the way.
+        meeting.change(.use)
+        meeting.choose(.company)
+        #expect(meeting.step == .company && meeting.answered == [.name, .birthday, .use])
+        meeting.company = "Sonnig"
+        meeting.next()
+        #expect(meeting.step == .website)
+        meeting.next()
+        #expect(meeting.step == .more, "a company without a website goes on at once")
+    }
+
+    @Test func aPageHeCannotReadDoesNotHoldAnybodyUp() async throws {
+        let meeting = try meeting()
+        meeting.name = "Anna"
+        meeting.next(); meeting.skip(); meeting.choose(.company); meeting.next()
+        meeting.website = "sonnig.example"
+        meeting.next()
+        #expect(meeting.isBusy)
+        while meeting.isBusy { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(meeting.problem != nil && meeting.step == .website)
+        meeting.skip()
+        #expect(meeting.step == .more && meeting.website == "sonnig.example" && meeting.problem == nil)
+    }
+
+    @Test func aDayInTheOrderOfTheRegion() {
+        let german = BirthdayText(locale: Locale(identifier: "de_DE")), american = BirthdayText(locale: Locale(identifier: "en_US")), now = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(german.shaped("1") == "1" && german.shaped("17") == "17" && german.shaped("170") == "17.0" && german.shaped("17.05.19945") == "17.05.1994")
+        #expect(american.shaped("05171994") == "05/17/1994")
+        #expect(german.day("17.05.1994", now: now) == "1994-05-17" && american.day("05/17/1994", now: now) == "1994-05-17")
+        #expect(german.day("29.02.2000", now: now) == "2000-02-29" && german.day("29.02.1900", now: now) == nil)
+        for wrong in ["17.05.199", "00.05.1994", "17.13.1994", "17.05.1899", "17.05.2999", ""] { #expect(german.day(wrong, now: now) == nil, "\(wrong)") }
+        #expect(german.example(day: "TT", month: "MM", year: "JJJJ") == "TT.MM.JJJJ" && american.example(day: "DD", month: "MM", year: "YYYY") == "MM/DD/YYYY")
+    }
+
+    @Test func thePromptIsRecognizedWhenItComesBack() {
+        for other in OtherAI.all { for german in [true, false] {
+            #expect(OtherAI.isPrompt("\n" + other.prompt(german: german)))
+            #expect(other.prompt(german: german).contains(german ? "Passwörter" : "passwords"))
+        } }
+        #expect(!OtherAI.isPrompt("- Du heißt Anna."))
+        #expect(OtherAI.all.map(\.id) == ["ChatGPT", "Claude", "Gemini", "Other"])
+    }
+}
