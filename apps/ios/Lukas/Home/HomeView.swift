@@ -122,7 +122,7 @@ struct HomeView: View {
     private func brain(_ status: LukasStatus) -> some View {
         Button { if app.brain.entry == nil { app.brain.entry = .init(head: headFrame, expression: isHalted ? .sleepy : expression) } } label: {
             ZStack(alignment: .bottom) {
-                if let brainKit { SmallBrain(kit: brainKit, space: app.brain.space, rests: app.tab != .lukas || app.brain.hidesHead).padding(.bottom, 34) }
+                if let brainKit { SmallBrain(kit: brainKit, space: app.brain.space, rests: app.tab != .lukas || app.brain.hidesHead).padding(.bottom, 34).transition(.opacity) }
                 HStack(alignment: .lastTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(t("His brain", "Sein Gehirn")).font(.headline)
@@ -133,9 +133,10 @@ struct HomeView: View {
                 }
                 .foregroundStyle(.white).padding(18)
             }
-            .frame(height: 262).frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity).frame(height: 262, alignment: .bottom)
             .background(Color(uiColor: UIColor(hex: 0x0A0B09)))
             .clipShape(.rect(cornerRadius: 32, style: .continuous)).contentShape(.rect(cornerRadius: 32, style: .continuous))
+            .animation(.smooth(duration: 0.8), value: brainKit == nil)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(t("His brain", "Sein Gehirn") + ", " + counts(status)).accessibilityHint(t("Opens his head", "Öffnet seinen Kopf")).accessibilityIdentifier("brain")
