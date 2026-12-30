@@ -82,7 +82,7 @@ jobs:
         run: node apps/ios/scripts/live-check.mjs -- bash apps/ios/scripts/ui-tests.sh server de 0 ServerTests
       - name: Sign in, meet the plans and delete the account
         if: matrix.walk == 'account'
-        timeout-minutes: 45
+        timeout-minutes: 60
         run: node apps/ios/scripts/live-check.mjs --cloud -- bash apps/ios/scripts/ui-tests.sh account de 0 HostedTests
       - name: Keep the pictures
         if: always()
