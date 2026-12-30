@@ -57,6 +57,19 @@ CREATE TABLE IF NOT EXISTS charges (
   plan text NOT NULL, model text NOT NULL, micros bigint NOT NULL, paid boolean NOT NULL, input int NOT NULL, cached int NOT NULL, output int NOT NULL);
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS background boolean NOT NULL DEFAULT false;
 ALTER TABLE charges ADD COLUMN IF NOT EXISTS held boolean NOT NULL DEFAULT false;
+-- One month of a paid plan. It outlives the account, so that a restored subscription goes on with it.
+CREATE TABLE IF NOT EXISTS quotas (
+  id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, plan text NOT NULL, purchase text, share numeric NOT NULL,
+  starts_at timestamptz NOT NULL, ends_at timestamptz NOT NULL, before_id bigint REFERENCES quotas, warned int NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS quotas_account ON quotas(account_id, ends_at);
+CREATE INDEX IF NOT EXISTS quotas_purchase ON quotas(purchase, ends_at);
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS pot text NOT NULL DEFAULT 'instant', ADD COLUMN IF NOT EXISTS quota_id bigint REFERENCES quotas, ADD COLUMN IF NOT EXISTS expected bigint;
+-- "May the strong model take it?" The answer can reach another instance than the one that asks.
+CREATE TABLE IF NOT EXISTS cards (
+  id uuid PRIMARY KEY, conversation_id int NOT NULL REFERENCES conversations ON DELETE CASCADE, card jsonb NOT NULL,
+  allowed boolean, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS cards_conversation ON cards(conversation_id);
+CREATE INDEX IF NOT EXISTS charges_quota ON charges(quota_id);
 CREATE INDEX IF NOT EXISTS charges_account ON charges(account_id, at);
 CREATE INDEX IF NOT EXISTS charges_free ON charges(at) WHERE plan='free' AND paid;
 CREATE TABLE IF NOT EXISTS purchases (
@@ -136,6 +149,9 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 export async function sweep(db: Db): Promise<void> {
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
+  await db.query("DELETE FROM cards WHERE created_at<now()-interval '1 day'");
+  // The service went down during a call. What it was expected to cost stays, the room beside it comes back.
+  await db.query("UPDATE charges SET micros=least(micros,coalesce(expected,micros)), held=false WHERE held AND at<now()-interval '1 hour'");
   await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");
   // Done, seen, and nothing more to come.
   await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state NOT IN ('asleep','paused') AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");

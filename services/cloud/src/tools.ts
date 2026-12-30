@@ -31,6 +31,9 @@ export const TOOLS: Tool[] = [
   tool("forget_memory", "Forget a remembered fact that is wrong or that the person wants gone.", { id: { type: "integer" } }),
 ];
 
+/** Once only the reserve is left: short answers from what is known, nothing that fills the request. */
+export const SAVING_TOOLS: Tool[] = TOOLS.filter((one) => one.type === "function" && /_memory$/.test(one.function.name));
+
 /** Work that nobody looks at may search, read and remember. Nothing in it can undo or carry out anything. */
 export const ALONE_TOOLS: Tool[] = TOOLS.filter((one) => one.type === "function" && one.function.name !== "forget_memory");
 

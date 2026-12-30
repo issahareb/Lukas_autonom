@@ -44,7 +44,8 @@ const openai = await listen(async (req, res) => {
   const body = JSON.parse(await bodyOf(req)), step = provider.missing === body.model ? { status: 404, message: "The model does not exist" } : provider.script.shift() ?? say("Hallo.");
   provider.calls.push(body);
   if (step.status) { res.writeHead(step.status, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: { message: step.message ?? "no" } })); }
-  const usage = step.usage ?? { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 400 } };
+  // "most": as long and as dear as the request allows.
+  const usage = step.usage === "most" ? { input_tokens: Math.ceil(JSON.stringify([body.input, body.tools]).length / 2), output_tokens: body.max_output_tokens } : step.usage ?? { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 400 } };
   const output = [...(step.text ? [{ type: "message", role: "assistant", content: [{ type: "output_text", text: step.text }] }] : []),
     ...(step.tools ?? []).map(([name, args], i) => ({ type: "function_call", id: "fc_" + i, call_id: randomUUID(), name, arguments: JSON.stringify(args) }))];
   const response = { id: "resp_1", object: "response", model: body.model, status: "completed", usage, output, output_text: step.text ?? "" };
@@ -152,7 +153,7 @@ before(async () => {
   m.setUsageTables(false);
   const pair = await generateKeyPair("ES256", { extractable: true });
   config = m.readConfig({ DATABASE_URL: url.href, LUKAS_CLOUD_APP: APP, LUKAS_CLOUD_APPLE_TEAM: "TEAM", LUKAS_CLOUD_APPLE_KEY_ID: "KEY", LUKAS_CLOUD_APPLE_KEY: (await exportPKCS8(pair.privateKey)).replaceAll("\n", "\\n"),
-    LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE, LUKAS_CLOUD_SMTP_URL: "smtp://127.0.0.1:2525", LUKAS_CLOUD_MAIL_FROM: "lukas@example.com", LUKAS_CLOUD_GRANTS: "gast@example.com=max", LUKAS_CLOUD_OWNERS: "Chef@example.com", LUKAS_CLOUD_GUEST_QUESTIONS: "3", LUKAS_CLOUD_JOBS: "on", LUKAS_CLOUD_PREMIUM_MODEL: "anthropic:claude-opus-5-6,openai:gpt-6.3-astra" });
+    LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE, LUKAS_CLOUD_SMTP_URL: "smtp://127.0.0.1:2525", LUKAS_CLOUD_MAIL_FROM: "lukas@example.com", LUKAS_CLOUD_GRANTS: "gast@example.com=max", LUKAS_CLOUD_OWNERS: "Chef@example.com", LUKAS_CLOUD_GUEST_QUESTIONS: "3", LUKAS_CLOUD_JOBS: "on", LUKAS_CLOUD_FREE_DAILY_USD: "5", LUKAS_CLOUD_PREMIUM_MODEL: "anthropic:claude-opus-5-6,openai:gpt-6.3-astra" });
   pool = await m.openDb(config.databaseUrl);
   await (await m.openDb(config.databaseUrl)).end(); // a second start on the same database
   const keys = { apple: await generateKeyPair("RS256"), google: await generateKeyPair("RS256") };
@@ -233,7 +234,7 @@ const HARD = "Programmiere mir eine komplette Web-App in TypeScript mit Login, D
 // --- Start and sign-in ------------------------------------------------------------------------------------
 test("a half-finished configuration is a start error", () => {
   const good = { DATABASE_URL: "postgres://x", LUKAS_CLOUD_APP: APP, LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE };
-  assert.equal(m.readConfig(good).freeDailyUsd, 5);
+  assert.equal(m.readConfig(good).freeDailyUsd, 0.5);
   assert.deepEqual(m.readConfig({ ...good, LUKAS_CLOUD_FREE_MODEL: "openai:a, local:b" }).freeModels, ["openai:a", "local:b"]);
   for (const [bad, reason] of [[{ LUKAS_CLOUD_GOOGLE_CLIENT: "" }, /Nobody could sign in/], [{ LUKAS_CLOUD_GOOGLE_CLIENT: "x" }, /not a Google client/], [{ LUKAS_CLOUD_SMTP_URL: "smtp://x" }, /LUKAS_CLOUD_MAIL_FROM/],
     [{ LUKAS_CLOUD_APPLE_TEAM: "T" }, /APPLE_KEY_ID, LUKAS_CLOUD_APPLE_KEY/], [{ LUKAS_CLOUD_GRANTS: "a@b.de=gold" }, /GRANTS/], [{ LUKAS_CLOUD_FREE_DAILY_USD: "-1" }, /DAILY/], [{ LUKAS_CLOUD_GUEST_QUESTIONS: "10" }, /APPLE_KEY/], [{ LUKAS_CLOUD_GUEST_QUESTIONS: "viele" }, /0 to 100/], [{ LUKAS_CLOUD_COMPUTER_TOKEN: "T" }, /COMPUTER_ENVIRONMENT/], [{ DATABASE_URL: "" }, /DATABASE_URL/], [{ LUKAS_CLOUD_APP: "" }, /CLOUD_APP/]])
@@ -243,7 +244,7 @@ test("a half-finished configuration is a start error", () => {
 test("the app learns what is on offer without an account, and nothing else", async () => {
   const { data } = await phone().get("/cloud");
   assert.deepEqual(data.signIn, { apple: true, google: GOOGLE, email: true, invite: true, guest: 3 });
-  assert.deepEqual(data.plans.map((plan) => [plan.name, plan.factor, plan.products.length]), [["free", 1, 0], ["pro", 20, 2], ["max", 36, 2]]);
+  assert.deepEqual(data.plans.map((plan) => [plan.name, plan.factor, plan.products.length]), [["free", 1, 0], ["pro", 13, 2], ["max", 26, 2]]);
   for (const route of ["/cloud/account", "/lukas/status", "/anthropic/conversations", "/attachments/1", "/cloud/facts", "/lukas/limits"]) {
     assert.equal((await phone().get(route)).status, 401, route);
     assert.equal((await phone("A".repeat(43)).get(route)).status, 401, route);
@@ -389,21 +390,21 @@ test("Free says honestly what it cannot do, Pro gets the stronger model", async 
 
   const paid = await pro("pro@example.com");
   const better = await paid.talk(await paid.chat(), HARD);
-  assert.equal(better.tip, undefined);
+  assert.match(better.tip, /^Diese Aufgabe übernimmt ein Premium-Modell\. Sie braucht voraussichtlich etwa [2-6] % deines Monatskontingents/);
   assert.equal(provider.calls.at(-1).model, "gpt-6.3-astra");
 });
 
 const fees = async (who) => (await pool.query("SELECT micros::int, held, background FROM charges WHERE account_id=$1 AND model='web_search' ORDER BY id", [who.id])).rows;
-const spend = (who, micros, plan = "pro") => pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output) VALUES($1,$2,'test',$3,true,0,0,0)", [who.id, plan, micros]);
+const spend = (who, micros, pot = "instant", more = {}) => m.charge(pool, who.id, more.plan ?? "pro", { model: "test", pot, micros, paid: true, input: 0, cached: 0, output: 0, ...more });
+const left = async (who) => (await m.standing(pool, who.id, config.grants)).left;
 
 test("a search is paid before it is sent, once, and the last cent cannot be spent twice", async () => {
   const anna = await pro("suche@example.com"), chat = await anna.chat();
   await anna.talk(chat, "Hallo");
-  const { leftMicros } = await m.standing(pool, anna.id, config.grants);
   // Room for one search and a half. Two processes ask 20 times at the same moment.
-  await spend(anna, leftMicros - 7500);
+  await spend(anna, (await left(anna)).search - 7500);
   const second = await m.openDb(config.databaseUrl);
-  const take = (from, more = {}) => m.hold(from, anna.id, config.grants, 5, { model: "web_search", micros: 5000, ...more });
+  const SEARCH = { model: "web_search", pot: "search", micros: 5000 }, take = (from) => m.hold(from, anna.id, config.grants, 5, SEARCH);
   const held = (await Promise.all(Array.from({ length: 20 }, (_, i) => take(i % 2 ? pool : second)))).filter(Boolean);
   assert.equal(held.length, 1);
   assert.deepEqual(await fees(anna), [{ micros: 5000, held: true, background: false }], "it counts before the answer is there");
@@ -419,49 +420,49 @@ test("a search is paid before it is sent, once, and the last cent cannot be spen
   const { events } = await anna.talk(chat, "Such a im Internet");
   assert.match(events.find((event) => event.step).step.result, /no room for another search/);
   assert.equal(web.searches.length, 0);
-  assert.ok(await m.hold(pool, (await pro("suche2@example.com")).id, config.grants, 5, { model: "web_search", micros: 5000 }));
+  assert.ok(await m.hold(pool, (await pro("suche2@example.com")).id, config.grants, 5, SEARCH));
 
   // Jobs have their own part, and all free accounts share one amount.
   const ben = await pro("suche3@example.com");
-  await pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background) VALUES($1,'pro','test',747000,true,0,0,0,true)", [ben.id]);
-  assert.equal(await m.hold(pool, ben.id, config.grants, 5, { model: "web_search", micros: 5000, background: true }), undefined);
-  assert.ok(await m.hold(pool, ben.id, config.grants, 5, { model: "web_search", micros: 5000 }));
+  await ben.talk(await ben.chat(), "Hallo");
+  await spend(ben, 2_997_000, "instant", { background: true });
+  assert.equal(await m.hold(pool, ben.id, config.grants, 5, { ...SEARCH, background: true }), undefined);
+  assert.ok(await m.hold(pool, ben.id, config.grants, 5, SEARCH));
   const guests = await Promise.all(["frei1@example.com", "frei2@example.com", "frei3@example.com"].map(signIn));
   const spent = Number((await pool.query("SELECT coalesce(sum(micros),0) AS n FROM charges WHERE plan='free' AND paid")).rows[0].n);
-  const got = await Promise.all(guests.map((who) => m.hold(pool, who.id, config.grants, (spent + 7500) / 1e6, { model: "web_search", micros: 5000 })));
+  const got = await Promise.all(guests.map((who) => m.hold(pool, who.id, config.grants, (spent + 7500) / 1e6, SEARCH)));
   assert.equal(got.filter(Boolean).length, 1);
 });
 
 test("questions at the same moment share what is left, and each costs what it really cost", async () => {
   const anna = await pro("teilen@example.com"), rooms = await Promise.all([anna.chat(), anna.chat(), anna.chat()]);
   await anna.talk(rooms[0], "Hallo");
-  const { leftMicros } = await m.standing(pool, anna.id, config.grants), before = provider.calls.length;
-  // Less than one answer is expected to cost. Without the reservation all three would be sent.
-  await spend(anna, leftMicros - 300);
+  const before = provider.calls.length;
+  // Room for one short answer. Without the reservation all three would be sent.
+  await spend(anna, (await left(anna)).instant - 1500);
   provider.script = [say("Eine passt noch.", { hold: true })];
   const talks = rooms.map((room) => anna.talk(room, "Hallo, wie geht es dir?"));
   await until(() => provider.hold, "one answer begins");
   const { rows: [held] } = await pool.query("SELECT micros::int, paid FROM charges WHERE account_id=$1 AND held", [anna.id]);
-  assert.deepEqual(held, { micros: 300, paid: true }, "it takes the rest, before the answer is there");
+  assert.deepEqual(held, { micros: 1500, paid: true }, "it takes the rest, before the answer is there");
   await wait(150);
   provider.hold(); provider.hold = undefined;
   const all = await Promise.all(talks);
-  assert.equal(provider.calls.length - before, 1, "one request went out");
   assert.equal(all.filter((one) => one.answer === "Eine passt noch.").length, 1);
-  assert.equal(all.filter((one) => one.status === 402 || one.events.some((event) => /Deine anderen Fragen/.test(event.error))).length, 2);
+  assert.ok(provider.calls.slice(before + 1).every((request) => request.max_output_tokens <= 1000), "the others are short answers from the reserve");
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM charges WHERE account_id=$1 AND held", [anna.id])).rows[0].n, 0);
   assert.equal((await pool.query("SELECT output FROM charges WHERE account_id=$1 ORDER BY id DESC LIMIT 1", [anna.id])).rows[0].output, 100, "the real numbers replace it");
 
   // Used up in the middle of the work: one closing answer without tools, then nothing more.
   const ben = await pro("mitten@example.com"), room = await ben.chat();
   await ben.talk(room, "Hallo");
-  const rest = (await m.standing(pool, ben.id, config.grants)).leftMicros;
-  await spend(ben, rest - 1500);
+  await spend(ben, (await left(ben)).instant - 7000);
   provider.calls.length = 0;
-  provider.script = [{ tools: [["web_search", { query: "a" }]], usage: { input_tokens: 9000, output_tokens: 2000 } }, say("Das weiß ich bisher.")];
+  provider.script = [{ tools: [["web_search", { query: "a" }]], usage: { input_tokens: 9000, output_tokens: 1200 } }, say("Das weiß ich bisher.")];
   assert.equal((await ben.talk(room, "Such a im Internet")).answer, "Das weiß ich bisher.");
   assert.deepEqual([provider.calls.length, provider.calls[1].tool_choice], [2, "none"]);
-  assert.equal((await ben.talk(room, "Weiter")).status, 402);
+  const { rows: pots } = await pool.query("SELECT DISTINCT pot FROM charges WHERE account_id=$1 AND model<>'test' ORDER BY pot", [ben.id]);
+  assert.deepEqual(pots.map((row) => row.pot), ["instant", "reserve", "search"]);
 
   // A refusal costs nothing, an answer without numbers is estimated.
   const eva = await pro("ohnezahl@example.com"), place = await eva.chat();
@@ -870,7 +871,7 @@ test("an invitation ends when it is taken back or too old, and there are never t
   await pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output) VALUES($1,'free','x',150000,true,0,0,0)", [anna.id]);
   await pool.query("UPDATE accounts SET session_start=now()-interval '1 hour', week_start=now()-interval '1 hour' WHERE id=$1", [anna.id]);
   assert.equal((await anna.ask("POST", "/cloud/invite", { code: used.code })).status, 204, "somebody with an account uses it too");
-  assert.deepEqual([(await anna.get("/cloud/account")).data.plan, (await anna.get("/lukas/limits")).data.plan.week.leftPercent], ["max", 100]);
+  assert.deepEqual([(await anna.get("/cloud/account")).data.plan, (await anna.get("/lukas/limits")).data.plan.month.leftPercent], ["max", 100]);
   assert.equal((await owner.ask("DELETE", "/cloud/invites/" + used.invite.id)).status, 204);
   assert.equal((await anna.get("/cloud/account")).data.plan, "free");
   await pool.query("UPDATE invites SET revoked_at=now()");
@@ -970,12 +971,169 @@ test("with many memories only the fitting ones stand in front of the model", asy
   assert.equal((await anna.ask("POST", "/cloud/facts", { facts: ["Eins davon", "Zwei davon"] })).data.saved, 1, "500 is the end");
 });
 
+const month = async (who) => (await who.get("/lukas/limits")).data.plan;
+const months = async (who) => (await pool.query("SELECT id::int, plan, before_id::int, ends_at>now() AS runs FROM quotas WHERE account_id=$1 ORDER BY id", [who.id])).rows;
+
+test("a paid month has no locks, warns in time, and keeps short answers going", async () => {
+  const anna = await pro("monat@example.com"), chat = await anna.chat(), models = () => provider.calls.map((request) => request.model);
+  assert.deepEqual([(await month(anna)).month.leftPercent, await months(anna)], [100, []], "looking does not start the month");
+  await anna.talk(chat, "Hallo");
+  let plan = await month(anna);
+  assert.deepEqual([plan.session, plan.week, plan.searches, plan.saving, (await months(anna)).length], [undefined, undefined, { left: 300, total: 300 }, false, 1]);
+  assert.ok(plan.month.seconds >= 28 * 86_400 && plan.month.seconds <= 31 * 86_400);
+  const strong = (await left(anna)).strong;
+  assert.equal(strong, 8_500_000 - 2_100_000 - 300 * 5_000);
+
+  // Half of it in five days: it says how long the rest lasts, once.
+  await pool.query("UPDATE quotas SET starts_at=now()-interval '5 days', ends_at=now()+interval '25 days' WHERE account_id=$1", [anna.id]);
+  await spend(anna, strong / 2, "strong");
+  plan = await month(anna);
+  assert.ok(Math.abs(new Date(plan.month.lastsUntil) - Date.now() - 5 * DAY) < 60_000);
+  assert.match((await anna.talk(chat, "Hallo")).tip, /^Die Hälfte deines Monatskontingents .* reicht der Rest etwa bis zum \d+\. \S+\.$/);
+  assert.equal((await anna.talk(chat, "Hallo")).tip, undefined);
+
+  // From 80 % on the most expensive model needs a yes.
+  await spend(anna, strong * 0.3, "strong");
+  assert.match((await anna.talk(chat, "Hallo")).tip, /^80 % .* Ab jetzt frage ich/);
+  const decide = async (allow) => {
+    provider.calls.length = 0;
+    const answer = anna.talk(chat, HARD);
+    const { karte } = (await until(async () => { const { data } = await anna.get(`/anthropic/conversations/${chat}/frontier`); return data.karte && data; }, "the card"));
+    assert.equal(provider.calls.length, 0, "nothing is sent before the answer");
+    assert.deepEqual([karte.grund, karte.status, karte.modelle], ["knapp", "offen", [{ spec: "openai:gpt-6.3-astra", name: "GPT-6.3 Astra" }]]);
+    assert.ok(karte.anteil >= 1 && karte.anteil < 30);
+    const stranger = await pro(`fremd-${allow}@example.com`), route = `/anthropic/conversations/${chat}/frontier`;
+    assert.equal((await stranger.ask("POST", route, { karte: karte.id, erlauben: true })).status, 404);
+    assert.equal((await anna.ask("POST", route, { karte: karte.id, erlauben: allow })).data.karte.status, allow ? "erlaubt" : "abgelehnt");
+    assert.equal((await anna.ask("POST", route, { karte: karte.id, erlauben: !allow })).status, 404, "one answer");
+    assert.deepEqual((await answer).events.filter((event) => event.frontier).map((event) => event.frontier.status), ["offen", allow ? "erlaubt" : "abgelehnt"]);
+    return models();
+  };
+  assert.deepEqual(await decide(true), ["gpt-6.3-astra"]);
+  assert.ok(!(await decide(false)).includes("gpt-6.3-astra"));
+  chats.patience = 100;
+  provider.calls.length = 0;
+  assert.equal((await anna.talk(chat, HARD)).answer, "Hallo.");
+  assert.ok(!models().includes("gpt-6.3-astra"), "no answer is a no");
+  chats.patience = 120_000;
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM cards")).rows[0].n, 0);
+
+  // The strong models have had their part. The small one answers, and thinks longer.
+  await spend(anna, (await left(anna)).strong, "strong");
+  provider.calls.length = 0;
+  assert.equal((await anna.talk(chat, HARD)).status, 200);
+  assert.deepEqual([models(), provider.calls[0].reasoning.effort], [["gpt-6-luna"], "high"]);
+  assert.equal(await m.hold(pool, anna.id, config.grants, 5, { model: "computer", pot: "strong", micros: 1 }), undefined);
+  assert.ok((await left(anna)).instant >= 3_500_000, "its own part and that of the searches are still there");
+
+  // All gone: short answers from the reserve, without the web.
+  await spend(anna, (await left(anna)).instant);
+  provider.calls.length = 0;
+  const short = await anna.talk(chat, "Suche nach dem Wetter in Essen");
+  assert.match(short.tip, /^Dein Monatskontingent ist aufgebraucht\. Ich antworte jetzt kurz und ohne Websuche, bis am/);
+  assert.deepEqual([provider.calls[0].tools.map((tool) => tool.name), provider.calls[0].max_output_tokens], [["save_memory", "search_memory", "forget_memory"], 1000]);
+  assert.match(JSON.stringify(provider.calls[0].input), /höchstens fünf Sätzen/);
+  assert.equal((await pool.query("SELECT pot FROM charges WHERE account_id=$1 ORDER BY id DESC LIMIT 1", [anna.id])).rows[0].pot, "reserve");
+  assert.deepEqual([(await month(anna)).saving, (await anna.talk(chat, "Und?")).tip], [true, undefined]);
+
+  // Half of the reserve is there at once, the rest comes back until the month is over.
+  await spend(anna, 500_000, "reserve");
+  const over = await anna.talk(chat, "Noch was");
+  assert.equal(over.status, 402);
+  assert.match(over.error, /kurzen Antworten brauchen eine Pause\. Ab \d+\. \S+ um \d\d:\d\d Uhr geht es weiter/);
+  await pool.query("UPDATE charges SET at=now()-interval '1 day' WHERE account_id=$1 AND pot='reserve'", [anna.id]);
+  assert.equal((await anna.talk(chat, "Jetzt?")).status, 200);
+  await pool.query("UPDATE charges SET at=now()-interval '5 days' WHERE account_id=$1 AND pot='reserve'", [anna.id]);
+  await pool.query("UPDATE quotas SET ends_at=now()+interval '1 second' WHERE account_id=$1", [anna.id]);
+  assert.ok((await left(anna)).reserve <= 500_000, "never more than the whole reserve");
+
+  await pool.query("UPDATE quotas SET ends_at=now() WHERE account_id=$1", [anna.id]);
+  assert.deepEqual([(await month(anna)).month.leftPercent, (await left(anna)).strong], [100, strong]);
+  await anna.talk(chat, "Neuer Monat");
+  assert.equal((await months(anna)).length, 2);
+});
+
+test("whatever the answers cost, an account never costs more than its month", async () => {
+  const anna = await pro("deckel@example.com"), rooms = await Promise.all([anna.chat(), anna.chat(), anna.chat()]);
+  await anna.talk(rooms[0], "Hallo");
+  await spend(anna, (await left(anna)).strong - 900_000, "strong");
+  await pool.query("UPDATE quotas SET warned=100 WHERE account_id=$1", [anna.id]);
+  chats.patience = 0;
+  // Every answer is as long as it may be, three at a time, and each one looks something up in between.
+  for (let round = 0; round < 6; round++) {
+    provider.script = Array.from({ length: 6 }, (_, i) => i < 3 ? { tools: [["search_memory", { query: "a" }]], usage: "most" } : say("Lang.", { usage: "most" }));
+    await Promise.all(rooms.map((room) => anna.talk(room, HARD)));
+  }
+  provider.script = [];
+  const { rows: [spent] } = await pool.query("SELECT sum(micros) FILTER (WHERE pot='strong')::float8 AS strong, sum(micros)::float8 AS total, count(*) FILTER (WHERE pot='strong')::int AS calls FROM charges WHERE account_id=$1", [anna.id]);
+  assert.ok(spent.calls > 3, "strong models worked");
+  assert.ok(spent.strong <= 4_900_000, `the strong models took ${spent.strong}`);
+  assert.ok(spent.total <= 9_500_000);
+  chats.patience = 120_000;
+
+  // 300 searches, and not one more, even if they cost nothing at all.
+  const ben = await pro("dreihundert@example.com"), SEARCH = { model: "web_search", pot: "search", micros: 1 };
+  await ben.talk(await ben.chat(), "Hallo");
+  await pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,pot,quota_id) SELECT $1,'pro','web_search',1,true,0,0,0,'search',(SELECT id FROM quotas WHERE account_id=$1) FROM generate_series(1,299)", [ben.id]);
+  assert.equal((await month(ben)).searches.left, 1);
+  assert.ok(await m.hold(pool, ben.id, config.grants, 5, SEARCH));
+  assert.equal(await m.hold(pool, ben.id, config.grants, 5, SEARCH), undefined);
+
+  // The service went down during a call: the estimate stays, the room beside it comes back.
+  await pool.query("UPDATE charges SET micros=700000, expected=90000, held=true, at=now()-interval '2 hours' WHERE id=(SELECT max(id) FROM charges WHERE account_id=$1)", [ben.id]);
+  await m.sweep(pool);
+  assert.deepEqual((await pool.query("SELECT micros::int, held FROM charges WHERE account_id=$1 ORDER BY id DESC LIMIT 1", [ben.id])).rows, [{ micros: 90000, held: false }]);
+});
+
+test("one payment is one month: not two after a new account, a larger plan or a second sign-in", async () => {
+  const anna = await pro("einmal@example.com"), bought = { originalTransactionId: String(numbers - 1) };
+  await anna.talk(await anna.chat(), "Hallo");
+  await spend(anna, 1_000_000, "strong");
+  const rest = (await left(anna)).strong;
+  assert.equal((await anna.ask("DELETE", "/cloud/account")).status, 200);
+  const again = await signIn("nochmal@example.com");
+  assert.equal((await buy(again, bought)).status, 200);
+  assert.equal((await left(again)).strong, rest, "the restored subscription goes on");
+  await again.talk(await again.chat(), "Hallo");
+  assert.equal((await months(again)).length, 1);
+
+  // The larger plan counts what the smaller one has cost in this month.
+  assert.equal((await buy(again, { ...bought, productId: "digital.hareb.lukas.max.month", signedDate: Date.now() + 1000 })).data.plan, "max");
+  await again.talk(await again.chat(), "Hallo");
+  assert.deepEqual((await months(again)).map((one) => [one.plan, !!one.before_id]), [["pro", false], ["max", true]]);
+  assert.equal((await left(again)).strong, 17_000_000 - 3_150_000 - 500 * 5_000 - 1_000_000);
+
+  // Seven days are a part of a month, and whoever pays after them gets a whole one.
+  const owner = await signIn("chef@example.com"), { code } = await invite(owner), friend = await signIn("sieben@example.com");
+  await friend.ask("POST", "/cloud/invite", { code });
+  await friend.talk(await friend.chat(), "Hallo");
+  assert.ok(Math.abs((await left(friend)).strong - 4_900_000 * 0.35) < 1);
+  await spend(friend, 1_000_000, "strong");
+  await buy(friend, { originalTransactionId: "7400" });
+  assert.equal((await left(friend)).strong, 4_900_000);
+
+  // Two accounts with an invitation become one. What both have cost counts.
+  const enter = async () => phone((await phone().ask("POST", "/cloud/sign-in/invite", { code: (await invite(owner)).code })).data.token);
+  const first = await enter(), second = await enter();
+  for (const one of [first, second]) { one.id = (await one.get("/cloud/account")).data.id; await one.talk(await one.chat(), "Hallo"); await spend(one, 500_000, "strong"); }
+  for (const one of [first, second]) {
+    await one.ask("POST", "/cloud/sign-in/email", { email: "zwei@example.com" });
+    one.now = await one.ask("POST", "/cloud/sign-in/code", { email: "zwei@example.com", code: codes.get("zwei@example.com") });
+    await pool.query("UPDATE codes SET sent_at=now()-interval '1 hour'");
+  }
+  const both = phone(second.now.data.token);
+  both.id = (await both.get("/cloud/account")).data.id;
+  assert.equal(both.id, first.id);
+  assert.ok(Math.abs((await left(both)).strong - (4_900_000 * 0.35 - 1_000_000)) < 1);
+  assert.equal((await months(both)).filter((one) => one.runs).length, 1);
+});
+
 test("demanding tasks of a paid plan go to the premium model, with little left they do not", async () => {
   const anna = await pro("premium@example.com");
   provider.calls.length = 0; provider.script = [say("Fertig.")];
   await anna.talk(await anna.chat(), HARD);
   assert.equal(provider.calls[0].model, "gpt-6.3-astra", "the first one whose provider is connected");
-  await pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output) VALUES($1,'pro','x',900000,true,0,0,0)", [anna.id]);
+  await spend(anna, (await left(anna)).strong - 150_000, "strong");
   provider.calls.length = 0; provider.script = [say("Fertig.")];
   await anna.talk(await anna.chat(), HARD);
   assert.notEqual(provider.calls[0].model, "gpt-6.3-astra");
@@ -1177,9 +1335,8 @@ test("planning: only with a plan, only what makes sense, and no page can do it",
   assert.deepEqual([once.nextAt, once.news], [null, 1]);
 });
 
-test("a job has its own part of the week, tries again after a failure, and sleeps when nobody reads", async () => {
+test("a job has its own part of the month, tries again after a failure, and sleeps when nobody reads", async () => {
   const anna = await pro("topf@example.com"), job = await planned(anna);
-  const charge = (micros) => pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background) VALUES($1,'pro','x',$2,true,0,0,0,true)", [anna.id, micros]);
   const now = async () => (await listed(anna))[0];
   assert.ok(job.nextAt);
 
@@ -1197,13 +1354,13 @@ test("a job has its own part of the week, tries again after a failure, and sleep
   await run();
   assert.deepEqual([(await now()).state, (await now()).news], ["", 1], "it recovers");
 
-  await charge(750_000);
+  await spend(anna, 3_000_000, "instant", { background: true });
   provider.calls.length = 0;
   await due(anna);
   await run();
   assert.deepEqual([(await now()).state, provider.calls.length], ["budget", 0]);
   assert.equal((await anna.talk(await anna.chat(), "Hallo")).status, 200, "questions go on");
-  await pool.query("UPDATE charges SET at=now()-interval '8 days' WHERE account_id=$1", [anna.id]);
+  await pool.query("UPDATE charges SET micros=0 WHERE account_id=$1", [anna.id]);
 
   // The emergency stop holds back what is due and ends what runs.
   await due(anna);

@@ -222,7 +222,10 @@ export class Identity {
 
 /** Everything of one account moves to the other. The earlier start of a window counts, so moving never refills it. */
 async function carry(client: Db, from: string, to: string): Promise<void> {
-  for (const table of ["conversations", "charges", "invites", "purchases"]) await client.query(`UPDATE ${table} SET account_id=$2 WHERE account_id=$1`, [from, to]);
+  // Two months of the same plan become one, with what both have cost.
+  await client.query(`UPDATE charges c SET quota_id=mine.id FROM quotas mine, quotas q WHERE mine.account_id=$2 AND q.account_id=$1 AND mine.plan=q.plan AND mine.purchase IS NOT DISTINCT FROM q.purchase AND mine.ends_at>now() AND q.ends_at>now() AND c.quota_id=q.id`, [from, to]);
+  await client.query("UPDATE quotas q SET ends_at=now() WHERE account_id=$1 AND ends_at>now() AND EXISTS (SELECT 1 FROM quotas WHERE account_id=$2 AND plan=q.plan AND purchase IS NOT DISTINCT FROM q.purchase AND ends_at>now())", [from, to]);
+  for (const table of ["conversations", "charges", "invites", "purchases", "quotas"]) await client.query(`UPDATE ${table} SET account_id=$2 WHERE account_id=$1`, [from, to]);
   // Jobs with a conversation went with it.
   await client.query("UPDATE jobs SET account_id=$2 WHERE account_id=$1", [from, to]);
   await client.query("UPDATE facts f SET account_id=$2 WHERE account_id=$1 AND NOT EXISTS (SELECT 1 FROM facts WHERE account_id=$2 AND lower(text)=lower(f.text))", [from, to]);

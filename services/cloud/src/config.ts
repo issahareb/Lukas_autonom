@@ -61,7 +61,7 @@ export function readConfig(env: Env = process.env): Config {
   if (google && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(google)) throw Error("LUKAS_CLOUD_GOOGLE_CLIENT is not a Google client ID");
   if (!apple && !mail && !google) throw Error("Nobody could sign in. Configure Apple, Google or e-mail (see services/cloud/README.md)");
 
-  const daily = Number(text("LUKAS_CLOUD_FREE_DAILY_USD") ?? 5);
+  const daily = Number(text("LUKAS_CLOUD_FREE_DAILY_USD") ?? 0.5);
   if (!Number.isFinite(daily) || daily < 0) throw Error("LUKAS_CLOUD_FREE_DAILY_USD must be an amount in USD");
   const questions = Number(text("LUKAS_CLOUD_GUEST_QUESTIONS") ?? 0);
   if (!Number.isInteger(questions) || questions < 0 || questions > 100) throw Error("LUKAS_CLOUD_GUEST_QUESTIONS must be a number from 0 to 100");

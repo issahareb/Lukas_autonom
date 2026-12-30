@@ -146,7 +146,7 @@ export class Computers {
     const running = await this.machines.find(machine);
     if (running) {
       const { err } = await running.run(`sync; ${METER}`, { seconds: 30 }), micros = await this.cost(account, machine, err);
-      if (micros) await charge(this.pool, account, (await planOf(this.pool, account, this.grants)).plan.name, { model: "computer", micros, paid: true, input: 0, cached: 0, output: 0 });
+      if (micros) await charge(this.pool, account, (await planOf(this.pool, account, this.grants)).plan.name, { model: "computer", pot: "strong", micros, paid: true, input: 0, cached: 0, output: 0 });
       await running.save(name);
     }
     const kept = await this.pool.query("UPDATE computers SET machine=NULL, closing_until=NULL, saved=saved OR $3 WHERE account_id=$1 AND machine=$2", [account, machine, !!running]);

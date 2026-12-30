@@ -9,7 +9,7 @@
  *   it works once and only for two weeks, and the owner can take it back at any time,
  *   unknown, used, expired and taken back sound the same, so a try teaches nothing.
  *
- * What an invitation can cost has a ceiling: it uses the windows of its plan like a purchase does.
+ * What an invitation can cost has a ceiling: the part of a month that its days are (plans.ts).
  */
 import { randomBytes } from "node:crypto";
 import type pg from "pg";
@@ -86,8 +86,6 @@ export class Invites {
       `UPDATE invites SET redeemed_at=now(), ends_at=now()+make_interval(days=>days), account_id=$2
          WHERE digest=$1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at>now()`, [fingerprint(clean), account]);
     if (!used || !used.rowCount) throw new Refused("invite");
-    // The days begin with full windows, whatever the Free plan used before.
-    await client.query("UPDATE accounts SET session_start=NULL, week_start=NULL WHERE id=$1", [account]);
   }
 }
 

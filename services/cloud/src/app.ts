@@ -25,7 +25,7 @@ import { deleteAccount, Refused, type Identity, type Outcome } from "./identity"
 import { Invites } from "./invites";
 import type { Jobs } from "./jobs";
 import { factsFrom, introduce, siteTask, siteText, webAddress } from "./meet";
-import { planOf, PLANS, PRODUCTS, standing } from "./plans";
+import { factor, planOf, PLANS, PRODUCTS, standing } from "./plans";
 import { languageOf, refusal, texts } from "./texts";
 import { remember, type Outside } from "./tools";
 
@@ -67,8 +67,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       signIn: { apple: !!config.apple, google: config.google?.client ?? null, email: !!config.mail, invite: config.owners.size > 0, guest: config.guests?.questions ?? 0 },
       plans: Object.values(PLANS).map((plan) => ({
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
-        // How much more than Free, so that the app does not promise a number of its own.
-        factor: Math.round(plan.week.micros / PLANS.free.week.micros), sessionHours: plan.session.seconds / 3600,
+        factor: factor(plan), searches: plan.month?.searches ?? 0,
         atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: config.jobs ? plan.jobs : 0, computer: plan.computer && !!computers,
       })),
     });
@@ -194,14 +193,14 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.json({ zugaenge: used.map((id) => ({ id, name: PROVIDERS[id], verbunden: true })), server: [] });
   });
   app.get("/api/lukas/limits", async (req, res) => {
-    const account = who(req), { plan, session, week } = await standing(pool, account, config.grants), now = new Date();
+    const account = who(req), { plan, session, week, month, searches, saving } = await standing(pool, account, config.grants), now = new Date();
     const asked = new Date(String(req.query.since ?? "")).getTime(), day = 86_400_000;
     const since = new Date(asked > now.getTime() - 2 * day && asked <= now.getTime() ? asked : now.getTime() - day);
     const { rows: [spent] } = await pool.query<{ micros: number; fresh: number; cached: number; output: number }>(
       "SELECT coalesce(sum(micros),0)::float8 AS micros, coalesce(sum(input),0)::float8 AS fresh, coalesce(sum(cached),0)::float8 AS cached, coalesce(sum(output),0)::float8 AS output FROM charges WHERE account_id=$1 AND at>=$2", [account, since]);
     const input = spent.fresh + spent.cached;
     res.json({
-      now: now.toISOString(), plan: { name: plan.title, session, week }, credits: [],
+      now: now.toISOString(), plan: { name: plan.title, session, week, month, searches, saving }, credits: [],
       today: { usd: spent.micros / 1_000_000, tokens: input + spent.output, cachedPercent: input ? Math.round((spent.cached / input) * 1000) / 10 : null, unpriced: 0 },
       running: chats.running(account).map((turn) => ({ id: turn.id, source: turn.background ? "autonomie" : "chat", startedAt: turn.startedAt.toISOString(), model: turn.model ?? null, outputTokens: Math.round(turn.output), usd: turn.micros / 1_000_000 })),
     });
@@ -254,7 +253,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const waiting: unknown[] = [];
     const write = (event: unknown) => { if (!open) waiting.push(event); else if (!res.destroyed && !res.writableEnded) res.write("data: " + JSON.stringify(event) + "\n\n"); };
     const { finished } = await chats.ask({ account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
-      language: languageOf(req.body?.sprache ?? req.headers["accept-language"]), zone: zoneOf(req), ...(/^[0-9a-f-]{36}$/i.test(turn) ? { turn: turn.toLowerCase() } : {}) }, write);
+      language: languageOf(req.body?.sprache ?? req.headers["accept-language"]), zone: zoneOf(req), asks: req.body?.frontier === true, ...(/^[0-9a-f-]{36}$/i.test(turn) ? { turn: turn.toLowerCase() } : {}) }, write);
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
     res.flushHeaders();
     open = true;
@@ -267,7 +266,12 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const { id } = await conversationOf(req, req.params.id), turn = String(req.headers["x-lukas-turn"] ?? "").toLowerCase();
     res.json({ gestoppt: chats.stop(who(req), id, turn || undefined) });
   });
-  app.get(chat + "/:id/frontier", async (req, res) => { await conversationOf(req, req.params.id); res.json({ karte: null }); });
+  app.get(chat + "/:id/frontier", async (req, res) => { res.json({ karte: await chats.card((await conversationOf(req, req.params.id)).id) }); });
+  app.post(chat + "/:id/frontier", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.id), card = await chats.decide(id, String(req.body?.karte ?? ""), req.body?.erlauben === true);
+    if (!card) throw missing(req);
+    res.json({ karte: card });
+  });
   app.post(chat + "/:id/messages/:message/feedback", async (req, res) => {
     const done = await pool.query(
       `UPDATE messages m SET rating=$4, note=$5 FROM conversations c WHERE m.id=$1 AND c.id=$2 AND m.conversation_id=c.id AND c.account_id=$3 AND m.role='assistant'`,
