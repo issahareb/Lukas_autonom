@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { callLukasModel } from "@workspace/lukas-core/model/model-client";
-import { directRoute, providerAvailable } from "@workspace/lukas-core/model/model-router";
+import { callLukasModel } from "./ai/model-client";
+import { directRoute, providerAvailable } from "./ai/model-router";
 import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import { logger } from "./logger";
 import type { ProviderSearch } from "./web-search";
