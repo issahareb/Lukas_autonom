@@ -147,7 +147,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
 
     static func color(_ node: Brain.Node) -> SIMD3<Float> { rgb(node.isSelf ? 0xD2F36F : hex(node.area)) }
     /// The colours of the areas in the dashboard, a little stronger.
-    static func hex(_ area: Brain.Area) -> UInt32 { [0x78BAFF, 0x9F99FF, 0x65D8CE, 0xF0C878, 0xA6E08C, 0xE59AD8][area.rawValue] }
+    nonisolated static func hex(_ area: Brain.Area) -> UInt32 { [0x78BAFF, 0x9F99FF, 0x65D8CE, 0xF0C878, 0xA6E08C, 0xE59AD8][area.rawValue] }
     private static func rgb(_ hex: UInt32) -> SIMD3<Float> { SIMD3(Float(hex >> 16 & 0xFF), Float(hex >> 8 & 0xFF), Float(hex & 0xFF)) / 255 }
 
     func show(_ space: BrainSpace) {
