@@ -31,13 +31,14 @@ wait_for_room() {
 within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 begun() { grep -qE "Test Case .* started|The test runner failed|\*\* TEST" "build/results/$folder.log"; }
 # xcodebuild sometimes waits for the simulator for ever and starts no test. The walk ends then with status 75.
+# The time a test may take includes the start of the app. On a busy Mac that alone has taken three minutes.
 walk() {
   status=0
   rm -rf "$results"
   TEST_RUNNER_LUKAS_LANGUAGE="$language" \
   xcodebuild test-without-building -project apps/ios/Lukas.xcodeproj -scheme Lukas \
   -destination "platform=iOS Simulator,name=$device" -derivedDataPath build/ios \
-  -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
   -collect-test-diagnostics never \
   -only-testing:"LukasUITests/$class" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 &
   tests=$!
