@@ -29,7 +29,7 @@ if (preview) {
   mkdirSync(preview, { recursive: true });
   for (const [name, options] of Object.entries({
     front: {}, left: { yaw: -0.55, pitch: 0.1 }, right: { yaw: 0.6, pitch: -0.12 }, below: { pitch: -0.4 },
-    dark: { background: "#171815", yaw: 0.25 }, lime: { background: "#d2f36f", expression: "happy", yaw: -0.2, pitch: 0.06 },
+    dark: { background: "#171815", yaw: 0.25 }, light: { background: "#d6e2ff", expression: "happy", yaw: -0.2, pitch: 0.06 },
   })) save(`${preview}/${name}.png`, await page.evaluate((options) => lukas.picture(options), { size: 700, background: "#fefefc", ...options }));
   for (const expression of Object.keys(faces)) save(`${preview}/face-${expression}.png`, await page.evaluate((options) => lukas.picture(options), { size: 360, background: "#fefefc", expression, yaw: 0.12 }));
 } else {

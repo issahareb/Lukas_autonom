@@ -62,7 +62,7 @@ struct QuestionBubble: View {
             if !text.isEmpty {
                 Text(text).textSelection(.enabled).foregroundStyle(.ink)
                     .padding(.horizontal, 16).padding(.vertical, 11)
-                    .background(Color.limeSoft, in: .rect(cornerRadius: 22, style: .continuous))
+                    .background(Color.glowSoft, in: .rect(cornerRadius: 22, style: .continuous))
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -75,7 +75,7 @@ struct NoticeQuote: View {
     var remove: (() -> Void)?
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: "tray").foregroundStyle(.olive)
+            Image(systemName: "tray").foregroundStyle(.glowText)
             VStack(alignment: .leading, spacing: 1) {
                 Text(t("Question about", "Rückfrage zu")).font(.caption).foregroundStyle(.muted)
                 Text(subject ?? t("a notification that no longer exists", "einer Meldung, die es nicht mehr gibt")).font(.footnote.weight(.semibold)).lineLimit(2)
@@ -125,7 +125,7 @@ struct FileTile: View {
                     .clipShape(.rect(cornerRadius: small ? 14 : 20, style: .continuous))
             } else {
                 HStack(spacing: 11) {
-                    Image(systemName: file.isVideo ? "film" : file.isImage ? "photo" : "doc.text").font(.title3).foregroundStyle(.olive)
+                    Image(systemName: file.isVideo ? "film" : file.isImage ? "photo" : "doc.text").font(.title3).foregroundStyle(.glowText)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(file.filename).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
                         Text(Int64(file.sizeBytes).formatted(.byteCount(style: .file).locale(AppLanguage.locale))).font(.caption).foregroundStyle(.muted)
@@ -183,7 +183,7 @@ private struct EntryView: View {
         case .remark(let text): Text(text).font(.footnote).foregroundStyle(.ink)
         case .step(let step):
             HStack(alignment: .firstTextBaseline, spacing: 9) {
-                Image(systemName: step.ok ? ToolLabels.symbol(step.tool) : "pause.circle").font(.footnote).foregroundStyle(step.ok ? Color.olive : .warn).frame(width: 18)
+                Image(systemName: step.ok ? ToolLabels.symbol(step.tool) : "pause.circle").font(.footnote).foregroundStyle(step.ok ? Color.glowText : .warn).frame(width: 18)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(ToolLabels.label(step.tool, .done, language: AppLanguage.code)).font(.footnote.weight(.semibold)).foregroundStyle(.ink)
                     if !step.result.isEmpty { Text(step.result).font(.footnote).foregroundStyle(.muted).lineLimit(6) }
@@ -253,15 +253,15 @@ struct TipCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Image(systemName: "sparkles").foregroundStyle(.olive).accessibilityHidden(true)
+                Image(systemName: "sparkles").foregroundStyle(.glowText).accessibilityHidden(true)
                 Text(text).font(.subheadline).foregroundStyle(.ink)
             }
             if app.account?.isFree == true {
-                Button(t("See Pro", "Pro ansehen")) { app.showsPlans = true }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.olive)
+                Button(t("See Pro", "Pro ansehen")) { app.showsPlans = true }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.glowText)
                     .padding(.leading, 28).frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("see-pro")
             }
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.limeSoft, in: .rect(cornerRadius: 22, style: .continuous))
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.glowSoft, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -282,7 +282,7 @@ struct FrontierCardView: View {
             VStack(spacing: 9) {
                 ForEach(card.modelle, id: \.spec) { model in
                     Button(card.modelle.count == 1 ? t("Allow for this task", "Für diese Aufgabe erlauben") : t("Allow \(model.name)", "\(model.name) erlauben")) { decide(true, model.spec) }
-                        .buttonStyle(.limeWide)
+                        .buttonStyle(.actionWide)
                 }
                 Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
             }

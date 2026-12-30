@@ -63,7 +63,7 @@ export const AI_PROVIDER: AiProvider[] = [
     prompt: CORE,
   },
   {
-    id: "lukas", name: "Lukas-Export", farbe: "#4f642b", kuerzel: "L",
+    id: "lukas", name: "Lukas-Export", farbe: "#3a5bc7", kuerzel: "L",
     hinweis: "Du hattest schon einen Lukas? Lade die Export-Datei (lukas-export-….json) hoch. Du wählst danach aus, was übernommen wird.",
     prompt: "", datei: true,
   },

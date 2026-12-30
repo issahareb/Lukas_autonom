@@ -86,7 +86,7 @@ struct ConversationView: View {
                 .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
         }
         .overlay { if chat.isLoading { ProgressView() } }
-        .floatingBottom { Composer(chat: chat, isWriting: $isWriting, open: open) }
+        .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
             if app.isSignedOut {
                 ProblemNote(text: app.isHosted ? t("You are signed out. Sign in again to keep going.", "Du bist abgemeldet. Melde dich neu an, um weiterzumachen.")
@@ -160,7 +160,7 @@ struct DemoNote: View {
                 .accessibilityLabel(t("Connect my Lukas", "Meinen Lukas verbinden"))
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(Color.limeSoft, in: .rect(cornerRadius: 16, style: .continuous))
+        .background(Color.glowSoft, in: .rect(cornerRadius: 16, style: .continuous))
     }
 }
 

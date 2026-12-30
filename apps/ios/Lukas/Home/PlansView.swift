@@ -54,8 +54,8 @@ struct PlansView: View {
             Text(t("Stronger models for demanding tasks, and a lot more of everything.", "Stärkere Modelle für anspruchsvolle Aufgaben und von allem deutlich mehr."))
                 .font(.subheadline).multilineTextAlignment(.center)
         }
-        .foregroundStyle(.onLime).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
-        .background(Color.lime, in: .rect(cornerRadius: 32, style: .continuous))
+        .foregroundStyle(.onStage).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
+        .background(Color.stage, in: .rect(cornerRadius: 32, style: .continuous))
     }
 
     private func card(_ plan: LukasCloud.Offer.Plan) -> some View {
@@ -65,7 +65,7 @@ struct PlansView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(plan.title).font(.title2.weight(.heavy))
                 Spacer()
-                if isMine { Text(t("Your plan", "Dein Plan")).font(.caption.weight(.semibold)).foregroundStyle(.olive).padding(.horizontal, 10).padding(.vertical, 4).background(Color.limeSoft, in: .capsule) }
+                if isMine { Text(t("Your plan", "Dein Plan")).font(.caption.weight(.semibold)).foregroundStyle(.glowText).padding(.horizontal, 10).padding(.vertical, 4).background(Color.glowSoft, in: .capsule) }
             }
             if let item {
                 VStack(alignment: .leading, spacing: 2) {
@@ -87,7 +87,7 @@ struct PlansView: View {
                 if app.account?.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.buttonStyle(.quietWide) }
             } else if let item {
                 Button { buy(item) } label: { if busy == item.id { ProgressView() } else { Text(app.account?.isFree == false ? t("Switch to \(plan.title)", "Zu \(plan.title) wechseln") : t("Get \(plan.title)", "\(plan.title) holen")) } }
-                    .buttonStyle(.limeWide).disabled(busy != nil || app.account == nil).accessibilityIdentifier("buy-\(plan.name)")
+                    .buttonStyle(.actionWide).disabled(busy != nil || app.account == nil).accessibilityIdentifier("buy-\(plan.name)")
             } else {
                 Text(t("The App Store does not offer this plan right now.", "Der App Store bietet diesen Plan gerade nicht an.")).font(.footnote).foregroundStyle(.muted)
             }
@@ -97,7 +97,7 @@ struct PlansView: View {
 
     private func point(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.olive).accessibilityHidden(true)
+            Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.glowText).accessibilityHidden(true)
             Text(text).font(.subheadline)
         }
     }
@@ -113,7 +113,7 @@ struct PlansView: View {
                 Link(destination: Links.terms) { link(t("Terms", "Bedingungen")) }
                 Link(destination: Links.privacy) { link(t("Privacy", "Datenschutz")) }
             }
-            .buttonStyle(.plain).foregroundStyle(.olive)
+            .buttonStyle(.plain).foregroundStyle(.glowText)
         }
     }
     private func link(_ text: String) -> some View { Text(text).font(.footnote.weight(.medium)).padding(.horizontal, 7).frame(minHeight: 44).contentShape(.rect) }

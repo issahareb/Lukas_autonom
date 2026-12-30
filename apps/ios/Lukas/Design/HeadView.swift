@@ -77,7 +77,7 @@ final class HeadModel: @unchecked Sendable {
         // The light of the eyes on the glass is a picture inside the file.
         ("Visor", { surface($0, 0x0A0B09, roughness: 0.16, coat: 1) }),
         ("Bulb", { surface($0, 0xFF6A3D, roughness: 0.22, coat: 1, light: 0.42) }),
-        ("Face", { surface($0, 0xD2F36F, roughness: 0.3, light: 0.62) }),
+        ("Face", { surface($0, 0xA9C4FF, roughness: 0.3, light: 0.62) }),
     ]
 
     private static func surface(_ material: SCNMaterial, _ color: UInt32, roughness: Double, metal: Double = 0, coat: Double = 0, light: Double? = nil) {

@@ -70,7 +70,7 @@ const TON: Record<Ton, string> = {
   warnung: "bg-[var(--warn-soft)] text-[color:var(--warn)]",
   schlecht: "bg-[var(--bad-soft)] text-[color:var(--bad)]",
   info: "bg-[var(--info-soft)] text-[color:var(--info)]",
-  akzent: "bg-[var(--hd-lime-soft)] text-foreground",
+  akzent: "bg-[var(--hd-glow-soft)] text-foreground",
 };
 
 /**

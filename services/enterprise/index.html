@@ -10,7 +10,7 @@
         --bg: #101311;
         --panel: #1a201b;
         --line: #343c34;
-        --lime: #d8f78a;
+        --glow: #a9c4ff;
         --sub: #a7afa5;
         --text: #eef2e8;
       }
@@ -50,7 +50,7 @@
         font-size: 12px;
         letter-spacing: 0.14em;
         text-transform: uppercase;
-        color: var(--lime);
+        color: var(--glow);
       }
       h1 {
         font-size: clamp(34px, 6vw, 64px);
@@ -120,7 +120,7 @@
         padding: 10px 12px;
       }
       input[type="checkbox"] {
-        accent-color: var(--lime);
+        accent-color: var(--glow);
       }
       textarea {
         width: 100%;
@@ -129,7 +129,7 @@
       }
       a.button {
         display: inline-block;
-        background: var(--lime);
+        background: var(--glow);
         color: #182012;
         padding: 10px 16px;
         font-weight: 700;
@@ -137,7 +137,7 @@
         text-decoration: none;
       }
       button {
-        background: var(--lime);
+        background: var(--glow);
         color: #182012;
         border: 0;
         padding: 10px 16px;
@@ -213,7 +213,7 @@
         width: 100%;
       }
       a {
-        color: var(--lime);
+        color: var(--glow);
       }
       #tokenOut {
         word-break: break-all;
@@ -232,7 +232,7 @@
         border-radius: 12px;
       }
       .agentButton.active {
-        border-color: var(--lime);
+        border-color: var(--glow);
       }
       .agentButton span {
         display: block;
@@ -282,19 +282,19 @@
         }
       }
 
-      /* Enterprise shell follows the production Lukas paper/ink/lime design tokens. */
+      /* Enterprise shell follows the production Lukas design tokens: paper, ink and ice blue. */
       :root {
         color-scheme: light;
         --bg: #f3f1eb;
         --panel: #fbfaf6;
         --line: #dcdad0;
-        --lime: #d4ed8a;
+        --glow: #a9c4ff;
         --sub: #575950;
         --text: #1d1e1b;
         --raised: #ffffff;
-        --olive: #4f642b;
+        --glow-text: #3a5bc7;
         --faint: #85877c;
-        --soft: #eef7d2;
+        --soft: #eaf0ff;
         --shadow: 0 1px 2px #1d1e1b0d, 0 8px 28px -12px #1d1e1b26;
       }
       :root[data-theme="dark"] {
@@ -302,13 +302,13 @@
         --bg: #11120f;
         --panel: #191a16;
         --line: #2b2d27;
-        --lime: #cfe884;
+        --glow: #a9c4ff;
         --sub: #a8aa9c;
         --text: #ecebe3;
         --raised: #20221d;
-        --olive: #b9d872;
+        --glow-text: #b4cbff;
         --faint: #7d7f73;
-        --soft: #cfe88414;
+        --soft: #a9c4ff1c;
         --shadow: 0 1px 2px #0006, 0 10px 30px -14px #000c;
       }
       html {
@@ -338,7 +338,7 @@
         font-size: 15px;
       }
       .brand span {
-        color: var(--olive) !important;
+        color: var(--glow-text) !important;
       }
       .brandline {
         display: flex;
@@ -384,7 +384,7 @@
         border: 1px solid var(--line);
         border-radius: 28px;
         background:
-          radial-gradient(ellipse at 0% 0%, #d4ed8a55, transparent 58%),
+          radial-gradient(ellipse at 0% 0%, #a9c4ff55, transparent 58%),
           var(--panel);
         box-shadow: var(--shadow);
         overflow: hidden;
@@ -420,7 +420,7 @@
         margin: 5px 0 0;
       }
       .eyebrow {
-        color: var(--olive);
+        color: var(--glow-text);
         font-weight: 650;
         font-size: 11px;
         letter-spacing: 0.09em;
@@ -468,7 +468,7 @@
       input:focus,
       textarea:focus,
       select:focus {
-        outline: 2px solid var(--olive);
+        outline: 2px solid var(--glow-text);
         outline-offset: 1px;
       }
       button {
@@ -498,7 +498,7 @@
       }
       .agentButton.active {
         background: var(--soft);
-        border-color: var(--olive);
+        border-color: var(--glow-text);
       }
       .agentButton:hover {
         transform: translateY(-2px);
@@ -508,7 +508,7 @@
         color: var(--sub);
       }
       a {
-        color: var(--olive);
+        color: var(--glow-text);
       }
       .error {
         color: #a32b35;
@@ -594,7 +594,7 @@
         padding: 10px 12px;
       }
       .nav button[aria-current="page"] {
-        background: var(--lime);
+        background: var(--glow);
         color: #1d1e1b;
       }
       .nav button:hover {
@@ -808,7 +808,7 @@
                 stroke-width="3"
                 stroke-linecap="round"
               />
-              <circle cx="48" cy="7" r="4" fill="#d4ed8a" />
+              <circle cx="48" cy="7" r="4" fill="#a9c4ff" />
               <rect x="4" y="35" width="8" height="18" rx="4" fill="#aaa99d" />
               <rect x="68" y="35" width="8" height="18" rx="4" fill="#aaa99d" />
               <rect
@@ -833,18 +833,18 @@
                 rx="14"
                 fill="#171917"
               />
-              <g fill="#d4ed8a" class="robot-eyes">
+              <g fill="#a9c4ff" class="robot-eyes">
                 <rect x="24.5" y="34" width="9" height="12" rx="4.5" />
                 <rect x="46.5" y="34" width="9" height="12" rx="4.5" />
               </g>
               <path
                 d="M35 52Q41 55 47 52"
-                stroke="#d4ed8a"
+                stroke="#a9c4ff"
                 stroke-width="2.6"
                 stroke-linecap="round"
               />
-              <circle cx="22" cy="49" r="2" fill="#d4ed8a" opacity=".25" />
-              <circle cx="59" cy="49" r="2" fill="#d4ed8a" opacity=".25" />
+              <circle cx="22" cy="49" r="2" fill="#a9c4ff" opacity=".25" />
+              <circle cx="59" cy="49" r="2" fill="#a9c4ff" opacity=".25" />
               <path
                 d="M35 64h10"
                 stroke="#aaa99d"
@@ -855,7 +855,7 @@
           </svg>
           <div>
             <div class="brand">
-              L.U.K.A.S. <span style="color: var(--lime)">ENTERPRISE</span>
+              L.U.K.A.S. <span style="color: var(--glow)">ENTERPRISE</span>
             </div>
             <div class="sub">L.U.K.A.S. ENTERPRISE</div>
           </div>
@@ -885,7 +885,7 @@
                 stroke-width="3"
                 stroke-linecap="round"
               />
-              <circle cx="48" cy="7" r="4" fill="#d4ed8a" />
+              <circle cx="48" cy="7" r="4" fill="#a9c4ff" />
               <rect x="4" y="35" width="8" height="18" rx="4" fill="#aaa99d" />
               <rect x="68" y="35" width="8" height="18" rx="4" fill="#aaa99d" />
               <rect
@@ -910,18 +910,18 @@
                 rx="14"
                 fill="#171917"
               />
-              <g fill="#d4ed8a" class="robot-eyes">
+              <g fill="#a9c4ff" class="robot-eyes">
                 <rect x="24.5" y="34" width="9" height="12" rx="4.5" />
                 <rect x="46.5" y="34" width="9" height="12" rx="4.5" />
               </g>
               <path
                 d="M35 52Q41 55 47 52"
-                stroke="#d4ed8a"
+                stroke="#a9c4ff"
                 stroke-width="2.6"
                 stroke-linecap="round"
               />
-              <circle cx="22" cy="49" r="2" fill="#d4ed8a" opacity=".25" />
-              <circle cx="59" cy="49" r="2" fill="#d4ed8a" opacity=".25" />
+              <circle cx="22" cy="49" r="2" fill="#a9c4ff" opacity=".25" />
+              <circle cx="59" cy="49" r="2" fill="#a9c4ff" opacity=".25" />
               <path
                 d="M35 64h10"
                 stroke="#aaa99d"
@@ -991,7 +991,7 @@
                   stroke-width="3"
                   stroke-linecap="round"
                 />
-                <circle cx="48" cy="7" r="4" fill="#d4ed8a" />
+                <circle cx="48" cy="7" r="4" fill="#a9c4ff" />
                 <rect
                   x="4"
                   y="35"
@@ -1030,18 +1030,18 @@
                   rx="14"
                   fill="#171917"
                 />
-                <g fill="#d4ed8a" class="robot-eyes">
+                <g fill="#a9c4ff" class="robot-eyes">
                   <rect x="24.5" y="34" width="9" height="12" rx="4.5" />
                   <rect x="46.5" y="34" width="9" height="12" rx="4.5" />
                 </g>
                 <path
                   d="M35 52Q41 55 47 52"
-                  stroke="#d4ed8a"
+                  stroke="#a9c4ff"
                   stroke-width="2.6"
                   stroke-linecap="round"
                 />
-                <circle cx="22" cy="49" r="2" fill="#d4ed8a" opacity=".25" />
-                <circle cx="59" cy="49" r="2" fill="#d4ed8a" opacity=".25" />
+                <circle cx="22" cy="49" r="2" fill="#a9c4ff" opacity=".25" />
+                <circle cx="59" cy="49" r="2" fill="#a9c4ff" opacity=".25" />
                 <path
                   d="M35 64h10"
                   stroke="#aaa99d"

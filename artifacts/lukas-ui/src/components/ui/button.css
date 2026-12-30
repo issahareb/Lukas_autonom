@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Everyday buttons. Lime is the next action, white is "also possible". Both give way when pressed. */
+/* Everyday buttons. The dark one is the next action, white is "also possible". Both give way when pressed. */
 .taste {
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -11,7 +11,7 @@
 .taste--neben { background-color: var(--hd-raised); box-shadow: inset 0 0 0 1px var(--hd-line-strong); }
 .taste--neben:active { background-color: var(--hd-sunken); box-shadow: inset 0 0 0 1px var(--hd-line-strong); }
 @media (hover: hover) {
-  .taste--haupt:hover { background-color: color-mix(in srgb, var(--hd-lime) 88%, var(--hd-ink)); }
+  .taste--haupt:hover { background-color: color-mix(in srgb, var(--hd-action) 86%, var(--hd-paper)); }
   .taste--neben:hover { background-color: var(--hd-rail); }
 }
 /* The symbol does what the button does. */

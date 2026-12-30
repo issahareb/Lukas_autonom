@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
 /* SPDX-License-Identifier: AGPL-3.0-only */
 .gemerkt { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; align-self: flex-end; gap: 2px 4px; max-width: 100%; margin-top: -2px; font-size: 13px; color: var(--hd-muted); animation: freigabe-auf .28s cubic-bezier(.2, .9, .3, 1) backwards; }
-.gemerkt-wort { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 8px; border-radius: 99px; background: var(--hd-lime); color: var(--on-lime); font-weight: 600; }
+.gemerkt-wort { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 8px; border-radius: 99px; background: var(--hd-glow); color: var(--on-glow); font-weight: 600; }
 .gemerkt-wort svg { width: 16px; height: 16px; }
 .gemerkt[data-aus] .gemerkt-wort { background: var(--hd-sunken); color: var(--hd-muted); }
 .gemerkt-wahl { display: inline-flex; }

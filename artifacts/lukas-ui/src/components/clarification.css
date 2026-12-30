@@ -15,12 +15,12 @@
 .frage-antworten button:disabled { opacity: .6; }
 .frage-nummer { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 11px; background: var(--hd-raised); font-size: 13px; font-weight: 650; color: var(--hd-muted); transition: background .16s, color .16s; }
 .frage-nummer svg { width: 17px; height: 17px; stroke-width: 2.6; }
-.frage-antworten button:is(:hover:not(:disabled), [aria-checked="true"]) .frage-nummer { background: var(--hd-visor); color: var(--hd-lime); }
+.frage-antworten button:is(:hover:not(:disabled), [aria-checked="true"]) .frage-nummer { background: var(--hd-visor); color: var(--hd-glow); }
 .frage-antworten button[aria-checked="true"] { border-color: var(--hd-ink); }
 .frage-wort { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
 .frage-wort b { display: block; font-size: 15px; font-weight: 600; }
 .frage-wort small { display: block; margin-top: 1px; font-size: 12.5px; color: var(--hd-muted); }
-.frage-antworten em { flex-shrink: 0; padding: 3px 9px; border-radius: 99px; background: var(--hd-lime); color: var(--on-lime); font-size: 11px; font-weight: 650; font-style: normal; }
+.frage-antworten em { flex-shrink: 0; padding: 3px 9px; border-radius: 99px; background: var(--hd-glow); color: var(--on-glow); font-size: 11px; font-weight: 650; font-style: normal; }
 
 .frage-eigene { display: flex; align-items: flex-end; gap: 10px; margin-top: 7px; padding: 4px 6px 4px 18px; min-height: 52px; border: 1px solid var(--hd-line-strong); border-radius: 17px; color: var(--hd-muted); }
 .frage-eigene:focus-within { border-color: var(--hd-ink); }
@@ -28,7 +28,7 @@
 .frage-eigene textarea { flex: 1; min-width: 0; max-height: 180px; padding: 9px 0; border: 0; outline: 0; background: none; resize: none; field-sizing: content; font: inherit; font-size: 16px; line-height: 24px; color: var(--hd-ink); }
 .frage-eigene textarea:focus-visible { outline: none; }
 .frage-eigene textarea::placeholder { color: var(--hd-muted); }
-.frage-eigene button { display: grid; place-items: center; flex-shrink: 0; width: 42px; height: 42px; border-radius: 13px; background: var(--hd-visor); color: var(--hd-lime); animation: freigabe-auf .2s backwards; }
+.frage-eigene button { display: grid; place-items: center; flex-shrink: 0; width: 42px; height: 42px; border-radius: 13px; background: var(--hd-visor); color: var(--hd-glow); animation: freigabe-auf .2s backwards; }
 .frage-eigene button svg { width: 19px; height: 19px; }
 .frage-fehler { margin: 10px 0 0; font-size: 13px; color: var(--bad); }
 .frage-fuss { display: flex; justify-content: space-between; gap: 8px; margin: 8px -6px -8px; }

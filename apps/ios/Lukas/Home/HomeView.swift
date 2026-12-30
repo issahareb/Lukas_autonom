@@ -66,7 +66,7 @@ struct HomeView: View {
                 }
                 .listRowBackground(Color.sunken)
             }
-            .scrollContentBackground(.hidden).background(Color.paper).tint(.olive)
+            .scrollContentBackground(.hidden).background(Color.paper).tint(.glowText)
             .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
             .navigationTitle("Lukas").navigationBarTitleDisplayMode(.inline)
             .refreshable { await load(); await loadUsage() }
@@ -107,8 +107,8 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 16).frame(maxWidth: .infinity)
-            .foregroundStyle(isHalted ? Color.ink : .onLime)
-            .background(isHalted ? Color.sunken : .lime, in: .rect(cornerRadius: 32, style: .continuous))
+            .foregroundStyle(isHalted ? Color.ink : .onStage)
+            .background(isHalted ? Color.sunken : .stage, in: .rect(cornerRadius: 32, style: .continuous))
             .animation(.smooth, value: isHalted)
             if let status { brain(status) }
             if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }

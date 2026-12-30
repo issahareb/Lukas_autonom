@@ -27,7 +27,7 @@ struct ConnectView: View {
                 if DataScannerViewController.isSupported {
                     Section {
                         Button { scans = true } label: { Label(t("Scan the code from the dashboard", "Code aus dem Dashboard scannen"), systemImage: "qrcode.viewfinder") }
-                            .buttonStyle(.limeWide).plainRow()
+                            .buttonStyle(.actionWide).plainRow()
                     } footer: { Text(t("Dashboard → Settings → iPhone app", "Dashboard → Einstellungen → iPhone-App")) }
                 }
                 Section {
@@ -157,7 +157,7 @@ struct ConsentView: View {
                 Button(candidate.account == nil ? t("Agree and connect", "Zustimmen und verbinden") : t("Agree and start", "Zustimmen und loslegen")) {
                     if app.accept(candidate) { accepted() } else { failed = true }
                 }
-                .buttonStyle(.limeWide).accessibilityIdentifier("agree")
+                .buttonStyle(.actionWide).accessibilityIdentifier("agree")
                 HStack(spacing: 6) {
                     small(t("Privacy policy", "Datenschutzerklärung"), Links.privacy)
                     if candidate.account != nil { small(t("Terms of use", "Nutzungsbedingungen"), Links.terms) }
@@ -237,7 +237,7 @@ struct NewProvidersView: View {
         .foregroundStyle(.ink)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
-                Button(t("Agree", "Zustimmen")) { app.agreeToNewProviders() }.buttonStyle(.limeWide)
+                Button(t("Agree", "Zustimmen")) { app.agreeToNewProviders() }.buttonStyle(.actionWide)
                 Button(app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen"), role: .destructive) { app.signOut() }.buttonStyle(.quietWide)
             }
             .padding(.horizontal, 24).padding(.vertical, 12)

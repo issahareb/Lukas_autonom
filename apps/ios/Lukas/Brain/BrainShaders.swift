@@ -34,7 +34,7 @@ vertex Spot outline(uint id [[vertex_id]], constant float4 *points [[buffer(0)]]
   Spot out;
   out.at = f.world * float4(p, 1.f);
   out.size = clamp(f.view.z * .0088f / d, 1.5f, f.view.z * .016f);
-  out.color = float4(mix(float3(.56f, .66f, .46f), float3(.82f, .95f, .62f), rim), light * f.eye.w * f.tone.x);
+  out.color = float4(mix(float3(.44f, .54f, .74f), float3(.70f, .82f, 1.f), rim), light * f.eye.w * f.tone.x);
   return out;
 }
 
@@ -86,7 +86,7 @@ vertex Thread link(uint id [[vertex_id]], uint number [[instance_id]], constant 
   Thread out;
   out.at = at;
   out.side = side;
-  out.color = float4(mix(mix(r[4].xyz, r[5].xyz, t), float3(.95f, 1.f, .85f), clamp(pulse * .55f + thought * .6f, 0.f, .85f)), light * far * shown * f.eye.w);
+  out.color = float4(mix(mix(r[4].xyz, r[5].xyz, t), float3(.90f, .95f, 1.f), clamp(pulse * .55f + thought * .6f, 0.f, .85f)), light * far * shown * f.eye.w);
   return out;
 }
 
@@ -138,6 +138,6 @@ fragment float4 cell_light(Cell in [[stage_in]]) {
   float core = 1.f - smoothstep(mix(.05f, .04f, blur), mix(.15f, .42f, blur), d);
   float body = (1.f - smoothstep(.2f, .36f, d)) * (.16f + .5f * smoothstep(.12f, .34f, d)) * (1.f - blur);
   float halo = exp(-d * d * 6.5f) * (.34f + .9f * flash) * (1.f - smoothstep(.75f, 1.f, d));
-  return float4(mix(in.color.rgb, float3(1.f, 1.f, .94f), core * .8f) * (core * .95f + halo + body * .7f) * in.color.a, 0.f);
+  return float4(mix(in.color.rgb, float3(1.f, .99f, .97f), core * .8f) * (core * .95f + halo + body * .7f) * in.color.a, 0.f);
 }
 """

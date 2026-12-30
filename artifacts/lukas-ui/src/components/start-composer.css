@@ -24,9 +24,9 @@
 .home-composer-actions { display: flex; align-items: center; gap: 4px; }
 .home-attach { border: 0; background: transparent; color: var(--hd-muted); width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; transition: background var(--dur-fast), color var(--dur-fast); }
 .home-attach:hover { background: var(--hd-hover); color: var(--hd-ink); }
-/* Talking is a piece of his visor. Sending is the next action, so it is lime. */
-.home-speak, .home-send { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--hd-visor); color: var(--hd-lime); transition: transform var(--dur-fast) var(--ease-out), background var(--dur); animation: knopf-ein var(--dur) var(--ease-out); }
-.home-send { background: var(--hd-lime); color: var(--on-lime); }
+/* Talking is a piece of his visor. Sending is the next action, so it is ink. */
+.home-speak, .home-send { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--hd-visor); color: var(--hd-glow); transition: transform var(--dur-fast) var(--ease-out), background var(--dur); animation: knopf-ein var(--dur) var(--ease-out); }
+.home-send { background: var(--hd-action); color: var(--on-action); }
 .home-speak:active, .home-send:active { transform: scale(.94); }
 .home-speak.is-active { background: var(--bad); color: #fff; }
 .home-transcript { margin-top: 14px; padding-inline: 22px; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; max-height: 150px; overflow: auto; }

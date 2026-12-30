@@ -4,7 +4,7 @@ import LukasKit
 import SwiftUI
 
 /// The bar at the bottom: one tile of glass that floats over the content.
-/// A drop of lime marks the open page and flows to the next one.
+/// A drop of his light marks the open page and flows to the next one.
 struct GlassBar: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -41,7 +41,7 @@ struct GlassBar: View {
                     .overlay(alignment: .topTrailing) { if count > 0 { badge(count) } }
                 Text(title).font(.caption2.weight(isOpen ? .bold : .semibold)).lineLimit(1)
             }
-            .foregroundStyle(isOpen ? Color.onLime : .ink)
+            .foregroundStyle(isOpen ? Color.onGlow : .ink)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background { if isOpen { drop.matchedGeometryEffect(id: "open", in: space) } }
             .contentShape(.capsule)
@@ -54,16 +54,16 @@ struct GlassBar: View {
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
     }
 
-    /// Lime with light from above, like a drop on the glass.
+    /// His colour with light from above, like a drop on the glass.
     private var drop: some View {
         Capsule()
-            .fill(LinearGradient(colors: [.lime.opacity(0.82), .lime], startPoint: .top, endPoint: .bottom))
+            .fill(LinearGradient(colors: [.glow.opacity(0.82), .glow], startPoint: .top, endPoint: .bottom))
             .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)) }
-            .shadow(color: .lime.opacity(0.22), radius: 7, y: 2)
+            .shadow(color: .glow.opacity(0.22), radius: 7, y: 2)
     }
 
     private func badge(_ count: Int) -> some View {
-        Text(count > 99 ? "99+" : "\(count)").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(.onLime)
+        Text(count > 99 ? "99+" : "\(count)").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(.onGlow)
             .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Color.spark, in: .capsule).offset(x: 13, y: -6)
     }
 }
@@ -71,24 +71,25 @@ struct GlassBar: View {
 extension View {
     /// Glass with an edge that catches the light, so that it is visible on a white page too.
     func glassTile(_ shape: some InsettableShape) -> some View {
-        glass(shape, tint: .lime.opacity(0.08), interactive: true)
+        glass(shape, tint: .glow.opacity(0.08), interactive: true)
             .overlay {
-                shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.95), location: 0), .init(color: .white.opacity(0.15), location: 0.45), .init(color: .lime.opacity(0.4), location: 1)],
+                shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.95), location: 0), .init(color: .white.opacity(0.15), location: 0.45), .init(color: .glow.opacity(0.4), location: 1)],
                                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2).allowsHitTesting(false)
             }
     }
 
     /// What floats at the bottom of a page, over a soft light the glass can bend. Text fades out before it reaches the edge.
-    func floatingBottom(@ViewBuilder _ content: () -> some View) -> some View {
+    func floatingBottom(works: Bool = false, @ViewBuilder _ content: () -> some View) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             // The bar itself lies over all pages. This keeps its place free.
             VStack(spacing: 8) { content(); GlassBar().hidden() }
                 .padding(.bottom, 2)
                 .background(alignment: .bottom) {
-                    LinearGradient(stops: [.init(color: .limeSoft.opacity(0), location: 0), .init(color: .limeSoft.opacity(0.35), location: 0.55), .init(color: .lime.opacity(0.13), location: 1)],
+                    LinearGradient(stops: [.init(color: .glowSoft.opacity(0), location: 0), .init(color: .glowSoft.opacity(0.35), location: 0.55), .init(color: .glow.opacity(0.13), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                         .background(LinearGradient(stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .paper.opacity(0.9), location: 0.62), .init(color: .paper, location: 1)],
                                                    startPoint: .top, endPoint: .bottom))
+                        .overlay { WorkLight(works: works) }
                         .padding(.top, -34).ignoresSafeArea(edges: .bottom).allowsHitTesting(false)
                 }
         }

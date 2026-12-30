@@ -50,7 +50,7 @@ extension Brain.Node {
         default: t("Memory", "Erinnerung")
         }
     }
-    var color: Color { Color(uiColor: UIColor(hex: isSelf ? 0xD2F36F : BrainScene.hex(area))) }
+    var color: Color { Color(uiColor: UIColor(hex: isSelf ? BrainScene.selfHex : BrainScene.hex(area))) }
 }
 
 extension Brain.Area {

@@ -15,7 +15,7 @@ struct LukasApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
-                .tint(.olive)
+                .tint(.glowText)
                 .onOpenURL { app.open($0) }
         }
         .onChange(of: phase) { _, now in
@@ -121,7 +121,7 @@ final class Curtain {
         guard window == nil, let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
         let cover = UIWindow(windowScene: scene)
         cover.windowLevel = .alert + 1
-        cover.rootViewController = UIHostingController(rootView: LockView().environment(app).tint(.olive))
+        cover.rootViewController = UIHostingController(rootView: LockView().environment(app).tint(.glowText))
         cover.isHidden = false
         window = cover
         // The keyboard belongs to the content behind it.
@@ -137,7 +137,7 @@ struct LockView: View {
             VStack(spacing: 28) {
                 Portrait(expression: .sleepy, size: 148)
                 if app.isLocked {
-                    Button(t("Unlock", "Entsperren")) { Task { await app.unlock() } }.buttonStyle(.lime)
+                    Button(t("Unlock", "Entsperren")) { Task { await app.unlock() } }.buttonStyle(.action)
                 }
             }
         }

@@ -69,8 +69,8 @@ struct Composer: View {
     private var send: some View {
         Button { if chat.isBusy { chat.stop() } else { hasFocus = false; withAnimation(.smooth(duration: 0.4)) { chat.send() } } } label: {
             Image(systemName: chat.isBusy ? "stop.fill" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(chat.isBusy ? Color.paper : .onLime).frame(width: 40, height: 40)
-                .background(chat.isBusy ? Color.ink : .lime, in: .circle).padding(2)
+                .foregroundStyle(Color.onAction).frame(width: 40, height: 40)
+                .background(Color.action, in: .circle).padding(2)
         }
         .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend)
         .opacity(chat.isBusy || chat.canSend ? 1 : 0.4).scaleEffect(chat.isBusy || chat.canSend ? 1 : 0.88)
@@ -83,7 +83,7 @@ struct Composer: View {
     private var model: some View {
         Button { picksModel = true } label: {
             HStack(spacing: 6) {
-                Image(systemName: app.choice.isAuto ? "sparkles" : "brain").font(.subheadline.weight(.semibold)).foregroundStyle(.olive).contentTransition(.symbolEffect(.replace))
+                Image(systemName: app.choice.isAuto ? "sparkles" : "brain").font(.subheadline.weight(.semibold)).foregroundStyle(.glowText).contentTransition(.symbolEffect(.replace))
                 if isWriting { Text(chosen).font(.subheadline.weight(.medium)).lineLimit(1).transition(.opacity.combined(with: .offset(x: -8))) }
             }
             .foregroundStyle(.ink).padding(.horizontal, isWriting ? 13 : 0)
@@ -212,7 +212,7 @@ private struct EdgeLight: View {
         RoundedRectangle(cornerRadius: 28, style: .continuous)
             .keyframeAnimator(initialValue: Way(), trigger: runs) { _, way in
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(AngularGradient(stops: [.init(color: .lime.opacity(0), location: 0), .init(color: .lime.opacity(0), location: 0.55), .init(color: .lime, location: 0.9), .init(color: .white, location: 0.97), .init(color: .lime.opacity(0), location: 1)],
+                    .strokeBorder(AngularGradient(stops: [.init(color: .glow.opacity(0), location: 0), .init(color: .glow.opacity(0), location: 0.55), .init(color: .glow, location: 0.9), .init(color: .white, location: 0.97), .init(color: .glow.opacity(0), location: 1)],
                                                   center: .center, angle: .degrees(way.turn - 120)), lineWidth: 2.4)
                     .opacity(way.strength)
             } keyframes: { _ in

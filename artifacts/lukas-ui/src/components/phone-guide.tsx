@@ -43,7 +43,7 @@ export function PhoneGuide({ kompakt: compact = false }: { kompakt?: boolean }) 
       aria-label={t("Set up phone calls")}
     >
       <div className="flex items-start gap-3">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--hd-lime-soft)] text-[color:var(--hd-olive)]"><PhoneCall className="size-5" aria-hidden="true" /></span>
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--hd-glow-soft)] text-[color:var(--hd-glow-text)]"><PhoneCall className="size-5" aria-hidden="true" /></span>
         <div className="min-w-0">
           <h2 className="font-semibold">{t("Connect phone service")}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{t("Lukas can take calls, record inquiries and place calls. Set up your own provider and number in about 20 minutes.")}</p>
@@ -54,7 +54,7 @@ export function PhoneGuide({ kompakt: compact = false }: { kompakt?: boolean }) 
           {STEPS.map(([title, text], i) => (
             <motion.li key={title} className="flex gap-3 rounded-2xl bg-secondary/40 p-3"
               initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + i * 0.06 }}>
-              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--hd-lime)] text-xs font-bold text-[color:var(--on-lime)]">{i + 1}</span>
+              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--hd-glow)] text-xs font-bold text-[color:var(--on-glow)]">{i + 1}</span>
               <span className="text-sm"><b className="block">{t(title)}</b><span className="text-muted-foreground">{t(text)}</span></span>
             </motion.li>
           ))}

@@ -12,7 +12,7 @@
 }
 .plugin-search svg { flex: none; color: var(--hd-muted); }
 .plugin-search input { flex: 1; min-width: 0; font-size: 16px; background: transparent; outline: none; }
-.plugin-search:focus-within { border-color: var(--hd-olive); box-shadow: 0 0 0 3px var(--hd-lime-soft); }
+.plugin-search:focus-within { border-color: var(--hd-glow-text); box-shadow: 0 0 0 3px var(--hd-glow-soft); }
 
 .plugin-filter {
   display: flex; gap: 6px; margin: 14px -16px 0; padding: 2px 16px; overflow-x: auto; scrollbar-width: none;
@@ -32,7 +32,7 @@
 }
 .plugin-icon svg { width: 21px; height: 21px; }
 .plugin-icon[data-letter] { color: #fff; box-shadow: none; }
-.plugin-icon[data-own] { background: var(--hd-lime-soft); color: var(--hd-olive); box-shadow: none; }
+.plugin-icon[data-own] { background: var(--hd-glow-soft); color: var(--hd-glow-text); box-shadow: none; }
 
 /* ---- For you ---- */
 .plugin-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -45,7 +45,7 @@
 .plugin-pick-top { width: 100%; display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .plugin-pick strong, .plugin-row strong { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
 .plugin-pick > span:not(.plugin-pick-top) { flex: 1; font-size: 14px; color: var(--hd-muted); }
-.plugin-pick small { margin-top: 10px; font-size: 13px; color: var(--hd-olive); font-weight: 550; }
+.plugin-pick small { margin-top: 10px; font-size: 13px; color: var(--hd-glow-text); font-weight: 550; }
 
 /* ---- List ---- */
 .plugin-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 20px; }
@@ -141,22 +141,22 @@
   display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 12px 14px 12px 16px; border-radius: 16px; text-align: left;
   background: color-mix(in srgb, var(--hd-ink) 5%, transparent); transition: background 0.16s;
 }
-.plugin-prompts button:hover { background: var(--hd-lime-soft); }
+.plugin-prompts button:hover { background: var(--hd-glow-soft); }
 .plugin-prompts button > span { flex: 1; min-width: 0; }
 .plugin-prompts svg { flex: none; color: var(--hd-faint); transition: color 0.16s, transform 0.16s; }
-.plugin-prompts button:hover svg { color: var(--hd-olive); transform: translate(1px, -1px); }
+.plugin-prompts button:hover svg { color: var(--hd-glow-text); transform: translate(1px, -1px); }
 .plugin-prompts mark { padding: 1px 6px; border-radius: 6px; background: var(--hd-active); color: inherit; font-weight: 550; }
 
 .plugin-can { display: grid; gap: 7px; }
 .plugin-can li { display: flex; gap: 10px; }
-.plugin-can svg { flex: none; margin-top: 3px; color: var(--hd-olive); }
+.plugin-can svg { flex: none; margin-top: 3px; color: var(--hd-glow-text); }
 
 .plugin-access { display: grid; gap: 8px; min-width: 0; }
 .plugin-access legend { font-size: 14px; font-weight: 650; margin-bottom: 10px; }
 .plugin-access label { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--hd-line); border-radius: 16px; transition: border-color 0.16s, background 0.16s; }
 .plugin-access label:hover { border-color: var(--hd-line-strong); }
-.plugin-access label:has(:checked) { border-color: var(--hd-olive); background: var(--hd-lime-soft); }
-.plugin-access input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--hd-olive); }
+.plugin-access label:has(:checked) { border-color: var(--hd-glow-text); background: var(--hd-glow-soft); }
+.plugin-access input { flex: none; width: 18px; height: 18px; margin-top: 2px; accent-color: var(--hd-glow-text); }
 .plugin-access span { display: grid; }
 .plugin-access strong { font-weight: 600; }
 .plugin-access small { font-size: 14px; color: var(--hd-muted); }
@@ -173,7 +173,7 @@ section .plugin-more { margin-top: 14px; }
 .plugin-more > code { padding: 10px; border-radius: 12px; background: var(--hd-sunken); user-select: all; }
 
 .plugin-window footer { padding: 14px 24px max(16px, env(safe-area-inset-bottom)); display: grid; gap: 6px; justify-items: center; text-align: center; border-top: 1px solid var(--hd-line); }
-.plugin-window .primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 20px; border-radius: 999px; background: var(--hd-lime); color: var(--on-lime); font-weight: 650; }
+.plugin-window .primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; padding: 0 20px; border-radius: 999px; background: var(--hd-action); color: var(--on-action); font-weight: 650; }
 .plugin-window .primary:hover:not(:disabled) { filter: brightness(0.96); }
 
 /* ---- Own controls: advertising, Studio key, Google app ---- */
@@ -193,9 +193,9 @@ section .plugin-more { margin-top: 14px; }
 :is(.plugin-controls, .plugin-setup) button.primary { border-color: transparent; }
 :is(.plugin-controls, .plugin-setup) input:not([type="checkbox"]) { width: 100%; min-width: 0; min-height: 46px; padding: 10px 14px; font-size: 16px; font-weight: 400; border: 1px solid var(--hd-line-strong); border-radius: 14px; background: var(--hd-card); }
 .plugin-box, .plugin-confirm { padding: 14px; border-radius: 16px; background: color-mix(in srgb, var(--hd-ink) 5%, transparent); }
-.plugin-confirm { background: var(--hd-lime-soft); }
+.plugin-confirm { background: var(--hd-glow-soft); }
 .plugin-controls label.plugin-refresh { display: flex; align-items: center; min-height: 44px; }
-.plugin-refresh input { width: 20px; height: 20px; flex: none; accent-color: var(--hd-olive); }
+.plugin-refresh input { width: 20px; height: 20px; flex: none; accent-color: var(--hd-glow-text); }
 .plugin-setup ol { list-style: decimal; padding-inline-start: 1.3rem; }
 .plugin-setup li + li { margin-top: 8px; }
 .plugin-setup code { user-select: all; padding: 10px; background: var(--hd-card); border-radius: 12px; }
@@ -205,7 +205,7 @@ details.plugin-setup { display: block; }
 details.plugin-setup summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; }
 details.plugin-setup[open] > button { margin-top: 8px; }
 
-.plugins :is(button, a, summary):focus-visible, .plugin-window :is(button, a, summary):focus-visible, .plugin-access label:focus-within:has(:focus-visible) { outline: 2px solid var(--hd-olive); outline-offset: 2px; }
+.plugins :is(button, a, summary):focus-visible, .plugin-window :is(button, a, summary):focus-visible, .plugin-access label:focus-within:has(:focus-visible) { outline: 2px solid var(--hd-glow-text); outline-offset: 2px; }
 
 @media (max-width: 860px) { .plugin-picks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) {

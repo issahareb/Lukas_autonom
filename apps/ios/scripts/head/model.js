@@ -11,7 +11,7 @@ const EAR = { a: 6, b: 9.4, c: 9.4, n: 2.7, m: 2.7 };
 const VISOR = { x: 0, y: -1, halfWidth: 25, halfHeight: 16.5, radius: 14 };
 const at = (x, y) => [x - 40, 42.5 - y];
 
-export const colors = { shell: "#fbf8f0", rim: "#e6e2d6", ear: "#cfccbf", visor: "#0a0b09", lime: "#d2f36f", spark: "#ff6a3d", metal: "#a3a295", dots: "#8d8c80" };
+export const colors = { shell: "#fbf8f0", rim: "#e6e2d6", ear: "#cfccbf", visor: "#0a0b09", light: "#a9c4ff", spark: "#ff6a3d", metal: "#a3a295", dots: "#8d8c80" };
 
 /** How far the front of the head stands out at a place. */
 function front(x, y) {
@@ -189,7 +189,7 @@ export function buildHead(faces) {
     rim: surface("rim", { color: colors.rim, roughness: 0.5 }),
     ear: surface("ear", { color: colors.ear, roughness: 0.48, clearcoat: 0.3, clearcoatRoughness: 0.3 }),
     visor: surface("visor", { color: colors.visor, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.04, emissive: "#ffffff", emissiveMap: glow() }),
-    light: surface("light", { color: colors.lime, roughness: 0.3, emissive: colors.lime, emissiveIntensity: 0.62 }),
+    light: surface("light", { color: colors.light, roughness: 0.3, emissive: colors.light, emissiveIntensity: 0.62 }),
     metal: surface("metal", { color: colors.metal, roughness: 0.34, metalness: 0.75 }),
     bulb: surface("bulb", { color: colors.spark, roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08, emissive: colors.spark, emissiveIntensity: 0.42 }),
     dots: surface("dots", { color: colors.dots, roughness: 0.7 }),

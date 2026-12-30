@@ -1022,7 +1022,7 @@
 
 /* Selected controls remain distinct on paper, including the reader portal. */
 :is(.gehirn-page,.gehirn-reader) button[aria-pressed="true"],
-.gehirn-label:is(:hover,.is-selected) { background: var(--primary); color: var(--foreground); }
+.gehirn-label:is(:hover,.is-selected) { background: var(--hd-glow); color: var(--on-glow); }
 .gehirn-label { color: var(--foreground); }
 .gehirn-error { color: var(--destructive); background: color-mix(in srgb,var(--destructive) 7%,var(--card)); }
 
@@ -1045,7 +1045,7 @@
   --brain-ink: #f5f6ee;
   --brain-muted: #c6c9ba;
   --brain-line: #3b3f34;
-  --brain-accent: #d2f36f;
+  --brain-accent: #a9c4ff;
   background: #12140f;
   color: var(--brain-ink);
   height: max(380px, 82svh);
@@ -1054,7 +1054,7 @@
 .gehirn-stage .gehirn-label { color: var(--brain-ink); }
 .gehirn-stage .gehirn-label:is(:hover, .is-selected) {
   color: #101710;
-  background: #d2f36f;
+  background: #a9c4ff;
 }
 @media (min-width: 1151px) {
   .gehirn-page[data-view="raum"] .gehirn-workspace:has(.has-selection) {

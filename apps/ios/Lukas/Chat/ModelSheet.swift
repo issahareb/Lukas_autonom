@@ -113,9 +113,9 @@ struct ModelSheet: View {
     private func step(_ depth: ThinkingDepth?, _ name: String) -> some View {
         let isChosen = choice.depth == depth
         return Button { choose(ModelChoice(model: choice.model, depth: depth)) } label: {
-            Text(name).font(.subheadline.weight(isChosen ? .bold : .medium)).foregroundStyle(isChosen ? Color.onLime : .ink)
+            Text(name).font(.subheadline.weight(isChosen ? .bold : .medium)).foregroundStyle(isChosen ? Color.onGlow : .ink)
                 .padding(.horizontal, 15).frame(minHeight: 44)
-                .background { if isChosen { Capsule().fill(Color.lime).matchedGeometryEffect(id: "depth", in: space) } }
+                .background { if isChosen { Capsule().fill(Color.glow).matchedGeometryEffect(id: "depth", in: space) } }
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : []).accessibilityIdentifier("depth-\(depth?.rawValue ?? "auto")")
@@ -125,13 +125,13 @@ struct ModelSheet: View {
         let isChosen = choice.model == spec
         return Button { choose(all.choosing(spec, in: choice)) } label: {
             HStack(spacing: 13) {
-                RowSymbol(name: symbol, color: isChosen ? .onLime : .olive, surface: isChosen ? .lime : .limeSoft)
+                RowSymbol(name: symbol, color: isChosen ? .onGlow : .glowText, surface: isChosen ? .glow : .glowSoft)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
                     Text(hint).font(.caption).foregroundStyle(.muted).multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                if isChosen { Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(.olive).transition(.scale.combined(with: .opacity)) }
+                if isChosen { Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(.glowText).transition(.scale.combined(with: .opacity)) }
             }
             .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 9).cardSurface(26).contentShape(.rect)
         }

@@ -5,7 +5,7 @@
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
 
-/* One paper/ink/lime palette for pages, controls and portalled dialogs. */
+/* One palette of paper, ink and ice blue for pages, controls and portalled dialogs. */
 
 @custom-variant dark (&:is(.dark *));
 
@@ -63,7 +63,7 @@
 
 :root {
   color-scheme: light;
-  /* One sheet, one tinted rail, hairlines instead of shadows. Lime is Lukas and the next action. */
+  /* One sheet, one tinted rail, hairlines instead of shadows. Ice blue is Lukas: his eyes and his light. The next action is ink. */
   --hd-paper: #fefefc;
   --hd-rail: #f8f8f4;
   --hd-card: #ffffff;
@@ -73,21 +73,24 @@
   --hd-faint: #85877c;
   --hd-line: #e9e9e2;
   --hd-line-strong: #d6d6cb;
-  --hd-lime: #d2f36f;
-  --hd-lime-soft: #eff9d3;
-  --hd-olive: #4f642b;
-  --on-lime: #1d1e1b;
+  /* Straight across the colour wheel from the cream of his shell. -text is the same blue, dark enough to read. */
+  --hd-glow: #a9c4ff;
+  --hd-glow-soft: #eaf0ff;
+  --hd-glow-text: #3a5bc7;
+  --on-glow: #1d1e1b;
+  --hd-action: #1d1e1b;
+  --on-action: #fefefc;
   --hd-hover: #1d1e1b0a;
   --hd-sunken: #f3f3ee;
   --hd-active: #1d1e1b12;
-  /* From his face: black glass marks where you are, lime marks Lukas and the next action. */
+  /* From his face: black glass marks where you are, ice blue marks Lukas. */
   --hd-visor: #1a1c18;
   --hd-visor-ink: #f3f4ec;
   --hd-visor-muted: #aeb1a3;
-  --hd-stage: #d2f36f;
-  --hd-stage-light: #eefcbe;
+  --hd-stage: #cfdcff;
+  --hd-stage-light: #f4f7ff;
   --hd-stage-line: #1d1e1b14;
-  --hd-stage-shadow: #4c611f59;
+  --hd-stage-shadow: #3a4f8a4d;
   /* Panels have an outline. Only what floats above the page casts a shadow. */
   --hd-shadow: 0 0 0 1px var(--hd-line);
   --hd-float: 0 1px 2px #1d1e1b0a, 0 14px 36px -22px #1d1e1b3d;
@@ -118,15 +121,15 @@
   --foreground: var(--hd-ink);
   --border: var(--hd-line);
   --input: var(--hd-line-strong);
-  --ring: var(--hd-olive);
+  --ring: var(--hd-glow-text);
   --card: var(--hd-card);
   --card-foreground: var(--hd-ink);
   --card-border: var(--hd-line);
   --popover: var(--hd-raised);
   --popover-foreground: var(--hd-ink);
   --popover-border: var(--hd-line);
-  --primary: var(--hd-lime);
-  --primary-foreground: var(--on-lime);
+  --primary: var(--hd-action);
+  --primary-foreground: var(--on-action);
   --secondary: #efefe9;
   --secondary-foreground: var(--hd-ink);
   --muted: var(--hd-sunken);
@@ -138,11 +141,11 @@
   --sidebar: var(--hd-rail);
   --sidebar-foreground: var(--hd-ink);
   --sidebar-border: var(--hd-line);
-  --sidebar-primary: var(--hd-lime);
-  --sidebar-primary-foreground: var(--on-lime);
+  --sidebar-primary: var(--hd-glow);
+  --sidebar-primary-foreground: var(--on-glow);
   --sidebar-accent: #efefe9;
   --sidebar-accent-foreground: var(--hd-ink);
-  --sidebar-ring: var(--hd-olive);
+  --sidebar-ring: var(--hd-glow-text);
   --blue: #32688a;
   --purple: #73528a;
   --app-font-sans: 'Manrope', ui-sans-serif, system-ui, sans-serif;
@@ -161,18 +164,20 @@
   --hd-faint: #7d7f73;
   --hd-line: #2b2d27;
   --hd-line-strong: #3a3d35;
-  --hd-lime: #cbec6b;
-  --hd-lime-soft: #cbec6b17;
-  --hd-olive: #b9d872;
+  --hd-glow: #a9c4ff;
+  --hd-glow-soft: #a9c4ff1c;
+  --hd-glow-text: #b4cbff;
+  --hd-action: #f1efe9;
+  --on-action: #1d1e1b;
   --hd-hover: #ffffff0b;
   --hd-sunken: #21231e;
   --hd-active: #ecebe31a;
   --hd-visor: #2a2d25;
   --hd-visor-ink: #f3f4ec;
   --hd-visor-muted: #aeb1a3;
-  --hd-stage: #1c2114;
-  --hd-stage-light: #46561f;
-  --hd-stage-line: #d2f36f1f;
+  --hd-stage: #181d29;
+  --hd-stage-light: #3a4766;
+  --hd-stage-line: #a9c4ff24;
   --hd-stage-shadow: #0009;
   --hd-float: 0 1px 2px #0005, 0 16px 40px -20px #000c;
   --hd-shadow-lg: 0 2px 8px #0008, 0 28px 70px -22px #000;

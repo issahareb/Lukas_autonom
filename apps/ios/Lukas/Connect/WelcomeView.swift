@@ -45,7 +45,7 @@ struct WelcomeStage: View {
             .frame(width: size.width, height: size.height).ignoresSafeArea()
         }
         .ignoresSafeArea(.keyboard)
-        .foregroundStyle(.onLime)
+        .foregroundStyle(.onStage)
         .contentShape(.rect)
         .onTapGesture { if scene == .hello { show(.choices) } }
         // The app is already behind it when he goes there.
@@ -206,7 +206,7 @@ struct WelcomeStage: View {
                     Button { app.isConnecting = true } label: { small(t("My own server", "Eigener Server")) }.accessibilityIdentifier("connect")
                     Link(destination: Links.privacy) { small(t("Privacy", "Datenschutz")) }
                 }
-                .buttonStyle(.plain).foregroundStyle(.olive)
+                .buttonStyle(.plain).foregroundStyle(.glowText)
             }
             .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 6)
         } else { ownServer }
@@ -215,7 +215,7 @@ struct WelcomeStage: View {
     private var ownServer: some View {
         VStack(spacing: 12) {
             Button(t("Connect my Lukas", "Meinen Lukas verbinden")) { app.isConnecting = true }
-                .buttonStyle(.inkWide).accessibilityIdentifier("connect")
+                .buttonStyle(.actionWide).accessibilityIdentifier("connect")
             Button(t("Look around first", "Erst umsehen")) { app.startDemo() }
                 .buttonStyle(.quietWide).accessibilityIdentifier("demo")
             Text(t("The demo works without a server. Its data is invented.", "Die Demo läuft ohne Server. Ihre Daten sind erfunden."))
@@ -234,7 +234,7 @@ struct WelcomeStage: View {
     }
 }
 
-/// Lime with light that wanders slowly through it.
+/// His light, wandering slowly.
 private struct LivingLight: View {
     let isCalm: Bool
     @Environment(\.accessibilityReduceMotion) private var still
@@ -246,12 +246,12 @@ private struct LivingLight: View {
             #else
             TimelineView(.animation(minimumInterval: 1 / 30, paused: isCalm || still)) { mesh($0.date.timeIntervalSinceReferenceDate) }
             #endif
-        } else { Color.lime }
+        } else { Color.stage }
     }
 
     @available(iOS 18, *) private func mesh(_ time: TimeInterval) -> some View {
         func sway(_ speed: Double, _ phase: Double) -> Float { Float(sin(time * speed + phase)) }
-        let bright = Color(uiColor: UIColor(hex: 0xEDFFB0)), deep = Color(uiColor: UIColor(hex: 0xBFE650))
+        let bright = Color.stageBright, deep = Color.stageDeep
         let top: Float = 0.5 + 0.12 * sway(0.5, 0), left: Float = 0.5 + 0.12 * sway(0.4, 1), right: Float = 0.5 + 0.12 * sway(0.5, 4)
         let bottom: Float = 0.5 + 0.14 * sway(0.35, 5), x: Float = 0.5 + 0.2 * sway(0.6, 2), y: Float = 0.45 + 0.16 * sway(0.45, 3)
         let points: [SIMD2<Float>] = [
@@ -259,9 +259,9 @@ private struct LivingLight: View {
             SIMD2(0, left), SIMD2(x, y), SIMD2(1, right),
             SIMD2(0, 1), SIMD2(bottom, 1), SIMD2(1, 1),
         ]
-        return MeshGradient(width: 3, height: 3, points: points, colors: [.lime, bright, .lime, deep, .lime, bright, .lime, deep, .lime])
-        // In its small circle it has exactly the lime of the app.
-        .overlay(Color.lime.opacity(isCalm ? 1 : 0))
+        return MeshGradient(width: 3, height: 3, points: points, colors: [.stage, bright, .stage, deep, .stage, bright, .stage, deep, .stage])
+        // In its small circle it has exactly the colour it has in the app.
+        .overlay(Color.stage.opacity(isCalm ? 1 : 0))
     }
 }
 
@@ -300,7 +300,7 @@ private struct Bubbles: View {
         let depth: CGFloat = near > 0 ? 0.42 : 0.15
         let y: CGFloat = near * size * depth - size * 0.02 + CGFloat(sway) * size * 0.025
         let surface = Color.white.opacity(0.62 + 0.2 * Double(near))
-        let sign = Text(Image(systemName: symbol)).font(.system(size: size * 0.078, weight: .semibold)).foregroundStyle(Color.onLime)
+        let sign = Text(Image(systemName: symbol)).font(.system(size: size * 0.078, weight: .semibold)).foregroundStyle(Color.onGlow)
         // Drawn, because an image is read out by its name even where it is only decoration.
         return Canvas { context, area in context.draw(sign, at: CGPoint(x: area.width / 2, y: area.height / 2)) }
             .frame(width: size * 0.19, height: size * 0.19).background(surface, in: .circle)

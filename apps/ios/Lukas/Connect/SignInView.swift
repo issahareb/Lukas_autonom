@@ -21,7 +21,7 @@ struct SignInChoices: View {
             if let ways = app.offer?.signIn {
                 if ways.apple {
                     Button { run(.apple) } label: { label(t("Continue with Apple", "Mit Apple fortfahren"), busy == .apple) { Image(systemName: "apple.logo").font(.title3) } }
-                        .buttonStyle(LimeButton(wide: true, color: scheme == .dark ? .black : .white, surface: scheme == .dark ? .white : .black)).accessibilityIdentifier("apple")
+                        .buttonStyle(ActionButton(wide: true, color: scheme == .dark ? .black : .white, surface: scheme == .dark ? .white : .black)).accessibilityIdentifier("apple")
                 }
                 if ways.google != nil {
                     Button { run(.google) } label: { label(t("Continue with Google", "Mit Google fortfahren"), busy == .google) { Image("Google").resizable().frame(width: 19, height: 19) } }
@@ -134,7 +134,7 @@ struct SignInView: View {
                     SignInChoices()
                     if !app.isHosted {
                         Button(t("I have my own server", "Ich habe einen eigenen Server")) { ownServer = true }
-                            .font(.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(.olive).frame(minHeight: 44)
+                            .font(.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(.glowText).frame(minHeight: 44)
                     }
                 }
                 .padding(.horizontal, 24)
@@ -211,7 +211,7 @@ struct AccountSheet: View {
                 .padding(.horizontal, 18).frame(minHeight: 54).background(Color.sunken, in: .capsule)
                 .accessibilityLabel(t("Email address", "E-Mail-Adresse")).accessibilityIdentifier("email-address")
             Button { send(email) } label: { if isBusy { ProgressView() } else { Text(t("Send code", "Code senden")) } }
-                .buttonStyle(.limeWide).disabled(isBusy || !email.contains("@")).accessibilityIdentifier("send-code")
+                .buttonStyle(.actionWide).disabled(isBusy || !email.contains("@")).accessibilityIdentifier("send-code")
         }
         .onChange(of: email) { old, new in problem = nil; app.welcomeFace = nil; Gaze.shared.typed(old, new) }
     }
@@ -229,7 +229,7 @@ struct AccountSheet: View {
                 Spacer()
                 Button(t("Other address", "Andere Adresse")) { step = .email }
             }
-            .font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.olive).frame(minHeight: 44).disabled(isBusy)
+            .font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.glowText).frame(minHeight: 44).disabled(isBusy)
         }
         // iOS fills in the code from the mail, then nobody has to tap anything.
         .onChange(of: code) { _, text in
