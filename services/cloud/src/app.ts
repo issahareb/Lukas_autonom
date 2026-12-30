@@ -69,7 +69,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         // How much more than Free, so that the app does not promise a number of its own.
         factor: Math.round(plan.week.micros / PLANS.free.week.micros), sessionHours: plan.session.seconds / 3600,
-        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: plan.jobs, computer: plan.computer && !!computers,
+        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: config.jobs ? plan.jobs : 0, computer: plan.computer && !!computers,
       })),
     });
   });
@@ -252,7 +252,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     // What comes before the first line, for example "limit reached", is an ordinary error with a status.
     const waiting: unknown[] = [];
     const write = (event: unknown) => { if (!open) waiting.push(event); else if (!res.destroyed && !res.writableEnded) res.write("data: " + JSON.stringify(event) + "\n\n"); };
-    const running = await chats.ask({ account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
+    const { finished } = await chats.ask({ account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
       language: languageOf(req.body?.sprache ?? req.headers["accept-language"]), zone: zoneOf(req), ...(/^[0-9a-f-]{36}$/i.test(turn) ? { turn: turn.toLowerCase() } : {}) }, write);
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
     res.flushHeaders();
@@ -260,7 +260,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     for (const event of waiting) write(event);
     // Some networks cut a line on which nothing happens while a model thinks.
     const pulse = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(": \n\n"); }, 15_000);
-    try { await running; } finally { clearInterval(pulse); res.end(); }
+    try { await finished; } finally { clearInterval(pulse); res.end(); }
   });
   app.post(chat + "/:id/stop", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id), turn = String(req.headers["x-lukas-turn"] ?? "").toLowerCase();

@@ -111,28 +111,36 @@ export async function charge(db: Db, account: string, plan: PlanName, item: Char
  * What a planned job may still cost and the common pot of the free accounts are looked at under the same lock.
  * undefined: it does not fit any more, and nothing may be sent.
  *
- * `settle` puts in what it really cost. Nobody calls it when the answer never came: then the whole
- * amount stays, because the provider may well have billed it.
+ * `settle` puts in what it really cost, `replace` the calls it became. Nobody calls either when the answer
+ * never came: then the whole amount stays, because the provider may well have billed it.
+ *
+ * What a model answer costs is only known afterwards. `upTo` therefore takes what is expected, or the rest
+ * if less is left. Questions at the same moment share the window this way instead of each seeing all of it.
  */
-export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string, PlanName>, freeDailyUsd: number, item: { model: string; micros: number; background?: boolean }): Promise<Hold | undefined> {
-  const micros = Math.ceil(item.micros);
+export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string, PlanName>, freeDailyUsd: number, item: { model: string; micros: number; background?: boolean; upTo?: boolean; /** An own server costs no money. */ free?: boolean }): Promise<Hold | undefined> {
   return inTransaction(pool, async (client) => {
     await client.query("SELECT 1 FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
     const { plan, leftMicros } = await standing(client, account, grants);
-    if (leftMicros < micros || item.background && plan.background - await backgroundSpent(client, account) < micros) return;
-    if (plan.name === "free") {
+    let room = item.background ? Math.min(leftMicros, plan.background - await backgroundSpent(client, account)) : leftMicros;
+    if (plan.name === "free" && !item.free) {
       await client.query("SELECT pg_advisory_xact_lock(726513903)");
-      if (await freeSpent(client) + micros > freeDailyUsd * 1_000_000) return;
+      room = Math.min(room, freeDailyUsd * 1_000_000 - await freeSpent(client));
     }
-    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held) VALUES($1,$2,$3,$4,true,0,0,0,$5,true) RETURNING id",
-      [account, plan.name, item.model, micros, !!item.background]);
+    const micros = item.upTo ? Math.floor(Math.min(item.micros, room)) : Math.ceil(item.micros);
+    if (micros <= 0 || room < micros) return;
+    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true) RETURNING id",
+      [account, plan.name, item.model, micros, !!item.background, !item.free]);
     return {
       micros,
       settle: async (real) => { await (real > 0 ? pool.query("UPDATE charges SET micros=$2, held=false WHERE id=$1", [id, Math.ceil(real)]) : pool.query("DELETE FROM charges WHERE id=$1", [id])); },
+      replace: (items) => inTransaction(pool, async (own) => {
+        await own.query("DELETE FROM charges WHERE id=$1", [id]);
+        for (const one of items) await charge(own, account, plan.name, one);
+      }),
     };
   });
 }
-export type Hold = { micros: number; settle(real: number): Promise<void> };
+export type Hold = { micros: number; settle(real: number): Promise<void>; replace(items: Charge[]): Promise<void> };
 
 /** What planned jobs cost in the last seven days, in micro-USD. Counted back from now, so that it also holds for somebody who never writes. */
 export async function backgroundSpent(db: Db, account: string): Promise<number> {

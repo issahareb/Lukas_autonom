@@ -28,7 +28,7 @@ import type { Computers } from "./computer";
 import { inTransaction } from "./db";
 import { deliver, type Job, type Jobs, type Outcome as JobOutcome } from "./jobs";
 import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
-import { backgroundSpent, charge, freePotEmpty, hold, standing, type Charge, type Plan } from "./plans";
+import { backgroundSpent, charge, freePotEmpty, hold, standing, type Charge, type Hold, type Plan } from "./plans";
 import { instructions, proTip, texts, type Language } from "./texts";
 import type { Profile } from "./meet";
 import { COMPUTER_TOOLS, inView, JOB_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
@@ -46,11 +46,16 @@ export type Question = { account: string; conversation: number; text: string; fi
 /** Said before anything was saved. The app keeps the text in the input field. */
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
+/** Questions at the same moment have taken what was left. */
+class Spent extends Error {}
+
 const MAX_TEXT = 100_000;
 /** One demanding answer can cost 0.16 USD. With less left in the window, the strongest normal model answers. */
 const PREMIUM_FROM = 200_000;
 /** The service ends, nobody pressed stop. */
 const CLOSING = "closing";
+/** What an answer is expected to write, in tokens. It is taken before the call and corrected after it. */
+const EXPECTED_OUTPUT = 4_000;
 /** What an own server is worth in the window of a plan. It costs no money per question, but it is not endless. */
 const OWN_SERVER = { provider: "openai", model: "gpt-6-luna" };
 
@@ -82,8 +87,11 @@ export class Chats {
     await Promise.allSettled(mine.map((turn) => turn.finished));
   }
 
-  /** Checks everything that can go wrong, saves the question and starts. Resolves as soon as it runs. */
-  async ask(question: Question, send: (event: ChatEvent) => void): Promise<Promise<void>> {
+  /**
+   * Checks everything that can go wrong, saves the question and starts. Resolves as soon as it runs. The end
+   * comes in an object: an async function would wait for a bare promise, and nothing would arrive word by word.
+   */
+  async ask(question: Question, send: (event: ChatEvent) => void): Promise<{ finished: Promise<void> }> {
     const { account, conversation, language } = question, say = texts(language);
     const text = question.text.trim();
     if (!text && !question.files.length || text.length > MAX_TEXT) throw new Declined(400, say.empty);
@@ -113,11 +121,12 @@ export class Chats {
       const saved = await this.save(question, text, own.rows[0].title);
       if (guest) await this.pool.query("UPDATE accounts SET guest_left=guest_left-1 WHERE id=$1 AND guest_left>0", [account]);
       send({ savedMessageId: saved });
-      return this.answer(turn, question, text, own.rows[0], state.plan, state.leftMicros, potEmpty, send)
+      return { finished: this.answer(turn, question, text, own.rows[0], state.plan, state.leftMicros, potEmpty, send)
         .catch((error) => {
+          if (error instanceof Spent) return send({ error: say.shared });
           logger.error({ err: error instanceof Error ? error.message : "?" }, "Cloud turn failed");
           send({ error: say.noModel });
-        }).finally(release);
+        }).finally(release) };
     } catch (error) {
       release();
       throw error;
@@ -139,7 +148,8 @@ export class Chats {
 
   /** A planned job. It says what became of it, and throws when it should be tried again. */
   async work(job: Job): Promise<JobOutcome> {
-    const state = await standing(this.pool, job.account, this.config.grants);
+    if (!this.config.jobs) return "closing";
+    const state = await standing(this.pool, job.account, this.config.grants, true);
     if (!state.plan.jobs) return "plan";
     const left = Math.min(state.leftMicros, state.plan.background - await backgroundSpent(this.pool, job.account));
     if (left <= 0) return "budget";
@@ -157,6 +167,7 @@ export class Chats {
       await this.answer(turn, { account: job.account, conversation: place, text: job.instruction, files: [], language: job.language, zone: job.zone }, job.instruction, person, state.plan, left, false, () => {}, job);
       return "done";
     } catch (error) {
+      if (error instanceof Spent) return "budget";
       const { aborted, reason } = turn.controller.signal;
       if (!aborted || reason === "timeout") throw error;
       return reason === CLOSING ? "closing" : "stopped";
@@ -176,24 +187,27 @@ export class Chats {
 
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
     const view = inView(facts.rows, text), desk = plan.computer && this.computers ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, jobs: job ? "now" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers ? "pro" : "none" });
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers ? "pro" : "none" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
-    const small = free || !!job && !hard, offered = [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(plan.jobs && !job ? JOB_TOOLS : [])];
+    const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job, offered = [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
     const route = small ? this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
       : plan.premium && hard && left >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : usual();
 
-    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, plan.jobs && !job ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk,
+    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk,
       (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, background: turn.background }));
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     try {
       for (let round = 1; ; round++) {
-        const last = round >= plan.rounds || turn.micros >= left;
+        // Nothing left in the middle of the work: one closing answer from what is there, without tools. Before that, none.
+        const held = await this.reserve(turn, route, messages);
+        if (!held && round === 1) throw new Spent();
+        const last = round >= plan.rounds || !held;
         send({ runde: round });
         draft = "";
-        const result = await this.measured(turn, plan, messages, () => callLukasModel({
+        const result = await this.measured(turn, plan, held, messages, () => callLukasModel({
           route, messages, ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true,
           // More thinking is the cheapest way to make a small model better.
           ...(small ? { effort: hard ? "high" : job ? "medium" : "low", maxTokens: hard ? 10_000 : 5_000, allowFallback: !!route.backup } : {}),
@@ -267,25 +281,36 @@ export class Chats {
     const route = this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
     const messages: Messages = [{ role: "system", content: task }, { role: "user", content: material }], controller = new AbortController();
     const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, finished: Promise.resolve() };
+    const held = await this.reserve(turn, route, messages);
+    if (!held) return;
     const timer = setTimeout(() => controller.abort(), 22_000);
     try {
-      return (await this.measured(turn, state.plan, messages, () => callLukasModel({
+      return (await this.measured(turn, state.plan, held, messages, () => callLukasModel({
         route, messages, signal: controller.signal, quelle: "chat", effort: "low", maxTokens: 2_000, allowFallback: !!route.backup,
       }), () => 0)).content;
     } finally { clearTimeout(timer); }
   }
 
+  /** Takes what the next model call is expected to cost. undefined: nothing is left. */
+  private reserve(turn: Turn, route: ModelRoute, messages: Messages): Promise<Hold | undefined> {
+    const own = !!route.base, { rate } = rateFor(own ? OWN_SERVER : route);
+    // The estimate counts two bytes per token, ordinary text has about four.
+    const micros = priceOf({ fresh: Math.ceil(estimateTokens(messages) / 2), read: 0, write: 0, output: EXPECTED_OUTPUT }, rate) ?? 0;
+    return hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, micros: Math.max(1, micros), background: turn.background, upTo: true, free: own });
+  }
+
   /** Runs one model call and books what it cost, also when it failed or was stopped half-way. */
-  private async measured<T>(turn: Turn, plan: Plan, messages: Messages, call: () => Promise<T>, streamed: () => number): Promise<T> {
+  private async measured<T>(turn: Turn, plan: Plan, held: Hold | undefined, messages: Messages, call: () => Promise<T>, streamed: () => number): Promise<T> {
     const attempts: MeasuredAttempt[] = [];
     let micros = 0;
     const book = async () => {
+      const items: Charge[] = [];
       for (const attempt of attempts) {
         const item = this.price(attempt, messages, turn.controller.signal.aborted, streamed());
-        if (!item) continue;
-        micros += item.micros;
-        await charge(this.pool, turn.account, plan.name, { ...item, background: turn.background });
+        if (item) items.push({ ...item, background: turn.background });
       }
+      micros = items.reduce((sum, item) => sum + item.micros, 0);
+      if (held) await held.replace(items); else for (const item of items) await charge(this.pool, turn.account, plan.name, item);
     };
     try { return await withAttemptObserver((attempt) => { attempts.push(attempt); }, call); }
     finally { await book(); turn.micros += micros; }
@@ -297,9 +322,10 @@ export class Chats {
     const { rate } = rateFor(own ? OWN_SERVER : { provider, model });
     let tokens = { fresh: attempt.input, read: attempt.cacheRead, write: attempt.cacheWrite, output: attempt.output };
     if (tokens.fresh === null || tokens.output === null) {
-      // Stopped half-way: the provider bills it but no longer tells how much. An estimate is fairer
-      // than nothing, or "stop" shortly before the end would be free of charge for ever.
-      if (!aborted) return;
+      // Stopped or broken off half-way, or answered without numbers: the provider bills it but does not tell
+      // how much. An estimate is fairer than nothing, or "stop" shortly before the end would be free of charge
+      // for ever. A call that was refused before the first word cost nothing.
+      if (!aborted && attempt.status !== "ok" && !streamed) return;
       tokens = { fresh: estimateTokens(messages), read: 0, write: 0, output: Math.ceil(streamed / 3) };
     }
     const micros = attempt.costUsd && !own ? attempt.costUsd * 1_000_000 : priceOf(tokens, rate);

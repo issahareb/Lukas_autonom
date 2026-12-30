@@ -34,6 +34,9 @@ the others with a tool.
 
 ## Work at fixed times
 
+The operator switches this on with `LUKAS_CLOUD_JOBS=on`. Leave it off for now: when the service crashes at
+the wrong moment, a job can run and be paid for twice.
+
 In Pro and Max, somebody can write "Look for news about my industry every morning at seven". Lukas plans the
 job, runs it on the server while the app is closed and puts the result into a conversation of its own. The
 app shows all jobs above the memories, with new results, and deletes them with one tap.
@@ -125,6 +128,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
 | `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `5`. Then own servers go on alone |
 | `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
+| `LUKAS_CLOUD_JOBS` | no | `on` switches work at fixed times on. Off by default |
 | `LUKAS_CLOUD_OWNERS` | no | E-mail addresses that may invite others: `name@example.com`. They count only once a code or a sign-in has proven them |
 | `LUKAS_CLOUD_GUEST_QUESTIONS` | no | Questions without signing in, once per device, `0` to `100`. Off by default. Needs the Apple key above, with *DeviceCheck* switched on for it |
 | `LUKAS_CLOUD_DEVICECHECK_URL` | no | For builds straight from Xcode: `https://api.development.devicecheck.apple.com`. TestFlight and the App Store use the default |

@@ -152,7 +152,7 @@ before(async () => {
   m.setUsageTables(false);
   const pair = await generateKeyPair("ES256", { extractable: true });
   config = m.readConfig({ DATABASE_URL: url.href, LUKAS_CLOUD_APP: APP, LUKAS_CLOUD_APPLE_TEAM: "TEAM", LUKAS_CLOUD_APPLE_KEY_ID: "KEY", LUKAS_CLOUD_APPLE_KEY: (await exportPKCS8(pair.privateKey)).replaceAll("\n", "\\n"),
-    LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE, LUKAS_CLOUD_SMTP_URL: "smtp://127.0.0.1:2525", LUKAS_CLOUD_MAIL_FROM: "lukas@example.com", LUKAS_CLOUD_GRANTS: "gast@example.com=max", LUKAS_CLOUD_OWNERS: "Chef@example.com", LUKAS_CLOUD_GUEST_QUESTIONS: "3", LUKAS_CLOUD_PREMIUM_MODEL: "anthropic:claude-opus-5-6,openai:gpt-6.3-astra" });
+    LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE, LUKAS_CLOUD_SMTP_URL: "smtp://127.0.0.1:2525", LUKAS_CLOUD_MAIL_FROM: "lukas@example.com", LUKAS_CLOUD_GRANTS: "gast@example.com=max", LUKAS_CLOUD_OWNERS: "Chef@example.com", LUKAS_CLOUD_GUEST_QUESTIONS: "3", LUKAS_CLOUD_JOBS: "on", LUKAS_CLOUD_PREMIUM_MODEL: "anthropic:claude-opus-5-6,openai:gpt-6.3-astra" });
   pool = await m.openDb(config.databaseUrl);
   await (await m.openDb(config.databaseUrl)).end(); // a second start on the same database
   const keys = { apple: await generateKeyPair("RS256"), google: await generateKeyPair("RS256") };
@@ -430,6 +430,76 @@ test("a search is paid before it is sent, once, and the last cent cannot be spen
   const spent = Number((await pool.query("SELECT coalesce(sum(micros),0) AS n FROM charges WHERE plan='free' AND paid")).rows[0].n);
   const got = await Promise.all(guests.map((who) => m.hold(pool, who.id, config.grants, (spent + 7500) / 1e6, { model: "web_search", micros: 5000 })));
   assert.equal(got.filter(Boolean).length, 1);
+});
+
+test("questions at the same moment share what is left, and each costs what it really cost", async () => {
+  const anna = await pro("teilen@example.com"), rooms = await Promise.all([anna.chat(), anna.chat(), anna.chat()]);
+  await anna.talk(rooms[0], "Hallo");
+  const { leftMicros } = await m.standing(pool, anna.id, config.grants), before = provider.calls.length;
+  // Less than one answer is expected to cost. Without the reservation all three would be sent.
+  await spend(anna, leftMicros - 300);
+  provider.script = [say("Eine passt noch.", { hold: true })];
+  const talks = rooms.map((room) => anna.talk(room, "Hallo, wie geht es dir?"));
+  await until(() => provider.hold, "one answer begins");
+  const { rows: [held] } = await pool.query("SELECT micros::int, paid FROM charges WHERE account_id=$1 AND held", [anna.id]);
+  assert.deepEqual(held, { micros: 300, paid: true }, "it takes the rest, before the answer is there");
+  await wait(150);
+  provider.hold(); provider.hold = undefined;
+  const all = await Promise.all(talks);
+  assert.equal(provider.calls.length - before, 1, "one request went out");
+  assert.equal(all.filter((one) => one.answer === "Eine passt noch.").length, 1);
+  assert.equal(all.filter((one) => one.status === 402 || one.events.some((event) => /Deine anderen Fragen/.test(event.error))).length, 2);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM charges WHERE account_id=$1 AND held", [anna.id])).rows[0].n, 0);
+  assert.equal((await pool.query("SELECT output FROM charges WHERE account_id=$1 ORDER BY id DESC LIMIT 1", [anna.id])).rows[0].output, 100, "the real numbers replace it");
+
+  // Used up in the middle of the work: one closing answer without tools, then nothing more.
+  const ben = await pro("mitten@example.com"), room = await ben.chat();
+  await ben.talk(room, "Hallo");
+  const rest = (await m.standing(pool, ben.id, config.grants)).leftMicros;
+  await spend(ben, rest - 1500);
+  provider.calls.length = 0;
+  provider.script = [{ tools: [["web_search", { query: "a" }]], usage: { input_tokens: 9000, output_tokens: 2000 } }, say("Das weiß ich bisher.")];
+  assert.equal((await ben.talk(room, "Such a im Internet")).answer, "Das weiß ich bisher.");
+  assert.deepEqual([provider.calls.length, provider.calls[1].tool_choice], [2, "none"]);
+  assert.equal((await ben.talk(room, "Weiter")).status, 402);
+
+  // A refusal costs nothing, an answer without numbers is estimated.
+  const eva = await pro("ohnezahl@example.com"), place = await eva.chat();
+  provider.script = Array.from({ length: 8 }, () => ({ status: 400 }));
+  await eva.talk(place, "Hallo");
+  assert.deepEqual((await pool.query("SELECT * FROM charges WHERE account_id=$1", [eva.id])).rows, []);
+  provider.script = [say("Ohne Zahlen.", { usage: {} })];
+  await eva.talk(place, "Hallo");
+  assert.ok((await pool.query("SELECT coalesce(sum(micros),0)::int AS n FROM charges WHERE account_id=$1 AND NOT held", [eva.id])).rows[0].n > 0);
+});
+
+test("the answer arrives word by word, not at the end", async () => {
+  const anna = await signIn("fliesst@example.com"), chat = await anna.chat();
+  provider.script = [say("Erstes Wort und mehr", { hold: true })];
+  const response = await fetch(`${base}/anthropic/conversations/${chat}/messages`, { method: "POST", headers: { authorization: "Bearer " + anna.token, "content-type": "application/json" }, body: JSON.stringify({ content: "Hallo", sprache: "de" }) });
+  const reader = response.body.getReader(), text = new TextDecoder();
+  let seen = "";
+  while (!seen.includes("Erstes")) seen += text.decode((await reader.read()).value);
+  assert.ok(provider.hold && !seen.includes('"done"'), "the provider is still writing");
+  provider.hold(); provider.hold = undefined;
+  for (let part; !(part = await reader.read()).done;) seen += text.decode(part.value);
+  assert.match(seen, /"done":true/);
+});
+
+test("work at fixed times is off until the operator switches it on", async () => {
+  assert.equal(m.readConfig({ DATABASE_URL: "x", LUKAS_CLOUD_APP: APP, LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE }).jobs, false);
+  const anna = await pro("ohneauftrag@example.com"), chat = await anna.chat();
+  config.jobs = false;
+  try {
+    assert.ok((await phone().get("/cloud")).data.plans.every((plan) => plan.jobs === 0), "nobody is promised it");
+    provider.calls.length = 0;
+    await anna.talk(chat, "Erinnere mich jeden Morgen um sieben");
+    assert.ok(!provider.calls[0].tools.some((tool) => /job/.test(tool.name)));
+    assert.match(JSON.stringify(provider.calls[0].input), /kannst du hier noch nicht/);
+    provider.calls.length = 0;
+    assert.equal(await chats.work({ id: 1, account: anna.id, instruction: "x", conversation: null, language: "de", zone: "UTC" }), "closing");
+    assert.equal(provider.calls.length, 0);
+  } finally { config.jobs = true; }
 });
 
 test("a search that got no answer stays paid, a refused one is free, and the same search runs once", async () => {

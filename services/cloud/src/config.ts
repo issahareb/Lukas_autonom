@@ -24,6 +24,8 @@ export type Config = {
   freeDailyUsd: number;
   /** Accounts with a plan that nobody pays for: address to plan. */
   grants: ReadonlyMap<string, PlanName>;
+  /** Work at fixed times. Off until somebody switches it on. */
+  jobs: boolean;
   /** Who may invite others: proven addresses. */
   owners: ReadonlySet<string>;
   /** Questions without signing in, once per device. Needs the Apple key, with DeviceCheck switched on for it. */
@@ -83,7 +85,7 @@ export function readConfig(env: Env = process.env): Config {
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
     freeModels: list("LUKAS_CLOUD_FREE_MODEL", "openai:gpt-6-luna"),
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
-    freeDailyUsd: daily, grants, owners,
+    freeDailyUsd: daily, grants, owners, jobs: text("LUKAS_CLOUD_JOBS") === "on",
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
     ...(computers ? { computers: { token: computers[0], environment: computers[1], region: text("LUKAS_CLOUD_COMPUTER_REGION") ?? "europe-west4-drams3a" } } : {}),
   };
