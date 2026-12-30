@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import type pg from "pg";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
+import { withContinuation } from "@workspace/lukas-core/model/continuation";
 import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
 import { canTakeOver, chosenRoute, demandOf, previousRoutingTask, routeLukasModel, type ModelRoute } from "@workspace/lukas-core/model/model-router";
 import { fastServerRoutes, fastServers } from "@workspace/lukas-core/model/fast-servers";
@@ -266,8 +267,8 @@ export class Chats {
         keepThought();
         if (!result.toolCalls.length || last) { content = result.content.trim(); break; }
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
-        messages.push({ role: "assistant", content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })),
-          ...(result.reasoningDetails ? { reasoning_details: result.reasoningDetails } : {}) } as Messages[number]);
+        // The thinking path of an own server goes back to that server only, never to the next provider.
+        messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
         for (const call of result.toolCalls) {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
@@ -413,7 +414,7 @@ export class Chats {
     }
     const micros = attempt.costUsd && !own ? attempt.costUsd * 1_000_000 : priceOf(tokens, rate);
     if (micros === null) return;
-    return { model: attempt.model, micros, pot: own ? "instant" : this.potOf({ provider, model }), paid: !own, input: tokens.fresh! + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output ?? 0 };
+    return { model: attempt.model, micros, pot: own ? "instant" : this.potOf({ provider, model }), paid: !own, input: tokens.fresh! + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output! };
   }
 
   /**

@@ -88,7 +88,7 @@ export function readable(html: string, base: string): { text: string; links: str
     .replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
     .replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a\s*>/gi, (_, double, single, label) => {
       let url: string | undefined;
-      try { url = new URL(decode(double ?? single ?? "").trim(), base).href; } catch { /* not an address */ }
+      try { url = new URL(decode(double ?? single).trim(), base).href; } catch { /* not an address */ }
       if (!url || !/^https?:/.test(url)) return label;
       links.push(url);
       return label;
@@ -110,7 +110,7 @@ async function bytesOf(response: Response, most: number): Promise<Buffer> {
 }
 async function limited(response: Response): Promise<string> {
   const bytes = await bytesOf(response, PAGE_BYTES);
-  const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(response.headers.get("content-type") ?? "")?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(bytes.subarray(0, 2048).toString("latin1"))?.[1];
+  const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(response.headers.get("content-type")!)?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(bytes.subarray(0, 2048).toString("latin1"))?.[1];
   try { return new TextDecoder(charset ?? "utf-8").decode(bytes); } catch { return new TextDecoder().decode(bytes); }
 }
 
@@ -181,7 +181,7 @@ export async function remember(db: Db, account: string, facts: string[]): Promis
     `INSERT INTO facts(account_id,text) SELECT $1, t.text FROM (SELECT DISTINCT ON (lower(text)) text, place FROM unnest($2::text[]) WITH ORDINALITY AS u(text,place) ORDER BY lower(text), place) t
        WHERE NOT EXISTS (SELECT 1 FROM facts f WHERE f.account_id=$1 AND lower(f.text)=lower(t.text)) ORDER BY t.place
        LIMIT greatest(0, $3 - (SELECT count(*) FROM facts WHERE account_id=$1)) RETURNING id`, [account, facts, MAX_FACTS]);
-  return saved.rowCount ?? 0;
+  return saved.rowCount!;
 }
 
 export type ToolResult = { ok: boolean; text: string; micros?: number; };

@@ -68,6 +68,8 @@ const ownServer = await listen(async (req, res) => {
   own.calls++;
   own.last = JSON.parse(text);
   res.writeHead(200, { "content-type": "text/event-stream" });
+  if (own.down && !own.first) { res.destroy(); return; }
+  if (own.first) { const delta = own.first; own.first = undefined; res.write(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`); return res.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }], usage: { prompt_tokens: 900, completion_tokens: 20 } })}\n\ndata: [DONE]\n\n`); }
   res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: own.text } }] })}\n\n`);
   res.end(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 900, completion_tokens: 20 } })}\n\ndata: [DONE]\n\n`);
 });
@@ -113,7 +115,7 @@ const machine = (id, home, born = Date.now()) => ({
   run: (command, { stdin, most = 1_000_000, signal }) => new Promise((done, fail) => {
     if (rail.fail === "run") return fail(Error("The machine is gone"));
     const install = /(?:npm|pip|apt-get) install[^\n]*/.exec(command);
-    if (install) { rail.installs.push(install[0]); command = command.replace(/^\([\s\S]*?\n\)/, "(true)"); }
+    if (install) { rail.installs.push(install[0]); if (rail.fail === "install") return done({ code: 1, out: Buffer.from("No such package"), err: "", late: false }); command = command.replace(/^\([\s\S]*?\n\)/, "(true)"); }
     // Its clock starts with it. The one of this system has been running for hours, and somebody would pay for them.
     command = command.replaceAll("cat /proc/uptime", `echo ${((Date.now() - born) / 1000 + 1).toFixed(2)} 0.00`);
     const child = spawn("bash", ["-c", command.replaceAll("/home/lukas", home)], { signal, env: { ...process.env, PATH: shims + ":" + process.env.PATH } }), out = [];
@@ -562,6 +564,10 @@ test("the search service of the operator: a refusal costs nothing and rests, sil
     const service = m.outside("key");
     const found = await service.search("Preise", signal);
     assert.deepEqual([found.ok, found.micros, found.text.match(/https:/g).length], [true, 5000, 1]);
+    const usual = brave;
+    brave = () => Response.json({ web: { results: [] } });
+    assert.deepEqual(await service.search("Nichts davon", signal), { ok: true, text: "No results.", micros: 5000 });
+    brave = usual;
     brave = () => { throw new TypeError("fetch failed"); };
     const lost = await service.search("Preise", signal);
     assert.deepEqual([lost.ok, lost.micros], [false, 5000]);
@@ -2319,4 +2325,135 @@ test("a sign that somebody is still thinking, and a service without everything",
   // An error of this side is said, and nothing about it.
   const broken = await another({ web: { open: async () => { throw Error("secret"); } }, jobs: { list: async () => { throw Error("secret"); } } });
   try { assert.deepEqual(await anna.get("/cloud/jobs").then(({ status, data }) => [status, data.error]), [500, "Da ist auf unserer Seite etwas schiefgegangen. Bitte versuche es noch einmal."]); } finally { await broken(); }
+});
+
+test("uploads that are not what they should be", async () => {
+  const anna = await signIn("hochladen@example.com"), chat = await anna.chat(), MB = 1024 * 1024;
+  const form = (...files) => { const all = new FormData(); for (const [name, size] of files) all.append("files", new Blob(["a".repeat(size)], { type: "text/plain" }), name); return all; };
+  const upload = (body) => anna.ask("POST", "/attachments/" + chat, body);
+  assert.equal((await upload(form(...Array.from({ length: 6 }, (_, i) => [i + ".txt", 1])))).status, 413, "six files");
+  assert.equal((await upload({})).status, 415, "no form at all");
+  const raw = (body, type) => fetch(`${base}/attachments/${chat}`, { method: "POST", duplex: "half", headers: { authorization: "Bearer " + anna.token, "content-type": type }, body });
+  assert.equal((await raw("--x\r\nContent-Disposition: form-data; name=\"files\"; filename=\"a.txt\"\r\n\r\nabc", "multipart/form-data; boundary=x")).status, 400, "broken off");
+  // Without a length in front, what arrives is counted: together, and each one.
+  const flowing = async (...files) => { const one = new Response(form(...files)); return (await raw(one.body, one.headers.get("content-type"))).status; };
+  assert.deepEqual([await flowing(["a.txt", 3 * MB], ["b.txt", 3 * MB]), await flowing(["a.txt", 5 * MB]), await flowing(["a.txt", 10])], [413, 413, 201]);
+  const { data: [file] } = await upload(form(["Plan (neu)*.txt", 3]));
+  const got = await fetch(`${base}/attachments/file/${file.id}`, { headers: { authorization: "Bearer " + anna.token } });
+  assert.equal(got.headers.get("content-disposition"), "attachment; filename*=UTF-8''Plan%20%28neu%29%2a.txt");
+  await got.text();
+  const broken = await fetch(`${base}/cloud/profile`, { method: "PUT", headers: { authorization: "Bearer " + anna.token, "content-type": "application/json" }, body: "{" });
+  assert.equal(broken.status, 400);
+});
+
+test("small things in an account that is run by hand", async () => {
+  const guest = await signIn("gast@example.com");
+  assert.equal((await guest.get("/lukas/limits")).data.plan.name, "Max");
+  const { status, data } = await buy(guest, { originalTransactionId: "8200" });
+  assert.deepEqual([status, data.plan, data.until], [200, "max", null], "given for free, without an end");
+  assert.deepEqual((await guest.ask("POST", "/cloud/facts", { facts: ["Mag Tee am Morgen"] })).data, { saved: 1 });
+  const [{ id }] = (await guest.get("/cloud/facts")).data;
+  assert.equal((await guest.ask("DELETE", "/cloud/facts/" + id)).status, 204);
+  assert.deepEqual((await guest.get("/cloud/facts")).data, []);
+  const owner = await signIn([...config.owners][0]);
+  assert.equal((await owner.ask("DELETE", "/cloud/invites/abc")).status, 404);
+});
+
+test("errors inside the service look the same from outside", async () => {
+  const anna = await signIn("innen@example.com"), chat = await anna.chat();
+  let back = await another({ web: { open: async () => { throw Error("no line"); } }, jobs: { list: async () => { throw Object.assign(Error("odd"), { status: 42 }); } },
+    chats: { ask: async () => ({ finished: Promise.reject(Error("lost")) }) } });
+  try {
+    assert.equal((await anna.ask("POST", "/cloud/meet/website", { website: "weg.example" })).status, 422);
+    assert.equal((await anna.get("/cloud/jobs")).status, 500);
+    const half = await fetch(`${base}/anthropic/conversations/${chat}/messages`, { method: "POST", headers: { authorization: "Bearer " + anna.token, "content-type": "application/json" }, body: JSON.stringify({ content: "Hallo" }) });
+    assert.deepEqual([half.status, await half.text()], [200, ""], "it ends, and nothing about it is told");
+  } finally { await back(); }
+  // An address was claimed, but no mail can go out: this must not look as if a code was on its way.
+  back = await another({ identity: Object.assign(new m.Identity(pool, config, undefined), { apple: async () => ({ confirm: "kaputt@example.com" }), sendCode: async () => { throw new m.Refused("mail", 502); } }) });
+  try { assert.equal((await phone().ask("POST", "/cloud/sign-in/apple", {})).status, 502); } finally { await back(); }
+});
+
+test("two questions share the last money, and an answer that only wants more tools", async () => {
+  const anna = await signIn("rest@example.com"), chat = await anna.chat(), ben = await pro("rest-pro@example.com"), usual = chats.reserve;
+  await planned(ben);
+  const job = await claim(ben);
+  chats.reserve = async () => undefined;
+  try {
+    assert.match((await anna.talk(chat, "Hallo")).events.at(-1).error, /^Dein Tageslimit ist erreicht\./);
+    assert.equal((await ben.talk(await ben.chat(), "Hallo")).events.at(-1).error, m.texts("de").shared);
+    assert.equal(await chats.work(job), "budget");
+  } finally { chats.reserve = usual; }
+  // Four rounds on Free. In the last one tools are not allowed any more, and a model that still asks for one says nothing.
+  provider.calls.length = 0;
+  provider.script = Array.from({ length: 4 }, () => call("search_memory", { query: "a" }));
+  const lost = await anna.talk(chat, "Was weißt du über mich?");
+  assert.match(lost.events.at(-1).error, /Gerade antwortet kein Modell/);
+  assert.equal(provider.calls.length, 4);
+  provider.script = [];
+  await quiet();
+});
+
+test("an own server gets its thinking path back, and nobody else sees it", async () => {
+  const anna = await signIn("denkweg@example.com"), chat = await anna.chat();
+  process.env.LUKAS_FAST_SERVERS = `http://127.0.0.1:${ownServer.port}`;
+  const servers = m.hostServers();
+  m.setFastServers(servers);
+  await m.refreshServers(servers);
+  try {
+    own.first = { reasoning_details: [{ type: "reasoning.text", text: "geheim" }], tool_calls: [{ index: 0, id: "c1", function: { name: "search_memory", arguments: "{\"query\":\"a\"}" } }] };
+    const { events, answer } = await anna.talk(chat, "Hallo Lukas");
+    assert.equal(answer, own.text);
+    assert.deepEqual(own.last.messages.find((message) => message.role === "assistant").reasoning_details, [{ type: "reasoning.text", text: "geheim" }]);
+    assert.ok(!JSON.stringify(events).includes("geheim"));
+    // The own server breaks down in the middle: the next one gets the work, but not the thoughts.
+    own.first = { reasoning_details: [{ type: "reasoning.text", text: "geheim" }], tool_calls: [{ index: 0, id: "c2", function: { name: "search_memory", arguments: "{\"query\":\"a\"}" } }] };
+    own.down = true;
+    provider.calls.length = 0;
+    provider.script = [say("Ich übernehme.")];
+    assert.equal((await anna.talk(chat, "Hallo noch mal")).answer, "Ich übernehme.");
+    assert.match(JSON.stringify(provider.calls[0].input), /search_memory/);
+    assert.ok(!JSON.stringify(provider.calls).includes("geheim"));
+  } finally { m.setFastServers([]); own.first = undefined; own.down = false; }
+});
+
+test("the last ways through the tools", async () => {
+  const real = globalThis.fetch, signal = AbortSignal.timeout(20_000), anna = await pro("letzte@example.com");
+  globalThis.fetch = async (address) => new URL(address).hostname === "api.search.brave.com" ? Response.json({ web: { results: [] } })
+    : new Response('<a rel="x" class="result__a" href="https://frei.example/">Freier Treffer</a><a class="result__snippet">Preise im Dezember</a>', { headers: { "content-type": "text/html" } });
+  try {
+    const free = await m.outside().search("Freier Treffer", signal);
+    assert.deepEqual([free.ok, free.micros, /https:\/\/frei\.example\//.test(free.text)], [true, 0, true]);
+  } finally { globalThis.fetch = real; }
+
+  const stuck = () => new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(10)); }, cancel() { throw Error("no"); } });
+  const site = { searchMicros: 0, open: async (address) => address.endsWith("weg") ? new Response(stuck(), { status: 500 }) : address.endsWith("ohne") ? new Response(new Uint8Array([1, 2])) : new Response("<p> </p>", { headers: { "content-type": "text/html" } }) };
+  assert.deepEqual(await m.read(site, "https://a.example/weg", signal), { problem: "The page answered 500" });
+  const message = "https://a.example/weg https://a.example/ohne https://a.example/leer", desk = { computers, conversation: await anna.chat(), storage: 1000, most: 500 };
+  const box = new m.Toolbox(pool, anna.id, message, site, "de", false, undefined, desk, false, async () => ({ settle: async () => undefined })), use = (name, args) => box.run(name, args, signal);
+  assert.deepEqual(await use("fetch_url", { url: "https://a.example/leer" }), { ok: true, text: "The page has no readable text." });
+  assert.match((await use("computer_download", { url: "https://a.example/weg", path: "x" })).text, /The page answered 500$/);
+  assert.match((await use("computer_download", { url: "https://a.example/ohne", path: "x" })).text, /Downloaded: x \(2 bytes, unknown type\)$/);
+  assert.match((await use("computer_run", { command: "exit 124" })).text, /^Stopped after \d+ seconds\n/);
+  rail.fail = "install";
+  const failed = await use("computer_install", { source: "pip", packages: ["gibtsnicht"] });
+  rail.fail = undefined;
+  assert.deepEqual([failed.ok, failed.text], [false, "No such package"]);
+  // Two at the same moment, one computer.
+  await computers.wipe(anna.id); await computers.tick();
+  const before = rail.started, line = m.offline("true", 5);
+  await Promise.all([1, 2].map(() => computers.run(anna.id, line, { seconds: 5 })));
+  assert.equal(rail.started, before + 1);
+
+  const plan = new m.Toolbox(pool, anna.id, "Hallo", site, "en", false, { jobs: new m.Jobs(pool), zone: "Europe/Berlin", most: 10 });
+  const job = (name, args) => plan.run(name, args, signal);
+  assert.deepEqual(await job("list_jobs"), { ok: true, text: "No planned jobs." });
+  const made = await job("plan_job", { title: "Tee", instruction: "Erinnere mich an Tee", time: "08:00", days: [1] });
+  assert.equal(made.ok, true, made.text);
+  assert.match((await job("list_jobs")).text, /^- \[\d+\] Tee: next .*\n  Erinnere mich an Tee$/);
+  const id = Number(/\[(\d+)\]/.exec((await job("list_jobs")).text)[1]);
+  await pool.query("UPDATE jobs SET next_at=NULL WHERE id=$1", [id]);
+  assert.match((await job("list_jobs")).text, /no further run/);
+  for (const wrong of [{ id: "x" }, {}, undefined]) assert.deepEqual(await job("delete_job", wrong), { ok: false, text: "No such job." });
+  assert.deepEqual(await job("delete_job", { id }), { ok: true, text: "Deleted." });
 });
