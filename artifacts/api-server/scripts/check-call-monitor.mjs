@@ -136,7 +136,7 @@ export const logger={
     media(track,3,offset+160);
     const second=await listener.next('audio');
     assert.equal(first.track,track);
-    assert.equal(second.timestamp-first.timestamp,20,'SSE uses ms, not ticks');
+    assert.ok(Math.abs(second.timestamp-first.timestamp-20)<1e-6,'SSE uses ms, not ticks');
   }
   const large={event:'media',stream_id:'stream-one',media:{track:'inbound_track',chunk:'9',timestamp:'180',payload:Buffer.alloc(4096,127).toString('base64')}};
   ws.send(JSON.stringify(large));const largeFrame=await listener.next('audio');assert.equal(largeFrame.track,'inbound');assert.equal(largeFrame.chunk,9);

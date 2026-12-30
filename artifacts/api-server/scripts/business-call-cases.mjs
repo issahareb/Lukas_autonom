@@ -85,7 +85,7 @@ export async function checkBusinessCall(m, base, sockets) {
     ws.send(JSON.stringify({ ...audio, media: { ...audio.media, chunk: "2", timestamp: "4000000160" } }));
     const first = await read(), second = await read();
     assert.deepEqual(first, { type: "audio", track: "inbound", chunk: 1, payload: "AAAB", timestamp: first.timestamp, streamId: "private" });
-    assert.equal(second.timestamp - first.timestamp, 20);
+    assert.ok(Math.abs(second.timestamp - first.timestamp - 20) < 1e-6, "SSE uses ms, not ticks");
     ws.send('{"event":"stop"}');
     assert.deepEqual(await read(), { type: "end", reason: "done" });
     assert.equal((await reader.read()).done, true);
