@@ -2452,8 +2452,8 @@ test("the last ways through the tools", async () => {
   assert.equal(made.ok, true, made.text);
   assert.match((await job("list_jobs")).text, /^- \[\d+\] Tee: next .*\n  Erinnere mich an Tee$/);
   const id = Number(/\[(\d+)\]/.exec((await job("list_jobs")).text)[1]);
-  await pool.query("UPDATE jobs SET next_at=NULL WHERE id=$1", [id]);
-  assert.match((await job("list_jobs")).text, /no further run/);
+  await pool.query("UPDATE jobs SET next_at=NULL, state='failed' WHERE id=$1", [id]);
+  assert.match((await job("list_jobs")).text, /Tee: no further run \(last time: failed\)\n/);
   for (const wrong of [{ id: "x" }, {}, undefined]) assert.deepEqual(await job("delete_job", wrong), { ok: false, text: "No such job." });
   assert.deepEqual(await job("delete_job", { id }), { ok: true, text: "Deleted." });
 });
