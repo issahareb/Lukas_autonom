@@ -14,7 +14,7 @@ import { accessOf, lukasApi, pluginApi, type PluginUse, type Service, type Statu
 
 type Filter = "all" | "connected" | PluginGroup;
 const filters: [Filter, string][] = [
-  ["all", "All"], ["connected", "Connected"], ["office", "Office and planning"], ["design", "Design"],
+  ["all", "All"], ["connected", "Connected"], ["office", "Office and planning"], ["media", "Photo and video"], ["design", "Design"],
   ["web", "Website and marketing"], ["money", "Payments"], ["team", "Team and development"],
 ];
 const forYou = 6;
@@ -27,7 +27,7 @@ export default function Plugins() {
   const [data, setData] = useState<Data>();
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(() => filters.find(([id]) => id === params.get("group"))?.[0] ?? "all");
   const [all, showAll] = useState(false);
   const [open, setOpen] = useState(() => pluginCatalog.find(info => info.id === params.get("app")));
   const [returned, setReturned] = useState(() => params.get("connected"));

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { clearHandoff, queueChat, readHandoff, rememberChat, saveHomeDraft, type ChatHandoff } from "./chat-draft";
+import { clearHandoff, lastChat, queueChat, readHandoff, rememberChat, saveHomeDraft, type ChatHandoff } from "./chat-draft";
 
 /*
  * The conversations are listed in the sidebar and in ⌘K, the open one lives on the chat page. While
@@ -43,4 +43,15 @@ export function openChat(id: number | null, navigate: (path: string) => void) {
   }
   rememberChat(id);
   navigate("/chat");
+}
+
+type AppWindow = Window & { webkit?: { messageHandlers?: { lukas?: { postMessage: (wish: unknown) => void } } } };
+const appHandler = () => (window as AppWindow).webkit?.messageHandlers?.lukas;
+/** Inside the iPhone app the conversations are the app's own screen. */
+export const inApp = () => !!appHandler();
+/** Hands the conversation this page wanted to open to the app: an existing one, or a new one with its text. */
+export function handChatToApp() {
+  const waiting = readHandoff();
+  if (waiting) clearHandoff(waiting.id);
+  appHandler()?.postMessage(waiting && !waiting.conversationId ? { type: "chat", text: waiting.content, send: waiting.mode === "send" } : { type: "chat", id: waiting?.conversationId ?? lastChat() });
 }

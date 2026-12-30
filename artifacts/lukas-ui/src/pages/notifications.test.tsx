@@ -241,3 +241,62 @@ it.each([{}, { ok: false }, { ok: "true" }])("leaves an SMS alert visible after 
   expect(screen.getByRole("link", { name: "SMS prüfen" })).toHaveAttribute("href", "/telefon?sms=88");
   expect(screen.getByRole("button", { name: "Als gelesen markieren" })).toBeEnabled();
 });
+
+describe("daily reports", () => {
+  const facts = { toCheck: 0, notes: [] as string[], actions: 0, approvals: 0, chats: 0, callsIn: 0, callsOut: 0, requests: 0, modelCalls: 0 };
+  const report = (id: number, day: string, own = {}) => ({ ...pending, id, betreff: `Tagesbericht ${day.split("-").reverse().join(".")}`, text: `Langer Text ${id}`, report: { ...facts, day, ...own } });
+
+  it("shows a line per day instead of the texts and never folds away a day with something to look at", async () => {
+    withNotifications([
+      report(1, "2026-12-20", { toCheck: 2, notes: ["Bitte prüfen", "Und das"] }), report(2, "2026-12-29", { chats: 6, callsIn: 1, callsOut: 1, actions: 4 }),
+      report(3, "2026-12-28", { chats: 1, actions: 1 }), report(4, "2026-12-27", { callsIn: 1 }), report(5, "2026-12-26"), report(6, "2026-12-25"),
+    ]);
+    render(<Notifications />);
+    expect(await screen.findByRole("heading", { name: "Tagesberichte" })).toBeInTheDocument();
+    const lines = () => screen.getAllByRole("button", { expanded: false }).map(button => button.textContent);
+    expect(lines()).toEqual(["Di., 29. Dezember6 Website-Antworten · 2 Anrufe", "Mo., 28. Dezember1 Website-Antwort · 1 Aktion", "So., 27. Dezember1 Anruf", "So., 20. Dezember2 Punkte zum Ansehen"]);
+    expect(screen.queryByText(/Langer Text/)).toBeNull();
+    // Only the day with something to look at waits.
+    expect(screen.getByText("1 offen")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "2 weitere anzeigen" }));
+    expect(lines()).toHaveLength(6);
+    expect(lines()[4]).toBe("Fr., 25. DezemberRuhiger Tag");
+  });
+
+  it("opens one day and marks it as read", async () => {
+    const calls = withNotifications([report(1, "2026-12-29", { toCheck: 1, notes: ["Am Telefon gesagt"], modelCalls: 1200 }), report(2, "2026-12-28")]);
+    render(<Notifications />);
+    await userEvent.click(await screen.findByRole("button", { name: /1 Punkt zum Ansehen/ }));
+    expect(screen.getByText("Am Telefon gesagt")).toBeInTheDocument();
+    expect(screen.getByText("Modellaufrufe").nextSibling).toHaveTextContent("1.200");
+    expect(screen.getByText("Langer Text 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Rückfrage/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Als gelesen markieren" }));
+    await waitFor(() => expect(calls.filter(call => call.init?.method === "POST").map(call => call.url)).toEqual(["/api/lukas/meldungen/1/read"]));
+    await userEvent.click(screen.getByRole("button", { name: /1 Punkt zum Ansehen/ }));
+    expect(screen.queryByText("Am Telefon gesagt")).toBeNull();
+  });
+
+  it("marks all of them as read with one tap, without an answer to Lukas", async () => {
+    const calls = withNotifications([report(1, "2026-12-27"), report(2, "2026-12-29"), pending]);
+    render(<Notifications />);
+    await userEvent.click(await screen.findByRole("button", { name: "Alle gelesen" }));
+    await waitFor(() => expect(calls.filter(call => call.init?.method === "POST").map(call => [call.url, call.init?.body])).toEqual([["/api/lukas/meldungen/2/read", undefined], ["/api/lukas/meldungen/1/read", undefined]]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says so if a report could not be marked", async () => {
+    vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => init?.method === "POST" ? Response.json({ ok: false }) : Response.json([report(1, "2026-12-27")]));
+    render(<Notifications />);
+    await userEvent.click(await screen.findByRole("button", { name: "Alle gelesen" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Bericht konnte nicht als gelesen markiert werden.");
+  });
+
+  it("speaks English and keeps read reports folded", async () => {
+    withNotifications([report(1, "2026-12-29", { toCheck: 1, notes: ["x"] }), { ...report(2, "2026-12-28", { chats: 2 }), status: "erledigt" }]);
+    render(<LanguageProvider start="en"><Notifications /></LanguageProvider>);
+    expect(await screen.findByRole("button", { name: "Tue, December 291 point to look at" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mark all as read" })).toBeInTheDocument();
+    expect(screen.getByText("Tagesbericht 28.12.2026").closest("details")).not.toHaveAttribute("open");
+  });
+});

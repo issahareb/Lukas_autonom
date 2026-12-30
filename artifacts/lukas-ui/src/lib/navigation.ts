@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Globe, Store, CodeXml, House, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, Wallet, AlertTriangle, Layers, Settings2, GraduationCap, Building2, SlidersHorizontal } from "lucide-react";
+import { Globe, Store, CodeXml, House, UsersRound, MessageSquare, Phone, PhoneIncoming, Network, Brain, Target, BookOpen, Film, Inbox, Lightbulb, ShieldCheck, Plug, BarChart3, Wallet, AlertTriangle, Layers, Settings2, GraduationCap, Building2, SlidersHorizontal } from "lucide-react";
 
 /*
  * Each side belongs to exactly one area, the sidebar shows areas, the side head shows the sides of
@@ -15,6 +15,7 @@ export const navigation = [
   { href: "/meldungen", label: "Meldungen", icon: Inbox, group: "Entscheidungen", bereich: "posteingang", tone: "amber" },
   { href: "/proposals", label: "Vorschläge", icon: Lightbulb, group: "Entscheidungen", bereich: "posteingang", tone: "amber" },
   { href: "/goals", label: "Ziele", icon: Target, group: "Arbeitsraum", bereich: "ziele", tone: "mint" },
+  { href: "/agents", label: "Agenten", icon: UsersRound, group: "Arbeitsraum", bereich: "agenten", tone: "violet" },
   { href: "/studio", label: "Studio", icon: Film, group: "Arbeitsraum", bereich: "studio", tone: "rose" },
   { href: "/development", label: "Entwicklung", icon: CodeXml, group: "Arbeitsraum", bereich: "studio", tone: "mint" },
   { href: "/gehirn", label: "Gehirn", icon: Network, group: "Wissen", bereich: "wissen", tone: "violet" },
@@ -40,6 +41,7 @@ export const areas = [
   { id: "posteingang", label: "Posteingang", icon: Inbox, start: "/approvals" },
   { id: "telefon", label: "Telefon", icon: Phone, start: "/telefon" },
   { id: "ziele", label: "Ziele", icon: Target, start: "/goals" },
+  { id: "agenten", label: "Agenten", icon: UsersRound, start: "/agents" },
   { id: "studio", label: "Studio", icon: Film, start: "/studio" },
   { id: "wissen", label: "Wissen", icon: Layers, start: "/gehirn" },
   { id: "system", label: "System", icon: Settings2, start: "/kennzahlen" },
@@ -57,8 +59,12 @@ export function indexInArea(path: string) {
   return { bereich: page.bereich, index: pagesInArea(page.bereich).findIndex((n) => n.href === path) };
 }
 
-/** Lower bar on mobile: the four most common destinations, then “More”. */
-export const mobileNavigation = ["start", "chat", "posteingang", "telefon"] as const;
+/** Lower bar on a phone: Lukas on the left, the goals in the middle, everything else behind the tools. */
+export const mobileNavigation = ["start", "ziele"] as const;
+export const placeInBar = (id: AreaId | undefined) => id === undefined ? -1 : id === "start" || id === "chat" ? 0 : id === "ziele" ? 1 : 2;
+
+/** What the tool menu shows before anything is typed. A search in it reaches every page. */
+export const tools = ["/approvals", "/studio", "/plugins", "/development", "/agents", "/telefon", "/gehirn", "/kennzahlen", "/websites", "/wallet", "/mcp", "/einstellungen"] as const satisfies readonly Page["href"][];
 
 // Preserve the existing module API for consumers.
 export type { Page as Seite };

@@ -234,3 +234,12 @@ it("only submits public search on request and rechecks the exact listing before 
   expect(await screen.findByText(/Manage connection/)).toBeVisible();
   expect(calls[4]).toMatchObject({ method: "POST", path: "/lukas/mcp", body: { registry: { name: "com.example/service", url: "https://mcp.example.com/", version: "1" } } });
 });
+
+it("opens with the photo and video services when the Studio asks for them", async () => {
+  vi.stubGlobal("location", Object.assign(new URL("http://localhost/plugins?group=media"), { assign: vi.fn() }));
+  show();
+  expect(await screen.findByRole("button", { name: "Foto und Video", pressed: true })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /^Kling/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Higgsfield/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Notion/ })).toBeNull();
+});

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { SmsAlert } from "@/components/sms-alert";
 import { NoticeQuestion } from "@/components/notice-question";
+import { DailyReports, ReportBody, type DailyReport } from "@/components/daily-reports";
+import type { ReportFacts } from "@workspace/api-client-react";
 import { isDailyReport } from "@/lib/daily-report";
 import { useLanguage } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
@@ -28,6 +30,7 @@ type Notice = {
   erledigtAt: string | null;
   geprueftAt?: string | null;
   veraltet?: boolean;
+  report?: ReportFacts | null;
 };
 
 function authHeaders(): Record<string, string> {
@@ -53,7 +56,7 @@ export default function Notifications() {
   const [sending, setSending] = useState<number | null>(null);
 
   const load = useCallback(() => {
-    fetch(`${BASE}/api/lukas/meldungen`, { headers: authHeaders() })
+    return fetch(`${BASE}/api/lukas/meldungen`, { headers: authHeaders() })
       .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
       .then((d: Notice[]) => { setRows(Array.isArray(d) ? d : []); setError(""); })
       .catch(() => setError(t("Could not refresh notifications.")))
@@ -61,7 +64,7 @@ export default function Notifications() {
   }, []);
 
   useEffect(() => {
-    load();
+    void load();
     // He also reports while you look — every 30 seconds.
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
@@ -106,7 +109,26 @@ export default function Notifications() {
     } catch { setError(t("Could not merge notifications.")); }
     finally { setSending(null); }
   };
-  const pending = rows.filter((m) => m.status === "offen");
+  const readReports = async (ids: number[]) => {
+    setSending(ids[0] ?? null);
+    let failed = false;
+    try {
+      for (const id of ids) {
+        const response = await fetch(`${BASE}/api/lukas/meldungen/${id}/read`, { method: "POST", headers: authHeaders() });
+        if (!response.ok || (await response.json())?.ok !== true) throw new Error();
+      }
+    } catch { failed = true; }
+    // Some may be read already. The list shows what is left before the message says so.
+    await load();
+    if (failed) setError(t("Could not mark report as read."));
+    void updatePending();
+    setSending(null);
+  };
+  const open = rows.filter((m) => m.status === "offen");
+  const reports = open.filter((m): m is Notice & DailyReport => !!m.report);
+  const pending = open.filter((m) => !m.report);
+  // A quiet report waits for nobody.
+  const waiting = pending.length + reports.filter((m) => m.report.toCheck > 0).length;
   const old = pending.filter(m => m.veraltet);
   const visible = pending.filter(m => !m.veraltet || oldShow);
   const done = rows.filter((m) => m.status !== "offen");
@@ -116,8 +138,8 @@ export default function Notifications() {
       titel={t("Notifications")}
       unterzeile={t("What Lukas needs from you to continue.")}
       aktionen={
-        <Chip ton={pending.length > 0 ? "warnung" : "neutral"}>
-          {pending.length > 0 ? t("{v1} pending", { v1: pending.length }) : t("nothing pending")}
+        <Chip ton={waiting > 0 ? "warnung" : "neutral"}>
+          {waiting > 0 ? t("{v1} pending", { v1: waiting }) : t("nothing pending")}
         </Chip>
       }
     >
@@ -174,12 +196,12 @@ export default function Notifications() {
                   <button disabled={sending === m.id} className="rounded-full border px-3 py-2" onClick={() => answers(m.id, false, true)}>{t("Mark as read")}</button>
                   <NoticeQuestion notice={m} report={isDailyReport(m)} />
                 </div> : <>
+                <p className="text-sm leading-relaxed whitespace-pre-wrap text-pretty [overflow-wrap:anywhere]">{m.text}</p>
                 {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Needs confirmation")}</p>}
                 {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you #2")} {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
                 <div className="flex flex-wrap gap-3 text-sm"><button disabled={sending === m.id} onClick={() => confirm(m.id)} className="rounded-full border px-3 py-2">{t("Still relevant")}</button><button disabled={sending === m.id} onClick={() => answers(m.id, true)} className="rounded-full border px-3 py-2">{t("Mark resolved")}</button></div>
-                {pending.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Link duplicate notification")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("The content will be added to the selected notification, which will stay open.")}</p><select aria-label={t("Merge into {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeGoals[m.id] ?? ""} onChange={e => setMergeGoals(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Choose an open notification")}</option>{pending.filter(z => z.id !== m.id && !z.smsId && !isDailyReport(z)).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeGoals[m.id] || sending === m.id} onClick={() => summarize(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("Merge into selected notification")}</button></div></details>}
-                <p className="text-sm leading-relaxed whitespace-pre-wrap text-pretty [overflow-wrap:anywhere]">{m.text}</p>
                 <NoticeQuestion notice={m} />
+                {pending.length > 1 && <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">{t("Link duplicate notification")}</summary><div className="mt-2 space-y-2"><p className="text-xs text-muted-foreground">{t("The content will be added to the selected notification, which will stay open.")}</p><select aria-label={t("Merge into {v1}", { v1: m.betreff })} className="w-full rounded-xl border bg-background p-2" value={mergeGoals[m.id] ?? ""} onChange={e => setMergeGoals(v => ({ ...v, [m.id]: e.target.value }))}><option value="">{t("Choose an open notification")}</option>{pending.filter(z => z.id !== m.id && !z.smsId && !isDailyReport(z)).map(z => <option value={z.id} key={z.id}>{z.betreff}</option>)}</select><button disabled={!mergeGoals[m.id] || sending === m.id} onClick={() => summarize(m.id)} className="rounded-full border px-3 py-2 disabled:opacity-40">{t("Merge into selected notification")}</button></div></details>}
 
                 <div className="space-y-2 pt-1">
                   <Textarea
@@ -211,12 +233,14 @@ export default function Notifications() {
           </section>
         )}
 
+        {reports.length > 0 && <DailyReports reports={reports} busy={sending !== null} onRead={(ids) => void readReports(ids)} />}
+
         {done.length > 0 && (
           <section className="space-y-3">
             <h2 className="px-1 text-[11px] tracking-wide text-muted-foreground">{t("Completed")}</h2>
             {done.map((m) => (
-              <div key={m.id} className="card-soft space-y-2 rounded-3xl p-4 opacity-80">
-                <div className="flex items-start justify-between gap-3">
+              <details key={m.id} className="card-soft rounded-3xl px-4 opacity-80">
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden">
                   <div className="font-medium flex items-start gap-2 min-w-0">
                     <Check className="w-4 h-4 text-[color:var(--ok)] shrink-0 mt-1" />
                     <span className="text-pretty">{m.betreff}</span>
@@ -226,8 +250,10 @@ export default function Notifications() {
                       ? formatDistanceToNow(new Date(m.erledigtAt), { addSuffix: true, locale: locale === "de-DE" ? de : enUS })
                       : ""}
                   </span>
-                </div>
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>
+                </summary>
+                <div className="grid gap-3 pb-4">
+                {m.report ? <ReportBody facts={m.report} text={m.text} />
+                  : <p className="text-sm text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>}
                 {m.antwort && (
                   <div className="rounded-2xl bg-primary/10 px-3.5 py-2.5 text-sm whitespace-pre-wrap">
                     <span className="text-xs text-muted-foreground block mb-0.5">{m.antwort.startsWith("Zusammengeführt in Meldung #") ? t("Merge") : t("Your reply")}</span>
@@ -235,7 +261,8 @@ export default function Notifications() {
                   </div>
                 )}
                 <NoticeQuestion notice={m} report={isDailyReport(m)} />
-              </div>
+                </div>
+              </details>
             ))}
           </section>
         )}

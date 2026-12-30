@@ -7,7 +7,9 @@ import { apiMessage } from "@/lib/api-message";
 import { activeLanguage, useLanguage } from "@/lib/i18n";
 import { chatTime, relativeDay } from "@/lib/chat-time";
 import { useReportOpenChat } from "@/lib/chat-bridge";
-import { ConversationList } from "@/components/conversation-list";
+import { useConversations } from "@/components/conversation-list";
+import { ChatsButton } from "@/components/chats-panel";
+import { useCommandList } from "@/components/command-list";
 import { StartComposer } from "@/components/start-composer";
 import { PromptSuggestions } from "@/components/prompt-suggestions";
 import { Fragment, useState, useRef, useEffect, useCallback, useLayoutEffect } from "react";
@@ -16,13 +18,13 @@ import {
   useGetAnthropicConversation,
   getListAnthropicConversationsQueryKey,
   getGetAnthropicConversationQueryKey,
+  useSeeAnthropicConversation,
   type ReplyCorrection,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
 import {
-  Plus, ArrowDownToLine, ArrowUp, MessageSquare, Loader2, Search,
-  ArrowDown, Square, Menu, SquarePen,
+  ArrowDownToLine, ArrowUp, Loader2,
+  ArrowDown, Square, SquarePen,
 } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { takeCompleteLines, parseSseData } from "@/lib/sse";
@@ -59,8 +61,12 @@ import { MotionFilm, filmOrigin } from "@/components/motion-film";
 import { DraftFiles, MessageFiles, fileKind, isFilesOnly, type ChatFile } from "@/components/chat-files";
 import { FrontierCard, frontierQuestion, type FrontierQuestion } from "@/components/frontier-card";
 import { NoticeQuote } from "@/components/notice-question";
+import { WaitingMessages } from "@/components/waiting-messages";
+import { dropWaiting, holdWaiting, markWaiting, sendWaiting, takeBack, useWaiting, wait, waitingFor, type Waiting } from "@/lib/message-queue";
+import { planPreference } from "@/lib/plan-session";
 import { clearHandoff, lastChat, queueChat, readAbout, readDraft, readHandoff, readHomeDraft, queueFiles, rememberChat, saveAbout, saveDraft, saveHandoff, saveHomeDraft, takeFiles, type ChatHandoff, type NoticeLink } from "@/lib/chat-draft";
 
+const NO_MESSAGES: never[] = [];
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 type Attachment = ChatFile & { id: number; messageId: number | null; mimeType: string; url: string; origin?: unknown };
@@ -89,7 +95,7 @@ function progressMessage(steps: ToolStep[], current: string | undefined, de: boo
 export default function Chat() {
   const { t, locale } = useLanguage();
   const qc = useQueryClient();
-  const openMenu = useAppNavigation();
+  const openChats = useAppNavigation();
   const voice = useVoiceSession();
   const voiceRunning = voice.aktiv || voice.status === "verbindet";
   const autoVoice = new URLSearchParams(window.location.search).get("voice") === "auto";
@@ -109,9 +115,8 @@ export default function Chat() {
   const handoffSent = useRef(false);
   const [modelLink, setModelLink] = useState<string | null>(null);
   const sendLock = useRef(false);
-  const createLock = useRef(false);
-  const [creating, setCreating] = useState(false);
-  const [conversationSearch, setConversationSearch] = useState("");
+  /** The server has the message. From then on the reply also arrives without this page. */
+  const [turnSaved, setTurnSaved] = useState(false);
   /** The first message of a conversation that does not exist yet. */
   const [first, setFirst] = useState(readHomeDraft);
   const firstField = useRef<HTMLTextAreaElement>(null);
@@ -127,6 +132,8 @@ export default function Chat() {
   const [finishedTurn, setFinishedTurn] = useState<{
     conversation: number; userId: number; prompt: string; answer: string; files: Attachment[]; about: NoticeLink | null;
   } | null>(null);
+  /** Written while he was working and already taken into this turn. */
+  const [added, setAdded] = useState<{ chat: number; id: number; text: string }[]>([]);
   const [pending, setPending] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
   /** Files on their way to the server, already visible. */
@@ -202,6 +209,23 @@ export default function Chat() {
     },
   });
   const createConvo = useCreateAnthropicConversation();
+  // Looking at an answer is what makes it read. A page in the background has not been looked at.
+  const { all: conversations } = useConversations();
+  const seeConversation = useSeeAnthropicConversation();
+  const unread = !!conversations.find(c => c.id === activeId)?.unread && !streaming;
+  const seen = seeConversation.mutateAsync;
+  useEffect(() => {
+    if (!unread || !activeId) return;
+    const look = () => {
+      if (document.visibilityState !== "visible") return;
+      const key = getListAnthropicConversationsQueryKey();
+      qc.setQueryData(key, (rows: typeof conversations | undefined) => rows?.map(row => row.id === activeId ? { ...row, unread: false } : row));
+      void seen({ id: activeId }).catch(() => {});
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [unread, activeId, qc, seen]);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
     const el = scrollRef.current;
@@ -234,6 +258,8 @@ export default function Chat() {
     };
     const observer = new ResizeObserver(glide);
     observer.observe(content);
+    // The room gets smaller when messages wait above the bar.
+    observer.observe(scrollRef.current!);
     return () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }, [streaming, atBottom, scrollToBottom]);
 
@@ -381,9 +407,10 @@ export default function Chat() {
     }
   }, [activeConv?.id, activeConv?.messages, activeConv?.laeuft, activeId, streaming, pendingOnLateArrival]);
 
-  /** Nothing of the previous conversation may remain on the screen. */
+  /** Nothing of the previous conversation may remain on the screen. He goes on working there, only this page stops listening. */
   const clearView = () => {
-    setFinishedTurn(null); setLearned(null);
+    if (streaming) abortRef.current?.abort();
+    setFinishedTurn(null); setLearned(null); setAdded([]);
     setPending([]); setUploadError(null); setStreamError(null);
     setLiveSteps([]); setPendingOnLateArrival(false); setNavigationError(null);
   };
@@ -399,18 +426,8 @@ export default function Chat() {
     if (id === null) setFirst(readHomeDraft());
   };
   useEffect(() => { rememberChat(activeId); }, [activeId]);
-  useEffect(() => { if (!streaming) saveDraft(activeId, modelCommand(input) === null ? input : ""); }, [activeId, input, streaming]);
-  const handleNew = async () => {
-    if (createConvo.isPending || sendLock.current || createLock.current) return;
-    createLock.current = true; setCreating(true);
-    try {
-      const res = await createConvo.mutateAsync({ data: { title: `Chat ${new Date().toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}` } });
-      selectConversation(res.id);
-      qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
-    } catch { setNavigationError(t("Could not start a conversation. Your draft is still here.")); }
-    finally { createLock.current = false; setCreating(false); }
-  };
-
+  // Until the server has the sent message, its text stays the stored draft.
+  useEffect(() => { if (!streaming || turnSaved) saveDraft(activeId, modelCommand(input) === null ? input : ""); }, [activeId, input, streaming, turnSaved]);
   const authHeaders = (): Record<string, string> => {
     const token = localStorage.getItem("lukas_token");
     return token ? { Authorization: `Bearer ${token}` } : {};
@@ -501,6 +518,7 @@ export default function Chat() {
      * just like a radio hole. Only this call really ends the work.
      */
     if (activeId) {
+      holdWaiting(activeId);
       const token = localStorage.getItem("lukas_token");
       fetch(`${BASE}/api/anthropic/conversations/${activeId}/stop`, {
         method: "POST",
@@ -518,7 +536,7 @@ export default function Chat() {
     if (activeId) qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
   }, [activeId, qc]);
 
-  const handleSend = useCallback(async (provided?: string, questionId?: string, approvalId?: number): Promise<boolean> => {
+  const handleSend = useCallback(async (provided?: string, questionId?: string, approvalId?: number, waited = false): Promise<boolean> => {
     const text = typeof provided === 'string' ? provided : input;
     if ((!text.trim() && pending.length === 0) || !activeId || streaming || uploading || sendLock.current) return false;
     // A reserved command cannot fall through to an LLM, including forwarded drafts.
@@ -534,6 +552,7 @@ export default function Chat() {
     sendLock.current = true;
     let confirmed = false;
     const preserveDraft = provided !== undefined && text !== input;
+    const giveBack = (typed: string) => typed.trim() ? `${text}\n\n${typed}` : text;
     const msg = text.trim() || t("(File attached)");
     // An approval or the answer to a card continues the work and is no question about the notice.
     const notice = approvalId || questionId ? null : about;
@@ -564,6 +583,7 @@ export default function Chat() {
     const confirmSaved = () => {
       if (confirmed) return;
       confirmed = true;
+      setTurnSaved(true);
       saveDraft(activeId, preserveDraft ? input : '');
       if (notice) saveAbout(activeId, null);
       if (questionId) setAnsweredQuestions(prev => {
@@ -581,13 +601,14 @@ export default function Chat() {
     // Files in the message bar belong to the next message, not to an approval.
     if (!approvalId) setPending([]);
     setFinishedTurn(null);
-    setLearned(null);
+    setLearned(null); setAdded([]);
     setOptimisticMsg(msg);
     const sent = approvalId ? [] : pending;
     setSendingAbout(notice);
     setSendingFiles(sent);
     if (approvalId === undefined && !questionId) react(text);
     setVideoProgress("");
+    setTurnSaved(false);
     setStreaming(true);
     setStreamContent("");
     setWholeReply(false);
@@ -598,7 +619,7 @@ export default function Chat() {
     // Keep the entire turn in event order, even while the next paint is pending.
     let history = withPhase([], "lesen");
     let reply = "";
-    let savedUserId: number | undefined;
+    let savedUserId: number | undefined, newestUserId: number | undefined;
     let verified = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cancelPaint = () => {
@@ -639,6 +660,8 @@ export default function Chat() {
           ...(choice.denktiefe === "auto" ? {} : { denktiefe: choice.denktiefe }),
           ...(approvalId ? { freigabe: approvalId } : {}),
           ...(notice ? { meldung: notice.id } : {}),
+          // Written before the last answer, so it cannot be the yes to anything in it.
+          ...(waited ? { gewartet: true } : {}),
         }),
         signal: controller.signal,
       });
@@ -679,9 +702,16 @@ export default function Chat() {
           if (!parsed) continue;
           if (parsed.savedMessageId || parsed.content || parsed.delta || parsed.denken || parsed.tool || parsed.step || parsed.done) confirmSaved();
           if (typeof parsed.savedMessageId === "number") {
-            const messageId = savedUserId = parsed.savedMessageId;
+            const messageId = newestUserId = savedUserId = parsed.savedMessageId;
             if (sent.length) setSentAttachments(known => [...(known ?? []).filter(file => !sent.some(({ id }) => id === file.id)), ...sent.map(file => ({ ...file, messageId }))]);
             expectedReply.current = { chat: activeId, user: parsed.savedMessageId };
+          }
+          const joined = parsed.hinzugefuegt as { key: string; messageId: number } | undefined;
+          if (joined) {
+            newestUserId = joined.messageId;
+            const item = waitingFor(activeId).find(({ key }) => key === joined.key);
+            if (item) setAdded(list => [...list, { chat: activeId, id: joined.messageId, text: item.text }]);
+            dropWaiting(activeId, joined.key);
           }
           const noted = learnedFrom(parsed.korrektur);
           if (noted) setLearned({ messageId: savedUserId, row: noted });
@@ -749,13 +779,13 @@ export default function Chat() {
             setStreamError(apiMessage(String(parsed.error), t));
             done = true; completionSeen = true;
             if (!confirmed) {
-              if (!preserveDraft) setInput(text);
+              if (!preserveDraft) setInput(giveBack);
               setPending(pending);
             }
           }
           if (parsed.done) {
             if (savedUserId !== undefined && verified && reply) {
-              setFinishedTurn({ conversation: activeId, userId: savedUserId, prompt: msg, answer: reply, files: sent, about: notice });
+              setFinishedTurn({ conversation: activeId, userId: newestUserId ?? savedUserId, prompt: msg, answer: reply, files: sent, about: notice });
             }
             done = true;
             completionSeen = true;
@@ -781,7 +811,7 @@ export default function Chat() {
       }
     } catch (err) {
       if (!confirmed) {
-        if (!preserveDraft) setInput(text);
+        if (!preserveDraft) setInput(giveBack);
         setPending(pending);
       }
       if (standstill) {
@@ -825,7 +855,8 @@ export default function Chat() {
       setLiveSteps([]);
       setLiveHistory([]);
       qc.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(activeId) });
-      void loadApprovals();
+      qc.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
+      if (uploadChat.current === activeId) void loadApprovals();
     }
     return confirmed;
   }, [input, about, activeId, streaming, uploading, qc, pending, choice, loadApprovals, react, calm, videoMode, videoAt, videoRegion, hasPendingVideo, t]);
@@ -882,13 +913,16 @@ export default function Chat() {
     void deliver();
   }, []);
   useEffect(() => {
-    if (!handoff || handoff.mode !== 'send' || activeId !== handoff.conversationId || handoffSent.current) return;
+    if (streaming || !handoff || handoff.mode !== 'send' || activeId !== handoff.conversationId || handoffSent.current) return;
     handoffSent.current = true;
     if (handoff.attempted) return;
     saveHandoff({ ...handoff, attempted: true });
     void handleSend(handoff.content);
-  }, [handoff, activeId, handleSend]);
+  }, [handoff, activeId, handleSend, streaming]);
 
+  const allMessages = activeConv?.messages ?? NO_MESSAGES;
+  /** Lukas has a turn here, on this page's line or on another one. */
+  const working = streaming || !!activeConv?.laeuft;
   // A handoff or a reply generated by the app must never start a network fetch.
   const submitComposer = () => {
     const model = modelCommand(input);
@@ -901,12 +935,19 @@ export default function Chat() {
       setInput("");
       return;
     }
+    if (working && activeId && !uploading && !pending.length) {
+      if (!input.trim()) return;
+      wait(activeId, input, Math.max(expectedReply.current?.user ?? 0, allMessages.at(-1)?.id ?? 0));
+      setInput("");
+      return;
+    }
     if (exportLocked || streaming || uploading || sendLock.current || plan.busy || (!input.trim() && !pending.length)) return;
     if (media?.direct) { exportAction.current?.click(); return; }
     void plan.submit(() => { void handleSend(); });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (commands.onKeyDown(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       submitComposer();
@@ -920,7 +961,6 @@ export default function Chat() {
     if (browserDone === activeId) void handleSend(t("I'm done in the browser."));
   }, [browserDone, streaming, activeId, handleSend, t]);
 
-  const allMessages = activeConv?.messages ?? [];
   // Decided requests stay with the reply that asked for them. Open ones wait at the end.
   const openApprovals = approvals.filter(a => (a.status ?? "pending") === "pending" && !a.expired);
   const closedApprovals = approvals.filter(a => !openApprovals.includes(a)).reverse();
@@ -944,16 +984,45 @@ export default function Chat() {
   const newAccount = newAccountFromSteps(lastSteps, activeId);
   const handover = streaming ? handoverFromSteps(liveSteps, activeId) : handoverFromSteps(lastSteps, activeId);
   const browser = handover?.sitzung ?? (streaming ? browserSession(liveTool) ?? lastSession(liveSteps) : lastSession(lastSteps));
+  const waiting = useWaiting({
+    chat: activeId, messages: allMessages,
+    idle: !working && !pendingOnLateArrival && !awaitingRefresh && activeConv?.id === activeId,
+    // What Lukas asks comes first. With an own plan every message needs its own look.
+    ready: !uploading && !pending.length && !streamError && !openApprovals.length && !allowedNext.length && !question && !handover && !newAccount && !planPreference(),
+    send: text => handleSend(text, undefined, undefined, true),
+  });
+  const editWaiting = (item: Waiting) => {
+    if (!activeId) return;
+    dropWaiting(activeId, item.key);
+    setInput(typed => typed.trim() ? `${typed}\n\n${item.text}` : item.text);
+    textareaRef.current?.focus();
+  };
+  const sendNow = async (item: Waiting) => {
+    if (!activeId) return;
+    if (!working) {
+      if (planPreference()) editWaiting(item);
+      else await sendWaiting(activeId, item, text => handleSend(text));
+      return;
+    }
+    markWaiting(activeId, item.key, "adding");
+    // Too late or no connection: it goes out by itself after this answer.
+    const accepted = await fetch(`${BASE}/api/anthropic/conversations/${activeId}/add`, {
+      method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ key: item.key, content: item.text, sprache: activeLanguage() }),
+    }).then(res => res.ok, () => false);
+    if (!accepted) takeBack(activeId, item.key);
+  };
   const plan = usePlanRouting(input, activeId, Boolean(
     choice.modell !== "auto" || choice.denktiefe !== "auto" || pending.length || media || about ||
     !activeConv || activeConv.laeuft || openApprovals.length || question || handover || awaitingRefresh || pendingOnLateArrival
   ));
   const face = faceOverride && faceOverride.id === activeId ? faceOverride.expression : expressionFromSteps([...allMessages.flatMap(m => (m as { steps?: ToolStep[] }).steps ?? []), ...liveSteps]);
   const lukasMood = voice.status === "spricht" ? "speaking" : voice.aktiv ? "listening" : streaming || voice.status === "verbindet" ? "thinking" : input.trim() ? "listening" : "idle";
+  const addedBubbles = added.filter(row => row.chat === activeId && !allMessages.some(m => m.id === row.id)).map(row => <Bubble key={row.id} own><OwnText text={row.text} /></Bubble>);
   const learnedNote = learned && <LearnedNote row={learned.row} onChange={row => setLearned({ ...learned, row })} />;
   const isMobile = useIsMobile();
-  const listOnly = isMobile && activeId === null;
-  const busy = streaming || uploading || createConvo.isPending || creating;
+  const commands = useCommandList(input, setInput, !streaming && !plan.busy);
+  const busy = uploading || createConvo.isPending || (streaming && !turnSaved);
   useReportOpenChat({ activeId, busy, select: selectConversation, deliver: () => void deliver() });
   const writeFirst = (text: string) => { setFirst(text); saveHomeDraft(text); };
   const begin = (mode: ChatHandoff["mode"]) => { queueChat(first, mode); writeFirst(""); void deliver(); };
@@ -962,36 +1031,19 @@ export default function Chat() {
   const ownFiles = (files: Attachment[]) => files.length > 0 && <MessageFiles own files={files.map(withPreview)} onExpired={refreshAttachments} onSized={sized} />;
 
   return (
-    <div className="chat-page" data-chat-view={activeId ? "thread" : "list"}>
+    <div className="chat-page" data-chat-view={activeId ? "thread" : "welcome"}>
       {PrivateImport && modelLink !== null && <PrivateImport initial={modelLink} onDismiss={() => setModelLink(null)} />}
       {navigationError && <div role="alert" className="p-3 text-sm">{navigationError}<button type="button" onClick={() => { handoffStarted.current = false; window.location.reload(); }}>{t("Try again #2")}</button></div>}
       <div className="chat-workspace">
-        {listOnly ? (
-          <section className="chat-liste" aria-label={t("Conversations")}>
-            <div className="chat-liste-kopf">
-              <h1>{t("Conversations")}</h1>
-              <Button onClick={handleNew} className="chat-new-button" disabled={busy}>
-                <Plus className="w-4 h-4" aria-hidden="true" /> {t("New chat")}
-              </Button>
-            </div>
-            <label className="chat-search">
-              <Search size={17} aria-hidden="true" />
-              <input type="search" value={conversationSearch} onChange={(e) => setConversationSearch(e.target.value)} placeholder={t("Search conversations")} aria-label={t("Search conversations")} />
-            </label>
-            <ConversationList activeId={activeId} busy={busy} search={conversationSearch} onSelect={selectConversation} />
-            <div className="chat-list-voice"><VoiceStatus voice={voice} /><div><span>{t("Prefer to talk?")}</span><VoiceButton voice={voice} /></div></div>
-          </section>
-        ) : (
           <div className="chat-main" key={activeId ?? "welcome"}>
             <h1 className="sr-only">{t("Conversations")}</h1>
             {activeId ? (
               <>
                 <div className="chat-thread-heading">
-                  {isMobile && <button type="button" onClick={openMenu} className="app-menu-toggle" aria-label={t("Open menu")} aria-haspopup="dialog"><Menu size={22} /></button>}
                   <p className="chat-thread-title">{voiceRunning ? t("Voice chat active") : activeConv?.title ?? t("Conversation")}</p>
                   {isMobile && <>
-                    <button type="button" onClick={() => selectConversation(null)} className="chat-header-button" aria-label={t("Back to list")} title={t("Conversations")}><MessageSquare size={20} /></button>
-                    <button type="button" onClick={handleNew} disabled={busy} className="chat-header-button" aria-label={t("New chat")} title={t("New chat")}><SquarePen size={20} /></button>
+                    <button type="button" onClick={() => selectConversation(null)} disabled={busy} className="chat-header-button" aria-label={t("New chat")} title={t("New chat")}><SquarePen size={20} /></button>
+                    <ChatsButton activeId={activeId} onOpen={openChats} className="chat-header-button" />
                   </>}
                 </div>
 
@@ -1038,16 +1090,18 @@ export default function Chat() {
                     {awaitingRefresh && (
                       <>
                         {last?.id !== awaitingRefresh.userId && <Bubble own files={<>{awaitingRefresh.about && <NoticeQuote betreff={awaitingRefresh.about.betreff} />}{ownFiles(awaitingRefresh.files)}</>}>{!isFilesOnly(awaitingRefresh.prompt) && <OwnText text={awaitingRefresh.prompt} />}</Bubble>}
+                        {addedBubbles}
                         <Bubble own={false}><ChatContent text={awaitingRefresh.answer} /></Bubble>
                       </>
                     )}
                     {optimisticMsg && (
-                      <Bubble own timeValue={t("sending…")} pendingValue files={<>{sendingAbout && <NoticeQuote betreff={sendingAbout.betreff} />}{ownFiles(sendingFiles)}</>}>
+                      <Bubble own timeValue={turnSaved ? undefined : t("sending…")} pendingValue={!turnSaved} files={<>{sendingAbout && <NoticeQuote betreff={sendingAbout.betreff} />}{ownFiles(sendingFiles)}</>}>
                         {!(sendingFiles.length && isFilesOnly(optimisticMsg)) && <OwnText text={optimisticMsg} />}
                       </Bubble>
                     )}
                     {optimisticMsg && !allMessages.some(m => m.id === learned?.messageId) && learnedNote}
 
+                    {streaming && addedBubbles}
                     {streaming && (
                       <Bubble own={false}>
                         {progress && <p role="status" aria-live="polite" className="mb-2 leading-relaxed">{progress}</p>}
@@ -1149,18 +1203,23 @@ export default function Chat() {
                     <div className="chat-composer-platz">
                     {/* He looks over the bar, and ducks while older messages are being read. */}
                     <LukasPeek expression={face} reaction={reaction} mood={lukasMood} ducked={!atBottom || !!media} />
+                    {commands.list}
+                    {activeId && <WaitingMessages list={waiting} working={working} onNow={item => void sendNow(item)} onEdit={editWaiting} onRemove={item => dropWaiting(activeId, item.key)} />}
                     <div className="chat-composer" data-voice-active={voiceRunning}>
                       <VoiceStatus voice={voice} />
                       {about && !streaming && <NoticeQuote betreff={about.betreff} onRemove={removeAbout} />}
                       <DraftFiles files={[...pending.map(withPreview), ...arriving]} onRemove={id => void removePending(id)} />
-                      <textarea ref={textareaRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown}
+                      <textarea ref={textareaRef} {...commands.field} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={handleKeyDown}
                         onPaste={e => { const { files } = e.clipboardData; if (files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); void handleFiles(files); } }}
-                        placeholder={t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={streaming || plan.busy} className="chat-input" />
+                        placeholder={working ? t("Write the next message …") : t("Message Lukas …")} aria-label={t("Message to Lukas")} rows={1} disabled={plan.busy} className="chat-input" />
                       <div className="chat-composer-controls">
                         <PlusMenu onFiles={handleFiles} search={() => input.trim() || allMessages.findLast(m => m.role === "user")?.content || ""} disabled={streaming || uploading} />
                         <ModelMenu planDraft={input} choice={choice} onChange={setChoice} used={usedModel} disabled={streaming} />
                         <span className="chat-composer-luft" />
                         <VoiceButton voice={voice} />
+                        {streaming && input.trim() && (
+                          <button onClick={submitComposer} disabled={!turnSaved} className="chat-send-button" aria-label={t("Queue message")} title={t("Queue message")}><ArrowUp className="w-5 h-5" /></button>
+                        )}
                         {streaming ? (
                           <button onClick={handleCancel} className="chat-send-button chat-send-button--stop" aria-label={t("Stop reply")} data-testid="button-stop-response">
                             <Square className="w-5 h-5 fill-current" />
@@ -1187,7 +1246,6 @@ export default function Chat() {
               </div>
             )}
           </div>
-        )}
       </div>
     </div>
   );

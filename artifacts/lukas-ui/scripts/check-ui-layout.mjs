@@ -182,16 +182,17 @@ try {
     assert.equal(sent, 0, "Choosing a file sends nothing");
     await noOverflow(page, "Draft with a picture " + name);
     assert.equal(await page.getByRole("textbox", { name: "Nachricht an Lukas" }).inputValue(), "Ein Gedanke vom Dashboard", "Attachment-entry draft survives the route change");
-    if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
-    const phone = width < 768;
+    const phone = width < 768, panel = page.getByRole("dialog", { name: "Gespräche" });
     if (phone) {
+      await page.getByRole("button", { name: "Gespräche", exact: true }).click();
       await page.getByRole("searchbox", { name: "Gespräche suchen" }).waitFor();
-      assert.equal(await page.locator(".chat-new-button").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the ink button, not legacy mint");
+      assert.equal(await page.locator(".chats-neu").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the ink button, not legacy mint");
       await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("STUDIO");
       assert.equal(await page.locator(".chat-conversation-select").count(), 1, "Search should narrow the conversation list");
       const select = page.locator(".chat-conversation-select").filter({ hasText: "Ideen für das Studio" });
       await select.focus();
       await page.keyboard.press("Enter");
+      await panel.waitFor({ state: "hidden" });
     } else {
       // One sidebar: the conversations stand there on every page, and ⌘K searches them.
       assert.equal(await page.locator(".app-sidebar .chat-conversation-select").count(), conversations.length, "The sidebar lists the conversations");
@@ -230,12 +231,12 @@ try {
       const canvas = await page.locator(".chat-scroll").boundingBox();
       assert.ok(canvas.height > height * .58, "At least 58% of the viewport belongs to conversation, even with the navigation");
       assert.equal(await page.locator(".chat-composer").getByRole("button", { name: "Sprachchat starten" }).count(), 1);
-      await page.getByRole("button", { name: "Menü öffnen" }).click();
+      await page.getByRole("button", { name: "Werkzeuge" }).click();
       await page.getByRole("dialog").waitFor();
       if (name === "mobil") await screenshot(page, "chat-menue-mobil");
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
-      await page.getByRole("button", { name: "Menü öffnen" }).and(page.locator(":focus")).waitFor();
+      await page.getByRole("button", { name: "Werkzeuge" }).and(page.locator(":focus")).waitFor();
       await page.evaluate(() => {
         Object.defineProperty(window.visualViewport, "offsetTop", { configurable:true, get:()=>64 });
         window.visualViewport.dispatchEvent(new Event("scroll"));
@@ -283,24 +284,28 @@ try {
     assert.equal(await page.getByRole("button", { name: "Nachricht kopieren", exact: true }).count(), messages.length);
     const reduced = await page.locator(".chat-main").evaluate(el => getComputedStyle(el).animationName);
     if (name !== "desktop") assert.equal(reduced, "none", "Reduced motion must disable chat transitions");
-    if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
-    if (phone) await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("");
+    if (phone) {
+      await page.getByRole("button", { name: "Gespräche", exact: true }).click();
+      await panel.waitFor();
+      assert.equal(await page.locator(".chats-blatt .chat-conversation-select").count(), conversations.length, "The search starts empty again");
+    }
     if (name === "desktop" || name === "mobil") await screenshot(page, "chat-liste-" + name);
     if (phone) {
-      const talk = await page.locator(".chat-list-voice").boundingBox();
-      assert.ok(talk.y + talk.height <= (await page.locator(".app-tabbar-glas").boundingBox()).y, "Talking from the list is not covered by the bar");
+      await noOverflow(page, "Conversations " + name);
+      const foot = await page.locator(".chats-fuss").boundingBox();
+      assert.ok(foot.x >= 0 && foot.x + foot.width <= width && foot.y + foot.height <= height, "The settings stay in sight below the list");
     }
-    await page.locator(phone ? ".chat-liste" : ".app-sidebar").getByRole("button", { name: "Neuer Chat", exact: true }).click();
+    await page.locator(phone ? ".chats-blatt" : ".app-sidebar").getByRole("button", { name: "Neuer Chat", exact: true }).click();
     await page.getByRole("heading", { name: "Was hast du vor?" }).waitFor();
     await page.getByRole("button", { name: "Was ist heute wichtig?", exact: false }).click();
-    // On a phone a new chat is a conversation already; on a wide screen it begins with the large bar of the start page.
-    const draft = page.getByRole("textbox", { name: phone ? "Nachricht an Lukas" : "Frage an Lukas" });
+    // A new chat begins with the large bar of the start page.
+    const draft = page.getByRole("textbox", { name: "Frage an Lukas" });
     assert.equal(await draft.inputValue(), "Was ist heute wichtig?");
     assert.equal(sent, 0, "A suggestion must only fill the draft");
-    if (!phone) await draft.fill("");
-    const speak = page.getByRole("button", { name: phone ? "Sprachchat starten" : "Mit Lukas sprechen", exact: true });
+    await draft.fill("");
+    const speak = page.getByRole("button", { name: "Mit Lukas sprechen", exact: true });
     await speak.click();
-    const problem = page.locator(phone ? ".chat-composer .chat-voice-status" : ".home-voice-error");
+    const problem = page.locator(".home-voice-error");
     await problem.waitFor();
     assert.ok((await problem.innerText()).length > 0, "Voice permission errors remain visible next to the composer");
     assert.equal(await speak.count(), 1, "Voice can be retried after denied permission");
@@ -355,7 +360,7 @@ try {
     await page.getByText("file_read", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Erlauben", exact: true }).count(), 0);
     if (width < 768) {
-      await page.getByRole("button", { name: "Menü öffnen" }).click();
+      await page.getByRole("button", { name: "Werkzeuge" }).click();
       await page.getByRole("searchbox", { name: "Bereiche suchen" }).fill("Verbindungen");
       await page.getByRole("dialog").getByRole("link", { name: "Verbindungen", exact: true }).click();
       await page.getByRole("heading", { name: "Verbindungen", exact: true }).waitFor();

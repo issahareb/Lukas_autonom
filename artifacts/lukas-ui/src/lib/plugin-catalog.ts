@@ -5,7 +5,7 @@
  * and the order come from the server (lib/lukas-core/src/plugin-apps.ts), a test keeps both lists equal.
  * A prompt only fills the input field. It never runs on its own.
  */
-export type PluginGroup = "office" | "design" | "web" | "money" | "team";
+export type PluginGroup = "office" | "media" | "design" | "web" | "money" | "team";
 type Words = {
   name?: string;
   /** One sentence for the list and the top of the window. */
@@ -172,7 +172,7 @@ export const pluginCatalog: PluginInfo[] = [
     },
   },
   {
-    id: "motion", name: "Motion-Videos", group: "design", kind: "built-in",
+    id: "motion", name: "Motion-Videos", group: "media", kind: "built-in",
     de: {
       text: "Aus einer Webadresse wird ein fertiges Motion-Video.",
       can: ["Firma und Produkt auf der Webseite analysieren", "Drehbuch, Animation, Ton und Schnitt selbst machen", "Aussagen mit der Webseite abgleichen und eigene Bilder prüfen"],
@@ -188,7 +188,7 @@ export const pluginCatalog: PluginInfo[] = [
     },
   },
   {
-    id: "higgsfield", name: "Higgsfield", group: "design", kind: "connect",
+    id: "higgsfield", name: "Higgsfield", group: "media", kind: "connect",
     de: {
       text: "Bilder und Videos erstellen, auch im Studio.",
       can: ["Bilder aus einer Beschreibung erstellen", "Bilder in kurze Videos verwandeln", "Fertige Ergebnisse im Studio ablegen"],
@@ -200,6 +200,66 @@ export const pluginCatalog: PluginInfo[] = [
       can: ["Create images from a description", "Turn images into short videos", "Keep finished results in the Studio"],
       prompts: ["Create a product image of [product] on a light background. Tell me the cost first.", "I am attaching an image. Turn it into a short vertical video and tell me the cost first.", "Suggest three image ideas for a post about [topic]. Don't create anything yet."],
       note: "Each generation may cost credits at Higgsfield.",
+    },
+  },
+  {
+    id: "kling", name: "Kling", group: "media", kind: "connect",
+    de: {
+      text: "Videos aus Text und Bildern, mit Bewegung nach Vorlage.",
+      can: ["Videos aus einer Beschreibung erstellen", "Ein Bild in Bewegung bringen", "Bewegungen aus einem Video auf ein Bild übertragen"],
+      prompts: ["Mach aus diesem Bild mit Kling ein Video von fünf Sekunden. Nenne mir vorher die Kosten.", "Schreib mir drei Ideen für ein kurzes Video über [Thema]. Erstelle noch nichts."],
+      note: "Jede Erstellung kann Guthaben bei Kling kosten. Lukas fragt dich vorher.",
+    },
+    en: {
+      text: "Videos from text and images, with motion from a template.",
+      can: ["Create videos from a description", "Bring an image to life", "Transfer motion from a video to an image"],
+      prompts: ["Turn this image into a five-second video with Kling. Tell me the cost first.", "Write three ideas for a short video about [topic]. Don't create anything yet."],
+      note: "Each generation may cost credits at Kling. Lukas asks you first.",
+    },
+  },
+  {
+    id: "runway", name: "Runway", group: "media", kind: "connect",
+    de: {
+      text: "Videos und Bilder erstellen und bearbeiten.",
+      can: ["Videos aus Text oder Bildern erstellen", "Bilder erstellen und verändern"],
+      prompts: ["Erstelle mit Runway einen kurzen Clip von [Szene]. Nenne mir vorher die Kosten.", "Welche Kamerabewegungen passen zu [Szene]? Erstelle noch nichts."],
+      note: "Jede Erstellung kann Guthaben bei Runway kosten. Lukas fragt dich vorher.",
+    },
+    en: {
+      text: "Create and edit videos and images.",
+      can: ["Create videos from text or images", "Create and change images"],
+      prompts: ["Create a short clip of [scene] with Runway. Tell me the cost first.", "Which camera moves suit [scene]? Don't create anything yet."],
+      note: "Each generation may cost credits at Runway. Lukas asks you first.",
+    },
+  },
+  {
+    id: "recraft", name: "Recraft", group: "media", kind: "connect",
+    de: {
+      text: "Logos, Icons und Bilder im eigenen Stil, auch als Vektor.",
+      can: ["Logos und Icons als Vektor erstellen", "Bilder im gleichen Stil erstellen", "Hintergründe entfernen"],
+      prompts: ["Erstelle mit Recraft drei Icons für [Thema] im gleichen Stil. Nenne mir vorher die Kosten.", "Schlag mir vier Richtungen für ein Logo für [Name] vor. Erstelle noch nichts."],
+      note: "Jede Erstellung kann Guthaben bei Recraft kosten. Lukas fragt dich vorher.",
+    },
+    en: {
+      text: "Logos, icons and images in your own style, also as vectors.",
+      can: ["Create logos and icons as vectors", "Create images in one style", "Remove backgrounds"],
+      prompts: ["Create three icons for [topic] in one style with Recraft. Tell me the cost first.", "Suggest four directions for a logo for [name]. Don't create anything yet."],
+      note: "Each generation may cost credits at Recraft. Lukas asks you first.",
+    },
+  },
+  {
+    id: "fal", name: "fal", group: "media", kind: "connect",
+    de: {
+      text: "Viele Bild- und Videomodelle mit einem einzigen Konto.",
+      can: ["Das passende Modell für eine Idee finden", "Bilder und Videos mit verschiedenen Modellen erstellen"],
+      prompts: ["Welches Modell bei fal passt zu [Idee], und was kostet es? Erstelle noch nichts.", "Erstelle [Motiv] mit zwei verschiedenen Modellen zum Vergleich. Nenne mir vorher die Kosten."],
+      note: "Jede Erstellung kann Guthaben bei fal kosten. Lukas fragt dich vorher.",
+    },
+    en: {
+      text: "Many image and video models with a single account.",
+      can: ["Find the right model for an idea", "Create images and videos with different models"],
+      prompts: ["Which model at fal suits [idea], and what does it cost? Don't create anything yet.", "Create [subject] with two different models to compare. Tell me the cost first."],
+      note: "Each generation may cost credits at fal. Lukas asks you first.",
     },
   },
   {
@@ -472,3 +532,6 @@ export const pluginCatalog: PluginInfo[] = [
     },
   },
 ];
+
+/** Services that make pictures and videos. The Studio asks for one of them. */
+export const mediaPlugins = pluginCatalog.filter(info => info.group === "media" && info.kind === "connect");

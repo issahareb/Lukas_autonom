@@ -102,9 +102,11 @@ try{
   await composer.fill('');
   await page.setViewportSize({width:390,height:844});
   console.log("PASS missing track opens the mobile video picker and preserves the draft on cancel");
-  const navigate=async label=>{await page.getByRole('button',{name:'Menü öffnen',exact:true}).click();await page.getByRole('dialog').getByRole('link',{name:label,exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});assert.notEqual(await page.evaluate(()=>document.body.style.pointerEvents),'none');};
-  for(let i=0;i<5;i++)await navigate('Chat');
-  await page.getByRole('textbox',{name:'Nachricht an Lukas'}).fill('Entwurf bleibt');await navigate('Übersicht');await navigate('Chat');
+  const home=()=>page.getByRole('navigation',{name:'Schnellnavigation'}).getByRole('link',{name:'Home',exact:true}).click();
+  const tool=async label=>{await page.getByRole('button',{name:/^Werkzeuge/}).click();await page.getByRole('dialog').getByRole('link',{name:label,exact:true}).click();await page.getByRole('dialog').waitFor({state:'hidden'});assert.notEqual(await page.evaluate(()=>document.body.style.pointerEvents),'none');};
+  // Home leads back to the open conversation, and from there to the start page.
+  for(let i=0;i<5;i++){await tool('Einstellungen');await home();await page.getByRole('textbox',{name:'Nachricht an Lukas'}).waitFor();}
+  await page.getByRole('textbox',{name:'Nachricht an Lukas'}).fill('Entwurf bleibt');await home();await page.getByRole('textbox',{name:'Frage an Lukas'}).waitFor();await home();
   assert.equal(await page.getByRole('textbox',{name:'Nachricht an Lukas'}).inputValue(),'Entwurf bleibt');
   await page.getByRole('textbox',{name:'Nachricht an Lukas'}).fill('fixture frage');await page.getByRole('button',{name:'Senden',exact:true}).click();
   const card=page.getByRole('region',{name:'Lukas hat eine Rückfrage'});

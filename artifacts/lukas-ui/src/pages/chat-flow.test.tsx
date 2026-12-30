@@ -1,28 +1,37 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { StrictMode } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearHandoff, queueChat, queueFiles, readHandoff } from '@/lib/chat-draft';
-const state = vi.hoisted(() => ({ messages: [] as unknown[], running: false, create: vi.fn(), invalidate: vi.fn() }));
+import { forgetWaiting } from '@/lib/message-queue';
+import { clearHandoff, queueChat, queueFiles, readHandoff, rememberChat } from '@/lib/chat-draft';
+const state = vi.hoisted(() => ({ messages: [] as unknown[], running: false, create: vi.fn(), invalidate: vi.fn(), see: vi.fn(), unread: false, marked: vi.fn() }));
 vi.mock('@workspace/api-client-react', () => ({
-  useListAnthropicConversations: () => ({data:[{id:51,title:'Erstes Gespräch',createdAt:'2026-11-07T12:00:00Z'},{id:52,title:'Zweites Gespräch',createdAt:'2026-11-07T13:00:00Z'}]}),
+  useListAnthropicConversations: () => ({data:[{id:51,title:'Erstes Gespräch',createdAt:'2026-11-07T12:00:00Z',unread:state.unread},{id:52,title:'Zweites Gespräch',createdAt:'2026-11-07T13:00:00Z'}]}),
   useGetAnthropicConversation: (id: number) => ({data:id?{id,title:'Gespräch',messages:state.messages,laeuft:state.running}:undefined}),
   useCreateAnthropicConversation: () => ({mutateAsync:state.create,isPending:false}),
+  useSeeAnthropicConversation: () => ({mutateAsync:state.see}),
   useDeleteAnthropicConversation: () => ({mutateAsync:vi.fn()}),
   getListAnthropicConversationsQueryKey: () => ['conversations'],
   getGetAnthropicConversationQueryKey: (id: number) => ['conversations',id],
 }));
-vi.mock('@tanstack/react-query', () => ({useQueryClient:()=>({invalidateQueries:state.invalidate})}));
+vi.mock('@tanstack/react-query', () => ({useQueryClient:()=>({invalidateQueries:state.invalidate,setQueryData:state.marked})}));
 vi.mock('@/hooks/use-mobile',()=>({useIsMobile:()=>true}));
 vi.mock('@/hooks/use-voice-session',()=>({useVoiceSession:()=>({aktiv:false,status:'aus',zeilen:[],starten:vi.fn(),beenden:vi.fn()})}));
 vi.mock('@/components/lukas-avatar',()=>({LukasAvatar:()=>null}));
-import Chat from './chat';
+import { ConversationList } from '@/components/conversation-list';
+import { openChat, useOpenChat } from '@/lib/chat-bridge';
+import ChatPage from './chat';
+/** The page with the list of conversations next to it, as the frame of the dashboard shows them. */
+function Chat() {
+  const open = useOpenChat();
+  return <><button type="button" onClick={() => openChat(null, vi.fn())}>Neuer Chat</button><ConversationList activeId={open?.activeId ?? null} busy={open?.busy ?? false} onSelect={id => openChat(id, vi.fn())} /><ChatPage /></>;
+}
 let sent: {url:string;content:string}[];
 beforeEach(()=>{
   const prior=readHandoff();if(prior)clearHandoff(prior.id);
-  sessionStorage.clear();state.running=false;state.messages=[];state.create.mockReset().mockResolvedValue({id:55});state.invalidate.mockReset();sent=[];
+  sessionStorage.clear();forgetWaiting();state.running=false;state.messages=[];state.see.mockReset().mockResolvedValue(undefined);state.marked.mockReset();state.unread=false;state.create.mockReset().mockResolvedValue({id:55});state.invalidate.mockReset();sent=[];
   vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
     if(String(url).endsWith('/attachments/51') && init?.method==='POST'){
       const file=(init.body as FormData).get("files") as File;
@@ -41,6 +50,22 @@ beforeEach(()=>{
   HTMLElement.prototype.scrollTo=vi.fn();
 });
 describe("Real chat site: navigation and input",()=>{
+  it("counts an answer as read once somebody looks at it, not while the page is in the background", async () => {
+    state.unread = true;
+    const visible = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    rememberChat(51);
+    render(<Chat/>);
+    await screen.findByRole("textbox",{name:"Nachricht an Lukas"});
+    expect(state.see).not.toHaveBeenCalled();
+    visible.mockReturnValue("visible");
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(state.see).toHaveBeenCalledExactlyOnceWith({id:51});
+    // The list loses its mark at once, the other conversations keep theirs.
+    const [key, change] = state.marked.mock.calls[0];
+    expect(key).toEqual(["conversations"]);
+    expect(change([{id:51,unread:true},{id:52,unread:true}])).toEqual([{id:51,unread:false},{id:52,unread:true}]);
+    visible.mockRestore();
+  });
   it("keeps a home prompt as a draft until the route is visible and never charges on a failed plan handoff", async () => {
     sessionStorage.setItem("lukas.plan.automatic", "sample");
     sessionStorage.setItem("lukas.plan.session", JSON.stringify({key:"controller"}));
@@ -126,7 +151,7 @@ describe("Real chat site: navigation and input",()=>{
     queueChat('Diesen Text nicht verlieren','send');state.create.mockRejectedValue(new Error('offline'));
     render(<Chat/>);await screen.findByRole('alert');
     expect(readHandoff()?.content).toBe('Diesen Text nicht verlieren');expect(sent).toHaveLength(0);
-    state.create.mockResolvedValue({id:56});await userEvent.setup().click(screen.getByRole('button',{name:/Neuer Chat/}));
+    state.create.mockResolvedValue({id:56});await userEvent.setup().click(screen.getAllByRole('button',{name:/Neuer Chat/})[0]);
     await waitFor(()=>expect(readHandoff()).toBeNull());
     expect(sessionStorage.getItem('lukas_home_draft')).toBe('Diesen Text nicht verlieren');
   });
@@ -268,11 +293,9 @@ describe("Real chat site: navigation and input",()=>{
     const user=userEvent.setup();render(<Chat/>);
     await user.click(screen.getByRole('button',{name:'Erstes Gespräch'}));
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Entwurf eins');
-    await user.click(screen.getByRole('button',{name:'Zurück zur Liste'}));
     await user.click(screen.getByRole('button',{name:'Zweites Gespräch'}));
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('');
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Entwurf zwei');
-    await user.click(screen.getByRole('button',{name:'Zurück zur Liste'}));
     await user.click(screen.getByRole('button',{name:'Erstes Gespräch'}));
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toHaveValue('Entwurf eins');
   });
@@ -366,6 +389,94 @@ describe("Real chat site: navigation and input",()=>{
     await act(async () => { p({savedMessageId: 10}); p({error: "Testfehler"}); closeValue(); });
     expect(await screen.findByText("Testfehler")).toBeVisible();
     expect(screen.queryByText("Verbindung war weg")).toBeNull();
+  });
+
+  describe("messages written while he works", () => {
+    const field = () => screen.getByRole("textbox", {name: "Nachricht an Lukas"});
+    const bodies = (suffix: string) => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith(suffix)).map(([, init]) => JSON.parse(String(init?.body)));
+    const waitingList = () => screen.queryByRole("list", {name: "Wartende Nachrichten"});
+    /** One running answer, and every further message answered at once. */
+    async function busy(add = () => new Response(null, {status: 202})) {
+      const chat = await streamingChat();
+      const first = vi.mocked(fetch).getMockImplementation()!;
+      vi.mocked(fetch).mockImplementation(async (url, init) => {
+        if (String(url).endsWith("/add")) return add();
+        if (String(url).endsWith("/messages")) {
+          const {content} = JSON.parse(String(init?.body));
+          const id = 20 + state.messages.length;
+          state.messages = [...state.messages, {id, role: "user", content, createdAt: new Date().toISOString()}, {id: id + 1, role: "assistant", content: `Antwort auf ${content}`, createdAt: new Date().toISOString()}];
+          return new Response(`data: {"savedMessageId":${id}}\n\ndata: {"content":"Antwort auf ${content}"}\n\ndata: {"done":true}\n\n`);
+        }
+        return first(url, init);
+      });
+      await act(async () => { chat.p({savedMessageId: 10}); });
+      const answer = async (...between: object[]) => {
+        state.messages = [{id: 10, role: "user", content: "Worauf läufst du?", createdAt: new Date().toISOString()}, ...between, {id: 15, role: "assistant", content: "Auf GPT.", createdAt: new Date().toISOString()}];
+        await act(async () => { chat.p({content: "Auf GPT."}); chat.p({done: true}); chat.closeValue(); });
+      };
+      return {...chat, answer};
+    }
+
+    it("wait in order, can be changed or removed, and go out one after another afterwards", async () => {
+      const {user, answer} = await busy();
+      for (const text of ["Eins", "Weg damit", "Drei"]) await user.type(field(), `${text}{Enter}`);
+      expect(bodies("/messages")).toHaveLength(1);
+      expect(within(waitingList()!).getAllByRole("listitem").map(li => li.querySelector("span")!.textContent)).toEqual(["Eins", "Weg damit", "Drei"]);
+      await user.click(screen.getAllByRole("button", {name: "Wartende Nachricht entfernen"})[1]);
+      await user.click(screen.getAllByRole("button", {name: "Wartende Nachricht bearbeiten"})[1]);
+      expect(field()).toHaveValue("Drei");
+      await user.type(field(), " und vier");
+      await user.click(screen.getByRole("button", {name: "In die Warteschlange"}));
+      expect(field()).toHaveValue("");
+      await answer();
+      await waitFor(() => expect(bodies("/messages").slice(1)).toMatchObject([{content: "Eins", gewartet: true}, {content: "Drei und vier", gewartet: true}]));
+      await waitFor(() => expect(waitingList()).toBeNull());
+      expect(sessionStorage.getItem("lukas_waiting_51")).toBeNull();
+    });
+
+    it("join the running answer after a tap and are not sent a second time", async () => {
+      const {user, p, answer} = await busy();
+      await user.type(field(), "Nur die von heute{Enter}");
+      await user.click(screen.getByRole("button", {name: "Jetzt senden"}));
+      const [{key, content}] = bodies("/add");
+      expect(content).toBe("Nur die von heute");
+      expect(within(waitingList()!).getByRole("status")).toHaveTextContent("Lukas liest sie nach diesem Schritt");
+      await act(async () => { p({hinzugefuegt: {key, messageId: 12}}); });
+      expect(waitingList()).toBeNull();
+      expect(screen.getByText("Nur die von heute")).toBeVisible();
+      await answer({id: 12, role: "user", content: "Nur die von heute", createdAt: new Date().toISOString()});
+      expect(await screen.findByText("Auf GPT.")).toBeVisible();
+      expect(screen.getAllByText("Nur die von heute")).toHaveLength(1);
+      expect(bodies("/messages")).toHaveLength(1);
+    });
+
+    it("go out as the next message when the answer was already finished", async () => {
+      const {user, answer} = await busy(() => new Response(null, {status: 409}));
+      await user.type(field(), "Noch etwas{Enter}");
+      await user.click(screen.getByRole("button", {name: "Jetzt senden"}));
+      expect(await screen.findByRole("button", {name: "Jetzt senden"})).toBeVisible();
+      await answer();
+      await waitFor(() => expect(bodies("/messages")[1]).toMatchObject({content: "Noch etwas", gewartet: true}));
+    });
+
+    it("stay after a stop until somebody sends them", async () => {
+      const {user} = await busy();
+      await user.type(field(), "Später{Enter}");
+      await user.click(screen.getByRole("button", {name: "Antwort stoppen"}));
+      await waitFor(() => expect(screen.queryByRole("button", {name: "Antwort stoppen"})).toBeNull());
+      expect(bodies("/messages")).toHaveLength(1);
+      await user.click(screen.getByRole("button", {name: "Jetzt senden"}));
+      await waitFor(() => expect(bodies("/messages")).toHaveLength(2));
+      expect(bodies("/messages")[1]).not.toHaveProperty("gewartet");
+      await waitFor(() => expect(waitingList()).toBeNull());
+    });
+
+    it("never offer to push a command into the running answer", async () => {
+      const {user} = await busy();
+      await user.type(field(), "/ziel Jeden Tag lesen{Enter}");
+      expect(waitingList()).toBeVisible();
+      expect(screen.queryByRole("button", {name: "Jetzt senden"})).toBeNull();
+    });
   });
 
   it("targets a stop at the current message only", async () => {

@@ -1,0 +1,21 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Sits on the message bar like a drawer: same width, no second shadow. */
+.wartend { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr); max-height: 156px; margin: 0 16px -1px; padding: 4px 4px 4px 14px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--hd-line); border-bottom: 0; border-radius: 20px 20px 0 0; background: var(--hd-card); list-style: none; }
+.wartend li { display: flex; align-items: center; gap: 4px; min-height: 40px; font-size: 14px; animation: wartend-auf var(--dur, .2s) var(--ease-out); }
+.wartend li + li { border-top: 1px solid var(--hd-line); }
+.wartend li > svg { flex: none; margin-right: 6px; color: var(--hd-muted); }
+.wartend li > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wartend small { flex: none; padding-right: 12px; color: var(--hd-muted); font-size: 12px; }
+.wartend li[data-state="held"] > span { color: var(--hd-muted); }
+.app-shell .wartend button { display: grid; flex: none; place-items: center; width: 36px; height: 36px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--hd-muted); }
+.app-shell .wartend .wartend-jetzt { width: auto; padding: 0 12px; border-radius: 99px; color: var(--hd-ink); font-weight: 600; }
+.wartend button:hover { background: var(--hd-hover); color: var(--hd-ink); }
+@keyframes wartend-auf { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .wartend li { animation: none; } }
+@media (max-width: 480px) {
+  .wartend { margin: 0 12px -1px; padding-left: 10px; }
+  .wartend li { gap: 0; }
+  .app-shell .wartend .wartend-jetzt { padding: 0 8px; }
+  .wartend small { max-width: 44%; }
+}

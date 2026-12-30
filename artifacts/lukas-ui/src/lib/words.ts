@@ -22,6 +22,8 @@ const MOOD: Record<string, string> = {
   neutral: "neutral",
   calm: "ruhig",
   tired: "müde",
+  hurt: "verletzt",
+  proud: "stolz",
 };
 
 const ENERGY: Record<string, string> = {
