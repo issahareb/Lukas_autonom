@@ -223,6 +223,8 @@ export class Identity {
 /** Everything of one account moves to the other. The earlier start of a window counts, so moving never refills it. */
 async function carry(client: Db, from: string, to: string): Promise<void> {
   for (const table of ["conversations", "charges", "invites", "purchases"]) await client.query(`UPDATE ${table} SET account_id=$2 WHERE account_id=$1`, [from, to]);
+  // Jobs with a conversation went with it.
+  await client.query("UPDATE jobs SET account_id=$2 WHERE account_id=$1", [from, to]);
   await client.query("UPDATE facts f SET account_id=$2 WHERE account_id=$1 AND NOT EXISTS (SELECT 1 FROM facts WHERE account_id=$2 AND lower(text)=lower(f.text))", [from, to]);
   await client.query(
     `UPDATE accounts a SET name=CASE WHEN a.name='' THEN b.name ELSE a.name END, profile=b.profile || a.profile, met_at=coalesce(a.met_at,b.met_at),

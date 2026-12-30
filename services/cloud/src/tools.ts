@@ -16,7 +16,7 @@ import { install, isSource, offline, quote, type Computers } from "./computer";
 import type { Db } from "./db";
 import { givenType, usedStorage, type StoredFile } from "./files";
 import type { Jobs } from "./jobs";
-import type { Hold } from "./plans";
+import { Halted, type Hold } from "./plans";
 import { clock, type Language } from "./texts";
 
 type Tool = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -30,6 +30,9 @@ export const TOOLS: Tool[] = [
   tool("search_memory", "Search everything you remember about the person. Use it when the facts in front of you do not contain what you need.", { query: { type: "string", description: "One to five words" } }),
   tool("forget_memory", "Forget a remembered fact that is wrong or that the person wants gone.", { id: { type: "integer" } }),
 ];
+
+/** Work that nobody looks at may search, read and remember. Nothing in it can undo or carry out anything. */
+export const ALONE_TOOLS: Tool[] = TOOLS.filter((one) => one.type === "function" && one.function.name !== "forget_memory");
 
 /** Only in a conversation of a plan with planned jobs. A job cannot plan jobs. */
 export const JOB_TOOLS: Tool[] = [
@@ -52,6 +55,8 @@ export const COMPUTER_TOOLS: Tool[] = [
   tool("computer_install", "Install packages on your computer. They stay installed.", { source: { type: "string", enum: ["pip", "npm", "apt"] }, packages: { type: "array", items: { type: "string" }, description: "Names, with a version if needed: pandas==2.2.3 or lodash@4" } }),
   tool("computer_give", "Give the person a file from your computer. It appears below your answer. Without this the person cannot see your files.", { path: { type: "string", description: "Relative to the work folder" } }),
 ];
+/** A minute of work with one busy core and 2 GB, in micro-USD (computer.ts). More comes out only afterwards. */
+const COMPUTER_MINUTE = 2_000;
 const COMMAND_SECONDS = 240, DOWNLOAD_BYTES = 50_000_000, UPLOAD_BYTES = 50_000_000, MAX_GIVEN = 10;
 /** The beginning says what it is, the end says how it went. */
 const shortened = (text: string) => text.length <= 14_000 ? text : `${text.slice(0, 4000)}\n[... ${text.length - 13_000} characters left out ...]\n${text.slice(-9000)}`;
@@ -190,7 +195,7 @@ export class Toolbox {
   /** `foreign`: something from outside is already in front of the model, for example an attached document. */
   constructor(private readonly db: Db, private readonly account: string, private readonly message: string, private readonly web: Outside, private readonly language: Language,
               private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk,
-              private readonly take?: TakeMoney) { this.learn(message); }
+              private readonly alone = false, private readonly take?: TakeMoney) { this.learn(message); }
 
   private learn(text: string, links: string[] = []) {
     for (const address of [...(text.match(ADDRESS) ?? []), ...links]) { const url = normal(address); if (url) this.known.add(url); }
@@ -241,6 +246,7 @@ export class Toolbox {
           return { ok: true, text: found.map((fact) => `- [${fact.id}] ${fact.text}`).join("\n") || "Nothing about this." };
         }
         case "forget_memory": {
+          if (this.alone) return { ok: false, text: "Unknown tool" };
           const gone = await this.db.query("DELETE FROM facts WHERE account_id=$1 AND id=$2", [this.account, Number.isSafeInteger(args?.id) ? args!.id : 0]);
           return gone.rowCount ? { ok: true, text: this.say("Vergessen.", "Forgotten.") } : { ok: false, text: "No such fact." };
         }
@@ -250,6 +256,7 @@ export class Toolbox {
       }
     } catch (error) {
       signal.throwIfAborted();
+      if (error instanceof Halted) throw error;
       return { ok: false, text: "Failed: " + (error instanceof Error ? error.message : "unknown").slice(0, 300) };
     }
   }
@@ -259,12 +266,16 @@ export class Toolbox {
     if (!desk) return { ok: false, text: "Unknown tool" };
     let micros = 0, note = "";
     const run = async (command: string, seconds: number, more: { stdin?: Uint8Array; most?: number } = {}) => {
+      // Taken before it starts, for the longest it may take. If this throws, what was taken stays taken.
+      const held = await this.take?.("computer", Math.ceil(seconds / 60 * COMPUTER_MINUTE));
+      if (this.take && !held) throw Error("The budget of the plan has no room for the computer any more. Answer with what you have, and say what is missing.");
       const ran = await desk.computers.run(this.account, command, { seconds, signal, ...more });
+      await held?.settle(ran.micros);
       micros += ran.micros;
       if (ran.lost) note += "[Your computer broke down since you last used it. Files of that last time may be missing. Check before you rely on them, and tell the person if something is gone.]\n";
       return ran;
     };
-    const done = (ok: boolean, text: string): ToolResult => ({ ok, text, micros, spent: "computer" });
+    const done = (ok: boolean, text: string): ToolResult => ({ ok, text, micros, spent: "computer", booked: !!this.take });
     const write = async (path: string, data: Uint8Array) => {
       const ran = await run(offline(`mkdir -p -- "$(dirname -- ${quote(path)})" && cat > ${quote(path)} && test "$(stat -c %s -- ${quote(path)})" = ${data.length}`, 60) + " 2>&1", 60, { stdin: data });
       return ran.code === 0 ? undefined : "This did not work: " + (ran.out.toString().trim().slice(0, 500) || "the file did not arrive completely");

@@ -26,12 +26,12 @@ import { logger } from "@workspace/lukas-core/logger";
 import type { Config } from "./config";
 import type { Computers } from "./computer";
 import { inTransaction } from "./db";
-import { deliver, type Job, type Jobs, type Outcome as JobOutcome } from "./jobs";
+import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
 import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
-import { backgroundSpent, charge, freePotEmpty, hold, standing, type Charge, type Hold, type Plan } from "./plans";
+import { backgroundSpent, charge, freePotEmpty, Halted, hold, standing, type Charge, type Hold, type Plan } from "./plans";
 import { instructions, proTip, texts, type Language } from "./texts";
 import type { Profile } from "./meet";
-import { COMPUTER_TOOLS, inView, JOB_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
+import { ALONE_TOOLS, COMPUTER_TOOLS, inView, JOB_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
@@ -80,6 +80,12 @@ export class Chats {
     await all;
     clearTimeout(timer);
   }
+  /** The emergency stop may have been pressed in another instance. What runs here ends as well. */
+  async heed(): Promise<void> {
+    if (!this.turns.size) return;
+    const { rows } = await this.pool.query<{ id: string }>("SELECT id FROM accounts WHERE id=ANY($1::uuid[]) AND stopped_at IS NOT NULL", [[...new Set([...this.turns.values()].map((turn) => turn.account))]]);
+    for (const { id } of rows) for (const turn of this.running(id)) turn.controller.abort();
+  }
   /** An account is being deleted. Nothing may be written for it any more. */
   async endAll(account: string): Promise<void> {
     const mine = this.running(account);
@@ -121,7 +127,7 @@ export class Chats {
       const saved = await this.save(question, text, own.rows[0].title);
       if (guest) await this.pool.query("UPDATE accounts SET guest_left=guest_left-1 WHERE id=$1 AND guest_left>0", [account]);
       send({ savedMessageId: saved });
-      return { finished: this.answer(turn, question, text, own.rows[0], state.plan, state.leftMicros, potEmpty, send)
+      return { finished: this.answer(turn, question, text, own.rows[0], state.plan, state.leftMicros, potEmpty, send).then(() => undefined)
         .catch((error) => {
           if (error instanceof Spent) return send({ error: say.shared });
           logger.error({ err: error instanceof Error ? error.message : "?" }, "Cloud turn failed");
@@ -146,8 +152,8 @@ export class Chats {
     });
   }
 
-  /** A planned job. It says what became of it, and throws when it should be tried again. */
-  async work(job: Job): Promise<JobOutcome> {
+  /** A planned job. The result or the reason why there is none comes back, and it throws when it should be tried again. */
+  async work(job: Job): Promise<Result | JobOutcome> {
     if (!this.config.jobs) return "closing";
     const state = await standing(this.pool, job.account, this.config.grants, true);
     if (!state.plan.jobs) return "plan";
@@ -164,19 +170,20 @@ export class Chats {
     this.turns.set(place, turn);
     const timer = setTimeout(() => turn.controller.abort("timeout"), 12 * 60_000);
     try {
-      await this.answer(turn, { account: job.account, conversation: place, text: job.instruction, files: [], language: job.language, zone: job.zone }, job.instruction, person, state.plan, left, false, () => {}, job);
-      return "done";
+      const result = await this.answer(turn, { account: job.account, conversation: place, text: job.instruction, files: [], language: job.language, zone: job.zone }, job.instruction, person, state.plan, left, false, () => {}, job);
+      return result ?? "failed";
     } catch (error) {
       if (error instanceof Spent) return "budget";
+      if (error instanceof Halted) return "stopped";
       const { aborted, reason } = turn.controller.signal;
       if (!aborted || reason === "timeout") throw error;
       return reason === CLOSING ? "closing" : "stopped";
     } finally { clearTimeout(timer); this.turns.delete(place); done(); }
   }
 
-  private async answer(turn: Turn, question: Question, text: string, person: { name: string; profile: Profile }, plan: Plan, left: number, potEmpty: boolean, send: (event: ChatEvent) => void, job?: Job): Promise<void> {
+  private async answer(turn: Turn, question: Question, text: string, person: { name: string; profile: Profile }, plan: Plan, left: number, potEmpty: boolean, send: (event: ChatEvent) => void, job?: Job): Promise<Result | undefined> {
     const { language, account } = question, { signal } = turn.controller, free = plan.name === "free", say = texts(language);
-    const history = await this.history(question.conversation, job ? 12_000 : free ? 24_000 : 80_000);
+    const history = await this.history(account, question.conversation, job ? 12_000 : free ? 24_000 : 80_000);
     // The question of a job is only kept together with its answer.
     if (job) history.messages.push({ role: "user", content: text });
     const previous = previousRoutingTask(history.messages as Array<{ role: string; content?: unknown }>, text);
@@ -186,16 +193,16 @@ export class Chats {
     if (tip) send({ hinweis: tip });
 
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
-    const view = inView(facts.rows, text), desk = plan.computer && this.computers ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers ? "pro" : "none" });
+    const view = inView(facts.rows, text), desk = plan.computer && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
-    const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job, offered = [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
+    const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job, offered = job ? ALONE_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
     const route = small ? this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
       : plan.premium && hard && left >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : usual();
 
-    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk,
+    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
       (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, background: turn.background }));
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
@@ -238,21 +245,25 @@ export class Chats {
       }
     } catch (error) {
       // Half a result of a job is no result.
-      if (!signal.aborted || job) throw error;
+      if (!(signal.aborted || error instanceof Halted) || job) throw error;
       stopped = true;
       keepThought();
       content = draft.trim() || say.halted;
     }
     if (!content) throw Error("Empty answer");
-    if (job) return deliver(this.pool, job, content, steps, tools.given);
+    if (job) return { answer: content, steps, files: tools.given };
     // The conversation may be gone by now. Then there is nothing to keep.
     await inTransaction(this.pool, async (client) => {
+      // The last look before the answer goes out, under a lock: whoever presses stop now waits for it, or it for them.
+      const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR SHARE", [account]);
+      if (person?.stopped && !stopped) { stopped = true; content = say.halted; tools.given.length = 0; }
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
     });
     if (!stopped) send({ content });
     send({ done: true });
+    return;
   }
 
   /**
@@ -337,9 +348,9 @@ export class Chats {
    * The conversation so far. When it gets too long, its beginning moves in large steps. Moving by one
    * message each time would change the beginning of every request, and nothing would come from the cache.
    */
-  private async history(conversation: number, limit: number): Promise<{ messages: Messages; kinds: string[]; files: boolean }> {
+  private async history(account: string, conversation: number, limit: number): Promise<{ messages: Messages; kinds: string[]; files: boolean }> {
     const { rows } = await this.pool.query<{ id: number; role: "user" | "assistant"; content: string }>(
-      "SELECT * FROM (SELECT id,role,content FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 400) m ORDER BY id", [conversation]);
+      "SELECT * FROM (SELECT m.id,role,content FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.account_id=$2 WHERE conversation_id=$1 ORDER BY m.id DESC LIMIT 400) m ORDER BY id", [conversation, account]);
     const block = limit / 3, total = rows.reduce((sum, row) => sum + row.content.length, 0);
     const skip = total > limit ? Math.ceil((total - limit) / block) * block : 0;
     let seen = 0, from = 0;

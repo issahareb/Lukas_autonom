@@ -36,11 +36,13 @@ CREATE TABLE IF NOT EXISTS conversations (
   id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   title text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS conversations_account ON conversations(account_id, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS conversations_owner ON conversations(id, account_id);
 CREATE TABLE IF NOT EXISTS messages (
   id serial PRIMARY KEY, conversation_id int NOT NULL REFERENCES conversations ON DELETE CASCADE,
   role text NOT NULL CHECK (role IN ('user','assistant')), content text NOT NULL, steps jsonb NOT NULL DEFAULT '[]',
   tip text, rating boolean, note text NOT NULL DEFAULT '', created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages(conversation_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS messages_place ON messages(id, conversation_id);
 CREATE TABLE IF NOT EXISTS files (
   id serial PRIMARY KEY, conversation_id int NOT NULL REFERENCES conversations ON DELETE CASCADE,
   message_id int REFERENCES messages ON DELETE CASCADE, filename text NOT NULL, mime_type text NOT NULL,
@@ -70,10 +72,32 @@ CREATE TABLE IF NOT EXISTS jobs (
   id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   title text NOT NULL, instruction text NOT NULL, conversation_id int REFERENCES conversations ON DELETE SET NULL,
   at text NOT NULL, days int[] NOT NULL, zone text NOT NULL, language text NOT NULL, next_at timestamptz, last_at timestamptz,
-  state text NOT NULL DEFAULT '', unread int NOT NULL DEFAULT 0, failures int NOT NULL DEFAULT 0, claimed_until timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+  state text NOT NULL DEFAULT '', unread int NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS jobs_account ON jobs(account_id);
 CREATE INDEX IF NOT EXISTS jobs_due ON jobs(next_at) WHERE next_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS jobs_conversation ON jobs(conversation_id);
+-- next_at is when it starts, due_at the appointment it belongs to. They differ while something is tried again.
+-- A job from before has no appointment yet. It rests until its owner switches it on again.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS due_at timestamptz;
+UPDATE jobs SET due_at=next_at, next_at=NULL, state='paused' WHERE due_at IS NULL AND next_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS runs (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), job_id int NOT NULL REFERENCES jobs ON DELETE CASCADE, due_at timestamptz NOT NULL,
+  worker uuid, held_until timestamptz, tries int NOT NULL, state text NOT NULL DEFAULT '', ended_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (job_id, due_at));
+CREATE INDEX IF NOT EXISTS runs_held ON runs(held_until) WHERE held_until IS NOT NULL;
+-- A job can only point to a conversation of the same account, a file only to a message of the same conversation.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='jobs_own_conversation' AND conrelid='jobs'::regclass) THEN
+    UPDATE jobs j SET conversation_id=NULL WHERE conversation_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id=j.conversation_id AND c.account_id=j.account_id);
+    ALTER TABLE jobs DROP CONSTRAINT IF EXISTS jobs_conversation_id_fkey, ADD CONSTRAINT jobs_own_conversation
+      FOREIGN KEY (conversation_id, account_id) REFERENCES conversations(id, account_id) ON UPDATE CASCADE ON DELETE SET NULL (conversation_id);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='files_own_message' AND conrelid='files'::regclass) THEN
+    DELETE FROM files f WHERE message_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id=f.message_id AND m.conversation_id=f.conversation_id);
+    ALTER TABLE files DROP CONSTRAINT IF EXISTS files_message_id_fkey, ADD CONSTRAINT files_own_message
+      FOREIGN KEY (message_id, conversation_id) REFERENCES messages(id, conversation_id) ON DELETE CASCADE;
+  END IF;
+END $$;
 CREATE TABLE IF NOT EXISTS computers (
   account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, name text NOT NULL UNIQUE, machine text, saved boolean NOT NULL DEFAULT false,
   idle_at timestamptz NOT NULL, closing_until timestamptz, up float8 NOT NULL DEFAULT 0, cpu float8 NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now());
@@ -112,8 +136,9 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 export async function sweep(db: Db): Promise<void> {
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
+  await db.query("DELETE FROM runs WHERE ended_at<now()-interval '90 days'");
   // Done, seen, and nothing more to come.
-  await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state<>'asleep' AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");
+  await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state NOT IN ('asleep','paused') AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");
   // Without a sign-in and without a session there is no way back to an account.
   await db.query(`DELETE FROM accounts a WHERE created_at<now()-interval '1 day'
     AND NOT EXISTS (SELECT 1 FROM identities WHERE account_id=a.id) AND NOT EXISTS (SELECT 1 FROM sessions WHERE account_id=a.id)`);

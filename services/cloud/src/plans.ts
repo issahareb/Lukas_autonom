@@ -105,11 +105,14 @@ export async function charge(db: Db, account: string, plan: PlanName, item: Char
     [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background]);
 }
 
+/** The emergency stop is on. Nothing may begin any more, whichever instance it was pressed in. */
+export class Halted extends Error {}
+
 /**
  * Money is taken BEFORE something that costs a fee is sent. The row counts like any other from the first
  * moment, so three searches at the same time cannot all spend the same last cent, in one process or in two.
  * What a planned job may still cost and the common pot of the free accounts are looked at under the same lock.
- * undefined: it does not fit any more, and nothing may be sent.
+ * undefined: it does not fit any more, and nothing may be sent. The emergency stop throws.
  *
  * `settle` puts in what it really cost, `replace` the calls it became. Nobody calls either when the answer
  * never came: then the whole amount stays, because the provider may well have billed it.
@@ -119,7 +122,8 @@ export async function charge(db: Db, account: string, plan: PlanName, item: Char
  */
 export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string, PlanName>, freeDailyUsd: number, item: { model: string; micros: number; background?: boolean; upTo?: boolean; /** An own server costs no money. */ free?: boolean }): Promise<Hold | undefined> {
   return inTransaction(pool, async (client) => {
-    await client.query("SELECT 1 FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
+    const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
+    if (!person || person.stopped) throw new Halted("Stopped");
     const { plan, leftMicros } = await standing(client, account, grants);
     let room = item.background ? Math.min(leftMicros, plan.background - await backgroundSpent(client, account)) : leftMicros;
     if (plan.name === "free" && !item.free) {

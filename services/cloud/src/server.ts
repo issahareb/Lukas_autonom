@@ -30,7 +30,7 @@ const servers = hostServers();
 setFastServers(servers);
 if (servers.length) await refreshServers(servers);
 const every = (ms: number, work: () => Promise<unknown>) => setInterval(() => void work().catch((error) => logger.warn({ err: error instanceof Error ? error.message : "?" }, "Background work failed")), ms);
-const timers = [every(3_600_000, () => sweep(pool)), ...(config.jobs ? [every(30_000, () => jobs.tick((job) => chats.work(job)))] : []), ...(computers ? [every(30_000, () => computers.tick())] : []), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
+const timers = [every(3_600_000, () => sweep(pool)), every(2_000, () => chats.heed()), ...(config.jobs ? [every(30_000, () => jobs.tick((job) => chats.work(job)))] : []), ...(computers ? [every(30_000, () => computers.tick())] : []), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
 
 const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, email: !!config.mail, computers: !!computers, jobs: config.jobs, ownServers: servers.length }, "Lukas cloud is running"));
 let ending = false;
