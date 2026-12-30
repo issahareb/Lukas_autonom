@@ -154,6 +154,7 @@ struct HostedServer {
         try await news(of: owner)
         let made = try await owner.invite(note: "Mara")
         #expect(made.invite.state == .open && made.invite.note == "Mara" && made.invite.days == 30)
+        #expect(made.invite.plan == .pro)
         #expect(made.invite.usd == 11.6)
         #expect(made.invite.spent == 0)
 
@@ -211,6 +212,12 @@ struct HostedServer {
         try await owner.end(invite: made.invite.id)
         #expect(try await service(kept).account().isFree)
         #expect(try await owner.invites().first?.state == .ended)
+        let premium = try await owner.invite(note: "Max trial", plan: .max)
+        #expect(premium.invite.plan == .max)
+        guard case .signedIn(let another, true) = try await service().signIn(invite: premium.code) else { throw LukasError.notLukas }
+        #expect(try await service(another).account().plan == "max")
+        try await owner.end(invite: premium.invite.id)
+        #expect(try await service(another).account().isFree)
     }
 
     @Test func aGuestAsksFirstAndSignsInLater() async throws {

@@ -2874,7 +2874,7 @@ test("the computer: long output, a full disk, too many files, and nothing withou
   const long = (await use("computer_run", { command: "printf 'A%.0s' $(seq 5000); printf 'B%.0s' $(seq 10000)" })).text;
   assert.match(long, /^Exit code 0\nA{4000}\n\[\.\.\. 2000 characters left out \.\.\.\]\nB{9000}$/);
   assert.equal((await use("computer_run", { command: "true" })).text, "Exit code 0\n(no output)");
-  assert.deepEqual(made[0], ["computer", 8_000], "taken for the longest it may take");
+  assert.deepEqual(made[0], ["computer", 16_000], "four minutes reserved for both cores and 4 GB");
   assert.match((await use("computer_write", { path: "/proc/nowhere/x", content: "a" })).text, /^This did not work: /);
   assert.equal((await use("computer_write", { path: "leer.txt" })).text, "Written: leer.txt");
   assert.match((await use("computer_give", { path: "leer.txt" })).text, /cannot show this type/);
@@ -3116,3 +3116,72 @@ test("the last ways through the tools", async () => {
   for (const wrong of [{ id: "x" }, {}, undefined]) assert.deepEqual(await job("delete_job", wrong), { ok: false, text: "No such job." });
   assert.deepEqual(await job("delete_job", { id }), { ok: true, text: "Deleted." });
 });
+
+test("computer lifecycle: a short run releases unused time, an active sibling keeps the disk, and stop retries", async () => {
+  const who = await pro("delay@example.com"), command = m.offline("true", 240);
+  await computers.run(who.id, command, { seconds: 240 });
+  const remaining = async () => (await pool.query("SELECT extract(epoch from idle_at-now())::int AS seconds FROM computers WHERE account_id=$1", [who.id])).rows[0].seconds;
+  assert.ok(await remaining() <= 181, "the idle period starts when a command actually finishes");
+  const { machine: id, name } = await computerOf(who);
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  const box = rail.running.get(id);
+  const slow = new m.Computers(pool, { ...machines, find: async () => ({ ...box,
+    run: async (...args) => { started.resolve(); await release.promise; return box.run(...args); }
+  }) }, config.grants);
+  const busy = slow.run(who.id, command, { seconds: 240 });
+  await started.promise;
+  try {
+    await computers.run(who.id, command, { seconds: 240 });
+    await idle(who);
+    await computers.tick();
+    assert.ok(rail.running.has(id), "a different instance is still using the machine");
+  } finally { release.resolve(); await busy; }
+  const left = await remaining();
+  assert.ok(left > 170 && left <= 181);
+  const stop = box.end;
+  box.end = async () => { throw Error("destroy temporarily unavailable"); };
+  await idle(who);
+  await computers.tick();
+  assert.ok(rail.running.has(id));
+  assert.ok(rail.kept.has(name));
+  const impatient = new m.Computers(pool, machines, config.grants);
+  impatient.tries = 1;
+  await assert.rejects(impatient.run(who.id, command, { seconds: 240 }), /not ready/);
+  assert.ok(await remaining() <= 0, "a rejected request must not postpone the stop retry");
+  box.end = stop;
+  await pool.query("UPDATE computers SET closing_until=now()-interval '1 second' WHERE account_id=$1", [who.id]);
+  await new m.Computers(pool, machines, config.grants).tick();
+  assert.ok(!rail.running.has(id), "a restart must not lose the retry");
+  assert.ok(rail.kept.has(name), "cleanup must leave the saved disk alone");
+  await computers.wipe(who.id);
+  await computers.tick();
+});
+
+test("computer isolation: five Max trials have distinct disks and stay separate after restart", async () => {
+  const owner = await signIn("chef@example.com");
+  const previous = config.invitations.together;
+  config.invitations.together = 100_000_000;
+  try {
+    await pool.query("DELETE FROM invites");
+    const accounts = [];
+    for (let i = 0; i < 5; i++) {
+      const offer = await owner.ask("POST", "/cloud/invites", { plan: "max", days: 30, note: "trial " + i });
+      assert.equal(offer.data.invite.plan, "max");
+      const who = await signIn("separate-" + i + "@example.com");
+      assert.equal((await who.ask("POST", "/cloud/invite", { code: offer.data.code })).status, 204);
+      assert.equal((await who.get("/cloud/account")).data.plan, "max");
+      accounts.push(who);
+      await computers.run(who.id, m.offline("echo trial" + i + " > proof", 5), { seconds: 5 });
+      await idle(who);
+    }
+    await computers.tick();
+    const reboot = new m.Computers(pool, machines, config.grants);
+    for (const [i, who] of accounts.entries()) {
+      const result = await reboot.run(who.id, m.offline("cat proof", 5), { seconds: 5 });
+      assert.equal(result.out.toString().trim(), "trial" + i);
+      await reboot.wipe(who.id);
+    }
+    await reboot.tick();
+  } finally { config.invitations.together = previous; }
+});
+

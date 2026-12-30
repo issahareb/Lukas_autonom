@@ -131,6 +131,11 @@ CREATE INDEX IF NOT EXISTS news_sent_account ON news_sent(account_id);
 CREATE TABLE IF NOT EXISTS computers (
   account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, name text NOT NULL UNIQUE, machine text, saved boolean NOT NULL DEFAULT false,
   idle_at timestamptz NOT NULL, closing_until timestamptz, up float8 NOT NULL DEFAULT 0, cpu float8 NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now());
+-- Per-command leases cover concurrent work, including work on another service instance.
+CREATE TABLE IF NOT EXISTS computer_work (
+  id uuid PRIMARY KEY, account_id uuid NOT NULL REFERENCES computers(account_id) ON DELETE CASCADE,
+  machine text NOT NULL, expires_at timestamptz NOT NULL);
+CREATE INDEX IF NOT EXISTS computer_work_active ON computer_work(account_id, machine, expires_at);
 CREATE TABLE IF NOT EXISTS computer_waste (id serial PRIMARY KEY, name text NOT NULL, machine text, next_at timestamptz NOT NULL DEFAULT now());
 -- The disk of a computer lies at another company. Whatever way an account goes, it is noted here until it is deleted there too.
 CREATE OR REPLACE FUNCTION computer_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO cloud.computer_waste(name,machine) VALUES(OLD.name,OLD.machine); RETURN NULL; END $$;

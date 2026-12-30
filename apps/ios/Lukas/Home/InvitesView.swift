@@ -11,6 +11,7 @@ struct InvitesView: View {
     @State private var invites: [LukasCloud.Invite] = []
     @State private var fresh: LukasCloud.NewInvite?
     @State private var note = ""
+    @State private var plan: LukasCloud.InvitePlan = .pro
     @State private var problem: String?
     @State private var isLoaded = false
     @State private var isBusy = false
@@ -21,13 +22,17 @@ struct InvitesView: View {
         Form {
             Section {
                 if let fresh { code(fresh).listRowInsets(EdgeInsets()) } else {
+                    Picker(t("Plan", "Tarif"), selection: $plan) {
+                        ForEach(LukasCloud.InvitePlan.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented).disabled(isBusy).accessibilityIdentifier("invite-plan")
                     TextField(t("For whom? Only you see this.", "Für wen? Das siehst nur du."), text: $note).submitLabel(.done).onSubmit { create() }.accessibilityIdentifier("invite-note")
                     Button { create() } label: { if isBusy { ProgressView() } else { Text(t("Create invitation", "Einladung erstellen")) } }.disabled(isBusy).accessibilityIdentifier("create-invite")
                 }
                 if let problem { ProblemNote(text: problem).listRowInsets(EdgeInsets()) }
             } footer: {
-                Text(t("Whoever has the code gets a new, empty Lukas with Pro for 30 days. They see nothing of yours. A code works once and has to be used within two weeks.",
-                       "Wer den Code hat, bekommt für 30 Tage einen neuen, leeren Lukas mit Pro. Von dir ist darin nichts zu sehen. Ein Code gilt einmal und muss innerhalb von zwei Wochen benutzt werden."))
+                Text(t("Whoever has the code gets a new, empty Lukas with \(plan.title) for 30 days. They see nothing of yours. A code works once and has to be used within two weeks.",
+                       "Wer den Code hat, bekommt für 30 Tage einen neuen, leeren Lukas mit \(plan.title). Von dir ist darin nichts zu sehen. Ein Code gilt einmal und muss innerhalb von zwei Wochen benutzt werden."))
             }
             .listRowBackground(Color.sunken)
             if !invites.isEmpty {
@@ -45,13 +50,16 @@ struct InvitesView: View {
     private func code(_ made: LukasCloud.NewInvite) -> some View {
         VStack(spacing: 14) {
             Text(made.invite.note.isEmpty ? t("Your invitation", "Deine Einladung") : t("Invitation for \(made.invite.note)", "Einladung für \(made.invite.note)")).font(.headline)
+            if let granted = made.invite.plan {
+                Text(t("\(granted.title) for \(made.invite.days) days", "\(granted.title) für \(made.invite.days) Tage"))
+            }
             Text(made.code).font(.system(.title3, design: .monospaced, weight: .bold)).multilineTextAlignment(.center).textSelection(.enabled).privacySensitive().accessibilityIdentifier("invite-code")
             Text(t("Send it now. This code is not shown again.", "Schick ihn jetzt weiter. Dieser Code wird nicht noch einmal angezeigt.")).font(.footnote).multilineTextAlignment(.center)
             HStack(spacing: 10) {
                 ShareLink(item: letter(made.code, days: made.invite.days)) { Label(t("Share", "Teilen"), systemImage: "square.and.arrow.up") }.buttonStyle(.action)
                 Button { copy(made.code) } label: { Label(hasCopied ? t("Copied", "Kopiert") : t("Copy", "Kopieren"), systemImage: hasCopied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace)) }.buttonStyle(.quiet)
             }
-            Button(t("Done", "Fertig")) { fresh = nil; hasCopied = false; note = "" }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityIdentifier("invite-done")
+            Button(t("Done", "Fertig")) { fresh = nil; hasCopied = false; note = ""; plan = .pro }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityIdentifier("invite-done")
         }
         // A button of the form would take the whole row otherwise.
         .buttonStyle(.borderless)
@@ -73,7 +81,7 @@ struct InvitesView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(invite.note.isEmpty ? t("Without a name", "Ohne Namen") : invite.note).fontWeight(.medium)
-                Text(state(invite)).font(.footnote).foregroundStyle(.muted)
+                Text([invite.plan?.title, state(invite)].compactMap { $0 }.joined(separator: " · ")).font(.footnote).foregroundStyle(.muted)
                 if let usd = invite.usd, let spent = invite.spent { Text(t("\(money(spent)) of \(money(usd)) used", "\(money(spent)) von \(money(usd)) verbraucht")).font(.footnote).monospacedDigit().foregroundStyle(.muted) }
             }
             Spacer()
@@ -82,7 +90,7 @@ struct InvitesView: View {
                     .confirmationDialog(t("End this invitation?", "Einladung beenden?"), isPresented: Binding(get: { ending?.id == invite.id }, set: { if !$0 { ending = nil } }), titleVisibility: .visible) {
                         Button(t("End", "Beenden"), role: .destructive) { end(invite) }
                     } message: {
-                        Text(invite.state == .open ? t("The code stops working.", "Der Code gilt dann nicht mehr.") : t("Pro ends at once. The account and its content stay with the person, on the Free plan.", "Pro endet sofort. Das Konto und sein Inhalt bleiben der Person, im Free-Plan."))
+                        Text(invite.state == .open ? t("The code stops working.", "Der Code gilt dann nicht mehr.") : t("Access from this invitation ends immediately. The account and its content remain.", "Der Zugang über diese Einladung endet sofort. Das Konto und seine Inhalte bleiben erhalten."))
                     }
             }
         }
@@ -106,7 +114,8 @@ struct InvitesView: View {
     }
     private func create() {
         guard !isBusy else { return }
-        work { cloud in fresh = try await cloud.invite(note: note) }
+        let selected = plan, label = note
+        work { cloud in fresh = try await cloud.invite(note: label, plan: selected) }
     }
     private func end(_ invite: LukasCloud.Invite) { work { try await $0.end(invite: invite.id) } }
 

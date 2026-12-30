@@ -58,8 +58,8 @@ export const COMPUTER_TOOLS: Tool[] = [
   tool("computer_install", "Install packages on your computer. They stay installed.", { source: { type: "string", enum: ["pip", "npm", "apt"] }, packages: { type: "array", items: { type: "string" }, description: "Names, with a version if needed: pandas==2.2.3 or lodash@4" } }),
   tool("computer_give", "Give the person a file from your computer. It appears below your answer. Without this the person cannot see your files.", { path: { type: "string", description: "Relative to the work folder" } }),
 ];
-/** A minute of work with one busy core and 2 GB, in micro-USD (computer.ts). More comes out only afterwards. */
-const COMPUTER_MINUTE = 2_000;
+/** Reserve for both cores and 4 GB (machines.ts), rounded up. Settle against the usage sample. */
+const COMPUTER_MINUTE = 4_000;
 const COMMAND_SECONDS = 240, DOWNLOAD_BYTES = 50_000_000, UPLOAD_BYTES = 50_000_000, MAX_GIVEN = 10;
 /** The beginning says what it is, the end says how it went. */
 const shortened = (text: string) => text.length <= 14_000 ? text : `${text.slice(0, 4000)}\n[... ${text.length - 13_000} characters left out ...]\n${text.slice(-9000)}`;
