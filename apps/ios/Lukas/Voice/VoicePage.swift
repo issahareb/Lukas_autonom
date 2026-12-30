@@ -15,7 +15,7 @@ struct VoicePage: View {
     @State private var line: VoiceLine?
     @State private var openness: CGFloat = 0
     @State private var head = CGRect.zero
-    private static let room = "voice"
+    private nonisolated static let room = "voice"
 
     var body: some View {
         GeometryReader { space in
