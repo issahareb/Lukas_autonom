@@ -9,13 +9,25 @@ results="build/results/$folder.xcresult"
 mkdir -p build/results "build/pictures/$folder"
 device="${LUKAS_SIMULATOR:-iPhone 17 Pro}"
 # A fresh Mac sometimes needs minutes to list its devices.
-for _ in $(seq 60); do xcrun simctl list devices available | grep -qF "$device (" && break; sleep 5; done
+for _ in $(seq 60); do grep -qF "$device (" <<<"$(xcrun simctl list devices available)" && break; sleep 5; done
 # The status bar as Apple shows it: 9:41, full signal, full battery. Without it the pictures still count.
 xcrun simctl bootstatus "$device" -b >/dev/null 2>&1 || true
 xcrun simctl status_bar "$device" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
   --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100 || true
 if [ "$dark" = 1 ]; then appearance=dark; else appearance=light; fi
 xcrun simctl ui "$device" appearance "$appearance"
+# A simulator that has just started keeps the whole Mac busy for minutes with work of its own.
+# An app that never gets its turn looks as if it hangs, so the walk begins when the Mac has room for it.
+busiest() { uptime; ps -Aro %cpu,comm | sed -n 1,7p; }
+wait_for_room() {
+  cores="$(sysctl -n hw.ncpu)"
+  for _ in $(seq 72); do
+    load="$(sysctl -n vm.loadavg | tr ',' '.' | awk '{print int($2)}')"
+    [ "$load" -lt "$cores" ] && break
+    sleep 5
+  done
+}
+{ busiest; wait_for_room; busiest; } | tee "build/results/$folder-before.log"
 walk() {
   status=0
   rm -rf "$results"
@@ -38,6 +50,7 @@ watch_app() {
     {
       tail -n 1 "build/results/$folder.log"
       ps -o %cpu=,time= -p "$app"
+      busiest
       sample "$app" 2
     } >"build/results/$folder-waiting-$kept.log" 2>&1 || true
     sleep 15
