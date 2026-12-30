@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import UIKit
 import XCTest
 
 extension XCUIElement {
@@ -10,7 +11,8 @@ extension XCUIElement {
         for _ in 0..<15 {
             // A list takes rows away that leave the screen. Asking a missing one for its frame would end the walk.
             guard let now = try? snapshot().frame else { return false }
-            if now == last { return !now.isEmpty && isHittable }
+            // The same end awaits the question about a row that still lies below the edge of the screen.
+            if now == last { return !now.isEmpty && UIScreen.main.bounds.contains(CGPoint(x: now.midX, y: now.midY)) && isHittable }
             last = now
             Thread.sleep(forTimeInterval: 0.2)
         }
