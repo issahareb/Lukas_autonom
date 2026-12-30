@@ -122,6 +122,9 @@ cancel, restore, delete the account.
 ## Before each submission
 
 - [ ] The workflow *iPhone app* is green, the pictures look right.
+- [ ] What the pictures show works for whoever downloads the app. Orders with a browser, videos, a website and
+  phone calls need a Lukas on a server of one's own. Phone calls are marked "Premium": with accounts in the app,
+  that picture goes into the store only once Pro and Max can really make calls (`docs/cloud-plans.md`).
 - [ ] The test server answers and has balance for the model.
 - [ ] Privacy page and support page are reachable.
 - [ ] Version in `Lukas.xcodeproj` raised. The build number comes from the upload workflow.

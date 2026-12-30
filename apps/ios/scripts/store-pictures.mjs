@@ -15,12 +15,12 @@ if (!source || !target) { console.error("store-pictures.mjs <pictures> <target>"
  * as it is: only the stage, the frame and the headline are drawn here (App Review 2.3.3).
  */
 const shots = [
-  { picture: "02-answer", de: "Deine Zahlen, klar beantwortet.", en: "Your numbers, clearly answered." },
-  { picture: "04-approval", de: "Nichts geht raus ohne dein Ja.", en: "Nothing goes out without your yes." },
+  { picture: "21-job", de: "Gib den ganzen Auftrag ab.", en: "Hand over the whole job." },
+  { picture: "23-after-the-call", de: "Lukas ruft für dich an.", en: "Lukas makes the call.", premium: true },
+  { picture: "20-post", de: "Nichts geht online ohne dein Ja.", en: "Nothing goes live without your yes." },
+  { picture: "24-website", de: "Deine Website, gebaut und im Blick.", en: "Your website, built and watched." },
+  { picture: "07-plan", de: "Große Pläne, klare Etappen.", en: "Big plans, clear stages." },
   { picture: "08-inbox", de: "Jede Entscheidung an einem Ort.", en: "Every decision in one place." },
-  { picture: "07-plan", de: "Aus Zielen werden klare Schritte.", en: "Goals become clear steps." },
-  { picture: "11-notice-answer", de: "Zu jeder Meldung nachfragen.", en: "Ask about any notification." },
-  { picture: "13-stopped", de: "Not-Stopp, jederzeit zur Hand.", en: "Emergency stop, always at hand." },
 ];
 
 /** xcresulttool gives the files random names. manifest.json knows the names from the tests. */
@@ -49,12 +49,14 @@ for (const [folder, language, store] of [["german", "de", "de-DE"], ["english", 
                            linear-gradient(#1b1c18, #0e0f0c) }
       h1 { position: absolute; left: 125px; right: 90px; top: 112px; height: 330px; display: flex; align-items: flex-end;
            text-wrap: balance; font: 600 112px/1.1 Manrope; letter-spacing: -0.035em; color: #f6f6f0 }
+      .premium { position: absolute; left: 125px; top: 96px; padding: 11px 30px 13px; border-radius: 99px; font: 600 36px/1.3 Manrope;
+                 color: #1b1c18; background: #c5de7c }
       .phone { position: absolute; left: 125px; top: 530px; width: 956px; padding: 8px; border-radius: 160px;
                background: linear-gradient(135deg, #8f918a, #3a3b37 22%, #5d5f59 50%, #2b2c29 78%, #7b7d76);
                box-shadow: 0 70px 160px rgb(0 0 0 / .6), 0 0 0 2px rgb(0 0 0 / .5) }
       .bezel { padding: 18px; border-radius: 152px; background: #050504 }
       img { display: block; width: 100%; border-radius: 134px }
-    </style><div class="light"></div><h1>${shot[language]}</h1>
+    </style><div class="light"></div>${shot.premium ? '<div class="premium">Premium</div>' : ""}<h1>${shot[language]}</h1>
     <div class="phone"><div class="bezel"><img src="${find(join(source, folder), shot.picture)}" alt=""></div></div>`);
     await page.evaluate(async () => { await document.fonts.ready; await document.querySelector("img").decode(); });
     await page.screenshot({ path: join(target, store, `${index + 1}-${shot.picture.slice(3)}.png`) });

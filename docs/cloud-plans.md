@@ -35,6 +35,13 @@ The limits are amounts of money, not numbers of messages. A short question takes
 hour of coding takes much, and nobody has to count. The app shows only what is left in percent and when
 the window starts again.
 
+## Phone calls
+
+Phone calls belong to the paid plans, never to Free. The hosted Lukas cannot make calls yet: today they need
+a Lukas on a server of one's own with its own phone number. Before the plans may offer them, a call has to
+count against the limits, because a minute costs far more than a question: the voice model alone is 0.05 USD,
+the line comes on top. Pro's week of 2.10 USD would be used up after 42 minutes without a single question.
+
 ## Free
 
 A session of 0.05 USD and a week of 0.15 USD. A question costs between 0.25 and 0.57 US cents on the

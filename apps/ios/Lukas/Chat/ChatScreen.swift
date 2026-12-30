@@ -147,13 +147,18 @@ private struct EmptyChat: View {
     private struct Suggestion: Identifiable {
         let symbol: String
         let text: String
+        /// Long orders stand shorter in the list. The chat shows what was really sent.
+        var title: String?
         var id: String { text }
     }
     private var suggestions: [Suggestion] {
         chat.service.isDemo
-            ? [Suggestion(symbol: "chart.bar", text: t("How much revenue did we have in November?", "Wie viel Umsatz hatten wir im November?")),
-               Suggestion(symbol: "envelope", text: t("Send Mara the quote by email", "Schick Mara das Angebot per Mail")),
-               Suggestion(symbol: "checklist", text: t("Make a plan for the next four weeks", "Mach einen Plan für die nächsten vier Wochen"))]
+            ? [Suggestion(symbol: "megaphone", text: t("Create social media profiles for our café and post twice a day. Let a research agent study established competitors first and save what you learn as a skill.",
+                                                       "Erstelle Social-Media-Profile für unser Café und poste zweimal am Tag. Lass vorher einen Recherche-Agenten etablierte Konkurrenten auswerten und speichere das Gelernte als Skill."),
+                          title: t("Build up our social media", "Bau unser Social Media auf")),
+               Suggestion(symbol: "phone", text: t("Phone our bakery and move the delivery to Thursday", "Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag")),
+               Suggestion(symbol: "globe", text: t("Build a lunch page for our website and send me the visitor numbers every Monday.", "Bau eine Mittagstisch-Seite für unsere Website und schick mir jeden Montag die Besucherzahlen."),
+                          title: t("Build a new page for our website", "Bau eine neue Seite für unsere Website"))]
             : app.isHosted
             ? [Suggestion(symbol: "globe", text: t("What is in the news today?", "Was gibt es heute Neues?")),
                Suggestion(symbol: "fork.knife", text: t("Plan a week of quick dinners", "Plane mir eine Woche schnelle Abendessen")),
@@ -189,7 +194,7 @@ private struct EmptyChat: View {
         Button { chat.draft = suggestion.text; chat.send() } label: {
             HStack(spacing: 13) {
                 RowSymbol(name: suggestion.symbol)
-                Text(suggestion.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                Text(suggestion.title ?? suggestion.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
             .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 9).cardSurface(29).contentShape(.rect)

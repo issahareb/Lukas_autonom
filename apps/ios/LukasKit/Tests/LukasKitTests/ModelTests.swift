@@ -187,10 +187,10 @@ private final class Shaky: LukasService, @unchecked Sendable {
     @Test func theInboxCountsAndDecides() async {
         let inbox = InboxModel(service: DemoLukas(language: "de", pace: 0))
         await inbox.load()
-        #expect(inbox.count == 3 && inbox.openNotices.first?.dringend == true)
+        #expect(inbox.count == 4 && inbox.openNotices.first?.dringend == true)
         await inbox.decide(inbox.openApprovals[0], .deny)
         #expect(await inbox.answer(inbox.openNotices[0], "Mittwoch"))
-        #expect(inbox.count == 1 && inbox.notices.first { $0.id == 31 }?.antwort == "Mittwoch")
+        #expect(inbox.count == 2 && inbox.notices.first { $0.id == 31 }?.antwort == "Mittwoch")
     }
 }
 
@@ -204,6 +204,22 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(chat.turn?.frontier?.status == "erlaubt" || !chat.isBusy)
         await until("the answer") { !chat.isBusy }
         #expect(chat.messages.last?.content.contains(language == "de" ? "stärkere Modell" : "stronger model") == true)
+    }
+
+    /// The orders of the start page: something waits for a yes, and nothing happens before it.
+    @Test(arguments: [("social media", "browser_do", 6, "really goes online"), ("Phone our supplier", "ruf_an", 2, "no phone rings")])
+    func aBigOrderEndsWithAYes(order: (text: String, tool: String, steps: Int, end: String)) async throws {
+        let chat = ChatModel(service: DemoLukas(language: "en", pace: 0), language: "en")
+        chat.draft = order.text
+        chat.send()
+        await until("the request") { !chat.isBusy && !chat.openApprovals.isEmpty }
+        let request = try #require(chat.openApprovals.first)
+        #expect(request.tool == order.tool && chat.openApprovals.count == 1)
+        #expect(ApprovalPreview(tool: request.tool, text: request.argumentsPreview).fields.count >= 2)
+        #expect(chat.messages.last?.steps?.filter { !$0.isThought }.count == order.steps)
+        await chat.decide(request, .once)
+        await until("the result") { !chat.isBusy && chat.messages.last?.content.contains(order.end) == true }
+        #expect(chat.openApprovals.isEmpty)
     }
 
     @Test func stopEndsTheTurn() async {

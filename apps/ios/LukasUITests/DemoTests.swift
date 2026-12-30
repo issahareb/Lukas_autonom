@@ -80,13 +80,43 @@ final class DemoTests: XCTestCase {
         keep("05-after-the-yes")
     }
 
+    /// A large order from the start page: help is brought in, something is learned, and the post waits.
+    func testBigOrder() {
+        enterDemo()
+        find(app.buttons[t("Build up our social media", "Bau unser Social Media auf")]).tap()
+        let allow = find(app.buttons["allow"].firstMatch, 60)
+        keep("20-post")
+        let steps = find(app.buttons[t("6 steps", "6 Schritte")].firstMatch)
+        for _ in 0..<8 where !steps.isHittable { app.swipeDown(velocity: .slow) }
+        steps.tap()
+        for _ in 0..<3 { app.swipeDown(velocity: .slow) }
+        keep("21-job")
+        scrollTo(allow)
+        allow.tap()
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("Nothing really goes online", "geht natürlich nichts wirklich online"))).firstMatch, 30)
+    }
+
+    func testPhoneCallAndWebsite() {
+        enterDemo()
+        find(app.buttons[t("Phone our bakery and move the delivery to Thursday", "Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag")]).tap()
+        let allow = find(app.buttons["allow"].firstMatch, 30)
+        keep("22-call")
+        scrollTo(allow)
+        allow.tap()
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("no phone rings", "klingelt kein Telefon"))).firstMatch, 30)
+        keep("23-after-the-call")
+        ask(t("Build a new page for our website", "Bau eine neue Seite für unsere Website"))
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("Every Monday at 8 am I send", "Jeden Montag um 8 Uhr schicke ich"))).firstMatch, 30)
+        keep("24-website")
+    }
+
     func testFrontierQuestion() {
         enterDemo()
-        ask(t("Make a plan for the next four weeks", "Mach einen Plan für die nächsten vier Wochen"))
+        ask(t("Plan the opening of our second location", "Plane die Eröffnung unseres zweiten Standorts"))
         let allow = find(app.buttons[t("Allow for this task", "Für diese Aufgabe erlauben")], 30)
         keep("06-frontier")
         allow.tap()
-        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("Four weeks, four steps", "Vier Wochen, vier Schritte"))).firstMatch, 30)
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("Twelve weeks, five stages", "Zwölf Wochen, fünf Etappen"))).firstMatch, 30)
         keep("07-plan")
     }
 
