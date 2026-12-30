@@ -215,8 +215,8 @@ final class HostedTests: XCTestCase {
     /// On a page without the bar at the bottom.
     private func reach(_ element: XCUIElement, line: UInt = #line) {
         _ = find(element, line: line)
-        for _ in 0..<8 where !element.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(element.isHittable, "\(element) cannot be reached", line: line)
+        for _ in 0..<8 where !element.isHittableAtRest { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element.isHittableAtRest, "\(element) cannot be reached", line: line)
     }
 
     /// Service and simulator share one slow Mac. The walk checks what happens, not how fast.
@@ -226,7 +226,7 @@ final class HostedTests: XCTestCase {
     }
     private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
     private func scrollTo(_ element: XCUIElement) {
-        func isReachable() -> Bool { element.exists && element.isHittable && element.frame.maxY <= app.buttons["tab-lukas"].frame.minY }
+        func isReachable() -> Bool { element.isHittableAtRest && element.frame.maxY <= app.buttons["tab-lukas"].frame.minY }
         for _ in 0..<12 where !isReachable() { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(isReachable(), "\(element) cannot be reached")
     }

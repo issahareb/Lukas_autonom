@@ -65,7 +65,7 @@ final class ServerTests: XCTestCase {
         app.buttons["tab-lukas"].tap()
         XCTAssertTrue(app.buttons["emergency-stop"].waitForExistence(timeout: patience))
         keep("22-real-lukas")
-        for _ in 0..<8 where !app.buttons["leave"].isHittable { app.swipeUp() }
+        for _ in 0..<8 where !app.buttons["leave"].isHittableAtRest { app.swipeUp() }
         app.buttons["leave"].tap()
         XCTAssertTrue(app.buttons["Trennen"].firstMatch.waitForExistence(timeout: patience))
         app.buttons["Trennen"].firstMatch.tap()

@@ -73,6 +73,13 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE INDEX IF NOT EXISTS jobs_account ON jobs(account_id);
 CREATE INDEX IF NOT EXISTS jobs_due ON jobs(next_at) WHERE next_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS jobs_conversation ON jobs(conversation_id);
+CREATE TABLE IF NOT EXISTS computers (
+  account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, name text NOT NULL UNIQUE, machine text, saved boolean NOT NULL DEFAULT false,
+  idle_at timestamptz NOT NULL, closing_until timestamptz, up float8 NOT NULL DEFAULT 0, cpu float8 NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS computer_waste (id serial PRIMARY KEY, name text NOT NULL, machine text, next_at timestamptz NOT NULL DEFAULT now());
+-- The disk of a computer lies at another company. Whatever way an account goes, it is noted here until it is deleted there too.
+CREATE OR REPLACE FUNCTION computer_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO cloud.computer_waste(name,machine) VALUES(OLD.name,OLD.machine); RETURN NULL; END $$;
+CREATE OR REPLACE TRIGGER computer_gone AFTER DELETE ON computers FOR EACH ROW EXECUTE FUNCTION computer_gone();
 `;
 
 export async function openDb(connectionString: string): Promise<pg.Pool> {

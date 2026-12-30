@@ -11,6 +11,7 @@
 import type pg from "pg";
 import { logger } from "@workspace/lukas-core/logger";
 import { inTransaction, type Db } from "./db";
+import { handOver } from "./files";
 import type { Language } from "./texts";
 
 /** Why a job did not run the last time. Empty: everything is fine. */
@@ -113,14 +114,15 @@ export class Jobs {
 }
 
 /** Question and answer are kept together or not at all. Whoever deleted the job in the meantime gets nothing. */
-export function deliver(pool: pg.Pool, job: Job, answer: string, steps: unknown[]): Promise<void> {
+export function deliver(pool: pg.Pool, job: Job, answer: string, steps: unknown[], files: Parameters<typeof handOver>[3]): Promise<void> {
   return inTransaction(pool, async (client) => {
     if (!(await client.query("SELECT 1 FROM jobs WHERE id=$1 FOR UPDATE", [job.id])).rowCount) return;
     // The conversation may have been deleted since the last time. Then it begins again.
     const kept = job.conversation && (await client.query("SELECT 1 FROM conversations WHERE id=$1 FOR SHARE", [job.conversation])).rowCount;
     const conversation = kept ? job.conversation! : (await client.query<{ id: number }>("INSERT INTO conversations(account_id,title) VALUES($1,$2) RETURNING id", [job.account, job.title])).rows[0].id;
     await client.query("INSERT INTO messages(conversation_id,role,content) VALUES($1,'user',$2)", [conversation, job.instruction]);
-    await client.query("INSERT INTO messages(conversation_id,role,content,steps) VALUES($1,'assistant',$2,$3)", [conversation, answer, JSON.stringify(steps)]);
+    const { rows: [{ id }] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps) VALUES($1,'assistant',$2,$3) RETURNING id", [conversation, answer, JSON.stringify(steps)]);
+    await handOver(client, conversation, id, files);
     await client.query("UPDATE jobs SET conversation_id=$2, unread=unread+1, last_at=now() WHERE id=$1", [job.id, conversation]);
   });
 }

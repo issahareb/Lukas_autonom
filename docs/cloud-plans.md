@@ -50,6 +50,14 @@ days. The most a plan can cost therefore stays the same. A run costs about 0.4 U
 about 1.5 with a web search, both estimates. That is about 50 runs with a search a week in Pro, or seven jobs
 every day. Demanding tasks cost more, up to 33 US cents a run, and use the share up sooner.
 
+## The computer
+
+Railway bills a sandbox by use: 0.000926 USD per minute of a fully used processor and 0.000463 USD per GB and
+minute of memory ([prices](https://docs.railway.com/pricing/plans)). The service reads both in the machine and
+counts them against the windows of the plan. Twenty minutes with 1 GB and a third of a processor are about 1.5
+US cents, a calculation from list prices. The three minutes before a machine is put away count as well. Railway
+lists no price for kept disks; if that changes, it has to be added here.
+
 ## Invitations
 
 An invitation gives somebody a paid plan for a few days, 7 unless the owner says otherwise. It uses the

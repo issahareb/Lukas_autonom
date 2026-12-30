@@ -14,6 +14,7 @@ struct AccountSections: View {
     @State private var export: ExportFile?
     @State private var problem: String?
     @State private var asksToDelete = false
+    @State private var asksToClear = false
     @State private var isBusy = false
 
     var body: some View {
@@ -56,6 +57,14 @@ struct AccountSections: View {
             // A sheet on a whole section would belong to each of its rows.
             Button(t("Export everything", "Alles exportieren")) { load() }
                 .fileExporter(isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }), document: export, contentType: .json, defaultFilename: "lukas-export") { _ in export = nil }
+            if let computer = app.account?.computer {
+                Button(t("Empty Lukas’ computer", "Lukas’ Computer leeren"), role: .destructive) { asksToClear = true }.accessibilityIdentifier("clear-computer")
+                    .confirmationDialog(t("Empty his computer?", "Seinen Computer leeren?"), isPresented: $asksToClear, titleVisibility: .visible) {
+                        Button(t("Delete everything on it", "Alles darauf löschen"), role: .destructive) { work { try await app.clearComputer() } }
+                    } message: {
+                        Text(t("He has been working on it since \(day(computer.since)). Files he gave you in a chat stay.", "Seit dem \(day(computer.since)) arbeitet er darauf. Dateien, die er dir im Chat gegeben hat, bleiben."))
+                    }
+            }
             Button(t("Delete account", "Konto löschen"), role: .destructive) { asksToDelete = true }.accessibilityIdentifier("delete-account")
                 .confirmationDialog(t("Delete your account?", "Konto löschen?"), isPresented: $asksToDelete, titleVisibility: .visible) {
                     Button(t("Delete for good", "Endgültig löschen"), role: .destructive) { delete() }.accessibilityIdentifier("delete-for-good")
@@ -78,6 +87,7 @@ struct AccountSections: View {
         }
         .padding(.vertical, 4)
     }
+    private func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.wide).locale(AppLanguage.locale)) }
     private func size(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style: .memory).locale(AppLanguage.locale)) }
 
     private func load() {

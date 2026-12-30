@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { isUtf8 } from "node:buffer";
 import { attachmentContent } from "../../../artifacts/api-server/src/lib/attachment-content";
 import type { Db } from "./db";
 
@@ -16,12 +17,27 @@ export function readType(name: string, declared: string, data: Buffer): string |
   } catch { return; }
 }
 
+const OFFICE: Record<string, string> = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation", zip: "application/zip",
+};
+/** What Lukas may hand out from his computer. More than he can read himself. */
+export function givenType(name: string, data: Buffer): string | undefined {
+  const ending = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+  if (Object.hasOwn(OFFICE, ending)) return data.subarray(0, 4).toString("latin1") === "PK\u0003\u0004" ? OFFICE[ending] : undefined;
+  const known = readType(name, "", data);
+  if (known) return known;
+  try { if (ending === "mp4" && attachmentContent(name, "", data) === "video/mp4") return "video/mp4"; } catch { return; }
+  // A program or a table with an ending that nobody knows is still text.
+  return data.includes(0) || !isUtf8(data) || ["pdf", "png", "jpg", "jpeg", "gif", "webp", "mp4", "svg"].includes(ending) ? undefined : "text/plain";
+}
+
 export const describe = (file: StoredFile) => ({
   id: file.id, messageId: file.message_id, filename: file.filename, mimeType: file.mime_type, sizeBytes: file.size_bytes,
-  kind: PICTURES.has(file.mime_type) ? "image" : file.mime_type === "application/pdf" ? "pdf" : "text",
+  kind: kindOf(file),
   url: "/api/attachments/file/" + file.id, createdAt: file.created_at.toISOString(),
 });
-export const kindOf = (file: Pick<StoredFile, "mime_type">) => (PICTURES.has(file.mime_type) ? "image" : file.mime_type === "application/pdf" ? "pdf" : "text");
+export const kindOf = (file: Pick<StoredFile, "mime_type">) => (PICTURES.has(file.mime_type) ? "image" : file.mime_type === "application/pdf" ? "pdf" : isText(file.mime_type) ? "text" : "file");
 
 /** The way the providers take a file. Text goes in as text, cut where it would eat up the whole question. */
 export function partOf(file: LoadedFile, textLimit: number): Record<string, unknown> {
@@ -31,6 +47,11 @@ export function partOf(file: LoadedFile, textLimit: number): Record<string, unkn
   }
   const address = `data:${file.mime_type};base64,${file.data.toString("base64")}`;
   return PICTURES.has(file.mime_type) ? { type: "image_url", image_url: { url: address } } : { type: "file", file: { filename: file.filename, file_data: address } };
+}
+
+/** The files of an answer go with it. */
+export async function handOver(db: Db, conversation: number, message: number, files: Array<{ name: string; type: string; data: Buffer }>): Promise<void> {
+  for (const { name, type, data } of files) await db.query("INSERT INTO files(conversation_id,message_id,filename,mime_type,size_bytes,data) VALUES($1,$2,$3,$4,$5,$6)", [conversation, message, name, type, data.length, data]);
 }
 
 export const usedStorage = async (db: Db, account: string): Promise<number> =>

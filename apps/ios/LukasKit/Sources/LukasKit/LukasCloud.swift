@@ -34,6 +34,8 @@ public final class LukasCloud: Sendable {
             public var messageFiles: Int
             /// Jobs that Lukas does on his own at a fixed time.
             public var jobs: Int?
+            /// A computer of his own for this person.
+            public var computer: Bool?
             public var id: String { name }
             public init(name: String, title: String, products: [String], factor: Int, sessionHours: Double, atOnce: Int, storage: Int, messageFiles: Int) {
                 (self.name, self.title, self.products, self.factor, self.sessionHours) = (name, title, products, factor, sessionHours)
@@ -53,6 +55,7 @@ public final class LukasCloud: Sendable {
     }
     public struct Account: Decodable, Equatable, Sendable {
         public struct Storage: Decodable, Equatable, Sendable { public var used: Int; public var total: Int }
+        public struct Computer: Decodable, Equatable, Sendable { public var since: Date; public var running: Bool }
         /// Travels inside a purchase, so that Apple's messages find their way back.
         public var id: UUID
         public var name: String
@@ -69,6 +72,8 @@ public final class LukasCloud: Sendable {
         public var invited: Bool?
         /// May invite others.
         public var owner: Bool?
+        /// The computer he has used for this person so far.
+        public var computer: Computer?
         /// Questions left without signing in. nil: not a guest.
         public var guest: Int?
         /// Came by invitation or as a guest and has not signed in yet: the account exists only on this phone.
@@ -231,6 +236,9 @@ public final class LukasCloud: Sendable {
 
     public func facts() async throws -> [Fact] { try await line.get("/cloud/facts") }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
+
+    /// Empties his computer. The next time he starts with a new one.
+    public func clearComputer() async throws { _ = try await line.call("DELETE", "/cloud/computer") }
 
     /// Everything the server has about this person, as one file.
     public func export() async throws -> Data { try await line.call("GET", "/cloud/export", limit: 200 * 1024 * 1024) }

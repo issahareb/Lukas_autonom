@@ -7,19 +7,22 @@ import { hostServers, refreshServers } from "../../../artifacts/api-server/src/l
 import { createApp } from "./app";
 import { AppleStore } from "./apple-store";
 import { Chats } from "./chat";
+import { Computers } from "./computer";
 import { readConfig } from "./config";
 import { openDb, sweep } from "./db";
 import { Identity } from "./identity";
 import { Jobs } from "./jobs";
+import { railwayMachines } from "./machines";
 import { codeMail } from "./mail";
 import { outside } from "./tools";
 
 // This service keeps its own accounts of what a call cost (plans.ts).
 setUsageTables(false);
 const config = readConfig(), pool = await openDb(config.databaseUrl);
-const web = outside(config.braveKey), jobs = new Jobs(pool), chats = new Chats(pool, config, web, jobs);
+const web = outside(config.braveKey), jobs = new Jobs(pool), computers = config.computers && new Computers(pool, railwayMachines(config.computers), config.grants);
+const chats = new Chats(pool, config, web, jobs, computers);
 const app = createApp({
-  pool, config, chats, jobs, web, identity: new Identity(pool, config, config.mail && codeMail(config.mail)),
+  pool, config, chats, jobs, web, computers, identity: new Identity(pool, config, config.mail && codeMail(config.mail)),
   store: new AppleStore(pool, config),
 });
 
@@ -27,9 +30,9 @@ const servers = hostServers();
 setFastServers(servers);
 if (servers.length) await refreshServers(servers);
 const every = (ms: number, work: () => Promise<unknown>) => setInterval(() => void work().catch((error) => logger.warn({ err: error instanceof Error ? error.message : "?" }, "Background work failed")), ms);
-const timers = [every(3_600_000, () => sweep(pool)), every(30_000, () => jobs.tick((job) => chats.work(job))), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
+const timers = [every(3_600_000, () => sweep(pool)), every(30_000, () => jobs.tick((job) => chats.work(job))), ...(computers ? [every(30_000, () => computers.tick())] : []), ...(servers.length ? [every(60_000, () => refreshServers(servers))] : [])];
 
-const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, email: !!config.mail, ownServers: servers.length }, "Lukas cloud is running"));
+const listening = app.listen(config.port, () => logger.info({ port: config.port, apple: !!config.apple, google: !!config.google, email: !!config.mail, computers: !!computers, ownServers: servers.length }, "Lukas cloud is running"));
 let ending = false;
 const end = async () => {
   if (ending) return;

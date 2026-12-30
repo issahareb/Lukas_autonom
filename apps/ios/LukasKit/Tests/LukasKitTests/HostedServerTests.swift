@@ -64,6 +64,7 @@ struct HostedServer {
         #expect(offer.plan(of: "something.else") == nil)
         #expect(offer.plans[1].factor > 1 && offer.plans[1].storage > offer.plans[0].storage && offer.plans[2].atOnce > offer.plans[0].atOnce)
         #expect(offer.plans[0].jobs == 0 && offer.plans[1].jobs == 10)
+        #expect(offer.plans.allSatisfy { $0.computer == false }, "no computers are connected to this test service")
         #expect(try await service().nonce().count > 20)
     }
 

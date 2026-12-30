@@ -260,6 +260,11 @@ final class AppState {
         return apple
     }
 
+    func clearComputer() async throws {
+        try await cloud?.clearComputer()
+        await readAccount()
+    }
+
     func readAccount() async {
         guard let cloud else { return }
         do { account = try await cloud.account(); isSignedOut = false }

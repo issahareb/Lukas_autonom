@@ -17,6 +17,7 @@ import { positiveId } from "../../../artifacts/api-server/src/lib/attachment-con
 import { clientIp, createRateLimiter } from "../../../artifacts/api-server/src/lib/client-ip";
 import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { Declined, type Chats } from "./chat";
+import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
 import { Guests } from "./guests";
@@ -28,7 +29,7 @@ import { planOf, PLANS, PRODUCTS, standing } from "./plans";
 import { languageOf, refusal, texts } from "./texts";
 import { remember, type Outside } from "./tools";
 
-type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests };
+type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; computers?: Computers };
 type Signed = Request & { account: string; token: string };
 const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
 const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" } as const;
@@ -42,7 +43,7 @@ function zoneOf(req: Request): string {
   return "Europe/Berlin";
 }
 
-export function createApp({ pool, config, identity, store, chats, jobs, web, guests = new Guests(pool, identity, config) }: Parts): express.Express {
+export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config) }: Parts): express.Express {
   const invites = new Invites(pool, identity, config.owners);
   const app = express(), limited = createRateLimiter();
   app.disable("x-powered-by");
@@ -68,7 +69,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, gue
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         // How much more than Free, so that the app does not promise a number of its own.
         factor: Math.round(plan.week.micros / PLANS.free.week.micros), sessionHours: plan.session.seconds / 3600,
-        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: plan.jobs,
+        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: plan.jobs, computer: plan.computer && !!computers,
       })),
     });
   });
@@ -112,7 +113,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, gue
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
-      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, owner: await invites.isOwner(account) });
+      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, owner: await invites.isOwner(account) });
   });
   app.delete("/api/cloud/account", async (req, res) => {
     const account = who(req);
@@ -163,6 +164,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, gue
   // Jobs are planned in the conversation. Here they are seen and ended.
   app.get("/api/cloud/jobs", async (req, res) => { res.json(await jobs.list(who(req))); });
   app.delete("/api/cloud/jobs/:id", async (req, res) => { if (!await jobs.remove(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
+  /** Lukas' computer with everything on it. The account says whether there is one. */
+  app.delete("/api/cloud/computer", async (req, res) => { await computers?.wipe(who(req)); res.status(204).end(); });
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({

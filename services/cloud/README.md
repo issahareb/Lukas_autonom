@@ -6,8 +6,8 @@ the other way in. A person signs in with Apple, Google or an e-mail address in t
 
 It is a separate, much smaller program. It shares the model layer, the safety rules for reading web
 pages and the app's language with the personal Lukas, and nothing else: no database, no phone, no
-calendar, no computer to work on. What it can do is talk, read pictures and documents, look things up
-on the web and remember what somebody wants remembered.
+calendar. What it can do is talk, read pictures and documents, look things up on the web, remember what
+somebody wants remembered and, in the paid plans, work on a computer of its own.
 
 | | Free | Pro | Max |
 | --- | --- | --- | --- |
@@ -15,6 +15,7 @@ on the web and remember what somebody wants remembered.
 | Use | A small share per day and week, about 26 to 60 questions a week | 20 times Free | 36 times Free |
 | Files | 50 MB | 1 GB | 5 GB |
 | Jobs at fixed times | none | 10 | 25 |
+| A computer of its own | no | yes | yes |
 
 Free says so when a task is too demanding for it: before the answer, once, in one sentence, with what
 Pro would change. It still answers. How the numbers come about is explained in
@@ -47,6 +48,30 @@ app shows all jobs above the memories, with new results, and deletes them with o
 The app asks the server now and then whether a result is there, and iOS decides when. The notification can
 therefore come later than the result.
 
+## A computer for every account
+
+In Pro and Max, Lukas has an isolated Linux machine for each account, a
+[Railway Sandbox](https://docs.railway.com/sandboxes). He writes programs there and runs them, tests a trading
+strategy with old prices, evaluates a table, and creates Excel, Word, PDF and picture files. Finished files
+arrive below his answer. The machine starts when he needs it. After three minutes without work its disk is
+kept and the machine ends, so the next conversation finds the same files.
+
+- **What the model writes has no network.** Commands run as an ordinary user in a network that leads nowhere,
+  with no way to more rights, for four minutes at most, and nothing keeps running afterwards. A web page can
+  therefore not talk Lukas into sending anything away. This service fetches files from the web, under the same
+  rule as pages: only addresses that really appeared.
+- Packages come from PyPI, npm and Ubuntu by name. For PyPI and npm no code of the package runs while it is
+  installed; one that would have to be built first is refused.
+- Every account has its own machine. It reaches neither the database nor another machine.
+- What the machine costs is measured and counts against the plan ([prices](../../docs/cloud-plans.md)).
+- In the app, a person can empty the computer. Deleting the account deletes it too, also at Railway, and so do
+  180 days without use.
+- He has no browser of his own there yet, and cannot sign in anywhere.
+
+To switch it on, create a **separate** Railway project with an empty environment, so that nothing else is within
+reach of its token. Create a project token for that environment and set `LUKAS_CLOUD_COMPUTER_TOKEN` and
+`LUKAS_CLOUD_COMPUTER_ENVIRONMENT`. Railway bills the machines by use; its Pro plan allows 100 at the same time.
+
 ## Invitations
 
 Accounts named in `LUKAS_CLOUD_OWNERS` can invite people in the app. A code opens a new, empty Lukas with
@@ -68,8 +93,10 @@ without a sign-in and without a session is deleted, because nobody can come back
 ## What it stores
 
 An account, the answers to the first questions, its conversations, files and jobs, what the person asked Lukas to remember, and what each model
-call cost. Sessions and codes are stored as digests only. In the app a person can read and delete the
-memories, export everything as one file and delete the account. Deleting removes everything at once.
+call cost. In the paid plans also the disk of its computer, which lies at Railway. Sessions and codes are stored as digests only. In the app a person can read and delete the
+memories, export everything as one file and delete the account. The export does not contain the computer; files
+from it are listed there once Lukas has handed them over. Deleting removes everything at once, and the disk at
+Railway follows within a minute, or as soon as Railway answers again.
 What remains carries no person: the cost of past calls and Apple's purchase number, so that a running
 subscription can be restored.
 
@@ -104,6 +131,8 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_PREMIUM_MODEL` | no | Models for demanding tasks of the paid plans, the first connected one answers: `anthropic:claude-opus-5-6,openai:gpt-6.3-astra` |
 | `ANTHROPIC_API_KEY` | no | For Claude models |
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |
+| `LUKAS_CLOUD_COMPUTER_TOKEN`, `LUKAS_CLOUD_COMPUTER_ENVIRONMENT` | no | Computers for the paid plans: a Railway project token and the ID of its environment, used for nothing else |
+| `LUKAS_CLOUD_COMPUTER_REGION` | no | Where new computers are created, `europe-west4-drams3a` (Amsterdam). Existing ones stay where they are |
 | `BRAVE_SEARCH_API_KEY` | no | Web search. Without it Lukas reads addresses he is given, but cannot search |
 
 With own servers only, the Free plan works without any model provider.
@@ -129,11 +158,13 @@ In App Store Connect, create the four subscriptions `digital.hareb.lukas.pro.mon
 
 ```sh
 ADMIN_DATABASE_URL=postgresql://… node --test services/cloud/cloud.test.mjs
+node services/cloud/computer.check.mjs
 node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud
 ```
 
 The first command checks the service over HTTP against a real PostgreSQL. Models, mail and Apple are
-stand-ins, the certificates of the "Apple" included. The second lets the core of the iPhone app sign
+stand-ins, the certificates of the "Apple" included. The second sets up a computer in Docker with the real
+commands and tries to get out of it. The third lets the core of the iPhone app sign
 in, chat, export and delete an account. On a Mac, `.github/workflows/ios.yml` walks the same way through
-the app itself. Neither proves that the real Apple, Google and mail provider
-accept your configuration: sign in once with each before you open the service.
+the app itself. None of them proves that the real Apple, Google, mail provider and
+Railway accept your configuration: sign in once with each and let Lukas run one command before you open the service.

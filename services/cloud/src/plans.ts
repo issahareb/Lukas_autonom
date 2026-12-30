@@ -27,15 +27,17 @@ export type Plan = {
   /** Planned jobs at the same time, and what they may cost in seven days. That is a part of the week, nothing on top. */
   jobs: number;
   background: number;
+  /** A computer of one's own. What it costs comes out of the same windows. */
+  computer: boolean;
 };
 const HOUR = 3600, MB = 1024 * 1024;
 const windows = (session: number, week: number, hours = 5) => ({
   session: { micros: session, seconds: hours * HOUR }, week: { micros: week, seconds: 7 * 24 * HOUR },
 });
 export const PLANS: Record<PlanName, Plan> = {
-  free: { name: "free", title: "Free", ...windows(50_000, 150_000, 24), turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB, premium: false, jobs: 0, background: 0 },
-  pro: { name: "pro", title: "Pro", ...windows(1_000_000, 3_000_000), turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 10, background: 750_000 },
-  max: { name: "max", title: "Max", ...windows(1_800_000, 5_400_000), turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 25, background: 1_350_000 },
+  free: { name: "free", title: "Free", ...windows(50_000, 150_000, 24), turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB, premium: false, jobs: 0, background: 0, computer: false },
+  pro: { name: "pro", title: "Pro", ...windows(1_000_000, 3_000_000), turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 10, background: 750_000, computer: true },
+  max: { name: "max", title: "Max", ...windows(1_800_000, 5_400_000), turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 25, background: 1_350_000, computer: true },
 };
 const RANK: PlanName[] = ["free", "pro", "max"];
 export const isPlan = (value: unknown): value is PlanName => RANK.includes(value as PlanName);

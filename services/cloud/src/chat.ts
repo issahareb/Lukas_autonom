@@ -24,13 +24,14 @@ import { priceOf, rateFor } from "@workspace/lukas-core/usage/prices";
 import { estimateTokens } from "@workspace/lukas-core/usage/work-budget";
 import { logger } from "@workspace/lukas-core/logger";
 import type { Config } from "./config";
+import type { Computers } from "./computer";
 import { inTransaction } from "./db";
 import { backgroundSpent, deliver, type Job, type Jobs, type Outcome as JobOutcome } from "./jobs";
-import { kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
+import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
 import { charge, freePotEmpty, standing, type Charge, type Plan } from "./plans";
 import { instructions, proTip, texts, type Language } from "./texts";
 import type { Profile } from "./meet";
-import { inView, JOB_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
+import { COMPUTER_TOOLS, inView, JOB_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
@@ -55,7 +56,7 @@ const OWN_SERVER = { provider: "openai", model: "gpt-6-luna" };
 
 export class Chats {
   private readonly turns = new Map<number, Turn>();
-  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs) {}
+  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers) {}
 
   running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
   turnOf = (conversation: number) => this.turns.get(conversation);
@@ -174,16 +175,16 @@ export class Chats {
     if (tip) send({ hinweis: tip });
 
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
-    const view = inView(facts.rows, text);
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, jobs: job ? "now" : plan.jobs ? "offer" : "pro" });
+    const view = inView(facts.rows, text), desk = plan.computer && this.computers ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, jobs: job ? "now" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers ? "pro" : "none" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
-    const small = free || !!job && !hard, offered = plan.jobs && !job ? [...TOOLS, ...JOB_TOOLS] : TOOLS;
+    const small = free || !!job && !hard, offered = [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(plan.jobs && !job ? JOB_TOOLS : [])];
     const route = small ? this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
       : plan.premium && hard && left >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : usual();
 
-    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, plan.jobs && !job ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined);
+    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, plan.jobs && !job ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk);
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     try {
@@ -212,7 +213,7 @@ export class Chats {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
           const outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
-          if (outcome.micros) { turn.micros += outcome.micros; await charge(this.pool, account, plan.name, { model: "web_search", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0, background: turn.background }); }
+          if (outcome.micros) { turn.micros += outcome.micros; await charge(this.pool, account, plan.name, { model: outcome.spent ?? "tool", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0, background: turn.background }); }
           const step: Step = { tool: call.name, input: call.arguments.slice(0, 2000), result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
           steps.push(step);
           send({ step });
@@ -227,10 +228,13 @@ export class Chats {
       content = draft.trim() || say.halted;
     }
     if (!content) throw Error("Empty answer");
-    if (job) return deliver(this.pool, job, content, steps);
+    if (job) return deliver(this.pool, job, content, steps, tools.given);
     // The conversation may be gone by now. Then there is nothing to keep.
-    await this.pool.query("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1",
-      [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
+    await inTransaction(this.pool, async (client) => {
+      const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
+        [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
+      if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
+    });
     if (!stopped) send({ content });
     send({ done: true });
   }
@@ -318,8 +322,12 @@ export class Chats {
     // Files stay in view for three questions. After that their names are enough, and he can ask for them again.
     const recent = new Set(asked.slice(-3)), wanted = files.rows.filter((file) => recent.has(file.message_id!)).map((file) => file.id);
     const loaded = new Map((wanted.length ? (await this.pool.query<LoadedFile>("SELECT * FROM files WHERE id=ANY($1::int[])", [wanted])).rows : []).map((file) => [file.id, file]));
+    let handed = "";
     const messages = kept.map((row) => {
       const mine = files.rows.filter((file) => file.message_id === row.id);
+      // A provider takes files only from the person. What Lukas handed over is mentioned in the next question.
+      if (row.role === "assistant") { handed = mine.length ? `[Files you gave with your last answer: ${mine.map((file) => file.filename).join(", ")}]\n\n` : ""; return { role: row.role, content: row.content }; }
+      if (handed) { row.content = handed + row.content; handed = ""; }
       if (!mine.length) return { role: row.role, content: row.content };
       const parts = mine.map((file) => loaded.has(file.id) ? partOf(loaded.get(file.id)!, limit / 2) : { type: "text", text: `[File sent earlier: ${file.filename}]` });
       return { role: row.role, content: [...(row.content ? [{ type: "text", text: row.content }] : []), ...parts] };

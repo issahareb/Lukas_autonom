@@ -56,7 +56,7 @@ final class DemoTests: XCTestCase {
     /// A finger reaches it: on the screen and not behind the floating bar.
     private func isReachable(_ element: XCUIElement) -> Bool {
         let bar = app.buttons["tab-inbox"]
-        return element.isHittable && (!bar.exists || element.frame.maxY <= bar.frame.minY)
+        return element.isHittableAtRest && (!bar.exists || element.frame.maxY <= bar.frame.minY)
     }
 
     private func scrollTo(_ element: XCUIElement) {
@@ -166,7 +166,7 @@ final class DemoTests: XCTestCase {
         let allow = find(app.buttons["allow"].firstMatch, 60)
         keep("20-post")
         let steps = find(app.buttons[t("6 steps", "6 Schritte")].firstMatch)
-        for _ in 0..<8 where !steps.isHittable { app.swipeDown(velocity: .slow) }
+        for _ in 0..<8 where !steps.isHittableAtRest { app.swipeDown(velocity: .slow) }
         steps.tap()
         for _ in 0..<3 { app.swipeDown(velocity: .slow) }
         keep("21-job")

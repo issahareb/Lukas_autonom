@@ -227,6 +227,7 @@ async function carry(client: Db, from: string, to: string): Promise<void> {
   await client.query(
     `UPDATE accounts a SET name=CASE WHEN a.name='' THEN b.name ELSE a.name END, profile=b.profile || a.profile, met_at=coalesce(a.met_at,b.met_at),
        session_start=least(a.session_start,b.session_start), week_start=least(a.week_start,b.week_start) FROM accounts b WHERE a.id=$2 AND b.id=$1`, [from, to]);
+  await client.query("UPDATE computers SET account_id=$2 WHERE account_id=$1 AND NOT EXISTS (SELECT 1 FROM computers WHERE account_id=$2)", [from, to]);
   await client.query("DELETE FROM accounts WHERE id=$1", [from]);
 }
 
