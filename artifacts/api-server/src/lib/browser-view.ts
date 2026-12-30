@@ -45,7 +45,10 @@ export async function resolveInput(input: z.infer<typeof controlInput>) {
 }
 
 const REASONS = ["anmeldung", "code", "captcha", "zahlung", "angaben"] as const;
-const handoverInput = z.object({ sitzung: session, grund: z.string().trim().min(3).max(300), art: z.enum(REASONS).default("angaben") });
+const webAddress = (value: string) => URL.canParse(value) && /^https?:$/.test(new URL(value).protocol) && !new URL(value).username;
+const handoverInput = z.object({ sitzung: session, grund: z.string().trim().min(3).max(300), art: z.enum(REASONS).default("angaben"),
+  /** Where the browser opens when nothing is open yet. Only the person who takes over goes there. */
+  seite: z.string().trim().max(2000).refine(webAddress).optional().catch(undefined) });
 
 /** Lukas asks for a hand in his browser. The dashboard shows a card; nothing happens until someone takes over. */
 export function requestHandover(input: unknown, conversationId?: number, byTelephone = false): string {

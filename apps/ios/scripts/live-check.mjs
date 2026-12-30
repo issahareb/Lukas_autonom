@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as createSocket } from "node:net";
 import { createInterface } from "node:readline";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,8 +42,13 @@ const model = createServer((request, response) => {
     // The hosted Lukas plans a job when somebody wants something every morning.
     const plan = question.includes("jeden Morgen") && !messages.slice(asked).some((m) => m.role === "tool") && tools.some((tool) => tool.function?.name === "plan_job")
       ? { name: "plan_job", arguments: JSON.stringify({ title: "Morgennachrichten", instruction: "Such die drei wichtigsten Nachrichten des Tages.", time: "07:00", days: [1, 2, 3, 4, 5], date: "" }) } : null;
+    // One question with answers to tap, and the browser handed over with an address.
+    const asks = (words, name, input) => question.includes(words) && !messages.slice(asked).some((m) => m.role === "tool") && tools.some((tool) => tool.function?.name === name)
+      ? { name, arguments: JSON.stringify(input) } : null;
+    const card = asks("Frag mich", "frage_betreiber", { fragen: [{ frage: "Welche Farbe soll die Einladung haben?", optionen: [{ text: "Eisblau", erklaerung: "ruhig und klar" }, "Orange"], empfohlen: 1 }, { frage: "Wann soll sie raus?", optionen: ["Heute", "Morgen"] }] })
+      ?? asks("den Browser", "browser_uebergabe", { sitzung: "musterladen", grund: "Melde dich bitte im Musterladen an.", art: "anmeldung", seite: "https://shop.example/login" });
     const call = question.includes("Firmenwissen") && !messages.slice(asked).some((m) => m.role === "tool") && tools.some((tool) => tool.function?.name === wanted)
-      ? { name: wanted, arguments: JSON.stringify({ titel: "Testpreis", inhalt: "Der Test kostet 1 Euro.", bereich: "angebot", oeffentlich: true }) } : plan;
+      ? { name: wanted, arguments: JSON.stringify({ titel: "Testpreis", inhalt: "Der Test kostet 1 Euro.", bereich: "angebot", oeffentlich: true }) } : plan ?? card;
     const answer = "Hallo aus dem Testmodell. Größe und Umlaute kommen an.";
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
     const calls = call ? [{ index: 0, id: "call_1", type: "function", function: call }] : undefined;
@@ -93,6 +98,33 @@ const mails = createSocket((line) => {
 });
 await new Promise((ready) => mails.listen(0, "127.0.0.1", ready));
 
+// The browser of Lukas: one invented page, whose field takes what is typed.
+const shop = await Promise.all(["page", "typed"].map((name) => readFile(new URL(`./browser/${name}.jpg`, import.meta.url), "base64")));
+const pages = new Map();
+const browser = createServer((request, response) => {
+  let raw = "";
+  request.on("data", (piece) => { raw += piece; });
+  request.on("end", () => {
+    const reply = (value) => response.setHeader("content-type", "application/json").end(JSON.stringify(value));
+    if (request.url === "/healthz") return reply({ status: "ok", walletProtocol: 2 });
+    const { sitzung, an, stand, eingaben = [] } = JSON.parse(raw || "{}");
+    const page = pages.get(sitzung) ?? { url: "about:blank", text: "", held: false, field: false };
+    if (request.url === "/takeover") { page.held = an === true; if (an) pages.set(sitzung, page); }
+    if (!pages.has(sitzung)) return reply({ ok: true, offen: false });
+    if (request.url === "/control" && !page.held) return reply({ ok: false, abgelaufen: true });
+    for (const input of eingaben) {
+      if (input.art === "gehe") page.url = input.url;
+      if (input.art === "klick") page.field = input.y < 0.6;
+      if (input.art === "text" && page.field) page.text += input.text;
+    }
+    const base = { ok: true, offen: true, url: page.url, titel: "", arbeitet: false, uebernommen: page.held };
+    if (page.url === "about:blank") return reply({ ...base, bild: null });
+    const now = page.text ? "typed" : "page";
+    reply({ ...base, breite: 393, hoehe: 620, stand: now, ...(now === stand ? { gleich: true } : { bild: shop[page.text ? 1 : 0] }), feld: page.held && page.field ? { art: "email", name: "E-Mail" } : null });
+  });
+});
+await new Promise((ready) => browser.listen(0, "127.0.0.1", ready));
+
 let received = 0;
 const log = [], models = `http://127.0.0.1:${model.address().port}/v1`;
 const basics = { PATH: process.env.PATH, HOME: folder, PORT: String(port) };
@@ -105,6 +137,7 @@ const server = spawn(process.execPath, hosted ? ["services/cloud/dist/server.mjs
         LUKAS_CLOUD_APPLE_TEAM: "TEST", LUKAS_CLOUD_APPLE_KEY_ID: "TEST", LUKAS_CLOUD_APPLE_KEY: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }),
         LUKAS_CLOUD_GUEST_QUESTIONS: "2", LUKAS_CLOUD_DEVICECHECK_URL: models.replace(/\/v1$/, "") }
     : { ...basics, LUKAS_PGLITE_DIR: join(folder, "pg"), LUKAS_API_TOKEN: code, LUKAS_LOCAL_BASE_URL: models, LUKAS_LOCAL_MODEL: "test-model",
+        LUKAS_BROWSER_URL: `http://127.0.0.1:${browser.address().port}`, LUKAS_BROWSER_TOKEN: "test",
         NODE_OPTIONS: `--import=${new URL("./trace-message.mjs", import.meta.url).href}` },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -150,6 +183,7 @@ try {
   model.closeAllConnections();
   model.close();
   mails.close();
+  browser.close();
   await rm(folder, { recursive: true, force: true, maxRetries: 3 });
 }
 process.exitCode = result ?? 1;

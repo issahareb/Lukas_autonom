@@ -44,7 +44,7 @@ export function BrowserCard({ sitzung: session, uebergabe: handover, live, onFer
   const appear = useRef(onAppear); appear.current = onAppear;
   useLayoutEffect(() => { if (visible) appear.current?.(); }, [visible]);
   if (!visible) return null;
-  const site = siteName(view?.url);
+  const site = siteName(view?.url) || siteName(handover?.seite);
   return (
     <section className="browser-karte" data-bitte={handover ? "" : undefined} aria-label={handover ? t("Lukas needs you in the browser") : t("Lukas' browser")}>
       <div className="browser-kopf">
@@ -73,7 +73,7 @@ export function BrowserStage(props: StageProps) {
 type StageProps = { session: string; handover?: Handover | null; onClose: (done: boolean) => void };
 /** Mounts together with its page area, which the first request measures. */
 function Stage({ session, handover, onClose }: StageProps) {
-  const t = useT();
+  const t = useT(), page = handover?.seite;
   const area = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null);
   const queue = useRef<BrowserInput[]>([]), sending = useRef(false), closed = useRef(false), press = useRef<{ x: number; y: number; lastY: number; moved: boolean } | null>(null);
   const [view, setView] = useState<BrowserView | null>(null);
@@ -97,9 +97,12 @@ function Stage({ session, handover, onClose }: StageProps) {
     setError(""); setLost(false);
     try {
       const next = await takeBrowser(session, { breite: Math.round(Math.max(320, box.width)), hoehe: Math.round(Math.max(320, box.height)) });
-      if (next.offen === false) setError(t("This browser session is closed.")); else show(next);
+      if (next.offen === false) setError(t("This browser session is closed."));
+      // A fresh session starts on an empty page. The person at the wheel goes where Lukas needs them.
+      else if (page && !siteName(next.url)) show(await operateBrowser(session, [{ art: "gehe", url: page }]));
+      else show(next);
     } catch (e) { setError(apiMessage((e as Error).message, t)); }
-  }, [session, show, t]);
+  }, [session, page, show, t]);
   const flush = useCallback(async () => {
     if (sending.current) return;
     sending.current = true;

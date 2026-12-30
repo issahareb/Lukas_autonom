@@ -153,6 +153,21 @@ public final class HTTPLukas: LukasService {
         _ = try await call("PUT", "/lukas/limits/credit/\(account)", body: ["usd": usd])
     }
 
+    // MARK: Browser
+
+    public func watchBrowser(_ session: String, seen: String?) async throws -> BrowserView {
+        var body: [String: Any] = ["sitzung": session]
+        if let seen { body["stand"] = seen }
+        return try decoded(BrowserView.self, await call("POST", "/lukas/browser/sicht", body: body))
+    }
+    public func takeBrowser(_ session: String, width: Double, height: Double) async throws -> BrowserView {
+        try decoded(BrowserView.self, await call("POST", "/lukas/browser/uebernahme", body: ["sitzung": session, "an": true, "breite": width, "hoehe": height]))
+    }
+    public func returnBrowser(_ session: String) async throws { _ = try await call("POST", "/lukas/browser/uebernahme", body: ["sitzung": session, "an": false]) }
+    public func operateBrowser(_ session: String, _ inputs: [BrowserInput]) async throws -> BrowserView {
+        try decoded(BrowserView.self, await call("POST", "/lukas/browser/eingabe", body: ["sitzung": session, "eingaben": inputs.map(\.body)]))
+    }
+
     // MARK: Conversations
 
     public func conversations() async throws -> [Conversation] { try await get("/anthropic/conversations") }

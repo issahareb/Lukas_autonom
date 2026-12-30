@@ -41,6 +41,9 @@ struct ConversationView: View {
     /// The view stays with the answer that is being written, until a finger takes over.
     @State private var follows = false
     @State private var isWriting = false
+    @State private var browser: BrowserModel?
+    @State private var wheel: Wheel?
+    @Namespace private var room
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -58,12 +61,22 @@ struct ConversationView: View {
                         ApprovalCard(approval: approval, isBusy: false) { await chat.decide(approval, $0) }
                             .transition(.offset(y: 18).combined(with: .opacity))
                     }
+                    if let browser, browser.session == chat.browserSession, chat.handover != nil || browser.view?.offen == true {
+                        BrowserCard(browser: browser, handover: chat.handover, isLive: chat.isBusy) { wheel = Wheel(browser: browser, handover: chat.handover) }
+                            .browserSource(room)
+                            .transition(.offset(y: 18).combined(with: .opacity))
+                    }
+                    if let question = chat.clarification {
+                        ClarificationCard(question: question) { chat.answer(question, with: $0) }.id(question.id)
+                            .transition(.offset(y: 18).combined(with: .opacity))
+                    }
                     if let problem = chat.problem { note(problem) }
                     if app.account?.guest == 0, !chat.isBusy { GuestEnd().transition(.offset(y: 26).combined(with: .opacity)) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 14)
                 .animation(still ? nil : .smooth(duration: 0.4), value: chat.openApprovals.map(\.id))
+                .animation(still ? nil : .smooth(duration: 0.4), value: [chat.handover?.id, chat.clarification?.id, browser?.view?.offen == true ? browser?.session : nil])
             }
             .defaultScrollAnchor(.bottom).shortContentAtTop().growing(smoothly: follows && !still).solidTopEdge()
             .scrollDismissesKeyboard(.interactively)
@@ -100,11 +113,26 @@ struct ConversationView: View {
         .onAppear { chat.writing.flows = !still }
         .task { await chat.load() }
         .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
+        // Looks at Lukas' browser: often while he works in it, now and then while it only stays open.
+        .task(id: Watch(session: chat.browserSession, isPaused: wheel != nil)) {
+            guard let session = chat.browserSession, wheel == nil else { return }
+            if browser?.session != session { browser = BrowserModel(service: chat.service, session: session) }
+            await browser?.watch { chat.isBusy ? .milliseconds(1500) : chat.handover != nil ? .seconds(5) : .seconds(20) }
+        }
+        .fullScreenCover(item: $wheel) { taken in
+            BrowserStage(wheel: taken) { done in
+                wheel = nil
+                if done { chat.finishedInBrowser() }
+            }
+            .browserZoom(room)
+        }
         .quickLookPreview($preview)
         .sheet(item: $reported) { ReportView(chat: chat, message: $0) }
         .alert(t("This file could not be opened.", "Diese Datei ließ sich nicht öffnen."), isPresented: $previewFailed) {}
         .sensoryFeedback(.success, trigger: chat.messages.last?.id) { before, _ in before != nil && chat.messages.last?.role == .assistant }
     }
+
+    private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 
     private var isEmpty: Bool { chat.messages.isEmpty && !chat.isBusy && !chat.isLoading && chat.problem == nil }
 

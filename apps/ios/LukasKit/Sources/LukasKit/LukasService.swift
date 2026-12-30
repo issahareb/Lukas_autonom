@@ -47,4 +47,18 @@ public protocol LukasService: Sendable {
     /// Answers the phone's half of a voice connection with the other half.
     func openVoice(_ sdp: String) async throws -> VoiceConnection
     func closeVoice(_ connection: VoiceConnection) async
+
+    /// Lukas' browser, for the person who looks or takes the wheel.
+    func watchBrowser(_ session: String, seen: String?) async throws -> BrowserView
+    func takeBrowser(_ session: String, width: Double, height: Double) async throws -> BrowserView
+    func returnBrowser(_ session: String) async throws
+    func operateBrowser(_ session: String, _ inputs: [BrowserInput]) async throws -> BrowserView
+}
+
+/// A Lukas without a browser of his own.
+extension LukasService {
+    public func watchBrowser(_ session: String, seen: String?) async throws -> BrowserView { throw LukasError.server(status: 404, message: nil) }
+    public func takeBrowser(_ session: String, width: Double, height: Double) async throws -> BrowserView { throw LukasError.server(status: 404, message: nil) }
+    public func returnBrowser(_ session: String) async throws {}
+    public func operateBrowser(_ session: String, _ inputs: [BrowserInput]) async throws -> BrowserView { throw LukasError.server(status: 404, message: nil) }
 }

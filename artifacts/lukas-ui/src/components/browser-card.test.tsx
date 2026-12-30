@@ -51,6 +51,18 @@ it("hands over the wheel, passes clicks and keys on, and gives it back", async (
   expect(calls.filter(c => c.path === "uebernahme").map(c => c.body.an)).toEqual([true, false]);
   expect(screen.queryByRole("application")).toBeNull();
 });
+it("opens the page Lukas named when the browser is still empty", async () => {
+  const user = userEvent.setup(); let empty = true;
+  answers.sicht = () => ({ offen: false, bild: null }); answers.uebernahme = () => empty ? { url: "about:blank", bild: null } : {};
+  const { unmount } = render(<BrowserCard sitzung="shop" uebergabe={{ ...handover, seite: "https://www.example.com/login" }} onFertig={() => {}} />);
+  expect(screen.getByText("example.com")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Steuer übernehmen" }));
+  await waitFor(() => expect(inputs()).toEqual([{ art: "gehe", url: "https://www.example.com/login" }]));
+  unmount(); calls = []; empty = false;
+  render(<BrowserCard sitzung="shop" uebergabe={{ ...handover, seite: "https://www.example.com/login" }} onFertig={() => {}} />);
+  await user.click(screen.getByRole("button", { name: "Steuer übernehmen" })); await screen.findByRole("application");
+  await waitFor(() => expect(calls.some(c => c.path === "uebernahme")).toBe(true)); expect(inputs()).toEqual([]);
+});
 it("says so when the wheel went back to Lukas in the meantime", async () => {
   const user = userEvent.setup(); answers.eingabe = () => ({ ok: false, offen: undefined, abgelaufen: true });
   render(<BrowserCard sitzung="shop" uebergabe={handover} onFertig={() => {}} />);

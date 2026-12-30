@@ -60,7 +60,7 @@ struct QuestionBubble: View {
             if let notice { NoticeQuote(subject: notice) }
             FilesView(files: files, service: service, open: open, alignment: .trailing)
             if !text.isEmpty {
-                Text(text).textSelection(.enabled).foregroundStyle(.ink)
+                Text(Clarification.answers(in: text)?.joined(separator: "\n") ?? text).textSelection(.enabled).foregroundStyle(.ink)
                     .padding(.horizontal, 16).padding(.vertical, 11)
                     .background(Color.glowSoft, in: .rect(cornerRadius: 22, style: .continuous))
             }

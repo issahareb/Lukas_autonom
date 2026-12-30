@@ -47,6 +47,51 @@ struct LiveServer {
         await lukas.closeVoice(VoiceConnection(sdp: "", sessionId: "unknown", closeToken: String(repeating: "a", count: 64)))
     }
 
+    /// The whole way of a handover: no approval, the named page opens, a hand types, Lukas goes on.
+    @Test func lukasHandsOverHisBrowser() async throws {
+        let lukas = try lukas()
+        let chat = ChatModel(service: lukas, language: "de")
+        chat.draft = "Gib mir den Browser, ich melde mich selbst an."
+        chat.send()
+        await wait("the answer") { !chat.isBusy }
+        #expect(chat.openApprovals.isEmpty)
+        let handover = try #require(chat.handover)
+        #expect(handover.session == "musterladen" && handover.kind == .anmeldung && handover.page == "https://shop.example/login")
+        let browser = BrowserModel(service: lukas, session: handover.session)
+        #expect(await browser.look())
+        #expect(browser.view?.offen == false)
+        await browser.take(width: 393, height: 620, opening: handover.page)
+        await wait("the page") { browser.view?.bild != nil }
+        #expect(browser.view?.site == "shop.example" && browser.problem == nil)
+        let empty = browser.view?.bild
+        browser.send(.tap(x: 0.5, y: 0.35))
+        browser.send(.text("anna@example.com"))
+        await wait("the typed text") { browser.view?.bild != empty }
+        #expect(browser.view?.feld?.name == "E-Mail")
+        // An unchanged page comes without a picture.
+        #expect(await browser.look())
+        #expect(browser.view?.gleich == true && browser.view?.bild != nil)
+        await browser.giveBack()
+        chat.finishedInBrowser()
+        await wait("the way on") { !chat.isBusy && chat.messages.count == 4 }
+        #expect(chat.messages.map(\.role) == [.user, .assistant, .user, .assistant] && chat.handover == nil)
+        try await lukas.deleteConversation(#require(chat.conversationId))
+    }
+
+    @Test func lukasAsksBackWithAnswersToTap() async throws {
+        let lukas = try lukas()
+        let chat = ChatModel(service: lukas, language: "de")
+        chat.draft = "Frag mich zur Einladung."
+        chat.send()
+        await wait("the answer") { !chat.isBusy }
+        let question = try #require(chat.clarification)
+        #expect(question.questions.map(\.options.count) == [2, 2] && question.questions[0].recommended == 1 && question.questions[0].options[0].note == "ruhig und klar")
+        chat.answer(question, with: ["Eisblau", "Morgen"])
+        await wait("the next answer") { !chat.isBusy && chat.messages.count == 4 }
+        #expect(chat.messages[2].content == "Antwort auf deine Rückfrage:\n1. Antwort: Eisblau\n2. Antwort: Morgen" && chat.clarification == nil)
+        try await lukas.deleteConversation(#require(chat.conversationId))
+    }
+
     @Test func aConversationFromStartToDeletion() async throws {
         let lukas = try lukas()
         let chat = ChatModel(service: lukas, language: "de")

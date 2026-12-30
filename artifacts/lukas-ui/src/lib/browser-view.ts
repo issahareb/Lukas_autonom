@@ -12,7 +12,7 @@ export type BrowserInput =
   | { art: "klick"; x: number; y: number; doppelt?: boolean } | { art: "scroll"; x: number; y: number; dx: number; dy: number }
   | { art: "text"; text: string } | { art: "taste"; taste: string } | { art: "waehle"; index: number } | { art: "gehe"; url: string } | { art: "neu" | "zurueck" }
   | { art: "wallet"; id: number; feld: string; code: string };
-export type Handover = { surface: "lukas-browser"; id: string; conversationId: number; sitzung: string; grund: string; art: "anmeldung" | "code" | "captcha" | "zahlung" | "angaben" };
+export type Handover = { surface: "lukas-browser"; id: string; conversationId: number; sitzung: string; grund: string; art: "anmeldung" | "code" | "captcha" | "zahlung" | "angaben"; seite?: string };
 
 export const watchBrowser = (sitzung: string, stand?: string, signal?: AbortSignal) => api<BrowserView>("/lukas/browser/sicht", { body: { sitzung, stand }, signal });
 export const takeBrowser = (sitzung: string, size: { breite: number; hoehe: number }) => api<BrowserView>("/lukas/browser/uebernahme", { body: { sitzung, an: true, ...size } });
@@ -44,7 +44,8 @@ export function handoverFromSteps(steps: ToolStep[], conversationId: number | nu
     if (!step.ok || step.tool !== "browser_uebergabe") continue;
     try {
       const r = JSON.parse(step.result);
-      if (r.surface === "lukas-browser" && r.conversationId === conversationId && [r.id, r.sitzung, r.grund].every(v => typeof v === "string" && v.length <= 300)) return r;
+      if (r.surface === "lukas-browser" && r.conversationId === conversationId && [r.id, r.sitzung, r.grund].every(v => typeof v === "string" && v.length <= 300))
+        return { ...r, seite: typeof r.seite === "string" && /^https?:\/\//i.test(r.seite) ? r.seite : undefined };
     } catch { /* Ordinary tool output is never treated as a request. */ }
   }
   return null;
