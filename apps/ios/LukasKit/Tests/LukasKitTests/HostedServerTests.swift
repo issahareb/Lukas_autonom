@@ -7,6 +7,37 @@ import Testing
 private let cloud = ProcessInfo.processInfo.environment["LUKAS_TEST_CLOUD"]
 private let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] ?? ""
 
+#if canImport(CryptoKit)
+struct GoogleSignInTests {
+    @Test func theBrowserAsksForExactlyThisApp() throws {
+        let google = try #require(GoogleSignIn(client: "12-abc.apps.googleusercontent.com", nonce: "number"))
+        let items = try #require(URLComponents(url: google.url, resolvingAgainstBaseURL: false)?.queryItems)
+        let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+        #expect(google.url.host() == "accounts.google.com" && google.scheme == "com.googleusercontent.apps.12-abc")
+        #expect(query["redirect_uri"] == "com.googleusercontent.apps.12-abc:/oauth2redirect" && query["code_challenge_method"] == "S256")
+        #expect(query["nonce"] == Fingerprint.hex("number"))
+        #expect(query["code_challenge"]?.count == 43)
+
+        // Only the answer to this very question counts.
+        let state = try #require(query["state"])
+        #expect(try google.code(in: #require(URL(string: "\(google.scheme):/oauth2redirect?state=\(state)&code=4%2Fab"))) == "4/ab")
+        #expect(throws: LukasError.notLukas) { try google.code(in: #require(URL(string: "\(google.scheme):/oauth2redirect?state=other&code=4"))) }
+        #expect(throws: CancellationError.self) { try google.code(in: #require(URL(string: "\(google.scheme):/oauth2redirect?state=\(state)&error=access_denied"))) }
+    }
+
+    @Test func aStrangeClientIsRefused() {
+        #expect(GoogleSignIn(client: "https://example.com", nonce: "n") == nil)
+        #expect(GoogleSignIn(client: ".apps.googleusercontent.com", nonce: "n") == nil)
+        #expect(GoogleSignIn(client: "a b.apps.googleusercontent.com", nonce: "n") == nil)
+    }
+
+    @Test func theFingerprintIsTheOneOfTheServer() {
+        // The example of FIPS 180-2.
+        #expect(Fingerprint.hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    }
+}
+#endif
+
 /// Against the real hosted service with a simulated model and mailbox, see apps/ios/scripts/live-check.mjs --cloud.
 @MainActor @Suite(.serialized, .enabled(if: cloud != nil, "Needs LUKAS_TEST_CLOUD"))
 struct HostedServer {
@@ -31,6 +62,7 @@ struct HostedServer {
         #expect(offer.plans.map(\.name) == ["free", "pro", "max"])
         #expect(offer.plan(of: "digital.hareb.lukas.pro.year")?.title == "Pro")
         #expect(offer.plan(of: "something.else") == nil)
+        #expect(offer.plans[1].factor > 1 && offer.plans[1].storage > offer.plans[0].storage && offer.plans[2].atOnce > offer.plans[0].atOnce)
         #expect(try await service().nonce().count > 20)
     }
 

@@ -18,8 +18,19 @@ final class AppState {
         let code: String
         let service: HTTPLukas
         let providers: [AIProvider]
+        /// Set when it is an account at the hosted Lukas and not a server of one's own.
+        var account: LukasCloud.Account?
         var id: ServerAddress { address }
     }
+
+    /// The hosted Lukas of this build. nil: the app knows only servers of one's own.
+    static let hosted: ServerAddress? = {
+        var name = Bundle.main.object(forInfoDictionaryKey: "LukasCloud") as? String ?? ""
+        #if DEBUG
+        name = UserDefaults.standard.string(forKey: "LukasCloud") ?? name
+        #endif
+        return try? ServerAddress(name)
+    }()
 
     private(set) var service: (any LukasService)?
     private(set) var address: ServerAddress?
@@ -31,6 +42,15 @@ final class AppState {
     private(set) var isLocked = false
     /// The code no longer works, for example because it was changed on the server.
     private(set) var isSignedOut = false
+    /// Who is signed in at the hosted Lukas. nil with a server of one's own.
+    private(set) var cloud: LukasCloud?
+    private(set) var account: LukasCloud.Account?
+    /// How one can sign in there and which plans exist.
+    private(set) var offer: LukasCloud.Offer?
+    let shop = Shop()
+    var showsPlans = false
+    /// The last word after an account was deleted.
+    var farewell: String?
     var tab: Tab = .chat
     /// Address and code from a scanned or opened link, waiting for a look and a tap.
     var pairing: Pairing?
@@ -59,12 +79,14 @@ final class AppState {
         } else if defaults.bool(forKey: "demo") {
             startDemo()
         } else if let text = defaults.string(forKey: "server"), let address = try? ServerAddress(text), let code = Keychain.read() {
-            start(HTTPLukas(address: address, code: code, language: AppLanguage.code), at: address)
+            let service = HTTPLukas(address: address, code: code, language: AppLanguage.code)
+            start(service, at: address, cloud: defaults.bool(forKey: "hosted") ? LukasCloud(address: address, token: code, language: AppLanguage.code) : nil)
             isLocked = locksWithFaceID
         }
     }
 
     var isDemo: Bool { service?.isDemo == true }
+    var isHosted: Bool { cloud != nil }
 
     // MARK: Connecting
 
@@ -74,14 +96,37 @@ final class AppState {
         return Candidate(address: address, code: code, service: service, providers: try await service.providers())
     }
 
+    /// Signed in, but nothing is stored on this phone yet.
+    func check(session token: String) async throws -> Candidate {
+        guard let address = Self.hosted else { throw LukasError.notLukas }
+        let cloud = LukasCloud(address: address, token: token, language: AppLanguage.code)
+        let service = HTTPLukas(address: address, code: token, language: AppLanguage.code)
+        async let account = cloud.account()
+        async let providers = service.providers()
+        return Candidate(address: address, code: token, service: service, providers: try await providers, account: try await account)
+    }
+
+    /// The user looked at the conditions and did not agree. The session ends on the server too.
+    func refuse(_ candidate: Candidate) {
+        guard candidate.account != nil else { return }
+        Task { try? await LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code).signOut() }
+    }
+
+    func loadOffer() async throws {
+        guard offer == nil, let address = Self.hosted else { return }
+        offer = try await LukasCloud(address: address, language: AppLanguage.code).offer()
+    }
+
     /// The user has seen who receives the messages and agreed.
     func accept(_ candidate: Candidate) -> Bool {
         guard Keychain.save(candidate.code) else { return false }
         defaults.set(candidate.address.url.absoluteString, forKey: "server")
+        defaults.set(candidate.account != nil, forKey: "hosted")
         defaults.set(false, forKey: "demo")
         agree(to: candidate.providers)
         providers = candidate.providers
-        start(candidate.service, at: candidate.address)
+        start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
+        account = candidate.account
         return true
     }
 
@@ -90,9 +135,12 @@ final class AppState {
         start(DemoLukas(language: AppLanguage.code), at: nil)
     }
 
-    private func start(_ service: any LukasService, at address: ServerAddress?) {
+    private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
         self.service = service
         self.address = address
+        self.cloud = cloud
+        account = nil
+        if let cloud { shop.listen { [weak self] signed in _ = try await cloud.claim(purchase: signed); await self?.readAccount() } } else { shop.close() }
         inbox = InboxModel(service: service)
         chat = ChatModel(service: service, language: AppLanguage.code)
         isSignedOut = false
@@ -105,13 +153,37 @@ final class AppState {
     func forget() {
         chat?.close()
         Keychain.delete()
-        for key in ["server", "demo", "agreed", "lock", "remind", "seen"] { defaults.removeObject(forKey: key) }
+        shop.close()
+        for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()
-        service = nil; address = nil; inbox = nil; chat = nil
+        service = nil; address = nil; inbox = nil; chat = nil; cloud = nil; account = nil
         providers = []; newProviders = []
         locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false
         confirmsWithFaceID = true
+    }
+
+    // MARK: The account at the hosted Lukas
+
+    func signOut() {
+        let cloud = cloud
+        forget()
+        Task { try? await cloud?.signOut() }
+    }
+
+    /// Conversations, files, memory and sessions are gone afterwards. True when Apple forgot the sign-in too.
+    func deleteAccount(appleCode: String?) async throws -> Bool {
+        guard let cloud else { return true }
+        let apple = try await cloud.deleteAccount(appleCode: appleCode)
+        forget()
+        return apple
+    }
+
+    func readAccount() async {
+        guard let cloud else { return }
+        do { account = try await cloud.account(); isSignedOut = false }
+        catch LukasError.unauthorized { isSignedOut = true }
+        catch {}
     }
 
     // MARK: Who receives the messages
@@ -126,10 +198,12 @@ final class AppState {
     /// Runs on every return to the app and before a new conversation.
     func refresh() async {
         guard let service else { return }
-        let inbox = inbox
+        // The hosted Lukas has no inbox.
+        let inbox = isHosted ? nil : inbox
         async let waiting: Void? = inbox?.load()
+        async let who: Void = readAccount()
         if !service.isDemo { await readProviders(service) }
-        _ = await waiting
+        _ = await (waiting, who)
         Reminders.showBadge(service.isDemo ? 0 : inbox?.count ?? 0)
     }
 

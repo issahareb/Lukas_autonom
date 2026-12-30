@@ -1,0 +1,27 @@
+L.U.K.A.S. ist dein persönlicher Assistent. Melde dich mit Apple, Google oder deiner E-Mail-Adresse an und leg los.
+
+FRAGEN
+Schreib einfach, was du brauchst: eine Erklärung, eine Übersetzung, einen Plan für die Woche, ein Stück Code. Aktuelles schlägt Lukas im Netz nach und nennt dir die Quelle.
+
+ZEIGEN
+Schick Fotos, PDF und Texte mit. Lukas liest den Brief, die Rechnung oder den Fahrplan und sagt dir, was wichtig ist.
+
+MERKEN
+Sag Lukas, was er sich merken soll. Alles davon steht auf einer eigenen Seite, und du kannst jeden Satz löschen.
+
+EHRLICH
+Ist eine Aufgabe für die kostenlose Fassung zu schwer, sagt Lukas das, bevor er antwortet. Er hilft trotzdem, so gut er kann.
+
+FREE, PRO UND MAX
+Free ist kostenlos und braucht keine Zahlungsdaten. Pro und Max nehmen für anspruchsvolle Aufgaben stärkere Modelle und geben dir deutlich mehr Platz in der Woche. Die Abos verlängern sich von selbst, bis du sie kündigst, spätestens 24 Stunden vor dem Ende. Ist ein Limit erreicht, sagt dir Lukas, wann es weitergeht. Mehr als das Abo wird nie berechnet.
+
+DEINE DATEN
+Keine Werbung, kein Tracking. Bevor du loslegst, zeigt dir die App, wo deine Nachrichten liegen und welche KI-Anbieter sie für die Antwort bekommen. Fotos gehen ohne Aufnahmeort raus. Du kannst alles exportieren und dein Konto in der App löschen.
+
+LIEBER ALLES SELBST BETREIBEN?
+Die Software ist quelloffen (AGPL-3.0). Verbinde die App mit deinem eigenen L.U.K.A.S.-Server. Dort kann er mehr: Mails schreiben, Termine eintragen, telefonieren, und er fragt dich vor jedem Schritt nach außen.
+
+KI-Antworten können falsch sein. Prüfe Wichtiges nach. Jede Antwort kannst du in der App melden.
+
+Nutzungsbedingungen: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Datenschutz: https://hareb.digital/lukas-app/datenschutz

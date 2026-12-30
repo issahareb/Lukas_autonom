@@ -1,14 +1,19 @@
 # L.U.K.A.S. for iPhone
 
-A native app for your own Lukas server: chat, approvals, notifications and the emergency stop.
-It has no account, no tracking and no server of its own. A demo with invented data works
-without any server.
+A native app for Lukas: chat, approvals, notifications and the emergency stop, without tracking.
+There are two ways in:
+
+- **Your own server.** The app talks only to it. No account, nobody else in between.
+- **An account**, if the build names a [hosted Lukas](../../services/cloud/README.md): sign in with
+  Apple, Google or an email address and start. Free, or a subscription through the App Store.
+
+A demo with invented data works without either.
 
 | Folder | What it is |
 | --- | --- |
 | `Lukas/` | The app in SwiftUI, iOS 17 and newer, iPhone only |
 | `LukasKit/` | Everything except the views: the connection to the server, the chat, the demo. Builds and tests on Linux too |
-| `LukasUITests/` | Walks through the demo and through a connection to a real server |
+| `LukasUITests/` | Walks through the demo, a connection to a real server and an account from sign-in to deletion |
 | `store/` | Texts, privacy answers and the checklist for the App Store |
 
 ## Build
@@ -21,6 +26,7 @@ Without a Mac you can test the core:
 ```sh
 swift test --package-path apps/ios/LukasKit
 npm run build && node apps/ios/scripts/live-check.mjs   # against a real server with a simulated model
+node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud   # the same with an account
 ```
 
 `.github/workflows/ios.yml` builds the app on a Mac for every pull request, runs the UI tests
@@ -36,12 +42,24 @@ to edge; `node apps/ios/scripts/icon.mjs` calculates it for the light, dark and 
 In the dashboard open *Settings → iPhone app* and scan the code, or type in the address and
 the access code (`LUKAS_API_TOKEN`). Outside a private network the app accepts only `https`.
 
+## Accounts
+
+The build setting `LUKAS_CLOUD` holds the host of the hosted Lukas, for example `lukas.example.com`. It
+is empty here, and then the app shows nothing about accounts. The upload workflow takes it from the
+repository variable of the same name. A debug build also takes `-LukasCloud http://127.0.0.1:8080`.
+
+What the app offers comes from that server: which ways to sign in it has set up, and which plans.
+Prices come from the App Store. The app opens nothing by itself, the server checks Apple's signature
+under every purchase.
+
 ## What the app keeps and sends
 
 - The access code is stored in the keychain of this iPhone, not in backups and not in iCloud.
 - Address, settings and the names of the AI providers you agreed to are stored in the app.
 - Files from conversations are kept temporarily and removed with the next start.
-- Requests go only to your server. Which AI providers the server uses is shown before the first
+- Photos from the library and the camera are sent as a new JPEG without place, time and camera.
+  Files you pick under *Files* are sent as they are.
+- Requests go only to the server you chose. Signing in with Google also asks Google. Which AI providers the server uses is shown before the first
   message. When one is added, the app asks again.
 - Background checks ask your server how many items are waiting. iOS decides when. The
   notification does not say what it is about.

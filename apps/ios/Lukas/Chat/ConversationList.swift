@@ -54,7 +54,7 @@ struct ConversationList: View {
         .confirmationDialog(t("Delete this conversation?", "Dieses Gespräch löschen?"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { row in
             Button(t("Delete", "Löschen"), role: .destructive) { delete(row) }
         } message: { row in
-            Text(t("“\(row.title)” and its files are deleted from your server. This cannot be undone.", "„\(row.title)“ und die Dateien darin werden auf deinem Server gelöscht. Das lässt sich nicht rückgängig machen."))
+            Text(t("“\(row.title)” and its files are deleted. This cannot be undone.", "„\(row.title)“ und die Dateien darin werden gelöscht. Das lässt sich nicht rückgängig machen."))
         }
     }
 

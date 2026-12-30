@@ -25,8 +25,10 @@ struct WelcomeView: View {
             Spacer(minLength: 12)
             HeadView(expression: .happy, plays: true).frame(width: face, height: face)
             Text("L.U.K.A.S.").font(.system(.largeTitle, weight: .black)).accessibilityLabel("Lukas").padding(.top, 14)
-            Text(t("Your own assistant on your own server. Chat with it, decide what it may do, and stop it at any time.",
-                   "Dein eigener Assistent auf deinem eigenen Server. Schreib mit ihm, entscheide, was er darf, und halte ihn jederzeit an."))
+            Text(isHosted ? t("Your personal assistant. He writes, calculates, plans, looks things up and remembers what matters to you.",
+                              "Dein persönlicher Assistent. Er schreibt, rechnet, plant, schlägt nach und merkt sich, was dir wichtig ist.")
+                          : t("Your own assistant on your own server. Chat with it, decide what it may do, and stop it at any time.",
+                              "Dein eigener Assistent auf deinem eigenen Server. Schreib mit ihm, entscheide, was er darf, und halte ihn jederzeit an."))
                 .multilineTextAlignment(.center).padding(.top, 10)
             Spacer(minLength: 30)
         }
@@ -35,7 +37,24 @@ struct WelcomeView: View {
         .background { UnevenRoundedRectangle(bottomLeadingRadius: 44, bottomTrailingRadius: 44, style: .continuous).fill(Color.lime).padding(.top, -600) }
     }
 
-    private var choices: some View {
+    private var isHosted: Bool { AppState.hosted != nil }
+
+    @ViewBuilder private var choices: some View {
+        if isHosted {
+            VStack(spacing: 10) {
+                SignInChoices()
+                HStack(spacing: 6) {
+                    Button { app.startDemo() } label: { small(t("Look around first", "Erst umsehen")) }.accessibilityIdentifier("demo")
+                    Button { app.isConnecting = true } label: { small(t("My own server", "Eigener Server")) }.accessibilityIdentifier("connect")
+                    Link(destination: Links.privacy) { small(t("Privacy", "Datenschutz")) }
+                }
+                .buttonStyle(.plain).foregroundStyle(.olive)
+            }
+            .padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 6)
+        } else { ownServer }
+    }
+
+    private var ownServer: some View {
         VStack(spacing: 12) {
             Button(t("Connect my Lukas", "Meinen Lukas verbinden")) { app.isConnecting = true }
                 .buttonStyle(.inkWide).accessibilityIdentifier("connect")
@@ -61,6 +80,8 @@ enum Links {
     static let setup = URL(string: "https://github.com/issahareb/Lukas_autonom#readme")!
     static let source = URL(string: "https://github.com/issahareb/Lukas_autonom")!
     static let privacy = URL(string: "https://hareb.digital/lukas-app/datenschutz")!
+    /// Apple's standard terms for apps. The App Store asks for them beside every subscription.
+    static let terms = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
     static let support = URL(string: "https://hareb.digital/lukas-app")!
     static let mail = "kontakt@hareb.digital"
 }

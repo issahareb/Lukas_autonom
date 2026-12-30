@@ -4,6 +4,7 @@
 # Signs the app with the App Store Connect key and uploads it to TestFlight.
 # Xcode creates certificate and profile itself at the export. No iPhone has to be registered for that.
 # Runs on a Mac with Xcode 26.
+# LUKAS_CLOUD is the host of the hosted Lukas. Without it the app offers no accounts.
 set -euo pipefail
 for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID BUILD_NUMBER; do
   [ -n "${!name:-}" ] || { echo "$name is missing. See apps/ios/store/README.md."; exit 1; }
@@ -14,7 +15,7 @@ trap 'rm -rf "$work"' EXIT
 (umask 077 && printf '%s\n' "$ASC_KEY_P8" >"$work/key.p8")
 access=(-allowProvisioningUpdates -authenticationKeyPath "$work/key.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 
-bash apps/ios/scripts/build.sh device DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+bash apps/ios/scripts/build.sh device DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" LUKAS_CLOUD="${LUKAS_CLOUD:-}"
 
 cat >"$work/export.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

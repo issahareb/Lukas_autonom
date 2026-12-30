@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 /// The floating bar: files, text and one button that sends or stops.
 struct Composer: View {
+    @Environment(AppState.self) private var app
     @Bindable var chat: ChatModel
     let open: (ChatFile) -> Void
     @State private var picksPhotos = false
@@ -31,7 +32,7 @@ struct Composer: View {
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading ? 0 : 6)
         .glassTile(.rect(cornerRadius: 28, style: .continuous))
         .padding(.horizontal, 12)
-        .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: .any(of: [.images, .videos]))
+        .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
         .onChange(of: photos) { _, items in if !items.isEmpty { photos = []; take(items) } }
@@ -44,7 +45,7 @@ struct Composer: View {
 
     private var add: some View {
         Menu {
-            Button { picksPhotos = true } label: { Label(t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
+            Button { picksPhotos = true } label: { Label(app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { takesPhoto = true } label: { Label(t("Camera", "Kamera"), systemImage: "camera") }
             }
@@ -105,6 +106,10 @@ struct Composer: View {
             for (index, item) in items.enumerated() {
                 guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
                 let type = item.supportedContentTypes.first { $0.preferredMIMEType != nil } ?? .jpeg
+                if Photo.isStill(type), let picture = await Task.detached(operation: { Photo.jpeg(data) }).value {
+                    found.append(FileToSend(name: "\(t("Photo", "Foto")) \(index + 1).jpg", mimeType: "image/jpeg", data: picture))
+                    continue
+                }
                 found.append(FileToSend(name: "\(type.conforms(to: .movie) ? "Video" : t("Photo", "Foto")) \(index + 1).\(type.preferredFilenameExtension ?? "jpg")", mimeType: type.preferredMIMEType ?? "image/jpeg", data: data))
             }
             await upload(found)

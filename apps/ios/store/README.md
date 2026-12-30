@@ -20,7 +20,8 @@ What App Store Connect asks for, with the answers for this app. Checked against 
    for that. Limit the environment to the branch `main`.
 5. Press *Submit for Review*.
 
-Banking and tax forms are only needed for paid apps or purchases. This app is free.
+Banking and tax forms are only needed for paid apps or purchases, so with accounts and
+subscriptions they are, see [below](#before-the-app-gets-accounts).
 
 ## App information
 
@@ -42,9 +43,7 @@ The developer collects nothing: no account, no analytics, no crash service, no a
 third-party code. Messages, files and decisions go from the iPhone to the server of the user. The
 developer has no access to them. Answer: **Data Not Collected**.
 
-This holds as long as the user runs the server. If the developer runs servers for customers, the
-developer can access the data. Then the answer must be *User Content*, *Contact Info* and
-*Identifiers*, linked to the user, for *App Functionality*, before that offer starts.
+This holds as long as the user runs the server, that is, as long as the build names no hosted Lukas.
 
 ## Age rating
 
@@ -79,6 +78,45 @@ App Store Connect calculates the rating from this. Do not choose a lower one.
 
 The test server must be a separate installation with invented data and a spending limit for the
 model, never a private Lukas. Fill in address and code only in App Store Connect, not here.
+
+## Before the app gets accounts
+
+The first build works with servers of one's own only. Before a build with `LUKAS_CLOUD` goes to testers
+or to the App Store, the following must be true.
+
+**Set up once**
+
+1. The [hosted service](../../../services/cloud/README.md) runs under an https address of its own, with
+   backups and spending limits.
+2. *Certificates, Identifiers & Profiles*: *Sign in with Apple* is switched on for the App ID, and a key
+   for it exists. Google Cloud: an OAuth client of the type iOS for `digital.hareb.lukas`.
+3. *Business*: the agreement for paid apps, tax form and bank account. Join the
+   [Small Business Program](https://developer.apple.com/app-store/small-business-program/) for 15 %.
+4. *Subscriptions*: one group with Max above Pro and the products `digital.hareb.lukas.pro.month`,
+   `.pro.year`, `.max.month` and `.max.year`, prices from [plans and prices](../../../docs/cloud-plans.md).
+   The first subscriptions are submitted together with a version of the app.
+5. Repository variable `LUKAS_CLOUD` in the environment `app-store`: the host, without `https://`.
+
+**Privacy answers.** Linked to the person, for *App Functionality*, not for tracking: *Name*, *Email
+Address*, *User ID*, *Purchase History*, *Photos or Videos*, *Other User Content* and *Other Usage
+Data* (what an answer cost, for the limits). `PrivacyInfo.xcprivacy` gets the same entries. The privacy
+page names the operator, the place of storage, the AI providers, the search service and the mail
+provider before the first tester signs in.
+
+**Texts.** `with-accounts/` replaces the description, the subtitle and the promotional text.
+
+**Review notes, in addition**
+
+> **Account:** "Continue with email" on the first screen. Address: `<address>`, code: `<how the reviewer
+> gets it>`. This account has the plan Pro without a purchase, so that everything is reachable.
+> **Subscriptions:** tab *Lukas* → *See all plans*. Price, duration, terms and privacy stand on that
+> page. A subscription only raises limits and opens stronger models of our own service.
+> **Delete account:** tab *Lukas* → *Delete account*. Everything goes at once, and "Sign in with Apple"
+> is revoked.
+> **Own server:** still possible, with the test server above.
+
+**On a real iPhone, once:** sign in with Apple, with Google and by email, buy with a sandbox account,
+cancel, restore, delete the account.
 
 ## Before each submission
 

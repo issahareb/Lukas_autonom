@@ -24,7 +24,15 @@ public final class LukasCloud: Sendable {
             /// How much more than Free.
             public var factor: Int
             public var sessionHours: Double
+            /// Answers at the same time, bytes of all files and of the files of one message.
+            public var atOnce: Int
+            public var storage: Int
+            public var messageFiles: Int
             public var id: String { name }
+            public init(name: String, title: String, products: [String], factor: Int, sessionHours: Double, atOnce: Int, storage: Int, messageFiles: Int) {
+                (self.name, self.title, self.products, self.factor, self.sessionHours) = (name, title, products, factor, sessionHours)
+                (self.atOnce, self.storage, self.messageFiles) = (atOnce, storage, messageFiles)
+            }
         }
         var service: String
         public var signIn: SignIn

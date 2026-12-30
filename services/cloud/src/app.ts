@@ -57,6 +57,7 @@ export function createApp({ pool, config, identity, store, chats }: Parts): expr
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         // How much more than Free, so that the app does not promise a number of its own.
         factor: Math.round(plan.week.micros / PLANS.free.week.micros), sessionHours: plan.session.seconds / 3600,
+        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles,
       })),
     });
   });

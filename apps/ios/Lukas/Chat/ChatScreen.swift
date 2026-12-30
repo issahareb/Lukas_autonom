@@ -67,7 +67,8 @@ struct ConversationView: View {
         .floatingBottom { Composer(chat: chat, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
             if app.isSignedOut {
-                ProblemNote(text: t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
+                ProblemNote(text: app.isHosted ? t("You are signed out. Sign in again to keep going.", "Du bist abgemeldet. Melde dich neu an, um weiterzumachen.")
+                            : t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
                             action: reconnect)
                     .padding(.horizontal, 18).padding(.vertical, 8).background(Color.paper)
             }
@@ -91,6 +92,8 @@ struct ConversationView: View {
             ProblemNote(text: explain(.unauthorized), action: reconnect)
         case .couldNotLoad(let error):
             ProblemNote(text: explain(error), action: (t("Try again", "Nochmal"), { Task { await chat.load() } }))
+        case .notSent(let error) where error.isPlanLimit:
+            ProblemNote(text: explain(error), action: largerPlan)
         case .notSent(let error):
             ProblemNote(text: t("Not sent. Your text is back in the field. ", "Nicht gesendet. Dein Text steht wieder im Feld. ") + explain(error))
         case .notConfirmed:
@@ -106,11 +109,17 @@ struct ConversationView: View {
         }
     }
 
-    private var reconnect: (title: String, run: () -> Void) { (t("Connect again", "Neu verbinden"), { app.isConnecting = true }) }
+    /// Nothing to offer to whoever already has the largest one.
+    private var largerPlan: (title: String, run: () -> Void)? {
+        if let largest = app.offer?.plans.last, app.account?.plan == largest.name { return nil }
+        return (title: t("See plans", "Pläne ansehen"), run: { app.showsPlans = true })
+    }
+
+    private var reconnect: (title: String, run: () -> Void) { (app.isHosted ? t("Sign in", "Anmelden") : t("Connect again", "Neu verbinden"), { app.isConnecting = true }) }
 
     private func explain(_ error: LukasError) -> String {
         switch error {
-        case .unauthorized: t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.")
+        case .unauthorized: app.isHosted ? t("You are signed out.", "Du bist abgemeldet.") : t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.")
         case .offline: t("Lukas cannot be reached.", "Lukas ist nicht erreichbar.")
         case .notLukas: t("The server answers, but it is not Lukas.", "Der Server antwortet, aber nicht als Lukas.")
         case .server(let status, let message): message ?? t("The server reports error \(status).", "Der Server meldet Fehler \(status).")
@@ -133,6 +142,7 @@ struct DemoNote: View {
 }
 
 private struct EmptyChat: View {
+    @Environment(AppState.self) private var app
     let chat: ChatModel
     private struct Suggestion: Identifiable {
         let symbol: String
@@ -144,6 +154,10 @@ private struct EmptyChat: View {
             ? [Suggestion(symbol: "chart.bar", text: t("How much revenue did we have in November?", "Wie viel Umsatz hatten wir im November?")),
                Suggestion(symbol: "envelope", text: t("Send Mara the quote by email", "Schick Mara das Angebot per Mail")),
                Suggestion(symbol: "checklist", text: t("Make a plan for the next four weeks", "Mach einen Plan für die nächsten vier Wochen"))]
+            : app.isHosted
+            ? [Suggestion(symbol: "globe", text: t("What is in the news today?", "Was gibt es heute Neues?")),
+               Suggestion(symbol: "fork.knife", text: t("Plan a week of quick dinners", "Plane mir eine Woche schnelle Abendessen")),
+               Suggestion(symbol: "wand.and.stars", text: t("What can you do for me?", "Was kannst du für mich tun?"))]
             : [Suggestion(symbol: "clock.arrow.circlepath", text: t("What happened since yesterday?", "Was ist seit gestern passiert?")),
                Suggestion(symbol: "calendar", text: t("What is on my calendar this week?", "Was steht diese Woche im Kalender?")),
                Suggestion(symbol: "wand.and.stars", text: t("What can you do for me?", "Was kannst du für mich tun?"))]

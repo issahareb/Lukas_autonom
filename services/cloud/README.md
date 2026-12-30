@@ -44,7 +44,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | --- | --- | --- |
 | `DATABASE_URL` | yes | PostgreSQL |
 | `LUKAS_CLOUD_APP` | yes | Bundle ID of the app, for example `digital.hareb.lukas`. Sign-ins and purchases of other apps are refused |
-| `LUKAS_CLOUD_APPLE_TEAM`, `_KEY_ID`, `LUKAS_CLOUD_APPLE_KEY` | one way to sign in | Sign in with Apple: team ID, key ID and the whole `.p8` file. The key also ends the sign-in at Apple when an account is deleted, which Apple requires |
+| `LUKAS_CLOUD_APPLE_TEAM`, `LUKAS_CLOUD_APPLE_KEY_ID`, `LUKAS_CLOUD_APPLE_KEY` | one way to sign in | Sign in with Apple: team ID, key ID and the whole `.p8` file. The key also ends the sign-in at Apple when an account is deleted, which Apple requires |
 | `LUKAS_CLOUD_GOOGLE_CLIENT` | one way to sign in | OAuth client of the type "iOS" |
 | `LUKAS_CLOUD_SMTP_URL`, `LUKAS_CLOUD_MAIL_FROM` | one way to sign in | Sends the six-digit codes. `smtps://user:password@host` or `smtp://` with STARTTLS |
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | for hosted models | Key of the model provider. Give it a spending limit there as well |
@@ -82,5 +82,6 @@ node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud
 
 The first command checks the service over HTTP against a real PostgreSQL. Models, mail and Apple are
 stand-ins, the certificates of the "Apple" included. The second lets the core of the iPhone app sign
-in, chat, export and delete an account. Neither proves that the real Apple, Google and mail provider
+in, chat, export and delete an account. On a Mac, `.github/workflows/ios.yml` walks the same way through
+the app itself. Neither proves that the real Apple, Google and mail provider
 accept your configuration: sign in once with each before you open the service.

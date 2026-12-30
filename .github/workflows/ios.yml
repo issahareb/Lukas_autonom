@@ -45,13 +45,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        walk: [german, english, server]
+        walk: [german, english, server, account]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.walk == 'server'
+        if: matrix.walk == 'server' || matrix.walk == 'account'
         with:
           node-version: 22
           cache: npm
@@ -62,6 +62,9 @@ jobs:
       - name: Build Lukas
         if: matrix.walk == 'server'
         run: npm ci && npm run typecheck:libs && npm run build -w @workspace/api-server && npm run build:ui
+      - name: Build the hosted Lukas
+        if: matrix.walk == 'account'
+        run: npm ci && node services/cloud/build.mjs
       - name: Build the app and its tests
         run: bash apps/ios/scripts/build.sh simulator
       # A walk that hangs ends before the job does. Otherwise its pictures and logs would be lost.
@@ -77,6 +80,9 @@ jobs:
         if: matrix.walk == 'server'
         timeout-minutes: 60
         run: node apps/ios/scripts/live-check.mjs -- bash apps/ios/scripts/ui-tests.sh server de 0 ServerTests
+      - name: Sign in, meet the plans and delete the account
+        if: matrix.walk == 'account'
+        run: node apps/ios/scripts/live-check.mjs --cloud -- bash apps/ios/scripts/ui-tests.sh account de 0 HostedTests
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

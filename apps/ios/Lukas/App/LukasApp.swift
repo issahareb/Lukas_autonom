@@ -44,7 +44,12 @@ struct RootView: View {
             if app.service == nil { WelcomeView() } else { tabs($app.tab) }
         }
         .sheet(isPresented: .constant(!app.newProviders.isEmpty && !app.isLocked)) { NewProvidersView() }
-        .sheet(isPresented: $app.isConnecting) { ConnectView() }
+        .sheet(isPresented: $app.isConnecting) {
+            // Whoever comes from the welcome page or a link means a server. Everybody else signs in.
+            if AppState.hosted != nil && app.pairing == nil && (app.isHosted || app.isDemo) { SignInView() } else { ConnectView() }
+        }
+        .sheet(isPresented: $app.showsPlans) { PlansView() }
+        .alert(app.farewell ?? "", isPresented: Binding(get: { app.farewell != nil }, set: { if !$0 { app.farewell = nil } })) {}
         // The app switcher and a locked app show the face, never the content.
         .onChange(of: isCovered, initial: true) { _, covered in Curtain.shared.set(covered, app: app) }
         .animation(.smooth, value: app.service == nil)
@@ -56,7 +61,7 @@ struct RootView: View {
         // The pages keep their state. The bar itself is our own: GlassBar.
         TabView(selection: selection) {
             ChatScreen().toolbar(.hidden, for: .tabBar).tag(AppState.Tab.chat)
-            InboxView().toolbar(.hidden, for: .tabBar).tag(AppState.Tab.inbox)
+            Group { if app.isHosted { MemoryView() } else { InboxView() } }.toolbar(.hidden, for: .tabBar).tag(AppState.Tab.inbox)
             HomeView().toolbar(.hidden, for: .tabBar).tag(AppState.Tab.lukas)
         }
     }
