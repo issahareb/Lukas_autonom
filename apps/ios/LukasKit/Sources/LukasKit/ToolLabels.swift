@@ -9,7 +9,10 @@ public enum ToolLabels {
     public enum Form: Sendable { case done, running, request }
 
     /// Only the hosted Lukas has it. In the dashboard, a person removes a memory on its page.
-    private static let hosted = ["forget_memory": Entry(icon: "brain", de: .init(done: "Vergessen", running: "Vergisst etwas", request: "Aus dem Gedächtnis löschen"),
+    private static let hosted = ["plan_job": Entry(icon: "clock", de: .init(done: "Auftrag geplant", running: "Plant einen Auftrag", request: "Auftrag planen"), en: .init(done: "Planned a job", running: "Planning a job", request: "Plan a job")),
+                                 "list_jobs": Entry(icon: "clock", de: .init(done: "Aufträge angesehen", running: "Sieht die Aufträge an", request: "Aufträge ansehen"), en: .init(done: "Looked at the jobs", running: "Looking at the jobs", request: "Look at the jobs")),
+                                 "delete_job": Entry(icon: "clock", de: .init(done: "Auftrag gelöscht", running: "Löscht einen Auftrag", request: "Auftrag löschen"), en: .init(done: "Deleted a job", running: "Deleting a job", request: "Delete a job")),
+                                 "forget_memory": Entry(icon: "brain", de: .init(done: "Vergessen", running: "Vergisst etwas", request: "Aus dem Gedächtnis löschen"),
                                                         en: .init(done: "Forgotten", running: "Forgetting something", request: "Remove from memory"))]
     private static func entry(_ name: String) -> Entry? { tools[name] ?? hosted[name] }
 
@@ -53,6 +56,7 @@ public enum ToolLabels {
         case "question": "questionmark.bubble"
         case "wallet": "creditcard"
         case "film": "film"
+        case "clock": "clock"
         default: "wrench.and.screwdriver"
         }
     }

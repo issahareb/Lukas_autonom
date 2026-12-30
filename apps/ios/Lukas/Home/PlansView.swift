@@ -88,6 +88,7 @@ struct PlansView: View {
                 point(t("\(plan.factor) times as much as Free", "\(plan.factor)-mal so viel wie Free"))
                 point(t("Premium models for code, analysis and long tasks", "Premium-Modelle für Code, Analysen und lange Aufgaben"))
                 point(t("\(size(plan.storage)) for your files, up to \(size(plan.messageFiles)) per message", "\(size(plan.storage)) für deine Dateien, bis \(size(plan.messageFiles)) je Nachricht"))
+                if let jobs = plan.jobs, jobs > 0 { point(t("Works on his own: up to \(jobs) jobs at fixed times", "Arbeitet selbstständig: bis zu \(jobs) Aufträge zu festen Zeiten")) }
                 point(t("\(plan.atOnce) answers at the same time", "\(plan.atOnce) Antworten gleichzeitig"))
             }
             if isMine {

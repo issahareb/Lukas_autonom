@@ -37,7 +37,12 @@ struct HomeView: View {
                 Group {
                     if app.isHosted {
                         AccountSections()
-                        Section(t("On this iPhone", "Auf diesem iPhone")) { Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID) }
+                        Section(t("On this iPhone", "Auf diesem iPhone")) {
+                            Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
+                            if app.account?.isFree == false || app.reminds {
+                                Toggle(t("Tell me when a job is done", "Bescheid geben, wenn ein Auftrag fertig ist"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
+                            }
+                        }
                         Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
                     } else if !app.isDemo {
                         Section {

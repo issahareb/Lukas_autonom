@@ -43,6 +43,13 @@ is connected. Such an answer costs between 4 and 33 US cents instead of 2, an es
 The windows above stay the ceiling, so nobody costs more because of it; the week just holds fewer
 questions. With less than 0.20 USD left in a window, the strongest normal model answers instead.
 
+## Work at fixed times
+
+Jobs take their money from the week of the plan, at most 0.75 USD in Pro and 1.35 USD in Max within seven
+days. The most a plan can cost therefore stays the same. A run costs about 0.4 US cents on the small model and
+about 1.5 with a web search, both estimates. That is about 50 runs with a search a week in Pro, or seven jobs
+every day. Demanding tasks cost more, up to 33 US cents a run, and use the share up sooner.
+
 ## Invitations
 
 An invitation gives somebody a paid plan for a few days, 7 unless the owner says otherwise. It uses the

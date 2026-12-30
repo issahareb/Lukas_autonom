@@ -39,8 +39,11 @@ const model = createServer((request, response) => {
     const question = JSON.stringify(messages[asked]?.content ?? "");
     // Calls the tool once per message: when asked, and again after the yes, like a real model.
     const wanted = "firmenwissen_speichern";
+    // The hosted Lukas plans a job when somebody wants something every morning.
+    const plan = question.includes("jeden Morgen") && !messages.slice(asked).some((m) => m.role === "tool") && tools.some((tool) => tool.function?.name === "plan_job")
+      ? { name: "plan_job", arguments: JSON.stringify({ title: "Morgennachrichten", instruction: "Such die drei wichtigsten Nachrichten des Tages.", time: "07:00", days: [1, 2, 3, 4, 5], date: "" }) } : null;
     const call = question.includes("Firmenwissen") && !messages.slice(asked).some((m) => m.role === "tool") && tools.some((tool) => tool.function?.name === wanted)
-      ? { name: wanted, arguments: JSON.stringify({ titel: "Testpreis", inhalt: "Der Test kostet 1 Euro.", bereich: "angebot", oeffentlich: true }) } : null;
+      ? { name: wanted, arguments: JSON.stringify({ titel: "Testpreis", inhalt: "Der Test kostet 1 Euro.", bereich: "angebot", oeffentlich: true }) } : plan;
     const answer = "Hallo aus dem Testmodell. Größe und Umlaute kommen an.";
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
     const calls = call ? [{ index: 0, id: "call_1", type: "function", function: call }] : undefined;

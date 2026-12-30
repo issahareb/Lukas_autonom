@@ -55,6 +55,18 @@ struct MeetingTests {
         #expect(meeting.step == .more && meeting.website == "sonnig.example" && meeting.problem == nil)
     }
 
+    @Test func aJobSaysWhenItRuns() throws {
+        func rhythm(_ days: [Int], _ language: String) throws -> String {
+            let text = #"{"id":1,"title":"T","instruction":"I","time":"07:30","days":\#(days),"nextAt":null,"lastAt":null,"state":"","news":0,"conversationId":null}"#
+            return try JSONDecoder().decode(LukasCloud.Job.self, from: Data(text.utf8)).rhythm(language)
+        }
+        #expect(try rhythm([], "de") == "Einmal um 07:30")
+        #expect(try rhythm([5, 1, 2, 4, 3], "de") == "Werktags um 07:30")
+        #expect(try rhythm([1, 2, 3, 4, 5, 6, 7], "en") == "Every day at 07:30")
+        #expect(try rhythm([6, 7], "de") == "Am Wochenende um 07:30")
+        #expect(try rhythm([1, 5], "en") == "Mon, Fri at 07:30")
+    }
+
     @Test func aDayInTheOrderOfTheRegion() {
         let german = BirthdayText(locale: Locale(identifier: "de_DE")), american = BirthdayText(locale: Locale(identifier: "en_US")), now = Date(timeIntervalSince1970: 1_800_000_000)
         #expect(german.shaped("1") == "1" && german.shaped("17") == "17" && german.shaped("170") == "17.0" && german.shaped("17.05.19945") == "17.05.1994")

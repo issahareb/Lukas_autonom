@@ -32,6 +32,8 @@ public final class LukasCloud: Sendable {
             public var atOnce: Int
             public var storage: Int
             public var messageFiles: Int
+            /// Jobs that Lukas does on his own at a fixed time.
+            public var jobs: Int?
             public var id: String { name }
             public init(name: String, title: String, products: [String], factor: Int, sessionHours: Double, atOnce: Int, storage: Int, messageFiles: Int) {
                 (self.name, self.title, self.products, self.factor, self.sessionHours) = (name, title, products, factor, sessionHours)
@@ -96,6 +98,37 @@ public final class LukasCloud: Sendable {
     }
     /// The code is told this one time. Afterwards nobody can read it anywhere.
     public struct NewInvite: Decodable, Equatable, Sendable { public var code: String; public var invite: Invite }
+    /// Work Lukas does on his own at a fixed time. It is planned in the chat.
+    public struct Job: Decodable, Equatable, Identifiable, Sendable {
+        public var id: Int
+        public var title: String
+        public var instruction: String
+        /// 07:30 on the clock of the person.
+        public var time: String
+        /// 1 is Monday, 7 is Sunday. Empty: once.
+        public var days: [Int]
+        public var nextAt: Date?
+        public var lastAt: Date?
+        /// Why it did not run the last time: "failed", "budget", "plan" or "asleep". Empty: all is well.
+        public var state: String
+        /// Results that nobody has opened yet.
+        public var news: Int
+        public var conversationId: Int?
+
+        /// "Werktags um 07:30"
+        public func rhythm(_ language: String) -> String {
+            let german = language == "de", days = days.sorted()
+            let names = german ? ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+            let which = switch days {
+            case []: german ? "Einmal" : "Once"
+            case [1, 2, 3, 4, 5, 6, 7]: german ? "Täglich" : "Every day"
+            case [1, 2, 3, 4, 5]: german ? "Werktags" : "On weekdays"
+            case [6, 7]: german ? "Am Wochenende" : "At the weekend"
+            default: days.filter { (1...7).contains($0) }.map { names[$0 - 1] }.joined(separator: ", ")
+            }
+            return which + (german ? " um " : " at ") + time
+        }
+    }
     /// Something Lukas remembers about the person.
     public struct Fact: Decodable, Equatable, Identifiable, Sendable { public var id: Int; public var text: String; public var createdAt: Date }
 
@@ -188,6 +221,11 @@ public final class LukasCloud: Sendable {
     public func invites() async throws -> [Invite] { try await line.get("/cloud/invites") }
     public func invite(note: String) async throws -> NewInvite { try ServerLine.decoded(NewInvite.self, await line.call("POST", "/cloud/invites", body: ["note": note])) }
     public func end(invite: Int) async throws { _ = try await line.call("DELETE", "/cloud/invites/\(invite)") }
+
+    // MARK: What he does on his own
+
+    public func jobs() async throws -> [Job] { try await line.get("/cloud/jobs") }
+    public func delete(job: Int) async throws { _ = try await line.call("DELETE", "/cloud/jobs/\(job)") }
 
     // MARK: What he remembers
 

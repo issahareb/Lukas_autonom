@@ -22,6 +22,8 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 - **A few questions without an account** in Lukas with accounts, once per device. The conversation goes on
   after signing in.
 - **Premium models in Pro and Max** for demanding tasks. Free now has a daily and a weekly share.
+- **Work at fixed times** in Lukas with an account, from Pro: "Send me the industry news every morning at seven."
+  Jobs are planned in the chat, run on the server and have their own part of the week.
 - **Dependable web search with the key you already have.** With an OpenAI or a Claude key Lukas
   uses the search of that provider, about 0.01 USD per search plus tokens. `LUKAS_PROVIDER_SEARCH=off`
   switches it off. See [Browser and search](docs/browser-without-vps.md).

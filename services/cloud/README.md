@@ -14,6 +14,7 @@ on the web and remember what somebody wants remembered.
 | Models | Own servers and one small hosted model | Chosen for each task, premium models for demanding ones | Same as Pro |
 | Use | A small share per day and week, about 26 to 60 questions a week | 20 times Free | 36 times Free |
 | Files | 50 MB | 1 GB | 5 GB |
+| Jobs at fixed times | none | 10 | 25 |
 
 Free says so when a task is too demanding for it: before the answer, once, in one sentence, with what
 Pro would change. It still answers. How the numbers come about is explained in
@@ -29,6 +30,22 @@ key or a card number are left out.
 
 Lukas keeps up to 500 memories. The model sees the newest and those that fit the question, and looks up
 the others with a tool.
+
+## Work at fixed times
+
+In Pro and Max, somebody can write "Look for news about my industry every morning at seven". Lukas plans the
+job, runs it on the server while the app is closed and puts the result into a conversation of its own. The
+app shows all jobs above the memories, with new results, and deletes them with one tap.
+
+- A job runs at most once a day, and it can only search, read and remember, like every conversation.
+- Jobs have their own part of the week: 0.75 USD in Pro, 1.35 USD in Max. It is contained in the limits of
+  the plan. When it is used up, the jobs pause and say so; questions go on.
+- The small model does the work, a stronger one only when the task is demanding.
+- After a failure Lukas tries twice more. A job whose last 14 results nobody opened pauses until somebody looks.
+- The emergency stop holds jobs too. A web page cannot plan or delete one.
+
+The app asks the server now and then whether a result is there, and iOS decides when. The notification can
+therefore come later than the result.
 
 ## Invitations
 
@@ -50,7 +67,7 @@ without a sign-in and without a session is deleted, because nobody can come back
 
 ## What it stores
 
-An account, the answers to the first questions, its conversations and files, what the person asked Lukas to remember, and what each model
+An account, the answers to the first questions, its conversations, files and jobs, what the person asked Lukas to remember, and what each model
 call cost. Sessions and codes are stored as digests only. In the app a person can read and delete the
 memories, export everything as one file and delete the account. Deleting removes everything at once.
 What remains carries no person: the cost of past calls and Apple's purchase number, so that a running

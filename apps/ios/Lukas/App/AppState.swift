@@ -46,6 +46,10 @@ final class AppState {
     /// Who is signed in at the hosted Lukas. nil with a server of one's own.
     private(set) var cloud: LukasCloud?
     private(set) var account: LukasCloud.Account?
+    /// What the hosted Lukas does on his own.
+    private(set) var jobs: [LukasCloud.Job] = []
+    /// Jobs with a result that was not opened yet.
+    var news: Int { jobs.count { $0.news > 0 } }
     /// How one can sign in there and which plans exist.
     private(set) var offer: LukasCloud.Offer?
     let shop = Shop()
@@ -234,7 +238,7 @@ final class AppState {
         FileStore.shared.clear()
         Reminders.cancel()
         choice = ModelChoice()
-        service = nil; address = nil; inbox = nil; chat = nil; cloud = nil; account = nil
+        service = nil; address = nil; inbox = nil; chat = nil; cloud = nil; account = nil; jobs = []
         providers = []; newProviders = []
         locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false; isMeeting = false
         confirmsWithFaceID = true
@@ -280,8 +284,26 @@ final class AppState {
         async let waiting: Void? = inbox?.load()
         async let who: Void = readAccount()
         if !service.isDemo { await readProviders(service) }
-        _ = await (waiting, who)
-        Reminders.showBadge(service.isDemo ? 0 : inbox?.count ?? 0)
+        async let work: Void? = try? loadJobs()
+        _ = await (waiting, who, work)
+        Reminders.showBadge(service.isDemo ? 0 : isHosted ? news : inbox?.count ?? 0)
+    }
+
+    func loadJobs() async throws {
+        guard let cloud else { return }
+        let current = try await cloud.jobs()
+        withAnimation(.smooth) { jobs = current }
+    }
+    func delete(_ job: LukasCloud.Job) async throws {
+        try await cloud?.delete(job: job.id)
+        withAnimation(.snappy) { jobs.removeAll { $0.id == job.id } }
+    }
+    /// The result lies in a conversation of its own. Opening it is seeing it.
+    func open(_ job: LukasCloud.Job) {
+        guard let conversation = job.conversationId else { return }
+        if let place = jobs.firstIndex(where: { $0.id == job.id }) { jobs[place].news = 0 }
+        Reminders.showBadge(news)
+        open(conversation)
     }
 
     private func readProviders(_ service: any LukasService) async {

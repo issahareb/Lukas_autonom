@@ -63,6 +63,7 @@ struct HostedServer {
         #expect(offer.plan(of: "digital.hareb.lukas.pro.year")?.title == "Pro")
         #expect(offer.plan(of: "something.else") == nil)
         #expect(offer.plans[1].factor > 1 && offer.plans[1].storage > offer.plans[0].storage && offer.plans[2].atOnce > offer.plans[0].atOnce)
+        #expect(offer.plans[0].jobs == 0 && offer.plans[1].jobs == 10)
         #expect(try await service().nonce().count > 20)
     }
 
@@ -152,6 +153,18 @@ struct HostedServer {
         let known = try await friend.account()
         #expect(known.name == "Mara" && known.met == true)
         #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Ich mag kurze Antworten."])
+
+        // Work at a fixed time is planned in the chat and ends with one tap.
+        let chat = ChatModel(service: HTTPLukas(address: friend.address, code: token, language: "de", zone: .current), language: "de")
+        chat.draft = "Such mir jeden Morgen die Nachrichten"
+        chat.send()
+        await wait("the plan") { !chat.isBusy }
+        let job = try #require(try await friend.jobs().first)
+        #expect(job.title == "Morgennachrichten" && job.rhythm("de") == "Werktags um 07:00" && job.state.isEmpty && job.news == 0 && job.conversationId == nil)
+        #expect(try #require(job.nextAt) > .now)
+        #expect(try await owner.jobs().isEmpty)
+        try await friend.delete(job: job.id)
+        #expect(try await friend.jobs().isEmpty)
 
         // Signing in later keeps all of it.
         var code = ""
