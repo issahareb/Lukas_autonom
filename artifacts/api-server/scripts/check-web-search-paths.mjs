@@ -101,7 +101,7 @@ try {
   let brave = () => Response.json({ web: { results: [{ title: 'Treffer <b>C</b>', url: 'https://example.net/c', description: 'Ausschnitt' }, { title: 'x', url: 'javascript:alert(1)' }] } });
   globalThis.fetch = async (url, opt) => {
     callsValue.push([new URL(url).hostname, opt?.headers?.['x-subscription-token']]);
-    return String(url).includes('brave.com') ? brave() : new Response(HTML, { status: 200 });
+    return new URL(url).hostname === 'api.search.brave.com' ? brave() : new Response(HTML, { status: 200 });
   };
   const paid = await webSearch('test');
   assert.match(paid, /Treffer C/); assert.doesNotMatch(paid, /javascript/);
