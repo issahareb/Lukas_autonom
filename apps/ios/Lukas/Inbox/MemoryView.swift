@@ -18,7 +18,7 @@ struct MemoryView: View {
                     if !app.jobs.isEmpty {
                         heading(t("Jobs", "Aufträge"))
                         ForEach(app.jobs) { job in JobCard(job: job) { delete(job) } }
-                    }
+                    } else if !facts.isEmpty { firstJob.padding(.bottom, 10) }
                     if !facts.isEmpty {
                         if !app.jobs.isEmpty { heading(t("What I remember", "Das habe ich mir gemerkt")).padding(.top, 14) }
                         Text(t("Lukas uses this in every conversation. To change something, just tell him.", "Das nutzt Lukas in jedem Gespräch. Willst du etwas ändern, sag es ihm einfach."))
@@ -63,8 +63,32 @@ struct MemoryView: View {
             Text(t("Say in the chat what I should remember, for example your name or how you like your answers. It then appears here, and you can delete it.",
                    "Sag mir im Chat, was ich mir merken soll, zum Beispiel deinen Namen oder wie du Antworten magst. Dann steht es hier, und du kannst es löschen."))
                 .font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center)
+            firstJob.padding(.top, 10)
         }
         .foregroundStyle(.ink).padding(32)
+    }
+
+    /// Nobody plans what they do not know about. The sentence is ready, the person finishes and sends it.
+    @ViewBuilder private var firstJob: some View {
+        if app.account?.isFree == false {
+            Button {
+                app.open(nil)
+                app.chat?.draft = t("Every morning at seven, look for news about ", "Such mir jeden Morgen um 7 Neuigkeiten über ")
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "clock").font(.subheadline.weight(.semibold)).foregroundStyle(.glowText)
+                        .frame(width: 34, height: 34).background(Color.glowSoft, in: .circle).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(t("Give me a job for every day", "Gib mir einen Auftrag für jeden Tag")).font(.subheadline.weight(.semibold))
+                        Text(t("I do it on my own at the time you say.", "Ich erledige ihn selbst, zu deiner Uhrzeit.")).font(.footnote).foregroundStyle(.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.muted).accessibilityHidden(true)
+                }
+                .multilineTextAlignment(.leading).padding(18).cardSurface().contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("first-job")
+        }
     }
 
     private func load() async {
