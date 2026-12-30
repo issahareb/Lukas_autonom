@@ -32,6 +32,7 @@ AI_INTEGRATIONS_OPENAI_API_KEY=<LUKAS_FREE_POT_TOKEN>
   caller. `LUKAS_FREE_POT_TOOLS=on` allows them. Look at the bill after a small test before you rely on it.
 - Requests with passwords, keys, bank accounts or card numbers are refused. **Names and addresses are not
   recognized.** Whoever uses the door is responsible for sending nothing about real people.
+- At most 300 requests a minute, for a caller that has run wild.
 - Only the number of tokens is kept, never the text. The emergency stop closes the door too.
 
 ## Set it up

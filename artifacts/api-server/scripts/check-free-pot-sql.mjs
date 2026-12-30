@@ -196,6 +196,20 @@ try {
   pool.query = real;
   assert.deepEqual((await pool.query("SELECT tokens::int FROM lukas_free_tokens ORDER BY day")).rows, [{ tokens: 300 }, { tokens: 300 }]);
 
+  // A caller that runs wild is stopped before the database, and no request reaches OpenAI.
+  const other = m.express(), wild = [];
+  other.use("/api", m.freePot(pool, async () => { wild.push(1); return Response.json({ usage: { total_tokens: 1 } }); }));
+  const second = await new Promise((done) => { const it = other.listen(0, "127.0.0.1", () => done(it)); });
+  try {
+    const at = `http://127.0.0.1:${second.address().port}/api/free/test/v1`, headers = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
+    const look = async (given = headers) => { const answer = await fetch(`${at}/usage`, { headers: given }); await answer.text(); return answer.status; };
+    for (let i = 0; i < 20; i++) assert.equal(await look({ authorization: "Bearer wrong" }), 401);
+    for (let i = 0; i < 6; i++) assert.deepEqual(new Set(await Promise.all(Array.from({ length: 50 }, () => look()))), new Set([200]), "strangers do not use up the minute");
+    assert.equal(await look(), 429);
+    const late = await fetch(`${at}/responses`, { method: "POST", headers, body: JSON.stringify(hello) });
+    assert.deepEqual([late.status, (await late.json()).error.type, wild.length], [429, "free_pot", 0]);
+  } finally { second.closeAllConnections(); second.close(); }
+
   // No other code of Lukas knows the key.
   const src = join(process.cwd(), "artifacts/api-server/src"), names = [];
   for (const [root, files] of [[src, await readdir(src, { recursive: true })], ...await Promise.all(["lib/lukas-core/src", "services/cloud/src"].map(async (one) => [join(process.cwd(), one), await readdir(join(process.cwd(), one), { recursive: true })]))])

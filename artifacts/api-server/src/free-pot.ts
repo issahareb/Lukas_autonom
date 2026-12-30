@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Request, Response } from "express";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { classifyOutboundData } from "../../../lib/lukas-core/src/agent/outbound-data.mjs";
 import { emergencyStopActive } from "./lib/emergency-stop-state";
 import { logger } from "./lib/logger";
@@ -26,6 +27,8 @@ const MODELS: Record<string, keyof typeof POTS> = {
   "gpt-5.6-terra": "small", "gpt-5.6-luna": "small", "gpt-5.4-mini-2026-03-17": "small", "gpt-5.4-nano-2026-03-17": "small",
 };
 const LONGEST = 32_000;
+/** Requests a minute, for a caller that has run wild. */
+const A_MINUTE = 300;
 /** What OpenAI adds to a request by itself. */
 const OVERHEAD = 1_000;
 
@@ -74,6 +77,10 @@ export function freePot(db: Database, send: typeof fetch = fetch) {
   const door = express.Router();
   const refuse = (res: Response, status: number, message: string) => { res.status(status).json({ error: { message, type: "free_pot" } }); };
 
+  // Only who has the token gets this far, so there is one count for all.
+  const pace = rateLimit({ windowMs: 60_000, limit: A_MINUTE, keyGenerator: () => "caller", standardHeaders: true, legacyHeaders: false,
+    handler: (_req, res) => refuse(res, 429, "Too many requests. Go on in a minute.") });
+
   door.use("/free/:work/v1", (req: Request, res, next) => {
     res.set("Cache-Control", "no-store");
     const key = process.env.LUKAS_FREE_POT_KEY?.trim(), token = process.env.LUKAS_FREE_POT_TOKEN?.trim();
@@ -85,7 +92,7 @@ export function freePot(db: Database, send: typeof fetch = fetch) {
     next();
   });
 
-  door.get("/free/:work/v1/usage", async (_req, res) => {
+  door.get("/free/:work/v1/usage", pace, async (_req, res) => {
     const { rows } = await db.query("SELECT pot, tokens::float8 AS tokens FROM lukas_free_tokens WHERE day=(now() AT TIME ZONE 'UTC')::date");
     res.json({ pots: Object.entries(POTS).map(([pot, size]) => {
       const used = rows.find((row) => row.pot === pot)?.tokens ?? 0, total = size * PART;
@@ -93,7 +100,7 @@ export function freePot(db: Database, send: typeof fetch = fetch) {
     }) });
   });
 
-  door.post("/free/:work/v1/responses", express.json({ limit: "1mb" }), async (req, res) => {
+  door.post("/free/:work/v1/responses", pace, express.json({ limit: "1mb" }), async (req, res) => {
     if (emergencyStopActive()) return refuse(res, 503, "The emergency stop is on.");
     const wrong = objection(req.body, process.env.LUKAS_FREE_POT_TOOLS === "on");
     if (wrong) return refuse(res, 400, wrong);
