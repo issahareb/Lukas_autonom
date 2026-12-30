@@ -27,6 +27,10 @@ wait_for_room() {
   done
 }
 { busiest; wait_for_room; busiest; } | tee "build/results/$folder-before.log"
+# Ends a command that does not answer. macOS has no `timeout`.
+within() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+begun() { grep -qE "Test Case .* started|The test runner failed|\*\* TEST" "build/results/$folder.log"; }
+# xcodebuild sometimes waits for the simulator for ever and starts no test. The walk ends then with status 75.
 walk() {
   status=0
   rm -rf "$results"
@@ -35,7 +39,23 @@ walk() {
   -destination "platform=iOS Simulator,name=$device" -derivedDataPath build/ios \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
   -collect-test-diagnostics never \
-  -only-testing:"LukasUITests/$class" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 || status=$?
+  -only-testing:"LukasUITests/$class" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 &
+  tests=$!
+  deadline=$(($(date +%s) + ${LUKAS_START_SECONDS:-480}))
+  while kill -0 "$tests" 2>/dev/null && ! begun; do
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "No test has started. Keeping what xcodebuild was doing."
+      { busiest; within 60 sample "$tests" 5; } >"build/results/$folder-no-start.log" 2>&1 || true
+      kill "$tests" 2>/dev/null || true
+      sleep 5
+      kill -9 "$tests" 2>/dev/null || true
+      wait "$tests" 2>/dev/null || true
+      status=75
+      return
+    fi
+    sleep 5
+  done
+  wait "$tests" || status=$?
 }
 # When the app keeps a walk waiting, keep what it was doing. The log only says that it waited.
 watch_app() {
@@ -61,8 +81,13 @@ watcher=$!
 trap 'kill "$watcher" 2>/dev/null || true' EXIT
 walk
 # A freshly started simulator is sometimes not ready. Then no test has run at all, and one more start is fair.
-if grep -q "The test runner failed to initialize for UI testing" "build/results/$folder.log"; then
+if [ "$status" = 75 ] || grep -q "The test runner failed to initialize for UI testing" "build/results/$folder.log"; then
   cp "build/results/$folder.log" "build/results/$folder-first-start.log"
+  if [ "$status" = 75 ]; then
+    within 120 xcrun simctl shutdown "$device" || true
+    within 120 xcrun simctl boot "$device" || true
+    within 300 xcrun simctl bootstatus "$device" >/dev/null 2>&1 || true
+  fi
   walk
 fi
 grep -E "Test Case .*(passed|failed|skipped)|error:|^graphics:|\*\* TEST" "build/results/$folder.log" | sed "s#$PWD/##" || true
