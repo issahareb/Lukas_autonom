@@ -1377,7 +1377,7 @@ export const libLukasToolCatalogMessages = {
   browserPaymentShop: "Domain des Shops, z. B. beispiel.de",
   browserPaymentAmount: "Endbetrag inklusive Versand, genau wie auf der Seite",
   browserAddress: "Id der Adresse aus der Wallet. Nur nötig, wenn es mehrere gibt.",
-  handoverDescription: "Gibt dem Nutzer im Chat das Steuer über deine Browsersitzung, wenn du allein nicht weiterkommst oder nicht weitermachen sollst: Anmeldung ohne hinterlegten Zugang, Code per SMS oder App, CAPTCHA, Zahlungsbestätigung, persönliche Angaben oder weil der Nutzer selbst steuern will. Ist noch keine Seite offen, gib sie mit seite an: Sie öffnet sich beim Übernehmen, ohne browser_do und ohne Freigabe.",
+  handoverDescription: "Gibt dem Nutzer im Chat das Steuer über deine Browsersitzung, wenn du allein nicht weiterkommst oder nicht weitermachen sollst: Anmeldung ohne hinterlegten Zugang, Code per SMS oder App, CAPTCHA, Zahlungsbestätigung, persönliche Angaben oder weil der Nutzer selbst steuern will. Ist noch keine Seite offen, gib sie mit seite an: Sie öffnet sich beim Übernehmen, ein browser_do vorher ist nicht nötig.",
   handoverSession: "Name der Browsersitzung, genau wie bei browser_do.",
   handoverPage: "Vollständige Adresse, die sich beim Übernehmen öffnet, z. B. https://www.instagram.com. Nur, wenn in der Sitzung noch keine Seite offen ist.",
   handoverReason: "Ein kurzer Satz, was der Nutzer dort tun soll.",
