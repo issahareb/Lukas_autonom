@@ -144,8 +144,10 @@ private struct HeadScene: UIViewRepresentable {
 }
 
 /// Moves one head. Nothing is drawn while he holds still, which saves the battery.
-@MainActor private final class HeadPlayer: NSObject, UIGestureRecognizerDelegate, SCNSceneRendererDelegate {
+@MainActor final class HeadPlayer: NSObject, UIGestureRecognizerDelegate, SCNSceneRendererDelegate {
     let view = SCNView()
+    /// Only the way into his head moves it.
+    let camera: SCNNode
     private let head: SCNNode
     private let face: SCNNode?
     private let eyes: (left: SCNNode?, right: SCNNode?)
@@ -154,12 +156,16 @@ private struct HeadScene: UIViewRepresentable {
     private var life: Task<Void, Never>?
     private var reaction: Task<Void, Never>?
     private var isHeld = false
+    private var still = false
+    /// Until then he looks at the finger and not around.
+    private var watchesUntil = ContinuousClock.now
     private let drawn: () -> Void
 
     init(_ model: HeadModel, drawn: @escaping () -> Void) {
         let made = model.scene()
         self.drawn = drawn
         head = made.head
+        camera = made.camera
         face = made.head.childNode(withName: "Face", recursively: true)
         eyes = (face?.childNode(withName: "EyeLeft", recursively: true), face?.childNode(withName: "EyeRight", recursively: true))
         super.init()
@@ -179,12 +185,14 @@ private struct HeadScene: UIViewRepresentable {
         pull.delegate = self
         view.addGestureRecognizer(pull)
         view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        Gaze.shared.add(self)
     }
 
     func update(_ expression: FaceExpression, thinks: Bool, plays: Bool, still: Bool, animated: Bool) {
         view.isUserInteractionEnabled = plays
         self.expression = expression
         self.thinks = thinks
+        self.still = still
         if reaction == nil { show(expression, animated: animated) }
         if still { life?.cancel(); life = nil; look(0, 0, seconds: 0) } else if life == nil { life = Task { [weak self] in await self?.live() } }
     }
@@ -238,12 +246,27 @@ private struct HeadScene: UIViewRepresentable {
         animate(seconds) { head.eulerAngles = SCNVector3(-y * 0.13, x * 0.24, -x * 0.03) }
     }
 
+    /// Towards a finger or a key. Wide movements only for the eyes, the head follows a little later.
+    func follow(_ place: CGPoint, quickly: Bool) {
+        guard !still, !isHeld, isOnScreen, let window = view.window else { return }
+        let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
+        let x = tanh((place.x - middle.x) / 150), y = tanh((middle.y - place.y) / 210)
+        watchesUntil = .now + .seconds(2.2)
+        animate(quickly ? 0.1 : 0.16) { face?.eulerAngles = SCNVector3(-y * 0.2, x * 0.24, 0) }
+        animate(quickly ? 0.24 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
+    }
+
+    private var isOnScreen: Bool {
+        guard let window = view.window else { return false }
+        return window.bounds.intersects(view.convert(view.bounds, to: window))
+    }
+
     private func live() async {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(thinks ? Double.random(in: 0.9...1.7) : Double.random(in: 1.8...3.6)))
             // Behind another page he rests.
             guard !Task.isCancelled else { return }
-            guard view.window != nil, !isHeld, !isCovered else { continue }
+            guard isOnScreen, !isHeld, !isCovered, ContinuousClock.now > watchesUntil else { continue }
             if thinks { look(.random(in: -1...1), .random(in: -0.2...1)) }
             else if Int.random(in: 0..<3) == 0 { look(.random(in: -0.8...0.8), .random(in: -0.5...0.6), seconds: 0.8) }
             else { look(0, 0, seconds: 0.8) }

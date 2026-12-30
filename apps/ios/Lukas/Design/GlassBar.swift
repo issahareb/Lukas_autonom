@@ -59,7 +59,7 @@ struct GlassBar: View {
         Capsule()
             .fill(LinearGradient(colors: [.lime.opacity(0.82), .lime], startPoint: .top, endPoint: .bottom))
             .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)) }
-            .shadow(color: .lime.opacity(0.45), radius: 9, y: 3)
+            .shadow(color: .lime.opacity(0.22), radius: 7, y: 2)
     }
 
     private func badge(_ count: Int) -> some View {
@@ -71,9 +71,9 @@ struct GlassBar: View {
 extension View {
     /// Glass with an edge that catches the light, so that it is visible on a white page too.
     func glassTile(_ shape: some InsettableShape) -> some View {
-        glass(shape, tint: .lime.opacity(0.16), interactive: true)
+        glass(shape, tint: .lime.opacity(0.08), interactive: true)
             .overlay {
-                shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.95), location: 0), .init(color: .white.opacity(0.15), location: 0.45), .init(color: .lime.opacity(0.7), location: 1)],
+                shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.95), location: 0), .init(color: .white.opacity(0.15), location: 0.45), .init(color: .lime.opacity(0.4), location: 1)],
                                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.2).allowsHitTesting(false)
             }
     }
@@ -81,10 +81,11 @@ extension View {
     /// What floats at the bottom of a page, over a soft light the glass can bend. Text fades out before it reaches the edge.
     func floatingBottom(@ViewBuilder _ content: () -> some View) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) { content(); GlassBar() }
+            // The bar itself lies over all pages. This keeps its place free.
+            VStack(spacing: 8) { content(); GlassBar().hidden() }
                 .padding(.bottom, 2)
                 .background(alignment: .bottom) {
-                    LinearGradient(stops: [.init(color: .limeSoft.opacity(0), location: 0), .init(color: .limeSoft.opacity(0.8), location: 0.5), .init(color: .lime.opacity(0.5), location: 1)],
+                    LinearGradient(stops: [.init(color: .limeSoft.opacity(0), location: 0), .init(color: .limeSoft.opacity(0.35), location: 0.55), .init(color: .lime.opacity(0.13), location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                         .background(LinearGradient(stops: [.init(color: .paper.opacity(0), location: 0), .init(color: .paper.opacity(0.9), location: 0.62), .init(color: .paper, location: 1)],
                                                    startPoint: .top, endPoint: .bottom))

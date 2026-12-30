@@ -5,11 +5,18 @@ import SwiftUI
 
 /// An answer from Lukas: text, lists, tables and code as native views.
 struct MarkdownView: View {
-    let text: String
+    let blocks: [MarkdownBlock]
+    /// The last characters of an answer that is still being written. They fade in.
+    let fresh: Int
+
+    init(text: String) { blocks = MarkdownBlock.parse(text); fresh = 0 }
+    init(blocks: [MarkdownBlock], fresh: Int) { self.blocks = blocks; self.fresh = fresh }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in view(block) }
+            ForEach(Array(blocks.enumerated()), id: \.offset) { number, block in
+                BlockView(block: block, fresh: number == blocks.count - 1 ? fresh : 0).equatable()
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(.ink)
@@ -18,25 +25,33 @@ struct MarkdownView: View {
             ["https", "http", "mailto", "tel"].contains(url.scheme?.lowercased() ?? "") ? .systemAction : .discarded
         })
     }
+}
 
-    @ViewBuilder private func view(_ block: MarkdownBlock) -> some View {
+/// One paragraph, list, table or piece of code. What has not changed is not drawn again.
+private struct BlockView: View, Equatable {
+    let block: MarkdownBlock
+    let fresh: Int
+
+    nonisolated static func == (one: BlockView, other: BlockView) -> Bool { one.block == other.block && one.fresh == other.fresh }
+
+    var body: some View {
         switch block {
-        case .paragraph(let text): inline(text)
+        case .paragraph(let text): inline(text, fresh)
         case .heading(let level, let text):
-            inline(text).font(level <= 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
+            inline(text, fresh).font(level <= 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
                 .padding(.top, 6).accessibilityAddTraits(.isHeader)
         case .list(let items):
             VStack(alignment: .leading, spacing: 7) {
-                ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(items.enumerated()), id: \.offset) { number, item in
                     HStack(alignment: .firstTextBaseline, spacing: 9) {
                         marker(item).foregroundStyle(.muted)
-                        inline(item.text)
+                        inline(item.text, number == items.count - 1 ? fresh : 0)
                     }
                     .padding(.leading, CGFloat(item.level) * 18)
                 }
             }
         case .quote(let text):
-            inline(text).foregroundStyle(.muted).padding(.leading, 14)
+            inline(text, fresh).foregroundStyle(.muted).padding(.leading, 14)
                 .overlay(alignment: .leading) { Capsule().fill(Color.lime).frame(width: 3) }
         case .code(_, let code):
             ScrollView(.horizontal, showsIndicators: false) {
@@ -70,10 +85,16 @@ struct MarkdownView: View {
         .cardSurface(18)
     }
 
-    private func inline(_ text: String) -> Text {
+    private func inline(_ text: String, _ fresh: Int = 0) -> Text {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         guard var rich = try? AttributedString(markdown: text, options: options) else { return Text(text) }
         for run in rich.runs where run.link != nil { rich[run.range].swiftUI.underlineStyle = .single }
+        var end = rich.endIndex
+        for step in 0..<min(fresh, rich.characters.count) {
+            let start = rich.characters.index(before: end)
+            if rich[start..<end].link == nil { rich[start..<end].swiftUI.foregroundColor = Color.ink.opacity((Double(step) + 0.5) / Double(fresh)) }
+            end = start
+        }
         return Text(rich)
     }
 }

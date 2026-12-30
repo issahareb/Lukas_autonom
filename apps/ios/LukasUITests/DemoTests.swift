@@ -26,14 +26,23 @@ final class DemoTests: XCTestCase {
         add(picture)
     }
 
+    /// In the middle of a movement.
+    private func snap(_ name: String) {
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+
     private func find(_ element: XCUIElement, _ seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         XCTAssertTrue(element.waitForExistence(timeout: seconds), "\(element) is missing", file: file, line: line)
         return element
     }
 
     private func enterDemo() {
+        _ = find(app.buttons["demo"])
         keep("00-welcome")
-        find(app.buttons["demo"]).tap()
+        app.buttons["demo"].tap()
         _ = find(app.textViews["message"].firstMatch.exists ? app.textViews["message"] : app.descendants(matching: .any)["message"].firstMatch)
     }
 
@@ -53,6 +62,53 @@ final class DemoTests: XCTestCase {
     private func scrollTo(_ element: XCUIElement) {
         for _ in 0..<8 where !isReachable(element) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(isReachable(element), "\(element) cannot be reached")
+    }
+
+    /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
+    func testFirstStart() {
+        snap("40-hello")
+        find(app.buttons["connect"]).tap()
+        let address = find(app.textFields["address"])
+        address.tap()
+        address.typeText("lukas.example.com")
+        keep("41-he-watches")
+        app.buttons[t("Cancel", "Abbrechen")].firstMatch.tap()
+        find(app.buttons["demo"]).tap()
+        snap("42-arriving")
+        _ = find(app.descendants(matching: .any)["message"].firstMatch)
+        keep("43-arrived")
+        app.descendants(matching: .any)["message"].firstMatch.tap()
+        app.typeText("Ha")
+        keep("44-writing")
+        find(app.buttons["model"]).tap()
+        find(app.buttons["depth-high"]).tap()
+        keep("45-model")
+        app.buttons["close-models"].tap()
+        XCTAssertTrue(find(app.buttons["model"]).label.contains(t("High", "Hoch")), "the choice stays")
+    }
+
+    /// Through his face into his brain, to one thought, and back out.
+    func testBrain() {
+        enterDemo()
+        find(app.buttons["tab-lukas"]).tap()
+        let brain = find(app.buttons["brain"])
+        keep("46-lukas-with-brain")
+        brain.tap()
+        let search = find(app.buttons["search-brain"], 60)
+        keep("47-brain")
+        search.tap()
+        let field = find(app.searchFields.firstMatch)
+        field.tap()
+        field.typeText("Mara")
+        find(app.cells.firstMatch).tap()
+        _ = find(app.descendants(matching: .any)["brain-card"].firstMatch)
+        keep("48-thought")
+        app.buttons["leave-brain"].tap()
+        let stop = find(app.buttons["emergency-stop"])
+        let back = Date.now.addingTimeInterval(15)
+        while !stop.isHittable, Date.now < back { Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertTrue(stop.isHittable, "the way out ends on the page he came from")
+        keep("49-back")
     }
 
     func testAnswerWithSourcesAndTable() {
@@ -171,6 +227,8 @@ final class DemoTests: XCTestCase {
     /// Apple's own check: contrast, text sizes, touch areas and labels.
     func testAccessibility() throws {
         print("graphics: \(MTLCreateSystemDefaultDevice()?.name ?? "none, the head is shown as a picture")")
+        _ = find(app.buttons["demo"])
+        Thread.sleep(forTimeInterval: 1.5)
         try audit([.sufficientElementDescription, .hitRegion, .elementDetection])
         enterDemo()
         try audit([.sufficientElementDescription, .elementDetection])

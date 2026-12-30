@@ -37,7 +37,8 @@ struct MessageView: View {
             action(chat.ratings[message.id] == false ? "hand.thumbsdown.fill" : "hand.thumbsdown", t("Report a bad answer", "Schlechte Antwort melden"), run: report)
             Spacer()
         }
-        .foregroundStyle(.muted)
+        // The first sign stands exactly below the text.
+        .foregroundStyle(.muted).padding(.leading, -10)
     }
 
     private func action(_ symbol: String, _ label: String, run: @escaping () -> Void) -> some View {
@@ -198,6 +199,7 @@ struct TurnView: View {
     let chat: ChatModel
     let turn: ChatTurn
     let open: (ChatFile) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         // As soon as the saved question is in the list, it must not appear twice.
@@ -216,8 +218,14 @@ struct TurnView: View {
             if turn.entries.contains(where: { if case .step = $0 { true } else { false } }) { StepsView(entries: turn.entries, isLive: true) }
             if let card = turn.frontier, card.isOpen { FrontierCardView(chat: chat, card: card) }
             if let tip = turn.tip { TipCard(text: tip) }
-            if !turn.reply.isEmpty { MarkdownView(text: turn.reply) }
+            if !turn.reply.isEmpty { WritingView(writing: chat.writing) }
         }
+        .animation(still ? nil : .smooth(duration: 0.35), value: shape)
+    }
+
+    /// What stands there, without the words themselves. They flow on their own.
+    private var shape: [Bool] {
+        [turn.reply.isEmpty, turn.phase == .working || turn.phase == .checking, turn.entries.isEmpty, turn.frontier?.isOpen == true, turn.tip == nil]
     }
 
     private var now: String {
@@ -230,6 +238,12 @@ struct TurnView: View {
         case .writing, .finished: t("Writing …", "Schreibt …")
         }
     }
+}
+
+/// Only this view is drawn again for every few letters.
+private struct WritingView: View {
+    let writing: WritingText
+    var body: some View { MarkdownView(blocks: MarkdownBlock.parse(unfinished: writing.shown), fresh: writing.fresh).animation(nil, value: writing.shown) }
 }
 
 /// An honest word before the answer: the free plan reaches its end here, and a larger one goes further.

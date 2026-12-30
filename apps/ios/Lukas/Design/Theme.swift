@@ -162,6 +162,11 @@ extension View {
         if #available(iOS 18, *) { defaultScrollAnchor(.top, for: .alignment) } else { self }
     }
 
+    /// While the page follows an answer it glides to the end itself. The anchor would jump there first.
+    @ViewBuilder func growing(smoothly: Bool) -> some View {
+        if #available(iOS 18, *) { defaultScrollAnchor(smoothly ? nil : .bottom, for: .sizeChanges) } else { self }
+    }
+
     /// Goes to the end whenever the page grows or the keyboard moves. Scrolling by hand stops it,
     /// and scrolling back to the end while Lukas still writes starts it again.
     @ViewBuilder func followingEnd(_ follows: Binding<Bool>, while writing: Bool, _ goToEnd: @escaping () -> Void) -> some View {

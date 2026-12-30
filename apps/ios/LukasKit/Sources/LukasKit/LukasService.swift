@@ -9,7 +9,11 @@ public protocol LukasService: Sendable {
 
     func status() async throws -> LukasStatus
     func waiting() async throws -> Waiting
+    /// Everything he remembers, with its connections.
+    func brain() async throws -> Brain
     func providers() async throws -> [AIProvider]
+    /// What can be chosen for a message. Empty: this Lukas always decides himself.
+    func models() async throws -> [ModelProvider]
     /// nil: this server is older than the app and does not know the card.
     func usage(since midnight: Date) async throws -> UsageToday?
     func enter(balance usd: Double, for account: String) async throws

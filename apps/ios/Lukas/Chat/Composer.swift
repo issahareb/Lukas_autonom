@@ -5,33 +5,42 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The floating bar: files, text and one button that sends or stops.
+/// The floating bar: files, text and one button that sends or stops. While somebody writes it opens up,
+/// the text gets the whole width and everything else moves below it.
 struct Composer: View {
     @Environment(AppState.self) private var app
     @Bindable var chat: ChatModel
+    @Binding var isWriting: Bool
     let open: (ChatFile) -> Void
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var picksModel = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
     @State private var takesPhoto = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var tooLarge = false
-    @FocusState private var isWriting: Bool
+    @FocusState private var hasFocus: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let notice = chat.about { NoticeQuote(subject: notice.betreff) { chat.about = nil } }
             if !chat.pending.isEmpty || chat.isUploading { files }
-            HStack(alignment: .bottom, spacing: 6) {
+            OpeningRow(openness: isWriting ? 1 : 0) {
                 add
                 TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
-                    .lineLimit(1...7).focused($isWriting).padding(.vertical, 11)
+                    .lineLimit(1...7).focused($hasFocus).padding(.vertical, 11)
                     .accessibilityIdentifier("message")
+                if app.choosesModel { model } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
                 send
             }
         }
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading ? 0 : 6)
         .glassTile(.rect(cornerRadius: 28, style: .continuous))
+        .overlay { EdgeLight(runs: isWriting && !still) }
         .padding(.horizontal, 12)
+        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
+        .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
+        .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
@@ -58,13 +67,36 @@ struct Composer: View {
     }
 
     private var send: some View {
-        Button { if chat.isBusy { chat.stop() } else { isWriting = false; chat.send() } } label: {
-            Image(systemName: chat.isBusy ? "stop.fill" : "arrow.up").font(.headline.weight(.bold))
+        Button { if chat.isBusy { chat.stop() } else { hasFocus = false; withAnimation(.smooth(duration: 0.4)) { chat.send() } } } label: {
+            Image(systemName: chat.isBusy ? "stop.fill" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(chat.isBusy ? Color.paper : .onLime).frame(width: 40, height: 40)
                 .background(chat.isBusy ? Color.ink : .lime, in: .circle).padding(2)
         }
-        .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend).opacity(chat.isBusy || chat.canSend ? 1 : 0.4)
+        .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend)
+        .opacity(chat.isBusy || chat.canSend ? 1 : 0.4).scaleEffect(chat.isBusy || chat.canSend ? 1 : 0.88)
+        .animation(.bouncy(duration: 0.35), value: chat.isBusy || chat.canSend)
+        .sensoryFeedback(.impact(weight: .light), trigger: chat.turn?.question) { _, now in now != nil }
         .accessibilityLabel(chat.isBusy ? t("Stop", "Stopp") : t("Send", "Senden")).accessibilityIdentifier("send")
+    }
+
+    /// Closed only a small sign, open with the names of what was chosen.
+    private var model: some View {
+        Button { picksModel = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: app.choice.isAuto ? "sparkles" : "brain").font(.subheadline.weight(.semibold)).foregroundStyle(.olive).contentTransition(.symbolEffect(.replace))
+                if isWriting { Text(chosen).font(.subheadline.weight(.medium)).lineLimit(1).transition(.opacity.combined(with: .offset(x: -8))) }
+            }
+            .foregroundStyle(.ink).padding(.horizontal, isWriting ? 13 : 0)
+            .frame(minWidth: 36).frame(height: 36).background(Color.sunken.opacity(isWriting ? 0.8 : 0), in: .capsule)
+            .frame(height: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityIdentifier("model")
+        .accessibilityLabel(t("Model and thinking depth: ", "Modell und Denktiefe: ") + chosen)
+    }
+
+    private var chosen: String {
+        let choice = app.choice
+        return choice.isAuto ? "Auto" : [choice.model.map(ModelChoice.shortName), choice.depth?.name].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var files: some View {
@@ -135,6 +167,59 @@ struct Composer: View {
             }
             await upload(found)
         }
+    }
+}
+
+/// Sign, text, model and send button: in one line when closed, the text above the rest when open.
+/// One layout for both, so the field keeps its cursor and everything glides to its new place.
+private struct OpeningRow: Layout {
+    var openness: CGFloat
+    var animatableData: CGFloat { get { openness } set { openness = newValue } }
+    private static let gap: CGFloat = 6
+
+    private func measure(_ width: CGFloat, _ parts: Subviews) -> (field: CGSize, x: CGFloat, sizes: [CGSize]) {
+        let sizes = parts.map { $0.sizeThatFits(.unspecified) }
+        let closed = width - sizes[0].width - sizes[2].width - sizes[3].width - (sizes[2].width > 0 ? 3 : 2) * Self.gap
+        let room = max(40, closed + (width - 18 - closed) * openness)
+        let height = parts[1].sizeThatFits(ProposedViewSize(width: room, height: nil)).height
+        let start = sizes[0].width + Self.gap
+        return (CGSize(width: room, height: max(44, height)), start + (9 - start) * openness, sizes)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 320
+        return CGSize(width: width, height: measure(width, subviews).field.height + 44 * max(0, openness))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (field, x, sizes) = measure(bounds.width, subviews)
+        subviews[1].place(at: CGPoint(x: bounds.minX + x, y: bounds.minY), proposal: ProposedViewSize(field))
+        func place(_ number: Int, _ x: CGFloat) {
+            subviews[number].place(at: CGPoint(x: bounds.minX + x, y: bounds.maxY - 22), anchor: .leading, proposal: ProposedViewSize(sizes[number]))
+        }
+        place(0, 0)
+        place(3, bounds.width - sizes[3].width)
+        let closed = bounds.width - sizes[3].width - Self.gap - sizes[2].width
+        place(2, closed + (sizes[0].width + 2 - closed) * openness)
+    }
+}
+
+/// A light that runs once around the edge when the bar opens.
+private struct EdgeLight: View {
+    let runs: Bool
+    private struct Way { var turn = 0.0; var strength = 0.0 }
+    var body: some View {
+        RoundedRectangle(cornerRadius: 28, style: .continuous)
+            .keyframeAnimator(initialValue: Way(), trigger: runs) { _, way in
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(AngularGradient(stops: [.init(color: .lime.opacity(0), location: 0), .init(color: .lime.opacity(0), location: 0.55), .init(color: .lime, location: 0.9), .init(color: .white, location: 0.97), .init(color: .lime.opacity(0), location: 1)],
+                                                  center: .center, angle: .degrees(way.turn - 120)), lineWidth: 2.4)
+                    .opacity(way.strength)
+            } keyframes: { _ in
+                KeyframeTrack(\.turn) { LinearKeyframe(0, duration: 0.01); CubicKeyframe(420, duration: runs ? 1.15 : 0.02) }
+                KeyframeTrack(\.strength) { LinearKeyframe(runs ? 1 : 0, duration: 0.12); LinearKeyframe(runs ? 1 : 0, duration: 0.6); LinearKeyframe(0, duration: 0.45) }
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 

@@ -59,7 +59,7 @@ struct InboxView: View {
             }
         }
         .refreshable { await app.refresh() }
-        .task { await app.refresh() }
+        .task(id: app.tab) { if app.tab == .inbox { await app.refresh() } }
         .alert(t("Not saved. The list shows the current state.", "Nicht gespeichert. Die Liste zeigt den aktuellen Stand."), isPresented: $inbox.decisionFailed) {}
     }
 
@@ -197,7 +197,7 @@ private struct PastView: View {
                 if settled.isEmpty { empty }
             }
         }
-        .scrollContentBackground(.hidden).background(Color.paper).foregroundStyle(.ink)
+        .scrollContentBackground(.hidden).background(Color.paper).foregroundStyle(.ink).floatingBottom {}
         .navigationTitle(t("Done", "Erledigt")).navigationBarTitleDisplayMode(.inline)
     }
 

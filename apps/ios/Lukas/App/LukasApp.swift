@@ -36,33 +36,76 @@ struct LukasApp: App {
 struct RootView: View {
     @Environment(AppState.self) private var app
     @Environment(\.scenePhase) private var phase
+    /// The welcome is over and Lukas stands at his place in the app.
+    @State private var hasLanded = AppState.shared.service != nil
 
     var body: some View {
         @Bindable var app = app
         ZStack {
             Color.paper.ignoresSafeArea()
-            if app.service == nil { WelcomeView() } else { tabs($app.tab) }
+            if app.service != nil { Pages().accessibilityHidden(app.isArriving || app.brain.entry != nil).transition(.opacity) }
+            if app.service == nil || !hasLanded {
+                WelcomeStage { app.isArriving = false; withAnimation(.easeOut(duration: 0.25)) { hasLanded = true } }.transition(.opacity)
+            }
+            WelcomePanel()
+            if let entry = app.brain.entry { BrainPage(entry: entry) }
+            FingerWatch().frame(width: 0, height: 0)
         }
+        .animation(.smooth(duration: 0.5), value: app.service == nil)
+        .onChange(of: app.service == nil) { _, isOut in if isOut { hasLanded = false } else if !hasLanded { app.isArriving = true } }
+        .statusBarHidden(app.brain.hidesHead)
         .sheet(isPresented: .constant(!app.newProviders.isEmpty && !app.isLocked)) { NewProvidersView() }
-        .sheet(isPresented: $app.isConnecting) {
-            // Whoever comes from the welcome page or a link means a server. Everybody else signs in.
+        .sheet(isPresented: Binding(get: { app.isConnecting && app.service != nil }, set: { app.isConnecting = $0 })) {
+            // Whoever comes from a link means a server. Everybody else signs in.
             if AppState.hosted != nil && app.pairing == nil && (app.isHosted || app.isDemo) { SignInView() } else { ConnectView() }
         }
         .sheet(isPresented: $app.showsPlans) { PlansView() }
         .alert(app.farewell ?? "", isPresented: Binding(get: { app.farewell != nil }, set: { if !$0 { app.farewell = nil } })) {}
         // The app switcher and a locked app show the face, never the content.
         .onChange(of: isCovered, initial: true) { _, covered in Curtain.shared.set(covered, app: app) }
-        .animation(.smooth, value: app.service == nil)
     }
 
     private var isCovered: Bool { app.isLocked || (app.locksWithFaceID && phase != .active) }
+}
 
-    private func tabs(_ selection: Binding<AppState.Tab>) -> some View {
-        // The pages keep their state. The bar itself is our own: GlassBar.
-        TabView(selection: selection) {
-            ChatScreen().toolbar(.hidden, for: .tabBar).tag(AppState.Tab.chat)
-            Group { if app.isHosted { MemoryView() } else { InboxView() } }.toolbar(.hidden, for: .tabBar).tag(AppState.Tab.inbox)
-            HomeView().toolbar(.hidden, for: .tabBar).tag(AppState.Tab.lukas)
+/// The three pages lie side by side, so one always sees where one goes. Each is built on the first visit and
+/// keeps its state. The bar belongs to none of them and stays.
+struct Pages: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var shown = AppState.Tab.chat
+    @State private var visited: Set<AppState.Tab> = [.chat]
+    private static let order: [AppState.Tab] = [.chat, .inbox, .lukas]
+
+    var body: some View {
+        GeometryReader { space in
+            let width = space.size.width + space.safeAreaInsets.leading + space.safeAreaInsets.trailing
+            ZStack {
+                ForEach(Self.order, id: \.self) { tab in
+                    if visited.contains(tab) {
+                        let away = CGFloat(Self.order.firstIndex(of: tab)! - Self.order.firstIndex(of: shown)!)
+                        page(tab)
+                            .offset(x: still ? 0 : away * width).opacity(still && away != 0 ? 0 : 1)
+                            .allowsHitTesting(away == 0).accessibilityHidden(away != 0)
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .bottom) { GlassBar().padding(.bottom, 2) }
+        .onAppear { visited.insert(app.tab); shown = app.tab }
+        .onChange(of: app.tab) { _, tab in
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            // A new page is built beside the open one first. Then both move.
+            visited.insert(tab)
+            Task { withAnimation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.45)) { shown = app.tab } }
+        }
+    }
+
+    @ViewBuilder private func page(_ tab: AppState.Tab) -> some View {
+        switch tab {
+        case .chat: ChatScreen()
+        case .inbox: if app.isHosted { MemoryView() } else { InboxView() }
+        case .lukas: HomeView()
         }
     }
 }

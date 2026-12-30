@@ -48,6 +48,7 @@ final class AppState {
     /// How one can sign in there and which plans exist.
     private(set) var offer: LukasCloud.Offer?
     let shop = Shop()
+    let brain = BrainModel()
     var showsPlans = false
     /// The last word after an account was deleted.
     var farewell: String?
@@ -55,6 +56,18 @@ final class AppState {
     /// Address and code from a scanned or opened link, waiting for a look and a tap.
     var pairing: Pairing?
     var isConnecting = false
+    /// The way to an account that has begun on the welcome page.
+    var signIn: AccountSheet.Start? { didSet { if signIn == nil { welcomeFace = nil } } }
+    /// How Lukas looks while somebody signs in: away from a secret, sorry about a mistake.
+    var welcomeFace: FaceExpression?
+    /// The circle with his face in an empty chat, in the window. There he arrives after the welcome.
+    var portraitFrame: CGRect?
+    var isArriving = false
+
+    /// Model and thinking depth for the next messages. They stay until the user changes them.
+    var choice = ModelChoice() { didSet { chat?.choice = choice; defaults.set(try? JSONEncoder().encode(choice), forKey: "choice") } }
+    /// The hosted Lukas chooses by plan.
+    var choosesModel: Bool { !isHosted }
 
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
@@ -69,6 +82,7 @@ final class AppState {
         locksWithFaceID = defaults.bool(forKey: "lock")
         confirmsWithFaceID = defaults.bool(forKey: "confirm")
         reminds = defaults.bool(forKey: "remind")
+        if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) { choice = known }
         FileStore.shared.clear()
 
         let arguments = ProcessInfo.processInfo.arguments
@@ -124,6 +138,8 @@ final class AppState {
         defaults.set(candidate.account != nil, forKey: "hosted")
         defaults.set(false, forKey: "demo")
         agree(to: candidate.providers)
+        // Another server has other models.
+        choice = ModelChoice()
         providers = candidate.providers
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
         account = candidate.account
@@ -132,6 +148,7 @@ final class AppState {
 
     func startDemo() {
         defaults.set(true, forKey: "demo")
+        choice = ModelChoice()
         start(DemoLukas(language: AppLanguage.code), at: nil)
     }
 
@@ -140,23 +157,28 @@ final class AppState {
         self.address = address
         self.cloud = cloud
         account = nil
+        brain.forget()
         if let cloud { shop.listen { [weak self] signed in _ = try await cloud.claim(purchase: signed); await self?.readAccount() } } else { shop.close() }
         inbox = InboxModel(service: service)
         chat = ChatModel(service: service, language: AppLanguage.code)
+        if choosesModel { chat?.choice = choice }
         isSignedOut = false
         pairing = nil
         isConnecting = false
+        signIn = nil
         tab = .chat
     }
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
         chat?.close()
+        brain.forget()
         Keychain.delete()
         shop.close()
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()
+        choice = ModelChoice()
         service = nil; address = nil; inbox = nil; chat = nil; cloud = nil; account = nil
         providers = []; newProviders = []
         locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false
@@ -227,6 +249,7 @@ final class AppState {
         guard let service else { return }
         chat?.close()
         chat = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code)
+        if choosesModel { chat?.choice = choice }
         tab = .chat
     }
 

@@ -15,6 +15,8 @@ struct HomeView: View {
     @State private var asksToStop = false
     @State private var asksToLeave = false
     @State private var asksForNotifications = false
+    @State private var headFrame = CGRect.zero
+    @State private var brainKit: BrainKit?
 
     var body: some View {
         @Bindable var app = app
@@ -68,8 +70,9 @@ struct HomeView: View {
             .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
             .navigationTitle("Lukas").navigationBarTitleDisplayMode(.inline)
             .refreshable { await load(); await loadUsage() }
-            .task { await load() }
-            .task { await followUsage() }
+            .task(id: app.tab) { if app.tab == .lukas { await load(); await app.brain.load(app) } }
+            .task(id: app.tab) { if app.tab == .lukas { await followUsage() } }
+            .task { brainKit = await BrainKit.shared.value }
         }
         .alert(t("Notifications are switched off for this app.", "Mitteilungen sind für diese App ausgeschaltet."), isPresented: $asksForNotifications) {
             Button(t("Open settings", "Einstellungen öffnen")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
@@ -95,33 +98,51 @@ struct HomeView: View {
         VStack(spacing: 14) {
             VStack(spacing: 8) {
                 HeadView(expression: isHalted ? .sleepy : expression, plays: true).frame(width: 148, height: 148)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { headFrame = $0 }
+                    // The way into his head takes over the same picture.
+                    .opacity(app.brain.hidesHead ? 0 : 1)
                 if let status {
                     Text(isHalted ? t("On hold", "Angehalten") : Words.mood(status.mood)).font(.title.weight(.heavy))
                     if !status.note.isEmpty && !isHalted { Text(status.note).font(.subheadline).multilineTextAlignment(.center).lineLimit(4) }
-                    HStack(spacing: 10) {
-                        if !app.isHosted { number(status.activeGoalsCount, t("goals", "Ziele")) }
-                        number(status.memoriesCount, t("memories", "Erinnerungen"))
-                    }
-                    .padding(.top, 8)
                 }
             }
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 16).frame(maxWidth: .infinity)
             .foregroundStyle(isHalted ? Color.ink : .onLime)
             .background(isHalted ? Color.sunken : .lime, in: .rect(cornerRadius: 32, style: .continuous))
             .animation(.smooth, value: isHalted)
+            if let status { brain(status) }
             if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }
         }
         .padding(.vertical, 6)
     }
 
-    private func number(_ value: Int, _ label: String) -> some View {
-        VStack(spacing: 1) {
-            Text(value.formatted(.number.locale(AppLanguage.locale))).font(.title2.weight(.bold)).monospacedDigit()
-            Text(label).font(.caption.weight(.medium))
+    /// His brain, small and alive. A tap leads through his face into it.
+    private func brain(_ status: LukasStatus) -> some View {
+        Button { if app.brain.entry == nil { app.brain.entry = .init(head: headFrame, expression: isHalted ? .sleepy : expression) } } label: {
+            ZStack(alignment: .bottom) {
+                if let brainKit { SmallBrain(kit: brainKit, space: app.brain.space, rests: app.tab != .lukas || app.brain.hidesHead).padding(.bottom, 34) }
+                HStack(alignment: .lastTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(t("His brain", "Sein Gehirn")).font(.headline)
+                        Text(counts(status)).font(.footnote).opacity(0.7)
+                    }
+                    Spacer()
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").font(.footnote.weight(.bold)).opacity(0.7)
+                }
+                .foregroundStyle(.white).padding(18)
+            }
+            .frame(height: 262).frame(maxWidth: .infinity)
+            .background(Color(uiColor: UIColor(hex: 0x0A0B09)))
+            .clipShape(.rect(cornerRadius: 32, style: .continuous)).contentShape(.rect(cornerRadius: 32, style: .continuous))
         }
-        .padding(.vertical, 11).frame(maxWidth: .infinity)
-        .background(isHalted ? Color.card : .white.opacity(0.42), in: .rect(cornerRadius: 20, style: .continuous))
-        .accessibilityElement(children: .combine)
+        .buttonStyle(.plain)
+        .accessibilityLabel(t("His brain", "Sein Gehirn") + ", " + counts(status)).accessibilityHint(t("Opens his head", "Öffnet seinen Kopf")).accessibilityIdentifier("brain")
+    }
+
+    private func counts(_ status: LukasStatus) -> String {
+        let memories = status.memoriesCount, goals = status.activeGoalsCount
+        let first = "\(memories.formatted(.number.locale(AppLanguage.locale))) " + (memories == 1 ? t("memory", "Erinnerung") : t("memories", "Erinnerungen"))
+        return app.isHosted || goals == 0 ? first : first + ", \(goals) " + (goals == 1 ? t("goal", "Ziel") : t("goals", "Ziele"))
     }
 
     private var isHalted: Bool { stop?.aktiv == true }
@@ -156,6 +177,7 @@ struct HomeView: View {
 
     private var recipients: some View {
         ScrollView { Recipients(host: app.address?.host ?? "", providers: app.providers, isHosted: app.isHosted).padding(24) }
+            .floatingBottom {}
             .background(Color.paper).foregroundStyle(.ink)
             .navigationTitle(t("Recipients", "Empfänger")).navigationBarTitleDisplayMode(.inline)
     }

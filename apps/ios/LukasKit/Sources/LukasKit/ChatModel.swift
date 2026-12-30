@@ -34,6 +34,10 @@ public final class ChatModel {
     public private(set) var pending: [ChatFile] = []
     /// The next message asks about this notice.
     public var about: Notice?
+    /// Model and thinking depth of the next messages.
+    public var choice = ModelChoice()
+    /// What the last answer really used.
+    public private(set) var lastUsed: (model: String, depth: ThinkingDepth?, ownServer: Bool)?
     /// What went out with the running question, until the saved message takes over.
     public private(set) var sent: (files: [ChatFile], notice: Notice?) = ([], nil)
 
@@ -41,6 +45,9 @@ public final class ChatModel {
     public let language: String
     /// How long to wait between two questions while catching up.
     public var pause: Duration = .seconds(2.5)
+
+    /// The words of the running answer, in an even flow.
+    public let writing = WritingText()
 
     @ObservationIgnored private var live: ChatTurn?
     @ObservationIgnored private var paintPlanned = false
@@ -120,7 +127,7 @@ public final class ChatModel {
         let start = ChatTurn(question: text)
         live = start
         turn = start
-        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language)
+        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice)
         turnKey = message.turn
         work = Task { [weak self] in
             await self?.run(message, files: files, notice: notice, restore: approval == nil ? keptDraft : nil)
@@ -188,13 +195,16 @@ public final class ChatModel {
 
     private func apply(_ event: ChatEvent) {
         live?.apply(event)
+        writing.set(live?.reply ?? "", isComplete: { if case .answer = event { true } else { false } }())
         switch event {
-        case .text, .thought:
-            // Many small pieces a second. Painting each of them would make the phone warm.
+        case .text where turn?.reply.isEmpty == false && turn?.phase == .writing:
+            break
+        case .thought where turn?.phase == live?.phase:
+            // Many small pieces a second. Drawing the page for each of them would make the phone warm.
             guard !paintPlanned else { return }
             paintPlanned = true
             Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(80))
+                try? await Task.sleep(for: .milliseconds(250))
                 self?.paint()
             }
         case .step(let step):
@@ -212,15 +222,19 @@ public final class ChatModel {
     }
 
     private func finishTurn() {
+        if let live, let model = live.model { lastUsed = (model, live.depth, live.ownServer) }
         live = nil
         turn = nil
         turnKey = nil
+        writing.clear()
     }
 
     private func finishSaved() async {
         guard let id = conversationId else { return finishTurn() }
         if let detail = try? await service.conversation(id) {
             let sides = await sides(id)
+            await writing.finish()
+            guard conversationId == id else { return }
             finishTurn()
             take(detail)
             take(sides)

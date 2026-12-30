@@ -54,6 +54,25 @@ struct LiveServer {
         #expect(try await !lukas.conversations().contains { $0.id == id })
     }
 
+    /// The list for the menu, a chosen model with a depth, and one that is not connected.
+    @Test func aChosenModelReallyAnswers() async throws {
+        let lukas = try lukas(), providers = try await lukas.models()
+        let model = try #require(providers.flatMap(\.models).first, "the server offers its connected models")
+        let chat = ChatModel(service: lukas, language: "de")
+        chat.choice = ModelChoice(model: model.id, depth: .high)
+        chat.draft = "Sag Hallo"
+        chat.send()
+        await wait("the answer") { !chat.isBusy }
+        #expect(chat.problem == nil && chat.lastUsed?.model == model.id)
+        chat.choice = ModelChoice(model: "google:not-connected")
+        chat.draft = "Und jetzt?"
+        chat.send()
+        await wait("the refusal") { !chat.isBusy && chat.problem != nil }
+        let isExplained = if case .notSent(.server(status: 400, message: _?))? = chat.problem { true } else { false }
+        #expect(isExplained, "the reason must arrive: \(String(describing: chat.problem))")
+        #expect(chat.draft == "Und jetzt?")
+    }
+
     @Test func aToolThatNeedsAYes() async throws {
         let chat = ChatModel(service: try lukas(), language: "de")
         chat.draft = "Speichere den Testpreis im Firmenwissen"

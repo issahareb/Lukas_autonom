@@ -209,11 +209,12 @@ public struct OutgoingMessage: Equatable, Sendable {
     /// Lukas gets the content of this notice with the question.
     public var notice: Int?
     public var language: String
+    public var choice: ModelChoice
     /// Names this turn, so that "stop" never hits a newer one.
     public var turn: UUID
 
-    public init(text: String, attachments: [Int] = [], approval: Int? = nil, notice: Int? = nil, language: String, turn: UUID = UUID()) {
-        self.text = text; self.attachments = attachments; self.approval = approval; self.notice = notice; self.language = language; self.turn = turn
+    public init(text: String, attachments: [Int] = [], approval: Int? = nil, notice: Int? = nil, language: String, choice: ModelChoice = ModelChoice(), turn: UUID = UUID()) {
+        self.text = text; self.attachments = attachments; self.approval = approval; self.notice = notice; self.language = language; self.choice = choice; self.turn = turn
     }
 }
 

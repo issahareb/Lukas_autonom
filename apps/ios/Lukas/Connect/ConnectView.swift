@@ -8,6 +8,8 @@ import VisionKit
 struct ConnectView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    /// Set when it lies on the welcome page and not in a sheet.
+    var leave: (() -> Void)?
     @State private var address = ""
     @State private var code = ""
     @State private var showsCode = false
@@ -61,7 +63,7 @@ struct ConnectView: View {
             .scrollContentBackground(.hidden).background(Color.paper)
             .navigationTitle(t("Connect", "Verbinden")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { app.pairing = nil; dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { app.pairing = nil; if let leave { leave() } else { dismiss() } } }
                 ToolbarItem(placement: .confirmationAction) {
                     if checking { ProgressView() } else {
                         Button(t("Next", "Weiter"), action: check).disabled(address.isEmpty || code.isEmpty).accessibilityIdentifier("next")
@@ -78,8 +80,13 @@ struct ConnectView: View {
             field = address.isEmpty ? .address : .code
         }
         .onChange(of: app.pairing, initial: true) { _, found in if let found { take(found) } }
-        .onChange(of: address) { problem = nil }
+        .onChange(of: address) { old, new in problem = nil; app.welcomeFace = nil; Gaze.shared.typed(old, new) }
         .onChange(of: code) { problem = nil }
+        // He looks away while a secret is typed.
+        .onChange(of: field) { _, now in app.welcomeFace = now == .code && !showsCode ? .sleepy : nil }
+        .onChange(of: problem) { _, now in if now != nil { app.welcomeFace = .sad } }
+        .onChange(of: candidate) { _, now in app.welcomeFace = now == nil ? nil : .happy }
+        .onDisappear { app.welcomeFace = nil }
     }
 
     private func take(_ pairing: Pairing) {

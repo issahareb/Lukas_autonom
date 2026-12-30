@@ -10,12 +10,11 @@ struct SignInChoices: View {
     @Environment(\.authorizationController) private var apple
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.colorScheme) private var scheme
-    @State private var sheet: Start?
+    @State private var sheet: AccountSheet.Start?
     @State private var problem: String?
     @State private var busy: Way?
     @State private var isOffline = false
     private enum Way { case apple, google }
-    private struct Start: Identifiable { let id = UUID(); let step: AccountSheet.Step }
 
     var body: some View {
         VStack(spacing: 11) {
@@ -29,7 +28,7 @@ struct SignInChoices: View {
                         .buttonStyle(.quietWide).accessibilityIdentifier("google")
                 }
                 if ways.email {
-                    Button { problem = nil; sheet = Start(step: .email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
+                    Button { problem = nil; open(.email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
                         .buttonStyle(.quietWide).accessibilityIdentifier("email")
                 }
             } else if isOffline {
@@ -56,6 +55,12 @@ struct SignInChoices: View {
         do { try await app.loadOffer() } catch { isOffline = !(error is CancellationError) }
     }
 
+    /// On the welcome page everything stays on one stage. Elsewhere it is a sheet.
+    private func open(_ step: AccountSheet.Step) {
+        let start = AccountSheet.Start(step: step)
+        if app.service == nil { app.signIn = start } else { sheet = start }
+    }
+
     private func run(_ way: Way) {
         busy = way
         problem = nil
@@ -63,8 +68,8 @@ struct SignInChoices: View {
             defer { busy = nil }
             do {
                 switch try await (way == .apple ? askApple() : askGoogle()) {
-                case .signedIn(let token, _): sheet = Start(step: .consent(try await app.check(session: token)))
-                case .confirm(let email, let ticket): sheet = Start(step: .code(email: email, ticket: ticket))
+                case .signedIn(let token, _): open(.consent(try await app.check(session: token)))
+                case .confirm(let email, let ticket): open(.code(email: email, ticket: ticket))
                 }
             } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
         }
@@ -144,10 +149,13 @@ struct SignInView: View {
 /// E-mail address, code, consent: one sheet for the whole way.
 struct AccountSheet: View {
     enum Step { case email, code(email: String, ticket: String?), consent(AppState.Candidate) }
+    struct Start: Identifiable { let id = UUID(); let step: Step }
 
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State var step: Step
+    /// Set when it lies on the welcome page and not in a sheet.
+    var leave: (() -> Void)?
     @State private var email = ""
     @State private var code = ""
     @State private var problem: String?
@@ -161,18 +169,24 @@ struct AccountSheet: View {
                 switch step {
                 case .email: page(t("What is your email address?", "Wie lautet deine E-Mail-Adresse?"), t("We send you a code. You need no password.", "Wir schicken dir einen Code. Ein Passwort brauchst du nicht.")) { emailField }
                 case .code(let email, _): page(t("Enter the code", "Gib den Code ein"), t("It is in the email to \(email).", "Er steht in der E-Mail an \(email).")) { codeField(email) }
-                case .consent(let candidate): ConsentView(candidate: candidate) { dismiss() }
+                case .consent(let candidate): ConsentView(candidate: candidate) { close() }
                 }
             }
+            .transition(.push(from: .trailing))
+            .animation(.smooth(duration: 0.4), value: number)
             .background(Color.paper)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(t("Cancel", "Abbrechen")) { if case .consent(let candidate) = step { app.refuse(candidate) }; dismiss() }
+                    Button(t("Cancel", "Abbrechen")) { if case .consent(let candidate) = step { app.refuse(candidate) }; close() }
                 }
             }
         }
         .interactiveDismissDisabled({ if case .email = step { false } else { true } }())
     }
+
+    private func close() { if let leave { leave() } else { dismiss() } }
+
+    private var number: Int { switch step { case .email: 0; case .code: 1; case .consent: 2 } }
 
     private func page(_ title: String, _ text: String, @ViewBuilder field: () -> some View) -> some View {
         ScrollView {
@@ -199,7 +213,7 @@ struct AccountSheet: View {
             Button { send(email) } label: { if isBusy { ProgressView() } else { Text(t("Send code", "Code senden")) } }
                 .buttonStyle(.limeWide).disabled(isBusy || !email.contains("@")).accessibilityIdentifier("send-code")
         }
-        .onChange(of: email) { problem = nil }
+        .onChange(of: email) { old, new in problem = nil; app.welcomeFace = nil; Gaze.shared.typed(old, new) }
     }
 
     private func codeField(_ email: String) -> some View {
@@ -222,7 +236,7 @@ struct AccountSheet: View {
             let digits = String(text.filter { $0.isASCII && $0.isNumber }.prefix(6))
             if digits != text { code = digits; return }
             // The field is emptied after a wrong code. The reason stays until the next key.
-            if !digits.isEmpty { problem = nil }
+            if !digits.isEmpty { problem = nil; app.welcomeFace = nil }
             if digits.count == 6 { enter(email, digits) }
         }
     }
@@ -255,7 +269,7 @@ struct AccountSheet: View {
         note = nil
         Task {
             defer { isBusy = false }
-            do { try await job() } catch { problem = SignInChoices.explain(error) }
+            do { try await job(); app.welcomeFace = .happy } catch { problem = SignInChoices.explain(error); app.welcomeFace = .sad }
         }
     }
 }
