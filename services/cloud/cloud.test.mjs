@@ -41,7 +41,7 @@ const listen = async (handler) => {
 };
 const bodyOf = (req) => new Promise((done) => { let text = ""; req.on("data", (part) => { text += part; }).on("end", () => done(text)); });
 const openai = await listen(async (req, res) => {
-  const body = JSON.parse(await bodyOf(req)), step = provider.missing === body.model ? { status: 404, message: "The model does not exist" } : provider.refused === body.model ? { status: 403 } : provider.script.shift() ?? say("Hallo.");
+  const body = JSON.parse(await bodyOf(req)), step = provider.missing === body.model ? { status: 404, message: "The model does not exist" } : provider.refused === body.model || provider.shuns && JSON.stringify(body.input).includes(provider.shuns) ? { status: 403 } : provider.script.shift() ?? say("Hallo.");
   provider.calls.push(body);
   if (step.status) { res.writeHead(step.status, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: { message: step.message ?? "no" } })); }
   // "most": as long and as dear as the request allows.
@@ -1298,6 +1298,68 @@ test("a demanding task: the small model prepares and looks up, the strong one on
   assert.deepEqual(strong.map((request) => names(request).includes("web_search")), [false, true, true], "from the next round on");
   assert.match(text(strong[1]), /Your helpers do not answer/);
   assert.match(text(strong[2]), /tasks is missing/);
+});
+
+test("helpers report side by side, keep what they read, and end after six rounds", async () => {
+  const anna = await pro("helferrunden@example.com"), text = (request) => JSON.stringify(request.input);
+  const names = (events) => events.filter((event) => event.tool).map((event) => event.tool + " " + event.input);
+  provider.calls.length = 0;
+  provider.script = [say("Sie will TypeScript."), { ...call("ask_helpers", { tasks: ["Erstens", "Zweitens"] }), text: "Ich frage nach." }, say("Eins."), say("Zwei."), say("Fertig.")];
+  const { events } = await anna.talk(await anna.chat(), HARD), steps = events.filter((event) => event.step).map((event) => event.step);
+  assert.deepEqual(names(events), ["ask_helpers ", 'ask_helpers {"tasks":["Erstens","Zweitens"]}'], "said when it begins");
+  assert.equal(steps[0].result, "Sie will TypeScript.");
+  assert.ok(steps.every((step) => step.ms >= 0 && step.ms < 60_000));
+  assert.match(steps.at(-1).result, /^HELPER 1\n(Eins|Zwei)\.\n\nHELPER 2\n(Eins|Zwei)\.$/);
+
+  // One of two answers: what it found counts, and he keeps his helpers. One alone carries no number.
+  provider.calls.length = 0;
+  provider.script = [say("NOTHING"), call("ask_helpers", { tasks: ["Unmöglich", "b"] }), say("Gefunden."), say("Fertig.")];
+  provider.shuns = '"Unmöglich"';
+  const half = (await anna.talk(await anna.chat(), HARD)).events.filter((event) => event.step).map((event) => event.step);
+  provider.shuns = undefined;
+  assert.deepEqual([half[0].result, half[0].ok, half.at(-1).result, half.at(-1).ok], ["", true, "Gefunden.", true]);
+  assert.ok(JSON.stringify(provider.calls.at(-1).tools).includes("ask_helpers"));
+
+  // It goes on from what it has read. In the sixth round it has to report.
+  provider.calls.length = 0;
+  provider.script = [...Array.from({ length: 6 }, (_, i) => ({ ...call("search_memory", { query: "Runde " + (i + 1) }), text: "Zwischenstand " + (i + 1) })), say("Fertig.")];
+  const long = await anna.talk(await anna.chat(), HARD), small = provider.calls.filter((request) => request.model === "gpt-6-luna");
+  assert.equal(small.length, 6);
+  assert.ok(text(small[5]).includes("Runde 5") && text(small[5]).includes("Zwischenstand 5"));
+  assert.deepEqual(names(long.events).slice(1), Array.from({ length: 5 }, (_, i) => `search_memory {"query":"Runde ${i + 1}"}`));
+  assert.equal(long.events.filter((event) => event.step).at(-1).step.result, "Zwischenstand 6");
+
+  // No helper answers at the start: that is said, and the running answer shows what everything has used so far.
+  provider.calls.length = 0; provider.script = [{ ...say("Fertig."), hold: true }]; provider.refused = "gpt-6-luna";
+  const alone = anna.talk(await anna.chat(), HARD);
+  await until(() => provider.hold, "the strong one works");
+  provider.hold(); provider.hold = undefined; provider.refused = undefined;
+  const first = (await alone).events.find((event) => event.step).step;
+  assert.deepEqual([first.tool, first.result, first.ok], ["ask_helpers", "", false]);
+  provider.script = [{ ...say("x".repeat(400)), usage: { input_tokens: 0, output_tokens: 1000 } }, { ...say("y".repeat(200)), hold: true }];
+  const counted = anna.talk(await anna.chat(), HARD);
+  await until(() => provider.hold, "the strong one writes");
+  const [line] = await until(async () => { const all = (await anna.get("/lukas/limits")).data.running; return all[0]?.outputTokens >= 150 && all; }, "both are counted");
+  assert.equal(line.outputTokens, 150, "about four letters for one token");
+  assert.ok(line.usd > 0);
+  provider.hold(); provider.hold = undefined;
+  await counted;
+});
+
+test("the strong part ends in the middle of the work: the small model finishes with the usual tools", async () => {
+  const anna = await pro("mittendrin@example.com");
+  provider.calls.length = 0;
+  provider.script = [say("NOTHING"), { ...call("save_memory", { fact: "Mag Tee" }), hold: true }, say("Fertig.")];
+  const talk = anna.talk(await anna.chat(), HARD);
+  await until(() => provider.hold, "the strong one works");
+  // More than what is left, because the estimate of the running call comes back when it ends.
+  await spend(anna, (await left(anna)).strong + 1_500_000, "strong");
+  provider.hold(); provider.hold = undefined;
+  assert.equal((await talk).answer, "Fertig.");
+  assert.deepEqual(provider.calls.map((request) => request.model), ["gpt-6-luna", "gpt-6.3-astra", "gpt-6-luna"]);
+  const offered = JSON.stringify(provider.calls[2].tools);
+  assert.ok(offered.includes("web_search") && !offered.includes("ask_helpers"), "it searches itself");
+  assert.equal(provider.calls[2].max_output_tokens, 10_000);
 });
 
 test("a helper opens only what stood somewhere, and stops with the answer", async () => {
