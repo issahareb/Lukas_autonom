@@ -276,11 +276,19 @@ import Testing
         #expect(card.today.unpriced == 1 && UsageToday.clock(card.now.timeIntervalSince(card.running[0].startedAt)) == "0:54")
     }
 
-    @Test func sessionAndWeekOfASubscription() throws {
-        let card = try card(#"{\#(now),"plan":{"name":"Pro","session":{"leftPercent":72,"resetsAt":"2026-12-29T12:30:00.000Z","seconds":18000},"week":{"leftPercent":1,"resetsAt":"2026-12-28T10:00:00.000Z","seconds":604800}},"credits":[],\#(today),"running":[]}"#)
+    @Test func dayAndWeekWithoutASubscription() throws {
+        let card = try card(#"{\#(now),"plan":{"name":"Free","session":{"leftPercent":72,"resetsAt":"2026-12-29T12:30:00.000Z","seconds":18000},"week":{"leftPercent":1,"resetsAt":"2026-12-28T10:00:00.000Z","seconds":604800}},"credits":[],\#(today),"running":[]}"#)
         let plan = try #require(card.plan)
-        #expect(plan.session.timeLeft(at: card.now) == 0.5)
-        #expect(plan.week.timeLeft(at: card.now) == 0, "a window that is over has no time left")
+        #expect(plan.session?.timeLeft(at: card.now) == 0.5 && plan.month == nil)
+        #expect(plan.week?.timeLeft(at: card.now) == 0, "a window that is over has no time left")
+    }
+
+    @Test func monthOfASubscription() throws {
+        let card = try card(#"{\#(now),"plan":{"name":"Pro","month":{"leftPercent":41.5,"resetsAt":"2027-01-08T10:00:00.000Z","seconds":1728000,"lastsUntil":"2027-01-03T10:00:00.000Z"},"searches":{"left":212,"total":300},"saving":false},"credits":[],\#(today),"running":[]}"#)
+        let plan = try #require(card.plan), month = try #require(plan.month)
+        #expect(plan.session == nil && plan.week == nil && plan.saving == false)
+        #expect(month.window.timeLeft(at: card.now) == 0.5 && month.window.leftPercent == 41.5)
+        #expect(plan.searches == .init(left: 212, total: 300) && month.lastsUntil.map { $0 < month.resetsAt } == true)
     }
 
     @Test(arguments: [("12,50", 12.5), ("25", 25), (" 7.5 ", 7.5), ("", nil), ("-1", nil), ("1.234,56", nil), ("viel", nil)] as [(String, Double?)])

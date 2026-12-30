@@ -63,7 +63,7 @@ struct HostedServer {
         #expect(offer.plan(of: "digital.hareb.lukas.pro.year")?.title == "Pro")
         #expect(offer.plan(of: "something.else") == nil)
         #expect(offer.plans[1].factor > 1 && offer.plans[1].storage > offer.plans[0].storage && offer.plans[2].atOnce > offer.plans[0].atOnce)
-        #expect(offer.plans[0].jobs == 0 && offer.plans[1].jobs == 10)
+        #expect(offer.plans[0].jobs == 0 && offer.plans[1].jobs == 10 && offer.plans.map(\.searches) == [0, 300, 500])
         #expect(offer.plans.allSatisfy { $0.computer == false }, "no computers are connected to this test service")
         #expect(try await service().nonce().count > 20)
     }
@@ -102,7 +102,7 @@ struct HostedServer {
         #expect(chat.messages.last?.tip?.contains("Pro") == true)
 
         let usage = try #require(try await lukas.usage(since: Calendar.current.startOfDay(for: .now)))
-        #expect(usage.plan?.name == "Free" && usage.credits.isEmpty)
+        #expect(usage.plan?.name == "Free" && usage.plan?.week != nil && usage.plan?.month == nil && usage.credits.isEmpty)
         #expect(try await lukas.notices().isEmpty)
         #expect(try await lukas.approvals(conversation: nil).isEmpty)
         #expect(try await mine.facts().isEmpty)

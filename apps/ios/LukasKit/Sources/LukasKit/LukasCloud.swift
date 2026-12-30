@@ -27,7 +27,6 @@ public final class LukasCloud: Sendable {
             public var products: [String]
             /// How much more than Free.
             public var factor: Int
-            public var sessionHours: Double
             /// Answers at the same time, bytes of all files and of the files of one message.
             public var atOnce: Int
             public var storage: Int
@@ -36,9 +35,11 @@ public final class LukasCloud: Sendable {
             public var jobs: Int?
             /// A computer of his own for this person.
             public var computer: Bool?
+            /// Web searches in a month.
+            public var searches: Int?
             public var id: String { name }
-            public init(name: String, title: String, products: [String], factor: Int, sessionHours: Double, atOnce: Int, storage: Int, messageFiles: Int) {
-                (self.name, self.title, self.products, self.factor, self.sessionHours) = (name, title, products, factor, sessionHours)
+            public init(name: String, title: String, products: [String], factor: Int, atOnce: Int, storage: Int, messageFiles: Int) {
+                (self.name, self.title, self.products, self.factor) = (name, title, products, factor)
                 (self.atOnce, self.storage, self.messageFiles) = (atOnce, storage, messageFiles)
             }
         }
@@ -114,7 +115,7 @@ public final class LukasCloud: Sendable {
         public var days: [Int]
         public var nextAt: Date?
         public var lastAt: Date?
-        /// Why it did not run the last time: "failed", "budget", "plan" or "asleep". Empty: all is well.
+        /// Why it did not run the last time: "failed", "missed", "budget", "plan", "asleep" or "paused". Empty: all is well.
         public var state: String
         /// Results that nobody has opened yet.
         public var news: Int
@@ -230,6 +231,8 @@ public final class LukasCloud: Sendable {
     // MARK: What he does on his own
 
     public func jobs() async throws -> [Job] { try await line.get("/cloud/jobs") }
+    /// Switches a job on again that was planned before jobs got their safeguards.
+    public func resume(job: Int) async throws { _ = try await line.call("POST", "/cloud/jobs/\(job)/resume") }
     public func delete(job: Int) async throws { _ = try await line.call("DELETE", "/cloud/jobs/\(job)") }
 
     // MARK: What he remembers

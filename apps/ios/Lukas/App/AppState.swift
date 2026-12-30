@@ -303,6 +303,10 @@ final class AppState {
         try await cloud?.delete(job: job.id)
         withAnimation(.snappy) { jobs.removeAll { $0.id == job.id } }
     }
+    func resume(_ job: LukasCloud.Job) async throws {
+        try await cloud?.resume(job: job.id)
+        try await loadJobs()
+    }
     /// The result lies in a conversation of its own. Opening it is seeing it.
     func open(_ job: LukasCloud.Job) {
         guard let conversation = job.conversationId else { return }

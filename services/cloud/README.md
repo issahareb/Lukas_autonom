@@ -12,7 +12,8 @@ somebody wants remembered and, in the paid plans, work on a computer of its own.
 | | Free | Pro | Max |
 | --- | --- | --- | --- |
 | Models | Own servers and one small hosted model | Chosen for each task, premium models for demanding ones | Same as Pro |
-| Use | A small share per day and week, about 26 to 60 questions a week | 20 times Free | 36 times Free |
+| Use | A small share per day and week, about 26 to 60 questions a week | A month of 13 times Free, without locks by the hour or the week | A month of 26 times Free, the same way |
+| Web searches | Part of the share | 300 a month | 500 a month |
 | Files | 50 MB | 1 GB | 5 GB |
 | Jobs at fixed times | none | 10 | 25 |
 | A computer of its own | no | yes | yes |
@@ -34,19 +35,24 @@ the others with a tool.
 
 ## Work at fixed times
 
-The operator switches this on with `LUKAS_CLOUD_JOBS=on`. Leave it off for now: when the service crashes at
-the wrong moment, a job can run and be paid for twice.
+The operator switches this on with `LUKAS_CLOUD_JOBS=on`.
 
 In Pro and Max, somebody can write "Look for news about my industry every morning at seven". Lukas plans the
 job, runs it on the server while the app is closed and puts the result into a conversation of its own. The
 app shows all jobs above the memories, with new results, and deletes them with one tap.
 
-- A job runs at most once a day, and it can only search, read and remember, like every conversation.
-- Jobs have their own part of the week: 0.75 USD in Pro, 1.35 USD in Max. It is contained in the limits of
-  the plan. When it is used up, the jobs pause and say so; questions go on.
+- A job runs at most once a day, and it can only search, read and remember. It has no computer and forgets nothing.
+- **One appointment, one result.** The database takes each appointment of a job once. Whoever works on it holds
+  it under a number of its own, also with several instances of the service, and a late result is thrown away.
+  The result and the next appointment are kept together or not at all.
+- What the service slept through is made up for within six hours. After that it is left out, and the app says so.
+  An hour that the clock skips runs at the next one, an hour that comes twice runs once.
+- Jobs may use at most 3 USD of the month in Pro and 6 USD in Max. When that is gone, they pause and say so;
+  questions go on. All instances together do four jobs at a time.
+- Jobs that were planned before these rules rest until their owner switches each of them on in the app.
 - The small model does the work, a stronger one only when the task is demanding.
 - After a failure Lukas tries twice more. A job whose last 14 results nobody opened pauses until somebody looks.
-- The emergency stop holds jobs too. A web page cannot plan or delete one.
+- The emergency stop holds jobs too, in every instance, up to the moment before a result is kept. A web page cannot plan or delete one.
 
 The app asks the server now and then whether a result is there, and iOS decides when. The notification can
 therefore come later than the result.
@@ -105,7 +111,7 @@ subscription can be restored.
 
 ## Run it
 
-You need PostgreSQL 14 or newer and at least one way to sign in. The service creates its tables in a
+You need PostgreSQL 15 or newer and at least one way to sign in. The service creates its tables in a
 schema of its own, `cloud`, so it can share a database server.
 
 ```sh
@@ -126,7 +132,7 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | for hosted models | Key of the model provider. Give it a spending limit there as well |
 | `LUKAS_FAST_SERVERS`, `LUKAS_FAST_SERVER_KEYS` | no | [Own model servers](../../docs/local-models.md). They answer everyday questions of the Free plan first |
 | `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
-| `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `5`. Then own servers go on alone |
+| `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `0.5`. Then own servers go on alone |
 | `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
 | `LUKAS_CLOUD_JOBS` | no | `on` switches work at fixed times on. Off by default |
 | `LUKAS_CLOUD_OWNERS` | no | E-mail addresses that may invite others: `name@example.com`. They count only once a code or a sign-in has proven them |
@@ -153,8 +159,10 @@ In App Store Connect, create the four subscriptions `digital.hareb.lukas.pro.mon
   has an account, a code goes to that address first.
 - **A purchase counts only with Apple's signature**, for this app, and for one account.
 - **An invitation is a key.** It is shown once, works once and is never logged or listed.
-- **Money has a ceiling everywhere:** per session, per week, per answer, and per day for all free
-  accounts together.
+- **Money has a ceiling everywhere:** per month in the paid plans, per day and week in Free, per answer, and
+  per day for all free accounts together. It is taken before a request is sent, never only afterwards.
+- **Nothing points to somebody else.** The database itself refuses a job, a file or a message that would belong
+  to the conversation of another account.
 - **Web pages and documents give no orders.** After foreign text, Lukas remembers nothing and opens
   only addresses that really appeared.
 

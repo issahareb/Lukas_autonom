@@ -3,7 +3,7 @@
 import Foundation
 
 /// What is left, what today cost and what is running now.
-/// With an own API key the balance is the limit, with a subscription a session and a week.
+/// With an own API key the balance is the limit, without a subscription a day and a week, with one a month.
 public struct UsageToday: Decodable, Equatable, Sendable {
     public struct Window: Decodable, Equatable, Sendable {
         public var leftPercent: Double
@@ -12,7 +12,25 @@ public struct UsageToday: Decodable, Equatable, Sendable {
         /// How much of the time is left, 0 to 1. A bar behind this mark runs out early.
         public func timeLeft(at now: Date) -> Double { seconds > 0 ? min(1, max(0, resetsAt.timeIntervalSince(now) / seconds)) : 0 }
     }
-    public struct Plan: Decodable, Equatable, Sendable { public var name: String; public var session: Window; public var week: Window }
+    /// What is left of the month for demanding work.
+    public struct Month: Decodable, Equatable, Sendable {
+        public var leftPercent: Double
+        public var resetsAt: Date
+        public var seconds: Double
+        /// Set when it runs out before the month is over, at the pace so far.
+        public var lastsUntil: Date?
+        public var window: Window { Window(leftPercent: leftPercent, resetsAt: resetsAt, seconds: seconds) }
+    }
+    public struct Searches: Decodable, Equatable, Sendable { public var left: Int; public var total: Int }
+    public struct Plan: Decodable, Equatable, Sendable {
+        public var name: String
+        public var session: Window?
+        public var week: Window?
+        public var month: Month?
+        public var searches: Searches?
+        /// The month is used up. Short answers go on.
+        public var saving: Bool?
+    }
     public struct Credit: Decodable, Equatable, Identifiable, Sendable {
         public enum Basis: String, Decodable, Sendable { case provider, entered }
         public var id: String

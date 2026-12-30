@@ -17,7 +17,7 @@ struct MemoryView: View {
                     if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }
                     if !app.jobs.isEmpty {
                         heading(t("Jobs", "Aufträge"))
-                        ForEach(app.jobs) { job in JobCard(job: job) { delete(job) } }
+                        ForEach(app.jobs) { job in JobCard(job: job, resume: { resume(job) }) { delete(job) } }
                     } else if !facts.isEmpty { firstJob.padding(.bottom, 10) }
                     if !facts.isEmpty {
                         if !app.jobs.isEmpty { heading(t("What I remember", "Das habe ich mir gemerkt")).padding(.top, 14) }
@@ -102,6 +102,12 @@ struct MemoryView: View {
         catch { problem = SignInChoices.explain(error) }
     }
 
+    private func resume(_ job: LukasCloud.Job) {
+        Task {
+            do { try await app.resume(job) } catch { problem = SignInChoices.explain(error) }
+        }
+    }
+
     private func delete(_ job: LukasCloud.Job) {
         Task {
             do { try await app.delete(job) } catch { problem = SignInChoices.explain(error) }
@@ -121,10 +127,22 @@ struct MemoryView: View {
 private struct JobCard: View {
     @Environment(AppState.self) private var app
     let job: LukasCloud.Job
+    let resume: () -> Void
     let delete: () -> Void
     @State private var asks = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            card
+            if job.state == "paused" {
+                Button(t("Switch on again", "Wieder einschalten"), action: resume).buttonStyle(.quietWide)
+                    .accessibilityLabel(t("Switch on again: \(job.title)", "Wieder einschalten: \(job.title)")).accessibilityIdentifier("resume-job")
+            }
+        }
+        .padding(18).cardSurface()
+    }
+
+    private var card: some View {
         HStack(alignment: .top, spacing: 12) {
             if job.conversationId == nil { about } else {
                 Button { app.open(job) } label: { about.contentShape(.rect) }.buttonStyle(.plain)
@@ -137,7 +155,6 @@ private struct JobCard: View {
                     Button(t("Delete", "Löschen"), role: .destructive, action: delete).accessibilityIdentifier("delete-job-now")
                 } message: { Text(t("Lukas stops doing it. The results so far stay in your conversations.", "Lukas erledigt ihn dann nicht mehr. Die bisherigen Ergebnisse bleiben in deinen Gesprächen.")) }
         }
-        .padding(18).cardSurface()
     }
 
     private var about: some View {
@@ -162,7 +179,9 @@ private struct JobCard: View {
     private var note: String? {
         switch job.state {
         case "failed": t("The last time it did not work.", "Beim letzten Mal hat es nicht geklappt.")
-        case "budget": t("Paused: this week's share for jobs is used up.", "Pausiert: Der Anteil für Aufträge ist für diese Woche aufgebraucht.")
+        case "missed": t("Left out the last time, because Lukas could not be reached for a while.", "Beim letzten Mal ausgelassen, weil Lukas eine Weile nicht erreichbar war.")
+        case "paused": t("Paused. Check it, then switch it on again.", "Pausiert. Prüfe ihn und schalte ihn dann wieder ein.")
+        case "budget": t("Paused: this month's share for jobs is used up.", "Pausiert: Der Anteil für Aufträge ist für diesen Monat aufgebraucht.")
         case "plan": t("Paused: jobs come with Pro.", "Pausiert: Aufträge gehören zu Pro.")
         case "asleep": t("Paused, because the last results were not opened. Open them and it goes on.", "Pausiert, weil die letzten Ergebnisse nicht geöffnet wurden. Öffne sie, dann geht es weiter.")
         default: job.nextAt == nil ? t("Done", "Erledigt") : nil

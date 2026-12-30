@@ -180,6 +180,8 @@ public struct FrontierCard: Codable, Equatable, Identifiable, Sendable {
     public var status: String
     public var bis: Date
     public var modell: String?
+    /// How much of the month it will probably take, in percent. Only with a subscription.
+    public var anteil: Int?
 
     public var isOpen: Bool { status == "offen" || status == "weiter" }
 }

@@ -279,6 +279,9 @@ struct FrontierCardView: View {
                  : t("A stronger model would be more thorough and cost more. May I use it for this task? Without an answer I continue with \(card.bisher).",
                      "Ein stärkeres Modell wäre gründlicher und kostet mehr. Darf ich es für diese Aufgabe nehmen? Ohne Antwort mache ich mit \(card.bisher) weiter."))
                 .font(.subheadline).foregroundStyle(.muted)
+            if let share = card.anteil {
+                Text(t("It will probably take about \(share) % of your month.", "Es braucht voraussichtlich etwa \(share) % deines Monatskontingents.")).font(.subheadline.weight(.semibold))
+            }
             VStack(spacing: 9) {
                 ForEach(card.modelle, id: \.spec) { model in
                     Button(card.modelle.count == 1 ? t("Allow for this task", "Für diese Aufgabe erlauben") : t("Allow \(model.name)", "\(model.name) erlauben")) { decide(true, model.spec) }
