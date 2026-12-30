@@ -62,12 +62,23 @@ public actor DemoLukas: LukasService {
         LukasStatus(mood: t("konzentriert", "focused"), energy: t("hoch", "high"),
                     obsession: t("die Beiträge dieser Woche", "this week's posts"),
                     note: t("Drei Dinge brauchen noch dein Ja, der Rest läuft.", "Three things still need your yes. The rest is on track."),
-                    lastActive: .now, activeGoalsCount: 3, memoriesCount: 128)
+                    lastActive: .now, activeGoalsCount: 3, memoriesCount: Brain.demo(german: german).nodes.count { $0.kind == "erinnerung" })
     }
     public func waiting() async throws -> Waiting {
         Waiting(gesamt: .init(meldungen: messages.filter(\.isOpen).count, freigaben: requests.filter(\.isOpen).count))
     }
+    public func brain() async throws -> Brain { Brain.demo(german: german) }
     public func providers() async throws -> [AIProvider] { [] }
+    /// The demo has no server. What is said there comes from `DemoVoice`.
+    public func openVoice(_ sdp: String) async throws -> VoiceConnection { VoiceConnection(sdp: "", sessionId: "demo", closeToken: "") }
+    public func closeVoice(_ connection: VoiceConnection) async {}
+    public func models() async throws -> [ModelProvider] {
+        [ModelProvider(id: "demo", name: "Demo", models: [
+            .init(id: "demo:small", name: t("Schnelles Modell", "Fast model"), depths: []),
+            .init(id: "demo:large", name: t("Großes Modell", "Large model"), depths: [.low, .medium, .high]),
+            .init(id: "demo:frontier", name: t("Stärkstes Modell", "Strongest model"), depths: ThinkingDepth.allCases),
+        ])]
+    }
     public func usage(since midnight: Date) async throws -> UsageToday? {
         UsageToday(now: .now, plan: nil,
                    credits: [.init(id: "openai", name: "OpenAI", leftUsd: balance - 1.67, leftPercent: (100 * (balance - 1.67) / balance).rounded(.down), totalUsd: balance,
@@ -141,7 +152,7 @@ public actor DemoLukas: LukasService {
         }
         yield(.saved(messageId: question))
         yield(.round)
-        yield(.model(name: "demo", ownServer: false))
+        yield(.model(name: message.choice.model ?? "demo:large", depth: message.choice.model == "demo:small" ? nil : message.choice.depth ?? .medium, ownServer: false))
         history[id] = []
         var answer: String
         let lower = message.text.lowercased().replacingOccurrences(of: "-", with: " ")

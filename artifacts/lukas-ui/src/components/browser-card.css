@@ -5,7 +5,7 @@
 .browser-kopf { display: flex; align-items: center; gap: 11px; padding: 2px 4px 12px; }
 .browser-kopf h3 { margin: 0; font-size: 15px; font-weight: 650; line-height: 1.35; letter-spacing: -.01em; color: var(--hd-ink); }
 .browser-kopf p { margin: 3px 0 0; font-size: 14px; line-height: 1.5; color: var(--hd-muted); overflow-wrap: anywhere; }
-.browser-zeichen { display: grid; place-items: center; flex-shrink: 0; align-self: flex-start; width: 40px; height: 40px; border-radius: 14px; background: var(--hd-visor); color: var(--hd-lime); }
+.browser-zeichen { display: grid; place-items: center; flex-shrink: 0; align-self: flex-start; width: 40px; height: 40px; border-radius: 14px; background: var(--hd-visor); color: var(--hd-glow); }
 .browser-zeichen svg { width: 19px; height: 19px; }
 .browser-punkt { flex-shrink: 0; width: 9px; height: 9px; border-radius: 9px; background: var(--hd-line-strong); }
 .browser-punkt[data-live] { background: var(--ok); animation: browser-puls 1.8s ease-out infinite; }
@@ -32,7 +32,7 @@
 .browser-leiste form { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 13px; border-radius: 13px; background: #ffffff12; color: var(--hd-visor-muted); }
 .browser-leiste form svg { flex-shrink: 0; width: 13px; height: 13px; }
 .browser-leiste form input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 16px; color: var(--hd-visor-ink); text-overflow: ellipsis; }
-.browser-buehne :is(.browser-leiste form:focus-within, .browser-tasten form:focus-within, select:focus-visible) { box-shadow: 0 0 0 2px var(--hd-lime); }
+.browser-buehne :is(.browser-leiste form:focus-within, .browser-tasten form:focus-within, select:focus-visible) { box-shadow: 0 0 0 2px var(--hd-glow); }
 .browser-hinweis { display: flex; align-items: center; gap: 11px; padding: 2px 16px 11px; }
 .browser-hinweis h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 .browser-hinweis p { margin: 1px 0 0; font-size: 12px; line-height: 1.4; color: var(--hd-visor-muted); }
@@ -40,11 +40,11 @@
 .browser-lukas > * { width: 100%; height: 100%; }
 
 .browser-flaeche { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #fff; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; cursor: default; }
-.browser-flaeche:focus-visible { box-shadow: 0 0 0 2px var(--hd-lime); }
+.browser-flaeche:focus-visible { box-shadow: 0 0 0 2px var(--hd-glow); }
 .browser-flaeche img { display: block; width: 100%; height: auto; pointer-events: none; transition: transform .2s; }
 .browser-laedt { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: var(--hd-visor); color: var(--hd-visor-muted); font-size: 14px; }
-.browser-laedt svg { width: 24px; height: 24px; color: var(--hd-lime); animation: spin 1s linear infinite; }
-.browser-tipp { position: absolute; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; border: 3px solid var(--hd-lime); box-shadow: 0 0 0 1px #1a1c1866; pointer-events: none; animation: browser-tipp .5s ease-out forwards; }
+.browser-laedt svg { width: 24px; height: 24px; color: var(--hd-glow); animation: spin 1s linear infinite; }
+.browser-tipp { position: absolute; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; border: 3px solid var(--hd-glow); box-shadow: 0 0 0 1px #1a1c1866; pointer-events: none; animation: browser-tipp .5s ease-out forwards; }
 @keyframes browser-tipp { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
 .browser-pause { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; background: #11120fd9; color: #f3f4ec; }
 .browser-pause p { margin: 0; max-width: 32ch; font-size: 15px; line-height: 1.5; }
@@ -56,7 +56,7 @@
 .browser-tasten[data-feld] form { background: #ffffff1f; }
 .browser-tasten form input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 16px; color: inherit; }
 .browser-tasten form input::placeholder { color: var(--hd-visor-muted); opacity: 1; }
-.browser-tasten form button { display: grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 12px; background: var(--hd-lime); color: var(--on-lime); }
+.browser-tasten form button { display: grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 12px; background: var(--hd-action); color: var(--on-action); }
 .browser-tasten > .browser-enter { display: flex; align-items: center; justify-content: center; gap: 7px; width: auto; padding: 0 13px; font-size: 14px; font-weight: 600; }
 @media (max-width: 520px) { .browser-fuss { flex-direction: column-reverse; align-items: stretch; gap: 10px; } .browser-fuss p { padding: 0 4px; } .browser-bild :is(img, .browser-leer) { aspect-ratio: 16 / 10; } .browser-neu { display: none !important; } .browser-tasten > .browser-enter { font-size: 0; gap: 0; } }
 @media (min-width: 900px) {

@@ -19,7 +19,7 @@ struct TodayCard: View {
     private static let tile = Color(red: 0.110, green: 0.114, blue: 0.094)
     private static let text = Color(red: 0.953, green: 0.949, blue: 0.918)
     private static let quiet = Color(red: 0.675, green: 0.678, blue: 0.635)
-    private static let green = Color(red: 0.824, green: 0.953, blue: 0.435)
+    private static let glow = Color(red: 0.663, green: 0.769, blue: 1)
     private static let red = Color(red: 1, green: 0.561, blue: 0.478)
 
     var body: some View {
@@ -48,10 +48,10 @@ struct TodayCard: View {
     @ViewBuilder private var left: some View {
         tile("key", usage.plan == nil ? t("Balance", "Guthaben") : "Lukas", badge: usage.plan?.name) {
             if let plan = usage.plan {
-                window(t("Session", "Sitzung"), plan.session)
+                window(plan.session.seconds >= 86_400 ? t("Today", "Heute") : t("Session", "Sitzung"), plan.session)
                 window(t("Week", "Woche"), plan.week)
                 if let upgrade {
-                    Button(t("More with Pro", "Mehr mit Pro"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.green).buttonStyle(.plain)
+                    Button(t("More with Pro", "Mehr mit Pro"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.glow).buttonStyle(.plain)
                         .frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("more-with-pro")
                 }
             } else if usage.credits.isEmpty {
@@ -81,7 +81,7 @@ struct TodayCard: View {
         }
         if credit.basis != .provider {
             Button(credit.basis == nil ? t("Enter balance", "Guthaben eintragen") : t("Balance topped up?", "Guthaben aufgeladen?")) { amount = ""; asksFor = credit }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(Self.green).buttonStyle(.plain)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Self.glow).buttonStyle(.plain)
                 .frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8)
         }
     }
@@ -111,7 +111,7 @@ struct TodayCard: View {
                         Text(source(job.source)).font(.subheadline.weight(.semibold))
                         Spacer()
                         Text(UsageToday.clock(usage.now.timeIntervalSince(job.startedAt) + date.timeIntervalSince(arrived)))
-                            .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Self.green)
+                            .font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(Self.glow)
                     }
                     let facts = [job.model, job.outputTokens > 0 ? t("\(tokens(job.outputTokens)) written", "\(tokens(job.outputTokens)) geschrieben") : nil, job.usd > 0 ? money(job.usd) : nil]
                         .compactMap(\.self).joined(separator: " · ")
@@ -127,12 +127,12 @@ struct TodayCard: View {
     private func tile(_ symbol: String, _ title: String, badge: String? = nil, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: symbol).foregroundStyle(Self.green).accessibilityHidden(true)
+                Image(systemName: symbol).foregroundStyle(Self.glow).accessibilityHidden(true)
                 Text(title)
                 Spacer(minLength: 0)
                 if let badge {
-                    Text(badge).font(.caption.weight(.semibold)).foregroundStyle(Self.green)
-                        .padding(.horizontal, 9).padding(.vertical, 3).background(Self.green.opacity(0.15), in: .capsule)
+                    Text(badge).font(.caption.weight(.semibold)).foregroundStyle(Self.glow)
+                        .padding(.horizontal, 9).padding(.vertical, 3).background(Self.glow.opacity(0.15), in: .capsule)
                 }
             }
             .font(.subheadline.weight(.semibold))
@@ -164,7 +164,7 @@ struct TodayCard: View {
         GeometryReader { space in
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.13))
-                Capsule().fill(percent < 10 && height > 5 ? Self.red : Self.green).frame(width: max(percent > 0 ? height : 0, space.size.width * min(1, percent / 100)))
+                Capsule().fill(percent < 10 && height > 5 ? Self.red : Self.glow).frame(width: max(percent > 0 ? height : 0, space.size.width * min(1, percent / 100)))
                 if let mark { Rectangle().fill(.white).frame(width: 2).offset(x: (space.size.width - 2) * mark) }
             }
         }

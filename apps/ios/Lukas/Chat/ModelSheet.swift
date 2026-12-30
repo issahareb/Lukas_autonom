@@ -1,0 +1,148 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import LukasKit
+import SwiftUI
+
+extension ThinkingDepth {
+    var name: String {
+        switch self {
+        case .low: t("Low", "Niedrig")
+        case .medium: t("Medium", "Mittel")
+        case .high: t("High", "Hoch")
+        case .xhigh: t("Very high", "Sehr hoch")
+        case .max: t("Maximum", "Maximum")
+        }
+    }
+    var hint: String {
+        switch self {
+        case .low: t("Fast and inexpensive.", "Schnell und günstig.")
+        case .medium: t("Balanced for everyday work.", "Ausgewogen für den Alltag.")
+        case .high: t("For difficult tasks.", "Für schwierige Aufgaben.")
+        case .xhigh: t("Takes noticeably longer and costs more.", "Dauert spürbar länger und kostet mehr.")
+        case .max: t("The most thorough, slowest and most expensive.", "Am gründlichsten, langsamsten und teuersten.")
+        }
+    }
+}
+
+/// Which model answers and how long it thinks. "Auto" leaves both to Lukas.
+struct ModelSheet: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let chat: ChatModel
+    @State private var providers: [ModelProvider]?
+    @State private var problem: String?
+    @State private var search = ""
+    @Namespace private var space
+    /// A provider with hundreds of models must not make the page slow.
+    private static let perProvider = 40
+
+    private var choice: ModelChoice { app.choice }
+    private var all: [ModelProvider] { providers ?? [] }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    depth
+                    Text(t("Model", "Modell")).font(.headline).padding(.top, 14).accessibilityAddTraits(.isHeader)
+                    row(nil, t("Auto", "Auto"), t("Lukas picks the best connected model for each task", "Lukas nimmt für jede Aufgabe das beste verbundene Modell"), "sparkles")
+                    if all.reduce(0, { $0 + $1.models.count }) > 8 { searchField }
+                    if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }
+                    else if providers == nil { ProgressView().frame(maxWidth: .infinity).padding(24) }
+                    else if all.allSatisfy(\.models.isEmpty) {
+                        Text(t("Connect an AI provider in the dashboard to choose a model here.", "Verbinde im Dashboard einen KI-Anbieter, um hier ein Modell zu wählen.")).font(.subheadline).foregroundStyle(.muted)
+                    }
+                    ForEach(all.matching(search)) { provider in
+                        Text(provider.name).font(.footnote.weight(.semibold)).foregroundStyle(.muted).padding(.top, 8)
+                        ForEach(provider.models.prefix(Self.perProvider)) { model in
+                            row(model.id, model.name, model.depths.last.map { t("Thinking depth up to \($0.name)", "Denktiefe bis \($0.name)") } ?? t("No adjustable thinking depth", "Keine einstellbare Denktiefe"), "brain")
+                        }
+                        if provider.models.count > Self.perProvider {
+                            Text(t("\(provider.models.count - Self.perProvider) more. Search to find them.", "\(provider.models.count - Self.perProvider) weitere. Über die Suche findest du sie.")).font(.footnote).foregroundStyle(.muted)
+                        }
+                    }
+                }
+                .padding(18)
+            }
+            .background(Color.paper).foregroundStyle(.ink)
+            .navigationTitle(t("How Lukas thinks", "So denkt Lukas")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(t("Done", "Fertig")) { dismiss() }.accessibilityIdentifier("close-models") } }
+        }
+        .presentationDetents([.medium, .large]).presentationBackground(Color.paper).presentationCornerRadius(36)
+        .task { await load() }
+        .sensoryFeedback(.selection, trigger: choice)
+    }
+
+    private func load() async {
+        problem = nil
+        do { let found = try await chat.service.models(); withAnimation(.smooth(duration: 0.3)) { providers = found } }
+        catch is CancellationError {}
+        catch { problem = t("The models could not be loaded.", "Die Modelle ließen sich nicht laden.") }
+    }
+
+    private func choose(_ new: ModelChoice) { withAnimation(.bouncy(duration: 0.4, extraBounce: 0.05)) { app.choice = new } }
+
+    private var depth: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(t("Thinking depth", "Denktiefe")).font(.headline).accessibilityAddTraits(.isHeader)
+            let depths = all.depths(for: choice.model)
+            if depths.isEmpty {
+                Text(t("This model has no adjustable thinking depth.", "Dieses Modell hat keine einstellbare Denktiefe.")).font(.subheadline).foregroundStyle(.muted)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        step(nil, "Auto")
+                        ForEach(depths, id: \.self) { step($0, $0.name) }
+                    }
+                    .padding(5).background(Color.sunken, in: .capsule)
+                }
+                .scrollClipDisabled()
+                Text(choice.depth?.hint ?? t("Lukas decides by task: brief for quick questions, deep for hard ones.", "Lukas entscheidet je Aufgabe: kurz bei schnellen Fragen, gründlich bei schweren."))
+                    .font(.footnote).foregroundStyle(.muted).contentTransition(.opacity)
+            }
+            if let used = chat.lastUsed {
+                let name = all.model(used.model)?.name ?? ModelChoice.shortName(used.model)
+                let place: String? = used.ownServer ? t("on your own server", "auf deinem eigenen Server") : nil
+                let parts: [String?] = [t("Last used: ", "Zuletzt benutzt: ") + name, used.depth?.name, place]
+                Text(parts.compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote).foregroundStyle(.muted)
+            }
+        }
+    }
+
+    private func step(_ depth: ThinkingDepth?, _ name: String) -> some View {
+        let isChosen = choice.depth == depth
+        return Button { choose(ModelChoice(model: choice.model, depth: depth)) } label: {
+            Text(name).font(.subheadline.weight(isChosen ? .bold : .medium)).foregroundStyle(isChosen ? Color.onGlow : .ink)
+                .padding(.horizontal, 15).frame(minHeight: 44)
+                .background { if isChosen { Capsule().fill(Color.glow).matchedGeometryEffect(id: "depth", in: space) } }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : []).accessibilityIdentifier("depth-\(depth?.rawValue ?? "auto")")
+    }
+
+    private func row(_ spec: String?, _ name: String, _ hint: String, _ symbol: String) -> some View {
+        let isChosen = choice.model == spec
+        return Button { choose(all.choosing(spec, in: choice)) } label: {
+            HStack(spacing: 13) {
+                RowSymbol(name: symbol, color: isChosen ? .onGlow : .glowText, surface: isChosen ? .glow : .glowSoft)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
+                    Text(hint).font(.caption).foregroundStyle(.muted).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+                if isChosen { Image(systemName: "checkmark").font(.subheadline.weight(.bold)).foregroundStyle(.glowText).transition(.scale.combined(with: .opacity)) }
+            }
+            .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 9).cardSurface(26).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.muted)
+            TextField(t("Search models", "Modelle suchen"), text: $search).autocorrectionDisabled().textInputAutocapitalization(.never)
+        }
+        .padding(.horizontal, 15).frame(minHeight: 46).background(Color.sunken, in: .capsule)
+    }
+}

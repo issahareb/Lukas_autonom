@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   id uuid PRIMARY KEY, name text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '',
   stopped_at timestamptz, stop_reason text NOT NULL DEFAULT '',
   session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz, ADD COLUMN IF NOT EXISTS guest_left int;
 CREATE TABLE IF NOT EXISTS identities (
   provider text NOT NULL CHECK (provider IN ('apple','google','email')), subject text NOT NULL,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
@@ -52,12 +53,33 @@ CREATE INDEX IF NOT EXISTS facts_account ON facts(account_id);
 CREATE TABLE IF NOT EXISTS charges (
   id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, at timestamptz NOT NULL DEFAULT now(),
   plan text NOT NULL, model text NOT NULL, micros bigint NOT NULL, paid boolean NOT NULL, input int NOT NULL, cached int NOT NULL, output int NOT NULL);
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS background boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS charges_account ON charges(account_id, at);
 CREATE INDEX IF NOT EXISTS charges_free ON charges(at) WHERE plan='free' AND paid;
 CREATE TABLE IF NOT EXISTS purchases (
   original_id text PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, product text NOT NULL, plan text NOT NULL,
   environment text NOT NULL, expires_at timestamptz NOT NULL, revoked_at timestamptz, renews boolean, signed_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS purchases_account ON purchases(account_id);
+CREATE TABLE IF NOT EXISTS invites (
+  id serial PRIMARY KEY, digest text NOT NULL UNIQUE, note text NOT NULL, plan text NOT NULL, days int NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, revoked_at timestamptz,
+  redeemed_at timestamptz, ends_at timestamptz, account_id uuid REFERENCES accounts ON DELETE SET NULL);
+CREATE INDEX IF NOT EXISTS invites_account ON invites(account_id);
+CREATE TABLE IF NOT EXISTS jobs (
+  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  title text NOT NULL, instruction text NOT NULL, conversation_id int REFERENCES conversations ON DELETE SET NULL,
+  at text NOT NULL, days int[] NOT NULL, zone text NOT NULL, language text NOT NULL, next_at timestamptz, last_at timestamptz,
+  state text NOT NULL DEFAULT '', unread int NOT NULL DEFAULT 0, failures int NOT NULL DEFAULT 0, claimed_until timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS jobs_account ON jobs(account_id);
+CREATE INDEX IF NOT EXISTS jobs_due ON jobs(next_at) WHERE next_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS jobs_conversation ON jobs(conversation_id);
+CREATE TABLE IF NOT EXISTS computers (
+  account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, name text NOT NULL UNIQUE, machine text, saved boolean NOT NULL DEFAULT false,
+  idle_at timestamptz NOT NULL, closing_until timestamptz, up float8 NOT NULL DEFAULT 0, cpu float8 NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS computer_waste (id serial PRIMARY KEY, name text NOT NULL, machine text, next_at timestamptz NOT NULL DEFAULT now());
+-- The disk of a computer lies at another company. Whatever way an account goes, it is noted here until it is deleted there too.
+CREATE OR REPLACE FUNCTION computer_gone() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO cloud.computer_waste(name,machine) VALUES(OLD.name,OLD.machine); RETURN NULL; END $$;
+CREATE OR REPLACE TRIGGER computer_gone AFTER DELETE ON computers FOR EACH ROW EXECUTE FUNCTION computer_gone();
 `;
 
 export async function openDb(connectionString: string): Promise<pg.Pool> {
@@ -88,5 +110,11 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
+  await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
+  // Done, seen, and nothing more to come.
+  await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state<>'asleep' AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");
+  // Without a sign-in and without a session there is no way back to an account.
+  await db.query(`DELETE FROM accounts a WHERE created_at<now()-interval '1 day'
+    AND NOT EXISTS (SELECT 1 FROM identities WHERE account_id=a.id) AND NOT EXISTS (SELECT 1 FROM sessions WHERE account_id=a.id)`);
   await db.query("DELETE FROM files WHERE message_id IS NULL AND created_at<now()-interval '1 day'");
 }

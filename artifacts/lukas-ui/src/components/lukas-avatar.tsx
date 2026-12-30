@@ -32,7 +32,7 @@ type Props = {
   close?: boolean;
 };
 
-/** Live vector character: a small lime-eyed robot, never a video or GIF. */
+/** Live vector character: a small robot with ice-blue eyes, never a video or GIF. */
 export function LukasAvatar({ className = "", mood = "idle", expression = "neutral", close = false }: Props) {
   const face = faces[expression];
   const ref = useRef<HTMLSpanElement>(null);
@@ -59,7 +59,7 @@ export function LukasAvatar({ className = "", mood = "idle", expression = "neutr
             <stop stopColor="#c9c8bc" /><stop offset="1" stopColor="#86867a" />
           </linearGradient>
           <radialGradient id={`${id}glow`}><stop stopColor="var(--robot-accent)" stopOpacity=".5" /><stop offset="1" stopColor="var(--robot-accent)" stopOpacity="0" /></radialGradient>
-          <radialGradient id={`${id}bulb`} cx=".35" cy=".3" r=".8"><stop stopColor="#fbffe9" /><stop offset=".5" stopColor="var(--robot-accent)" /><stop offset="1" stopColor="#8fae3a" /></radialGradient>
+          <radialGradient id={`${id}bulb`} cx=".35" cy=".3" r=".8"><stop stopColor="#f4f8ff" /><stop offset=".5" stopColor="var(--robot-accent)" /><stop offset="1" stopColor="#5f82cf" /></radialGradient>
           <clipPath id={`${id}clip`}><rect x="15" y="27" width="50" height="33" rx="14" /></clipPath>
         </defs>}
         <g className="lukas-head">
@@ -84,7 +84,7 @@ export function LukasAvatar({ className = "", mood = "idle", expression = "neutr
                     <path className="lukas-freude" data-on={"arcs" in face || undefined} d="M-6.2 3.4Q0-7.4 6.2 3.4" fill="none" stroke="var(--robot-accent)" strokeWidth="3.6" strokeLinecap="round" />
                     <g className="lukas-lid" data-off={"arcs" in face || undefined} style={{ transform: `scaleY(${height})` }}>
                       <rect className="lukas-eye" x="-4.5" y="-6" width="9" height="12" rx="4.5" />
-                      {close && height > .5 && <circle className="lukas-eye" cx="-1.4" cy="-2.6" r="1.3" fill="#fbffe9" />}
+                      {close && height > .5 && <circle className="lukas-eye" cx="-1.4" cy="-2.6" r="1.3" fill="#f4f8ff" />}
                     </g>
                   </g>
                 ))}

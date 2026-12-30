@@ -16,6 +16,8 @@ struct PlansView: View {
     @State private var thanks: String?
     @State private var manages = false
     @State private var isOffline = false
+    @State private var asksForCode = false
+    @State private var code = ""
 
     private var paid: [LukasCloud.Offer.Plan] { app.offer?.plans.filter { !$0.products.isEmpty } ?? [] }
 
@@ -44,6 +46,11 @@ struct PlansView: View {
         }
         .task { await load() }
         .manageSubscriptionsSheet(isPresented: $manages)
+        .alert(t("Your invitation", "Deine Einladung"), isPresented: $asksForCode) {
+            TextField("LUKAS-", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button(t("Use", "Einlösen")) { redeem() }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        }
         .sensoryFeedback(.success, trigger: thanks)
     }
 
@@ -51,11 +58,11 @@ struct PlansView: View {
         VStack(spacing: 8) {
             HeadView(expression: thanks == nil ? .happy : .delighted, plays: true).frame(width: 128, height: 128)
             Text(thanks ?? t("More Lukas", "Mehr Lukas")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
-            Text(t("Stronger models for demanding tasks, and a lot more of everything.", "Stärkere Modelle für anspruchsvolle Aufgaben und von allem deutlich mehr."))
+            Text(t("Premium models for demanding tasks, and a lot more of everything.", "Premium-Modelle für anspruchsvolle Aufgaben und von allem deutlich mehr."))
                 .font(.subheadline).multilineTextAlignment(.center)
         }
-        .foregroundStyle(.onLime).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
-        .background(Color.lime, in: .rect(cornerRadius: 32, style: .continuous))
+        .foregroundStyle(.onStage).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
+        .background(Color.stage, in: .rect(cornerRadius: 32, style: .continuous))
     }
 
     private func card(_ plan: LukasCloud.Offer.Plan) -> some View {
@@ -65,7 +72,7 @@ struct PlansView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(plan.title).font(.title2.weight(.heavy))
                 Spacer()
-                if isMine { Text(t("Your plan", "Dein Plan")).font(.caption.weight(.semibold)).foregroundStyle(.olive).padding(.horizontal, 10).padding(.vertical, 4).background(Color.limeSoft, in: .capsule) }
+                if isMine { Text(t("Your plan", "Dein Plan")).font(.caption.weight(.semibold)).foregroundStyle(.glowText).padding(.horizontal, 10).padding(.vertical, 4).background(Color.glowSoft, in: .capsule) }
             }
             if let item {
                 VStack(alignment: .leading, spacing: 2) {
@@ -79,15 +86,17 @@ struct PlansView: View {
             }
             VStack(alignment: .leading, spacing: 9) {
                 point(t("\(plan.factor) times as much as Free", "\(plan.factor)-mal so viel wie Free"))
-                point(t("Stronger models for code, analysis and long tasks", "Stärkere Modelle für Code, Analysen und lange Aufgaben"))
+                point(t("Premium models for code, analysis and long tasks", "Premium-Modelle für Code, Analysen und lange Aufgaben"))
                 point(t("\(size(plan.storage)) for your files, up to \(size(plan.messageFiles)) per message", "\(size(plan.storage)) für deine Dateien, bis \(size(plan.messageFiles)) je Nachricht"))
+                if let jobs = plan.jobs, jobs > 0 { point(t("Works on his own: up to \(jobs) jobs at fixed times", "Arbeitet selbstständig: bis zu \(jobs) Aufträge zu festen Zeiten")) }
+                if plan.computer == true { point(t("A computer of his own: writes programs, tests ideas, creates Excel, Word and PDF files", "Eigener Computer: schreibt Programme, testet Ideen, erstellt Excel, Word und PDF")) }
                 point(t("\(plan.atOnce) answers at the same time", "\(plan.atOnce) Antworten gleichzeitig"))
             }
             if isMine {
                 if app.account?.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.buttonStyle(.quietWide) }
             } else if let item {
                 Button { buy(item) } label: { if busy == item.id { ProgressView() } else { Text(app.account?.isFree == false ? t("Switch to \(plan.title)", "Zu \(plan.title) wechseln") : t("Get \(plan.title)", "\(plan.title) holen")) } }
-                    .buttonStyle(.limeWide).disabled(busy != nil || app.account == nil).accessibilityIdentifier("buy-\(plan.name)")
+                    .buttonStyle(.actionWide).disabled(busy != nil || app.account == nil).accessibilityIdentifier("buy-\(plan.name)")
             } else {
                 Text(t("The App Store does not offer this plan right now.", "Der App Store bietet diesen Plan gerade nicht an.")).font(.footnote).foregroundStyle(.muted)
             }
@@ -97,7 +106,7 @@ struct PlansView: View {
 
     private func point(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.olive).accessibilityHidden(true)
+            Image(systemName: "checkmark").font(.footnote.weight(.bold)).foregroundStyle(.glowText).accessibilityHidden(true)
             Text(text).font(.subheadline)
         }
     }
@@ -108,12 +117,15 @@ struct PlansView: View {
             Text(t("The subscription renews on its own until you cancel it, at the latest 24 hours before it ends. Your Apple Account is charged. You cancel in the settings of your iPhone or under “Manage subscription”. When a limit is reached, Lukas says when it goes on. Nothing extra is ever charged.",
                    "Das Abo verlängert sich von selbst, bis du es kündigst, spätestens 24 Stunden vor dem Ende. Bezahlt wird über deinen Apple Account. Kündigen kannst du in den Einstellungen deines iPhones oder unter „Abo verwalten“. Ist ein Limit erreicht, sagt dir Lukas, wann es weitergeht. Mehr als das Abo wird nie berechnet."))
                 .font(.caption).foregroundStyle(.muted).multilineTextAlignment(.center)
+            if app.offer?.signIn.invite == true, app.account?.isFree == true {
+                Button { asksForCode = true } label: { link(t("I have an invitation", "Ich habe eine Einladung")) }.buttonStyle(.plain).foregroundStyle(.glowText).disabled(busy != nil)
+            }
             HStack(spacing: 4) {
                 Button { restore() } label: { link(t("Restore purchases", "Käufe wiederherstellen")) }.disabled(busy != nil)
                 Link(destination: Links.terms) { link(t("Terms", "Bedingungen")) }
                 Link(destination: Links.privacy) { link(t("Privacy", "Datenschutz")) }
             }
-            .buttonStyle(.plain).foregroundStyle(.olive)
+            .buttonStyle(.plain).foregroundStyle(.glowText)
         }
     }
     private func link(_ text: String) -> some View { Text(text).font(.footnote.weight(.medium)).padding(.horizontal, 7).frame(minHeight: 44).contentShape(.rect) }
@@ -136,6 +148,17 @@ struct PlansView: View {
         busy = "restore"
         problem = nil
         Task { show(await app.shop.restore()); busy = nil }
+    }
+
+    private func redeem() {
+        guard let cloud = app.cloud else { return }
+        busy = "invitation"
+        problem = nil
+        Task {
+            do { try await cloud.redeem(invite: code); await app.readAccount(); thanks = t("Welcome. Your days with Pro have begun.", "Willkommen. Deine Tage mit Pro haben begonnen.") }
+            catch { problem = SignInChoices.explain(error) }
+            busy = nil
+        }
     }
 
     private func show(_ result: Shop.Result) {

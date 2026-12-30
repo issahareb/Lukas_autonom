@@ -34,6 +34,10 @@ public final class ChatModel {
     public private(set) var pending: [ChatFile] = []
     /// The next message asks about this notice.
     public var about: Notice?
+    /// Model and thinking depth of the next messages.
+    public var choice = ModelChoice()
+    /// What the last answer really used.
+    public private(set) var lastUsed: (model: String, depth: ThinkingDepth?, ownServer: Bool)?
     /// What went out with the running question, until the saved message takes over.
     public private(set) var sent: (files: [ChatFile], notice: Notice?) = ([], nil)
 
@@ -42,11 +46,15 @@ public final class ChatModel {
     /// How long to wait between two questions while catching up.
     public var pause: Duration = .seconds(2.5)
 
+    /// The words of the running answer, in an even flow.
+    public let writing = WritingText()
+
     @ObservationIgnored private var live: ChatTurn?
     @ObservationIgnored private var paintPlanned = false
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var turnKey: UUID?
     @ObservationIgnored private var granted: [Approval] = []
+    @ObservationIgnored private var isBackFromBrowser = false
 
     public init(service: any LukasService, conversationId: Int? = nil, language: String) {
         self.service = service
@@ -58,6 +66,36 @@ public final class ChatModel {
     public var openApprovals: [Approval] { approvals.filter(\.isOpen) }
     public var canSend: Bool {
         !isBusy && !isUploading && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty)
+    }
+
+    // MARK: Cards
+
+    /// The steps of the running answer, or of the last one.
+    private var steps: [WorkStep] {
+        if let turn { return turn.entries.compactMap { if case .step(let step) = $0 { step } else { nil } } }
+        return messages.last?.role == .assistant ? messages.last?.steps ?? [] : []
+    }
+    /// Lukas needs a hand in his browser.
+    public var handover: Handover? { steps.reversed().lazy.compactMap { Handover(step: $0, conversation: self.conversationId) }.first }
+    /// The browser session of this conversation, if he works or worked in one just now.
+    public var browserSession: String? {
+        handover?.session ?? turn?.runningTool.flatMap { WorkStep.browserSession(tool: $0.tool, input: $0.input) }
+            ?? steps.reversed().lazy.compactMap(\.browserSession).first
+    }
+    /// What Lukas wants to know before he goes on.
+    public var clarification: Clarification? {
+        isBusy ? nil : steps.reversed().lazy.compactMap { Clarification(step: $0, conversation: self.conversationId) }.first
+    }
+
+    public func answer(_ question: Clarification, with answers: [String]) {
+        guard !isBusy, question.id == clarification?.id, answers.count == question.questions.count else { return }
+        begin(Clarification.reply(answers, language: language), files: [], approval: nil, isDraft: false)
+    }
+
+    /// The browser is back with Lukas. He looks at the page and goes on with the task.
+    public func finishedInBrowser() {
+        isBackFromBrowser = true
+        continueWaiting()
     }
 
     // MARK: Loading
@@ -109,21 +147,21 @@ public final class ChatModel {
         guard canSend else { return }
         // Files alone are allowed. The server needs a sentence with them.
         let fallback = language == "de" ? "Sieh dir das bitte an." : "Please take a look at this."
-        begin(text.isEmpty ? fallback : text, files: pending, approval: nil)
+        begin(text.isEmpty ? fallback : text, files: pending, approval: nil, isDraft: true)
     }
 
-    private func begin(_ text: String, files: [ChatFile], approval: Approval?) {
-        let keptDraft = draft, notice = approval == nil ? about : nil
-        if approval == nil { draft = ""; pending = []; about = nil }
+    private func begin(_ text: String, files: [ChatFile], approval: Approval?, isDraft: Bool) {
+        let keptDraft = draft, notice = isDraft ? about : nil
+        if isDraft { draft = ""; pending = []; about = nil }
         problem = nil
         sent = (files, notice)
         let start = ChatTurn(question: text)
         live = start
         turn = start
-        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language)
+        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language, choice: choice)
         turnKey = message.turn
         work = Task { [weak self] in
-            await self?.run(message, files: files, notice: notice, restore: approval == nil ? keptDraft : nil)
+            await self?.run(message, files: files, notice: notice, restore: isDraft ? keptDraft : nil)
         }
     }
 
@@ -172,7 +210,7 @@ public final class ChatModel {
                 problem = .notConfirmed
             }
         }
-        continueGranted()
+        continueWaiting()
     }
 
     /// A new conversation exists only with its first message, not with every tap on "New".
@@ -188,13 +226,16 @@ public final class ChatModel {
 
     private func apply(_ event: ChatEvent) {
         live?.apply(event)
+        writing.set(live?.reply ?? "", isComplete: { if case .answer = event { true } else { false } }())
         switch event {
-        case .text, .thought:
-            // Many small pieces a second. Painting each of them would make the phone warm.
+        case .text where turn?.reply.isEmpty == false && turn?.phase == .writing:
+            break
+        case .thought where turn?.phase == live?.phase:
+            // Many small pieces a second. Drawing the page for each of them would make the phone warm.
             guard !paintPlanned else { return }
             paintPlanned = true
             Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(80))
+                try? await Task.sleep(for: .milliseconds(250))
                 self?.paint()
             }
         case .step(let step):
@@ -212,15 +253,19 @@ public final class ChatModel {
     }
 
     private func finishTurn() {
+        if let live, let model = live.model { lastUsed = (model, live.depth, live.ownServer) }
         live = nil
         turn = nil
         turnKey = nil
+        writing.clear()
     }
 
     private func finishSaved() async {
         guard let id = conversationId else { return finishTurn() }
         if let detail = try? await service.conversation(id) {
             let sides = await sides(id)
+            await writing.finish()
+            guard conversationId == id else { return }
             finishTurn()
             take(detail)
             take(sides)
@@ -278,7 +323,7 @@ public final class ChatModel {
                             await self.loadSides(id)
                             self.isCatchingUp = false
                             if !answered { self.problem = .noAnswer }
-                            self.continueGranted()
+                            self.continueWaiting()
                             return
                         }
                     } else {
@@ -305,7 +350,7 @@ public final class ChatModel {
             approvals = approvals.map { $0.id == saved.id ? saved : $0 }
             if decision != .deny {
                 granted.append(approval)
-                continueGranted()
+                continueWaiting()
             }
         } catch {
             problem = .decisionFailed
@@ -314,11 +359,16 @@ public final class ChatModel {
     }
 
     /// The yes was given on the card. This only tells Lukas to carry on with exactly that action.
-    private func continueGranted() {
-        guard !isBusy, !granted.isEmpty else { return }
+    private func continueWaiting() {
+        guard !isBusy else { return }
+        if isBackFromBrowser {
+            isBackFromBrowser = false
+            return begin(language == "de" ? "Ich bin im Browser fertig." : "I'm done in the browser.", files: [], approval: nil, isDraft: false)
+        }
+        guard !granted.isEmpty else { return }
         let next = granted.removeFirst()
         let action = ToolLabels.label(next.tool, .request, language: language)
-        begin(language == "de" ? "Freigabe #\(next.id) erteilt: \(action)" : "Approval #\(next.id) granted: \(action)", files: [], approval: next)
+        begin(language == "de" ? "Freigabe #\(next.id) erteilt: \(action)" : "Approval #\(next.id) granted: \(action)", files: [], approval: next, isDraft: false)
     }
 
     public func decideFrontier(_ card: FrontierCard, allow: Bool, model: String? = nil) async {

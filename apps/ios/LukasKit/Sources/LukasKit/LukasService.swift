@@ -9,7 +9,11 @@ public protocol LukasService: Sendable {
 
     func status() async throws -> LukasStatus
     func waiting() async throws -> Waiting
+    /// Everything he remembers, with its connections.
+    func brain() async throws -> Brain
     func providers() async throws -> [AIProvider]
+    /// What can be chosen for a message. Empty: this Lukas always decides himself.
+    func models() async throws -> [ModelProvider]
     /// nil: this server is older than the app and does not know the card.
     func usage(since midnight: Date) async throws -> UsageToday?
     func enter(balance usd: Double, for account: String) async throws
@@ -39,4 +43,22 @@ public protocol LukasService: Sendable {
     func upload(_ files: [FileToSend], to conversation: Int) async throws -> [ChatFile]
     func removeAttachment(_ id: Int) async throws
     func content(of attachment: ChatFile) async throws -> Data
+
+    /// Answers the phone's half of a voice connection with the other half.
+    func openVoice(_ sdp: String) async throws -> VoiceConnection
+    func closeVoice(_ connection: VoiceConnection) async
+
+    /// Lukas' browser, for the person who looks or takes the wheel.
+    func watchBrowser(_ session: String, seen: String?) async throws -> BrowserView
+    func takeBrowser(_ session: String, width: Double, height: Double) async throws -> BrowserView
+    func returnBrowser(_ session: String) async throws
+    func operateBrowser(_ session: String, _ inputs: [BrowserInput]) async throws -> BrowserView
+}
+
+/// A Lukas without a browser of his own.
+extension LukasService {
+    public func watchBrowser(_ session: String, seen: String?) async throws -> BrowserView { throw LukasError.server(status: 404, message: nil) }
+    public func takeBrowser(_ session: String, width: Double, height: Double) async throws -> BrowserView { throw LukasError.server(status: 404, message: nil) }
+    public func returnBrowser(_ session: String) async throws {}
+    public func operateBrowser(_ session: String, _ inputs: [BrowserInput]) async throws -> BrowserView { throw LukasError.server(status: 404, message: nil) }
 }

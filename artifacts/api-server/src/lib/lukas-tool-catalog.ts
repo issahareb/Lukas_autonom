@@ -852,6 +852,7 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
           sitzung: { type: "string", description: localizedCopy.handoverSession },
           grund: { type: "string", maxLength: 300, description: localizedCopy.handoverReason },
           art: { type: "string", enum: ["anmeldung", "code", "captcha", "zahlung", "angaben"] },
+          seite: { type: "string", maxLength: 2000, description: localizedCopy.handoverPage },
         },
         required: ["sitzung", "grund", "art"],
         additionalProperties: false,

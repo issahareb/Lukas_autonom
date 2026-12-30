@@ -59,10 +59,10 @@
   }
   .app-tabbar :is(a, button) svg { transition: transform var(--dur) var(--ease-spring); }
   .app-tabbar :is(a, button):active svg { transform: scale(.86); }
-  .app-tabbar :is([aria-current="page"], .is-current) { color: var(--on-lime); }
+  .app-tabbar :is([aria-current="page"], .is-current) { color: var(--on-glow); }
   .app-tabbar :is([aria-current="page"], .is-current) :is(svg:not(.is-outline), .is-outline path:last-child) { fill: currentColor; }
 
-  /* A drop of lime glass: light enters at the top, gathers at the lower rim and colours the ground. */
+  /* A drop of ice-blue glass: light enters at the top, gathers at the lower rim and colours the ground. */
   .app-tabbar-pille {
     --breite: calc((100% - 10px) / 5);
     position: absolute;
@@ -72,15 +72,15 @@
     border-radius: 999px;
     background:
       radial-gradient(75% 46% at 50% 4%, #ffffffc7, #ffffff00),
-      radial-gradient(70% 46% at 50% 104%, #fbffe0d9, #fbffe000),
-      linear-gradient(to bottom, color-mix(in srgb, var(--hd-lime) 74%, transparent), color-mix(in srgb, var(--hd-lime) 94%, transparent));
+      radial-gradient(70% 46% at 50% 104%, #f2f6ffd9, #f2f6ff00),
+      linear-gradient(to bottom, color-mix(in srgb, var(--hd-glow) 74%, transparent), color-mix(in srgb, var(--hd-glow) 94%, transparent));
     box-shadow:
       inset 0 0 0 1px #ffffff73,
       inset 0 1.5px 1px #ffffffe6,
-      inset 0 -7px 9px -7px #7d9c1f99,
+      inset 0 -7px 9px -7px #5f7dc499,
       inset 5px 0 7px -6px #ffffffb3,
       inset -5px 0 7px -6px #ffffffb3,
-      0 7px 16px -7px color-mix(in srgb, var(--hd-lime) 62%, #4d6200);
+      0 7px 16px -7px color-mix(in srgb, var(--hd-glow) 62%, #24386f);
     transition: left .3s var(--ease-out), right .62s var(--ease-spring), opacity var(--dur);
   }
   .app-tabbar-pille[data-vor="true"] { transition: left .62s var(--ease-spring), right .3s var(--ease-out), opacity var(--dur); }
@@ -94,13 +94,13 @@
     height: 18px;
     padding: 0 5px;
     border-radius: 999px;
-    background: var(--hd-lime);
-    color: var(--on-lime);
+    background: var(--hd-glow);
+    color: var(--on-glow);
     font: 700 11px/18px var(--app-font-sans);
     text-align: center;
     animation: zahl-ein var(--dur-slow) var(--ease-spring);
   }
-  .app-tabbar [aria-current="page"] em { background: var(--on-lime); color: var(--hd-lime); }
+  .app-tabbar [aria-current="page"] em { background: var(--on-glow); color: var(--hd-glow); }
 
   /* Pages run under the bar and end above it. */
   .app-scroll { scroll-padding-bottom: calc(18px + var(--leiste)); }

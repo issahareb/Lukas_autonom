@@ -14,14 +14,24 @@ extension Color {
     static let ink = Color(0x1D1E1B, 0xECEBE3)
     static let muted = Color(0x575950, 0xA8AA9C)
     static let line = Color(0xE3E4DB, 0x33362E)
-    static let lime = Color(0xD2F36F, 0xCBEC6B)
-    static let limeSoft = Color(0xEFF9D3, 0x2A3318)
-    static let onLime = Color(0x1D1E1B, 0x1D1E1B)
-    static let olive = Color(0x4F642B, 0xB9D872)
+    /// The light of his eyes: ice blue, straight across the colour wheel from the cream of his shell.
+    static let glow = Color(0xA9C4FF, 0xA9C4FF)
+    static let glowSoft = Color(0xEAF0FF, 0x232A3B)
+    static let onGlow = Color(0x1D1E1B, 0x14161B)
+    /// The same blue where it has to be read.
+    static let glowText = Color(0x3A5BC7, 0xB4CBFF)
+    /// Large surfaces he stands on.
+    static let stage = Color(0xD6E2FF, 0x222A3E)
+    static let stageBright = Color(0xF4F7FF, 0x3A4766)
+    static let stageDeep = Color(0xB9CEFF, 0x171C2A)
+    static let onStage = Color(0x1D1E1B, 0xF1EFE9)
+    /// The next step. Colour belongs to him, so the button has none.
+    static let action = Color(0x1D1E1B, 0xF1EFE9)
+    static let onAction = Color(0xFEFEFC, 0x1D1E1B)
     static let bad = Color(0xA8321F, 0xF0998A)
     static let warn = Color(0x82560A, 0xE6BE6E)
     static let warnSoft = Color(0xFBF0D9, 0x38301D)
-    /// The antenna on lime, as on hareb.digital.
+    /// The bulb of his antenna.
     static let spark = Color(0xFF6A3D, 0xFF6A3D)
 }
 
@@ -38,10 +48,14 @@ extension ShapeStyle where Self == Color {
     static var ink: Color { .ink }
     static var muted: Color { .muted }
     static var line: Color { .line }
-    static var lime: Color { .lime }
-    static var limeSoft: Color { .limeSoft }
-    static var onLime: Color { .onLime }
-    static var olive: Color { .olive }
+    static var glow: Color { .glow }
+    static var glowSoft: Color { .glowSoft }
+    static var onGlow: Color { .onGlow }
+    static var glowText: Color { .glowText }
+    static var stage: Color { .stage }
+    static var onStage: Color { .onStage }
+    static var action: Color { .action }
+    static var onAction: Color { .onAction }
     static var bad: Color { .bad }
     static var warn: Color { .warn }
     static var warnSoft: Color { .warnSoft }
@@ -67,10 +81,10 @@ extension View {
     }
 }
 
-struct LimeButton: ButtonStyle {
+struct ActionButton: ButtonStyle {
     var wide = false
-    var color: Color = .onLime
-    var surface: Color = .lime
+    var color: Color = .onAction
+    var surface: Color = .action
     @Environment(\.isEnabled) private var isEnabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -101,18 +115,16 @@ struct QuietButton: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == LimeButton {
-    static var lime: LimeButton { LimeButton() }
-    static var limeWide: LimeButton { LimeButton(wide: true) }
-    /// Next to a large lime area.
-    static var inkWide: LimeButton { LimeButton(wide: true, color: .paper, surface: .ink) }
+extension ButtonStyle where Self == ActionButton {
+    static var action: ActionButton { ActionButton() }
+    static var actionWide: ActionButton { ActionButton(wide: true) }
 }
 extension ButtonStyle where Self == QuietButton {
     static var quiet: QuietButton { QuietButton() }
     static var quietWide: QuietButton { QuietButton(wide: true) }
 }
 
-/// Lukas on lime, like on the icon of the app.
+/// Lukas in his own light.
 struct Portrait: View {
     var expression: FaceExpression = .happy
     let size: CGFloat
@@ -120,15 +132,15 @@ struct Portrait: View {
         HeadView(expression: expression, plays: true)
             .padding(size * 0.14).offset(y: size * 0.04)
             .frame(width: size, height: size)
-            .background(Color.lime, in: .circle)
+            .background(Color.stage, in: .circle)
     }
 }
 
 /// The round symbol at the start of a card or a row.
 struct RowSymbol: View {
     let name: String
-    var color: Color = .olive
-    var surface: Color = .limeSoft
+    var color: Color = .glowText
+    var surface: Color = .glowSoft
     var body: some View {
         Image(systemName: name).font(.body.weight(.medium)).foregroundStyle(color)
             .frame(width: 40, height: 40).background(surface, in: .circle).accessibilityHidden(true)
@@ -160,6 +172,11 @@ extension View {
     /// A short conversation starts at the top, a long one shows its end.
     @ViewBuilder func shortContentAtTop() -> some View {
         if #available(iOS 18, *) { defaultScrollAnchor(.top, for: .alignment) } else { self }
+    }
+
+    /// While the page follows an answer it glides to the end itself. The anchor would jump there first.
+    @ViewBuilder func growing(smoothly: Bool) -> some View {
+        if #available(iOS 18, *) { defaultScrollAnchor(smoothly ? nil : .bottom, for: .sizeChanges) } else { self }
     }
 
     /// Goes to the end whenever the page grows or the keyboard moves. Scrolling by hand stops it,

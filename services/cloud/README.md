@@ -6,24 +6,97 @@ the other way in. A person signs in with Apple, Google or an e-mail address in t
 
 It is a separate, much smaller program. It shares the model layer, the safety rules for reading web
 pages and the app's language with the personal Lukas, and nothing else: no database, no phone, no
-calendar, no computer to work on. What it can do is talk, read pictures and documents, look things up
-on the web and remember what somebody wants remembered.
+calendar. What it can do is talk, read pictures and documents, look things up on the web, remember what
+somebody wants remembered and, in the paid plans, work on a computer of its own.
 
 | | Free | Pro | Max |
 | --- | --- | --- | --- |
-| Models | Own servers and one small hosted model | Chosen for each task, up to the strongest normal model | Same as Pro |
-| Use | A small share, about 30 to 60 questions a week | 14 times Free | 36 times Free |
+| Models | Own servers and one small hosted model | Chosen for each task, premium models for demanding ones | Same as Pro |
+| Use | A small share per day and week, about 26 to 60 questions a week | 20 times Free | 36 times Free |
 | Files | 50 MB | 1 GB | 5 GB |
+| Jobs at fixed times | none | 10 | 25 |
+| A computer of its own | no | yes | yes |
 
 Free says so when a task is too demanding for it: before the answer, once, in one sentence, with what
 Pro would change. It still answers. How the numbers come about is explained in
 [plans and prices](../../docs/cloud-plans.md).
 
+## Getting to know each other
+
+After the first sign-in the app asks a few questions. Only the name is needed. The birthday, whether Lukas
+is for private use or for a company, its website and what another AI app already knew are up to the person.
+Lukas reads the website and takes the other answer apart into single sentences, but **nothing of either is
+kept before the person has seen the list and removed what is wrong.** Lines that look like a password, a
+key or a card number are left out.
+
+Lukas keeps up to 500 memories. The model sees the newest and those that fit the question, and looks up
+the others with a tool.
+
+## Work at fixed times
+
+In Pro and Max, somebody can write "Look for news about my industry every morning at seven". Lukas plans the
+job, runs it on the server while the app is closed and puts the result into a conversation of its own. The
+app shows all jobs above the memories, with new results, and deletes them with one tap.
+
+- A job runs at most once a day, and it can only search, read and remember, like every conversation.
+- Jobs have their own part of the week: 0.75 USD in Pro, 1.35 USD in Max. It is contained in the limits of
+  the plan. When it is used up, the jobs pause and say so; questions go on.
+- The small model does the work, a stronger one only when the task is demanding.
+- After a failure Lukas tries twice more. A job whose last 14 results nobody opened pauses until somebody looks.
+- The emergency stop holds jobs too. A web page cannot plan or delete one.
+
+The app asks the server now and then whether a result is there, and iOS decides when. The notification can
+therefore come later than the result.
+
+## A computer for every account
+
+In Pro and Max, Lukas has an isolated Linux machine for each account, a
+[Railway Sandbox](https://docs.railway.com/sandboxes). He writes programs there and runs them, tests a trading
+strategy with old prices, evaluates a table, and creates Excel, Word, PDF and picture files. Finished files
+arrive below his answer. The machine starts when he needs it. After three minutes without work its disk is
+kept and the machine ends, so the next conversation finds the same files.
+
+- **What the model writes has no network.** Commands run as an ordinary user in a network that leads nowhere,
+  with no way to more rights, for four minutes at most, and nothing keeps running afterwards. A web page can
+  therefore not talk Lukas into sending anything away. This service fetches files from the web, under the same
+  rule as pages: only addresses that really appeared.
+- Packages come from PyPI, npm and Ubuntu by name. For PyPI and npm no code of the package runs while it is
+  installed; one that would have to be built first is refused.
+- Every account has its own machine. It reaches neither the database nor another machine.
+- What the machine costs is measured and counts against the plan ([prices](../../docs/cloud-plans.md)).
+- In the app, a person can empty the computer. Deleting the account deletes it too, also at Railway, and so do
+  180 days without use.
+- He has no browser of his own there yet, and cannot sign in anywhere.
+
+To switch it on, create a **separate** Railway project with an empty environment, so that nothing else is within
+reach of its token. Create a project token for that environment and set `LUKAS_CLOUD_COMPUTER_TOKEN` and
+`LUKAS_CLOUD_COMPUTER_ENVIRONMENT`. Railway bills the machines by use; its Pro plan allows 100 at the same time.
+
+## Invitations
+
+Accounts named in `LUKAS_CLOUD_OWNERS` can invite people in the app. A code opens a new, empty Lukas with
+Pro for 7 days; nothing of the owner's is visible there. Codes cannot be collected: each has 100 random
+bits, only its digest is stored, the owner sees it once, it works once and for two weeks at most, tries are
+limited, and every wrong code gets the same answer. The owner can end an invitation at any time.
+
+Whoever came by invitation can add Apple, Google or an e-mail address later and keeps everything. Without
+that, the account exists only on that phone.
+
+## Without an account
+
+With `LUKAS_CLOUD_GUEST_QUESTIONS` people can ask a few questions before they sign in. Apple's
+[DeviceCheck](https://developer.apple.com/documentation/devicecheck) keeps one mark per device, "has had the
+questions". It survives a deleted app and says nothing about the person. Whoever signs in afterwards goes on in
+the same conversation. All guests together use at most half of the daily amount of the Free plan. An account
+without a sign-in and without a session is deleted, because nobody can come back to it.
+
 ## What it stores
 
-An account, its conversations and files, what the person asked Lukas to remember, and what each model
-call cost. Sessions and codes are stored as digests only. In the app a person can read and delete the
-memories, export everything as one file and delete the account. Deleting removes everything at once.
+An account, the answers to the first questions, its conversations, files and jobs, what the person asked Lukas to remember, and what each model
+call cost. In the paid plans also the disk of its computer, which lies at Railway. Sessions and codes are stored as digests only. In the app a person can read and delete the
+memories, export everything as one file and delete the account. The export does not contain the computer; files
+from it are listed there once Lukas has handed them over. Deleting removes everything at once, and the disk at
+Railway follows within a minute, or as soon as Railway answers again.
 What remains carries no person: the cost of past calls and Apple's purchase number, so that a running
 subscription can be restored.
 
@@ -52,7 +125,14 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
 | `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `5`. Then own servers go on alone |
 | `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
+| `LUKAS_CLOUD_OWNERS` | no | E-mail addresses that may invite others: `name@example.com`. They count only once a code or a sign-in has proven them |
+| `LUKAS_CLOUD_GUEST_QUESTIONS` | no | Questions without signing in, once per device, `0` to `100`. Off by default. Needs the Apple key above, with *DeviceCheck* switched on for it |
+| `LUKAS_CLOUD_DEVICECHECK_URL` | no | For builds straight from Xcode: `https://api.development.devicecheck.apple.com`. TestFlight and the App Store use the default |
+| `LUKAS_CLOUD_PREMIUM_MODEL` | no | Models for demanding tasks of the paid plans, the first connected one answers: `anthropic:claude-opus-5-6,openai:gpt-6.3-astra` |
+| `ANTHROPIC_API_KEY` | no | For Claude models |
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |
+| `LUKAS_CLOUD_COMPUTER_TOKEN`, `LUKAS_CLOUD_COMPUTER_ENVIRONMENT` | no | Computers for the paid plans: a Railway project token and the ID of its environment, used for nothing else |
+| `LUKAS_CLOUD_COMPUTER_REGION` | no | Where new computers are created, `europe-west4-drams3a` (Amsterdam). Existing ones stay where they are |
 | `BRAVE_SEARCH_API_KEY` | no | Web search. Without it Lukas reads addresses he is given, but cannot search |
 
 With own servers only, the Free plan works without any model provider.
@@ -68,6 +148,7 @@ In App Store Connect, create the four subscriptions `digital.hareb.lukas.pro.mon
 - **Two ways in, one account, only with proof.** If the address of an Apple or Google sign-in already
   has an account, a code goes to that address first.
 - **A purchase counts only with Apple's signature**, for this app, and for one account.
+- **An invitation is a key.** It is shown once, works once and is never logged or listed.
 - **Money has a ceiling everywhere:** per session, per week, per answer, and per day for all free
   accounts together.
 - **Web pages and documents give no orders.** After foreign text, Lukas remembers nothing and opens
@@ -77,11 +158,13 @@ In App Store Connect, create the four subscriptions `digital.hareb.lukas.pro.mon
 
 ```sh
 ADMIN_DATABASE_URL=postgresql://… node --test services/cloud/cloud.test.mjs
+node services/cloud/computer.check.mjs
 node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud
 ```
 
 The first command checks the service over HTTP against a real PostgreSQL. Models, mail and Apple are
-stand-ins, the certificates of the "Apple" included. The second lets the core of the iPhone app sign
+stand-ins, the certificates of the "Apple" included. The second sets up a computer in Docker with the real
+commands and tries to get out of it. The third lets the core of the iPhone app sign
 in, chat, export and delete an account. On a Mac, `.github/workflows/ios.yml` walks the same way through
-the app itself. Neither proves that the real Apple, Google and mail provider
-accept your configuration: sign in once with each before you open the service.
+the app itself. None of them proves that the real Apple, Google, mail provider and
+Railway accept your configuration: sign in once with each and let Lukas run one command before you open the service.

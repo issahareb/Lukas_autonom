@@ -1101,6 +1101,8 @@ export default function Chat() {
                 )}
 
                 <div className="chat-composer-area" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); handleFiles(e.dataTransfer.files); }}>
+                  {/* Rests until he works, then slow waves of his light run behind the bar. */}
+                  <div className="arbeitslicht" data-works={streaming || undefined} aria-hidden="true"><i /><i /><i /></div>
                   <div className="chat-composer-width">
                     {(hasVideo || uploadError) && (
                       <div className="chat-anhaenge mb-2 flex flex-wrap gap-2">

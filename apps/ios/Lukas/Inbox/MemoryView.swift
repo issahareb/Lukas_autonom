@@ -3,7 +3,7 @@
 import LukasKit
 import SwiftUI
 
-/// What Lukas remembers about the person. Every line can go, and then he really does not know it any more.
+/// What Lukas does on his own, and what he remembers about the person. Every line can go: then he stops doing it, and really does not know it any more.
 struct MemoryView: View {
     @Environment(AppState.self) private var app
     @State private var facts: [LukasCloud.Fact] = []
@@ -15,7 +15,12 @@ struct MemoryView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if let problem { ProblemNote(text: problem, action: (t("Try again", "Nochmal"), { Task { await load() } })) }
+                    if !app.jobs.isEmpty {
+                        heading(t("Jobs", "Aufträge"))
+                        ForEach(app.jobs) { job in JobCard(job: job) { delete(job) } }
+                    } else if !facts.isEmpty { firstJob.padding(.bottom, 10) }
                     if !facts.isEmpty {
+                        if !app.jobs.isEmpty { heading(t("What I remember", "Das habe ich mir gemerkt")).padding(.top, 14) }
                         Text(t("Lukas uses this in every conversation. To change something, just tell him.", "Das nutzt Lukas in jedem Gespräch. Willst du etwas ändern, sag es ihm einfach."))
                             .font(.subheadline).foregroundStyle(.muted).padding(.bottom, 4)
                     }
@@ -27,13 +32,15 @@ struct MemoryView: View {
             .background(Color.paper).foregroundStyle(.ink)
             .navigationTitle(t("Memory", "Gedächtnis"))
             .overlay {
-                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && facts.isEmpty && problem == nil { empty }
+                if !isLoaded && problem == nil { ProgressView() } else if isLoaded && facts.isEmpty && app.jobs.isEmpty && problem == nil { empty }
             }
             .refreshable { await load() }
             // The page stays alive behind the others. Every visit shows the current state.
             .task(id: app.tab) { if app.tab == .inbox { await load() } }
         }
     }
+
+    private func heading(_ text: String) -> some View { Text(text).font(.title3.weight(.bold)).accessibilityAddTraits(.isHeader) }
 
     private func row(_ fact: LukasCloud.Fact) -> some View {
         HStack(alignment: .top, spacing: 12) {
@@ -56,15 +63,49 @@ struct MemoryView: View {
             Text(t("Say in the chat what I should remember, for example your name or how you like your answers. It then appears here, and you can delete it.",
                    "Sag mir im Chat, was ich mir merken soll, zum Beispiel deinen Namen oder wie du Antworten magst. Dann steht es hier, und du kannst es löschen."))
                 .font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center)
+            firstJob.padding(.top, 10)
         }
         .foregroundStyle(.ink).padding(32)
     }
 
+    /// Nobody plans what they do not know about. The sentence is ready, the person finishes and sends it.
+    @ViewBuilder private var firstJob: some View {
+        if app.account?.isFree == false {
+            Button {
+                app.open(nil)
+                app.chat?.draft = t("Every morning at seven, look for news about ", "Such mir jeden Morgen um 7 Neuigkeiten über ")
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "clock").font(.subheadline.weight(.semibold)).foregroundStyle(.glowText)
+                        .frame(width: 34, height: 34).background(Color.glowSoft, in: .circle).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(t("Give me a job for every day", "Gib mir einen Auftrag für jeden Tag")).font(.subheadline.weight(.semibold))
+                        Text(t("I do it on my own at the time you say.", "Ich erledige ihn selbst, zu deiner Uhrzeit.")).font(.footnote).foregroundStyle(.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.muted).accessibilityHidden(true)
+                }
+                .multilineTextAlignment(.leading).padding(18).cardSurface().contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("first-job")
+        }
+    }
+
     private func load() async {
         guard let cloud = app.cloud else { return }
-        do { facts = try await cloud.facts(); isLoaded = true; problem = nil }
-        catch is CancellationError {}
+        do {
+            async let work: Void = app.loadJobs()
+            facts = try await cloud.facts()
+            try await work
+            isLoaded = true; problem = nil
+        } catch is CancellationError {}
         catch { problem = SignInChoices.explain(error) }
+    }
+
+    private func delete(_ job: LukasCloud.Job) {
+        Task {
+            do { try await app.delete(job) } catch { problem = SignInChoices.explain(error) }
+        }
     }
 
     private func forget(_ fact: LukasCloud.Fact) {
@@ -72,6 +113,59 @@ struct MemoryView: View {
         Task {
             do { try await cloud.forget(fact: fact.id); withAnimation(.snappy) { facts.removeAll { $0.id == fact.id } } }
             catch { problem = SignInChoices.explain(error) }
+        }
+    }
+}
+
+/// One job: when it runs, how it went, and the way to its results.
+private struct JobCard: View {
+    @Environment(AppState.self) private var app
+    let job: LukasCloud.Job
+    let delete: () -> Void
+    @State private var asks = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            if job.conversationId == nil { about } else {
+                Button { app.open(job) } label: { about.contentShape(.rect) }.buttonStyle(.plain)
+                    .accessibilityHint(t("Opens the results", "Öffnet die Ergebnisse"))
+            }
+            Button { asks = true } label: { Image(systemName: "trash").font(.subheadline).frame(width: 44, height: 44).contentShape(.rect) }
+                .buttonStyle(.plain).foregroundStyle(.muted).padding(.vertical, -8).padding(.trailing, -8)
+                .accessibilityLabel(t("Delete job: \(job.title)", "Auftrag löschen: \(job.title)")).accessibilityIdentifier("delete-job")
+                .confirmationDialog(t("Delete this job?", "Diesen Auftrag löschen?"), isPresented: $asks, titleVisibility: .visible) {
+                    Button(t("Delete", "Löschen"), role: .destructive, action: delete).accessibilityIdentifier("delete-job-now")
+                } message: { Text(t("Lukas stops doing it. The results so far stay in your conversations.", "Lukas erledigt ihn dann nicht mehr. Die bisherigen Ergebnisse bleiben in deinen Gesprächen.")) }
+        }
+        .padding(18).cardSurface()
+    }
+
+    private var about: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: job.nextAt == nil && job.state.isEmpty ? "checkmark" : "clock").font(.subheadline.weight(.semibold)).foregroundStyle(.glowText)
+                .frame(width: 34, height: 34).background(Color.glowSoft, in: .circle).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(job.title).font(.subheadline.weight(.semibold))
+                Text(job.rhythm(AppLanguage.code)).font(.footnote).foregroundStyle(.muted)
+                if let note { Text(note).font(.footnote).foregroundStyle(.muted) }
+                if job.news > 0 {
+                    Text(job.news == 1 ? t("New result", "Neues Ergebnis") : t("\(job.news) new results", "\(job.news) neue Ergebnisse"))
+                        .font(.footnote.weight(.semibold)).foregroundStyle(.onGlow).padding(.horizontal, 10).padding(.vertical, 4).background(Color.glow, in: .capsule).padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Only what somebody has to know. A job that simply runs needs no words.
+    private var note: String? {
+        switch job.state {
+        case "failed": t("The last time it did not work.", "Beim letzten Mal hat es nicht geklappt.")
+        case "budget": t("Paused: this week's share for jobs is used up.", "Pausiert: Der Anteil für Aufträge ist für diese Woche aufgebraucht.")
+        case "plan": t("Paused: jobs come with Pro.", "Pausiert: Aufträge gehören zu Pro.")
+        case "asleep": t("Paused, because the last results were not opened. Open them and it goes on.", "Pausiert, weil die letzten Ergebnisse nicht geöffnet wurden. Öffne sie, dann geht es weiter.")
+        default: job.nextAt == nil ? t("Done", "Erledigt") : nil
         }
     }
 }

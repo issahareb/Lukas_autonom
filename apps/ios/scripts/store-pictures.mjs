@@ -44,13 +44,13 @@ for (const [folder, language, store] of [["german", "de", "de-DE"], ["english", 
       * { margin: 0; box-sizing: border-box }
       body { width: 1206px; height: 2622px; overflow: hidden; position: relative; background: #131411 }
       .light { position: absolute; top: 0; left: ${-index * 1206}px; width: ${shots.length * 1206}px; height: 2622px;
-               background: radial-gradient(2300px 1500px at 24% 58%, rgb(154 180 72 / .30), transparent 70%),
-                           radial-gradient(2600px 1300px at 78% 40%, rgb(154 180 72 / .24), transparent 70%),
+               background: radial-gradient(2300px 1500px at 24% 58%, rgb(169 196 255 / .26), transparent 70%),
+                           radial-gradient(2600px 1300px at 78% 40%, rgb(169 196 255 / .20), transparent 70%),
                            linear-gradient(#1b1c18, #0e0f0c) }
       h1 { position: absolute; left: 125px; right: 90px; top: 112px; height: 330px; display: flex; align-items: flex-end;
            text-wrap: balance; font: 600 112px/1.1 Manrope; letter-spacing: -0.035em; color: #f6f6f0 }
       .premium { position: absolute; left: 125px; top: 96px; padding: 11px 30px 13px; border-radius: 99px; font: 600 36px/1.3 Manrope;
-                 color: #1b1c18; background: #c5de7c }
+                 color: #1b1c18; background: #a9c4ff }
       .phone { position: absolute; left: 125px; top: 530px; width: 956px; padding: 8px; border-radius: 160px;
                background: linear-gradient(135deg, #8f918a, #3a3b37 22%, #5d5f59 50%, #2b2c29 78%, #7b7d76);
                box-shadow: 0 70px 160px rgb(0 0 0 / .6), 0 0 0 2px rgb(0 0 0 / .5) }

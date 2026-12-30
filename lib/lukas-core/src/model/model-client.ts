@@ -107,8 +107,8 @@ type CallInput = {
   /** The last message is a text of whole lines to which only new lines are added from call to call. */
   growingText?: boolean;
   /**
-   * Let OpenAI search the web for this request. Replaces `tools`, OpenAI routes only. Every search
-   * costs a fee on top of the tokens; it is booked with the call.
+   * Let the provider search the web for this request. Replaces `tools`, OpenAI and Anthropic routes
+   * only. Every search costs a fee on top of the tokens; it is booked with the call.
    */
   webSearch?: boolean;
   /** Cancels a disconnected voice session or an expired delegation. */
@@ -734,7 +734,10 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   };
 }
 
-/** Published price: 10 USD per 1,000 searches, https://developers.openai.com/api/docs/pricing */
+/**
+ * Published price of both: 10 USD per 1,000 searches, https://developers.openai.com/api/docs/pricing and
+ * https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+ */
 const WEB_SEARCH_USD = 0.01;
 const WEB_SEARCHES_PER_CALL = 3;
 /** The pages it reads are billed as input. Room for them in a hold on the monthly budget. */
@@ -757,6 +760,22 @@ export function readWebSearch(output: unknown): { searches: number; sources: Web
   }
   for (const s of read) if (!sources.has(s.url)) sources.set(s.url, s);
   return { searches, sources: [...sources.values()].filter(s => /^https?:\/\//.test(s.url)) };
+}
+
+/** Claude names its hits and cites them in blocks of their own. A failed search carries an error instead of hits. */
+export function readClaudeSearch(data: { content?: unknown; usage?: any } | undefined): { searches: number; sources: WebSource[] } {
+  const cited = new Map<string, WebSource>(), read: WebSource[] = [];
+  const source = (s: any): WebSource | undefined => typeof s?.url === "string" ? { url: s.url, title: String(s.title ?? "") } : undefined;
+  for (const block of Array.isArray(data?.content) ? data.content : []) {
+    if (block?.type === "web_search_tool_result" && Array.isArray(block.content)) read.push(...block.content.flatMap((hit: any) => source(hit) ?? []));
+    for (const c of block?.type === "text" ? block.citations ?? [] : []) {
+      const found = source(c);
+      if (found && !cited.has(found.url)) cited.set(found.url, { ...found, quote: String(c.cited_text ?? "").slice(0, 300) });
+    }
+  }
+  for (const s of read) if (!cited.has(s.url)) cited.set(s.url, s);
+  const searches = Number(data?.usage?.server_tool_use?.web_search_requests ?? 0);
+  return { searches: Number.isFinite(searches) ? searches : 0, sources: [...cited.values()].filter(s => /^https?:\/\//.test(s.url)) };
 }
 
 /** Tokens alone would leave out the larger part of what a search costs. */
@@ -887,6 +906,8 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     body.tools = tools;
     body.tool_choice = { type: "auto" };
   }
+  // The basic version is the one every Claude model accepts. It cannot be forced, the instruction asks for it.
+  if (input.webSearch) body.tools = [{ type: "web_search_20250305", name: "web_search", max_uses: WEB_SEARCHES_PER_CALL }];
   if (input.onDelta) body.stream = true;
   const effort = requestEffort(input);
   if (effort) body.output_config = { effort };
@@ -915,6 +936,8 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     : JSON.parse(await response.text())) as any;
   recordProviderReceipt({ responseId: typeof data.id === "string" ? data.id : undefined, gemeldetesModell: typeof data.model === "string" ? data.model : undefined });
   const consumed = recordUsage(input.route.model, data.usage, input.route.provider, input.quelle);
+  const found = input.webSearch ? readClaudeSearch(data) : undefined;
+  if (found?.searches) recordWebSearchFee(input.route, data.usage, found.searches);
   const text: string[] = [];
   const toolCalls: LukasToolCall[] = [];
   for (const block of data.content ?? []) {
@@ -933,6 +956,7 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
     finishReason: data.stop_reason === "tool_use" ? "tool_calls" : String(data.stop_reason ?? "stop"),
     route: input.route,
     usage: consumed,
+    ...(found ? { webSources: found.sources } : {}),
   };
 }
 
@@ -1144,7 +1168,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: withoutSeparator(m.content) } : m,
   );
   const end = moveDynamicContextAfterHistory(messages, CACHE_SEPARATOR);
-  if (input.webSearch && (input.route.provider !== "openai" || input.tools?.length || input.attemptLimit)) throw new Error("Web search needs an OpenAI route without other tools");
+  if (input.webSearch && (!["openai", "anthropic"].includes(input.route.provider) || input.onDelta || input.tools?.length || input.attemptLimit)) throw new Error("Web search needs an OpenAI or Anthropic route without other tools");
   const routes = input.webSearch || input.videoReview || input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
     ? [input.route]
     : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !onlyTextModel(r))];

@@ -10,27 +10,32 @@ struct SignInChoices: View {
     @Environment(\.authorizationController) private var apple
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.colorScheme) private var scheme
-    @State private var sheet: Start?
+    /// The way without an account stands below the others.
+    var takesGuests = false
+    @State private var sheet: AccountSheet.Start?
     @State private var problem: String?
     @State private var busy: Way?
     @State private var isOffline = false
-    private enum Way { case apple, google }
-    private struct Start: Identifiable { let id = UUID(); let step: AccountSheet.Step }
+    private enum Way { case apple, google, guest }
 
     var body: some View {
         VStack(spacing: 11) {
             if let ways = app.offer?.signIn {
                 if ways.apple {
                     Button { run(.apple) } label: { label(t("Continue with Apple", "Mit Apple fortfahren"), busy == .apple) { Image(systemName: "apple.logo").font(.title3) } }
-                        .buttonStyle(LimeButton(wide: true, color: scheme == .dark ? .black : .white, surface: scheme == .dark ? .white : .black)).accessibilityIdentifier("apple")
+                        .buttonStyle(ActionButton(wide: true, color: scheme == .dark ? .black : .white, surface: scheme == .dark ? .white : .black)).accessibilityIdentifier("apple")
                 }
                 if ways.google != nil {
                     Button { run(.google) } label: { label(t("Continue with Google", "Mit Google fortfahren"), busy == .google) { Image("Google").resizable().frame(width: 19, height: 19) } }
                         .buttonStyle(.quietWide).accessibilityIdentifier("google")
                 }
                 if ways.email {
-                    Button { problem = nil; sheet = Start(step: .email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
+                    Button { problem = nil; open(.email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
                         .buttonStyle(.quietWide).accessibilityIdentifier("email")
+                }
+                if takesGuests {
+                    Button { tryOut() } label: { label(t("Try it without an account", "Ohne Anmeldung ausprobieren"), busy == .guest) {} }
+                        .buttonStyle(.quietWide).accessibilityIdentifier("guest")
                 }
             } else if isOffline {
                 ProblemNote(text: t("Signing in is not possible right now. Check your connection.", "Die Anmeldung ist gerade nicht erreichbar. Prüfe deine Verbindung."), action: (t("Try again", "Nochmal"), { Task { await load() } }))
@@ -56,6 +61,14 @@ struct SignInChoices: View {
         do { try await app.loadOffer() } catch { isOffline = !(error is CancellationError) }
     }
 
+    /// On the welcome page everything stays on one stage. Elsewhere it is a sheet.
+    private func open(_ step: AccountSheet.Step) {
+        // The conditions have been agreed to at the beginning.
+        if case .consent(let candidate) = step, app.account?.isLoose == true { _ = app.accept(candidate); return }
+        let start = AccountSheet.Start(step: step)
+        if app.service == nil { app.signIn = start } else { sheet = start }
+    }
+
     private func run(_ way: Way) {
         busy = way
         problem = nil
@@ -63,10 +76,19 @@ struct SignInChoices: View {
             defer { busy = nil }
             do {
                 switch try await (way == .apple ? askApple() : askGoogle()) {
-                case .signedIn(let token, _): sheet = Start(step: .consent(try await app.check(session: token)))
-                case .confirm(let email, let ticket): sheet = Start(step: .code(email: email, ticket: ticket))
+                case .signedIn(let token, _): open(.consent(try await app.check(session: token)))
+                case .confirm(let email, let ticket): open(.code(email: email, ticket: ticket))
                 }
             } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
+        }
+    }
+
+    private func tryOut() {
+        busy = .guest
+        problem = nil
+        Task {
+            defer { busy = nil }
+            do { open(.consent(try await app.openAsGuest())) } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
         }
     }
 
@@ -86,6 +108,8 @@ struct SignInChoices: View {
     }
 
     static func cloud() throws -> LukasCloud {
+        // Whoever came by invitation or as a guest keeps their Lukas: the new way in is added to it.
+        if let cloud = AppState.shared.cloud, AppState.shared.account?.isLoose == true { return cloud }
         guard let address = AppState.hosted else { throw LukasError.notLukas }
         return LukasCloud(address: address, language: AppLanguage.code)
     }
@@ -129,7 +153,7 @@ struct SignInView: View {
                     SignInChoices()
                     if !app.isHosted {
                         Button(t("I have my own server", "Ich habe einen eigenen Server")) { ownServer = true }
-                            .font(.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(.olive).frame(minHeight: 44)
+                            .font(.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(.glowText).frame(minHeight: 44)
                     }
                 }
                 .padding(.horizontal, 24)
@@ -143,11 +167,14 @@ struct SignInView: View {
 
 /// E-mail address, code, consent: one sheet for the whole way.
 struct AccountSheet: View {
-    enum Step { case email, code(email: String, ticket: String?), consent(AppState.Candidate) }
+    enum Step { case email, invite, code(email: String, ticket: String?), consent(AppState.Candidate) }
+    struct Start: Identifiable { let id = UUID(); let step: Step }
 
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State var step: Step
+    /// Set when it lies on the welcome page and not in a sheet.
+    var leave: (() -> Void)?
     @State private var email = ""
     @State private var code = ""
     @State private var problem: String?
@@ -161,18 +188,25 @@ struct AccountSheet: View {
                 switch step {
                 case .email: page(t("What is your email address?", "Wie lautet deine E-Mail-Adresse?"), t("We send you a code. You need no password.", "Wir schicken dir einen Code. Ein Passwort brauchst du nicht.")) { emailField }
                 case .code(let email, _): page(t("Enter the code", "Gib den Code ein"), t("It is in the email to \(email).", "Er steht in der E-Mail an \(email).")) { codeField(email) }
-                case .consent(let candidate): ConsentView(candidate: candidate) { dismiss() }
+                case .invite: page(t("Welcome", "Schön, dass du kommst"), t("Enter the code from your invitation. It opens a new Lukas that belongs to you alone.", "Gib den Code aus deiner Einladung ein. Er öffnet einen neuen Lukas, der nur dir gehört.")) { inviteField }
+                case .consent(let candidate): ConsentView(candidate: candidate) { close() }
                 }
             }
+            .transition(.push(from: .trailing))
+            .animation(.smooth(duration: 0.4), value: number)
             .background(Color.paper)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(t("Cancel", "Abbrechen")) { if case .consent(let candidate) = step { app.refuse(candidate) }; dismiss() }
+                    Button(t("Cancel", "Abbrechen")) { if case .consent(let candidate) = step { app.refuse(candidate) }; close() }
                 }
             }
         }
-        .interactiveDismissDisabled({ if case .email = step { false } else { true } }())
+        .interactiveDismissDisabled(number > 0)
     }
+
+    private func close() { if let leave { leave() } else { dismiss() } }
+
+    private var number: Int { switch step { case .email, .invite: 0; case .code: 1; case .consent: 2 } }
 
     private func page(_ title: String, _ text: String, @ViewBuilder field: () -> some View) -> some View {
         ScrollView {
@@ -197,9 +231,39 @@ struct AccountSheet: View {
                 .padding(.horizontal, 18).frame(minHeight: 54).background(Color.sunken, in: .capsule)
                 .accessibilityLabel(t("Email address", "E-Mail-Adresse")).accessibilityIdentifier("email-address")
             Button { send(email) } label: { if isBusy { ProgressView() } else { Text(t("Send code", "Code senden")) } }
-                .buttonStyle(.limeWide).disabled(isBusy || !email.contains("@")).accessibilityIdentifier("send-code")
+                .buttonStyle(.actionWide).disabled(isBusy || !email.contains("@")).accessibilityIdentifier("send-code")
         }
-        .onChange(of: email) { problem = nil }
+        .onChange(of: email) { old, new in problem = nil; app.welcomeFace = nil; Gaze.shared.typed(old, new) }
+    }
+
+    private var inviteField: some View {
+        VStack(spacing: 14) {
+            TextField("LUKAS-", text: $code, axis: .vertical)
+                .textInputAutocapitalization(.characters).autocorrectionDisabled().keyboardType(.asciiCapable).focused($isWriting).submitLabel(.done)
+                .font(.system(.title3, design: .monospaced, weight: .bold)).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 20)
+                .background(Color.sunken, in: .rect(cornerRadius: 24, style: .continuous))
+                .accessibilityLabel(t("Invitation code", "Einladungscode")).accessibilityIdentifier("invite-field")
+            Button { redeem() } label: { if isBusy { ProgressView() } else { Text(t("Open my Lukas", "Meinen Lukas öffnen")) } }
+                .buttonStyle(.actionWide).disabled(isBusy || code.isEmpty).accessibilityIdentifier("redeem")
+        }
+        .onChange(of: code) { old, new in
+            problem = nil
+            app.welcomeFace = nil
+            Gaze.shared.typed(old, new)
+            // "Done" on the keyboard writes a line break here.
+            if new.contains("\n") { code = new.replacing("\n", with: ""); redeem() }
+        }
+    }
+
+    private func redeem() {
+        guard !code.isEmpty else { return }
+        let code = code
+        work {
+            guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(invite: code) else { throw LukasError.notLukas }
+            let candidate = try await app.check(session: token)
+            isWriting = false
+            step = .consent(candidate)
+        }
     }
 
     private func codeField(_ email: String) -> some View {
@@ -215,14 +279,14 @@ struct AccountSheet: View {
                 Spacer()
                 Button(t("Other address", "Andere Adresse")) { step = .email }
             }
-            .font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.olive).frame(minHeight: 44).disabled(isBusy)
+            .font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.glowText).frame(minHeight: 44).disabled(isBusy)
         }
         // iOS fills in the code from the mail, then nobody has to tap anything.
         .onChange(of: code) { _, text in
             let digits = String(text.filter { $0.isASCII && $0.isNumber }.prefix(6))
             if digits != text { code = digits; return }
             // The field is emptied after a wrong code. The reason stays until the next key.
-            if !digits.isEmpty { problem = nil }
+            if !digits.isEmpty { problem = nil; app.welcomeFace = nil }
             if digits.count == 6 { enter(email, digits) }
         }
     }
@@ -243,7 +307,7 @@ struct AccountSheet: View {
                 guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(email: email, code: digits, ticket: ticket) else { throw LukasError.notLukas }
                 let candidate = try await app.check(session: token)
                 isWriting = false
-                step = .consent(candidate)
+                if app.account?.isLoose == true { _ = app.accept(candidate); close() } else { step = .consent(candidate) }
             } catch { code = ""; throw error }
         }
     }
@@ -255,7 +319,7 @@ struct AccountSheet: View {
         note = nil
         Task {
             defer { isBusy = false }
-            do { try await job() } catch { problem = SignInChoices.explain(error) }
+            do { try await job(); app.welcomeFace = .happy } catch { problem = SignInChoices.explain(error); app.welcomeFace = .sad }
         }
     }
 }

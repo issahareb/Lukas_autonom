@@ -369,6 +369,9 @@ jobs:
           npx tsc -p services/cloud/tsconfig.json
           node --test services/cloud/cloud.test.mjs
 
+      - name: Computer of an account, without a way out
+        run: node services/cloud/computer.check.mjs
+
       - name: Phone memory on PostgreSQL
         env:
           PHONE_MEMORY_SQL_URL: postgresql://postgres:postgres@localhost:5432/postgres

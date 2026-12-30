@@ -36,7 +36,7 @@
 .home-editor > div > span { flex: 1; overflow-wrap: anywhere; }
 .home-page .home-editor > div button, .home-page .home-dialog header button { width: 44px; padding: 0; border: none; }
 .home-editor footer { display: flex; gap: 8px; flex-wrap: wrap; }
-.home-page :is(.home-editor,.home-dialog) .home-primary { background: var(--hd-lime); color: var(--on-lime); border-color: transparent; }
+.home-page :is(.home-editor,.home-dialog) .home-primary { background: var(--hd-action); color: var(--on-action); border-color: transparent; }
 .home-ideas { min-width: 0; display: grid; gap: 12px; }
 .home-page .home-ideas .ideas-toggle { width: 100%; background: none; border: none; padding: 0 4px; justify-content: space-between; font-size: 14px; font-weight: 500; color: var(--hd-muted); }
 .home-ideas.open .ideas-toggle svg { transform: rotate(180deg); }

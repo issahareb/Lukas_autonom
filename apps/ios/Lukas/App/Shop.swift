@@ -91,8 +91,8 @@ final class Shop {
     #if DEBUG
     /// For pictures without an App Store.
     private static let samples: [String: Item] = Dictionary(uniqueKeysWithValues: [
-        Item(id: "digital.hareb.lukas.pro.month", price: "14,99 €", perMonth: nil, product: nil),
-        Item(id: "digital.hareb.lukas.pro.year", price: "149,99 €", perMonth: "12,50 €", product: nil),
+        Item(id: "digital.hareb.lukas.pro.month", price: "19,99 €", perMonth: nil, product: nil),
+        Item(id: "digital.hareb.lukas.pro.year", price: "209,99 €", perMonth: "17,50 €", product: nil),
         Item(id: "digital.hareb.lukas.max.month", price: "39,99 €", perMonth: nil, product: nil),
         Item(id: "digital.hareb.lukas.max.year", price: "399,99 €", perMonth: "33,33 €", product: nil),
     ].map { ($0.id, $0) })

@@ -51,6 +51,9 @@ try {
 
   const card = JSON.parse(m.requestHandover({ sitzung: 'shop', grund: 'Bitte anmelden', art: 'anmeldung' }, 7));
   assert.equal(card.surface, 'lukas-browser'); assert.equal(card.conversationId, 7); assert.equal(card.sitzung, 'shop');
+  const page = seite => JSON.parse(m.requestHandover({ sitzung: 'shop', grund: 'Bitte anmelden', art: 'anmeldung', seite }, 7)).seite;
+  assert.equal(page('https://www.instagram.com/'), 'https://www.instagram.com/');
+  for (const wrong of ['javascript:alert(1)', 'file:///etc/passwd', 'https://bank.example@evil.example/', 'instagram', 7]) assert.equal(page(wrong), undefined, String(wrong));
   for (const id of [undefined, 0, -1]) assert.throws(() => m.requestHandover({ sitzung: 'shop', grund: 'Bitte anmelden', art: 'code' }, id));
   assert.throws(() => m.requestHandover({ sitzung: 'shop', grund: 'Bitte anmelden', art: 'code' }, 7, true));
 
@@ -62,6 +65,8 @@ try {
   }
   assert.equal(m.handoverRoutingText([task, worked, { role: 'user', content: 'Neuer Auftrag' }], 'Neuer Auftrag'), 'Neuer Auftrag');
 
+  for (const wish of ['Übergib mir den browser', 'Gib mir den Browser', 'Kann ich im Browser selbst steuern?', 'Hand me the browser', 'Let me take over the browser'])
+    assert.ok(m.waehleWerkzeuge(['browser_do', 'browser_uebergabe', 'web_search'].map(name => ({ type: 'function', function: { name } })), wish).some(t => t.function.name === 'browser_uebergabe'), wish);
   const tools = readFileSync('src/lib/lukas-tools.ts', 'utf8'), policy = readFileSync('src/lib/policy.ts', 'utf8');
   assert.match(tools, /names\.includes\("browser_do"\) && !names\.includes\("browser_uebergabe"\) && browserServiceConfigured\(\)/);
   assert.match(tools, /e\?\.uebernommen\) return JSON\.stringify\(\{ status: "blocked"/);

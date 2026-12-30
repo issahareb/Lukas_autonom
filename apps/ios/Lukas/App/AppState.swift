@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import DeviceCheck
 import LocalAuthentication
 import LukasKit
 import Observation
@@ -45,21 +46,45 @@ final class AppState {
     /// Who is signed in at the hosted Lukas. nil with a server of one's own.
     private(set) var cloud: LukasCloud?
     private(set) var account: LukasCloud.Account?
+    /// What the hosted Lukas does on his own.
+    private(set) var jobs: [LukasCloud.Job] = []
+    /// Jobs with a result that was not opened yet.
+    var news: Int { jobs.count { $0.news > 0 } }
     /// How one can sign in there and which plans exist.
     private(set) var offer: LukasCloud.Offer?
     let shop = Shop()
+    let brain = BrainModel()
     var showsPlans = false
+    /// Lukas and a new person are getting to know each other. Until then nobody arrives in the app.
+    var isMeeting = false
     /// The last word after an account was deleted.
     var farewell: String?
     var tab: Tab = .chat
+    /// Somebody talks with Lukas. The window grows from this place.
+    var voice: CGPoint?
     /// Address and code from a scanned or opened link, waiting for a look and a tap.
     var pairing: Pairing?
     var isConnecting = false
+    /// The way to an account that has begun on the welcome page.
+    var signIn: AccountSheet.Start? { didSet { if signIn == nil { welcomeFace = nil } } }
+    /// How Lukas looks while somebody signs in: away from a secret, sorry about a mistake.
+    var welcomeFace: FaceExpression?
+    /// The circle with his face in an empty chat, in the window. There he arrives after the welcome.
+    var portraitFrame: CGRect?
+    var isArriving = false
+
+    /// Model and thinking depth for the next messages. They stay until the user changes them.
+    var choice = ModelChoice() { didSet { chat?.choice = choice; defaults.set(try? JSONEncoder().encode(choice), forKey: "choice") } }
+    /// The hosted Lukas chooses by plan.
+    var choosesModel: Bool { !isHosted }
+    /// The hosted Lukas has no voice yet: a minute costs far more than a question (docs/cloud-plans.md).
+    var speaks: Bool { !isHosted && !isSignedOut }
 
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
     var reminds = false { didSet { defaults.set(reminds, forKey: "remind") } }
 
+    @ObservationIgnored private var guest: Candidate?
     @ObservationIgnored private let defaults = UserDefaults.standard
     /// Face ID itself sends the app into the background for a moment. It must not ask in a circle.
     @ObservationIgnored private var asksToUnlock = true
@@ -69,6 +94,7 @@ final class AppState {
         locksWithFaceID = defaults.bool(forKey: "lock")
         confirmsWithFaceID = defaults.bool(forKey: "confirm")
         reminds = defaults.bool(forKey: "remind")
+        if let saved = defaults.data(forKey: "choice"), let known = try? JSONDecoder().decode(ModelChoice.self, from: saved) { choice = known }
         FileStore.shared.clear()
 
         let arguments = ProcessInfo.processInfo.arguments
@@ -106,9 +132,36 @@ final class AppState {
         return Candidate(address: address, code: token, service: service, providers: try await providers, account: try await account)
     }
 
+    /// A few questions without signing in. The server gives them out once per device.
+    func openAsGuest() async throws -> Candidate {
+        if let guest { return guest }
+        guard let address = Self.hosted, let device = await Self.deviceToken(),
+              case .signedIn(let token, _) = try await LukasCloud(address: address, language: AppLanguage.code).signIn(device: device) else { throw LukasError.notLukas }
+        let candidate = try await check(session: token)
+        guest = candidate
+        return candidate
+    }
+    /// Says that this is a genuine device with this app, and nothing about the person.
+    private static func deviceToken() async -> Data? {
+        #if DEBUG
+        // The simulator has none.
+        if let sample = UserDefaults.standard.string(forKey: "LukasDevice") { return Data(sample.utf8) }
+        #endif
+        return try? await DCDevice.current.generateToken()
+    }
+    /// Whether the welcome page offers it.
+    var takesGuests: Bool {
+        guard offer?.signIn.guest ?? 0 > 0 else { return false }
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "LukasDevice") != nil { return true }
+        #endif
+        return DCDevice.current.isSupported
+    }
+
     /// The user looked at the conditions and did not agree. The session ends on the server too.
     func refuse(_ candidate: Candidate) {
-        guard candidate.account != nil else { return }
+        // The questions of this device are not given out again, so they wait for a second thought.
+        guard let account = candidate.account, account.guest == nil else { return }
         Task { try? await LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code).signOut() }
     }
 
@@ -124,14 +177,37 @@ final class AppState {
         defaults.set(candidate.account != nil, forKey: "hosted")
         defaults.set(false, forKey: "demo")
         agree(to: candidate.providers)
+        // Another server has other models.
+        choice = ModelChoice()
         providers = candidate.providers
+        // A guest came to ask something. They introduce themselves when they sign in.
+        let isNew = candidate.account?.met == false && candidate.account?.guest == nil, isOnStage = service == nil, before = cloud
+        // Whoever signs in after their first questions goes on in the same conversation.
+        let talk = account?.isLoose == true ? chat?.conversationId : nil, draft = chat?.draft ?? ""
+        guest = nil
+        if isNew && isOnStage { isMeeting = true }
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
         account = candidate.account
+        if let talk { open(talk) }
+        if !isOnStage { chat?.draft = draft }
+        if isNew && !isOnStage {
+            // The sheet of the sign-in goes first.
+            Task { try? await Task.sleep(for: .seconds(0.9)); if account?.met == false { isMeeting = true } }
+        }
+        // Whoever came by invitation and signs in now gets a session of the new way in.
+        if let before, candidate.account != nil { Task { try? await before.signOut() } }
         return true
+    }
+
+    /// Answered or put off. What was said is already on the server.
+    func endMeeting() async {
+        await readAccount()
+        isMeeting = false
     }
 
     func startDemo() {
         defaults.set(true, forKey: "demo")
+        choice = ModelChoice()
         start(DemoLukas(language: AppLanguage.code), at: nil)
     }
 
@@ -140,26 +216,31 @@ final class AppState {
         self.address = address
         self.cloud = cloud
         account = nil
+        brain.forget()
         if let cloud { shop.listen { [weak self] signed in _ = try await cloud.claim(purchase: signed); await self?.readAccount() } } else { shop.close() }
         inbox = InboxModel(service: service)
         chat = ChatModel(service: service, language: AppLanguage.code)
+        if choosesModel { chat?.choice = choice }
         isSignedOut = false
         pairing = nil
         isConnecting = false
+        signIn = nil
         tab = .chat
     }
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
         chat?.close()
+        brain.forget()
         Keychain.delete()
         shop.close()
         for key in ["server", "demo", "hosted", "agreed", "lock", "remind", "seen"] { defaults.removeObject(forKey: key) }
         FileStore.shared.clear()
         Reminders.cancel()
-        service = nil; address = nil; inbox = nil; chat = nil; cloud = nil; account = nil
+        choice = ModelChoice()
+        service = nil; address = nil; inbox = nil; chat = nil; cloud = nil; account = nil; jobs = []
         providers = []; newProviders = []
-        locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false
+        locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false; isMeeting = false
         confirmsWithFaceID = true
     }
 
@@ -177,6 +258,11 @@ final class AppState {
         let apple = try await cloud.deleteAccount(appleCode: appleCode)
         forget()
         return apple
+    }
+
+    func clearComputer() async throws {
+        try await cloud?.clearComputer()
+        await readAccount()
     }
 
     func readAccount() async {
@@ -203,8 +289,26 @@ final class AppState {
         async let waiting: Void? = inbox?.load()
         async let who: Void = readAccount()
         if !service.isDemo { await readProviders(service) }
-        _ = await (waiting, who)
-        Reminders.showBadge(service.isDemo ? 0 : inbox?.count ?? 0)
+        async let work: Void? = try? loadJobs()
+        _ = await (waiting, who, work)
+        Reminders.showBadge(service.isDemo ? 0 : isHosted ? news : inbox?.count ?? 0)
+    }
+
+    func loadJobs() async throws {
+        guard let cloud else { return }
+        let current = try await cloud.jobs()
+        withAnimation(.smooth) { jobs = current }
+    }
+    func delete(_ job: LukasCloud.Job) async throws {
+        try await cloud?.delete(job: job.id)
+        withAnimation(.snappy) { jobs.removeAll { $0.id == job.id } }
+    }
+    /// The result lies in a conversation of its own. Opening it is seeing it.
+    func open(_ job: LukasCloud.Job) {
+        guard let conversation = job.conversationId else { return }
+        if let place = jobs.firstIndex(where: { $0.id == job.id }) { jobs[place].news = 0 }
+        Reminders.showBadge(news)
+        open(conversation)
     }
 
     private func readProviders(_ service: any LukasService) async {
@@ -227,6 +331,7 @@ final class AppState {
         guard let service else { return }
         chat?.close()
         chat = ChatModel(service: service, conversationId: conversation, language: AppLanguage.code)
+        if choosesModel { chat?.choice = choice }
         tab = .chat
     }
 

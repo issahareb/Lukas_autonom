@@ -48,6 +48,9 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(app.buttons["Antwort kopieren"].waitForExistence(timeout: patience), "the saved answer replaces the running one")
         keep("21-real-answer")
 
+        takeTheBrowser(in: app)
+        answerTheQuestions(in: app)
+
         // The connection survives a new start: address, code and consent are stored.
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
@@ -62,7 +65,7 @@ final class ServerTests: XCTestCase {
         app.buttons["tab-lukas"].tap()
         XCTAssertTrue(app.buttons["emergency-stop"].waitForExistence(timeout: patience))
         keep("22-real-lukas")
-        for _ in 0..<8 where !app.buttons["leave"].isHittable { app.swipeUp() }
+        for _ in 0..<8 where !app.buttons["leave"].isHittableAtRest { app.swipeUp() }
         app.buttons["leave"].tap()
         XCTAssertTrue(app.buttons["Trennen"].firstMatch.waitForExistence(timeout: patience))
         app.buttons["Trennen"].firstMatch.tap()
@@ -72,10 +75,47 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: patience), "after disconnecting nothing may be left")
     }
 
+    /// Lukas hands over a sign-in page. A finger opens the field, the keyboard types into the page.
+    private func takeTheBrowser(in app: XCUIApplication) {
+        write("Gib mir den Browser", in: app)
+        let take = app.buttons["take-wheel"]
+        XCTAssertTrue(take.waitForExistence(timeout: patience), "the browser must be offered in the chat")
+        keep("23-browser-card")
+        take.tap()
+        let page = app.descendants(matching: .any)["browser-page"].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "the page Lukas named must open")
+        keep("24-browser")
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).tap()
+        let field = app.textFields["page-text"]
+        let ready = NSPredicate(format: "isEnabled == true")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: field)], timeout: patience), .completed, "the field of the page must open")
+        field.tap()
+        field.typeText("anna@example.com")
+        keep("25-browser-typing")
+        app.buttons["wheel-done"].tap()
+        XCTAssertTrue(app.staticTexts["Ich bin im Browser fertig."].waitForExistence(timeout: patience), "Lukas must hear that he may go on")
+        XCTAssertTrue(app.buttons["voice"].waitForExistence(timeout: patience) || app.buttons["send"].exists)
+    }
+
+    private func answerTheQuestions(in app: XCUIApplication) {
+        write("Frag mich zur Einladung", in: app)
+        let first = app.buttons["answer-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: patience), "a question must have answers to tap")
+        keep("26-question")
+        first.tap()
+        let second = app.buttons.matching(NSPredicate(format: "identifier == 'answer-2' AND label CONTAINS 'Morgen'")).firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: patience), "the next question must follow")
+        second.tap()
+        let sent = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Eisblau' AND label CONTAINS 'Morgen'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: patience), "the answers must arrive in the conversation")
+        keep("27-question-answered")
+    }
+
+    private func sendGreeting(in app: XCUIApplication) { write("Hallo Lukas", in: app, picture: "20-draft") }
+
     /// A slow simulator can lose the first keys. What stands in the field is checked before it is sent once.
-    private func sendGreeting(in app: XCUIApplication) {
+    private func write(_ greeting: String, in app: XCUIApplication, picture: String? = nil) {
         let field = app.descendants(matching: .any)["message"].firstMatch
-        let greeting = "Hallo Lukas"
         XCTAssertTrue(field.waitForExistence(timeout: patience))
         let complete = NSPredicate(format: "value == %@", greeting)
         for _ in 0..<2 {
@@ -86,7 +126,7 @@ final class ServerTests: XCTestCase {
             // Only an empty field gets a second try. A part of the text would only grow.
             guard typed.isEmpty || typed == field.placeholderValue else { break }
         }
-        keep("20-draft")
+        if let picture { keep(picture) }
         XCTAssertEqual(field.value as? String, greeting, "the keyboard must enter the message")
         app.buttons["send"].tap()
     }

@@ -4,7 +4,7 @@
 .chat-page {
   --muted-foreground: var(--hd-muted);
   --foreground: var(--hd-ink); --background: var(--hd-paper); --border: var(--hd-line);
-  --card: var(--hd-card); --card-foreground: var(--hd-ink); --ring: var(--hd-olive);
+  --card: var(--hd-card); --card-foreground: var(--hd-ink); --ring: var(--hd-glow-text);
   --spalte: 760px;
   display: flex;
   flex-direction: column;
@@ -89,8 +89,24 @@
 .chat-thread-empty h2 { font-size: clamp(26px, 3vw, 34px); font-weight: 600; letter-spacing: -.035em; }
 
 /* ── Bar: text above, tools below ── */
-.chat-composer-area { flex-shrink: 0; padding: 4px 24px max(18px, env(safe-area-inset-bottom)); }
-.chat-composer-width { max-width: calc(var(--spalte) - 24px); margin: 0 auto; }
+.chat-composer-area { position: relative; flex-shrink: 0; padding: 4px 24px max(18px, env(safe-area-inset-bottom)); }
+/* Three soft waves that move at different speeds. Only transform and opacity, so it costs next to nothing. */
+.arbeitslicht { position: absolute; inset: -120px 0 calc(-1 * var(--leiste, 0px)); overflow: hidden; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 1.4s var(--ease-in-out), visibility 0s 1.4s; mask-image: linear-gradient(transparent, #000 52%); }
+.arbeitslicht[data-works] { opacity: 1; visibility: visible; transition: opacity .7s var(--ease-out), visibility 0s; }
+.arbeitslicht i { position: absolute; bottom: -44%; width: 84%; height: 128%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--hd-glow) 78%, transparent), transparent); animation: arbeitslicht-welle 5.5s var(--ease-in-out) infinite alternate; animation-play-state: paused; }
+.arbeitslicht[data-works] i { animation-play-state: running; }
+.arbeitslicht i:nth-child(1) { left: -14%; }
+.arbeitslicht i:nth-child(2) { left: 16%; animation-duration: 4.1s; animation-delay: -1.8s; }
+.arbeitslicht i:nth-child(3) { left: 44%; animation-duration: 6.7s; animation-delay: -3.1s; }
+.dark .arbeitslicht i { opacity: .5; }
+@keyframes arbeitslicht-welle {
+  0% { transform: translate3d(-9%, 16%, 0) scale(1, .82); }
+  38% { transform: translate3d(3%, -5%, 0) scale(1.07, 1.06); }
+  64% { transform: translate3d(8%, 8%, 0) scale(.98, .9); }
+  100% { transform: translate3d(15%, -9%, 0) scale(1.06, 1.12); }
+}
+@media (prefers-reduced-motion: reduce) { .arbeitslicht i { animation: none; } }
+.chat-composer-width { position: relative; max-width: calc(var(--spalte) - 24px); margin: 0 auto; }
 .chat-composer-platz { position: relative; }
 .chat-composer { position: relative; z-index: 1; padding: 7px; border: 1px solid var(--hd-line-strong); border-radius: 28px; background: var(--hd-raised); box-shadow: var(--hd-float); transition: border-color .2s; }
 .chat-composer:focus-within { border-color: color-mix(in srgb, var(--hd-ink) 46%, var(--hd-line)); }
@@ -101,20 +117,20 @@
 .chat-composer-controls { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .chat-composer-luft { flex: 1; }
 .chat-page :is(.chat-voice-button, .chat-send-button) { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border: 0; border-radius: 50%; }
-/* Talking is a piece of his visor. Sending is the next step, so it is lime. */
-.chat-page .chat-voice-button { background: var(--hd-visor); color: var(--hd-lime); }
-.chat-page .chat-send-button { background: var(--hd-lime); color: var(--on-lime); }
+/* Talking is a piece of his visor. Sending is the next step, so it is ink. */
+.chat-page .chat-voice-button { background: var(--hd-visor); color: var(--hd-glow); }
+.chat-page .chat-send-button { background: var(--hd-action); color: var(--on-action); }
 .chat-page .chat-composer:has(.chat-send-button:not(:disabled)) .chat-voice-button:not(.is-active) { background: none; color: var(--hd-muted); }
 .chat-page .chat-composer:has(.chat-send-button:not(:disabled)) .chat-voice-button:not(.is-active):hover { background: var(--hd-hover); color: var(--hd-ink); }
 .chat-page .chat-voice-button.is-active { background: var(--bad); color: #fff; }
 .chat-page .chat-send-button { transition: width .22s var(--ease-out), margin .22s var(--ease-out), opacity .15s, transform .2s; }
 .chat-page .chat-send-button:disabled { width: 0; min-width: 0; margin-left: -4px; overflow: hidden; opacity: 0; }
-.chat-page .chat-send-button--stop { background: var(--hd-visor); color: var(--hd-lime); }
+.chat-page .chat-send-button--stop { background: var(--hd-visor); color: var(--hd-glow); }
 .chat-page .chat-send-button--stop svg { width: 14px; height: 14px; }
 .chat-voice-details { padding: 8px 12px 10px; font-size: 13px; color: var(--hd-muted); }
 .chat-voice-status { display: flex; align-items: center; gap: 8px; line-height: 1.5; }
 .chat-voice-status > span { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--hd-faint); }
-.chat-voice-status > span.is-live { background: var(--hd-olive); }
+.chat-voice-status > span.is-live { background: var(--hd-glow-text); }
 .chat-voice-details summary { padding-top: 8px; color: var(--hd-ink); cursor: pointer; }
 .chat-voice-transcript { max-height: 110px; padding-top: 6px; overflow: auto; overscroll-behavior: contain; }
 .chat-voice-transcript p { margin: 0 0 8px; }
@@ -133,12 +149,12 @@
 .arbeitsverlauf-liste > li:has(> .arbeitsverlauf-schritt):not(:last-child)::after { top: 0; }
 .arbeitsverlauf-gedanke { font-size: 13.5px; line-height: 1.6; color: var(--muted-foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
 .arbeitsverlauf-schritt { display: flex; width: 100%; min-width: 0; align-items: center; gap: 8px; font-size: 13px; text-align: left; color: var(--foreground); border-radius: 8px; }
-.arbeitsverlauf-schritt:hover { color: var(--primary-foreground, inherit); text-decoration: underline; text-underline-offset: 3px; }
+.arbeitsverlauf-schritt:hover { color: var(--hd-ink); text-decoration: underline; text-underline-offset: 3px; }
 .arbeitsverlauf-schritt.is-gefragt { color: var(--warn); }
 .arbeitsverlauf-schritt.is-fehler { color: var(--destructive); }
 .arbeitsverlauf-schritt.is-laeuft { font-size: 13px; }
 .arbeitsverlauf-phase { display: flex; min-width: 0; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); }
-.arbeitsverlauf-phase[data-laeuft]::before { background: var(--hd-lime); border-color: var(--hd-ink); }
+.arbeitsverlauf-phase[data-laeuft]::before { background: var(--hd-glow); border-color: var(--hd-ink); }
 .arbeitsverlauf-zeit { margin-left: auto; padding-left: 10px; flex-shrink: 0; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
 
 /* ── Lukas behind the message bar ──

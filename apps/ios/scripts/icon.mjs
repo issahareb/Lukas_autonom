@@ -29,7 +29,7 @@ const looks = {
   icon: { shell: linear("#f1efe9"), bright: 1 },
   "icon-tinted": { shell: linear("#d8d8d8"), bright: 0.9, grey: true },
 };
-const lime = linear("#d2f36f"), limeCore = linear("#e2f99b");
+const light = linear("#a9c4ff"), lightCore = linear("#cfdeff");
 
 /** What the glass and the glaze see: a wide softbox above, two strips at the sides, a faint floor. */
 function room(x, y) {
@@ -68,8 +68,8 @@ function colour(x, y, look) {
   for (const side of [-1, 1]) {
     const d = box(x - side * eye.x, y - eye.y, eye.width, eye.height, eye.width * 0.98, 2.15);
     const glow = 0.13 * Math.exp(-Math.max(d, 0) / 0.035) + 0.012 * Math.exp(-Math.max(d, 0) / 0.13);
-    result = result.map((value, i) => value + lime[i] * glow);
-    result = mix(result, mix(lime, limeCore, step(0, -0.11, d)), 1 - step(-0.004, 0.004, d));
+    result = result.map((value, i) => value + light[i] * glow);
+    result = mix(result, mix(light, lightCore, step(0, -0.11, d)), 1 - step(-0.004, 0.004, d));
   }
   return result;
 }

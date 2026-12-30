@@ -42,7 +42,11 @@ private final class Shaky: LukasService, @unchecked Sendable {
     }
     func status() async throws -> LukasStatus { try await demo.status() }
     func waiting() async throws -> Waiting { try await demo.waiting() }
+    func brain() async throws -> Brain { try await demo.brain() }
     func providers() async throws -> [AIProvider] { try await demo.providers() }
+    func models() async throws -> [ModelProvider] { try await demo.models() }
+    func openVoice(_ sdp: String) async throws -> VoiceConnection { try await demo.openVoice(sdp) }
+    func closeVoice(_ connection: VoiceConnection) async { await demo.closeVoice(connection) }
     func usage(since midnight: Date) async throws -> UsageToday? { try await demo.usage(since: midnight) }
     func enter(balance usd: Double, for account: String) async throws { try await demo.enter(balance: usd, for: account) }
     func conversations() async throws -> [Conversation] { try await demo.conversations() }

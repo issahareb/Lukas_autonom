@@ -45,9 +45,9 @@ struct ApprovalCard: View {
     private var buttons: some View {
         VStack(spacing: 9) {
             Button { act(.once) } label: {
-                if isDeciding || isBusy { ProgressView().tint(.onLime) } else { Text(t("Allow", "Erlauben")) }
+                if isDeciding || isBusy { ProgressView().tint(.onAction) } else { Text(t("Allow", "Erlauben")) }
             }
-            .buttonStyle(.limeWide).accessibilityIdentifier("allow")
+            .buttonStyle(.actionWide).accessibilityIdentifier("allow")
             HStack(spacing: 9) {
                 Button(t("Decline", "Ablehnen")) { act(.deny) }.buttonStyle(.quietWide).accessibilityIdentifier("deny")
                 if approval.offersTaskGrant {

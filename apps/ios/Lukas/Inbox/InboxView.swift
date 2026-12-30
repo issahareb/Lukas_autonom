@@ -59,7 +59,7 @@ struct InboxView: View {
             }
         }
         .refreshable { await app.refresh() }
-        .task { await app.refresh() }
+        .task(id: app.tab) { if app.tab == .inbox { await app.refresh() } }
         .alert(t("Not saved. The list shows the current state.", "Nicht gespeichert. Die Liste zeigt den aktuellen Stand."), isPresented: $inbox.decisionFailed) {}
     }
 
@@ -82,7 +82,7 @@ struct NoticeCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack(alignment: .top, spacing: 12) {
-                RowSymbol(name: notice.dringend ? "exclamationmark" : "text.bubble", color: notice.dringend ? .warn : .olive, surface: notice.dringend ? .warnSoft : .limeSoft)
+                RowSymbol(name: notice.dringend ? "exclamationmark" : "text.bubble", color: notice.dringend ? .warn : .glowText, surface: notice.dringend ? .warnSoft : .glowSoft)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(notice.betreff).font(.headline).foregroundStyle(.ink)
                     HStack(spacing: 6) {
@@ -102,9 +102,9 @@ struct NoticeCard: View {
     private var buttons: some View {
         HStack(spacing: 9) {
             if notice.onlyRead {
-                Button(t("Mark as read", "Gelesen")) { Task { await inbox.markRead(notice); await app.refresh() } }.buttonStyle(.limeWide)
+                Button(t("Mark as read", "Gelesen")) { Task { await inbox.markRead(notice); await app.refresh() } }.buttonStyle(.actionWide)
             } else {
-                Button(t("Reply", "Antworten")) { open(.answer) }.buttonStyle(.limeWide)
+                Button(t("Reply", "Antworten")) { open(.answer) }.buttonStyle(.actionWide)
             }
             Button(t("Ask about this", "Rückfrage")) { open(.question) }.buttonStyle(.quietWide)
         }
@@ -129,9 +129,9 @@ struct NoticeCard: View {
                 ForEach(questions, id: \.self) { question in
                     Button { app.ask(about: notice, question) } label: {
                         Text(question).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading).padding(.horizontal, 16).padding(.vertical, 10)
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).background(Color.limeSoft, in: .rect(cornerRadius: 22, style: .continuous))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).background(Color.glowSoft, in: .rect(cornerRadius: 22, style: .continuous))
                     }
-                    .buttonStyle(.plain).foregroundStyle(.olive)
+                    .buttonStyle(.plain).foregroundStyle(.glowText)
                 }
             }
             // The button sits in the field, so it stays above the keyboard.
@@ -139,7 +139,7 @@ struct NoticeCard: View {
                 TextField(mode == .answer ? t("Your reply", "Deine Antwort") : t("Your question", "Deine Frage"), text: $text, axis: .vertical)
                     .lineLimit(1...8).focused($isWriting).padding(.leading, 16).padding(.vertical, 13)
                 Button { send(mode) } label: {
-                    Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.onLime).frame(width: 36, height: 36).background(Color.lime, in: .circle)
+                    Image(systemName: "arrow.up").font(.body.weight(.bold)).foregroundStyle(.onAction).frame(width: 36, height: 36).background(Color.action, in: .circle)
                         .frame(width: 46, height: 46).contentShape(.circle)
                 }
                 .buttonStyle(.plain).disabled(clean.isEmpty || isBusy).opacity(clean.isEmpty || isBusy ? 0.4 : 1).accessibilityLabel(t("Send", "Senden"))
@@ -150,7 +150,7 @@ struct NoticeCard: View {
                                      : t("Opens a conversation. The notification stays open.", "Öffnet ein Gespräch. Die Meldung bleibt offen."))
                     .font(.caption).foregroundStyle(.muted).frame(maxWidth: .infinity, alignment: .leading)
                 Button { withAnimation(.snappy) { self.mode = nil }; text = "" } label: { Text(t("Cancel", "Abbrechen")).font(.footnote.weight(.semibold)).frame(minHeight: 44).contentShape(.rect) }
-                    .buttonStyle(.plain).foregroundStyle(.olive)
+                    .buttonStyle(.plain).foregroundStyle(.glowText)
             }
         }
     }
@@ -197,7 +197,7 @@ private struct PastView: View {
                 if settled.isEmpty { empty }
             }
         }
-        .scrollContentBackground(.hidden).background(Color.paper).foregroundStyle(.ink)
+        .scrollContentBackground(.hidden).background(Color.paper).foregroundStyle(.ink).floatingBottom {}
         .navigationTitle(t("Done", "Erledigt")).navigationBarTitleDisplayMode(.inline)
     }
 

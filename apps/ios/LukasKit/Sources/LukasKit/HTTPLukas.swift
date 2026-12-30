@@ -97,6 +97,7 @@ public final class HTTPLukas: LukasService {
 
     public func status() async throws -> LukasStatus { try await get("/lukas/status") }
     public func waiting() async throws -> Waiting { try await get("/lukas/wartet") }
+    public func brain() async throws -> Brain { try await get("/lukas/gehirn") }
 
     public func providers() async throws -> [AIProvider] {
         struct Overview: Decodable {
@@ -113,12 +114,58 @@ public final class HTTPLukas: LukasService {
         } + (overview.server ?? []).map { AIProvider(id: $0.id, name: $0.name, own: true) }
     }
 
+    public func openVoice(_ sdp: String) async throws -> VoiceConnection {
+        try ServerLine.decoded(VoiceConnection.self, await call("POST", "/lukas/live-session", body: ["sdp": sdp]))
+    }
+
+    public func closeVoice(_ connection: VoiceConnection) async {
+        // An unanswered end is tried again. Otherwise the session runs until the server's own limit.
+        for wait in [0, 2, 5] {
+            try? await Task.sleep(for: .seconds(wait))
+            do { _ = try await call("POST", "/lukas/live-session/\(connection.sessionId)/close", body: ["closeToken": connection.closeToken]); return }
+            catch LukasError.server(status: 404, message: _) { return }
+            catch {}
+        }
+    }
+
+    public func models() async throws -> [ModelProvider] {
+        struct Catalog: Decodable {
+            struct Model: Decodable { var id: String; var name: String; var denken: [String]?; var ohneWerkzeuge: Bool? }
+            struct Provider: Decodable { var id: String; var name: String; var verbunden: Bool; var modelle: [Model]; var fehler: String? }
+            var anbieter: [Provider]
+        }
+        let catalog: Catalog
+        do { catalog = try await get("/lukas/modelle") } catch LukasError.server(status: 404, message: _) { return [] }
+        return catalog.anbieter.filter(\.verbunden).map { provider in
+            // Lukas works with tools. A model without them could only talk.
+            ModelProvider(id: provider.id, name: provider.name, models: provider.modelle.filter { $0.ohneWerkzeuge != true }.map { model in
+                // A depth this app does not know yet is left out, the model stays.
+                .init(id: "\(provider.id):\(model.id)", name: model.name, depths: (model.denken ?? []).compactMap(ThinkingDepth.init))
+            }, problem: provider.fehler)
+        }
+    }
+
     public func usage(since midnight: Date) async throws -> UsageToday? {
         do { return try await get("/lukas/limits", query: ["since": midnight.formatted(.iso8601)]) }
         catch LukasError.server(status: 404, message: _) { return nil }
     }
     public func enter(balance usd: Double, for account: String) async throws {
         _ = try await call("PUT", "/lukas/limits/credit/\(account)", body: ["usd": usd])
+    }
+
+    // MARK: Browser
+
+    public func watchBrowser(_ session: String, seen: String?) async throws -> BrowserView {
+        var body: [String: Any] = ["sitzung": session]
+        if let seen { body["stand"] = seen }
+        return try decoded(BrowserView.self, await call("POST", "/lukas/browser/sicht", body: body))
+    }
+    public func takeBrowser(_ session: String, width: Double, height: Double) async throws -> BrowserView {
+        try decoded(BrowserView.self, await call("POST", "/lukas/browser/uebernahme", body: ["sitzung": session, "an": true, "breite": width, "hoehe": height]))
+    }
+    public func returnBrowser(_ session: String) async throws { _ = try await call("POST", "/lukas/browser/uebernahme", body: ["sitzung": session, "an": false]) }
+    public func operateBrowser(_ session: String, _ inputs: [BrowserInput]) async throws -> BrowserView {
+        try decoded(BrowserView.self, await call("POST", "/lukas/browser/eingabe", body: ["sitzung": session, "eingaben": inputs.map(\.body)]))
     }
 
     // MARK: Conversations
@@ -139,6 +186,8 @@ public final class HTTPLukas: LukasService {
         ]
         if let approval = message.approval { body["freigabe"] = approval }
         if let notice = message.notice { body["meldung"] = notice }
+        if let model = message.choice.model { body["modell"] = model }
+        if let depth = message.choice.depth { body["denktiefe"] = depth.rawValue }
         var request = request("POST", "/anthropic/conversations/\(conversation)/messages")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")

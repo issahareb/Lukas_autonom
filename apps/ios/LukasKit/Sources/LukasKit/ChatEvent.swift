@@ -33,7 +33,7 @@ public enum ChatEvent: Equatable, Sendable {
     case restart(checking: Bool)
     case toolStarted(tool: String, input: String)
     case step(WorkStep)
-    case model(name: String, ownServer: Bool)
+    case model(name: String, depth: ThinkingDepth?, ownServer: Bool)
     case frontier(FrontierCard)
     case progress(String)
     /// The plan is too small for this task, said honestly and before the answer.
@@ -55,7 +55,7 @@ public enum ChatEvent: Equatable, Sendable {
         }
         if let id = object["savedMessageId"] as? Int { events.append(.saved(messageId: id)) }
         if object["runde"] != nil { events.append(.round) }
-        if let model = text("modell") { events.append(.model(name: model, ownServer: flag("eigenerServer"))) }
+        if let model = text("modell") { events.append(.model(name: model, depth: text("denktiefe").flatMap(ThinkingDepth.init), ownServer: flag("eigenerServer"))) }
         if let card = decode("frontier", as: FrontierCard.self) { events.append(.frontier(card)) }
         if let progress = text("videoProgress") { events.append(.progress(progress)) }
         if let tip = text("hinweis") { events.append(.tip(tip)) }
@@ -88,6 +88,7 @@ public struct ChatTurn: Equatable, Sendable {
     public private(set) var entries: [Entry] = []
     public private(set) var runningTool: (tool: String, input: String)?
     public private(set) var model: String?
+    public private(set) var depth: ThinkingDepth?
     public private(set) var ownServer = false
     public private(set) var frontier: FrontierCard?
     public private(set) var progress = ""
@@ -126,8 +127,9 @@ public struct ChatTurn: Equatable, Sendable {
         case .step(let step):
             entries.append(.step(step))
             runningTool = nil
-        case .model(let name, let own):
+        case .model(let name, let depth, let own):
             model = name
+            self.depth = depth
             ownServer = own
         case .frontier(let card):
             frontier = card

@@ -11,6 +11,8 @@ struct HeadView: View {
     var expression: FaceExpression = .neutral
     var thinks = false
     var plays = false
+    /// The conversation he moves his mouth to.
+    var voice: VoiceModel?
     @State private var model: HeadModel?
     @State private var isDrawn = false
     @Environment(\.accessibilityReduceMotion) private var still
@@ -22,7 +24,7 @@ struct HeadView: View {
                 Image(uiImage: UIImage(named: "Head-\(expression.rawValue)") ?? UIImage()).resizable()
             }
             if let model {
-                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, still: still) { isDrawn = true }
+                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still) { isDrawn = true }
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -77,7 +79,7 @@ final class HeadModel: @unchecked Sendable {
         // The light of the eyes on the glass is a picture inside the file.
         ("Visor", { surface($0, 0x0A0B09, roughness: 0.16, coat: 1) }),
         ("Bulb", { surface($0, 0xFF6A3D, roughness: 0.22, coat: 1, light: 0.42) }),
-        ("Face", { surface($0, 0xD2F36F, roughness: 0.3, light: 0.62) }),
+        ("Face", { surface($0, 0xA9C4FF, roughness: 0.3, light: 0.62) }),
     ]
 
     private static func surface(_ material: SCNMaterial, _ color: UInt32, roughness: Double, metal: Double = 0, coat: Double = 0, light: Double? = nil) {
@@ -129,37 +131,48 @@ private struct HeadScene: UIViewRepresentable {
     let expression: FaceExpression
     let thinks: Bool
     let plays: Bool
+    let voice: VoiceModel?
     let still: Bool
     let drawn: () -> Void
 
     func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
     func makeUIView(context: Context) -> SCNView {
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
+        context.coordinator.talk(voice)
         return context.coordinator.view
     }
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still)
+        context.coordinator.talk(voice)
     }
     static func dismantleUIView(_ view: SCNView, coordinator: HeadPlayer) { coordinator.stop() }
 }
 
 /// Moves one head. Nothing is drawn while he holds still, which saves the battery.
-@MainActor private final class HeadPlayer: NSObject, UIGestureRecognizerDelegate, SCNSceneRendererDelegate {
+@MainActor final class HeadPlayer: NSObject, UIGestureRecognizerDelegate, SCNSceneRendererDelegate {
     let view = SCNView()
+    /// Only the way into his head moves it.
+    let camera: SCNNode
     private let head: SCNNode
     private let face: SCNNode?
     private let eyes: (left: SCNNode?, right: SCNNode?)
     private var expression = FaceExpression.neutral
     private var thinks = false
     private var life: Task<Void, Never>?
+    private var speech: Task<Void, Never>?
+    private var voice: VoiceModel?
     private var reaction: Task<Void, Never>?
     private var isHeld = false
+    private var still = false
+    /// Until then he looks at the finger and not around.
+    private var watchesUntil = ContinuousClock.now
     private let drawn: () -> Void
 
     init(_ model: HeadModel, drawn: @escaping () -> Void) {
         let made = model.scene()
         self.drawn = drawn
         head = made.head
+        camera = made.camera
         face = made.head.childNode(withName: "Face", recursively: true)
         eyes = (face?.childNode(withName: "EyeLeft", recursively: true), face?.childNode(withName: "EyeRight", recursively: true))
         super.init()
@@ -179,12 +192,14 @@ private struct HeadScene: UIViewRepresentable {
         pull.delegate = self
         view.addGestureRecognizer(pull)
         view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        Gaze.shared.add(self)
     }
 
     func update(_ expression: FaceExpression, thinks: Bool, plays: Bool, still: Bool, animated: Bool) {
         view.isUserInteractionEnabled = plays
         self.expression = expression
         self.thinks = thinks
+        self.still = still
         if reaction == nil { show(expression, animated: animated) }
         if still { life?.cancel(); life = nil; look(0, 0, seconds: 0) } else if life == nil { life = Task { [weak self] in await self?.live() } }
     }
@@ -201,6 +216,7 @@ private struct HeadScene: UIViewRepresentable {
 
     func stop() {
         life?.cancel()
+        speech?.cancel()
         reaction?.cancel()
     }
 
@@ -222,6 +238,41 @@ private struct HeadScene: UIViewRepresentable {
         self.eyes.right?.scale.y = Float(eyes.right)
     }
 
+    // MARK: Speech
+
+    func talk(_ voice: VoiceModel?) {
+        guard self.voice !== voice else { return }
+        self.voice = voice
+        speech?.cancel()
+        speech = nil
+        if let voice { speech = Task { [weak self] in await self?.speak(voice) } }
+    }
+
+    /// The mouth opens with the loudness, the head goes along a little.
+    private func speak(_ voice: VoiceModel) async {
+        // His laughing mouth is a filled shape, so it can open and close.
+        guard let mouth = face?.childNode(withName: "Mouth_happy", recursively: true) else { return }
+        let box = mouth.boundingBox, middle = (box.min.y + box.max.y) / 2, rest = mouth.position.y
+        var open = 0.0, lift = 0.0, drawn = -1.0
+        func form(_ size: Double, _ lift: Double) {
+            mouth.scale.y = Float(size)
+            mouth.position.y = rest + middle * Float(1 - size)
+            if !still { head.position.y = Float(lift) }
+        }
+        while !Task.isCancelled, !voice.isOver {
+            try? await Task.sleep(for: .milliseconds(33))
+            let loud = voice.his
+            open += (loud - open) * (loud > open ? 0.6 : 0.35)
+            lift += (loud - lift) * 0.14
+            let now = open + lift
+            // Nothing new, nothing to draw.
+            guard abs(now - drawn) > 0.006 else { continue }
+            drawn = now
+            animate(0.05) { form(0.3 + 1.05 * open, 1.5 * lift) }
+        }
+        animate(0.25) { form(1, 0) }
+    }
+
     private func blink() async {
         guard !expression.hasArcs else { return }
         animate(0.07) { setEyes((0.07, 0.07)) }
@@ -238,12 +289,27 @@ private struct HeadScene: UIViewRepresentable {
         animate(seconds) { head.eulerAngles = SCNVector3(-y * 0.13, x * 0.24, -x * 0.03) }
     }
 
+    /// Towards a finger or a key. Wide movements only for the eyes, the head follows a little later.
+    func follow(_ place: CGPoint, quickly: Bool) {
+        guard !still, !isHeld, isOnScreen, let window = view.window else { return }
+        let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
+        let x = tanh((place.x - middle.x) / 150), y = tanh((middle.y - place.y) / 210)
+        watchesUntil = .now + .seconds(2.2)
+        animate(quickly ? 0.1 : 0.16) { face?.eulerAngles = SCNVector3(-y * 0.2, x * 0.24, 0) }
+        animate(quickly ? 0.24 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
+    }
+
+    private var isOnScreen: Bool {
+        guard let window = view.window else { return false }
+        return window.bounds.intersects(view.convert(view.bounds, to: window))
+    }
+
     private func live() async {
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(thinks ? Double.random(in: 0.9...1.7) : Double.random(in: 1.8...3.6)))
             // Behind another page he rests.
             guard !Task.isCancelled else { return }
-            guard view.window != nil, !isHeld, !isCovered else { continue }
+            guard isOnScreen, !isHeld, !isCovered, ContinuousClock.now > watchesUntil else { continue }
             if thinks { look(.random(in: -1...1), .random(in: -0.2...1)) }
             else if Int.random(in: 0..<3) == 0 { look(.random(in: -0.8...0.8), .random(in: -0.5...0.6), seconds: 0.8) }
             else { look(0, 0, seconds: 0.8) }

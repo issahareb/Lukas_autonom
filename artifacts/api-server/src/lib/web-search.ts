@@ -71,8 +71,8 @@ async function braveSearch(query: string, key: string): Promise<SearchResult[]> 
   return (data.web?.results ?? []).filter(hit => /^https?:\/\//.test(hit.url ?? "")).map(hit => ({ title: text(hit.title ?? ""), url: hit.url!, snippet: text(hit.description ?? "") }));
 }
 
-/** A search with the key of the model provider, see provider-search.ts. Undefined: not available or nothing found. */
-export type ProviderSearch = (query: string, signal?: AbortSignal) => Promise<{ summary: string; results: SearchResult[] } | undefined>;
+/** A search with the key of a model provider, see provider-search.ts. Undefined: not available or nothing found. */
+export type ProviderSearch = (query: string, signal?: AbortSignal) => Promise<{ by: string; summary: string; results: SearchResult[] } | undefined>;
 
 export async function webSearch(query: string, observe?: ObserveWeb, options: { provider?: ProviderSearch; signal?: AbortSignal } = {}): Promise<string> {
   if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
@@ -85,7 +85,7 @@ export async function webSearch(query: string, observe?: ObserveWeb, options: { 
     } catch { /* no balance, no line: the free ways still work */ }
   }
   const found = await options.provider?.(q, options.signal);
-  if (found) return localizedCopy.webSearchFoundBy + "\n" + found.summary + "\n\n" + format(found.results, observe);
+  if (found) return localizedCopy.webSearchFoundBy(found.by) + "\n" + found.summary + "\n\n" + format(found.results, observe);
   /*
    * Each individual can wait at the most 10 seconds, all together at the most ALL_MS; otherwise
    * Lukas waits four times as long as before the browser takes over at a hanging DuckDuckGo.

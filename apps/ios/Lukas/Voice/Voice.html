@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- The voice line of the app: microphone and loudspeaker over WebRTC, which WebKit already has.
+     It is never seen and loads nothing. The app speaks with the server, this page only with the voice model. -->
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; media-src blob: mediastream:">
+<audio id="voice" autoplay playsinline></audio>
+<script>
+"use strict";
+const tell = (kind, more = {}) => webkit.messageHandlers.voice.postMessage({ kind, ...more });
+let peer, channel, microphone, sound, timer, netTimer, isOver = false;
+
+function lost() { if (!isOver) { hangUp(); tell("lost"); } }
+
+function hangUp() {
+  if (isOver) return;
+  isOver = true;
+  clearInterval(timer);
+  clearTimeout(netTimer);
+  // Said before the line closes, so that nobody pays for silence.
+  try { if (channel?.readyState === "open") channel.send(JSON.stringify({ type: "session.close" })); } catch { /* the app also tells the server */ }
+  microphone?.getTracks().forEach((track) => track.stop());
+  channel?.close();
+  peer?.close();
+  sound?.close().catch(() => {});
+}
+
+function mute(isMuted) { microphone?.getAudioTracks().forEach((track) => { track.enabled = !isMuted; }); }
+
+/** How loud a stream is right now, 0 to 1. */
+function ear(stream) {
+  const analyser = sound.createAnalyser(), samples = new Uint8Array(512);
+  analyser.fftSize = 512;
+  sound.createMediaStreamSource(stream).connect(analyser);
+  return () => {
+    analyser.getByteTimeDomainData(samples);
+    let sum = 0;
+    for (const sample of samples) sum += ((sample - 128) / 128) ** 2;
+    return Math.min(1, Math.sqrt(sum / samples.length) * 4);
+  };
+}
+
+async function start() {
+  try {
+    microphone = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  } catch { return tell("noMicrophone"); }
+  if (isOver) return microphone.getTracks().forEach((track) => track.stop());
+  try {
+    sound = new AudioContext();
+    if (sound.state === "suspended") sound.resume().catch(() => {});
+    const mine = ear(microphone);
+    let his = () => 0;
+    timer = setInterval(() => tell("level", { mine: mine(), his: his() }), 50);
+
+    peer = new RTCPeerConnection();
+    for (const track of microphone.getAudioTracks()) {
+      peer.addTrack(track, microphone);
+      track.addEventListener("ended", lost);
+    }
+    peer.addEventListener("track", ({ track, streams }) => {
+      const stream = streams[0] ?? new MediaStream([track]), voice = document.getElementById("voice");
+      voice.srcObject = stream;
+      voice.play().catch(() => {});
+      his = ear(stream);
+    });
+    peer.addEventListener("connectionstatechange", () => {
+      clearTimeout(netTimer);
+      if (peer.connectionState === "failed" || peer.connectionState === "closed") lost();
+      // A change from Wi-Fi to mobile may recover.
+      else if (peer.connectionState === "disconnected") netTimer = setTimeout(lost, 5000);
+    });
+    channel = peer.createDataChannel("oai-events");
+    channel.addEventListener("message", ({ data }) => { if (typeof data === "string") tell("event", { text: data }); });
+    channel.addEventListener("close", lost);
+    channel.addEventListener("error", lost);
+
+    await peer.setLocalDescription(await peer.createOffer());
+    // The server takes one complete offer, so all ways to this phone must be in it.
+    if (peer.iceGatheringState !== "complete") await new Promise((ready) => {
+      const done = () => { if (peer.iceGatheringState === "complete") ready(); };
+      peer.addEventListener("icegatheringstatechange", done);
+      setTimeout(ready, 4000);
+    });
+    if (!isOver) tell("offer", { sdp: peer.localDescription.sdp });
+  } catch { lost(); }
+}
+
+function accept(sdp) { peer?.setRemoteDescription({ type: "answer", sdp }).catch(lost); }
+</script>

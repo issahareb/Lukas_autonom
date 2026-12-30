@@ -23,7 +23,7 @@ export type SignedIn = { token: string; account: string; created: boolean };
 export type Outcome = SignedIn | { confirm: string; ticket: string };
 /** The person can do something about it. Everything else is an error of ours. */
 export class Refused extends Error {
-  constructor(readonly reason: "expired" | "invalid" | "tooMany" | "address" | "mail", readonly status = 400) { super(reason); }
+  constructor(readonly reason: "expired" | "invalid" | "tooMany" | "address" | "mail" | "invite" | "guest" | "device", readonly status = 400) { super(reason); }
 }
 
 const APPLE = "https://appleid.apple.com";
@@ -75,23 +75,23 @@ export class Identity {
     return payload;
   }
 
-  async apple(input: { token?: unknown; nonce?: unknown; name?: unknown }): Promise<Outcome> {
+  async apple(input: { token?: unknown; nonce?: unknown; name?: unknown }, loose?: string): Promise<Outcome> {
     if (!this.config.apple) throw new Refused("invalid", 404);
     const claims = await this.claims(input.token, input.nonce, this.keys.apple, [APPLE], this.config.app);
     const email = typeof claims.email === "string" ? claims.email.toLowerCase() : "";
     // Apple tells the name only to the app, and only the first time. It is a greeting, not a proof.
-    return this.enter({ provider: "apple", subject: claims.sub!, email, proven: !!email && String(claims.email_verified) === "true", name: cleanName(input.name) });
+    return this.enter({ provider: "apple", subject: claims.sub!, email, proven: !!email && String(claims.email_verified) === "true", name: cleanName(input.name) }, loose);
   }
 
-  async google(input: { token?: unknown; nonce?: unknown }): Promise<Outcome> {
+  async google(input: { token?: unknown; nonce?: unknown }, loose?: string): Promise<Outcome> {
     if (!this.config.google) throw new Refused("invalid", 404);
     const claims = await this.claims(input.token, input.nonce, this.keys.google, ["https://accounts.google.com", "accounts.google.com"], this.config.google.client);
     const email = typeof claims.email === "string" ? claims.email.toLowerCase() : "";
     const proven = !!email && claims.email_verified === true && (/@(?:gmail|googlemail)\.com$/.test(email) || typeof claims.hd === "string" && !!claims.hd);
-    return this.enter({ provider: "google", subject: claims.sub!, email, proven, name: cleanName(claims.name) });
+    return this.enter({ provider: "google", subject: claims.sub!, email, proven, name: cleanName(claims.name) }, loose);
   }
 
-  private async enter(person: Person): Promise<Outcome> {
+  private async enter(person: Person, loose?: string): Promise<Outcome> {
     const known = await this.pool.query("SELECT 1 FROM identities WHERE provider=$1 AND subject=$2", [person.provider, person.subject]);
     if (!known.rowCount && person.email && !person.proven && this.send) {
       const ticket = randomToken();
@@ -99,11 +99,31 @@ export class Identity {
         [digest(ticket), person.provider, person.subject, person.email, person.name]);
       return { confirm: person.email, ticket };
     }
-    return inTransaction(this.pool, (client) => this.attach(client, person));
+    return inTransaction(this.pool, (client) => this.attach(client, person, loose));
   }
 
-  /** Finds the account of this person, or opens one. */
-  private async attach(client: pg.PoolClient, person: Person): Promise<SignedIn> {
+  /** An account that nobody has signed in to yet, for an invitation or a guest. Whoever holds the session has it. */
+  async open(client: Db, questions?: number): Promise<SignedIn> {
+    const account = await this.row(client, "", "");
+    if (questions !== undefined) await client.query("UPDATE accounts SET guest_left=$2 WHERE id=$1", [account, questions]);
+    return { token: await this.session(client, account), account, created: true };
+  }
+  private async row(client: Db, name: string, email: string): Promise<string> {
+    const account = randomUUID();
+    await client.query("INSERT INTO accounts(id,name,email) VALUES($1,$2,$3)", [account, name, email]);
+    return account;
+  }
+  private async session(client: Db, account: string): Promise<string> {
+    const token = randomToken();
+    await client.query("INSERT INTO sessions(digest,account_id,expires_at) VALUES($1,$2,now()+make_interval(days=>$3))", [digest(token), account, DAYS]);
+    return token;
+  }
+
+  /**
+   * Finds the account of this person, or opens one. `loose` is the account they have used until now
+   * without signing in. It becomes theirs, and nothing in it is lost.
+   */
+  private async attach(client: pg.PoolClient, person: Person, loose?: string): Promise<SignedIn> {
     // Two sign-ins of the same person at the same moment must not open two accounts.
     for (const key of [person.provider + ":" + person.subject, ...(person.proven ? ["email:" + person.email] : [])].sort())
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [key]);
@@ -111,18 +131,20 @@ export class Identity {
       (await client.query<{ account_id: string }>("SELECT account_id FROM identities WHERE provider=$1 AND subject=$2", [provider, subject])).rows[0]?.account_id;
     let account = await find(person.provider, person.subject) ?? (person.proven ? await find("email", person.email) : undefined);
     const created = !account;
-    if (!account) {
-      account = randomUUID();
-      await client.query("INSERT INTO accounts(id,name,email) VALUES($1,$2,$3)", [account, person.name, person.email]);
-    } else if (person.name) await client.query("UPDATE accounts SET name=$2 WHERE id=$1 AND name=''", [account, person.name]);
+    // Only an account without any sign-in can be taken over. Everybody else's stays where it is.
+    const own = loose && loose !== account && (await client.query("SELECT 1 FROM accounts a WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM identities WHERE account_id=a.id) FOR UPDATE", [loose])).rowCount ? loose : undefined;
+    if (!account && own) {
+      account = own;
+      await client.query("UPDATE accounts SET name=CASE WHEN name='' THEN $2 ELSE name END, email=$3, guest_left=NULL WHERE id=$1", [account, person.name, person.email]);
+    } else if (!account) account = await this.row(client, person.name, person.email);
+    else if (own) await carry(client, own, account);
+    else if (person.name) await client.query("UPDATE accounts SET name=$2 WHERE id=$1 AND name=''", [account, person.name]);
     await client.query("INSERT INTO identities(provider,subject,account_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [person.provider, person.subject, account]);
     if (person.proven) {
       await client.query("INSERT INTO identities(provider,subject,account_id) VALUES('email',$1,$2) ON CONFLICT DO NOTHING", [person.email, account]);
       await client.query("UPDATE accounts SET email=$2 WHERE id=$1 AND email=''", [account, person.email]);
     }
-    const token = randomToken();
-    await client.query("INSERT INTO sessions(digest,account_id,expires_at) VALUES($1,$2,now()+make_interval(days=>$3))", [digest(token), account, DAYS]);
-    return { token, account, created };
+    return { token: await this.session(client, account), account, created };
   }
 
   /** The answer is the same for known and unknown addresses. Nobody learns here who has an account. */
@@ -144,7 +166,7 @@ export class Identity {
     }
   }
 
-  async withCode(input: { email?: unknown; code?: unknown; ticket?: unknown }): Promise<SignedIn> {
+  async withCode(input: { email?: unknown; code?: unknown; ticket?: unknown }, loose?: string): Promise<SignedIn> {
     const email = cleanAddress(input.email), code = String(input.code ?? "").replace(/\s/g, "");
     // The try counts before the comparison. Many at once do not get more than five.
     const { rows: [row] } = await this.pool.query<{ digest: string }>(
@@ -154,7 +176,7 @@ export class Identity {
     return inTransaction(this.pool, async (client) => {
       const used = await client.query("DELETE FROM codes WHERE email=$1 AND digest=$2", [email, row.digest]);
       if (!used.rowCount) throw new Refused("expired", 401);
-      const signedIn = await this.attach(client, { provider: "email", subject: email, email, proven: true, name: "" });
+      const signedIn = await this.attach(client, { provider: "email", subject: email, email, proven: true, name: "" }, loose);
       if (isToken(input.ticket)) {
         // The code proved the address, so the Google account that names it belongs here too.
         const { rows: [ticket] } = await client.query<{ provider: Provider; subject: string; name: string }>(
@@ -196,6 +218,17 @@ export class Identity {
     const { refresh_token: refresh } = await answer.json() as { refresh_token?: string };
     return !!refresh && (await ask("/auth/revoke", { token: refresh, token_type_hint: "refresh_token" })).ok;
   }
+}
+
+/** Everything of one account moves to the other. The earlier start of a window counts, so moving never refills it. */
+async function carry(client: Db, from: string, to: string): Promise<void> {
+  for (const table of ["conversations", "charges", "invites", "purchases"]) await client.query(`UPDATE ${table} SET account_id=$2 WHERE account_id=$1`, [from, to]);
+  await client.query("UPDATE facts f SET account_id=$2 WHERE account_id=$1 AND NOT EXISTS (SELECT 1 FROM facts WHERE account_id=$2 AND lower(text)=lower(f.text))", [from, to]);
+  await client.query(
+    `UPDATE accounts a SET name=CASE WHEN a.name='' THEN b.name ELSE a.name END, profile=b.profile || a.profile, met_at=coalesce(a.met_at,b.met_at),
+       session_start=least(a.session_start,b.session_start), week_start=least(a.week_start,b.week_start) FROM accounts b WHERE a.id=$2 AND b.id=$1`, [from, to]);
+  await client.query("UPDATE computers SET account_id=$2 WHERE account_id=$1 AND NOT EXISTS (SELECT 1 FROM computers WHERE account_id=$2)", [from, to]);
+  await client.query("DELETE FROM accounts WHERE id=$1", [from]);
 }
 
 export async function deleteAccount(db: Db, account: string): Promise<void> {

@@ -5,8 +5,8 @@
  * messages: a short question takes little of the week, an hour of coding takes much.
  *
  * Where the numbers come from (docs/cloud-plans.md): an average question of the personal Lukas
- * costs 2.2 US cents. Of 14.99 EUR a month, 10.71 EUR remain after 19 % VAT and Apple's 15 %. A
- * week of 2.10 USD costs at most 8.56 EUR a month, so even a fully used plan pays for itself.
+ * costs 2.2 US cents. Of 19.99 EUR a month, 14.28 EUR remain after 19 % VAT and Apple's 15 %. A
+ * week of 3.00 USD costs at most 12.23 EUR a month, so even a fully used plan pays for itself.
  */
 import type { Db } from "./db";
 
@@ -22,15 +22,22 @@ export type Plan = {
   rounds: number;
   storage: number;
   messageFiles: number;
+  /** Demanding tasks go to a premium model. */
+  premium: boolean;
+  /** Planned jobs at the same time, and what they may cost in seven days. That is a part of the week, nothing on top. */
+  jobs: number;
+  background: number;
+  /** A computer of one's own. What it costs comes out of the same windows. */
+  computer: boolean;
 };
 const HOUR = 3600, MB = 1024 * 1024;
-const windows = (session: number, week: number) => ({
-  session: { micros: session, seconds: 5 * HOUR }, week: { micros: week, seconds: 7 * 24 * HOUR },
+const windows = (session: number, week: number, hours = 5) => ({
+  session: { micros: session, seconds: hours * HOUR }, week: { micros: week, seconds: 7 * 24 * HOUR },
 });
 export const PLANS: Record<PlanName, Plan> = {
-  free: { name: "free", title: "Free", ...windows(50_000, 150_000), turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB },
-  pro: { name: "pro", title: "Pro", ...windows(700_000, 2_100_000), turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB },
-  max: { name: "max", title: "Max", ...windows(1_800_000, 5_400_000), turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB },
+  free: { name: "free", title: "Free", ...windows(50_000, 150_000, 24), turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB, premium: false, jobs: 0, background: 0, computer: false },
+  pro: { name: "pro", title: "Pro", ...windows(1_000_000, 3_000_000), turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 10, background: 750_000, computer: true },
+  max: { name: "max", title: "Max", ...windows(1_800_000, 5_400_000), turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 25, background: 1_350_000, computer: true },
 };
 const RANK: PlanName[] = ["free", "pro", "max"];
 export const isPlan = (value: unknown): value is PlanName => RANK.includes(value as PlanName);
@@ -45,11 +52,14 @@ export const PRODUCTS: Record<string, PlanName> = {
 export type WindowState = { leftPercent: number; resetsAt: string; seconds: number };
 export type Standing = { plan: Plan; session: WindowState; week: WindowState; leftMicros: number; until?: Date };
 
-/** The plan of this moment: a grant or the best purchase that still runs. */
+/** The plan of this moment: the best of a grant, an invitation and a purchase that still run. */
 export async function planOf(db: Db, account: string, grants: ReadonlyMap<string, PlanName>): Promise<{ plan: Plan; until?: Date }> {
   const bought = await db.query<{ plan: PlanName; expires_at: Date }>(
     "SELECT plan, expires_at FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1", [account]);
   let name: PlanName = bought.rows[0]?.plan ?? "free", until: Date | undefined = bought.rows[0]?.expires_at;
+  const invited = await db.query<{ plan: PlanName; ends_at: Date }>(
+    "SELECT plan, ends_at FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now() ORDER BY plan='max' DESC, ends_at DESC LIMIT 1", [account]);
+  for (const { plan, ends_at } of invited.rows) if (plan !== name && better(plan, name) === plan) { name = plan; until = ends_at; }
   if (grants.size) {
     // Only an address that was proven counts, never a name somebody typed.
     const own = await db.query<{ subject: string }>("SELECT subject FROM identities WHERE account_id=$1 AND provider='email'", [account]);
@@ -88,10 +98,10 @@ export async function standing(db: Db, account: string, grants: ReadonlyMap<stri
   return { plan, session, week, leftMicros: Math.min(a, b), ...(until ? { until } : {}) };
 }
 
-export type Charge = { model: string; micros: number; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number };
+export type Charge = { model: string; micros: number; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number; /** A planned job, not a question. */ background?: boolean };
 export async function charge(db: Db, account: string, plan: PlanName, item: Charge): Promise<void> {
-  await db.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
-    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output]);
+  await db.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background]);
 }
 
 /** All free accounts share one daily amount. It protects the operator from a flood of new accounts. */

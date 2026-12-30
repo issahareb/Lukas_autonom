@@ -19,7 +19,7 @@ function TabIcon({ id, current }: { id: AreaId; current: boolean }) {
 
 /**
  * The bar at the lower edge of a phone. It floats above the page on every route, the chat included;
- * only an open keyboard hides it. A drop of lime glass flows to the place that is open.
+ * only an open keyboard hides it. A drop of ice-blue glass flows to the place that is open.
  */
 export function TabBar({ current, pending, onMore }: { current: AreaId | undefined; pending: number; onMore: () => void }) {
   const t = useT();

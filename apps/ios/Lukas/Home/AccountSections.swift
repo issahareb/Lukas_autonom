@@ -14,27 +14,40 @@ struct AccountSections: View {
     @State private var export: ExportFile?
     @State private var problem: String?
     @State private var asksToDelete = false
+    @State private var asksToClear = false
     @State private var isBusy = false
 
     var body: some View {
+        if app.account?.isLoose == true {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(t("Keep your Lukas", "Behalte deinen Lukas")).font(.headline)
+                    Text(t("So far he lives only on this iPhone. Add a sign-in, and you find him again on every device.", "Bisher gibt es ihn nur auf diesem iPhone. Füge eine Anmeldung hinzu, dann findest du ihn auf jedem Gerät wieder.")).font(.subheadline).foregroundStyle(.muted)
+                    SignInChoices()
+                }
+                .buttonStyle(.borderless).padding(.vertical, 6)
+            }
+        }
         Section(t("Account", "Konto")) {
             if let account = app.account {
                 VStack(alignment: .leading, spacing: 3) {
                     if !account.name.isEmpty { Text(account.name).font(.headline) }
                     if !account.email.isEmpty { Text(account.email).font(account.name.isEmpty ? .headline : .subheadline).foregroundStyle(account.name.isEmpty ? Color.ink : .muted).lineLimit(1).truncationMode(.middle) }
-                    if account.name.isEmpty && account.email.isEmpty { Text(t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
+                    if account.name.isEmpty && account.email.isEmpty { Text(account.guest != nil ? t("Guest", "Als Gast hier") : account.isLoose ? t("Here by invitation", "Auf Einladung hier") : t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
                 }
                 LabeledContent(t("Plan", "Plan")) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)
                         if let until = account.until {
                             let day = until.formatted(.dateTime.day().month(.wide).year().locale(AppLanguage.locale))
-                            Text(account.renews == false ? t("ends on \(day)", "endet am \(day)") : t("renews on \(day)", "verlängert sich am \(day)")).font(.footnote)
+                            Text(account.renews != true ? t("ends on \(day)", "endet am \(day)") : t("renews on \(day)", "verlängert sich am \(day)")).font(.footnote)
                         }
                     }
                 }
                 Button(account.isFree ? t("See Pro and Max", "Pro und Max ansehen") : t("See all plans", "Alle Pläne ansehen")) { app.showsPlans = true }.accessibilityIdentifier("plans")
                 if account.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.manageSubscriptionsSheet(isPresented: $manages) }
+                if account.met == false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
+                if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
                 storage(account.storage)
             } else { ProgressView() }
         }
@@ -44,6 +57,14 @@ struct AccountSections: View {
             // A sheet on a whole section would belong to each of its rows.
             Button(t("Export everything", "Alles exportieren")) { load() }
                 .fileExporter(isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }), document: export, contentType: .json, defaultFilename: "lukas-export") { _ in export = nil }
+            if let computer = app.account?.computer {
+                Button(t("Empty Lukas’ computer", "Lukas’ Computer leeren"), role: .destructive) { asksToClear = true }.accessibilityIdentifier("clear-computer")
+                    .confirmationDialog(t("Empty his computer?", "Seinen Computer leeren?"), isPresented: $asksToClear, titleVisibility: .visible) {
+                        Button(t("Delete everything on it", "Alles darauf löschen"), role: .destructive) { work { try await app.clearComputer() } }
+                    } message: {
+                        Text(t("He has been working on it since \(day(computer.since)). Files he gave you in a chat stay.", "Seit dem \(day(computer.since)) arbeitet er darauf. Dateien, die er dir im Chat gegeben hat, bleiben."))
+                    }
+            }
             Button(t("Delete account", "Konto löschen"), role: .destructive) { asksToDelete = true }.accessibilityIdentifier("delete-account")
                 .confirmationDialog(t("Delete your account?", "Konto löschen?"), isPresented: $asksToDelete, titleVisibility: .visible) {
                     Button(t("Delete for good", "Endgültig löschen"), role: .destructive) { delete() }.accessibilityIdentifier("delete-for-good")
@@ -66,6 +87,7 @@ struct AccountSections: View {
         }
         .padding(.vertical, 4)
     }
+    private func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.wide).locale(AppLanguage.locale)) }
     private func size(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style: .memory).locale(AppLanguage.locale)) }
 
     private func load() {

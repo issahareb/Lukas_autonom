@@ -9,7 +9,15 @@ public enum ToolLabels {
     public enum Form: Sendable { case done, running, request }
 
     /// Only the hosted Lukas has it. In the dashboard, a person removes a memory on its page.
-    private static let hosted = ["forget_memory": Entry(icon: "brain", de: .init(done: "Vergessen", running: "Vergisst etwas", request: "Aus dem Gedächtnis löschen"),
+    private static let hosted = ["plan_job": Entry(icon: "clock", de: .init(done: "Auftrag geplant", running: "Plant einen Auftrag", request: "Auftrag planen"), en: .init(done: "Planned a job", running: "Planning a job", request: "Plan a job")),
+                                 "list_jobs": Entry(icon: "clock", de: .init(done: "Aufträge angesehen", running: "Sieht die Aufträge an", request: "Aufträge ansehen"), en: .init(done: "Looked at the jobs", running: "Looking at the jobs", request: "Look at the jobs")),
+                                 "delete_job": Entry(icon: "clock", de: .init(done: "Auftrag gelöscht", running: "Löscht einen Auftrag", request: "Auftrag löschen"), en: .init(done: "Deleted a job", running: "Deleting a job", request: "Delete a job")),
+                                 "computer_run": Entry(icon: "terminal", de: .init(done: "Am Computer gearbeitet", running: "Arbeitet am Computer", request: "Am Computer arbeiten"), en: .init(done: "Worked on his computer", running: "Working on his computer", request: "Work on his computer")),
+                                 "computer_write": Entry(icon: "file", de: .init(done: "Datei geschrieben", running: "Schreibt eine Datei", request: "Datei schreiben"), en: .init(done: "Wrote a file", running: "Writing a file", request: "Write a file")),
+                                 "computer_download": Entry(icon: "globe", de: .init(done: "Datei heruntergeladen", running: "Lädt eine Datei herunter", request: "Datei herunterladen"), en: .init(done: "Downloaded a file", running: "Downloading a file", request: "Download a file")),
+                                 "computer_install": Entry(icon: "terminal", de: .init(done: "Programm installiert", running: "Installiert ein Programm", request: "Programm installieren"), en: .init(done: "Installed a program", running: "Installing a program", request: "Install a program")),
+                                 "computer_give": Entry(icon: "file", de: .init(done: "Datei übergeben", running: "Übergibt eine Datei", request: "Datei übergeben"), en: .init(done: "Handed over a file", running: "Handing over a file", request: "Hand over a file")),
+                                 "forget_memory": Entry(icon: "brain", de: .init(done: "Vergessen", running: "Vergisst etwas", request: "Aus dem Gedächtnis löschen"),
                                                         en: .init(done: "Forgotten", running: "Forgetting something", request: "Remove from memory"))]
     private static func entry(_ name: String) -> Entry? { tools[name] ?? hosted[name] }
 
@@ -53,6 +61,7 @@ public enum ToolLabels {
         case "question": "questionmark.bubble"
         case "wallet": "creditcard"
         case "film": "film"
+        case "clock": "clock"
         default: "wrench.and.screwdriver"
         }
     }

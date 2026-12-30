@@ -4,7 +4,7 @@
  * ════=═══≡═══≦═══—═══_═══–═══|═══≧═══―═══̃═══≤═══>═══‭‭=══====—all pages are structured together,
  * one grid, one head, one card style. Tokens, no fixed colors only.
  */
-[data-tone] { --area: var(--hd-olive); --area-ink: var(--hd-ink); }
+[data-tone] { --area: var(--hd-glow-text); --area-ink: var(--hd-ink); }
 
 .workspace-page { max-width: 1180px; margin: 0 auto; padding: 0 clamp(18px, 3vw, 40px) 56px; min-height: 100%; }
 .workspace-page--wide { max-width: 1480px; }
@@ -81,7 +81,7 @@
 .segmente > :is(a, button):hover { color: var(--hd-ink); background: var(--hd-hover); }
 .segmente > :is([aria-current="page"], [aria-pressed="true"], [aria-selected="true"]) { color: var(--hd-ink); }
 .segmente > :is([aria-pressed="true"], [aria-selected="true"]):not(:has(.segmente-pille)) { background: var(--hd-active); }
-.segmente-zahl { min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 99px; font-size: 12px; font-weight: 650; background: var(--hd-lime); color: var(--on-lime); }
+.segmente-zahl { min-width: 20px; height: 20px; padding: 0 6px; display: inline-grid; place-items: center; border-radius: 99px; font-size: 12px; font-weight: 650; background: var(--hd-glow); color: var(--on-glow); }
 
 /* ── Inhalt ───────────────────────────────────────────────────────────── */
 .workspace-toolbar, .workspace-header-extra { margin-top: 22px; }
@@ -239,8 +239,8 @@
 .kennzahl-verlauf-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--hd-muted); }
 .kennzahl-verlauf-kopf em { font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--hd-hover); color: var(--hd-muted); white-space: nowrap; }
 .kennzahl-balken path { transform-box: fill-box; transform-origin: bottom; animation: balken-wachsen 620ms var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 50ms + var(--b, 0) * 22ms); transition: opacity var(--dur-fast); cursor: crosshair; }
-.kennzahl-balken path[data-art="tag"] { fill: color-mix(in srgb, var(--hd-olive) 32%, transparent); }
-.kennzahl-balken path[data-art="heute"] { fill: var(--hd-olive); }
+.kennzahl-balken path[data-art="tag"] { fill: color-mix(in srgb, var(--hd-glow-text) 32%, transparent); }
+.kennzahl-balken path[data-art="heute"] { fill: var(--hd-glow-text); }
 .kennzahl-balken path[data-art="leer"] { fill: var(--hd-line); }
 .kennzahl-balken path[data-gedimmt] { opacity: .35; }
 @keyframes balken-wachsen { from { transform: scaleY(0); } }

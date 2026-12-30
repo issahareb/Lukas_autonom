@@ -11,8 +11,9 @@ struct ChatScreen: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let chat = app.chat { ConversationView(chat: chat).id(ObjectIdentifier(chat)) }
+                if let chat = app.chat { ConversationView(chat: chat).id(ObjectIdentifier(chat)).transition(.opacity) }
             }
+            .animation(.smooth(duration: 0.35), value: app.chat.map { ObjectIdentifier($0) })
             .background(Color.paper)
             .navigationTitle(app.chat?.title.isEmpty == false && app.chat?.messages.isEmpty == false ? app.chat?.title ?? "" : "")
             .navigationBarTitleDisplayMode(.inline)
@@ -39,6 +40,11 @@ struct ConversationView: View {
     @State private var reported: Message?
     /// The view stays with the answer that is being written, until a finger takes over.
     @State private var follows = false
+    @State private var isWriting = false
+    @State private var browser: BrowserModel?
+    @State private var wheel: Wheel?
+    @Namespace private var room
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ScrollViewReader { reader in
@@ -46,19 +52,33 @@ struct ConversationView: View {
                 LazyVStack(alignment: .leading, spacing: 26) {
                     if app.isDemo { DemoNote() }
                     ForEach(chat.messages) { message in
-                        MessageView(chat: chat, message: message, open: open) { reported = message }
+                        // The saved answer takes the place of the written one without a blink.
+                        MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity)
                     }
-                    if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open) }
+                    if let turn = chat.turn { TurnView(chat: chat, turn: turn, open: open).transition(.asymmetric(insertion: .offset(y: 26).combined(with: .opacity), removal: .identity)) }
                     else if chat.isCatchingUp { CatchingUp() }
                     ForEach(chat.openApprovals) { approval in
                         ApprovalCard(approval: approval, isBusy: false) { await chat.decide(approval, $0) }
+                            .transition(.offset(y: 18).combined(with: .opacity))
+                    }
+                    if let browser, browser.session == chat.browserSession, chat.handover != nil || browser.view?.offen == true {
+                        BrowserCard(browser: browser, handover: chat.handover, isLive: chat.isBusy) { wheel = Wheel(browser: browser, handover: chat.handover) }
+                            .browserSource(room)
+                            .transition(.offset(y: 18).combined(with: .opacity))
+                    }
+                    if let question = chat.clarification {
+                        ClarificationCard(question: question) { chat.answer(question, with: $0) }.id(question.id)
+                            .transition(.offset(y: 18).combined(with: .opacity))
                     }
                     if let problem = chat.problem { note(problem) }
+                    if app.account?.guest == 0, !chat.isBusy { GuestEnd().transition(.offset(y: 26).combined(with: .opacity)) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 14)
+                .animation(still ? nil : .smooth(duration: 0.4), value: chat.openApprovals.map(\.id))
+                .animation(still ? nil : .smooth(duration: 0.4), value: [chat.handover?.id, chat.clarification?.id, browser?.view?.offen == true ? browser?.session : nil])
             }
-            .defaultScrollAnchor(.bottom).shortContentAtTop().solidTopEdge()
+            .defaultScrollAnchor(.bottom).shortContentAtTop().growing(smoothly: follows && !still).solidTopEdge()
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.turn?.question) { _, question in
                 if question != nil {
@@ -67,7 +87,7 @@ struct ConversationView: View {
                 }
             }
             // The keyboard closes while the first words arrive. The anchor alone loses the end then.
-            .followingEnd($follows, while: chat.turn != nil) { reader.scrollTo("end", anchor: .bottom) }
+            .followingEnd($follows, while: chat.turn != nil) { withAnimation(still ? nil : .smooth(duration: 0.3)) { reader.scrollTo("end", anchor: .bottom) } }
             .task(id: chat.turn == nil) {
                 guard chat.turn == nil, follows else { return }
                 // The last words and the card come in just after the turn ends.
@@ -75,10 +95,14 @@ struct ConversationView: View {
                 if !Task.isCancelled { follows = false }
             }
         }
-        .overlay { if isEmpty { EmptyChat(chat: chat) } }
+        .overlay {
+            ZStack { if isEmpty { EmptyChat(chat: chat, isWriting: isWriting).transition(.scale(scale: 0.92).combined(with: .opacity)) } }
+                .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
+        }
         .overlay { if chat.isLoading { ProgressView() } }
-        .floatingBottom { Composer(chat: chat, open: open) }
+        .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
+            if let left = app.account?.guest, left > 0, !app.isSignedOut { GuestNote(left: left) }
             if app.isSignedOut {
                 ProblemNote(text: app.isHosted ? t("You are signed out. Sign in again to keep going.", "Du bist abgemeldet. Melde dich neu an, um weiterzumachen.")
                             : t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
@@ -86,12 +110,29 @@ struct ConversationView: View {
                     .padding(.horizontal, 18).padding(.vertical, 8).background(Color.paper)
             }
         }
+        .onAppear { chat.writing.flows = !still }
         .task { await chat.load() }
+        .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
+        // Looks at Lukas' browser: often while he works in it, now and then while it only stays open.
+        .task(id: Watch(session: chat.browserSession, isPaused: wheel != nil)) {
+            guard let session = chat.browserSession, wheel == nil else { return }
+            if browser?.session != session { browser = BrowserModel(service: chat.service, session: session) }
+            await browser?.watch { chat.isBusy ? .milliseconds(1500) : chat.handover != nil ? .seconds(5) : .seconds(20) }
+        }
+        .fullScreenCover(item: $wheel) { taken in
+            BrowserStage(wheel: taken) { done in
+                wheel = nil
+                if done { chat.finishedInBrowser() }
+            }
+            .browserZoom(room)
+        }
         .quickLookPreview($preview)
         .sheet(item: $reported) { ReportView(chat: chat, message: $0) }
         .alert(t("This file could not be opened.", "Diese Datei ließ sich nicht öffnen."), isPresented: $previewFailed) {}
         .sensoryFeedback(.success, trigger: chat.messages.last?.id) { before, _ in before != nil && chat.messages.last?.role == .assistant }
     }
+
+    private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 
     private var isEmpty: Bool { chat.messages.isEmpty && !chat.isBusy && !chat.isLoading && chat.problem == nil }
 
@@ -105,6 +146,8 @@ struct ConversationView: View {
             ProblemNote(text: explain(.unauthorized), action: reconnect)
         case .couldNotLoad(let error):
             ProblemNote(text: explain(error), action: (t("Try again", "Nochmal"), { Task { await chat.load() } }))
+        case .notSent(let error) where error.isPlanLimit && app.account?.guest != nil:
+            ProblemNote(text: explain(error))
         case .notSent(let error) where error.isPlanLimit:
             ProblemNote(text: explain(error), action: largerPlan)
         case .notSent(let error):
@@ -150,13 +193,45 @@ struct DemoNote: View {
                 .accessibilityLabel(t("Connect my Lukas", "Meinen Lukas verbinden"))
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(Color.limeSoft, in: .rect(cornerRadius: 16, style: .continuous))
+        .background(Color.glowSoft, in: .rect(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// How many questions are left without an account. One tap leads to the sign-in.
+private struct GuestNote: View {
+    @Environment(AppState.self) private var app
+    let left: Int
+    var body: some View {
+        Button { app.isConnecting = true } label: {
+            HStack(spacing: 6) {
+                Text(left == 1 ? t("1 question left without an account", "Noch 1 Frage ohne Anmeldung") : t("\(left) questions left without an account", "Noch \(left) Fragen ohne Anmeldung")).foregroundStyle(.muted).contentTransition(.numericText(countsDown: true))
+                Text(t("Sign in", "Anmelden")).fontWeight(.semibold).foregroundStyle(.glowText)
+            }
+            .font(.footnote).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain).animation(.smooth, value: left).accessibilityIdentifier("guest-left")
+    }
+}
+
+/// The questions of a guest are used up. The conversation stays and goes on after the sign-in.
+private struct GuestEnd: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(t("Shall we go on?", "Machen wir weiter?")).font(.title3.weight(.heavy)).accessibilityAddTraits(.isHeader)
+            Text(t("Sign in, it is free. This conversation stays, and I remember what matters to you.", "Melde dich an, das kostet nichts. Dieses Gespräch bleibt, und ich merke mir, was dir wichtig ist.")).font(.subheadline).foregroundStyle(.muted)
+            SignInChoices()
+        }
+        .padding(20).cardSurface(28).accessibilityElement(children: .contain).accessibilityIdentifier("guest-end")
     }
 }
 
 private struct EmptyChat: View {
     @Environment(AppState.self) private var app
     let chat: ChatModel
+    let isWriting: Bool
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var rowsHeight: CGFloat = 0
+    @State private var titleHeight: CGFloat = 40
     private struct Suggestion: Identifiable {
         let symbol: String
         let text: String
@@ -176,30 +251,49 @@ private struct EmptyChat: View {
                Suggestion(symbol: "wand.and.stars", text: t("What can you do for me?", "Was kannst du für mich tun?"))]
     }
 
-    /// With the keyboard open there is less room: first the face goes, then the suggestions.
+    /// When somebody starts to write, the suggestions step aside. Lukas stays, comes along and watches the keys.
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            content(face: true, rows: true)
-            content(face: false, rows: true)
-            content(face: false, rows: false)
+        GeometryReader { space in
+            let free = space.size.height, rest = titleHeight + 22
+            let showsRows = !isWriting && free >= rest + rowsHeight + 24
+            let room = free - rest - (showsRows ? rowsHeight + 24 : 0)
+            let face = room < 60 ? 0 : min(isWriting ? 116 : 132, room)
+            VStack(spacing: 0) {
+                Portrait(expression: isWriting ? .curious : .happy, size: 132).scaleEffect(max(face, 1) / 132).frame(width: face, height: face)
+                    .opacity(face > 0 ? 1 : 0).padding(.bottom, face > 0 ? 22 : 0)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !isWriting { app.portraitFrame = $0 } }
+                ZStack {
+                    title(t("What can I do for you?", "Was kann ich für dich tun?"), isShown: !isWriting)
+                    title(t("I'm listening.", "Ich höre zu."), isShown: isWriting)
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
+                if showsRows {
+                    VStack(spacing: 10) {
+                        ForEach(Array(suggestions.enumerated()), id: \.element.id) { number, suggestion in
+                            row(suggestion).transition(still ? .opacity : .asymmetric(
+                                insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(number))),
+                                removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22).delay(0.03 * Double(suggestions.count - 1 - number)))))
+                        }
+                    }
+                    .padding(.top, 24)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowsHeight = $0 - 24 }
+                }
+            }
+            .frame(width: space.size.width, height: free)
         }
+        .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.18), value: isWriting)
         .foregroundStyle(.ink).padding(.horizontal, 18).padding(.bottom, 12)
         // The note about the demo stands above.
         .padding(.top, chat.service.isDemo ? 64 : 12)
     }
 
-    private func content(face: Bool, rows: Bool) -> some View {
-        VStack(spacing: 0) {
-            if face { Portrait(size: 132).padding(.bottom, 22) }
-            Text(t("What can I do for you?", "Was kann ich für dich tun?")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
-            if rows {
-                VStack(spacing: 10) { ForEach(suggestions) { row($0) } }.padding(.top, 24)
-            }
-        }
+    private func title(_ text: String, isShown: Bool) -> some View {
+        Text(text).font(.title.weight(.heavy)).multilineTextAlignment(.center)
+            .opacity(isShown ? 1 : 0).blur(radius: isShown || still ? 0 : 8).accessibilityHidden(!isShown)
     }
 
     private func row(_ suggestion: Suggestion) -> some View {
-        Button { chat.draft = suggestion.text; chat.send() } label: {
+        Button { withAnimation(still ? nil : .smooth(duration: 0.4)) { chat.draft = suggestion.text; chat.send() } } label: {
             HStack(spacing: 13) {
                 RowSymbol(name: suggestion.symbol)
                 Text(suggestion.title ?? suggestion.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)

@@ -4,6 +4,39 @@ Versions follow `MAJOR.MINOR.PATCH`. Before 1.0 a minor version can change
 settings or behaviour. Each entry then says what to do. Published versions are
 listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 
+## Unreleased
+
+### Added
+
+- **Lukas' brain in the iPhone app.** A tap on it flies through his face into his head. Every cell
+  can be turned, searched and opened, and connections light up while he thinks.
+- **Talking with Lukas in the iPhone app.** The button in the empty message bar opens a window of its own:
+  Lukas moves his mouth, one light follows his voice and another yours. Needs an OpenAI key on your server,
+  like the voice chat in the dashboard.
+- **Model and thinking depth in the iPhone app**, in the message bar like in the dashboard.
+- **Getting to know each other** in Lukas with an account: name, birthday if you like, private or
+  company. He reads the company's website and takes over what ChatGPT, Claude or Gemini already knew,
+  and remembers only what you confirm. See [Lukas with an account](services/cloud/README.md).
+- **Invitations** for Lukas with an account: a protected code opens a new, empty Lukas with Pro for
+  seven days.
+- **A few questions without an account** in Lukas with accounts, once per device. The conversation goes on
+  after signing in.
+- **Premium models in Pro and Max** for demanding tasks. Free now has a daily and a weekly share.
+- **Work at fixed times** in Lukas with an account, from Pro: "Send me the industry news every morning at seven."
+  Jobs are planned in the chat, run on the server and have their own part of the week.
+- **Dependable web search with the key you already have.** With an OpenAI or a Claude key Lukas
+  uses the search of that provider, about 0.01 USD per search plus tokens. `LUKAS_PROVIDER_SEARCH=off`
+  switches it off. See [Browser and search](docs/browser-without-vps.md).
+
+### Changed
+
+- The first start of the iPhone app is an experience of its own, pages slide side by side, and
+  answers appear evenly instead of in bursts.
+- **Lukas is ice blue instead of lime**, in the app, the dashboard and the company version. His
+  head and face keep their shape. Buttons are ink, so the colour belongs to him alone.
+  The dashboard's own icon now shows his face too.
+- While Lukas works, slow waves of light run behind the message bar.
+
 ## 0.9.0 · 2026-12-29
 
 The first version meant for installation outside the project. Everything before it

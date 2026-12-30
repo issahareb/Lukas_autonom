@@ -64,7 +64,7 @@ export function createScene(
   const colors = g.knoten.map(
     (k, i) =>
       new THREE.Color(
-        k.art === "identitaet" ? "#d2f36f" : AREAS[r.regionen[i]].farbe,
+        k.art === "identitaet" ? "#ffe9c2" : AREAS[r.regionen[i]].farbe,
       ),
   );
   const bounds = new THREE.Box3().setFromPoints(points);
