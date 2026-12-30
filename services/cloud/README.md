@@ -99,9 +99,45 @@ questions". It survives a deleted app and says nothing about the person. Whoever
 the same conversation. All guests together use at most half of the daily amount of the Free plan. An account
 without a sign-in and without a session is deleted, because nobody can come back to it.
 
+## News by e-mail
+
+Somebody who likes Lukas may also want to hear from him: once a month at most, with ideas, news and offers.
+Nobody gets anything without two yeses.
+
+1. **Lukas asks when he has just been useful:** after a thumbs up, or after three answers from the second day on.
+   The card says what comes and how often, both buttons weigh the same, and it can simply be closed. Then he asks
+   once more after 30 days and never again. After a no he does not ask at all. The switch in the settings stays.
+2. **The mailbox has the last word.** A letter without any advertising asks for a confirmation. Opening its link is
+   not enough, because mail programs open links on their own. The button on the page counts.
+3. **The proof lies with the account:** the exact words of the question, both moments, and the end. It is part of the
+   export and is deleted with the account.
+4. **The way out is one tap,** without signing in: a link in every letter, the unsubscribe button of the mail program
+   ([RFC 8058](https://www.rfc-editor.org/rfc/rfc8058)), and the switch in the app.
+
+An owner writes the letters in the app under *Settings → E-mails to everybody*, in German and, if they like, in
+English. A letter goes out only after the owner has sent it to their own mailbox, and a change needs a new test. Nobody
+gets the same letter twice, also when the service restarts in between. The letters have no pictures, count no
+openings and do not follow links.
+
+With [Resend](https://resend.com/docs/api-reference/emails/send-email), verify your domain there, create a key that may only send, and set:
+
+```sh
+LUKAS_CLOUD_RESEND_KEY=<key>
+LUKAS_CLOUD_MAIL_FROM="L.U.K.A.S. <code@example.com>"
+LUKAS_CLOUD_NEWS_FROM="L.U.K.A.S. <post@news.example.com>"
+LUKAS_CLOUD_NEWS_IMPRINT="Name\nAddress\nE-mail"
+LUKAS_CLOUD_ADDRESS=https://lukas.example.com
+```
+
+A subdomain of its own for the news keeps the sign-in codes out of trouble if somebody marks a letter as spam. Any
+other mail service works over SMTP, but some hosts close those ports: at Railway they are open
+[from the Pro plan on](https://docs.railway.com/networking/outbound-networking#email-delivery). Resend is reached over HTTPS
+and works everywhere. Whether the wording fits your country is for you to check, and the
+imprint has to be yours.
+
 ## What it stores
 
-An account, the answers to the first questions, its conversations, files and jobs, what the person asked Lukas to remember, and what each model
+An account, the answers to the first questions, its conversations, files and jobs, what the person asked Lukas to remember, whether they want news by e-mail, and what each model
 call cost. In the paid plans also the disk of its computer, which lies at Railway. Sessions and codes are stored as digests only. In the app a person can read and delete the
 memories, export everything as one file and delete the account. The export does not contain the computer; files
 from it are listed there once Lukas has handed them over. Deleting removes everything at once, and the disk at
@@ -128,7 +164,8 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_APP` | yes | Bundle ID of the app, for example `digital.hareb.lukas`. Sign-ins and purchases of other apps are refused |
 | `LUKAS_CLOUD_APPLE_TEAM`, `LUKAS_CLOUD_APPLE_KEY_ID`, `LUKAS_CLOUD_APPLE_KEY` | one way to sign in | Sign in with Apple: team ID, key ID and the whole `.p8` file. The key also ends the sign-in at Apple when an account is deleted, which Apple requires |
 | `LUKAS_CLOUD_GOOGLE_CLIENT` | one way to sign in | OAuth client of the type "iOS" |
-| `LUKAS_CLOUD_SMTP_URL`, `LUKAS_CLOUD_MAIL_FROM` | one way to sign in | Sends the six-digit codes. `smtps://user:password@host` or `smtp://` with STARTTLS |
+| `LUKAS_CLOUD_MAIL_FROM` and `LUKAS_CLOUD_RESEND_KEY` or `LUKAS_CLOUD_SMTP_URL` | one way to sign in | Sends the six-digit codes, with a key of [Resend](https://resend.com) or over SMTP: `smtps://user:password@host` or `smtp://` with STARTTLS |
+| `LUKAS_CLOUD_NEWS_FROM`, `LUKAS_CLOUD_NEWS_IMPRINT`, `LUKAS_CLOUD_ADDRESS` | no | [News by e-mail](#news-by-e-mail): the sender, who is responsible (`\n` starts a new line), and the public HTTPS address of this service. All three or none. Needs the mail settings above |
 | `AI_INTEGRATIONS_OPENAI_API_KEY` | for hosted models | Key of the model provider. Give it a spending limit there as well |
 | `LUKAS_FAST_SERVERS`, `LUKAS_FAST_SERVER_KEYS` | no | [Own model servers](../../docs/local-models.md). They answer everyday questions of the Free plan first |
 | `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
@@ -136,6 +173,8 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
 | `LUKAS_CLOUD_JOBS` | no | `on` switches work at fixed times on. Off by default |
 | `LUKAS_CLOUD_OWNERS` | no | E-mail addresses that may invite others: `name@example.com`. They count only once a code or a sign-in has proven them |
+| `LUKAS_CLOUD_INVITE_USD` | no | What one new invitation may cost, for example `20`. Without it, the share of the plan for its days |
+| `LUKAS_CLOUD_INVITES_USD` | no | What all invitations of 31 days may cost together, for example `100`. A code that would go over it is refused |
 | `LUKAS_CLOUD_GUEST_QUESTIONS` | no | Questions without signing in, once per device, `0` to `100`. Off by default. Needs the Apple key above, with *DeviceCheck* switched on for it |
 | `LUKAS_CLOUD_DEVICECHECK_URL` | no | For builds straight from Xcode: `https://api.development.devicecheck.apple.com`. TestFlight and the App Store use the default |
 | `LUKAS_CLOUD_PREMIUM_MODEL` | no | Models for demanding tasks of the paid plans, the first connected one answers: `anthropic:claude-opus-5-6,openai:gpt-6.3-astra` |
@@ -159,6 +198,7 @@ In App Store Connect, create the four subscriptions `digital.hareb.lukas.pro.mon
   has an account, a code goes to that address first.
 - **A purchase counts only with Apple's signature**, for this app, and for one account.
 - **An invitation is a key.** It is shown once, works once and is never logged or listed.
+- **Advertising needs two yeses,** one in the app and one from the mailbox, and one tap ends it.
 - **Money has a ceiling everywhere:** per month in the paid plans, per day and week in Free, per answer, and
   per day for all free accounts together. It is taken before a request is sent, never only afterwards.
 - **Nothing points to somebody else.** The database itself refuses a job, a file or a message that would belong

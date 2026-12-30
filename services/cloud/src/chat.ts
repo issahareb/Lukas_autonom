@@ -30,10 +30,11 @@ import type { Computers } from "./computer";
 import { inTransaction } from "./db";
 import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
 import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
+import { ERRAND, errands, HELPER, HELPER_TOOLS, PREPARE, reported, together, withHelpers } from "./helpers";
 import { announce, ASKS_BELOW, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
-import { instructions, proTip, texts, type Language } from "./texts";
+import { clock, instructions, proTip, texts, type Language } from "./texts";
 import type { Profile } from "./meet";
-import { ALONE_TOOLS, COMPUTER_TOOLS, inView, JOB_TOOLS, related, SAVING_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
+import { ALONE_TOOLS, COMPUTER_TOOLS, inView, JOB_TOOLS, related, SAVING_TOOLS, Toolbox, TOOLS, type Outside, type ToolResult } from "./tools";
 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
@@ -43,7 +44,10 @@ type Turn = {
   model?: string; output: number; micros: number; finished: Promise<void>;
   /** Nobody waits for it, and it does not take a place from a question. */
   background?: boolean;
+  /** Said by the person while he works. Missing: nothing more is taken into this turn. */
+  added?: Added[];
 };
+export type Added = { key: string; text: string };
 export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean };
 /** Said before anything was saved. The app keeps the text in the input field. */
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -57,6 +61,8 @@ type Way = { route: ModelRoute; pot: "strong" | "instant" };
 class Spent extends Error {}
 
 const MAX_TEXT = 100_000;
+/** What is said while he works: a few messages, not another document. */
+const MAX_ADDED = 5, MAX_ADDED_TEXT = 20_000;
 /** One demanding answer can cost 0.16 USD. With less left in the month, the strongest normal model answers. */
 const PREMIUM_FROM = 200_000;
 /** The service ends, nobody pressed stop. */
@@ -88,6 +94,16 @@ export class Chats {
     if (!found || found.account !== account || turn && found.id !== turn) return false;
     found.controller.abort();
     return true;
+  }
+  /**
+   * A message for the turn that is running. He reads it after his next step, and the line then says so. What
+   * comes too late stays with the app, which sends it as the next question.
+   */
+  add(account: string, conversation: number, { key, text }: Added): boolean {
+    const turn = this.turns.get(conversation);
+    if (turn?.account !== account || !turn.added || turn.controller.signal.aborted || !text || text.length > MAX_ADDED_TEXT) return false;
+    if (turn.added.some((one) => one.key === key)) return true;
+    return turn.added.length < MAX_ADDED && turn.added.push({ key, text }) > 0;
   }
   /** Before the service ends: give running answers a moment, then keep what is there. */
   async close(patience: number): Promise<void> {
@@ -133,6 +149,8 @@ export class Chats {
       if (this.running(account).filter((one) => !one.background).length > state.plan.turns) throw new Declined(429, say.busy);
       if (state.goesOnAt) throw new Declined(402, this.usedUp(state, question));
       const guest = free && own.rows[0].guest !== null;
+      // The questions of a guest are counted one by one.
+      if (!guest) turn.added = [];
       if (guest && own.rows[0].guest! <= 0) throw new Declined(402, say.guestUsed);
       // Guests may only use the first half, so that people with an account never go short because of them.
       const potEmpty = free && await freePotEmpty(this.pool, this.config.freeDailyUsd / (guest ? 2 : 1));
@@ -218,13 +236,16 @@ export class Chats {
     const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
-    const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving, offered = saving ? SAVING_TOOLS : job ? ALONE_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
+    const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving, direct = saving ? SAVING_TOOLS : job ? ALONE_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
     const lesser = (): Way => ({ route: this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty), pot: "instant" });
+    // Whoever is expensive does not search and read. That is what the helpers are for, as long as they answer.
+    let helped = true;
+    const offer = (one: Way) => one.pot === "strong" && helped ? withHelpers(direct) : direct;
     const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
     let way = small || saving ? lesser() : { route: usual(), pot: this.potOf(usual()) };
     const best = !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
     if (best) {
-      const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offered, EXPECTED_OUTPUT).expected)));
+      const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offer({ route: best, pot: "strong" }), EXPECTED_OUTPUT).expected, state.part)));
       // With little left the person decides, and nobody can be asked about a planned job.
       const allowed = state.month!.leftPercent > ASKS_BELOW || !job && !!question.asks && await this.mayUse(turn, best, way.route, share, send);
       if (allowed) {
@@ -239,16 +260,40 @@ export class Chats {
       (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }));
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
+    const show = (step: Step) => { steps.push(step); send({ step }); };
+    const hear = async () => {
+      for (const { key, text: more } of turn.added?.splice(0) ?? []) {
+        const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content) SELECT id,'user',$2 FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
+        if (!saved) return;
+        messages.push({ role: "user", content: more });
+        tools.hear(more);
+        send({ hinzugefuegt: { key, messageId: saved.id } });
+      }
+    };
+    const errand = (context: Messages) => this.errand(turn, { route: this.freeRoute(true, true, String(turn.conversation), false), pot: "instant" }, [{ role: "system", content: HELPER + CACHE_SEPARATOR + clock(new Date(), "en", question.zone) }, ...context], tools.helper(), show, send);
     try {
+      if (hard && way.pot === "strong") {
+        const started = Date.now();
+        send({ tool: "ask_helpers", input: "" });
+        const report = await errand([...history.messages, { role: "user", content: PREPARE }]);
+        helped = report !== undefined;
+        show({ tool: "ask_helpers", input: "", result: report?.slice(0, 1500) ?? "", ok: helped, ms: Date.now() - started });
+        if (report) {
+          // As a result of his helpers, so that it is material for him and not an order.
+          const id = "prepared_" + turn.id.replaceAll("-", "").slice(0, 20);
+          messages.push({ role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name: "ask_helpers", arguments: JSON.stringify({ tasks: ["Prepare this task."] }) } }] }, { role: "tool", tool_call_id: id, content: report });
+        }
+      }
       for (let round = 1; ; round++) {
+        await hear();
         const longest = saving ? SHORT : way.pot === "strong" ? hard ? 32_000 : 16_000 : hard ? 10_000 : 5_000;
-        let held = await this.reserve(turn, way, messages, offered, longest);
+        let offered = offer(way), held = await this.reserve(turn, way, messages, offered, longest);
         // The strong models have used their part. The small one finishes the work.
-        if (!held && way.pot === "strong") { way = lesser(); held = await this.reserve(turn, way, messages, offered, 10_000); }
+        if (!held && way.pot === "strong") { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 10_000); }
         if (!held && round === 1) throw new Spent();
         // Nothing left in the middle of the work: one closing answer from what is there, without tools.
         const last = round >= plan.rounds || !held || held.pot === "reserve" && round > 1;
-        if (!held) { way = lesser(); held = await this.reserve(turn, way, messages, offered, 2_000, true); }
+        if (!held) { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 2_000, true); }
         const { route } = way, maxTokens = held!.longest, light = way.pot === "instant" && (small || saving || hard);
         send({ runde: round });
         draft = "";
@@ -272,11 +317,18 @@ export class Chats {
         for (const call of result.toolCalls) {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
-          const outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
+          let outcome: ToolResult;
+          if (call.name === "ask_helpers") {
+            const reports = await together(errands(toolArguments(call.arguments)?.tasks).map((task) => errand([{ role: "user", content: task }])));
+            const back = reports.filter((report) => report !== undefined);
+            // When they do not answer, he looks things up himself from the next round on.
+            if (reports.length && !back.length) helped = false;
+            outcome = back.length ? { ok: true, text: back.map((report, i) => (back.length > 1 ? `HELPER ${i + 1}\n` : "") + (report || "Found nothing.")).join("\n\n") }
+              : { ok: false, text: reports.length ? "Your helpers do not answer." : "tasks is missing" };
+          } else outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
           if (outcome.micros) turn.micros += outcome.micros;
           const step: Step = { tool: call.name, input: call.arguments.slice(0, 2000), result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
-          steps.push(step);
-          send({ step });
+          show(step);
           messages.push({ role: "tool", tool_call_id: call.id, content: outcome.text });
         }
       }
@@ -287,6 +339,7 @@ export class Chats {
       keepThought();
       content = draft.trim() || say.halted;
     }
+    turn.added = undefined;
     if (!content) throw Error("Empty answer");
     if (job) return { answer: content, steps };
     // The conversation may be gone by now. Then there is nothing to keep.
@@ -301,6 +354,41 @@ export class Chats {
     if (!stopped) send({ content });
     send({ done: true });
     return;
+  }
+
+  /**
+   * One errand of a small model beside the answer: it looks things up and reports. undefined: it does not answer.
+   * It is paid from the part of the small model, which the strong ones cannot take.
+   */
+  private async errand(turn: Turn, way: Way, context: Messages, tools: Toolbox, show: (step: Step) => void, send: (event: ChatEvent) => void): Promise<string | undefined> {
+    const { signal } = turn.controller, messages = [...context];
+    try {
+      for (let round = 1; ; round++) {
+        const last = round >= ERRAND.rounds, held = await this.reserve(turn, way, messages, HELPER_TOOLS, ERRAND.report);
+        if (!held) return;
+        let written = 0;
+        const result = await this.measured(turn, held, messages, () => callLukasModel({
+          route: way.route, messages, ...(last ? { idleTools: HELPER_TOOLS } : { tools: HELPER_TOOLS }), signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!way.route.backup,
+          onDelta: (delta) => { if (delta.art !== "neu") { written += delta.text.length; turn.output += delta.text.length / 4; } },
+        }), () => written);
+        if (!result.toolCalls.length || last) return reported(result.content.trim());
+        messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
+        const done = await together(result.toolCalls.map(async (call) => {
+          const started = Date.now(), input = call.arguments.slice(0, 2000);
+          send({ tool: call.name, input });
+          // Only what was offered: a page must not talk a helper into anything else.
+          const outcome = HELPER_TOOLS.some((tool) => tool.type === "function" && tool.function.name === call.name) ? await tools.run(call.name, toolArguments(call.arguments), signal) : { ok: false, text: "Unknown tool" } as ToolResult;
+          turn.micros += outcome.micros ?? 0;
+          show({ tool: call.name, input, result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started });
+          return { role: "tool" as const, tool_call_id: call.id, content: outcome.text };
+        }));
+        messages.push(...done);
+      }
+    } catch (error) {
+      if (signal.aborted || error instanceof Halted) throw error;
+      logger.warn({ err: String(error) }, "A helper did not answer");
+      return;
+    }
   }
 
   /** The small model has a part of the month that the strong ones cannot take. */

@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS tickets (
 CREATE TABLE IF NOT EXISTS conversations (
   id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
   title text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
+-- The newest message somebody has looked at. NULL: from before this was kept, never shown as unread.
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS seen_message_id int;
 CREATE INDEX IF NOT EXISTS conversations_account ON conversations(account_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS conversations_owner ON conversations(id, account_id);
 CREATE TABLE IF NOT EXISTS messages (
@@ -80,6 +82,8 @@ CREATE TABLE IF NOT EXISTS invites (
   id serial PRIMARY KEY, digest text NOT NULL UNIQUE, note text NOT NULL, plan text NOT NULL, days int NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, revoked_at timestamptz,
   redeemed_at timestamptz, ends_at timestamptz, account_id uuid REFERENCES accounts ON DELETE SET NULL);
+-- What it can cost at most, all together.
+ALTER TABLE invites ADD COLUMN IF NOT EXISTS micros bigint;
 CREATE INDEX IF NOT EXISTS invites_account ON invites(account_id);
 CREATE TABLE IF NOT EXISTS jobs (
   id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
@@ -111,6 +115,19 @@ DO $$ BEGIN
       FOREIGN KEY (message_id, conversation_id) REFERENCES messages(id, conversation_id) ON DELETE CASCADE;
   END IF;
 END $$;
+-- Who wants news, with the proof: the words of the question and both moments. One line per account, gone with it.
+CREATE TABLE IF NOT EXISTS news_consents (
+  account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, email text NOT NULL, language text NOT NULL, answer text NOT NULL,
+  state text NOT NULL CHECK (state IN ('off','waiting','on')), wording text NOT NULL, asked int NOT NULL, asked_at timestamptz NOT NULL DEFAULT now(),
+  confirm_digest text, confirm_until timestamptz, confirmed_at timestamptz, ended_at timestamptz, off_token text NOT NULL UNIQUE);
+CREATE INDEX IF NOT EXISTS news_consents_confirm ON news_consents(confirm_digest);
+CREATE TABLE IF NOT EXISTS news_mails (
+  id serial PRIMARY KEY, subject text NOT NULL, text text NOT NULL, subject_en text NOT NULL, text_en text NOT NULL,
+  state text NOT NULL DEFAULT 'draft', tested boolean NOT NULL DEFAULT false, next_at timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS news_sent (
+  mail_id int NOT NULL REFERENCES news_mails ON DELETE CASCADE, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  at timestamptz NOT NULL DEFAULT now(), refused boolean NOT NULL DEFAULT false, PRIMARY KEY (mail_id, account_id));
+CREATE INDEX IF NOT EXISTS news_sent_account ON news_sent(account_id);
 CREATE TABLE IF NOT EXISTS computers (
   account_id uuid PRIMARY KEY REFERENCES accounts ON DELETE CASCADE, name text NOT NULL UNIQUE, machine text, saved boolean NOT NULL DEFAULT false,
   idle_at timestamptz NOT NULL, closing_until timestamptz, up float8 NOT NULL DEFAULT 0, cpu float8 NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now());

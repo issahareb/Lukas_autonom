@@ -170,7 +170,7 @@ async function conclude(client: Db, job: Job, end: Result | Outcome): Promise<"k
   const result = typeof end === "object" && !person.stopped ? end : undefined;
   if (result) {
     // The conversation may have been deleted since the last time. Then it begins again.
-    const conversation = there ? job.conversation! : (await client.query<{ id: number }>("INSERT INTO conversations(account_id,title) VALUES($1,$2) RETURNING id", [job.account, job.title])).rows[0].id;
+    const conversation = there ? job.conversation! : (await client.query<{ id: number }>("INSERT INTO conversations(account_id,title,seen_message_id) VALUES($1,$2,0) RETURNING id", [job.account, job.title])).rows[0].id;
     await client.query("INSERT INTO messages(conversation_id,role,content) VALUES($1,'user',$2)", [conversation, job.instruction]);
     await client.query("INSERT INTO messages(conversation_id,role,content,steps) VALUES($1,'assistant',$2,$3)", [conversation, result.answer, JSON.stringify(result.steps)]);
     await client.query("UPDATE jobs SET conversation_id=$2, unread=unread+1, last_at=now() WHERE id=$1", [job.id, conversation]);

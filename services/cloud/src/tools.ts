@@ -189,16 +189,32 @@ export type ToolResult = { ok: boolean; text: string; micros?: number; };
 export type TakeMoney = (model: string, micros: number) => Promise<Hold | undefined>;
 /** One per turn: it knows which addresses are allowed. */
 export class Toolbox {
-  private readonly known = new Set<string>();
+  private known = new Set<string>();
   /** Files for the person, to go with the answer. */
   readonly given: Given[] = [];
   private brought = false;
   /** Searches of this turn that brought something. Their hits are still in front of the model. */
   private readonly searched = new Set<string>();
   /** `foreign`: something from outside is already in front of the model, for example an attached document. */
-  constructor(private readonly db: Db, private readonly account: string, private readonly message: string, private readonly web: Outside, private readonly language: Language,
+  constructor(private readonly db: Db, private readonly account: string, private message: string, private readonly web: Outside, private readonly language: Language,
               private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk,
               private readonly alone = false, private readonly take?: TakeMoney) { this.learn(message); }
+
+  /** The person said something more while he works. */
+  hear(text: string): void { this.message += "\n" + text; this.learn(text); }
+  /**
+   * For a helper (helpers.ts). It has its own searches in front of it, but the same allowed addresses. It never
+   * learns one from its errand: the strong model may have put that together after reading something foreign.
+   */
+  helper(): Toolbox {
+    const one = new Toolbox(this.db, this.account, this.message, this.web, this.language, this.foreign, undefined, undefined, true, this.take);
+    one.known = this.known;
+    one.above = () => { this.foreign = true; };
+    return one;
+  }
+  private above?: () => void;
+  /** From here on, foreign text is in front of a model of this answer. */
+  private stranger() { this.foreign = true; this.above?.(); }
 
   private learn(text: string, links: string[] = []) {
     for (const address of [...(text.match(ADDRESS) ?? []), ...links]) { const url = normal(address); if (url) this.known.add(url); }
@@ -221,7 +237,7 @@ export class Toolbox {
           const found = await this.web.search(query, timed), text = found.text.slice(0, PAGE_CHARS);
           await held?.settle(found.micros);
           if (found.ok) this.searched.add(same);
-          this.foreign = true;
+          this.stranger();
           this.learn(text);
           return { ok: found.ok, text, micros: found.micros };
         }
@@ -231,7 +247,7 @@ export class Toolbox {
           if (this.foreign && !this.known.has(url)) return { ok: false, text: "This address did not appear in the message, the search results or on a page that was read. Search for it first." };
           const page = await read(this.web, url, timed);
           if ("problem" in page) return { ok: false, text: page.problem };
-          this.foreign = true;
+          this.stranger();
           this.learn(page.text, page.links);
           const links = [...new Set(page.links)].slice(0, 25);
           return { ok: true, text: page.text.slice(0, PAGE_CHARS) + (page.text.length > PAGE_CHARS ? "\n[...]" : "") + (links.length ? "\n\nLinks:\n" + links.join("\n") : "") || "The page has no readable text." };
