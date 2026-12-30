@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useLanguage } from "@/lib/i18n";
-import ExternalWebsiteStats from "@/components/external-site-stats";
-import WebsiteActivity from "@/components/website-activity";
+import { TodayPanel } from "@/components/usage-card";
 import Usage from "@/components/usage";
 import { useCallback, useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { Link } from "wouter";
 import { Page, Error } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AlertTriangle, Info, Inbox, ShieldCheck, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowRight, Globe, Info, Inbox, ShieldCheck, Wrench } from "lucide-react";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -188,29 +187,13 @@ function History({
 /*
  * The point on this page is at the top, and it's text, not a diagram: WHAT'S DOING TODAY OTHER. The
  * gradients below are the evidence for it. The other way around, it would be a view you have to look
- * for yourself — and that's exactly what nobody's been before. After that: consumption, then the
- * websites (from LUKAS_WEBSITES and LUKAS-WEBSItes_EXTERN) share a switch instead of standing among
- * themselves — an unreachable external statistic should not be the first line of the page. Empty is
- * therefore a good result and is labeled as such, not as missing content.
+ * for yourself — and that's exactly what nobody's been before. Empty is therefore a good result and
+ * is labeled as such, not as missing content. Websites have a page of their own (websites.tsx).
  */
 export default function MetricsPage() {
   const { t, locale } = useLanguage();
   const [data, setData] = useState<Metrics | null>(null);
   const [loading, setLoading] = useState(true);
-  const [websites, setWebsites] = useState<{ domain: string; art: "eigen" | "extern" }[]>([]);
-  const [website, setWebsite] = useState<string>("");
-  useEffect(() => {
-    fetch(`${BASE}/api/lukas/websites`, { headers: authHeaders() })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { const l: { domain: string; art: "eigen" | "extern" }[] = Array.isArray(d?.websites) ? d.websites : []; setWebsites(l); setWebsite((w) => w || (l.some((x) => x.art === "eigen") ? "eigen" : l[0]?.domain ?? "")); })
-      .catch(() => setWebsites([]));
-  }, []);
-  const own = websites.filter((w) => w.art === "eigen").map((w) => w.domain);
-  const tab = [
-    ...(own.length ? [{ key: "eigen", label: own.length === 1 ? own[0] : t("Your websites") }] : []),
-    ...websites.filter((w) => w.art === "extern").map((w) => ({ key: w.domain, label: w.domain })),
-  ];
-
   const load = useCallback(() => {
     fetch(`${BASE}/api/lukas/kennzahlen`, { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
@@ -245,6 +228,7 @@ export default function MetricsPage() {
       }
     >
       <div className="kennzahlen space-y-10">
+      <TodayPanel />
       {loading && <div className="grid gap-3 sm:grid-cols-3"><Skeleton className="h-36 rounded-3xl" /><Skeleton className="h-36 rounded-3xl" /><Skeleton className="h-36 rounded-3xl" /></div>}
 
       {!loading && !data && (
@@ -334,31 +318,11 @@ export default function MetricsPage() {
 
       <Usage />
 
-      {/* ── Websites ─────────────────────────────────────────────────── */}
-      {websites.length > 0 && <section aria-labelledby="kennzahl-websites">
-        <div className="workspace-subhead kennzahl-websites-kopf">
-          <h2 id="kennzahl-websites">Websites</h2>
-          {tab.length > 1 && <div className="segmente segmente--klein" role="tablist" aria-label={t("Choose website")}>
-            {tab.map(({ key: domain, label }) => (
-              <button
-                key={domain}
-                type="button"
-                role="tab"
-                aria-selected={website === domain}
-                className="segmente-link"
-                data-aktiv={website === domain ? "" : undefined}
-                onClick={() => setWebsite(domain)}
-              >
-                {website === domain && <motion.span layoutId="website-pille" className="segmente-pille" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 38 }} />}
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>}
-        </div>
-        <div key={website} className="kennzahl-website">
-          {website === "eigen" ? <WebsiteActivity sites={own} /> : website ? <ExternalWebsiteStats site={website} /> : null}
-        </div>
-      </section>}
+      <Link href="/websites" className="kennzahl-hinweis kennzahl-websites-link">
+        <Globe size={19} aria-hidden="true" />
+        <span><strong>{t("Website numbers")}</strong><small>{t("Visits, clicks and inquiries now have their own page.")}</small></span>
+        <ArrowRight size={18} aria-hidden="true" />
+      </Link>
       </div>
     </Page>
   );

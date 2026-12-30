@@ -14,7 +14,8 @@ import { chromium } from "playwright";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const output = fileURLToPath(new URL("../ui-preview/", import.meta.url));
 const origin = "http://127.0.0.1:4173";
-const preview = spawn("npm", ["run", "serve", "--", "--host", "127.0.0.1", "--port", "4173", "--strictPort"], { cwd: root, stdio: "inherit" });
+// Started without npm in between: a signal to npm would leave the server itself running.
+const preview = spawn(process.execPath, [fileURLToPath(new URL("./bin/vite.js", import.meta.resolve("vite/package.json"))), "preview", "--config", "vite.config.ts", "--host", "127.0.0.1", "--port", "4173", "--strictPort"], { cwd: root, stdio: "inherit" });
 let browser;
 const now = new Date().toISOString();
 const status = { mood: "Fokussiert", energy: "hoch", obsession: "Aus deinen Ideen einen klaren Plan machen.", note: "Der nächste Schritt: die wichtigsten Aufgaben für diese Woche festlegen.", lastActive: now, activeGoalsCount: 3, memoriesCount: 128 };
@@ -34,6 +35,7 @@ const messages = [
   { id: 3, role: "user", content: "Heute möchte ich das neue Dashboard fertig machen.", createdAt: now },
   { id: 4, role: "assistant", content: "Dann setzen wir dort den Fokus: eine klare Übersicht, gut lesbare Inhalte und ein Gesprächsbereich, der sich selbstverständlich bedienen lässt.", createdAt: now },
 ];
+const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 let sent = 0;
 const unexpected = [];
 const pageErrors = [];
@@ -84,7 +86,8 @@ try {
       else if (path === "/api/lukas/websites/analytics") body = { site: "beispiel.de", days: 7, fetchedAt: now, summary: { active: 0, sessions: 0, views: 0, seconds: 0, depth: 0 }, pages: [], clicks: [], sections: [], scroll: [], forms: [], exits: [], devices: [], referrers: [], visits: [] };
       else if (path === "/api/lukas/work-budget") body = { status: "available", separateAccount: false, monthlyUsd: 20, dailyUsd: null, suggestedUsd: 20, spentUsd: 4.2, heldUsd: 0, todayUsd: .8, remainingUsd: 15.8, limitedBy: null, resetsAt: now, waitingJobs: 0, pricesChecked: "2026-12-22", rates: {}, models: [] };
       else if (path === "/api/lukas/prompt-suggestions") body = { pending: false, suggestions: [{ kind: "pulls", subject: "beispiel/ein-besonders-langer-name-fuer-ein-repository-mit-vielen-worten", count: 2 }, { kind: "connection", subject: "Kalender", purpose: "calendar" }] };
-      else if (path === "/api/lukas/verbrauch") body = { stand: now, tageswerte: [], modelle: [], liveModelle: [], guthaben: null };
+      else if (path === "/api/lukas/verbrauch") body = { stand: now, tageswerte: [], modelle: [], liveModelle: [] };
+      else if (path === "/api/lukas/limits") body = {now:now,plan:null,credits:[{id:"openai",name:"OpenAI",leftUsd:18.33,leftPercent:91,totalUsd:20,spentUsd:1.67,basis:"entered",asOf:now},{id:"anthropic",name:"Anthropic (Claude)",leftUsd:null,leftPercent:null,totalUsd:null,spentUsd:null,basis:null,asOf:null}],today:{usd:1.24,tokens:1600000,cachedPercent:43,calls:12,unpriced:0,since:now},running:[]};
       else if (path === "/api/lukas/telefon" && method === "POST") { newContact = route.request().postDataJSON(); body = { id: 2, ...newContact }; }
       else if (path === "/api/lukas/telefon") body = { anbieter: "telnyx", bereit: { webhook: true, anrufen: true },
         nummern: [{ id: 1, nummer: "4915112345678", name: "Max Muster", stufe: "oeffentlich", darfAngerufenWerden: true, aufnahmeZustimmung: true, aufnahmeQuelle: "homepage", aufnahmeBestaetigtAm: now, mithoerenZustimmung: true, mithoerenQuelle: "email", mithoerenBestaetigtAm: now }],
@@ -108,7 +111,7 @@ try {
       else if (/^\/api\/anthropic\/conversations\/\d+$/.test(path)) {
         const id = Number(path.split("/").at(-1));
         body = { id, title: id === 3 ? "Neues Gespräch" : conversations.find((c) => c.id === id)?.title, messages: id === 3 ? [] : messages, laeuft: false, createdAt: now, updatedAt: now };
-      } else if (/^\/api\/attachments\/\d+$/.test(path)) body = [];
+      } else if (/^\/api\/attachments\/\d+$/.test(path)) body = method === "POST" ? [{ id: 31, filename: "skizze.png", mimeType: "image/png", sizeBytes: picture.length, kind: "image" }] : [];
       else if (path.endsWith("/messages") && method === "POST") { sent++; body = {}; }
       else { unexpected.push(method + " " + path); body = {}; }
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -167,10 +170,14 @@ try {
     if (name === "desktop" || name === "mobil") await screenshot(page, "arbeitsraum-" + name);
     const question = page.getByRole("textbox", { name: "Frage an Lukas" });
     await question.fill("Ein Gedanke vom Dashboard");
-    // Attachment entry opens a new draft; hero Send is covered by the
-    // separate browser-flow test and now submits immediately by design.
-    await page.getByRole("button", { name: "Datei anhängen (im Chat)", exact: true }).click();
+    // The clip opens the file choice at once. File and text then wait in a new chat, nothing is sent.
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Datei anhängen (im Chat)", exact: true }).click()]);
+    await chooser.setFiles({ name: "skizze.png", mimeType: "image/png", buffer: picture });
     await page.getByRole("textbox", { name: "Nachricht an Lukas" }).waitFor();
+    await page.getByRole("button", { name: "skizze.png entfernen" }).waitFor();
+    await page.waitForFunction(() => document.querySelector(".leiste-dateien img")?.naturalWidth === 1);
+    assert.equal(sent, 0, "Choosing a file sends nothing");
+    await noOverflow(page, "Draft with a picture " + name);
     assert.equal(await page.getByRole("textbox", { name: "Nachricht an Lukas" }).inputValue(), "Ein Gedanke vom Dashboard", "Attachment-entry draft survives the route change");
     if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
     const phone = width < 768;

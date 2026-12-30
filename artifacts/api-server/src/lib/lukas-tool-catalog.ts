@@ -26,6 +26,28 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
       }, required: ["website"], additionalProperties: false },
     },
   },
+  {
+    type: "function", function: {
+      name: "website_diagnose",
+      description: localizedCopy.websiteDiagnosis,
+      parameters: { type: "object", properties: {
+        website: { type: "string", description: localizedCopy.websiteDomainWebsiteEGExample },
+        tage: { type: "integer", enum: [1, 7, 30, 90] },
+      }, required: ["website"], additionalProperties: false },
+    },
+  },
+  {
+    type: "function", function: {
+      name: "lese_meldungen",
+      description: localizedCopy.readNotices,
+      parameters: { type: "object", properties: {
+        id: { type: "integer", minimum: 1, description: localizedCopy.readNoticesId },
+        suche: { type: "string", maxLength: 120, description: localizedCopy.readNoticesSearch },
+        status: { type: "string", enum: ["alle", "offen"] },
+        limit: { type: "integer", minimum: 1, maximum: 20 },
+      }, additionalProperties: false },
+    },
+  },
 {"type": "function", "function": {"name": "lese_anfragen", "description": localizedCopy.readPhoneNotesAllCall, "parameters": {"type": "object", "properties": {"tage": {"type": "number", "minimum": 1, "maximum": 90, "description": localizedCopy.periodNowStandardDays}, "status": {"type": "string", "enum": ["alle", "offen"]}, "limit": {"type": "number", "minimum": 1, "maximum": 20}, "offset": {"type": "number", "minimum": 0, "maximum": 10000}}}}},
 {"type": "function", "function": {"name": "plane_rueckruf", "description": localizedCopy.planRealCallBackPermanently, "parameters": {"type": "object", "properties": {"nummer": {"type": "string"}, "in_minuten": {"type": "number", "minimum": 1, "maximum": 43200}, "zeitpunkt": {"type": "string", "description": localizedCopy.isoExplicitTimeZoneAlternative}, "timeZone": {"type":"string","description":"Optional IANA zone for the written local time. Supply the matching UTC offset."}, "anlass": {"type": "string"}}, "required": []}}},
 {"type": "function", "function": {"name": "rueckruf_status", "description": localizedCopy.readScheduledRecallsMaturitiesActual, "parameters": {"type": "object", "properties": {}, "required": []}}},
@@ -291,6 +313,25 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
             description:
               localizedCopy.scrollsStandardVeryLongListHigher,
           },
+        },
+        required: ["url"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "motion_video",
+      description: localizedCopy.motionVideoFromWebsite,
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: localizedCopy.motionVideoUrl },
+          brief: { type: "string", description: localizedCopy.motionVideoBrief },
+          format: { type: "string", enum: ["9:16", "16:9", "1:1"], description: localizedCopy.motionVideoFormat },
+          seconds: { type: "integer", minimum: 10, maximum: 60, description: localizedCopy.motionVideoSeconds },
+          language: { type: "string", description: localizedCopy.motionVideoLanguage },
+          voice: { type: "boolean", description: localizedCopy.motionVideoVoice },
         },
         required: ["url"],
       },

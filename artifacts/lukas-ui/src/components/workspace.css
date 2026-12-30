@@ -211,9 +211,11 @@
 
 /* ── Kennzahlen ───────────────────────────────────────────────────────── */
 .segmente--klein > :is(a, button) { min-height: 32px; font-size: 13px; padding: 0 12px; }
-.kennzahl-websites-kopf { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.kennzahl-website { animation: kennzahl-auf var(--dur-slow) var(--ease-out); }
-.kennzahl-website > * { margin-top: 0 !important; }
+.kennzahl-websites-link { align-items: center; margin-top: 20px; }
+.kennzahl-websites-link > span { display: grid; flex: 1; min-width: 0; }
+.kennzahl-websites-link strong { font-weight: 600; }
+.kennzahl-websites-link small { font-size: 13px; color: var(--hd-muted); }
+.kennzahl-websites-link:hover { border-color: var(--hd-line-strong); }
 @keyframes kennzahl-auf { from { opacity: 0; transform: translateY(8px); } }
 .kennzahl-offen { display: flex; flex-wrap: wrap; gap: 8px; }
 .kennzahl-offen > span { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 99px; background: var(--warn-soft); color: var(--warn); font-size: 12px; font-weight: 600; }
@@ -244,7 +246,7 @@
 @keyframes balken-wachsen { from { transform: scaleY(0); } }
 @media (max-width: 1100px) { .kennzahl-raster { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .kennzahl-raster { grid-template-columns: minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) { .kennzahl-balken path, .kennzahl-verlauf, .kennzahl-hinweis, .kennzahl-website { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .kennzahl-balken path, .kennzahl-verlauf, .kennzahl-hinweis { animation: none; } }
 
 /* ── Studio: two columns, the queue as its own card ────♠───∞─── */
 .studio-links { padding-inline: clamp(18px, 3vw, 40px); }

@@ -1,0 +1,29 @@
+/* SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me> */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+/* ---- The notice a message asks about ---- */
+.meldung-bezug { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: min(100%, 420px); padding: 8px 14px 8px 11px; border-radius: 16px; background: var(--hd-sunken); color: var(--hd-ink); font-size: 14px; line-height: 1.35; }
+.meldung-bezug > svg { flex: none; color: var(--hd-olive); }
+.meldung-bezug > span { display: grid; min-width: 0; text-align: left; }
+.meldung-bezug small { font-size: 12px; color: var(--hd-muted); }
+.meldung-bezug strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+a.meldung-bezug:hover { background: var(--hd-hover); }
+.meldung-bezug + .chat-bubble, .meldung-bezug + .nachricht-dateien { margin-top: 6px; }
+.chat-composer .meldung-bezug { max-width: none; margin: 5px 5px 2px; padding-right: 5px; }
+.chat-composer .meldung-bezug > span { flex: 1; }
+.app-shell .meldung-bezug button { display: grid; flex: none; place-items: center; width: 36px; height: 36px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--hd-muted); }
+.meldung-bezug button:hover { background: var(--hd-hover); color: var(--hd-ink); }
+
+/* ---- Asking, right on the notice ---- */
+.rueckfrage { display: grid; gap: 10px; }
+.rueckfrage-knopf { justify-self: start; }
+.rueckfrage-feld { display: grid; gap: 10px; padding: 14px; border-radius: 20px; background: var(--hd-sunken); animation: rueckfrage-auf .22s var(--ease-out); }
+@keyframes rueckfrage-auf { from { opacity: 0; transform: translateY(-4px); } }
+.rueckfrage-feld > p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--hd-muted); }
+.rueckfrage-vorschlaege { display: flex; flex-wrap: wrap; gap: 8px; }
+.rueckfrage-vorschlaege button { min-height: 38px; padding: 6px 15px; border: 1px solid var(--hd-line); border-radius: 99px; background: var(--hd-card); font-size: 14px; text-align: left; }
+.rueckfrage-vorschlaege button:hover { border-color: var(--hd-line-strong); }
+.rueckfrage-eigene { display: flex; align-items: flex-end; gap: 8px; }
+.rueckfrage-eigene textarea { flex: 1; min-width: 0; min-height: 46px; max-height: 180px; padding: 11px 15px; border: 1px solid var(--hd-line); border-radius: 18px; background: var(--hd-card); color: var(--hd-ink); font-size: 16px; line-height: 1.45; resize: none; field-sizing: content; }
+.rueckfrage-eigene textarea:focus-visible { outline: 2px solid var(--hd-olive); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .rueckfrage-feld { animation: none; } }

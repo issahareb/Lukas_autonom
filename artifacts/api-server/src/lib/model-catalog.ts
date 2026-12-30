@@ -15,6 +15,7 @@ import {
 import { inferenceMode } from "@workspace/lukas-core/model/inference-mode";
 import { modelChoiceNow, type ModelChoice, type ChoiceSlot } from "../../../../lib/lukas-core/src/model/model-selection";
 import { automaticChoice, setAutoChoice, autoChoiceNow, type AutoChoice } from "../../../../lib/lukas-core/src/model/auto-selection";
+import { frontierModels, setFrontierModels } from "../../../../lib/lukas-core/src/model/frontier";
 import { premiumCandidates, setPremiumCandidates, atModelSwitch } from "../../../../lib/lukas-core/src/model/escalation";
 import { levelsFromAnthropic, levelsFromOpenRouter, reasoningLevels, setReasoningLevels, type Effort } from "../../../../lib/lukas-core/src/model/reasoning";
 import { catalogRate, setCatalogRates, type Rate } from "@workspace/lukas-core/usage/prices";
@@ -152,6 +153,8 @@ export async function modelCatalog(newValue = false): Promise<CatalogProvider[]>
   if (Object.keys(auto).length) setAutoChoice(auto);
   const premium = premiumCandidates(catalog);
   if (Object.keys(premium).length) setPremiumCandidates(premium);
+  const frontier = frontierModels(catalog);
+  if (frontier.length) setFrontierModels(frontier);
   return catalog;
 }
 

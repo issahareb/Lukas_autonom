@@ -6,7 +6,7 @@ import { caseStudiesReport, recordJobReview } from "../lib/usage-case-study";
 import { mergeNotifications } from "../lib/merge-notifications";
 import { NoticeUnavailable } from "../lib/notification-policy";
 import { noticeIsStale } from "../lib/notification-status";
-import { usageReport, confirmBalance } from "../lib/usage-report";
+import { usageReport } from "../lib/usage-report";
 import { Router, type Request } from "express";
 import { db, usageReports } from "@workspace/db";
 import {
@@ -480,16 +480,6 @@ router.get("/lukas/verbrauch/archiv/:id", async(req,res)=>{
 router.post("/lukas/verbrauch/auftraege/:id/abnahme", async(req,res) => {
   try { res.status(201).json(await recordJobReview(String(req.params.id),req.body)); }
   catch(err) { if(err instanceof RangeError) return void res.status(400).json({error:err.message}); logger.error({err},"Acceptance not stored"); res.status(503).json({error:localizedCopy.acceptanceNotStored}); }
-});
-
-router.put("/lukas/openai-guthaben", async (req, res) => {
-  const { usd, organisation } = req.body ?? {};
-  if (typeof usd !== "number" || !Number.isFinite(usd) || usd < -1000000 || usd > 10000000 ||
-      typeof organisation !== "string" || !organisation.trim() || organisation.length > 120) {
-    return void res.status(400).json({ error: localizedCopy.validUsdAmountOpenAi });
-  }
-  try { res.json(await confirmBalance(usd, organisation.trim())); }
-  catch (err) { logger.error({ err }, "Balance sheet not stored"); res.status(503).json({ error: localizedCopy.balanceCouldNotStored }); }
 });
 
 router.get("/lukas/kennzahlen", async (_req, res) => {

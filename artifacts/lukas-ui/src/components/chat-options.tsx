@@ -20,7 +20,11 @@ export const DEPTHS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Depth = (typeof DEPTHS)[number];
 export type ChatChoice = { modell: string; denktiefe: Depth | "auto" };
 /** What the last round really used. */
-export type UsedModel = { modell: string; denktiefe: Depth | null };
+export type UsedModel = {
+  modell: string; denktiefe: Depth | null;
+  /** What the server calculated for the task. Missing when a person or a permission chose the model. */
+  bedarf?: { art: string; stufe: string }; eigenerServer?: boolean;
+};
 
 const STORE = { modell: "lukas_chat_modell", denktiefe: "lukas_chat_denken" } as const;
 const isDepth = (value: unknown): value is Depth => (DEPTHS as readonly unknown[]).includes(value);
@@ -57,6 +61,19 @@ export function useDepthText() {
   })[depth];
 }
 
+/** Why this model: the kind of task and how much model it needs. */
+function useDemandText() {
+  const t = useT();
+  return ({ art, stufe }: { art: string; stufe: string }) => {
+    const kind = ({
+      chat: t("Short conversation"), question: t("Short question"), data: t("Question about your data"), web: t("Quick web lookup"),
+      text: t("Writing or longer conversation"), effect: t("Email, call or quote"), code: t("Programming"), analysis: t("Analysis or planning"), long: t("Very long text"),
+    } as Record<string, string>)[art];
+    const level = ({ small: t("a small model is enough"), medium: t("a medium model fits"), large: t("needs a large model"), top: t("needs a top model") } as Record<string, string>)[stufe];
+    return kind && level ? `${kind}: ${level}` : null;
+  };
+}
+
 /** Own servers share the slot "local" with OpenRouter and have no logo. */
 function ProviderSign({ provider }: { provider: Pick<Provider, "id" | "name"> }) {
   const id = /openrouter/i.test(provider.name) ? "openrouter" : provider.id;
@@ -81,6 +98,7 @@ export function ModelMenu({ choice, onChange, used, disabled, planDraft }: {
 }) {
   const t = useT();
   const depthText = useDepthText();
+  const demandText = useDemandText();
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"start" | "modelle">("start");
   const [providers, setProviders] = useState<Provider[] | null>(null);
@@ -146,7 +164,7 @@ export function ModelMenu({ choice, onChange, used, disabled, planDraft }: {
             </div>
           )}
           {depths.length > 0 && <p className="chat-menue-text">{depthText(choice.denktiefe).hint}.</p>}
-          {used && <p className="chat-menue-zuletzt">{t("Last used")}: {find(used.modell)?.model.name ?? shortName(used.modell)}{used.denktiefe && ` · ${depthText(used.denktiefe).name}`}</p>}
+          {used && <p className="chat-menue-zuletzt">{t("Last used")}: {find(used.modell)?.model.name ?? shortName(used.modell)}{used.denktiefe && ` · ${depthText(used.denktiefe).name}`}{used.eigenerServer && ` · ${t("on your own server")}`}{used.bedarf && demandText(used.bedarf) && <><br />{demandText(used.bedarf)}</>}</p>}
           {error && <p role="alert" className="chat-menue-text">{error}</p>}
         </> : <>
           <div className="chat-menue-suche">

@@ -4,7 +4,6 @@ import { apiMessage } from "@/lib/api-message";
 import { useEffect, useState } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { Check, HeartPulse, Loader2, Rocket, Zap } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
 import { Error as ErrorValue } from "@/components/page";
 import { api } from "@/lib/lukas-api";
 import { useLanguage, useT } from "@/lib/i18n";
@@ -16,12 +15,14 @@ import { BUDGET_CHANGED } from "@/components/work-budget";
  * his continuous performance. Rest time = how long he waits without any reason, until he continues
  * to work anyway.
  */
+type PremiumMode = "fragen" | "automatisch" | "aus";
 export type RuntimeAnswer = {
   autonomousSpending?: "missing" | "exhausted" | "unavailable" | "local" | "available";
-  betrieb: { herzschlagMin: number; ruhetaktMin: number; premiumErlaubt: boolean };
+  betrieb: { herzschlagMin: number; ruhetaktMin: number; premium: PremiumMode };
   herzschlag: { minuten: number; quelle: "variable" | "dashboard" };
   ruhetakt: { minuten: number; quelle: "variable" | "dashboard" };
-  premiumKandidaten: Record<string, string>;
+  /** Newest model of every frontier family that a connected provider offers. */
+  frontierModelle?: Array<{ spec: string; name: string }>;
   /** Last model change due to the escalation, latest first. */
   modellWechsel?: Array<{ zeit: string; von: string; nach: string; grund: string; anbieterGewechselt: boolean }>;
   naechsterHerzschlag?: string | null;
@@ -97,22 +98,31 @@ function Saved({ sichtbar: visible }: { sichtbar: boolean }) {
   );
 }
 
-/** Under the model selection: may the strongest model take over hard tasks, and when did it last. */
-export function PremiumToggle() {
+/** Under the model selection: may a frontier model take over hard tasks, and when did it last. */
+export function FrontierSetting() {
   const { t, locale } = useLanguage();
   const { daten: data, fehler: error, speichert: saving, gespeichert: saved, setze: set } = useRuntime();
-  const on = data?.betrieb?.premiumErlaubt ?? true;
-  const candidates = Object.values(data?.premiumKandidaten ?? {});
+  const mode = data?.betrieb?.premium ?? "fragen";
+  const models = data?.frontierModelle ?? [];
   const change = data?.modellWechsel ?? [];
   return (
     <div className="mt-5 flex items-start gap-3 border-t border-border/60 pt-4">
       <Rocket size={18} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <label htmlFor="premium-schalter" className="font-medium">{t("Premium models for hard tasks")}</label>
+        <p className="font-medium">{t("Frontier models for hard tasks")}</p>
         <p className="text-sm text-muted-foreground">
-          {t("If a task gets stuck, Lukas switches to the strongest connected model until it is done. That model costs several times as much.")}
+          {mode === "automatisch" ? t("If a task gets stuck, Lukas switches to a frontier model without asking, also when he works in the background. It costs several times as much.")
+            : mode === "aus" ? t("Lukas always stays with the normal model, even when a task is hard.")
+              : t("For a hard task, Lukas asks in the chat whether a frontier model may take over. Without your yes he continues with the normal model.")}
         </p>
-        {on && candidates.length > 0 && <p className="mt-2 text-sm [overflow-wrap:anywhere]">{t("Available: {modelle}", { modelle: candidates.map((c) => c.slice(c.indexOf(":") + 1)).join(", ") })}</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Segments<PremiumMode> name={t("Frontier models for hard tasks")} wert={mode} gesperrt={!data || saving === "premium"}
+            optionen={[{ wert: "fragen", label: t("Ask me") }, { wert: "automatisch", label: t("Automatic") }, { wert: "aus", label: t("Off") }]}
+            onWahl={(premium) => void set("premium", { premium })} />
+          {saving === "premium" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+          <Saved sichtbar={saved === "premium"} />
+        </div>
+        {mode !== "aus" && models.length > 0 && <p className="mt-2 text-sm [overflow-wrap:anywhere]">{t("Available: {modelle}", { modelle: models.map((m) => m.name).join(", ") })}</p>}
         {change.length > 0 && (
           <details className="mt-3 text-sm">
             <summary className="cursor-pointer text-muted-foreground">{t("Recent model switches ({anzahl})", { anzahl: String(change.length) })}</summary>
@@ -127,12 +137,6 @@ export function PremiumToggle() {
           </details>
         )}
         {error && <ErrorValue text={error} />}
-      </div>
-      <div className="flex items-center gap-2">
-        <Saved sichtbar={saved === "premium"} />
-        {saving === "premium" && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
-        <Switch id="premium-schalter" checked={on} disabled={!data || saving === "premium"}
-          onCheckedChange={(v) => void set("premium", { premiumErlaubt: v })} />
       </div>
     </div>
   );

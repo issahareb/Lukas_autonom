@@ -74,12 +74,12 @@ app.use(express.urlencoded({ extended: false, verify: (req, _res, buf) => {
 // widget.js changes frequently during active development — browsers must never serve it unasked from
 // the cache, otherwise you will accidentally test an old version (which has already led to false
 // error pictures).
-app.use("/widget.js", (req, res, next) => {
+app.use(["/widget.js", "/lukas-visits.js"], (req, res, next) => {
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   next();
 });
 
-// Static widget files (widget.js, embed-demo.html); __dirname comes from the esbuild banner and
+// Static files for other websites (widget.js, lukas-visits.js, embed-demo.html); __dirname comes from the esbuild banner and
 // points to artifacts/api server/dist.
 app.use(express.static(path.join(__dirname, "..", "public")));
 

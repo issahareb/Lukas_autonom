@@ -34,5 +34,10 @@
 .frage-fuss { display: flex; justify-content: space-between; gap: 8px; margin: 8px -6px -8px; }
 .frage-fuss button:last-child { margin-left: auto; }
 .frage-erwidert { margin: 0; padding-left: 1.3em; list-style: decimal; }
+.frontier-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.frontier-knoepfe button { flex: 1 1 140px; }
+.frontier-hinweis { margin: 12px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--hd-muted); }
+.frontier-fertig { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; margin: 0; padding: 8px 14px; border-radius: 999px; background: var(--hd-sunken); font-size: 13px; font-weight: 550; color: var(--hd-ink); }
+.frontier-fertig svg { flex-shrink: 0; }
 @media (max-width: 480px) { .frage-karte { padding: 15px; } }
 @media (prefers-reduced-motion: reduce) { .frage-karte, .frage-eigene button { animation: none; } .frage-antworten button { transition: none; } }

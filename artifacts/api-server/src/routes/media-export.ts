@@ -75,6 +75,7 @@ async function fromDraft(id: number, conversationId: number, dir: string, signal
         eq(attachments.id, id),
         eq(attachments.conversationId, conversationId),
         isNull(attachments.messageId),
+        isNull(attachments.origin),
       ),
     );
   if (!file || !file.mimeType.startsWith("video/")) throw new MediaError("NOT_FOUND");

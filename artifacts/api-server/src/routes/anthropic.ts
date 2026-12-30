@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import conversationHistory from "./conversation-history";
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
-import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe } from "../locales/de";
-import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn } from "../locales/en";
+import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe, motionVideoMessages as motionDe } from "../locales/de";
+import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn, motionVideoMessages as motionEn } from "../locales/en";
 import { parseDayCommand, saveDayReply } from "../lib/day-briefing";
 import { parseSmsStatusQuestion } from "../lib/sms-status-question";
 import { saveSmsStatusReply } from "../lib/sms-status-read";
@@ -15,7 +15,9 @@ import { createReceiptBook } from "@workspace/lukas-core/agent/effect-receipt";
 import {childResultSlot,latestInput} from "../lib/child-results";
 import { withWorkProgress, workProgressContext, workProgressTask, planWorkBatch, startWorkStep, finishWorkStep, workProgressStatus } from "../lib/work-progress";
 import { isFailure } from "../lib/tool-result";
-import { escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
+import { ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
+import { FrontierTurn, decideFrontier, openFrontierCard } from "../lib/frontier-consent";
+import { quickTask } from "../lib/ai/quick-task";
 import { currentJobId, markJob, withUsageJob, jobStatus } from "../lib/usage-job";
 import { accessError, toolsAfterError, blockedToolNames, discoveredToolNames, mergeDiscoveredTools } from "../lib/tool-selection";
 import { protectWorkspaceText } from "../lib/workspace-safety";
@@ -40,12 +42,13 @@ import { VideoError, type DecodedClip } from "../lib/video-frames";
 import { videoPlan } from "../lib/video-plan";
 import { reviewVideo, videoAllowance, withVideoBatch, type VideoProgress } from "../lib/video-review";
 import { markExternalContent } from "../lib/policy";
+import { attachFilms, motionVideoTool } from "../lib/motion-video";
 import { fitsMessage, reviewQueue, scratchAvailable, selectionError } from "../lib/media-capacity";
 import { checkedInline, CHUNKED_VIDEO, videoBytes } from "../lib/attachment-video";
 import { markCurrentInput } from "../lib/memory-evidence";
 import { operatorName } from "../lib/operator";
 import { rememberAssistantMessage, rememberUserMessage } from "../lib/conversation-memory";
-import { chosenRoute, routeLukasModel, directRoute, profileField, previousRoutingTask, activeRoutingTask } from "../lib/ai/model-router";
+import { chosenRoute, demandOf, isTaskContinuation, routeLukasModel, directRoute, profileField, previousRoutingTask, activeRoutingTask, type RouteInput } from "../lib/ai/model-router";
 import { isEffort } from "../../../../lib/lukas-core/src/model/reasoning";
 import { isModelSpec } from "../../../../lib/lukas-core/src/model/model-selection";
 import { providerConnected } from "../lib/model-catalog";
@@ -68,8 +71,16 @@ import { createThoughtTranslator, thoughtLanguage, translationMessages } from ".
 import { reviewComplete } from "@workspace/lukas-core/agent/review-verdict";
 
 import { withClarificationContext, clarificationRoutingText } from "../lib/ask-operator";
+import { noticeContext, noticeExists } from "../lib/read-notices";
 import { handoverRoutingText } from "../lib/browser-view";
 import { walletRoutingText } from "../lib/wallet";
+
+/** A finished answer and the films made for it belong together, also when the turn was stopped. */
+const saveAnswer = (row: typeof messages.$inferInsert) => db.transaction(async (tx) => {
+  const saved = await tx.insert(messages).values(row).returning({ id: messages.id });
+  if (saved[0]) await attachFilms(tx, row.conversationId, saved[0].id);
+  return saved;
+});
 
 const router = Router();
 
@@ -102,6 +113,32 @@ router.post("/anthropic/conversations/:id/stop", (req, res) => {
   res.json({ ok: true });
 });
 
+/* The card "May a frontier model take over?" (lib/frontier-consent.ts). GET restores it after a reload. */
+router.get("/anthropic/conversations/:id/frontier", (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) return void res.status(400).json({ error: localizedCopy.idInvalid });
+  res.set("Cache-Control", "no-store");
+  res.json({ karte: openFrontierCard(id) });
+});
+router.post("/anthropic/conversations/:id/frontier", (req, res) => {
+  const copy = req.body?.sprache === "en" ? english : localizedCopy;
+  const id = Number(req.params.id);
+  const { karte, erlauben, modell } = req.body ?? {};
+  if (!Number.isSafeInteger(id) || id < 1 || typeof karte !== "string" || !/^[a-f0-9-]{36}$/i.test(karte) ||
+      typeof erlauben !== "boolean" || (modell !== undefined && (typeof modell !== "string" || modell.length > 200)))
+    return void res.status(400).json({ error: copy.idInvalid });
+  const result = decideFrontier(id, karte, erlauben, modell);
+  if (result === "model") return void res.status(400).json({ error: copy.frontierModelUnknown });
+  if (result === "ok") {
+    logger.info({ conversationId: id, erlauben, modell }, "Frontier model decision");
+    return void res.json({ ok: true, karte: openFrontierCard(id) });
+  }
+  // The turn can run on another instance. Its own card there checks the decision again.
+  if (!openFrontierCard(id) && !runningTurns.has(id)) {
+    void sendEvent({ art: "frontier", conversationId: id, id: karte, erlauben, ...(modell ? { modell } : {}) });
+  }
+  res.status(409).json({ error: copy.frontierGone });
+});
 
 /*
  * One step, as the operator should see him. So far, the chat only "[ execute_command]" went through
@@ -188,6 +225,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
   let releaseTurn: (() => void) | undefined;
   let runningId: number | null = null;
   let releaseReview: (() => void) | null = null;
+  let frontier: FrontierTurn | undefined;
   function endReview() { releaseReview?.(); releaseReview = null; }
   try {
     const convId = Number(req.params.id);
@@ -202,6 +240,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       return void res.status(400).json({ error: "Invalid attachment selection." });
     }
     const selected: number[] = attachmentIds ?? [];
+    // The notice this message asks about. Its text is looked up here, never taken from the browser.
+    const noticeId: unknown = req.body.meldung;
+    if (noticeId !== undefined && (typeof noticeId !== "number" || !Number.isSafeInteger(noticeId) || noticeId < 1 || noticeId > 2147483647)) {
+      return void res.status(400).json({ error: "Invalid notice." });
+    }
     const plan = videoPlan(req.body.videoMode, req.body.videoAt, req.body.videoRegion);
     if (!plan) return void res.status(400).json({error: (req.body.sprache==="en" ? english : localizedCopy).videoInvalidSelection});
     // Model and thinking level from the message bar. Missing or "auto": Lukas decides by task.
@@ -221,7 +264,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
     if (!conv) return void res.status(404).json({ error: "Conversation not found" });
 
-    const pending = and(eq(attachmentsTable.conversationId, convId), isNull(attachmentsTable.messageId));
+    if (noticeId && !await noticeExists(noticeId)) {
+      return void res.status(404).json({ error: (req.body.sprache === "en" ? english : localizedCopy).noticeUnknown });
+    }
+
+    const pending = and(eq(attachmentsTable.conversationId, convId), isNull(attachmentsTable.messageId), isNull(attachmentsTable.origin));
     // An older text-only client must never consume drafts from another tab.
     if (attachmentIds === undefined && (await db.select({ id: attachmentsTable.id }).from(attachmentsTable).where(pending).limit(1)).length) {
       return void res.status(409).json({ error: "Select the files to send or send an empty attachmentIds list." });
@@ -243,7 +290,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     }
     // SMS status with a selected file or workspace request follows the
     // ordinary turn, including its scope checks.
-    const question = !selected.length && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
+    const question = !selected.length && !noticeId && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
       ? parseSmsStatusQuestion(content) : null;
     if (day || question) {
       const language = day?.language ?? question?.language ?? (req.acceptsLanguages("de","en") === "en" ? "en" : "de");
@@ -339,7 +386,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
 
     const saveMessage = async (target: Pick<typeof db, "insert">) => {
       const [row] = await target.insert(messages)
-        .values({ conversationId: convId, role: "user", content }).returning();
+        .values({ conversationId: convId, role: "user", content, ...(noticeId ? { noticeId } : {}) }).returning();
       return row;
     };
     const { userMessage, pendingAttachments } = selected.length
@@ -385,9 +432,12 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (!step.ok || !["set_expression", "mcp_call"].includes(step.tool)) continue;
       try { const result = JSON.parse(step.result); if (result.ok === true && result.surface === "lukas-web-chat" && ["neutral","happy","sad","angry","frustrated","surprised","curious","sleepy","wink"].includes(result.expression)) expression = result.expression; } catch {}
     }
+    const aboutNotice = await noticeContext(history);
+    // Notices can quote visitors, mails and websites.
+    if (noticeId) await markExternalContent(convId, "lese_meldungen");
     const convo: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: "system", content: systemPrompt + localizedCopy.convoCurrentVisibleFacialExpressionWebchat(`${selfImage(routeLukasModel({ userText: routingInput, previousUserText: routingTask, hasAttachments: pendingAttachments.length > 0, attachmentKinds: pendingAttachments.map((a) => attachmentKind(a.mimeType, a.filename)), usedTools: [], iteration: 1 }))}`, `${expression}`) },
-      ...history.map((m) => ({ role: m.role as "user" | "assistant", content: withClarificationContext(m, convId) })),
+      ...history.map((m) => ({ role: m.role as "user" | "assistant", content: withClarificationContext(m, convId) + aboutNotice(m) })),
     ];
 
     const language = thoughtLanguage(req.body.sprache);
@@ -463,9 +513,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     let receiptChecked = false;
     const correction=receiptCorrection(outcomes,receiptBook);
     let nextHints = 0;
-    // Difficulty of this train for the optional premium escalation (escalation.ts).
+    // Difficulty of this train for the question about a frontier model (frontier-consent.ts).
     let failedRounds = 0;
-    let escalatedOn: string | null = null;
     const usedTools: string[] = [];
     const blockedTools = new Set<string>();
     const discoveredNames = new Set<string>();
@@ -567,19 +616,40 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const approved = await approvedCall(req.body.freigabe, convId);
     if (approved) offeredTools = mergeDiscoveredTools(offeredTools, await allLukasTools(undefined, [approved.tool]), blockedTools);
     /** The task sets the profile. A model chosen by hand replaces only the model. */
-    const routeNow = (iteration: number) => {
-      const route = routeLukasModel({
-        userText: routingInput,
-        previousUserText: routingTask,
-        hasAttachments: pendingAttachments.length > 0 || imagesSeen,
-        attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
-        usedTools,
-        iteration,
-      });
+    const routeInput = (iteration: number, stuck = false): RouteInput => ({
+      userText: routingInput,
+      previousUserText: routingTask,
+      hasAttachments: pendingAttachments.length > 0 || imagesSeen,
+      attachmentKinds: imagesSeen ? [...attachmentKinds, "image"] : attachmentKinds,
+      usedTools, iteration, stuck,
+      quick: quickTask("chat", String(convId)),
+    });
+    const routeNow = (iteration: number, stuck = false) => {
+      const route = routeLukasModel(routeInput(iteration, stuck));
       return videoRoute ?? (chosenModel ? chosenRoute(chosenModel, route.profile) : route);
     };
     const depth = () => fixedEffort ? { fixedEffort }
       : { adaptiveEffort: true, ...(failedRounds >= 2 ? { effort: "high" as const } : {}) };
+    // A model chosen by hand stays, and a video goes only to the vision model.
+    const askFrontier = !chosenModel && !hasVideo;
+    const turn = frontier = new FrontierTurn({
+      conversationId: convId, task: routingTask, continuation: !!approved || isTaskContinuation(String(content)),
+      canShow: req.body.frontier === true && privateTurn, send,
+      // An external deadline means an automated run: nobody is there to click.
+      present: () => !connectionAway && !Number.isFinite(loop.remainingMs()),
+      waitFor: (run, ms) => withChatCancellation(convId, run, ms),
+      note: (kind, model, reason) => {
+        const text = { allowed: copy.frontierAllowed, declined: copy.frontierDeclined, waiting: copy.frontierNoAnswer,
+          switched: (name: string, why: string) => copy.heavyTaskSwitch(why, name) }[kind](model, reason);
+        logger.info({ conversationId: convId, kind, model, grund: reason }, "Frontier model for a hard task");
+        stepsValue.push({ tool: "gedanke", input: "", result: text, ok: true, ms: 0 });
+        send({ denken: text });
+      },
+    });
+    const hardTask = askFrontier && !approved && demandOf(routeInput(1)).level === "top";
+    const steps = new ModelSteps();
+    let raisedModel = false;
+    const demandForDisplay = (input: RouteInput) => { const { kind, level, points } = demandOf(input); return { art: kind, stufe: level, punkte: points }; };
     while (loop.canContinue() && !stoppedValue()) {
       if (req.body.freigabe != null && !approved) {
         lastRound = language === "en" ? "Approval unavailable. Check the action history before retrying."
@@ -588,21 +658,18 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         break;
       }
       const iteration = loop.nextRound();
-      const route = routeNow(iteration);
-      // Heavy task: the strongest model for the rest of the train.
-      const premium = chosenModel || hasVideo ? null : escalatedRoute(route, { fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration }, "chat");
-      if (premium) {
-        const spec = `${premium.provider}:${premium.model}`;
-        if (escalatedOn !== spec) {
-          escalatedOn = spec;
-          logger.info({ conversationId: convId, von: `${route.provider}:${route.model}`, auf: spec, grund: premium.reason }, "Escalation to premium model");
-          stepsValue.push({ tool: "gedanke", input: "", result: (language === "en" ? english : localizedCopy).heavyTaskSwitch(`${premium.reason.replace(/^Eskalation \(|\)$/g, "")}`, `${spec}`), ok: true, ms: 0 });
-          send({ denken: (language === "en" ? english : localizedCopy).denkenChangeTaskHard(`${spec}`) });
-        }
-      }
+      // Stuck: first the larger normal model, then a frontier model for the rest of the turn, if the
+      // operator allows it.
+      const { route, difficulty, raised } = steps.next((stuck) => routeNow(iteration, stuck),
+        { schwer: hardTask, fehlrunden: failedRounds, weiterHinweise: nextHints, runde: iteration });
+      raisedModel ||= raised;
+      if (raised) logger.info({ conversationId: convId, model: route.model }, "Estimated too low, the larger model continues");
+      const premium = askFrontier ? await turn.route(route, difficulty) : null;
+      if (stoppedValue()) break;
       const roundsRoute = premium ?? route;
       currentRoute = roundsRoute;
-      const replay = approved && iteration === 1 ? approved : null;
+      // The allowed action runs before the model is asked: once, and exactly as it was approved.
+      const replay = approved && iteration === 0 ? approved : null;
       // Do not stream a direct sight claim before the omission guard runs.
       const onDelta = imagesSeen && onlyTextModel(roundsRoute) ? undefined : streamDeltas;
 
@@ -649,6 +716,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       if (!replay) send({
         modell: `${used.provider}:${used.model}`, denktiefe: requestEffort({ route: used, ...depth() }) ?? null,
         auto: { modell: !chosenModel, denktiefe: !fixedEffort },
+        ...(chosenModel || videoRoute || premium ? {} : { bedarf: demandForDisplay(routeInput(iteration, raisedModel)) }),
+        ...(used.base ? { eigenerServer: true } : {}),
       });
 
       loop.recordUsage(result.usage);
@@ -751,8 +820,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             await latestInput(convId,userMessage.id,String(content)) && !stopTools());
           const observedName = toolCall.name === "mcp_call" && !input.server ? String(input.tool) : toolCall.name;
           const read = ["web_search", "fetch_url", "browse_page"].includes(observedName) ? sources?.stage() : undefined;
+          const film = observedName === "motion_video";
           const run = (signal?:AbortSignal) => executeLukasTool(toolCall.name, input, {
             signal,
+            motionVideo: (order, stop) => motionVideoTool(order, {
+              conversationId: convId, language, signal: stop,
+              allow: () => turn.video(currentRoute ?? routeNow(iteration), (language === "en" ? motionEn : motionDe).reason),
+              progress: text => send({ videoProgress: text }),
+            }),
             child,
             workStep,
             receiptBook,
@@ -764,9 +839,11 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             ownerCallGrant,
             phoneApprovalId: privateTurn && replay?.tool === "ruf_an" && toolCall.name === "ruf_an" ? replay.id : undefined,
           });
-          const staged = isolated && toolCall.name === "mcp_call"
+          const staged = film || (isolated && toolCall.name === "mcp_call")
             ? await withChatCancellation(convId,run,loop.remainingMs())
             : await run();
+          if (film) send({ videoProgress: "" });
+          if (staged === undefined && film) throw Error((language === "en" ? motionEn : motionDe).stopped);
           if (staged === undefined)
             throw Error("Workspace command interrupted. Outcome unknown. Verify before repeating.");
           const toolResult=await child.publish(staged,output=>finishWorkStep(toolCall,output));
@@ -908,7 +985,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       workProgressStatus("cancelled");
       stopWishes.delete(convId);
       // Persist the stop even before the first token or tool step.
-      await db.insert(messages).values({
+      await saveAnswer({
         conversationId: convId,
         role: "assistant",
         content: localizedCopy.saveStoppedTurnStop(checkFinalAnswer(
@@ -1015,14 +1092,14 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const translated = Promise.all(translations);
     const inTime = !translations.length || await Promise.race([
       translated.then(() => true), new Promise<boolean>(done => setTimeout(done, 1200, false))]);
-    const [saved] = await db.insert(messages).values({
+    const [saved] = await saveAnswer({
       conversationId: convId,
       role: "assistant",
       content: answer,
       // The work steps belong to the answer, not to the fluent stream - otherwise they are gone
       // after reloading.
       steps: stepsValue.length ? stepsValue : null,
-    }).returning({ id: messages.id });
+    });
     if (!inTime && saved) void translated
       .then(() => db.update(messages).set({ steps: stepsValue }).where(eq(messages.id, saved.id)))
       .catch(err => logger.warn({ err }, "Translated thoughts could not be stored"));
@@ -1059,6 +1136,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     }
   } finally {
     endReview();
+    frontier?.end();
     if (heartbeat) clearInterval(heartbeat);
     // Must happen in the middle of the train in the event of a crash, otherwise the conversation is
     // considered busy forever and the client asks for eternally.

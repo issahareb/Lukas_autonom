@@ -561,21 +561,31 @@ paths:
     post:
       operationId: ingestWebsiteEvents
       tags: [lukas]
-      summary: First-party consented events; per-site server write token required
+      summary: Consented events, either from a website's server with its write token or from /lukas-visits.js with the public key of a connected website
       parameters:
         - in: header
           name: x-activity-token
-          required: true
+          required: false
+          description: Write token of a website from LUKAS_WEBSITES. Not used together with key.
+          schema: { type: string }
+        - in: header
+          name: origin
+          required: false
+          description: Set by the browser. With key it must be the connected domain or one of its subdomains.
           schema: { type: string }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: 'Version 1 batch, site, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.' }
+            schema: { type: object, description: 'Version 1 batch, site or key, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.' }
+          text/plain:
+            schema: { type: string, description: 'The same batch as JSON text. Browsers send it without a separate permission request.' }
       responses:
         "202": { description: Accepted; duplicate event IDs ignored }
         "400": { description: Invalid or stale events }
         "401": { description: Invalid site write token }
+        "403": { description: "Unknown key, or the request does not come from the connected website" }
+        "429": { description: "More than 120 batches a minute from one visitor, or 50,000 events a day for one connected website" }
         "503": { description: Storage unavailable }
   /lukas/websites/analytics:
     get:
@@ -587,12 +597,12 @@ paths:
       parameters:
         - in: query
           name: site
-          schema: { type: string, maxLength: 253, description: "Domain configured in LUKAS_WEBSITES" }
+          schema: { type: string, maxLength: 253, description: "Domain configured in LUKAS_WEBSITES or connected in the dashboard" }
         - in: query
           name: days
           schema: { type: integer, enum: [1, 7, 30, 90], default: 7 }
       responses:
-        "200": { description: Summary and breakdowns with fetchedAt timestamp }
+        "200": { description: "Summary and breakdowns with fetchedAt timestamp. before holds the summary of the equally long period before, or null when it was not fully recorded." }
         "400": { description: Invalid site or period }
         "401": { description: Authentication required }
         "503": { description: Analytics unavailable }
@@ -614,12 +624,49 @@ paths:
     get:
       operationId: getLukasWebsites
       tags: [lukas]
-      summary: "List domains configured in LUKAS_WEBSITES and LUKAS_WEBSITES_EXTERN without exposing tokens"
+      summary: "List the websites from LUKAS_WEBSITES, LUKAS_WEBSITES_EXTERN and the dashboard without exposing tokens"
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "List of websites with domain and art (eigen or extern)" }
+        "200": { description: "List of websites with domain and art (eigen or extern). Own websites carry letzteDaten, the time of the last event. Websites connected in the dashboard also carry id and the public key schluessel." }
         "401": { description: "Sign-in required" }
+    post:
+      operationId: connectLukasWebsite
+      tags: [lukas]
+      summary: "Connect a website of your own. Its pages then load /lukas-visits.js with the returned key."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain]
+              properties:
+                domain: { type: string, maxLength: 300, description: "Address of the website. www, path and protocol are removed." }
+                sprache: { type: string, enum: [de, en], description: "Language of error messages" }
+      responses:
+        "201": { description: "The connected website with domain, id and schluessel" }
+        "400": { description: "Not a website address" }
+        "401": { description: "Sign-in required" }
+        "409": { description: "Already connected, or 20 websites are connected" }
+        "503": { description: "Storage unavailable" }
+  /lukas/websites/{id}:
+    delete:
+      operationId: disconnectLukasWebsite
+      tags: [lukas]
+      summary: "Remove a website connected in the dashboard together with its numbers"
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 2147483647 } }
+      responses:
+        "204": { description: "Removed" }
+        "400": { description: "Invalid ID" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "Not connected" }
+        "503": { description: "Storage unavailable" }
   /lukas/websites/extern/analytics:
     get:
       operationId: getExterneWebsiteAnalytics
@@ -726,7 +773,7 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: 'zugaenge, vorlagen, tresor' }
+        "200": { description: 'zugaenge, vorlagen, tresor, server [{ id, name, adresse, quelle, erreichbar, modelle, hinweis? }]' }
         "401": { description: "Sign-in required" }
   /lukas/ki/zugaenge/{id}:
     put:
@@ -739,12 +786,12 @@ paths:
         - in: path
           name: id
           required: true
-          schema: { type: string, enum: [openai, anthropic, google, openrouter, endpunkt] }
+          schema: { type: string, enum: [openai, anthropic, google, openrouter, endpunkt, server] }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: "schluessel?, basisUrl? (endpoint only), bezeichnung?" }
+            schema: { type: object, description: "schluessel?, basisUrl? (endpoint and server), bezeichnung?. The ID server adds one more own server for quick answers, all other IDs replace their single connection." }
       responses:
         "200": { description: "Same as GET plus the model count" }
         "400": { description: "Placeholder, wrong provider, rejected credentials or missing vault" }
@@ -752,7 +799,7 @@ paths:
     delete:
       operationId: disconnectLukasKiZugang
       tags: [lukas]
-      summary: "Disconnect a dashboard credential without changing host variables"
+      summary: "Disconnect a dashboard credential or remove an own server (server-xxxxxxxx) without changing host variables"
       security:
         - LukasBearer: []
       parameters:
@@ -798,23 +845,60 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premiumErlaubt }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
+        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premium }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, frontierModelle (newest model per frontier family), modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
         "401": { description: "Sign-in required" }
     put:
       operationId: updateLukasBetrieb
       tags: [lukas]
-      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true)."
+      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen."
       security:
         - LukasBearer: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premiumErlaubt?' }
+            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus' }
       responses:
         "200": { description: "Saved settings in GET format" }
         "400": { description: "Invalid value" }
         "401": { description: "Sign-in required" }
+  /lukas/limits:
+    get:
+      operationId: getLimits
+      tags: [lukas]
+      summary: "What is left and what today cost, for the usage card"
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: since, in: query, required: false, schema: { type: string, format: date-time }, description: "Midnight in the time zone of the person, at most 26 hours ago. Without it the UTC day counts." }
+      responses:
+        "200": { description: "credits (one entry for each connected account with leftUsd, leftPercent, totalUsd, spentUsd, basis provider or entered, asOf), today (usd, tokens, cachedPercent, calls, unpriced), running tasks, and plan. plan is null on an own server. Amounts are calculated from list prices." }
+        "400": { description: "Invalid time" }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Usage not readable" }
+  /lukas/limits/credit/{account}:
+    put:
+      operationId: enterCredit
+      tags: [lukas]
+      summary: "Enter the current balance of an API account. Measured calls are subtracted from then on."
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: account, in: path, required: true, schema: { type: string, enum: [openai, anthropic, google, openrouter] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [usd]
+              properties: { usd: { type: number, minimum: 0, maximum: 1000000 } }
+      responses:
+        "200": { description: "Saved" }
+        "400": { description: "Invalid account or amount" }
+        "401": { description: "Sign-in required" }
+        "503": { description: "Not saved" }
   /lukas/work-budget:
     get:
       operationId: getWorkBudget
@@ -1517,12 +1601,12 @@ paths:
         - { name: bis, in: query, schema: { type: string, format: date }, description: "Last UTC day inclusive. Maximum range of 90 days." }
       responses:
         "200":
-          description: "Usage with measurement gaps and optional balance"
+          description: "Usage with measurement gaps"
           content:
             application/json:
               schema:
                 type: object
-                required: [stand, zeitzone, tageswerte, modelle, liveModelle, guthaben]
+                required: [stand, zeitzone, tageswerte, modelle, liveModelle]
                 properties:
                   stand: { type: string, format: date-time }
                   zeitzone: { type: string, enum: [UTC] }
@@ -1538,10 +1622,6 @@ paths:
                     type: array
                     items: { type: object, additionalProperties: true }
                     description: model, quelle, sekunden, sitzungen, ohneMesswert, offen.
-                  guthaben:
-                    anyOf:
-                      - $ref: "#/components/schemas/OpenaiGuthaben"
-                      - type: "null"
         "401":
           description: "Access required."
         "503":
@@ -1939,37 +2019,6 @@ paths:
         "400": { description: "Invalid review or job not found" }
         "401": { description: Owner-Zugang erforderlich. }
         "503": { description: "Review not saved" }
-  /lukas/openai-guthaben:
-    put:
-      operationId: confirmOpenaiGuthaben
-      tags: [lukas]
-      summary: "Confirm a manually observed OpenAI credit balance"
-      description: "No automatic deduction of usage or automatic provider billing query"
-      security:
-        - LukasBearer: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [usd, organisation]
-              properties:
-                usd: { type: number, minimum: -1000000, maximum: 10000000 }
-                organisation: { type: string, minLength: 1, maxLength: 120 }
-      responses:
-        "200":
-          description: "Stored balance with server confirmation time"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OpenaiGuthaben"
-        "400":
-          description: "Invalid amount or organization"
-        "401":
-          description: "Access required."
-        "503":
-          description: "Balance not saved"
   /lukas/meldungen/{id}/bestaetigen:
     post:
       operationId: confirmMeldungAktuell
@@ -3683,6 +3732,38 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OkAntwort" }
         "400": { description: "Invalid ID" }
+  /anthropic/conversations/{id}/frontier:
+    get:
+      operationId: getFrontierQuestion
+      tags: [anthropic]
+      summary: "Open question about a frontier model for the running task"
+      description: "While a hard task is running, Lukas can ask whether a frontier model may take over. karte is null when nothing is open. The same card arrives in the message stream as frontier. A client that can show it sends frontier: true with the message."
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "karte: null or { id, grund, bisher, modelle [{ spec, name }], status, bis, modell? }" }
+        "400": { description: "Invalid ID" }
+        "401": { description: "Sign-in required" }
+    post:
+      operationId: decideFrontierQuestion
+      tags: [anthropic]
+      summary: "Allow or decline a frontier model for this task"
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: 'karte (ID of the shown card), erlauben (boolean), modell? (one of the offered models), sprache?' }
+      responses:
+        "200": { description: "Decision applied, with the updated card" }
+        "400": { description: "Invalid request or a model that was not offered" }
+        "401": { description: "Sign-in required" }
+        "409": { description: "The question is no longer open" }
   /media/export:
     post:
       operationId: exportPrivateMedia
@@ -3783,11 +3864,14 @@ paths:
     get:
       operationId: getAttachmentFile
       tags: [anthropic]
-      summary: "Serve an attachment inline without changing its content"
+      summary: "Serve an attachment inline without changing its content. The browser opens pictures without the access code, so the url of an attachment is signed and valid for 6 to 12 hours."
       security:
         - LukasBearer: []
+        - {}
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: until, in: query, required: false, description: "End of validity in seconds since 1970. Part of the signed url.", schema: { type: integer } }
+        - { name: key, in: query, required: false, description: "Signature over id and until. Opens only this attachment for reading.", schema: { type: string } }
       responses:
         "200":
           description: "File content with its stored MIME type"
@@ -4862,6 +4946,18 @@ components:
         sizeBytes: { type: integer }
         kind: { type: string }
         url: { type: string }
+        origin:
+          type: object
+          description: Only for a file Lukas made. Names the models that wrote the script and built the film.
+          required: [by, kind, script, film, cut, source, seconds]
+          properties:
+            by: { type: string, enum: [lukas] }
+            kind: { type: string, enum: [motion-video] }
+            script: { type: string }
+            film: { type: string }
+            cut: { type: string }
+            source: { type: string }
+            seconds: { type: number }
         createdAt: { type: string, format: date-time }
     HiggsfieldModell:
       type: object
@@ -4959,14 +5055,6 @@ components:
         letzter_lauf: { type: string, format: date-time, nullable: true }
         letzter_status: { type: string }
         text: { type: string, description: "Human-readable plan supplied at creation" }
-    OpenaiGuthaben:
-      type: object
-      required: [id, usd, organisation, bestaetigtAt]
-      properties:
-        id: { type: integer }
-        usd: { type: number }
-        organisation: { type: string }
-        bestaetigtAt: { type: string, format: date-time }
     HealthStatus:
       type: object
       properties:
@@ -5743,6 +5831,14 @@ components:
         createdAt:
           type: string
           format: date-time
+        noticeId:
+          type: integer
+          nullable: true
+          description: The notice this message asks about.
+        noticeSubject:
+          type: string
+          nullable: true
+          description: Subject of that notice. Null when the notice no longer exists.
       required:
         - id
         - conversationId
@@ -5770,6 +5866,11 @@ components:
             type: integer
             minimum: 1
             maximum: 2147483647
+        meldung:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Id of the notice this message asks about. The server adds its stored text for the model as data, and the notice stays open. An unknown id is refused with 404 before anything is saved.
       required:
         - content
     AnthropicConversationWithMessages:

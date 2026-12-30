@@ -1,0 +1,42 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+
+/// Everything the app asks of Lukas. The real server and the demo both answer it,
+/// so every screen of the demo is the screen of the real app.
+public protocol LukasService: Sendable {
+    var isDemo: Bool { get }
+
+    func status() async throws -> LukasStatus
+    func waiting() async throws -> Waiting
+    func providers() async throws -> [AIProvider]
+    /// nil: this server is older than the app and does not know the card.
+    func usage(since midnight: Date) async throws -> UsageToday?
+    func enter(balance usd: Double, for account: String) async throws
+
+    func conversations() async throws -> [Conversation]
+    func createConversation(title: String) async throws -> Conversation
+    func conversation(_ id: Int) async throws -> ConversationDetail
+    func deleteConversation(_ id: Int) async throws
+    func send(_ message: OutgoingMessage, to conversation: Int) -> AsyncThrowingStream<ChatEvent, any Error>
+    func stop(conversation: Int, turn: UUID?) async throws
+    func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws
+
+    func frontierCard(in conversation: Int) async throws -> FrontierCard?
+    func decideFrontier(_ card: FrontierCard, in conversation: Int, allow: Bool, model: String?, language: String) async throws -> FrontierCard?
+
+    func approvals(conversation: Int?) async throws -> [Approval]
+    func decide(_ approval: Int, _ decision: ApprovalDecision) async throws -> Approval
+
+    func notices() async throws -> [Notice]
+    func answer(notice: Int, text: String) async throws
+    func markRead(notice: Int) async throws
+
+    func emergencyStop() async throws -> EmergencyStop
+    func setEmergencyStop(_ active: Bool, reason: String) async throws -> EmergencyStop
+
+    func attachments(conversation: Int) async throws -> [ChatFile]
+    func upload(_ files: [FileToSend], to conversation: Int) async throws -> [ChatFile]
+    func removeAttachment(_ id: Int) async throws
+    func content(of attachment: ChatFile) async throws -> Data
+}

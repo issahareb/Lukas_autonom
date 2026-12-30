@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { SmsAlert } from "@/components/sms-alert";
+import { NoticeQuestion } from "@/components/notice-question";
 import { isDailyReport } from "@/lib/daily-report";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -219,6 +220,7 @@ export function NeedsAttention({ kompakt: compact = false, onCount }: {
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
             {m.text}
           </p>
+          <NoticeQuestion notice={m} report={isDailyReport(m)} />
 
           {(isDailyReport(m) || m.smsId) ? <div className="flex flex-wrap items-center justify-between gap-2">
             {m.smsId ? <SmsAlert smsId={m.smsId} smsStatus={m.smsStatus}/> : <span className="text-sm text-muted-foreground">{t("Automatic report. No reply needed.")}</span>}

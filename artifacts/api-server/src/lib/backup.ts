@@ -29,7 +29,7 @@ const EXPORT_TABLES = [
   "lukas_skills", "lukas_subagents", "lukas_dauerauftraege", "lukas_code_proposals", "lukas_meldungen", "lukas_approvals",
   "lukas_conversations", "lukas_messages", "lukas_attachments", "lukas_attachment_chunks", "lukas_arbeitsfortschritt", "lukas_lauf_schritte", "lukas_media_jobs",
   "lukas_phone_inbox_settings", "lukas_telefon_nummern", "lukas_telefon_anrufe", "lukas_telefon_gedaechtnis", "lukas_telefon_anfragen", "lukas_rueckrufe", "lukas_sms",
-  "lukas_mcp_servers", "lukas_aktionen", "lukas_notstopp", "lukas_versand",
+  "lukas_mcp_servers", "lukas_websites", "lukas_aktionen", "lukas_notstopp", "lukas_versand",
   "lukas_work_budget", "lukas_work_charges", "lukas_tageskosten", "lukas_verbrauch_auftraege", "lukas_verbrauch_abnahmen", "lukas_verbrauch_berichte",
 ] as const;
 

@@ -1,0 +1,418 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import Foundation
+import Observation
+
+/// One conversation on the screen: what is saved, what is being written and what waits for a yes.
+@MainActor @Observable
+public final class ChatModel {
+    public enum Problem: Equatable, Sendable {
+        case couldNotLoad(LukasError)
+        /// The message did not reach Lukas. The draft is back in the field.
+        case notSent(LukasError)
+        /// The line broke before Lukas confirmed the message. It may exist.
+        case notConfirmed
+        /// Lukas reported this himself.
+        case failed(String)
+        case noAnswer
+        case decisionFailed
+    }
+
+    public private(set) var conversationId: Int?
+    public private(set) var title = ""
+    public private(set) var messages: [Message] = []
+    public private(set) var attachments: [ChatFile] = []
+    public private(set) var approvals: [Approval] = []
+    public private(set) var turn: ChatTurn?
+    /// The line is gone, Lukas keeps working. The app asks until the answer is there.
+    public private(set) var isCatchingUp = false
+    public private(set) var isLoading = false
+    public private(set) var isUploading = false
+    public private(set) var ratings: [Int: Bool] = [:]
+    public var problem: Problem?
+    public var draft = ""
+    public private(set) var pending: [ChatFile] = []
+    /// The next message asks about this notice.
+    public var about: Notice?
+    /// What went out with the running question, until the saved message takes over.
+    public private(set) var sent: (files: [ChatFile], notice: Notice?) = ([], nil)
+
+    public let service: any LukasService
+    public let language: String
+    /// How long to wait between two questions while catching up.
+    public var pause: Duration = .seconds(2.5)
+
+    @ObservationIgnored private var live: ChatTurn?
+    @ObservationIgnored private var paintPlanned = false
+    @ObservationIgnored private var work: Task<Void, Never>?
+    @ObservationIgnored private var turnKey: UUID?
+    @ObservationIgnored private var granted: [Approval] = []
+
+    public init(service: any LukasService, conversationId: Int? = nil, language: String) {
+        self.service = service
+        self.conversationId = conversationId
+        self.language = language
+    }
+
+    public var isBusy: Bool { turn != nil || isCatchingUp }
+    public var openApprovals: [Approval] { approvals.filter(\.isOpen) }
+    public var canSend: Bool {
+        !isBusy && !isUploading && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !pending.isEmpty)
+    }
+
+    // MARK: Loading
+
+    public func load() async {
+        guard let id = conversationId, turn == nil else { return }
+        isLoading = messages.isEmpty
+        defer { isLoading = false }
+        do {
+            let detail = try await service.conversation(id)
+            guard conversationId == id, turn == nil else { return }
+            take(detail)
+            problem = nil
+            await loadSides(id)
+            if detail.laeuft == true, !isCatchingUp { catchUp(after: messages.last { $0.role == .user }?.id ?? 0) }
+        } catch {
+            if messages.isEmpty { problem = .couldNotLoad(Self.reason(error)) }
+        }
+    }
+
+    private func take(_ detail: ConversationDetail) {
+        title = detail.title
+        messages = detail.messages.filter { $0.role != .system }
+    }
+
+    private typealias Sides = (files: [ChatFile]?, requests: [Approval]?)
+
+    private func sides(_ id: Int) async -> Sides {
+        async let files = try? service.attachments(conversation: id)
+        async let requests = try? service.approvals(conversation: id)
+        return await (files, requests)
+    }
+
+    private func take(_ sides: Sides) {
+        if let files = sides.files {
+            attachments = files
+            let known = Set(pending.map(\.id))
+            pending = files.filter { known.contains($0.id) && $0.messageId == nil }
+        }
+        if let requests = sides.requests { approvals = requests }
+    }
+
+    private func loadSides(_ id: Int) async { take(await sides(id)) }
+
+    // MARK: Sending
+
+    public func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard canSend else { return }
+        // Files alone are allowed. The server needs a sentence with them.
+        let fallback = language == "de" ? "Sieh dir das bitte an." : "Please take a look at this."
+        begin(text.isEmpty ? fallback : text, files: pending, approval: nil)
+    }
+
+    private func begin(_ text: String, files: [ChatFile], approval: Approval?) {
+        let keptDraft = draft, notice = approval == nil ? about : nil
+        if approval == nil { draft = ""; pending = []; about = nil }
+        problem = nil
+        sent = (files, notice)
+        let start = ChatTurn(question: text)
+        live = start
+        turn = start
+        let message = OutgoingMessage(text: text, attachments: files.map(\.id), approval: approval?.id, notice: notice?.id, language: language)
+        turnKey = message.turn
+        work = Task { [weak self] in
+            await self?.run(message, files: files, notice: notice, restore: approval == nil ? keptDraft : nil)
+        }
+    }
+
+    private func run(_ message: OutgoingMessage, files: [ChatFile], notice: Notice?, restore: String?) async {
+        func giveBack() {
+            guard let restore else { return }
+            if draft.isEmpty { draft = restore }
+            pending = files
+            if about == nil { about = notice }
+        }
+        let newestBefore = messages.map(\.id).max() ?? 0
+        var broken: LukasError?
+        do {
+            let id = try await conversation(about: notice)
+            for try await event in service.send(message, to: id) { apply(event) }
+        } catch is CancellationError {
+        } catch { broken = Self.reason(error) }
+        // resume() or close() took over. This turn must not report anything any more.
+        guard turnKey == message.turn else { return }
+
+        let result = live ?? ChatTurn(question: message.text)
+        if let failure = result.failure {
+            finishTurn()
+            problem = .failed(failure)
+            if !result.isSaved { giveBack() } else { await load() }
+        } else if result.isDone {
+            // Read back what was saved before the live copy goes away, so nothing flickers.
+            await finishSaved()
+        } else if result.isSaved {
+            finishTurn()
+            catchUp(after: result.savedMessageId ?? 0)
+        } else {
+            finishTurn()
+            let certain: Bool
+            if case .server? = broken { certain = true } else { certain = broken == .unauthorized || conversationId == nil }
+            if certain {
+                giveBack()
+                problem = .notSent(broken ?? .offline)
+            } else if let id = conversationId, let detail = try? await service.conversation(id),
+                      let last = detail.messages.last(where: { $0.role == .user }), last.content == message.text, last.id > newestBefore {
+                // Only the confirmation got lost. The message is there.
+                take(detail)
+                catchUp(after: last.id)
+            } else {
+                giveBack()
+                problem = .notConfirmed
+            }
+        }
+        continueGranted()
+    }
+
+    /// A new conversation exists only with its first message, not with every tap on "New".
+    private func conversation(about notice: Notice? = nil) async throws -> Int {
+        if let conversationId { return conversationId }
+        let time = Date.now.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "de_DE")))
+        let name = notice.map { (language == "de" ? "Rückfrage: " : "Question: ") + $0.betreff.prefix(80) } ?? "Chat \(time)"
+        let created = try await service.createConversation(title: name)
+        conversationId = created.id
+        title = created.title
+        return created.id
+    }
+
+    private func apply(_ event: ChatEvent) {
+        live?.apply(event)
+        switch event {
+        case .text, .thought:
+            // Many small pieces a second. Painting each of them would make the phone warm.
+            guard !paintPlanned else { return }
+            paintPlanned = true
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(80))
+                self?.paint()
+            }
+        case .step(let step):
+            paint()
+            // A stopped step can mean that Lukas needs a yes for it.
+            if !step.ok, let id = conversationId { Task { [weak self] in await self?.refreshApprovals(id) } }
+        default:
+            paint()
+        }
+    }
+
+    private func paint() {
+        paintPlanned = false
+        if let live { turn = live }
+    }
+
+    private func finishTurn() {
+        live = nil
+        turn = nil
+        turnKey = nil
+    }
+
+    private func finishSaved() async {
+        guard let id = conversationId else { return finishTurn() }
+        if let detail = try? await service.conversation(id) {
+            let sides = await sides(id)
+            finishTurn()
+            take(detail)
+            take(sides)
+        } else {
+            let answered = live
+            finishTurn()
+            catchUp(after: answered?.savedMessageId ?? 0)
+        }
+    }
+
+    public func stop() {
+        guard let id = conversationId, isBusy else { return }
+        let key = turnKey, service = service
+        // Lukas answers a stop with a last sentence. The open line stays, so that it arrives.
+        Task { try? await service.stop(conversation: id, turn: key) }
+    }
+
+    /// When the screen goes away. Lukas keeps working on the server.
+    public func close() {
+        finishTurn()
+        isCatchingUp = false
+        work?.cancel()
+        work = nil
+    }
+
+    /// Back from the background, or a different network: the open line may be dead without notice.
+    public func resume() {
+        guard conversationId != nil, let live, live.isSaved, !live.isDone else {
+            if turn == nil { Task { await load() } }
+            return
+        }
+        let saved = live.savedMessageId ?? 0
+        finishTurn()
+        work?.cancel()
+        catchUp(after: saved)
+    }
+
+    // MARK: Catching up
+
+    private func catchUp(after saved: Int) {
+        guard let id = conversationId else { return }
+        isCatchingUp = true
+        work = Task { [weak self] in
+            var quiet = 0
+            while !Task.isCancelled {
+                guard let self else { return }
+                let detail = try? await self.service.conversation(id)
+                guard !Task.isCancelled, self.conversationId == id else { return }
+                if let detail {
+                    let answered = detail.messages.contains { $0.role == .assistant && $0.id > saved }
+                    if detail.laeuft != true {
+                        quiet += 1
+                        if answered || quiet >= 3 {
+                            self.take(detail)
+                            await self.loadSides(id)
+                            self.isCatchingUp = false
+                            if !answered { self.problem = .noAnswer }
+                            self.continueGranted()
+                            return
+                        }
+                    } else {
+                        quiet = 0
+                        self.take(detail)
+                        await self.refreshApprovals(id)
+                    }
+                }
+                try? await Task.sleep(for: self.pause)
+            }
+            self?.isCatchingUp = false
+        }
+    }
+
+    // MARK: Decisions
+
+    private func refreshApprovals(_ id: Int) async {
+        if let rows = try? await service.approvals(conversation: id), conversationId == id { approvals = rows }
+    }
+
+    public func decide(_ approval: Approval, _ decision: ApprovalDecision) async {
+        do {
+            let saved = try await service.decide(approval.id, decision)
+            approvals = approvals.map { $0.id == saved.id ? saved : $0 }
+            if decision != .deny {
+                granted.append(approval)
+                continueGranted()
+            }
+        } catch {
+            problem = .decisionFailed
+            if let id = conversationId { await refreshApprovals(id) }
+        }
+    }
+
+    /// The yes was given on the card. This only tells Lukas to carry on with exactly that action.
+    private func continueGranted() {
+        guard !isBusy, !granted.isEmpty else { return }
+        let next = granted.removeFirst()
+        let action = ToolLabels.label(next.tool, .request, language: language)
+        begin(language == "de" ? "Freigabe #\(next.id) erteilt: \(action)" : "Approval #\(next.id) granted: \(action)", files: [], approval: next)
+    }
+
+    public func decideFrontier(_ card: FrontierCard, allow: Bool, model: String? = nil) async {
+        guard let id = conversationId else { return }
+        do {
+            let updated = try await service.decideFrontier(card, in: id, allow: allow, model: model, language: language)
+            live?.update(frontier: updated)
+            paint()
+        } catch {
+            // The turn went on without an answer.
+            let current = try? await service.frontierCard(in: id)
+            live?.update(frontier: current ?? nil)
+            paint()
+        }
+    }
+
+    public func rate(_ message: Message, good: Bool, note: String = "") async -> Bool {
+        do {
+            try await service.rate(message: message.id, in: message.conversationId, good: good, note: note)
+            ratings[message.id] = good
+            return true
+        } catch { return false }
+    }
+
+    // MARK: Files
+
+    public func attach(_ files: [FileToSend]) async {
+        guard !files.isEmpty, !isUploading else { return }
+        isUploading = true
+        defer { isUploading = false }
+        do {
+            let id = try await conversation()
+            pending += try await service.upload(Array(files.prefix(5)), to: id)
+        } catch { problem = .notSent(Self.reason(error)) }
+    }
+
+    public func detach(_ attachment: ChatFile) async {
+        pending.removeAll { $0.id == attachment.id }
+        try? await service.removeAttachment(attachment.id)
+    }
+
+    public func files(of message: Message) -> [ChatFile] { attachments.filter { $0.messageId == message.id } }
+
+    public static func reason(_ error: any Error) -> LukasError { error as? LukasError ?? .offline }
+}
+
+/// What waits for a person: approvals and messages from Lukas.
+@MainActor @Observable
+public final class InboxModel {
+    public private(set) var approvals: [Approval] = []
+    public private(set) var notices: [Notice] = []
+    public private(set) var isLoaded = false
+    public private(set) var error: LukasError?
+    public private(set) var busy: Set<String> = []
+    public var decisionFailed = false
+
+    public let service: any LukasService
+    public init(service: any LukasService) { self.service = service }
+
+    public var openApprovals: [Approval] { approvals.filter(\.isOpen) }
+    public var openNotices: [Notice] {
+        notices.filter(\.isOpen).sorted { ($0.dringend ? 0 : 1, $1.createdAt) < ($1.dringend ? 0 : 1, $0.createdAt) }
+    }
+    public var decided: [Approval] { approvals.filter { !$0.isOpen } }
+    public var count: Int { openApprovals.count + openNotices.count }
+
+    public func load() async {
+        do {
+            async let requests = service.approvals(conversation: nil)
+            async let messages = service.notices()
+            (approvals, notices) = try await (requests, messages)
+            isLoaded = true
+            error = nil
+        } catch { self.error = ChatModel.reason(error) }
+    }
+
+    public func decide(_ approval: Approval, _ decision: ApprovalDecision) async {
+        await act("a\(approval.id)") { try await $0.decide(approval.id, decision) }
+    }
+    public func answer(_ notice: Notice, _ text: String) async -> Bool {
+        await act("n\(notice.id)") { try await $0.answer(notice: notice.id, text: text) }
+    }
+    public func markRead(_ notice: Notice) async {
+        await act("n\(notice.id)") { try await $0.markRead(notice: notice.id) }
+    }
+
+    @discardableResult
+    private func act(_ key: String, _ action: (any LukasService) async throws -> Any) async -> Bool {
+        guard !busy.contains(key) else { return false }
+        busy.insert(key)
+        defer { busy.remove(key) }
+        var done = true
+        do { _ = try await action(service) } catch { done = false; decisionFailed = true }
+        await load()
+        return done
+    }
+}

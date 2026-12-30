@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, realpath } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { publicTarget } from './proxy.mjs';
+import { createFilm, study } from './film.mjs';
 
 // An explicit rejection by the direct search provider rules it out even as
 // the last fallback. Only these server-defined destinations can be selected.
@@ -368,8 +369,10 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
     state.turn = turn.catch(() => {});
     return turn;
   }
+  const film = createFilm({ executablePath: launch.executablePath, env: launch.env, args });
   async function run(operation, input) {
     if (['watch', 'takeover', 'control'].includes(operation)) return oversee(operation, input);
+    if (operation === 'film') return film(input);
     if (active >= 2) throw new Error('Browser ausgelastet. Später erneut versuchen.');
     if (operation === 'operate' && (!Array.isArray(input.schritte) || input.schritte.length < 1 || input.schritte.length > 40)) throw new Error('1 bis 40 Schritte erforderlich.');
     const name = operation === 'operate' ? input.sitzung : `read-${crypto.randomUUID()}`;
@@ -413,6 +416,11 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
           height = next;
         }
         return { ok: true, status, ...await snapshot(state, false) };
+      }
+      if (operation === 'study') {
+        status = await navigate(page, input.url);
+        if (status && status >= 400) return { ok: false, status, fehler: `Website antwortet mit HTTP ${status}.` };
+        return { ok: true, status, url: page.url(), ...await study(page, input.bilder === true) };
       }
       const credentials = input.zugang || {};
       if (typeof credentials !== 'object' || Array.isArray(credentials)) throw new Error('Ungültige Zugangsdaten.');

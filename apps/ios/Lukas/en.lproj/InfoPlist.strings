@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "L.U.K.A.S.";
+"NSCameraUsageDescription" = "The camera takes photos for the chat and scans the code from your dashboard.";
+"NSFaceIDUsageDescription" = "Face ID opens the app and confirms sensitive approvals.";
+"NSLocalNetworkUsageDescription" = "The app connects to your Lukas when it runs in your home network.";

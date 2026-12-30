@@ -23,6 +23,7 @@ The detailed English guides include translated historical reports. For current d
 | [SECURITY-MODEL.md](SECURITY-MODEL.md) | Trust boundaries, attacks, remaining risk |
 | [Enterprise](../services/enterprise/README.en.md) | Deployment, seats, sign-in, permissions and recovery |
 | [Shared core](../lib/lukas-core/README.en.md) | Key modules, boundaries and checks |
+| [motion-videos.md](motion-videos.md) | From a company website to a finished motion video, with script, animation, sound and cut |
 | [wallet.md](wallet.md) | Sign-ins, cards and addresses that Lukas uses without seeing them |
 | [GLOSSARY.md](GLOSSARY.md) | German names in the code, in English |
 | [project-context.md](project-context.md) | Project context in the canonical memory |

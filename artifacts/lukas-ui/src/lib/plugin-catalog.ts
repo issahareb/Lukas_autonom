@@ -172,6 +172,22 @@ export const pluginCatalog: PluginInfo[] = [
     },
   },
   {
+    id: "motion", name: "Motion-Videos", group: "design", kind: "built-in",
+    de: {
+      text: "Aus einer Webadresse wird ein fertiges Motion-Video.",
+      can: ["Firma und Produkt auf der Webseite analysieren", "Drehbuch, Animation, Ton und Schnitt selbst machen", "Aussagen mit der Webseite abgleichen und eigene Bilder prüfen"],
+      prompts: ["Mach aus [Adresse] ein Motion-Video für Reels, 30 Sekunden.", "Erstelle ein Erklärvideo im Querformat über [Produkt] von [Adresse].", "Lies [Adresse] und schlag mir drei Ideen für ein Motion-Video vor. Erstelle noch nichts."],
+      note: "Skript und Animation schreiben Claude Opus ab 5.6 oder GPT Astra ab 6.3. Lukas fragt vorher per Karte und nennt das Modell unter dem Video.",
+    },
+    en: {
+      name: "Motion videos",
+      text: "Turns a web address into a finished motion video.",
+      can: ["Analyse company and product on the website", "Write the script, animate, add sound and cut", "Compare statements with the website and check the pictures"],
+      prompts: ["Turn [address] into a motion video for Reels, 30 seconds.", "Make a landscape explainer video about [product] from [address].", "Read [address] and suggest three ideas for a motion video. Don't create anything yet."],
+      note: "Script and animation come from Claude Opus 5.6 or newer, or GPT Astra 6.3 or newer. Lukas asks on a card first and names the model below the video.",
+    },
+  },
+  {
     id: "higgsfield", name: "Higgsfield", group: "design", kind: "connect",
     de: {
       text: "Bilder und Videos erstellen, auch im Studio.",

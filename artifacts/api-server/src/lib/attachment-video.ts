@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { attachmentChunks, db } from "@workspace/db";
+import { attachmentChunks, attachments, db } from "@workspace/db";
 import { createHash } from "node:crypto";
-import { MAX_VIDEO_BYTES, mediaHeader } from "./media-capacity";
-import { and, eq } from "drizzle-orm";
+import { MAX_VIDEO_BYTES, mediaHeader, videoQuota } from "./media-capacity";
+import { and, eq, sql } from "drizzle-orm";
 import { open } from "node:fs/promises";
 
 export { MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES } from "./media-capacity";
@@ -22,6 +22,23 @@ const block = 768 * 1024; // 1 MiB per full Base64 row
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export const videoHeader = mediaHeader;
+
+/** Call first in the transaction that stores a video. False: it does not fit into the video storage. */
+export async function reserveVideoSpace(tx: Transaction, size: number): Promise<boolean> {
+  // Serialize the quota decision and commit across replicas. Read under READ COMMITTED
+  // after acquiring the lock so concurrent uploads cannot consume the same slot.
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(187493, 191)`);
+  // Explicit opt-in only. A sent message and a film Lukas made are never expiry candidates.
+  const days = process.env.LUKAS_VIDEO_DRAFT_DAYS ?? "";
+  if (/^[1-9]\d{0,3}$/.test(days)) {
+    await tx.execute(sql`DELETE FROM lukas_attachments WHERE message_id IS NULL AND origin IS NULL
+      AND mime_type LIKE 'video/%' AND created_at < now() - make_interval(days => ${Number(days)}::int)`);
+  }
+  const [usage] = await tx.select({ bytes: sql<string>`coalesce(sum(${attachments.sizeBytes}),0)` })
+    .from(attachments).where(sql`${attachments.mimeType} LIKE 'video/%'`);
+  const used = Number(usage.bytes);
+  return Number.isSafeInteger(used) && used >= 0 && used + size <= videoQuota();
+}
 
 export async function storeVideo(tx: Transaction, attachmentId: number, path: string, size: number) {
   const handle = await open(path, "r");

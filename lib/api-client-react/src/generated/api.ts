@@ -50,9 +50,9 @@ import type {
   ClosePrivateLiveSessionBody,
   ClosePublicLiveSessionBody,
   CodeProposal,
-  ConfirmOpenaiGuthabenBody,
   ConfirmPersonalPluginBody,
   ConnectLukasKiZugangBody,
+  ConnectLukasWebsiteBody,
   ConnectMcpServer200,
   ConnectPersonalPluginBody,
   ControlBrowserBody,
@@ -71,6 +71,7 @@ import type {
   CreateWalletEntryBody,
   Dauerauftrag,
   DebugLogEintrag,
+  DecideFrontierQuestionBody,
   DevelopmentArchive,
   DevelopmentBrief,
   DevelopmentCancel,
@@ -84,10 +85,12 @@ import type {
   DiaryInput,
   DisconnectPersonalPluginBody,
   EmotionEvent,
+  EnterCreditBody,
   ErrorResponse,
   ExportPrivateMediaBody,
   ExportSicherung200,
   GeneratedPrompt,
+  GetAttachmentFileParams,
   GetBrain200,
   GetClaimsParams,
   GetDiaryEntriesParams,
@@ -95,6 +98,7 @@ import type {
   GetExterneWebsiteAnalyticsParams,
   GetHiggsfieldModels200,
   GetKennzahlen200,
+  GetLimitsParams,
   GetLukasModelleParams,
   GetMemoriesParams,
   GetPersonalPhoneNumber200,
@@ -126,7 +130,7 @@ import type {
   ImportSicherungBody,
   ImportSkill200,
   ImportSkillBody,
-  IngestWebsiteEventsBody,
+  IngestWebsiteEventsBodyOne,
   KnowledgeClaim,
   LearnSkills200,
   ListAktionen200Item,
@@ -152,7 +156,6 @@ import type {
   MergeMeldungenBody,
   NotstoppStand,
   OkAntwort,
-  OpenaiGuthaben,
   PreviewErinnerungsImportBody,
   PreviewFirmenwissenImportBody,
   PreviewSicherungImportBody,
@@ -2339,29 +2342,15 @@ export const getIngestWebsiteEventsUrl = () => {
 }
 
 /**
- * @summary First-party consented events; per-site server write token required
+ * @summary Consented events, either from a website's server with its write token or from /lukas-visits.js with the public key of a connected website
  */
-export const ingestWebsiteEvents = async (ingestWebsiteEventsBody: IngestWebsiteEventsBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+export const ingestWebsiteEvents = async (ingestWebsiteEventsBody: IngestWebsiteEventsBodyOne | string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<void>(getIngestWebsiteEventsUrl(),
+  return customFetch<void>(getIngestWebsiteEventsUrl(),
   {
     ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    method: 'POST'
+    ,
     body: JSON.stringify(ingestWebsiteEventsBody)
   }
 );}
@@ -2400,12 +2389,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type IngestWebsiteEventsMutationResult = NonNullable<Awaited<ReturnType<typeof ingestWebsiteEvents>>>
-    export type IngestWebsiteEventsMutationBody = BodyType<IngestWebsiteEventsBody>
+    export type IngestWebsiteEventsMutationBody = BodyType<IngestWebsiteEventsBodyOne | string>
     export type IngestWebsiteEventsMutationError = ErrorType<void>
-    export type IngestWebsiteEventsMutationVariables = {data: BodyType<IngestWebsiteEventsBody>}
+    export type IngestWebsiteEventsMutationVariables = {data: BodyType<IngestWebsiteEventsBodyOne | string>}
 
     /**
- * @summary First-party consented events; per-site server write token required
+ * @summary Consented events, either from a website's server with its write token or from /lukas-visits.js with the public key of a connected website
  */
 export const useIngestWebsiteEvents = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof ingestWebsiteEvents>>, TError,IngestWebsiteEventsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -2636,7 +2625,7 @@ export const getGetLukasWebsitesUrl = () => {
 }
 
 /**
- * @summary List domains configured in LUKAS_WEBSITES and LUKAS_WEBSITES_EXTERN without exposing tokens
+ * @summary List the websites from LUKAS_WEBSITES, LUKAS_WEBSITES_EXTERN and the dashboard without exposing tokens
  */
 export const getLukasWebsites = async ( options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -2707,7 +2696,7 @@ export function useGetLukasWebsites<TData = Awaited<ReturnType<typeof getLukasWe
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List domains configured in LUKAS_WEBSITES and LUKAS_WEBSITES_EXTERN without exposing tokens
+ * @summary List the websites from LUKAS_WEBSITES, LUKAS_WEBSITES_EXTERN and the dashboard without exposing tokens
  */
 
 export function useGetLukasWebsites<TData = Awaited<ReturnType<typeof getLukasWebsites>>, TError = ErrorType<void>>(
@@ -2727,6 +2716,168 @@ export function useGetLukasWebsites<TData = Awaited<ReturnType<typeof getLukasWe
 
 
 
+
+export const getConnectLukasWebsiteUrl = () => {
+
+
+
+
+  return `/api/lukas/websites`
+}
+
+/**
+ * @summary Connect a website of your own. Its pages then load /lukas-visits.js with the returned key.
+ */
+export const connectLukasWebsite = async (connectLukasWebsiteBody: ConnectLukasWebsiteBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getConnectLukasWebsiteUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(connectLukasWebsiteBody)
+  }
+);}
+
+
+
+
+
+export const getConnectLukasWebsiteMutationKey = () => ['connectLukasWebsite'] as const;
+
+export const getConnectLukasWebsiteMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectLukasWebsite>>, TError,ConnectLukasWebsiteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof connectLukasWebsite>>, TError,ConnectLukasWebsiteMutationVariables, TContext> => {
+
+const mutationKey = getConnectLukasWebsiteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof connectLukasWebsite>>, ConnectLukasWebsiteMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  connectLukasWebsite(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConnectLukasWebsiteMutationResult = NonNullable<Awaited<ReturnType<typeof connectLukasWebsite>>>
+    export type ConnectLukasWebsiteMutationBody = BodyType<ConnectLukasWebsiteBody>
+    export type ConnectLukasWebsiteMutationError = ErrorType<void>
+    export type ConnectLukasWebsiteMutationVariables = {data: BodyType<ConnectLukasWebsiteBody>}
+
+    /**
+ * @summary Connect a website of your own. Its pages then load /lukas-visits.js with the returned key.
+ */
+export const useConnectLukasWebsite = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof connectLukasWebsite>>, TError,ConnectLukasWebsiteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof connectLukasWebsite>>,
+        TError,
+        ConnectLukasWebsiteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConnectLukasWebsiteMutationOptions(options), queryClient);
+    }
+
+export const getDisconnectLukasWebsiteUrl = (id: number,) => {
+
+
+
+
+  return `/api/lukas/websites/${id}`
+}
+
+/**
+ * @summary Remove a website connected in the dashboard together with its numbers
+ */
+export const disconnectLukasWebsite = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getDisconnectLukasWebsiteUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDisconnectLukasWebsiteMutationKey = () => ['disconnectLukasWebsite'] as const;
+
+export const getDisconnectLukasWebsiteMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasWebsite>>, TError,DisconnectLukasWebsiteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasWebsite>>, TError,DisconnectLukasWebsiteMutationVariables, TContext> => {
+
+const mutationKey = getDisconnectLukasWebsiteMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof disconnectLukasWebsite>>, DisconnectLukasWebsiteMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  disconnectLukasWebsite(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DisconnectLukasWebsiteMutationResult = NonNullable<Awaited<ReturnType<typeof disconnectLukasWebsite>>>
+
+    export type DisconnectLukasWebsiteMutationError = ErrorType<void>
+    export type DisconnectLukasWebsiteMutationVariables = {id: number}
+
+    /**
+ * @summary Remove a website connected in the dashboard together with its numbers
+ */
+export const useDisconnectLukasWebsite = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasWebsite>>, TError,DisconnectLukasWebsiteMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof disconnectLukasWebsite>>,
+        TError,
+        DisconnectLukasWebsiteMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDisconnectLukasWebsiteMutationOptions(options), queryClient);
+    }
 
 export const getGetExterneWebsiteAnalyticsUrl = (params: GetExterneWebsiteAnalyticsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -3470,7 +3621,7 @@ export function useGetLukasKiZugaenge<TData = Awaited<ReturnType<typeof getLukas
 
 
 
-export const getConnectLukasKiZugangUrl = (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt',) => {
+export const getConnectLukasKiZugangUrl = (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt' | 'server',) => {
 
 
 
@@ -3481,7 +3632,7 @@ export const getConnectLukasKiZugangUrl = (id: 'openai' | 'anthropic' | 'google'
 /**
  * @summary Verify a key or endpoint with the provider before storing encrypted credentials
  */
-export const connectLukasKiZugang = async (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt',
+export const connectLukasKiZugang = async (id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt' | 'server',
     connectLukasKiZugangBody: ConnectLukasKiZugangBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
@@ -3543,7 +3694,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ConnectLukasKiZugangMutationResult = NonNullable<Awaited<ReturnType<typeof connectLukasKiZugang>>>
     export type ConnectLukasKiZugangMutationBody = BodyType<ConnectLukasKiZugangBody>
     export type ConnectLukasKiZugangMutationError = ErrorType<void>
-    export type ConnectLukasKiZugangMutationVariables = {id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt';data: BodyType<ConnectLukasKiZugangBody>}
+    export type ConnectLukasKiZugangMutationVariables = {id: 'openai' | 'anthropic' | 'google' | 'openrouter' | 'endpunkt' | 'server';data: BodyType<ConnectLukasKiZugangBody>}
 
     /**
  * @summary Verify a key or endpoint with the provider before storing encrypted credentials
@@ -3568,7 +3719,7 @@ export const getDisconnectLukasKiZugangUrl = (id: string,) => {
 }
 
 /**
- * @summary Disconnect a dashboard credential without changing host variables
+ * @summary Disconnect a dashboard credential or remove an own server (server-xxxxxxxx) without changing host variables
  */
 export const disconnectLukasKiZugang = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -3620,7 +3771,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DisconnectLukasKiZugangMutationVariables = {id: string}
 
     /**
- * @summary Disconnect a dashboard credential without changing host variables
+ * @summary Disconnect a dashboard credential or remove an own server (server-xxxxxxxx) without changing host variables
  */
 export const useDisconnectLukasKiZugang = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof disconnectLukasKiZugang>>, TError,DisconnectLukasKiZugangMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -3932,7 +4083,7 @@ export const getUpdateLukasBetriebUrl = () => {
 }
 
 /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true).
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen.
  */
 export const updateLukasBetrieb = async (updateLukasBetriebBody: UpdateLukasBetriebBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
 
@@ -3998,7 +4149,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateLukasBetriebMutationVariables = {data: BodyType<UpdateLukasBetriebBody>}
 
     /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true).
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen.
  */
 export const useUpdateLukasBetrieb = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateLukasBetrieb>>, TError,UpdateLukasBetriebMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -4009,6 +4160,203 @@ export const useUpdateLukasBetrieb = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getUpdateLukasBetriebMutationOptions(options), queryClient);
+    }
+
+export const getGetLimitsUrl = (params?: GetLimitsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/lukas/limits?${stringifiedParams}` : `/api/lukas/limits`
+}
+
+/**
+ * @summary What is left and what today cost, for the usage card
+ */
+export const getLimits = async (params?: GetLimitsParams, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetLimitsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetLimitsQueryKey = (params?: GetLimitsParams,) => {
+    return [
+    `/api/lukas/limits`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetLimitsQueryOptions = <TData = Awaited<ReturnType<typeof getLimits>>, TError = ErrorType<void>>(params?: GetLimitsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLimits>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLimitsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLimits>>> = ({ signal }) => getLimits(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLimits>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetLimitsQueryResult = NonNullable<Awaited<ReturnType<typeof getLimits>>>
+export type GetLimitsQueryError = ErrorType<void>
+
+
+export function useGetLimits<TData = Awaited<ReturnType<typeof getLimits>>, TError = ErrorType<void>>(
+ params: undefined |  GetLimitsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLimits>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLimits>>,
+          TError,
+          Awaited<ReturnType<typeof getLimits>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLimits<TData = Awaited<ReturnType<typeof getLimits>>, TError = ErrorType<void>>(
+ params?: GetLimitsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLimits>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLimits>>,
+          TError,
+          Awaited<ReturnType<typeof getLimits>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLimits<TData = Awaited<ReturnType<typeof getLimits>>, TError = ErrorType<void>>(
+ params?: GetLimitsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLimits>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary What is left and what today cost, for the usage card
+ */
+
+export function useGetLimits<TData = Awaited<ReturnType<typeof getLimits>>, TError = ErrorType<void>>(
+ params?: GetLimitsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLimits>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetLimitsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getEnterCreditUrl = (account: 'openai' | 'anthropic' | 'google' | 'openrouter',) => {
+
+
+
+
+  return `/api/lukas/limits/credit/${account}`
+}
+
+/**
+ * @summary Enter the current balance of an API account. Measured calls are subtracted from then on.
+ */
+export const enterCredit = async (account: 'openai' | 'anthropic' | 'google' | 'openrouter',
+    enterCreditBody: EnterCreditBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getEnterCreditUrl(account),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(enterCreditBody)
+  }
+);}
+
+
+
+
+
+export const getEnterCreditMutationKey = () => ['enterCredit'] as const;
+
+export const getEnterCreditMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enterCredit>>, TError,EnterCreditMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof enterCredit>>, TError,EnterCreditMutationVariables, TContext> => {
+
+const mutationKey = getEnterCreditMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof enterCredit>>, EnterCreditMutationVariables> = (props) => {
+          const {account,data} = props ?? {};
+
+          return  enterCredit(account,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type EnterCreditMutationResult = NonNullable<Awaited<ReturnType<typeof enterCredit>>>
+    export type EnterCreditMutationBody = BodyType<EnterCreditBody>
+    export type EnterCreditMutationError = ErrorType<void>
+    export type EnterCreditMutationVariables = {account: 'openai' | 'anthropic' | 'google' | 'openrouter';data: BodyType<EnterCreditBody>}
+
+    /**
+ * @summary Enter the current balance of an API account. Measured calls are subtracted from then on.
+ */
+export const useEnterCredit = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof enterCredit>>, TError,EnterCreditMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof enterCredit>>,
+        TError,
+        EnterCreditMutationVariables,
+        TContext
+      > => {
+      return useMutation(getEnterCreditMutationOptions(options), queryClient);
     }
 
 export const getGetWorkBudgetUrl = () => {
@@ -8599,95 +8947,6 @@ export const useCreateVerbrauchAbnahme = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getCreateVerbrauchAbnahmeMutationOptions(options), queryClient);
-    }
-
-export const getConfirmOpenaiGuthabenUrl = () => {
-
-
-
-
-  return `/api/lukas/openai-guthaben`
-}
-
-/**
- * No automatic deduction of usage or automatic provider billing query
- * @summary Confirm a manually observed OpenAI credit balance
- */
-export const confirmOpenaiGuthaben = async (confirmOpenaiGuthabenBody: ConfirmOpenaiGuthabenBody, options?: Parameters<typeof customFetch>[1]): Promise<OpenaiGuthaben> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return customFetch<OpenaiGuthaben>(getConfirmOpenaiGuthabenUrl(),
-  {
-    ...options,
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(confirmOpenaiGuthabenBody)
-  }
-);}
-
-
-
-
-
-export const getConfirmOpenaiGuthabenMutationKey = () => ['confirmOpenaiGuthaben'] as const;
-
-export const getConfirmOpenaiGuthabenMutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, TError,ConfirmOpenaiGuthabenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, TError,ConfirmOpenaiGuthabenMutationVariables, TContext> => {
-
-const mutationKey = getConfirmOpenaiGuthabenMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, ConfirmOpenaiGuthabenMutationVariables> = (props) => {
-          const {data} = props ?? {};
-
-          return  confirmOpenaiGuthaben(data,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type ConfirmOpenaiGuthabenMutationResult = NonNullable<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>>
-    export type ConfirmOpenaiGuthabenMutationBody = BodyType<ConfirmOpenaiGuthabenBody>
-    export type ConfirmOpenaiGuthabenMutationError = ErrorType<void>
-    export type ConfirmOpenaiGuthabenMutationVariables = {data: BodyType<ConfirmOpenaiGuthabenBody>}
-
-    /**
- * @summary Confirm a manually observed OpenAI credit balance
- */
-export const useConfirmOpenaiGuthaben = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmOpenaiGuthaben>>, TError,ConfirmOpenaiGuthabenMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof confirmOpenaiGuthaben>>,
-        TError,
-        ConfirmOpenaiGuthabenMutationVariables,
-        TContext
-      > => {
-      return useMutation(getConfirmOpenaiGuthabenMutationOptions(options), queryClient);
     }
 
 export const getConfirmMeldungAktuellUrl = (id: number,) => {
@@ -14584,6 +14843,197 @@ export const useStopConversation = <TError = ErrorType<void>,
       return useMutation(getStopConversationMutationOptions(options), queryClient);
     }
 
+export const getGetFrontierQuestionUrl = (id: number,) => {
+
+
+
+
+  return `/api/anthropic/conversations/${id}/frontier`
+}
+
+/**
+ * While a hard task is running, Lukas can ask whether a frontier model may take over. karte is null when nothing is open. The same card arrives in the message stream as frontier. A client that can show it sends frontier: true with the message.
+ * @summary Open question about a frontier model for the running task
+ */
+export const getFrontierQuestion = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getGetFrontierQuestionUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetFrontierQuestionQueryKey = (id: number,) => {
+    return [
+    `/api/anthropic/conversations/${id}/frontier`
+    ] as const;
+    }
+
+
+export const getGetFrontierQuestionQueryOptions = <TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetFrontierQuestionQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getFrontierQuestion>>> = ({ signal }) => getFrontierQuestion(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetFrontierQuestionQueryResult = NonNullable<Awaited<ReturnType<typeof getFrontierQuestion>>>
+export type GetFrontierQuestionQueryError = ErrorType<void>
+
+
+export function useGetFrontierQuestion<TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(
+ id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrontierQuestion>>,
+          TError,
+          Awaited<ReturnType<typeof getFrontierQuestion>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrontierQuestion<TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getFrontierQuestion>>,
+          TError,
+          Awaited<ReturnType<typeof getFrontierQuestion>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetFrontierQuestion<TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Open question about a frontier model for the running task
+ */
+
+export function useGetFrontierQuestion<TData = Awaited<ReturnType<typeof getFrontierQuestion>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getFrontierQuestion>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetFrontierQuestionQueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDecideFrontierQuestionUrl = (id: number,) => {
+
+
+
+
+  return `/api/anthropic/conversations/${id}/frontier`
+}
+
+/**
+ * @summary Allow or decline a frontier model for this task
+ */
+export const decideFrontierQuestion = async (id: number,
+    decideFrontierQuestionBody: DecideFrontierQuestionBody, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<void>(getDecideFrontierQuestionUrl(id),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(decideFrontierQuestionBody)
+  }
+);}
+
+
+
+
+
+export const getDecideFrontierQuestionMutationKey = () => ['decideFrontierQuestion'] as const;
+
+export const getDecideFrontierQuestionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideFrontierQuestion>>, TError,DecideFrontierQuestionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof decideFrontierQuestion>>, TError,DecideFrontierQuestionMutationVariables, TContext> => {
+
+const mutationKey = getDecideFrontierQuestionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof decideFrontierQuestion>>, DecideFrontierQuestionMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  decideFrontierQuestion(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DecideFrontierQuestionMutationResult = NonNullable<Awaited<ReturnType<typeof decideFrontierQuestion>>>
+    export type DecideFrontierQuestionMutationBody = BodyType<DecideFrontierQuestionBody>
+    export type DecideFrontierQuestionMutationError = ErrorType<void>
+    export type DecideFrontierQuestionMutationVariables = {id: number;data: BodyType<DecideFrontierQuestionBody>}
+
+    /**
+ * @summary Allow or decline a frontier model for this task
+ */
+export const useDecideFrontierQuestion = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideFrontierQuestion>>, TError,DecideFrontierQuestionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof decideFrontierQuestion>>,
+        TError,
+        DecideFrontierQuestionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDecideFrontierQuestionMutationOptions(options), queryClient);
+    }
+
 export const getExportPrivateMediaUrl = () => {
 
 
@@ -14851,20 +15301,29 @@ export const useUploadAttachments = <TError = ErrorType<void>,
       return useMutation(getUploadAttachmentsMutationOptions(options), queryClient);
     }
 
-export const getGetAttachmentFileUrl = (id: number,) => {
+export const getGetAttachmentFileUrl = (id: number,
+    params?: GetAttachmentFileParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/attachments/file/${id}`
+  return stringifiedParams.length > 0 ? `/api/attachments/file/${id}?${stringifiedParams}` : `/api/attachments/file/${id}`
 }
 
 /**
- * @summary Serve an attachment inline without changing its content
+ * @summary Serve an attachment inline without changing its content. The browser opens pictures without the access code, so the url of an attachment is signed and valid for 6 to 12 hours.
  */
-export const getAttachmentFile = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+export const getAttachmentFile = async (id: number,
+    params?: GetAttachmentFileParams, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
 
-  return customFetch<Blob>(getGetAttachmentFileUrl(id),
+  return customFetch<Blob>(getGetAttachmentFileUrl(id,params),
   {
     ...options,
     method: 'GET'
@@ -14877,23 +15336,25 @@ export const getAttachmentFile = async (id: number, options?: Parameters<typeof 
 
 
 
-export const getGetAttachmentFileQueryKey = (id: number,) => {
+export const getGetAttachmentFileQueryKey = (id: number,
+    params?: GetAttachmentFileParams,) => {
     return [
-    `/api/attachments/file/${id}`
+    `/api/attachments/file/${id}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetAttachmentFileQueryOptions = <TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetAttachmentFileQueryOptions = <TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(id: number,
+    params?: GetAttachmentFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetAttachmentFileQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetAttachmentFileQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAttachmentFile>>> = ({ signal }) => getAttachmentFile(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAttachmentFile>>> = ({ signal }) => getAttachmentFile(id,params, { signal, ...requestOptions });
 
 
 
@@ -14907,7 +15368,8 @@ export type GetAttachmentFileQueryError = ErrorType<void>
 
 
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
- id: number, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>> & Pick<
+ id: number,
+    params: undefined |  GetAttachmentFileParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAttachmentFile>>,
           TError,
@@ -14917,7 +15379,8 @@ export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttach
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>> & Pick<
+ id: number,
+    params?: GetAttachmentFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getAttachmentFile>>,
           TError,
@@ -14927,19 +15390,21 @@ export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttach
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: number,
+    params?: GetAttachmentFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Serve an attachment inline without changing its content
+ * @summary Serve an attachment inline without changing its content. The browser opens pictures without the access code, so the url of an attachment is signed and valid for 6 to 12 hours.
  */
 
 export function useGetAttachmentFile<TData = Awaited<ReturnType<typeof getAttachmentFile>>, TError = ErrorType<void>>(
- id: number, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: number,
+    params?: GetAttachmentFileParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAttachmentFile>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetAttachmentFileQueryOptions(id,options)
+  const queryOptions = getGetAttachmentFileQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

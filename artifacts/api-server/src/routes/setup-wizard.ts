@@ -22,8 +22,10 @@ import {
 } from "../lib/backup";
 import { logger } from "../lib/logger";
 import { runtimeOverview } from "../lib/runtime-settings";
+import { ESCALATION_MODES, isEscalationMode } from "../../../../lib/lukas-core/src/model/escalation";
 import { backgroundSpending } from "@workspace/lukas-core/usage/spend-policy";
 import { CredentialError as AccessError, aiCredentialsOverview, openRouterLogin, searchLocal, disconnectAi, connectAi } from "../lib/ai-credentials";
+import { addOwnServer, isOwnServerId, ownServersOverview, removeOwnServer } from "../lib/own-servers";
 import { inferenceMode } from "@workspace/lukas-core/model/inference-mode";
 import { providerConnected, modelCatalog, modelSlots } from "../lib/model-catalog";
 import { CHOICE_SLOTS, isModelSpec, modelChoiceNow } from "../../../../lib/lukas-core/src/model/model-selection";
@@ -71,19 +73,26 @@ router.put("/lukas/modellwahl", async (req, res) => {
   } catch (err) { errorForAgent(res, err); }
 });
 
-/* - - -- - Connecting AI: key, login, local - */
+/* - - -- - Connecting AI: key, login, local, own servers - */
+
+const aiOverview = () => ({ ...aiCredentialsOverview(), server: ownServersOverview() });
 
 router.get("/lukas/ki/zugaenge", (_req, res) => {
   res.set("Cache-Control", "no-store");
-  res.json(aiCredentialsOverview());
+  res.json(aiOverview());
 });
 
 router.put("/lukas/ki/zugaenge/:id", async (req, res) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
-    const { modelle: models } = await connectAi({ id: String(req.params.id), schluessel: body.schluessel, basisUrl: body.basisUrl, bezeichnung: body.bezeichnung });
+    const input = { id: String(req.params.id), schluessel: body.schluessel, basisUrl: body.basisUrl, bezeichnung: body.bezeichnung };
+    if (input.id === "server") {
+      const { modelle: count } = await addOwnServer(input);
+      return void res.json({ ...aiOverview(), modelle: count });
+    }
+    const { modelle: models } = await connectAi(input);
     await modelCatalog(true).catch(() => undefined);
-    res.json({ ...aiCredentialsOverview(), modelle: models });
+    res.json({ ...aiOverview(), modelle: models });
   } catch (err) {
     if (err instanceof AccessError) return void res.status(400).json({ error: err.message });
     errorForAgent(res, err, 500);
@@ -92,10 +101,11 @@ router.put("/lukas/ki/zugaenge/:id", async (req, res) => {
 
 router.delete("/lukas/ki/zugaenge/:id", async (req, res) => {
   try {
-    const away = await disconnectAi(String(req.params.id));
+    const id = String(req.params.id), own = isOwnServerId(id);
+    const away = own ? await removeOwnServer(id) : await disconnectAi(id);
     if (!away) return void res.status(404).json({ error: localizedCopy.notConnected });
-    await modelCatalog(true).catch(() => undefined);
-    res.json(aiCredentialsOverview());
+    if (!own) await modelCatalog(true).catch(() => undefined);
+    res.json(aiOverview());
   } catch (err) { errorForAgent(res, err, 500); }
 });
 
@@ -109,7 +119,7 @@ router.post("/lukas/ki/openrouter/code", async (req, res) => {
   try {
     const { modelle: models } = await openRouterLogin(req.body?.code, req.body?.verifier);
     await modelCatalog(true).catch(() => undefined);
-    res.json({ ...aiCredentialsOverview(), modelle: models });
+    res.json({ ...aiOverview(), modelle: models });
   } catch (err) {
     if (err instanceof AccessError) return void res.status(400).json({ error: err.message });
     errorForAgent(res, err, 500);
@@ -128,9 +138,10 @@ router.put("/lukas/betrieb", async (req, res) => {
     const raw = req.body ?? {};
     if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(localizedCopy.expectObject);
     for (const k of Object.keys(raw)) {
-      if (!["herzschlagMin", "ruhetaktMin", "premiumErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
+      if (!["herzschlagMin", "ruhetaktMin", "premium", "premiumErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
     }
     if ("premiumErlaubt" in raw && typeof raw.premiumErlaubt !== "boolean") throw new Error(localizedCopy.mustTrueFalse("premiumErlaubt"));
+    if ("premium" in raw && !isEscalationMode(raw.premium)) throw new Error(localizedCopy.mustOneOf("premium", ESCALATION_MODES.join(", ")));
     for (const k of ["herzschlagMin", "ruhetaktMin"] as const) {
       if (k in raw && !(typeof raw[k] === "number" && Number.isFinite(raw[k]) && raw[k] >= 0)) throw new Error(localizedCopy.mustNumber(`${k}`));
     }

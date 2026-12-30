@@ -59,7 +59,7 @@ const modules = {
       for(const name of ['where','orderBy','limit','returning']) c[name]=()=>c; return c;}
     export const db={select:()=>({from:table=>chain(table===conversations?[{id:1}]:table===attachments?[]:state.rows)}),
       update:()=>({set:()=>chain([])}),insert:()=>({values:row=>{
-        const saved={...row,id:state.rows.length+1,createdAt:new Date()};state.rows.push(saved);return chain([saved]);}})};`,
+        const saved={...row,id:state.rows.length+1,createdAt:new Date()};state.rows.push(saved);return chain([saved]);}}),transaction:run=>run(db)};`,
   'usage-job': `export const markJob=()=>{}; export const currentJobId=()=> 'test-root';
 export const withUsageJob=(_q,_id,fn)=>fn();
     export const jobStatus=status=>globalThis.__chatAccessCheck.statuses.push(status);`,
@@ -94,6 +94,7 @@ export const withUsageJob=(_q,_id,fn)=>fn();
   'debug-log': 'export const recordDebugEvent=()=>{};',
   'attachments': 'export const attachmentKind=()=>"text";',
   'attachment-video': 'export const checkedInline=()=>{throw Error()},CHUNKED_VIDEO="video-chunks",videoBytes=()=>{throw Error()};',
+  'motion-video': 'export const attachFilms=async()=>{},motionVideoTool=()=>{throw Error()};',
   'conversation-memory': 'export const rememberAssistantMessage=()=>{}; export const rememberUserMessage=()=>{};',
   'model-client': `export const callLukasModel=input=>globalThis.__chatAccessCheck.model(input);
     export const requestEffort=()=>'medium';`,

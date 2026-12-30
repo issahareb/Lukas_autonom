@@ -19,7 +19,6 @@ async function fetchForAgent(path: string) {
 
 export type PhoneStatus = { neu: number; letzte: { zusammenfassung: string; created_at: string } | null; rueckrufe: number };
 export type WebsiteStatus = { aktiv: number; besuche: number; aufrufe: number; domain: string };
-export type UsageStatus = { heute: number; aufrufeHeute: number; verlauf: number[] };
 
 function useQuery<T>(load: () => Promise<T | null>, interval: number) {
   const [value, setValue] = useState<T | null>(null);
@@ -62,22 +61,9 @@ export function useWebsiteStatus(site?: string) {
   }, 20_000);
 }
 
-export function useUsageStatus() {
-  return useQuery<UsageStatus>(async () => {
-    const d = await fetchForAgent("/api/lukas/verbrauch");
-    const days: { tag: string; gesamt: number; aufrufe: number }[] = Array.isArray(d?.tageswerte) ? d.tageswerte : [];
-    if (!days.length) return { heute: 0, aufrufeHeute: 0, verlauf: [] };
-    const sorted = [...days].sort((a, b) => a.tag.localeCompare(b.tag)).slice(-14);
-    const today = sorted[sorted.length - 1];
-    return { heute: today.gesamt || 0, aufrufeHeute: today.aufrufe || 0, verlauf: sorted.map((t) => t.gesamt || 0) };
-  }, 60_000);
-}
-
 // Preserve the existing module API for consumers.
 export type { PhoneStatus as TelefonStand };
-export type { UsageStatus as VerbrauchStand };
 export { usePhoneStatus as useTelefonStand };
-export { useUsageStatus as useVerbrauchStand };
 
 export { useWebsiteStatus as useWebsiteStand };
 export type { WebsiteStatus as WebsiteStand };

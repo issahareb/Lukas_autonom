@@ -119,6 +119,7 @@ hergibt (und umgekehrt).
 | Subagent fragen / einstellen | R1 | ✅ | — | Subagenten haben nur lesende Werkzeuge, jedes einzeln durchs Gate |
 | Anrufe und Rückrufplanung durch das Modell | R2 | ❌ | Freigabe für den konkreten Auftrag | Nummernprüfung und Sperrlisten bleiben wirksam. Die Rufnummer belegt keine Identität. |
 | Sich bei Anna melden | R1 | ✅ | — | geht nur an Anna |
+| Motion-Video aus einer öffentlichen Webseite (`motion_video`) | R1 | ✅ | Modell per Karte | Schreibt nur in den Chat. Das Modell hat keine Werkzeuge, das Filmdokument kein Netz. Ein Link aus einer Mail braucht eine Freigabe. |
 | Codeänderung vorschlagen | R1 | ✅ | — | schreibt nur in die eigene Datenbank; geschrieben wird erst nach Klick |
 | **E-Mail versenden** | R2 | ❌ | Dashboard **oder** Annas eindeutige Zustimmung im laufenden Zug | Raus ist raus, und der Absender ist Anna |
 | **SMS versenden** | R2 | ❌ | Dashboard | dito, unmittelbarer |

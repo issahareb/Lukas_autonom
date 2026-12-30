@@ -139,6 +139,11 @@ export function usesWorkBudget(source?: string, local?: LocalRoute): boolean {
   );
 }
 
+/** Every request needs a price known beforehand. Models without one stay out of such work. */
+export function needsKnownPrice(source: string): boolean {
+  return process.env.LUKAS_SPEND_ACCOUNT !== undefined || process.env.LUKAS_REQUIRE_MODEL_BUDGET === "true" || usesWorkBudget(source);
+}
+
 export function assertSpendingPolicy(
   source?: string,
   local?: LocalRoute,

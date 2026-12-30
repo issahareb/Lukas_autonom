@@ -9,6 +9,7 @@ import { libSelfImageMessages as localizedCopy } from "../locales/de";
  */
 import { profileField, voiceField, type ModelProfile, type ModelRoute, type ModelSource } from "./ai/model-router";
 import { connectedProvider } from "./model-catalog";
+import { fastServers } from "../../../../lib/lukas-core/src/model/fast-servers";
 
 const TASKS: Array<[ModelProfile, string]> = [
   ["fast", localizedCopy.tasksQuickAnswers], ["general", "Allgemein"], ["reasoning", "Denken & Planen"],
@@ -44,6 +45,8 @@ export function selfImage(current?: Pick<ModelRoute, "provider" | "model" | "pro
   }).join("; ") + `; Stimme/Politur: ${voiceField().spec}.`);
   const providerValue = connectedProvider();
   lines.push(localizedCopy.selfImageConnectedVendorsIfOneModel(`${providerValue.length ? providerValue.join(", ") : "keiner"}`));
+  const own = fastServers().filter((server) => server.models.length);
+  if (own.length) lines.push(localizedCopy.selfImageOwnServers(own.length, [...new Set(own.flatMap((server) => server.models.map((m) => m.id)))].slice(0, 6).join(", "), own.filter((server) => server.resting).length));
   lines.push(localizedCopy.selfImageChangeChoiceDashboardUnderSettings);
   const commit = (process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.SOURCE_COMMIT ?? process.env.GIT_COMMIT ?? "").slice(0, 7);
   const host = process.env.RAILWAY_SERVICE_NAME ? `Railway (Dienst ${process.env.RAILWAY_SERVICE_NAME})` : process.env.RAILWAY_ENVIRONMENT ? "Railway" : "eigener Server";

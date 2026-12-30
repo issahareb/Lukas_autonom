@@ -18,8 +18,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # Keep both database engines and the browser suite on slower hosted runners.
-    timeout-minutes: 30
+    # Both database engines and the browser suite take 20 to 25 minutes. A slow package server adds up to ten.
+    timeout-minutes: 40
 
     # Exercise migrations against a real PostgreSQL server.
     services:
@@ -220,7 +220,7 @@ jobs:
           command -v ffmpeg
           command -v ffprobe
           LUKAS_TEST_VIDEO=1 node artifacts/api-server/bench/regression/attachment-scope.mjs
-          FFMPEG_BIN="$(command -v ffmpeg)" LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs scripts/video-modes.test.mjs scripts/attachment-video.test.mjs scripts/media-capacity.test.mjs
+          FFMPEG_BIN="$(command -v ffmpeg)" LUKAS_TEST_VIDEO=1 node --import tsx --test scripts/video.test.mjs scripts/video-modes.test.mjs scripts/attachment-video.test.mjs scripts/media-capacity.test.mjs scripts/motion-cut.test.mjs
           node --import tsx --test artifacts/api-server/bench/regression/media-export.test.mjs
           node artifacts/api-server/bench/regression/media-export-sql.mjs
           node artifacts/api-server/bench/regression/workspace-evidence.mjs
@@ -270,6 +270,16 @@ jobs:
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-setup-sql.mjs
+
+      - name: Connected websites and questions about notices on PostgreSQL
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-connected-websites-sql.mjs
+
+      - name: Usage card on PostgreSQL
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-usage-card-sql.mjs
 
       - name: Daily reports and fact checks on PostgreSQL
         env:
@@ -381,7 +391,7 @@ jobs:
         working-directory: services/browser
         run: |
           npm ci --ignore-scripts --no-audit
-          node --test --test-concurrency=1 test.mjs wallet-security.test.mjs wallet-guards.test.mjs
+          node --test --test-concurrency=1 test.mjs film.test.mjs wallet-security.test.mjs wallet-guards.test.mjs
 
       - name: Local reviewer demo with real policy and synthetic checkout
         run: node --test scripts/approval-demo/demo.test.mjs
@@ -401,6 +411,9 @@ jobs:
 
       - name: Visitor widget and local installation preview in Chromium
         run: node --test artifacts/api-server/scripts/check-widget-browser.mjs
+
+      - name: Visit counting script for connected websites in Chromium
+        run: node --test artifacts/api-server/scripts/check-visits-browser.mjs
 
       - name: Mobile dashboard workflows with local API fixtures
         run: node artifacts/lukas-ui/scripts/check-browser-flows.mjs

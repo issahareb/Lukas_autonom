@@ -29,6 +29,7 @@ import Approvals from "@/pages/approvals";
 import Proposals from "@/pages/proposals";
 import Notifications from "@/pages/notifications";
 import Metrics from "@/pages/metrics";
+import Websites from "@/pages/websites";
 import Wallet from "@/pages/wallet";
 import Skills from "@/pages/skills";
 import CompanyKnowledge from "@/pages/company-knowledge";
@@ -92,6 +93,7 @@ function Router() {
         <Route path="/telefon" component={Phone} />
         <Route path="/telefonanfragen" component={CallEnquiries} />
         <Route path="/kennzahlen" component={Metrics} />
+        <Route path="/websites" component={Websites} />
         <Route path="/wallet" component={Wallet} />
         <Route path="/zugaenge"><Redirect to="/wallet" replace /></Route>
         <Route path="/skills" component={Skills} />

@@ -1,22 +1,68 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesWebsiteAnalyticsMessages as localizedCopy } from "../locales/de";
-import { Router } from 'express';
+import { Router, text, type NextFunction, type Request, type Response } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { EventEmitter } from 'node:events';
 import { pool } from '@workspace/db';
 import { sameToken } from '../middlewares/safeguards';
+import { clientIp } from '../lib/client-ip';
 import { websiteBatch } from '../lib/website-event-schema';
-import { WEBSITE_ANALYTICS_PREFIX, WEBSITE_SUMMARY_SELECT } from '../lib/website-metrics';
+import { websiteBreakdown, BREAKDOWN_DAYS } from '../lib/website-breakdown';
+import { connectWebsite, connectedWebsites, disconnectWebsite, lastEvents, originBelongs, sendsEventsHere, websiteByKey, websiteDomain } from '../lib/connected-websites';
 import { writeTokenFor, websiteList, ownWebsites, readExternalAnalytics } from '../lib/websites';
+import { libWebsitesMessages as websitesCopy } from '../locales/de';
+import { libWebsitesMessages as websitesEnglish } from '../locales/en';
 
 const router=Router(), changes=new EventEmitter();changes.setMaxListeners(100);
 let retentionAt=0;
-router.post("/public/website-events",async(req,res)=>{
-  const parsed=websiteBatch.safeParse(req.body);
+
+/*
+ * Numbers from connected websites come straight from visitors' browsers. Their key is public, so
+ * these limits keep a loop or a stranger from filling the database.
+ */
+const DAILY_EVENTS=50_000;
+const today=new Map<string,{day:string;n:number}>();
+function withinDailyLimit(site:string,events:number){
+  const day=new Date().toISOString().slice(0,10),known=today.get(site);
+  const n=(known?.day===day?known.n:0)+events;
+  if(n>DAILY_EVENTS)return false;
+  today.set(site,{day,n});return true;
+}
+
+function parseEvents(req:Request,res:Response,next:NextFunction){
+  if(typeof req.body==='string')try{req.body=JSON.parse(req.body)}catch{return void res.status(400).json({error:'Invalid events'})}
+  next();
+}
+const publicKey=(body:unknown)=>body&&typeof body==='object'?(body as {key?:unknown}).key:undefined;
+// A website's own server reports many visitors from one address and shows its secret token instead.
+const browserLimit=rateLimit({
+  windowMs:60_000,limit:120,keyGenerator:clientIp,skip:req=>publicKey(req.body)===undefined,
+  standardHeaders:'draft-7',legacyHeaders:false,handler:(_req,res)=>{res.status(429).end()},
+});
+
+// text/plain needs no separate permission request from the browser and still arrives when a page closes.
+router.post("/public/website-events",text({type:'text/plain',limit:'48kb'}),parseEvents,browserLimit,async(req,res)=>{
+  let body:unknown=req.body;
+  const key=publicKey(body);
+  let connected:string|undefined;
+  if(key!==undefined){
+    try{
+      const website=await websiteByKey(key);
+      if(!website||!originBelongs(req.get('origin'),website.domain))return void res.status(403).end();
+      connected=website.domain;
+      body={...(body as object),site:connected};
+    }catch{return void res.status(503).json({error:'Storage unavailable'})}
+  }
+  const parsed=websiteBatch.safeParse(body);
   if(!parsed.success)return void res.status(400).json({error:'Invalid events'});
-  const b=parsed.data, expected=writeTokenFor(b.site);
-  if(!expected||!sameToken(req.get('x-activity-token'),expected))return void res.status(401).end();
+  const b=parsed.data;
+  if(!connected){
+    const expected=writeTokenFor(b.site);
+    if(!expected||!sameToken(req.get('x-activity-token'),expected))return void res.status(401).end();
+  }
   if(b.events.some(e=>e.at<Date.now()-86400000||e.at>Date.now()+60000))return void res.status(400).end();
+  if(connected&&!withinDailyLimit(connected,b.events.length))return void res.status(429).end();
   try{
     const values:unknown[]=[];
     const rows=b.events.map(e=>{const n=values.length;values.push(b.site,e.id,b.session,b.page,b.path,e.event,new Date(e.at),JSON.stringify(e.data));return '('+Array.from({length:8},(_,i)=>'$'+(n+i+1)).join(',')+')'});
@@ -34,7 +80,38 @@ router.get("/lukas/websites/stream",(req,res)=>{
   req.on('close',()=>{clearInterval(timer);changes.off('change',send)});
 });
 
-router.get("/lukas/websites",(_req,res)=>{res.set('Cache-Control','no-store');res.json({websites:websiteList()})});
+const copyFor=(req:Request)=>req.body?.sprache==='en'||(req.body?.sprache===undefined&&req.acceptsLanguages('de','en')==='en')?websitesEnglish:websitesCopy;
+router.get("/lukas/websites",async(_req,res)=>{
+  res.set('Cache-Control','no-store');
+  try{
+    const connected=await connectedWebsites();
+    const own=[...ownWebsites().map(w=>w.domain),...connected.map(w=>w.domain)];
+    const last=await lastEvents(own);
+    const all=[...websiteList(),...connected.map(w=>({domain:w.domain,art:'eigen' as const,id:w.id,schluessel:w.key}))];
+    res.json({websites:all.map(w=>({...w,...(w.art==='eigen'?{letzteDaten:last.get(w.domain)?.toISOString()??null}:{})}))});
+  }catch{
+    // The websites from the host's settings are known without the database.
+    res.json({websites:websiteList()});
+  }
+});
+router.post("/lukas/websites",async(req:Request,res:Response)=>{
+  const copy=copyFor(req),domain=websiteDomain(req.body?.domain);
+  if(!domain)return void res.status(400).json({error:copy.invalidDomain});
+  try{
+    const added=await connectWebsite(domain);
+    if(added==='known')return void res.status(409).json({error:copy.alreadyConnected});
+    if(added==='full')return void res.status(409).json({error:copy.tooMany});
+    res.status(201).json({domain:added.domain,art:'eigen',id:added.id,schluessel:added.key,letzteDaten:null});
+  }catch{res.status(503).json({error:copy.notStored})}
+});
+router.delete("/lukas/websites/:id",async(req,res)=>{
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<1||id>2147483647)return void res.status(400).end();
+  try{
+    if(!await disconnectWebsite(id))return void res.status(404).json({error:copyFor(req).notFound});
+    res.status(204).end();
+  }catch{res.status(503).json({error:copyFor(req).notStored})}
+});
 
 router.get("/lukas/websites/extern/analytics",async(req,res)=>{
   const days=Number(req.query.days||30);
@@ -43,25 +120,12 @@ router.get("/lukas/websites/extern/analytics",async(req,res)=>{
 });
 
 router.get("/lukas/websites/analytics",async(req,res)=>{
-  const site=String(req.query.site||ownWebsites()[0]?.domain||''),days=Number(req.query.days||7);
-  if(!ownWebsites().some(w=>w.domain===site)||![1,7,30,90].includes(days))return void res.status(400).end();
-  const prefix=WEBSITE_ANALYTICS_PREFIX;
-  const query=async(sql:string)=>(await pool.query(prefix+sql,[site,days])).rows;
+  const days=Number(req.query.days||7);
   res.set('Cache-Control','no-store');
   try{
-    const [summary,pages,clicks,sections,scroll,forms,recent,devices,referrers,exits]=await Promise.all([
-      query(WEBSITE_SUMMARY_SELECT),
-      query(`SELECT path,count(*) views,count(DISTINCT session) visits FROM e WHERE event='page_view' GROUP BY path ORDER BY views DESC LIMIT 100`),
-      query(`SELECT path,data->>'section' section,data->>'target' target,data->>'destination' destination,count(*) clicks,count(DISTINCT session) visits FROM e WHERE event='click' GROUP BY 1,2,3,4 ORDER BY clicks DESC LIMIT 150`),
-      query(`SELECT path,data->>'section' section,count(DISTINCT page) FILTER(WHERE event='section_view') views,coalesce(sum((data->>'seconds')::float) FILTER(WHERE event='section_time'),0) seconds FROM e WHERE event IN ('section_view','section_time') GROUP BY 1,2 ORDER BY seconds DESC LIMIT 150`),
-      query(`SELECT path,data->>'section' section,floor((data->>'depth')::float/5)*5 depth,count(*) stops,count(DISTINCT page) pages FROM e WHERE event='scroll_stop' GROUP BY 1,2,3 ORDER BY stops DESC LIMIT 150`),
-      query(`, f AS (SELECT session,path,data->>'target' target,data->>'form' form,bool_or(event='form_start') started,bool_or(event='form_success') success,count(*) FILTER(WHERE event='form_attempt') attempts,count(*) FILTER(WHERE event IN ('form_error','form_invalid')) errors,(array_agg(data->>'field' ORDER BY occurred_at DESC,(data->>'order')::int DESC) FILTER(WHERE coalesce(data->>'field','')<>''))[1] field FROM e WHERE event LIKE 'form_%' GROUP BY 1,2,3,4), last_seen AS (SELECT session,max(received_at) at FROM e GROUP BY session) SELECT f.path,f.target,count(*) FILTER(WHERE started) starts,sum(attempts) attempts,count(*) FILTER(WHERE success) successes,sum(errors) errors,count(*) FILTER(WHERE started AND NOT success AND at<now()-interval '30 minutes') abandoned,count(*) FILTER(WHERE started AND NOT success AND at>=now()-interval '30 minutes') pending,array_agg(field) FILTER(WHERE started AND NOT success AND at<now()-interval '30 minutes') fields FROM f JOIN last_seen USING(session) GROUP BY 1,2 ORDER BY starts DESC`),
-      query(`SELECT event,path,occurred_at at,left(session,8) visit,data FROM e WHERE event NOT IN ('engagement','section_time') ORDER BY occurred_at DESC,(data->>'order')::int DESC LIMIT 80`),
-      query(`SELECT data->>'device' device,count(DISTINCT session) visits FROM e WHERE event='page_view' GROUP BY 1 ORDER BY visits DESC`),
-      query(`SELECT coalesce(nullif(data->>'referrer',''),'Direkt / unbekannt') referrer,count(DISTINCT session) visits FROM e WHERE event='page_view' GROUP BY 1 ORDER BY visits DESC LIMIT 50`),
-      query(`, last_seen AS (SELECT session,max(received_at) at FROM e GROUP BY session), last_page AS (SELECT DISTINCT ON (session) session,path,data FROM e WHERE event IN ('page_exit','engagement') ORDER BY session,occurred_at DESC,(data->>'order')::int DESC) SELECT path,data->>'section' section,count(*) exits,avg(coalesce((data->>'currentDepth')::float,(data->>'depth')::float)) depth FROM last_page JOIN last_seen USING(session) WHERE at<now()-interval '30 minutes' GROUP BY 1,2 ORDER BY exits DESC LIMIT 100`)
-    ]);
-    res.json({site,days,fetchedAt:new Date().toISOString(),summary:summary[0],pages,clicks,sections,scroll,forms,recent,devices,referrers,exits});
+    const site=String(req.query.site||ownWebsites()[0]?.domain||'');
+    if(!BREAKDOWN_DAYS.includes(days)||!await sendsEventsHere(site))return void res.status(400).end();
+    res.json(await websiteBreakdown(site,days));
   }catch{res.status(503).json({error:'Analytics unavailable'})}
 });
 export default router;

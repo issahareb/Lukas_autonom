@@ -9,9 +9,9 @@ import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 import { ArrowUpRight, BookOpen, Brain, CalendarClock, ChevronDown } from "lucide-react";
 import { motion, type Variants } from "framer-motion";
-import { AnimatedNumber as NumberValue, short } from "@/components/number";
-import { HistoryLine } from "@/components/history-line";
-import { usePhoneStatus, useUsageStatus, useWebsiteStatus } from "@/hooks/use-cockpit";
+import { AnimatedNumber as NumberValue } from "@/components/number";
+import { TodayPanel } from "@/components/usage-card";
+import { usePhoneStatus, useWebsiteStatus } from "@/hooks/use-cockpit";
 import { useSetup } from "@/components/setup-gate";
 import { StartComposer } from "@/components/start-composer";
 import { PromptSuggestions } from "@/components/prompt-suggestions";
@@ -21,7 +21,7 @@ import { useMoney, useWorkBudget, type WorkBudgetAnswer } from "@/components/wor
 import { useVoiceSession } from "@/hooks/use-voice-session";
 import "./dashboard.css";
 import { HomeWidgets } from "@/components/home-widgets";
-import { queueChat, readHandoff, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
+import { queueChat, queueFiles, readHandoff, readHomeDraft, saveHomeDraft } from '@/lib/chat-draft';
 
 function gruss(name: string | null | undefined, now = new Date()) {
   const hourValue = Number(now.toLocaleString("de-DE", { hour: "numeric", hour12: false, timeZone: "Europe/Berlin" }));
@@ -50,7 +50,6 @@ export default function Dashboard() {
   const phone = usePhoneStatus();
   const website = useWebsiteStatus();
   const setup = useSetup();
-  const usage = useUsageStatus();
   const budget = useWorkBudget().data;
   // The card and its count must refer to the same successful inbox response.
   const [pendingCount, setPendingCount] = useState<number | null>(null);
@@ -120,7 +119,7 @@ export default function Dashboard() {
           <p className="start-gruss">{gruss(setup.stand?.profil?.name)}</p>
           <h1>{language.aktiv ? t("I’m all ears.") : <>{t("What shall we work on today")}?</>}</h1>
           <StartComposer value={text} onChange={setText} onSend={send} voice={language} field={field}
-            onAttach={() => { handOver('draft', text); navigate('/chat'); }} />
+            onAttach={files => { queueFiles(files); handOver('draft', text); navigate('/chat'); }} />
           <p className="home-voice-state" aria-live="polite">{voiceText}</p>
           <PromptSuggestions onFill={fill} hidden={!!text || language.aktiv || language.status === "verbindet"}>
             <button type="button" onClick={showDay}><CalendarClock size={16} aria-hidden="true" />{t("Show my day")}</button>
@@ -181,27 +180,17 @@ export default function Dashboard() {
             </motion.button>
           ),
           website: (
-            <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/kennzahlen")}>
+            <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/websites")}>
               <span className="kachel-kopf">
                 <span className="kachel-titel">{website?.domain ?? "Website"}</span>
                 {website && website.aktiv > 0 && <span className="kachel-live"><i aria-hidden="true" />live</span>}
                 <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
               </span>
               <span className="kachel-wert">{website ? <NumberValue wert={website.aktiv} /> : "–"}</span>
-              <span className="kachel-text">{website ? t("on the site now · {v1} visits in 7 days", { v1: website.besuche.toLocaleString(locale) }) : t("No website connected yet")}</span>
+              <span className="kachel-text">{website ? t("on the site now · {v1} visits in 7 days", { v1: website.besuche.toLocaleString(locale) }) : t("Connect your website")}</span>
             </motion.button>
           ),
-          usage: (
-            <motion.button variants={cocket} type="button" className="kachel kachel--zahl" onClick={opening("/kennzahlen")}>
-              <span className="kachel-kopf">
-                <span className="kachel-titel">{t("Usage today")}</span>
-                <ArrowUpRight size={17} aria-hidden="true" className="kachel-pfeil" />
-              </span>
-              <span className="kachel-wert">{usage ? <NumberValue wert={usage.heute} format={short} /> : "–"}</span>
-              <span className="kachel-text">{usage ? t("tokens · {v1} model calls", { v1: usage.aufrufeHeute.toLocaleString(locale) }) : t("Usage unavailable")}</span>
-              {usage && <HistoryLine werte={usage.verlauf} className="kachel-linie" label={t("Tokens in the last 14 days")} />}
-            </motion.button>
-          ),
+          usage: <TodayPanel onMore={opening("/kennzahlen")} />,
           goals: (
             <motion.section variants={cocket} className="kachel kachel--ziele" aria-labelledby="k-ziele">
               <header className="kachel-kopf">

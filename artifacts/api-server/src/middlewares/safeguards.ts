@@ -149,10 +149,10 @@ const CSP = [
 ].join("; ");
 
 /*
- * The widget and its demo page are left out: they are embedded in foreign sites, and there the
- * foreign side's CSP applies anyway.
+ * The widget, its demo page and the visit counter are left out: they are embedded in foreign sites,
+ * and there the foreign side's CSP applies anyway.
  */
-const withoutCsp = (pathValue: string) => pathValue === "/widget.js" || pathValue.startsWith("/embed-demo");
+const withoutCsp = (pathValue: string) => pathValue === "/widget.js" || pathValue === "/lukas-visits.js" || pathValue.startsWith("/embed-demo");
 
 export function securityHeaders(req: Request, res: Response, next: NextFunction): void {
   /*

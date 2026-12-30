@@ -23,7 +23,8 @@ import { ensureResultReader } from "./result-reader";
 import { revokeWorkspaceEvidence } from "./workspace-evidence";
 import { revokeToolResults } from "./ai/result-store";
 import { ContextController, roundContextSignals } from "@workspace/lukas-core/model/context-tier";
-import { escalatedRoute } from "../../../../lib/lukas-core/src/model/escalation";
+import { escalatedRoute, ModelSteps } from "../../../../lib/lukas-core/src/model/escalation";
+import { quickTask } from "./ai/quick-task";
 import { feelTool } from "./emotion-engine";
 import { logger } from "./logger";
 import { errorText, diagnoseNetwork } from "./error-message";
@@ -197,8 +198,10 @@ export async function runLukasTurn(opts: {
   const context = new ContextController();
   let windowFull = false;
   let finalAnswerReceived = false;
+  const steps = new ModelSteps();
+  const source = opts.quelle ?? "sonstige";
   const rounds = agentRounds(loop, async (i) => {
-    const route = fixedRoute ?? (opts.profil
+    const { route, difficulty } = steps.next((stuck) => fixedRoute ?? (opts.profil
       ? { ...directRoute(opts.profil), profile: opts.profil }
       : routeLukasModel({
           userText: routingTask,
@@ -206,7 +209,9 @@ export async function runLukasTurn(opts: {
           hasAttachments,
           usedTools,
           iteration: i,
-        }));
+          stuck,
+          quick: quickTask(source, String(opts.conversationId ?? "")),
+        })), { fehlrunden: failedRounds, runde: i });
     // Leave budget consciously open — see callOpenAI : for reasoning models
     // Thinking and answering share the same max_output_tokens.
     // The shared model client compacts the filtered transcript exactly once.
@@ -217,7 +222,7 @@ export async function runLukasTurn(opts: {
     }
 
     // Heavy task -> Premium model (never with a fixed profile).
-    const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, { fehlrunden: failedRounds, runde: i }, opts.quelle ?? "sonstige");
+    const premium = fixedRoute || opts.profil ? null : escalatedRoute(route, difficulty, source);
     if (premium) logger.info({ runde: i, auf: `${premium.provider}:${premium.model}`, grund: premium.reason }, "Escalation to premium model");
     return callLukasModel({
       quelle: opts.quelle ?? "sonstige",

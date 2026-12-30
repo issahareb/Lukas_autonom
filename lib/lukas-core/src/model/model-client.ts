@@ -16,6 +16,7 @@ import { fitContextWithStats, moveDynamicContextAfterHistory } from "./context-w
 import type { ContextSetting } from "./context-tier";
 import type { ModelRoute } from "./model-router";
 import { isOpenRouterApi, fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
+import { fastServerFailed, fastServerKey, fastServerPatience, fastServerWorked } from "./fast-servers";
 import { compactToolResults } from "./compact";
 import { messageTextChars } from "./context-facts.ts";
 import { restrictedView } from "./result-store.ts";
@@ -29,7 +30,7 @@ import { estimateTokens, reserveWork, type WorkCharge } from "../usage/work-budg
 import type { HoldReceipt } from "../usage/hold-receipt.ts";
 import { requestIdFrom, safeRequestId } from "../usage/reconcile.ts";
 import { missingUsageHook, dailyBudgetHooks } from "../hooks";
-import { readAnthropicStream, readChatStream, safe, type OnDelta } from "./stream";
+import { readAnthropicStream, readChatStream, safe, withoutThinking, type OnDelta } from "./stream";
 
 export type LukasToolCall = {
   id: string;
@@ -78,6 +79,8 @@ type CallInput = {
   providerKey?: string;
   /** Strict separation of providers, especially for on-premises customers. */
   allowFallback?: boolean;
+  /** Set by callLukasModel: another model stands ready, so an own server has to answer in time. */
+  hurry?: boolean;
   dataCategory?: "enterprise" | "enterprise-review" | "reflexion";
   quelle?: UsageSource;
   route: ModelRoute;
@@ -890,12 +893,13 @@ async function callAnthropic(input: CallInput): Promise<LukasModelResult> {
  * servers don't have one, and sending an empty authorization header makes some people stumble.
  */
 async function callLocal(input: CallInput): Promise<LukasModelResult> {
-  const base = localBaseUrl();
+  const own = input.route.base;
+  const base = own ?? localBaseUrl();
   if (!base) throw new Error(localizedCopy.callLocalLukasLocalBaseUrlNot);
 
   checkRoute(input.route, input.dataCategory ?? input.quelle ?? "sonstige", base);
   const url = `${base.replace(/\/+$/, "")}/chat/completions`;
-  const key = localApiKey();
+  const key = own ? fastServerKey(own) : localApiKey();
   assertSpendingPolicy(input.quelle, {model:input.route.model,base,key}, !!(input.attemptLimit || input.workCharge));
 
   const body: any = {
@@ -914,6 +918,11 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
   observeRequestFrame(String(body.model), (body.reasoning as {effort?: string} | undefined)?.effort);
   if (input.tools?.length) body.tools = input.tools;
 
+  const limit = modelRequestSignal(input, requestTimeout(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000)));
+  // Somebody waits, and another model stands ready: an own server has to show a first sign in time.
+  const late = own && input.hurry ? new AbortController() : undefined;
+  const timer = late && setTimeout(() => late.abort(new Error(localizedCopy.fastServerTooSlow)), fastServerPatience(Boolean(input.onDelta)));
+  timer?.unref();
   const response = await fetch(url, {
     redirect: "error",
     method: "POST",
@@ -922,16 +931,17 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
       ...(key ? { Authorization: `Bearer ${key}` } : {}),
     },
     body: JSON.stringify(body),
-    signal: modelRequestSignal(input, requestTimeout(input, Number(process.env.LUKAS_LOCAL_TIMEOUT_MS ?? 300000))),
+    signal: late ? AbortSignal.any([limit, late.signal]) : limit,
   });
 
   recordProviderReceipt({ requestId: requestIdFrom(response.headers) });
   recordHttpStatus(response.status);
   let data: any;
   if (input.onDelta && response.ok) {
-    data = chatStreamAlsAnswer(await readChatStream(response.body, safe(input.onDelta)));
+    data = chatStreamAlsAnswer(await readChatStream(response.body, safe(input.onDelta), () => clearTimeout(timer)));
   } else {
     const raw = await response.text();
+    clearTimeout(timer);
     if (!response.ok) {
       if (containsMedia(input.messages) && isUnsupportedMediaError(raw)) throw new MediaError();
       // Some local servers lack streaming support. Replaying a rejected
@@ -964,7 +974,7 @@ async function callLocal(input: CallInput): Promise<LukasModelResult> {
 
   const reasoningPath = choice?.message?.reasoning_details;
   return recordContinuation({
-    content: String(choice?.message?.content ?? ""),
+    content: withoutThinking(String(choice?.message?.content ?? "")),
     toolCalls,
     finishReason: String(choice?.finish_reason ?? "stop"),
     route: input.route,
@@ -1088,16 +1098,21 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   // The error of the actual model counts: then only the replacement (for example, because it is not
   // set up), otherwise the cause is hidden.
   let primaryError: unknown;
+  const mainRoute = routes.find((route) => !route.base) ?? input.route;
   let attempts = 0;
   // If the caller himself sets a limit, it remains (no lookup).
   const ownLimit = positiveInteger(input.maxTokens) ?? positiveInteger(process.env.LUKAS_MAX_OUTPUT_TOKENS);
   const retryCap = process.env.LUKAS_MAX_OUTPUT_TOKENS_NACHSCHLAG?.trim();
-  for (const route of routes) {
+  for (const [index, route] of routes.entries()) {
     input.signal?.throwIfAborted();
-    checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? localBaseUrl() : undefined);
-    if (!input.providerKey && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
+    const base = route.base ?? localBaseUrl();
+    checkRoute(route, input.dataCategory ?? input.quelle ?? "sonstige", route.provider === "local" ? base : undefined);
+    if (!input.providerKey && !route.base && (!providerAvailable(route.provider) || isModelBroken(route.model, route.provider))) continue;
+    // An own server gets one try. Whatever goes wrong there, the next model answers.
+    const oneTry = !!route.base && index < routes.length - 1;
+    if (oneTry && route.context && estimateTokens({ messages, tools: input.tools }) * 0.6 + 1_000 > route.context) continue;
     const local = route.provider === "local" ?
-      {model:route.model,base:localBaseUrl(),key:localApiKey() ?? input.providerKey} : undefined;
+      {model:route.model,base,key:route.base ? fastServerKey(route.base) : localApiKey() ?? input.providerKey} : undefined;
     const fromWorkBudget = !input.attemptLimit && usesWorkBudget(input.quelle, local);
     assertSpendingPolicy(input.quelle, local, !!input.attemptLimit || fromWorkBudget);
     // A replacement model starts from the beginning: the displayed partial text is discarded.
@@ -1106,7 +1121,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       safe(input.onDelta)({ art: "neu" });
     }
     const declared = usesIdleTools({ ...input, route }) ? idleTools : input.tools;
-    const prepared: CallInput = { ...input, route, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
+    const prepared: CallInput = { ...input, route, hurry: oneTry, messages: route.provider === "anthropic" ? messages : route.provider === "openai" ? end : clean };
     if (input.videoReview) {
       const transmitted = reviewParts(prepared.messages, input.videoReview);
       if (matched.weggelassen || transmitted.length !== sourceMedia.length ||
@@ -1147,9 +1162,9 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         : await callOpenAI(p));
     const previous = outputLimit(prepared);
     const increased = extensionLimit(previous);
-    const canRetry = !input.videoReview && !input.attemptLimit && !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
+    const canRetry = !oneTry && !input.videoReview && !input.attemptLimit && !ownLimit && !positiveInteger(process.env["LUKAS_MAX_OUTPUT_TOKENS_" + route.profile.toUpperCase()])
       && (!retryCap || positiveInteger(retryCap) !== undefined) && increased > previous;
-    const canAskAgain = !input.videoReview && !input.attemptLimit;
+    const canAskAgain = !oneTry && !input.videoReview && !input.attemptLimit;
     let retrying = false;
     try {
       let result: LukasModelResult | undefined;
@@ -1157,7 +1172,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       try {
         result = await calls(prepared, route !== input.route ? "fallback" : !input.tools?.length ? "antwort" : input.messages.some(m => m.role === "tool") ? "werkzeugfortsetzung" : "start");
       } catch (err) {
-        if (err instanceof StreamingUnsupported && prepared.onDelta && !input.attemptLimit) {
+        if (err instanceof StreamingUnsupported && prepared.onDelta && !input.attemptLimit && !oneTry) {
           // A protocol rejection is still an attempted request. Retry once
           // only after acquiring a new hold, with a separate usage record.
           retrying = true;
@@ -1200,6 +1215,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
         result = await calls({ ...prepared, maxTokens: increased }, "nachschlag");
         input.signal?.throwIfAborted();
       }
+      if (oneTry && (isEmptyAnswer(result) || isTruncated(result))) throw new Error(localizedCopy.fastServerNoUsableAnswer);
+      if (route.base) fastServerWorked(route.base);
       if (result.toolCalls.length && (isTruncated(result) || result.finishReason === "incomplete" || result.finishReason === "content_filter")) {
         throw new TruncatedOutputError(localizedCopy.callLukasModelIncompleteToolCallDiscarded);
       }
@@ -1211,7 +1228,7 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       return result;
     } catch (err) {
       if (media.hasMedia && isUnsupportedMediaError(err)) throw new MediaError();
-      if (retrying || err instanceof TruncatedOutputError) throw err;
+      if (retrying || (err instanceof TruncatedOutputError && !oneTry)) throw err;
       // Cancellation must never trigger another paid provider request.
       input.signal?.throwIfAborted();
       if (err instanceof Error && err.name === "AbortError") throw err;
@@ -1219,9 +1236,10 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       // Keep that text out of shared logs and global model health state.
       if (input.attemptLimit || input.videoReview) throw new Error("Scoped provider request failed");
       lastError = err;
-      if (route === input.route) primaryError = err;
+      if (route === mainRoute) primaryError = err;
       const unavailable = isModelUnavailable(err);
-      if (unavailable) markModelBroken(route, err);
+      if (route.base) fastServerFailed(route.base, route.model, err);
+      else if (unavailable) markModelBroken(route, err);
       logger.warn({ err, ...route }, "Lukas provider call failed");
       // Auth/budget/rate limit/payload error does not solve a model change.
       if (route.provider === "openai" && !unavailable) throw primaryError ?? err;

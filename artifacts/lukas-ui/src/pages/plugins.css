@@ -114,7 +114,8 @@
 .plugin-window[open] { display: flex; flex-direction: column; animation: plugin-open 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .plugin-window::backdrop { background: #13170c59; backdrop-filter: blur(3px); }
 @keyframes plugin-open { from { opacity: 0; transform: translateY(14px) scale(0.985); } }
-.plugin-window-inner { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 22px 24px 24px; display: grid; gap: 22px; align-content: start; }
+/* Safari gives "flex: 1" no height inside a window that sizes itself: only the padding was left. */
+.plugin-window-inner { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 22px 24px 24px; display: grid; gap: 22px; align-content: start; }
 .plugin-window header { display: flex; align-items: flex-start; gap: 14px; }
 .plugin-window header > div { flex: 1; min-width: 0; }
 .plugin-window header .plugin-icon { width: 52px; height: 52px; border-radius: 15px; font-size: 23px; }

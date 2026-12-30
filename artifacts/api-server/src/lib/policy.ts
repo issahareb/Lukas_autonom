@@ -53,6 +53,9 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // Looking at a page remains readable even if a browser is in between, running in its own container
   // without access to the host.
   browse_page: "R0",
+  // Reads a public website and stores a film in the chat. Nothing is published, and the model needs
+  // the operator's click on its own card.
+  motion_video: "R1",
 
   // Persistent sessions can submit forms, attach files or change an account.
   // Approve one exact plan. Public read-only browsing uses browse_page.
@@ -122,6 +125,8 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   read_usage: "R0",
   lese_anfragen: "R0",
   lese_website_kennzahlen: "R0",
+  website_diagnose: "R0",
+  lese_meldungen: "R0",
 
   // Applying a saved proposal requires a separate dashboard decision.
   read_code_proposal: "R0",
@@ -151,7 +156,7 @@ function classifiedTool(name: string, input: Record<string, unknown>, connector?
 }
 
 const OUTBOUND_TOOLS = new Set([
-  "email_send", "send_sms", "ruf_an", "plane_rueckruf", "browser_do", "browse_page",
+  "email_send", "send_sms", "ruf_an", "plane_rueckruf", "browser_do", "browse_page", "motion_video",
   "fetch_url", "web_search", "execute_command", "execute_on_host", "propose_code_change",
   "github_read_path", "github_search_code", "email_search", "mcp_call",
 ]);
@@ -356,7 +361,7 @@ export function escalate(
    * it even executes the scripts of the foreign site. Just checking fetch_url meant bypassing the
    * lock with the stronger tool – the mail link approval would have been worthless.
    */
-  const fetch = tool === "fetch_url" || tool === "browse_page";
+  const fetch = tool === "fetch_url" || tool === "browse_page" || tool === "motion_video";
   if (fetch && typeof input.url === "string" && isLinkFromEmail(input.url)) {
     logger.info({ tool }, "Link is from an email — approval required");
     return "R2";

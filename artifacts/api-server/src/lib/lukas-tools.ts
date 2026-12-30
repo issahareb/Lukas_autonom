@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { libLukasToolsMessages as localizedCopy } from "../locales/de";
+import { libLukasToolsMessages as localizedCopy, motionVideoMessages as motionCopy } from "../locales/de";
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { calendarRequest } from "./workspace-safety";
 import { checkSchedule, scheduleTool } from "./workspace-calendar";
@@ -118,7 +118,7 @@ async function getTradingStats(): Promise<string> {
 
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+type ToolContext = { /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
@@ -276,6 +276,14 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "lese_website_kennzahlen": {
       const { readWebsiteMetrics } = await import("./website-metrics");
       return await readWebsiteMetrics(input);
+    }
+    case "website_diagnose": {
+      const { diagnoseWebsite } = await import("./website-breakdown");
+      return await diagnoseWebsite(input);
+    }
+    case "lese_meldungen": {
+      const { readNotices } = await import("./read-notices");
+      return await readNotices(input);
     }
     case "lese_anfragen": {
       const { readEnquiries } = await import("./read-enquiries");
@@ -475,6 +483,9 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         typeof input.scrolls === "number" ? input.scrolls : 12,
         ctx.observeWeb,
       );
+    case "motion_video":
+      if (!ctx.motionVideo || !ctx.signal) return JSON.stringify({ ok: false, status: "failed", reason: motionCopy.onlyChat });
+      return await ctx.motionVideo(input, ctx.signal);
     case "web_search":
       return await webSearch(String(input.query), ctx.observeWeb);
     case "query_memory": {
@@ -792,6 +803,8 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   // Someone sits in front of this conversation, so a question can always become a card. In front, to keep the prefix stable.
   if (opts.interactive && names.length && !names.includes("frage_betreiber")) names.unshift("frage_betreiber");
   if (opts.interactive && names.includes("browser_do") && !names.includes("browser_uebergabe") && browserServiceConfigured()) names.push("browser_uebergabe");
+  // Nobody can allow the model in background work.
+  if (!opts.interactive && names.includes("motion_video")) names.splice(names.indexOf("motion_video"), 1);
   // Whoever fills in forms needs to know which sign-ins, cards and addresses there are.
   if (names.includes("browser_do") && !names.includes("wallet")) names.push("wallet");
   const byName = new Map(LUKAS_TOOLS.filter(t => t.type === "function").map(t => [t.function.name, t] as const));

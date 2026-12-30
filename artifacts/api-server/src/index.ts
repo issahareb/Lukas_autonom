@@ -10,6 +10,7 @@ import { lockAutoStart } from "./lib/emergency-stop-state";
 import { loadEmergencyStop, startEmergencyStopSync } from "./lib/emergency-stop";
 import { startInstanceBus, stopInstanceBus, backgroundHere, lukasRole } from "./lib/instance-bus";
 import { stopConversationWork } from "./lib/chat-work-state";
+import { decideFrontier } from "./lib/frontier-consent";
 import { markOrphanedActions } from "./lib/action-ledger";
 import { startUsageArchive, stopUsageArchive } from "./lib/usage-archive";
 import { startCallbacks, stopCallbacks } from "./lib/callbacks";
@@ -87,7 +88,7 @@ if (!isolatedWorker) await Promise.race([
 // Visitor chat: load the operator's published facts in the background, then every 15 minutes.
 if (!isolatedWorker) startPublicSources();
 // Other instances: Reload emergency stop immediately, apply stop a conversation here.
-startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: stopConversationWork });
+startInstanceBus({ notstopp: () => loadEmergencyStop(), stopp: stopConversationWork, frontier: decideFrontier });
 let sweepingActions = false;
 async function recoverActions() {
   if (sweepingActions) return;

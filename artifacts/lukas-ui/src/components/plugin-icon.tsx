@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { Globe, Mail, Phone, type LucideIcon } from "lucide-react";
+import { Clapperboard, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
 import { pluginMarks } from "@/lib/plugin-icons";
 
-const own: Record<string, LucideIcon> = { mail: Mail, phone: Phone, browser: Globe };
+const own: Record<string, LucideIcon> = { mail: Mail, phone: Phone, browser: Globe, motion: Clapperboard };
 
 /** The sign of a service: its own shape on a light tile, or its first letter. Decoration, the name stands next to it. */
 export function PluginIcon({ id, name }: { id: string; name: string }) {

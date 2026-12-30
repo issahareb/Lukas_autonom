@@ -410,7 +410,10 @@ fi
 
 # 2. Pin the requested revision.
 info "Resolving Git revision '$REF'" "Bestimme den Stand von '$REF'"
-COMMIT="$(curl -q -fsSL --max-time 30 --proto '=https' -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$REF" 2>/dev/null)" || COMMIT=""
+# A full commit needs no question. Without an account GitHub answers only 60 of them an hour for a whole network.
+if [[ "$REF" =~ ^[0-9a-f]{40}$ ]]; then COMMIT="$REF"; else
+  COMMIT="$(curl -q -fsSL --max-time 30 --proto '=https' -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$REF" 2>/dev/null)" || COMMIT=""
+fi
 [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "Could not resolve '$REF'. Check the Git ref and your connection to GitHub." "Stand '$REF' nicht gefunden (GitHub nicht erreichbar oder Name falsch)."
 SHORT_SHA="${COMMIT:0:7}"
 info "Installing commit $SHORT_SHA" "Installiere Commit $SHORT_SHA"

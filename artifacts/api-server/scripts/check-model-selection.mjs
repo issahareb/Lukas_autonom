@@ -179,7 +179,7 @@ try {
   const an = m.automatischeWahl([{ id: "openai", verbunden: false, modelle: [] }, ...kat("anthropic", [
     "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-6", "claude-3-5-sonnet-20241022",
   ])]);
-  equal("Auto Claude", [an.fast, an.general, an.reasoning], ["anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "anthropic:claude-opus-5-5"]);
+  equal("Auto Claude: Opus and Fable only with permission (check-frontier.mjs)", [an.fast, an.general, an.reasoning], ["anthropic:claude-haiku-5-5", "anthropic:claude-sonnet-5-5", "anthropic:claude-sonnet-5-5"]);
   const go = m.automatischeWahl(kat("google", ["gemini-3.1-pro", "gemini-3.1-flash", "gemini-3.1-flash-lite", "gemini-2.5-pro", "gemini-3.2-pro-preview"]));
   equal("Auto Gemini fast", go.fast, "google:gemini-3.1-flash");
   equal("Auto Gemini reasoning: stabil vor Vorschau", go.reasoning, "google:gemini-3.1-pro");

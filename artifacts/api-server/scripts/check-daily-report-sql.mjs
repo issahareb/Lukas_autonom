@@ -83,7 +83,7 @@ try {
   assert.match(text, /1 mit unklarem Ausgang/);
   assert.doesNotMatch(text, /gehört zum Vortag|gehört zum Folgetag/);
   assert.match(text, /FREIGABEN: 1 genutzt, 1 abgelehnt · jetzt offen 1/);
-  assert.match(text, /Website-Antworten 12 · Anrufe eingehend 2 · ausgehend 1 · Telefonanfragen 1/);
+  assert.match(text, /Antworten im Website-Chat 12 · Anrufe eingehend 2 · ausgehend 1 · Telefonanfragen 1/);
   assert.match(text, /Im Chat zurückgehalten 1 · nach dem Telefonat zu prüfen 1/);
   assert.match(text, /Am Telefon gesagt „Das kostet 800 Euro\.“ \(nicht belegt · 800\)/);
   assert.match(text, /MODELLAUFRUFE: 2 \(1\.500 Token rein, 300 raus\)/);
@@ -249,7 +249,7 @@ try {
   const full = await m.erstelleTagesbericht(TAG);
   if (!full.includes("Approvals") || !full.includes("1 successful") || !full.includes("1 uncertain")
       || !full.includes("1,500 input") || !full.includes("300 output")
-      || !full.includes("800 Euro") || !full.includes("12 website") || full.includes("Abandonment"))
+      || !full.includes("800 Euro") || !full.includes("12 website chat replies") || full.includes("Abandonment"))
     defects.push("untranslated totals");
   delete process.env.LUKAS_DAILY_REPORT_LANGUAGE;
   if (!englishId || !await m.markReportRead(englishId) || await m.markReportRead(englishId))

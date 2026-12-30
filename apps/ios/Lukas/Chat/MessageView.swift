@@ -1,0 +1,320 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import LukasKit
+import SwiftUI
+
+struct MessageView: View {
+    let chat: ChatModel
+    let message: Message
+    let open: (ChatFile) -> Void
+    let report: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        if message.role == .user {
+            QuestionBubble(text: message.content, files: chat.files(of: message), notice: message.noticeId == nil ? nil : .some(message.noticeSubject), service: chat.service, open: open)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                if let steps = message.steps, !steps.isEmpty { StepsView(entries: steps.map { $0.isThought ? .thought($0.result) : .step($0) }) }
+                if !message.content.isEmpty { MarkdownView(text: message.content).textSelection(.enabled) }
+                FilesView(files: chat.files(of: message), service: chat.service, open: open)
+                actions
+            }
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 4) {
+            action(copied ? "checkmark" : "doc.on.doc", t("Copy answer", "Antwort kopieren")) {
+                UIPasteboard.general.string = message.content
+                copied = true
+                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+            }
+            action(chat.ratings[message.id] == true ? "hand.thumbsup.fill" : "hand.thumbsup", t("Good answer", "Gute Antwort")) {
+                Task { _ = await chat.rate(message, good: true) }
+            }
+            action(chat.ratings[message.id] == false ? "hand.thumbsdown.fill" : "hand.thumbsdown", t("Report a bad answer", "Schlechte Antwort melden"), run: report)
+            Spacer()
+        }
+        .foregroundStyle(.muted)
+    }
+
+    private func action(_ symbol: String, _ label: String, run: @escaping () -> Void) -> some View {
+        Button(action: run) { Image(systemName: symbol).font(.subheadline).frame(width: 36, height: 36).contentShape(.rect) }
+            .buttonStyle(.plain).accessibilityLabel(label)
+    }
+}
+
+struct QuestionBubble: View {
+    let text: String
+    let files: [ChatFile]
+    /// Set when the message asks about a notice. The subject is gone when the notice is.
+    var notice: String??
+    let service: any LukasService
+    let open: (ChatFile) -> Void
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 8) {
+            if let notice { NoticeQuote(subject: notice) }
+            FilesView(files: files, service: service, open: open, alignment: .trailing)
+            if !text.isEmpty {
+                Text(text).textSelection(.enabled).foregroundStyle(.ink)
+                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .background(Color.limeSoft, in: .rect(cornerRadius: 22, style: .continuous))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.leading, 44)
+    }
+}
+
+struct NoticeQuote: View {
+    let subject: String?
+    var remove: (() -> Void)?
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: "tray").foregroundStyle(.olive)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(t("Question about", "Rückfrage zu")).font(.caption).foregroundStyle(.muted)
+                Text(subject ?? t("a notification that no longer exists", "einer Meldung, die es nicht mehr gibt")).font(.footnote.weight(.semibold)).lineLimit(2)
+            }
+            if let remove {
+                Spacer(minLength: 4)
+                Button(action: remove) { Image(systemName: "xmark").font(.footnote).frame(width: 32, height: 32) }
+                    .buttonStyle(.plain).foregroundStyle(.muted).accessibilityLabel(t("Ask without this notification", "Ohne diese Meldung fragen"))
+            }
+        }
+        .padding(.horizontal, 13).padding(.vertical, 8)
+        .background(Color.sunken, in: .rect(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// Pictures as pictures, everything else as a card with its name.
+struct FilesView: View {
+    let files: [ChatFile]
+    let service: any LukasService
+    let open: (ChatFile) -> Void
+    var alignment: HorizontalAlignment = .leading
+
+    var body: some View {
+        if !files.isEmpty {
+            VStack(alignment: alignment, spacing: 8) {
+                ForEach(files) { file in
+                    Button { open(file) } label: { FileTile(file: file, service: service) }
+                        .buttonStyle(.plain).accessibilityLabel(t("Open \(file.filename)", "\(file.filename) öffnen"))
+                }
+            }
+        }
+    }
+}
+
+struct FileTile: View {
+    let file: ChatFile
+    let service: any LukasService
+    var small = false
+    @State private var picture: UIImage?
+
+    var body: some View {
+        Group {
+            if file.isImage, let picture {
+                Image(uiImage: picture).resizable().aspectRatio(contentMode: small ? .fill : .fit)
+                    .frame(width: small ? 64 : nil, height: small ? 64 : nil)
+                    .frame(maxWidth: small ? 64 : 260, maxHeight: small ? 64 : 320)
+                    .clipShape(.rect(cornerRadius: small ? 14 : 20, style: .continuous))
+            } else {
+                HStack(spacing: 11) {
+                    Image(systemName: file.isVideo ? "film" : file.isImage ? "photo" : "doc.text").font(.title3).foregroundStyle(.olive)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(file.filename).font(.subheadline.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                        Text(Int64(file.sizeBytes).formatted(.byteCount(style: .file).locale(AppLanguage.locale))).font(.caption).foregroundStyle(.muted)
+                    }
+                }
+                .foregroundStyle(.ink)
+                .padding(.horizontal, 14).frame(height: 64)
+                .frame(maxWidth: small ? 210 : 280, alignment: .leading).fixedSize(horizontal: small, vertical: false)
+                .cardSurface(18)
+            }
+        }
+        .task(id: file.id) { if file.isImage { picture = await FileStore.shared.picture(file, from: service) } }
+    }
+}
+
+/// What Lukas did for an answer. Closed by default, every step can be read.
+struct StepsView: View {
+    let entries: [ChatTurn.Entry]
+    var isLive = false
+    @State private var isOpen = false
+
+    private var count: Int { entries.reduce(0) { if case .step = $1 { $0 + 1 } else { $0 } } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(.snappy) { isOpen.toggle() } } label: {
+                HStack(spacing: 7) {
+                    Text(title).font(.subheadline)
+                    Image(systemName: "chevron.right").font(.caption2.weight(.bold)).rotationEffect(.degrees(isOpen ? 90 : 0))
+                }
+                .foregroundStyle(.muted).frame(minHeight: 32).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityHint(isOpen ? t("Closes the steps", "Schließt die Schritte") : t("Shows the steps", "Zeigt die Schritte"))
+            if isOpen {
+                VStack(alignment: .leading, spacing: 13) {
+                    ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in EntryView(entry: entry) }
+                }
+                .padding(.leading, 14)
+                .overlay(alignment: .leading) { Capsule().fill(Color.line).frame(width: 2) }
+            }
+        }
+    }
+
+    private var title: String {
+        guard count > 0 else { return t("Thoughts", "Gedanken") }
+        return count == 1 ? t("1 step", "1 Schritt") : t("\(count) steps", "\(count) Schritte")
+    }
+}
+
+private struct EntryView: View {
+    let entry: ChatTurn.Entry
+    var body: some View {
+        switch entry {
+        case .thought(let text): Text(text).font(.footnote).foregroundStyle(.muted)
+        case .remark(let text): Text(text).font(.footnote).foregroundStyle(.ink)
+        case .step(let step):
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Image(systemName: step.ok ? ToolLabels.symbol(step.tool) : "pause.circle").font(.footnote).foregroundStyle(step.ok ? Color.olive : .warn).frame(width: 18)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(ToolLabels.label(step.tool, .done, language: AppLanguage.code)).font(.footnote.weight(.semibold)).foregroundStyle(.ink)
+                    if !step.result.isEmpty { Text(step.result).font(.footnote).foregroundStyle(.muted).lineLimit(6) }
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+/// The running answer: what was asked, what Lukas is doing and what he has written so far.
+struct TurnView: View {
+    let chat: ChatModel
+    let turn: ChatTurn
+    let open: (ChatFile) -> Void
+
+    var body: some View {
+        // As soon as the saved question is in the list, it must not appear twice.
+        if !chat.messages.contains(where: { $0.id == turn.savedMessageId }) {
+            QuestionBubble(text: turn.question, files: chat.sent.files, notice: chat.sent.notice.map { .some($0.betreff) }, service: chat.service, open: open)
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            if turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking {
+                HStack(spacing: 12) {
+                    HeadView(expression: turn.phase == .working ? .neutral : .curious, thinks: true).frame(width: 44, height: 44)
+                    Text(now).font(.subheadline).foregroundStyle(.muted).contentTransition(.opacity)
+                }
+                .accessibilityElement(children: .combine)
+                .animation(.smooth, value: now)
+            }
+            if turn.entries.contains(where: { if case .step = $0 { true } else { false } }) { StepsView(entries: turn.entries, isLive: true) }
+            if let card = turn.frontier, card.isOpen { FrontierCardView(chat: chat, card: card) }
+            if !turn.reply.isEmpty { MarkdownView(text: turn.reply) }
+        }
+    }
+
+    private var now: String {
+        if let running = turn.runningTool { return ToolLabels.label(running.tool, .running, language: AppLanguage.code) }
+        if !turn.progress.isEmpty { return turn.progress }
+        return switch turn.phase {
+        case .starting: t("Sending …", "Wird gesendet …")
+        case .checking: t("Checks the answer …", "Prüft die Antwort …")
+        case .thinking, .working: t("Thinking …", "Denkt nach …")
+        case .writing, .finished: t("Writing …", "Schreibt …")
+        }
+    }
+}
+
+/// A hard task: the user decides whether a stronger model may take it. Without an answer the normal one goes on.
+struct FrontierCardView: View {
+    let chat: ChatModel
+    let card: FrontierCard
+    @State private var isBusy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(t("This is a demanding task", "Das ist eine anspruchsvolle Aufgabe")).font(.headline)
+            Text(card.grund == "video"
+                 ? t("The film needs a frontier model. May I use one for it?", "Der Film braucht ein Frontier-Modell. Darf ich dafür eines nehmen?")
+                 : t("A stronger model would be more thorough and cost more. May I use it for this task? Without an answer I continue with \(card.bisher).",
+                     "Ein stärkeres Modell wäre gründlicher und kostet mehr. Darf ich es für diese Aufgabe nehmen? Ohne Antwort mache ich mit \(card.bisher) weiter."))
+                .font(.subheadline).foregroundStyle(.muted)
+            VStack(spacing: 9) {
+                ForEach(card.modelle, id: \.spec) { model in
+                    Button(card.modelle.count == 1 ? t("Allow for this task", "Für diese Aufgabe erlauben") : t("Allow \(model.name)", "\(model.name) erlauben")) { decide(true, model.spec) }
+                        .buttonStyle(.limeWide)
+                }
+                Button(t("Decline", "Ablehnen")) { decide(false, nil) }.buttonStyle(.quietWide)
+            }
+            .disabled(isBusy)
+            if card.modelle.count == 1, let name = card.modelle.first?.name { Text(name).font(.footnote).foregroundStyle(.muted) }
+        }
+        .padding(18).cardSurface()
+    }
+
+    private func decide(_ allow: Bool, _ model: String?) {
+        isBusy = true
+        Task { await chat.decideFrontier(card, allow: allow, model: model); isBusy = false }
+    }
+}
+
+/// Lukas learns from it on the user's own server. The mail goes to the maker of the app, only if wanted.
+struct ReportView: View {
+    let chat: ChatModel
+    let message: Message
+    @State private var note = ""
+    @State private var failed = false
+    @State private var isBusy = false
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(t("What was wrong?", "Was war falsch?"), text: $note, axis: .vertical).lineLimit(4...10)
+                } footer: {
+                    Text(t("Stays on your server. Lukas uses it to do better.", "Bleibt auf deinem Server. Lukas nutzt es, um besser zu werden."))
+                }
+                Section {
+                    Button { if let mail { openURL(mail) } } label: { Label(t("Report harmful content to the developer", "Schädlichen Inhalt dem Entwickler melden"), systemImage: "envelope") }
+                } footer: {
+                    Text(t("Opens your mail app with this answer. You see everything before you send it.", "Öffnet deine Mail-App mit dieser Antwort. Du siehst alles, bevor du es sendest."))
+                }
+                if failed { Section { ProblemNote(text: t("Not saved. Please try again.", "Nicht gespeichert. Bitte versuch es noch einmal.")).listRowInsets(EdgeInsets()).listRowBackground(Color.clear) } }
+            }
+            .scrollContentBackground(.hidden).background(Color.paper)
+            .navigationTitle(t("Report", "Melden")).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(t("Save", "Speichern")) {
+                        isBusy = true
+                        Task {
+                            if await chat.rate(message, good: false, note: note.trimmingCharacters(in: .whitespacesAndNewlines)) { dismiss() } else { failed = true }
+                            isBusy = false
+                        }
+                    }
+                    .disabled(isBusy)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        // A half-high sheet has a glass surface. The page covers it, so nobody would see what it costs to draw.
+        .presentationBackground(Color.paper)
+    }
+
+    private var mail: URL? {
+        var parts = URLComponents()
+        parts.scheme = "mailto"
+        parts.path = Links.mail
+        parts.queryItems = [URLQueryItem(name: "subject", value: t("Report from the L.U.K.A.S. app", "Meldung aus der L.U.K.A.S.-App")),
+                            URLQueryItem(name: "body", value: "\(note)\n\n---\n\(message.content.prefix(4000))")]
+        return parts.url
+    }
+}

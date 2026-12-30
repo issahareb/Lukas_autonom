@@ -1,6 +1,30 @@
 # Model routing and costs
 
-Selection is made locally, without additional model call.
+Lukas calculates what a task needs before he sends the first request. The calculation runs in the code and costs no model call.
+
+## What a task needs
+
+Every message gets points. The points decide the size of the model.
+
+| Points | Size | Typical tasks | Model |
+|---|---|---|---|
+| 0–1 | small | "Hello", "How much revenue did we make this month?", "Which appointments do I have on Friday?", "What will the weather be like?" | your own servers, otherwise the newest small model |
+| 2–3 | medium | mails, calls, quotes, translations, longer conversations | the newest medium model |
+| 4–6 | large | programming, analysis, plans, contracts, very long texts | the newest large model |
+| 7 and more | top | a complete app with architecture and tests, or when you ask for the strongest model | a frontier model, if you allow it (see below) |
+
+The kind of task sets the base: 0 for a short conversation, 1 for a question or a lookup in your data or on the web, 2 for writing and actions, 4 for programming, analysis and very long texts. On top come points for "thorough" and similar words, for building a whole product, for three or more listed steps and for long messages. A lookup that still runs after six rounds counts as more than a lookup, and a model that gets stuck is replaced by the large normal model before Lukas asks for a frontier model. "Continue" keeps the points of the task it continues.
+
+The menu beside the chat input shows the result under "Last used", for example "Question about your data: a small model is enough". The rules are in `lib/lukas-core/src/model/task-demand.ts`, the 67 example sentences they are checked with in `artifacts/api-server/scripts/check-task-demand.mjs`. They are rules for words, not a proof of quality. A model chosen by hand in the chat always wins.
+
+### Own servers for the small tasks
+
+Under **Settings → Own servers for quick answers** you add the address of a server with Ollama, vLLM, llama.cpp or LM Studio, and a key if it needs one. The host can do the same with `LUKAS_FAST_SERVERS`. See [Local and open models](local-models.md) for the setup.
+
+- Small tasks in the dashboard chat, WhatsApp and other direct conversations go there first. A lookup takes the largest model of all servers, small talk the lightest one. Several servers with the same model share the conversations, and a conversation stays on its server.
+- If there is no first word within 15 seconds (`LUKAS_FAST_SERVER_WAIT_MS`), or the answer is empty or an error, the next own server gets the task, then the small model of your provider. A server that failed rests for one minute, then two, four and up to 30.
+- A model without tool support or with a context window under 16,000 tokens is not used.
+- Background work with a budget, larger tasks, images and files do not go to these servers. A model you set by hand for "Quick answers" wins, and `LUKAS_MODEL_PRIVACY` and `LUKAS_ROUTE_POLICY` still decide.
 
 ## Model selection in the dashboard
 
@@ -24,28 +48,48 @@ Without a choice in the dashboard, Lukas does not take a permanently registered 
 
 | Task | Rules | Example of OpenAI | Example Claude |
 |---|---|---|---|
-| almost | latest small model (mini, nano, haiku, flash, luna) | gpt-6-luna | claude-haiku-... |
+| fast | latest small model (mini, nano, haiku, flash, luna) | gpt-6-luna | claude-haiku-... |
 | General, vision | Latest medium model | gpt-6.1-terra | claude-sonnet-... |
-| reasoning, code, long_context | Latest top model (opus, pro, sol) | gpt-6.2-sol | claude-opus-... |
+| reasoning, code, long_context | Latest large model (pro, sol; at Anthropic sonnet) | gpt-6.2-sol | claude-sonnet-... |
 
-Premium models (Astra, Fable, Ultra, Deep Think) are never the starting choice. Preview and experimental models are used only when a level has nothing stable.
+Preview and experimental models are used only when a level has nothing stable.
 
-For hard tasks Lukas switches to the strongest connected model for the rest of that task: after two failed rounds in a row, after an unfinished answer, or from round 25. This is on by default and can be turned off in the settings under the model choice. The provider of the normal model comes first. If it has nothing stronger, the next connected provider takes over, so task data can reach every provider you connect. `LUKAS_MODEL_PRIVACY` and `LUKAS_ROUTE_POLICY` still apply, and a model chosen by hand in the chat stays. Background work keeps to its budget.
+### Frontier models for hard tasks
+
+Frontier models (at the time of writing GPT-6.3 Astra, Claude Fable 5.2 and Claude Opus 5.6) are never the starting choice. When a task is hard, Lukas shows a card in the dashboard chat and asks whether one of them may take over. The card names the models and says which model works without them.
+
+| Answer | What happens |
+|---|---|
+| Allow | The chosen model works on this task to its end, also after "continue". The next task starts with the normal model. |
+| Deny | The normal model continues. If it gets stuck later, Lukas asks once more, never a third time. |
+| No answer within two minutes | The normal model starts. A later click still counts while the task is running. |
+
+Lukas asks when the task reaches seven points, after two failed rounds in a row, after an unfinished answer, or from round 25. Only a click decides. There is no tool for it, so a model cannot allow itself anything.
+
+**The list keeps itself current.** Lukas knows families, not versions: Astra, Fable, Mythos, Opus, Gemini Carbon, Ultra and Deep Think. The newest stable version in the live list of a connected provider counts, so a new Opus replaces the old one within six hours and without an update. A provider without a known family offers its strongest model. The rules are in `lib/lukas-core/src/model/frontier.ts`.
+
+The setting is under **Settings → Models**:
+
+- **Ask me** is the default.
+- **Automatic** switches without a card, also for work in the background, but only when the task is stuck, unfinished or past round 25.
+- **Off** always keeps the normal model.
+
+Without a person in the chat (background work, phone, WhatsApp, other clients) nothing asks and nothing switches, unless the setting is **Automatic**. The provider of the normal model comes first, then the other connected providers, so an allowed model can bring task data to another provider. `LUKAS_MODEL_PRIVACY` and `LUKAS_ROUTE_POLICY` still apply, a model chosen by hand in the chat stays, and background work keeps to its budget.
 
 If a model finishes without text or a tool call, Lukas asks it once more. A second empty answer is reported as an error. The dashboard and the completion of the setup assistant show which model is automatically selected (Rules: `lib/lukas-core/src/model/auto-selection.ts` ).
 
 As long as no list is loaded (first seconds after launch, provider not available), the standards in the code apply:
 
-| Task | Profile | Standard | Issue incl. thinking |
+| Task | Profile | Standard | Output limit incl. thinking |
 |---|---|---|---:|
-| Short questions and definitions | almost | gpt-6-luna | 2048 |
-| General conversation | General | gpt-6.1-terra | 4096 |
-| Bilder/Video/PDF | vision | gpt-6.1-terra | 4096 |
-| Analyse/Planung | reasoning | gpt-6.2-sol | 16384 |
-| Code/Debugging | Code code | gpt-6.2-sol | 16384 |
-| Entries over 12000 characters | long_context | gpt-6.2-sol | 16384 |
+| Short questions, lookups and definitions | fast | gpt-6-luna | 4096 |
+| General conversation | general | gpt-6.1-terra | 16384 |
+| Images, video, PDF | vision | gpt-6.1-terra | 16384 |
+| Analysis, planning | reasoning | gpt-6.2-sol | 32000 |
+| Code, debugging | code | gpt-6.2-sol | 32000 |
+| Entries over 12,000 characters | long_context | gpt-6.2-sol | 32000 |
 
-“What is Python?” remains on Luna, “Fix the error in router.ts” goes to 6.1 Sol. Short sequels use the previous order; new topics do not inherit its expensive profile. This is a heuristic, not a quality proof. Bildern/PDFs gives priority to input capability.
+“What is Python?” stays on Luna, “Fix the error in router.ts” goes to 6.2 Sol. For images and PDFs the ability to read them comes first.
 
 Astra is deliberately not a standard and is not an automatic substitute for simple questions. Explicitly selectable with LUKAS_MODEL_REASONING =openai:gpt-6-astra. All profiles are configurable via LUKAS_MODEL_ <PROFIL>. Leave the old LUKAS_CORE_MODEL override empty for automatic selection. LUKAS_PUBLIC_MODEL only controls the portfolio widget.
 

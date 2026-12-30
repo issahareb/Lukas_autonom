@@ -11,11 +11,23 @@ was a development state, including the number 1.0.0 in `package.json`.
 
 ### Added
 
+- **App for the iPhone.** Chat, approvals, notifications and the emergency stop as a native app
+  for your own server, with a demo that needs no server. *Settings → iPhone app* shows a code to
+  connect it. The app is being prepared for the App Store; until then it can be built from
+  [`apps/ios`](apps/ios/README.md).
+- **Connect your own websites.** The new page System → Websites shows visits, clicks, forms
+  and exits and says in plain words what stands out. A website is connected with its address
+  and one line of code; visitors are asked first. Lukas can analyze the numbers and check the
+  page. See [Website activity](docs/website-activity.md).
+- **Ask about any notification.** Every report, warning and question has a button that opens a
+  conversation. Lukas already knows the notification, and it stays open.
+- **Pictures and files you can see.** Chosen files appear in the message bar and in the chat,
+  as pictures, videos or cards with name and size.
 - **Quieter dashboard.** The start page shows the question to Lukas and up to three
   prompts from your repositories, connections and open work. The inbox, reports and
   widgets follow below. Conversations stand in the sidebar, and the phone has a
   floating bar. See [Start page](artifacts/lukas-ui/HOME_WIDGETS.md).
-- **Plugins you recognize.** The page now lists 32 familiar services with an explanation,
+- **Plugins you recognize.** The page now lists 33 familiar services with an explanation,
   prompts for a new chat and two clear access levels, sorted by what you use. Looking
   something up can run without a question, a change always asks. See [Plugins](artifacts/lukas-ui/PLUGINS.md).
 - **Start page for evaluators.** It leads through a smoke test without a key or model, the
@@ -34,10 +46,24 @@ was a development state, including the number 1.0.0 in `package.json`.
 - **Prompt cache for GPT-5.6 and later.** Follow-up messages, new conversations and
   the running phone note now read what they repeat instead of storing it again.
   See [Model routing](docs/model-routing.md).
-- **Strongest model for hard tasks.** When a task gets stuck, Lukas switches to the
-  strongest connected model for the rest of it, also at another connected provider.
-  This is now on by default and can be turned off in the settings. An empty model
-  answer is asked for once more instead of ending in an error. See [Model routing](docs/model-routing.md).
+- **Frontier models with one click.** For a hard task Lukas shows a card in the chat and
+  asks whether a frontier model such as GPT-6.3 Astra, Claude Fable 5.2 or Claude Opus 5.6
+  may take over. You allow it for this task or decline, and he continues with the normal
+  model. New versions appear by themselves. The settings also offer "Automatic" and "Off".
+  An empty model answer is asked for once more instead of ending in an error. See
+  [Model routing](docs/model-routing.md).
+- **The right model for every task.** Before each answer Lukas calculates how much model
+  the task needs. Short questions and lookups go to a small model, demanding ones to the
+  newest large family. The menu beside the chat input shows the result. See
+  [Model routing](docs/model-routing.md).
+- **Own servers for quick answers.** Add one or more servers with Ollama, vLLM, llama.cpp
+  or LM Studio under Settings. They take the small tasks first. If one is down or slow, the
+  next one or the small model of your provider answers. See
+  [Local and open models](docs/local-models.md).
+- **Motion videos from a website.** Name a company address in the chat. Lukas analyses the
+  offer, writes the script, animates, adds sound and cuts an MP4 that plays in the chat.
+  Only Claude Opus 5.6 or newer, or GPT Astra 6.3 or newer, may do this, and the credit
+  below the film names the model. See [Motion videos](docs/motion-videos.md).
 - **English approvals** in the chat, with the same rules as the German ones. See
   [Security model](docs/SECURITY-MODEL.md).
 - **Releases.** The installer selects a published stable version and refuses
@@ -46,18 +72,34 @@ was a development state, including the number 1.0.0 in `package.json`.
   rehearsal installs, updates and rolls back with the signed images. See
   [Publish a version](docs/engineering/RELEASING.md).
 
+### Security
+
+- **Internal addresses in IPv6 form.** The guard that keeps Lukas away from internal
+  addresses when he reads websites did not recognize `127.0.0.1` or a cloud's metadata
+  service when a link spelled them as an IPv6 address. It now blocks them as well.
+
 ### Known limits
 
 - No independent evaluation and no completed pilot yet. All published results are
   self-reported.
 - The effect of corrections on answer quality has not been measured.
+- Own servers were tested with simulated servers. Which open models answer well enough
+  has not been measured.
 - WhatsApp and phone do not store typed corrections.
+- For motion videos, code checks quotes and numbers against the website. Whether a film
+  is good and every statement fair still needs your eyes.
 
 ### Upgrading
 
-- Task data can now reach every AI provider you connect. To restrict that, set
-  `LUKAS_MODEL_PRIVACY` or `LUKAS_ROUTE_POLICY`, or turn off the premium models. A
-  setting you saved earlier is kept, so check it if it was off before.
+- Lukas asks before he uses a frontier model. If you had turned the premium models off,
+  they stay off. If they were on, he now asks. Choose "Automatic" to let background work
+  switch by itself.
+- Claude Opus counts as a frontier model. With only an Anthropic key, hard tasks start
+  with the newest Sonnet until you allow Opus or choose it under Settings → Models.
+- A frontier model you allow can belong to another connected provider, which then sees
+  the task. To restrict that, set `LUKAS_MODEL_PRIVACY` or `LUKAS_ROUTE_POLICY`.
+- Motion videos need the browser service of this version. The installer updates it. With
+  your own hosting, deploy `services/browser` as well.
 - A Google app that you registered for the plugin page needs a second redirect URI,
   `/api/lukas/mcp/callback`, before Gmail, Calendar and Drive work in chats.
 - Download the current installer. Older copies can fall back to `main` after a

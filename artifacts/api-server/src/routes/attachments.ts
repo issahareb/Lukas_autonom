@@ -4,6 +4,7 @@ import { routesAttachmentsMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { attachmentContent, positiveId, previewable } from "../lib/attachment-content";
+import { attachmentLink } from "../lib/attachment-link";
 import multer from "multer";
 import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
@@ -12,8 +13,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { beginUpload, scratchAvailable, videoQuota, selectionError } from "../lib/media-capacity";
-import { checkedInline, CHUNKED_VIDEO, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, storeVideo, videoBytes, videoHeader } from "../lib/attachment-video";
+import { beginUpload, scratchAvailable, selectionError } from "../lib/media-capacity";
+import { checkedInline, CHUNKED_VIDEO, MAX_UPLOAD_BYTES, MAX_VIDEO_BYTES, reserveVideoSpace, storeVideo, videoBytes, videoHeader } from "../lib/attachment-video";
 import { db } from "@workspace/db";
 import { attachments, conversations } from "@workspace/db";
 import { eq, isNull, and, sql } from "drizzle-orm";
@@ -57,7 +58,7 @@ export function attachmentKind(
 const tooLarge = { code: "UPLOAD_LIMIT", error: "Maximum 128 MiB per video or batch and 20 MiB per other file." };
 const metadata = {
   id: attachments.id, messageId: attachments.messageId, filename: attachments.filename,
-  mimeType: attachments.mimeType, sizeBytes: attachments.sizeBytes, createdAt: attachments.createdAt,
+  mimeType: attachments.mimeType, sizeBytes: attachments.sizeBytes, origin: attachments.origin, createdAt: attachments.createdAt,
 };
 
 function receiveFiles(directory: string, hashes: Map<string,string>) {
@@ -143,21 +144,7 @@ router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
     const videos = files.filter((_, i) => types[i].startsWith("video/"));
     if (videos.length > 1) return void res.status(413).json({code:"VIDEO_SELECTION", error:selectionError});
     const rows = await db.transaction(async tx => {
-      if (videos.length) {
-        // Serialize the quota decision and commit across replicas. Read under READ COMMITTED
-        // after acquiring the lock so concurrent uploads cannot consume the same slot.
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(187493, 191)`);
-        // Explicit opt-in only. A sent message is never an expiry candidate.
-        const days = process.env.LUKAS_VIDEO_DRAFT_DAYS ?? "";
-        if (/^[1-9]\d{0,3}$/.test(days)) {
-          await tx.execute(sql`DELETE FROM lukas_attachments WHERE message_id IS NULL
-            AND mime_type LIKE 'video/%' AND created_at < now() - make_interval(days => ${Number(days)}::int)`);
-        }
-        const [usage] = await tx.select({bytes:sql<string>`coalesce(sum(${attachments.sizeBytes}),0)`})
-          .from(attachments).where(sql`${attachments.mimeType} LIKE 'video/%'`);
-        const used = Number(usage.bytes);
-        if (!Number.isSafeInteger(used) || used < 0 || used + videos[0].size > videoQuota()) throw new StorageFull();
-      }
+      if (videos.length && !await reserveVideoSpace(tx, videos[0].size)) throw new StorageFull();
       const uploaded = [];
       for (const [i, file] of files.entries()) {
         const large = file.size > MAX_UPLOAD_BYTES;
@@ -174,7 +161,7 @@ router.post("/attachments/:conversationId", uploadLimit, async (req, res) => {
     }, {isolationLevel:"read committed"});
     res.status(201).json(rows.map(({ id, filename, mimeType, sizeBytes, createdAt }) => ({
       id, filename, mimeType, sizeBytes, kind: attachmentKind(mimeType, filename),
-      url: `/api/attachments/file/${id}`, createdAt: createdAt.toISOString(),
+      url: attachmentLink(id), createdAt: createdAt.toISOString(),
     })));
   } catch (error) {
     if (error instanceof StorageFull) return void res.status(507).json({
@@ -208,22 +195,28 @@ router.get("/attachments/file/:id", async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    // Its address opens the file without a header. No other website may embed it.
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     res.setHeader(
       "Content-Disposition",
       `${previewable(row.mimeType) ? "inline" : "attachment"}; filename="${encodeURIComponent(row.filename)}"`,
     );
-    if (row.data === CHUNKED_VIDEO && row.mimeType.startsWith("video/")) {
+    if (row.mimeType.startsWith("video/")) {
+      // Safari plays a video only when the server answers range requests, also for a small one.
+      const whole = row.data === CHUNKED_VIDEO ? null : Buffer.from(checkedInline(row), "base64");
+      const size = whole?.length ?? row.sizeBytes;
       res.setHeader("Accept-Ranges", "bytes");
-      const ranges = req.range(row.sizeBytes);
+      const ranges = req.range(size);
       if (ranges === -1) {
-        res.setHeader("Content-Range", "bytes */" + row.sizeBytes);
+        res.setHeader("Content-Range", "bytes */" + size);
         return void res.status(416).end();
       }
       const range = Array.isArray(ranges) && ranges.type === "bytes" && ranges.length === 1 ? ranges[0] : undefined;
-      const start = range?.start ?? 0, end = range?.end ?? row.sizeBytes - 1;
-      if (range) res.status(206).setHeader("Content-Range", `bytes ${start}-${end}/${row.sizeBytes}`);
+      const start = range?.start ?? 0, end = range?.end ?? size - 1;
+      if (range) res.status(206).setHeader("Content-Range", `bytes ${start}-${end}/${size}`);
       res.setHeader("Content-Length", end - start + 1);
       if (req.method === "HEAD") return void res.end();
+      if (whole) return void res.end(whole.subarray(start, end + 1));
       await pipeline(Readable.from(videoBytes(row, start, end)), res);
       return;
     }
@@ -252,7 +245,8 @@ router.get("/attachments/:conversationId", async (req, res) => {
         mimeType: r.mimeType,
         sizeBytes: r.sizeBytes,
         kind: attachmentKind(r.mimeType, r.filename),
-        url: `/api/attachments/file/${r.id}`,
+        url: attachmentLink(r.id),
+        ...(r.origin ? { origin: r.origin } : {}),
         createdAt: r.createdAt.toISOString(),
       })),
     );
@@ -271,7 +265,7 @@ router.delete("/attachments/file/:id", async (req, res) => {
     // its context afterwards.
     const deleted = await db
       .delete(attachments)
-      .where(and(eq(attachments.id, id), isNull(attachments.messageId)))
+      .where(and(eq(attachments.id, id), isNull(attachments.messageId), isNull(attachments.origin)))
       .returning({ id: attachments.id });
     if (deleted.length === 0) {
       return void res.status(404).json({ error: localizedCopy.notFoundAlreadySent });

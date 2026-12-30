@@ -33,6 +33,7 @@ if (!process.argv[2]) {
     const original=globalThis.fetch;
     const outbound=[];
     let failFrame = false;
+    let toolCall = null;
     globalThis.fetch=async (target,init)=>{
       assert.equal(String(target),base+"/chat/completions");
       outbound.push(init.body);
@@ -48,14 +49,17 @@ if (!process.argv[2]) {
           usage:{prompt_tokens:120,completion_tokens:10}});
       }
       if (body.stream) {
-        const chunk={model:"offline",choices:[{index:0,finish_reason:"stop",delta:{role:"assistant",content:"OK"}}],
+        const call=toolCall;toolCall=null;
+        const chunk={model:"offline",choices:[{index:0,...(call
+          ? {finish_reason:"tool_calls",delta:{role:"assistant",tool_calls:[{index:0,id:"call_1",type:"function",function:{name:call.name,arguments:JSON.stringify(call.input)}}]}}
+          : {finish_reason:"stop",delta:{role:"assistant",content:"OK"}})}],
           usage:{prompt_tokens:120,completion_tokens:10}};
         return new Response("data: "+JSON.stringify(chunk)+"\n\ndata: [DONE]\n\n",{headers:{"content-type":"text/event-stream"}});
       }
       return Response.json({model:"offline",choices:[{finish_reason:"stop",message:{role:"assistant",content:"OK"}}],
         usage:{prompt_tokens:120,completion_tokens:10}});
     };
-    app.use(express.json(),(await import("../../src/routes/attachments.ts")).default,(await import("../../src/routes/anthropic.ts")).default);
+    app.use(express.json(),(await import("../../src/routes/attachments.ts")).default,(await import("../../src/routes/anthropic.ts")).default,(await import("../../src/routes/approvals.ts")).default);
     await q("INSERT INTO lukas_conversations(id,title) VALUES(1,'first'),(2,'other'),(3,'race')");
     // Make the last journal update measurably slower than the loopback client.
     // Once the response finishes, the same chat must accept the next request.
@@ -180,6 +184,46 @@ if (!process.argv[2]) {
         assert.match(failed,/einzelne Bilder|Some frames/i);
         assert.doesNotMatch(failed,/3\/3/);
         assert.equal(outbound.length,2,"partial evidence must not reach the chat answer model");
+      });
+      await check("a question about a notice carries its text as data, never as the operator's own message",async()=>{
+        await q("INSERT INTO lukas_conversations(id,title) VALUES(4,'notice')");
+        const {rows:[notice]}=await q("INSERT INTO lukas_meldungen(betreff,text) VALUES('Tagesbericht','Website-Antworten 1 NOTICE_BODY') RETURNING id");
+        const ask=meldung=>request("/anthropic/conversations/4/messages",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({content:"Was heißt das?",attachmentIds:[],meldung})});
+        const before=outbound.length;
+        for(const [value,status] of [["1",400],[0,400],[1.5,400],[null,400],[{},400],[notice.id+1,404]]) assert.equal((await ask(value)).status,status,String(value));
+        assert.equal(outbound.length,before);
+        assert.equal((await q("SELECT 1 FROM lukas_messages WHERE conversation_id=4")).rowCount,0);
+        assert.match(await (await ask(notice.id)).text(),/savedMessageId/);
+        const turn=outbound.slice(before).map(body=>JSON.parse(body)).find(body=>JSON.stringify(body.messages).includes("NOTICE_BODY"));
+        assert.ok(turn,"the model receives the notice");
+        assert.match(JSON.stringify(turn.messages.filter(m=>m.role==="user")),/Was heißt das\?.{0,400}Daten:.{0,200}NOTICE_BODY/s);
+        const [stored]=(await q("SELECT content,notice_id FROM lukas_messages WHERE conversation_id=4 AND role='user'")).rows;
+        assert.deepEqual(stored,{content:"Was heißt das?",notice_id:notice.id});
+        assert.equal((await q("SELECT 1 FROM lukas_source_marks WHERE scope='chat:4'")).rowCount,1);
+        assert.equal((await q("SELECT status FROM lukas_meldungen WHERE id=$1",[notice.id])).rows[0].status,"offen");
+      });
+      await check("an allowed action runs once and exactly, before the model is asked again",async()=>{
+        await q("INSERT INTO lukas_conversations(id,title) VALUES(5,'approval')");
+        const post=(path,body)=>request(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+        const turn=(content,freigabe)=>post("/anthropic/conversations/5/messages",{content,attachmentIds:[],...(freigabe?{freigabe}:{})}).then(r=>r.text());
+        const requests=async()=>(await q("SELECT id,tool,status FROM lukas_approvals WHERE conversation_id=5 ORDER BY id")).rows;
+        const saved=async()=>Number((await q("SELECT count(*) AS n FROM lukas_firmenwissen WHERE titel='APPROVED_TITLE'")).rows[0].n);
+        toolCall={name:"firmenwissen_speichern",input:{titel:"APPROVED_TITLE",inhalt:"One hour costs 90 euros.",bereich:"angebot",oeffentlich:true}};
+        await turn("Speichere den Stundenpreis im Firmenwissen");
+        const [asked,...more]=await requests();
+        assert.deepEqual([asked.tool,asked.status,more.length,await saved()],["firmenwissen_speichern","pending",0,0]);
+        assert.equal((await post(`/lukas/approvals/${asked.id}/allow`,{})).status,200);
+        const before=outbound.length;
+        // The model answers with text only. The approved action must run all the same.
+        await turn("Freigabe erteilt",asked.id);
+        assert.equal(await saved(),1,"the approved action ran");
+        const first=JSON.parse(outbound[before]).messages;
+        assert.equal(first.at(-1).role,"tool","the model sees the result, not the question");
+        assert.deepEqual((await requests()).map(r=>r.status),["used"],"no second request");
+        // The same yes counts once.
+        await turn("Freigabe erteilt",asked.id);
+        assert.deepEqual([await saved(),(await requests()).length],[1,1]);
       });
       await check("a concurrent double submit links one message and rolls the other back",async()=>{
         const [file]=await (await upload(3,[["file.txt","text/plain","Race"]])).json();

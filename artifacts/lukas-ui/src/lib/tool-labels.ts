@@ -6,10 +6,10 @@
  * tool-labels.test.ts compares this list with the tools the server registers.
  */
 export type ToolIcon = "terminal" | "users" | "globe" | "search" | "brain" | "mail" | "image" | "heart" | "wrench"
-  | "file" | "code" | "target" | "phone" | "message" | "calendar" | "chart" | "book" | "question" | "wallet";
+  | "file" | "code" | "target" | "phone" | "message" | "calendar" | "chart" | "book" | "question" | "wallet" | "film";
 type Forms = [done: string, running: string, request: string];
 
-const TOOLS: Record<string, { icon: ToolIcon; de: Forms; en: Forms }> = {
+export const TOOLS: Record<string, { icon: ToolIcon; de: Forms; en: Forms }> = {
   execute_command: { icon: "terminal", de: ["Befehl ausgeführt", "Führt einen Befehl aus", "Befehl ausführen"], en: ["Ran command", "Running a command", "Run command"] },
   execute_on_host: { icon: "terminal", de: ["Befehl auf dem Server ausgeführt", "Führt einen Befehl auf dem Server aus", "Befehl auf dem Server ausführen"], en: ["Ran command on server", "Running a command on the server", "Run command on the server"] },
   reset_sandbox: { icon: "terminal", de: ["Arbeitsbereich zurückgesetzt", "Setzt den Arbeitsbereich zurück", "Arbeitsbereich zurücksetzen"], en: ["Reset the workspace", "Resetting the workspace", "Reset workspace"] },
@@ -17,6 +17,7 @@ const TOOLS: Record<string, { icon: ToolIcon; de: Forms; en: Forms }> = {
   wallet: { icon: "wallet", de: ["In der Wallet nachgesehen", "Sieht in der Wallet nach", "Wallet benutzen"], en: ["Checked the wallet", "Checking the wallet", "Use the wallet"] },
   browser_uebergabe: { icon: "globe", de: ["Um Übernahme im Browser gebeten", "Bittet dich in den Browser", "Browser übergeben"], en: ["Asked you to take over the browser", "Asking you to take over the browser", "Hand over the browser"] },
   browse_page: { icon: "globe", de: ["Seite geöffnet", "Öffnet eine Seite", "Seite öffnen"], en: ["Opened page", "Opening a page", "Open page"] },
+  motion_video: { icon: "film", de: ["Motion-Video gemacht", "Macht ein Motion-Video", "Motion-Video machen"], en: ["Made a motion video", "Making a motion video", "Make a motion video"] },
   fetch_url: { icon: "globe", de: ["Seite gelesen", "Liest eine Seite", "Seite abrufen"], en: ["Read page", "Reading a page", "Fetch page"] },
   web_search: { icon: "search", de: ["Im Netz gesucht", "Sucht im Netz", "Im Netz suchen"], en: ["Searched the web", "Searching the web", "Search the web"] },
   ask_subagent: { icon: "users", de: ["Team gefragt", "Fragt das Team", "Team fragen"], en: ["Asked the team", "Asking the team", "Ask the team"] },
@@ -57,6 +58,8 @@ const TOOLS: Record<string, { icon: ToolIcon; de: Forms; en: Forms }> = {
   fix_error: { icon: "wrench", de: ["Fehler bearbeitet", "Behebt einen Fehler", "Fehler beheben"], en: ["Worked on an error", "Fixing an error", "Fix error"] },
   read_diagnostics: { icon: "wrench", de: ["Diagnose gelesen", "Liest die Diagnose", "Diagnose lesen"], en: ["Read diagnostics", "Reading diagnostics", "Read diagnostics"] },
   read_usage: { icon: "chart", de: ["Verbrauch gelesen", "Liest den Verbrauch", "Verbrauch lesen"], en: ["Read usage", "Reading usage", "Read usage"] },
+  lese_meldungen: { icon: "message", de: ["Meldungen gelesen", "Liest die Meldungen", "Meldungen lesen"], en: ["Read notifications", "Reading notifications", "Read notifications"] },
+  website_diagnose: { icon: "chart", de: ["Website ausgewertet", "Wertet die Website aus", "Website auswerten"], en: ["Analyzed the website", "Analyzing the website", "Analyze the website"] },
   lese_website_kennzahlen: { icon: "chart", de: ["Website-Zahlen gelesen", "Liest die Website-Zahlen", "Website-Zahlen lesen"], en: ["Read website metrics", "Reading website metrics", "Read website metrics"] },
   get_trading_stats: { icon: "chart", de: ["Handelszahlen gelesen", "Liest die Handelszahlen", "Handelszahlen lesen"], en: ["Read trading figures", "Reading trading figures", "Read trading figures"] },
   get_moltbook_activity: { icon: "chart", de: ["Moltbook-Aktivität gelesen", "Liest die Moltbook-Aktivität", "Moltbook-Aktivität lesen"], en: ["Read Moltbook activity", "Reading Moltbook activity", "Read Moltbook activity"] },

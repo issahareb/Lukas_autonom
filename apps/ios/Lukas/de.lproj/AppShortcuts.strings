@@ -1,0 +1,4 @@
+"Ask ${applicationName}" = "Frage ${applicationName}";
+"New question for ${applicationName}" = "Neue Frage an ${applicationName}";
+"What is waiting in ${applicationName}" = "Was wartet in ${applicationName}";
+"What does ${applicationName} need" = "Was braucht ${applicationName}";

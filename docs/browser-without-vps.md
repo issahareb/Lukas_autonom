@@ -21,3 +21,7 @@ While Lukas works in the browser, the chat shows the page live. "Take the wheel"
 - Pictures and keystrokes are neither stored nor logged and never reach the model. What was typed into password, code or card fields is removed from every later page text, and the session sends Lukas no more screenshots. Text typed into ordinary fields stays visible to him as part of the page.
 - "From the wallet" fills the tapped field with a [wallet](wallet.md) entry after the wallet code. Passwords are only offered, and only accepted, on their own website and in a password field.
 - The browser service needs the version with `/watch`, `/takeover` and `/control`. With an older one, or the VPS adapter, the chat simply shows no live view.
+
+## Recording motion videos
+
+The same service reads company pages (`/study`) and records the frames of a [motion video](motion-videos.md) (`/film`). A film document runs in its own browser without a profile, cookies or network. `/healthz` reports `film: 1`. If it is missing, deploy the service again in the version of Lukas. The image contains the free fonts Inter, Manrope, Sora, League Spartan, Bebas Neue, EB Garamond and JetBrains Mono from Debian.

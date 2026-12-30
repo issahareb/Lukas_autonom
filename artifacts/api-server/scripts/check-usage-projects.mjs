@@ -14,7 +14,7 @@ const stub = join(dir, "db.mjs");
 try {
   await writeFile(stub, `
 export const db = {};
-export const dailyCostsTable = {}, liveUsageTable = {}, openaiBalanceTable = {};
+export const dailyCostsTable = {}, liveUsageTable = {};
 export const usageJobs = {}, usageCalls = {};
 export const and = (...conditions) => row => conditions.every(fn => fn(row)), isNull = () => {}, desc = () => {};
 export const notifications = {id: 'id'};
@@ -118,10 +118,5 @@ export * from '@workspace/db';
   assert.equal(rows[0].status, "erledigt");
   await assert.rejects(m.fuehreMeldungenZusammen(1,2), /offene/);
   await assert.rejects(m.fuehreMeldungenZusammen(2,2), /verschiedene/);
-
-  let balance;
-  m.db.insert = () => ({ values: value => ({ onConflictDoUpdate: ({set}) => ({ returning: async () => { balance = {...value, ...set}; return [balance]; } }) }) });
-  await m.bestaetigeGuthaben(17.25, "Test organisation");
-  assert.equal(balance.usd, 17.25); assert.equal(balance.id, 1); assert.ok(balance.bestaetigtAt instanceof Date);
-  console.log("OK — Consumption exact, gaps visible, project aliases limited, message merger remains open, balances dated.");
+  console.log("OK — Consumption exact, gaps visible, project aliases limited, message merger remains open.");
 } finally { await rm(dir, { recursive: true, force: true }); }

@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearHandoff, queueChat, readHandoff } from '@/lib/chat-draft';
+import { clearHandoff, queueChat, queueFiles, readHandoff } from '@/lib/chat-draft';
 const state = vi.hoisted(() => ({ messages: [] as unknown[], running: false, create: vi.fn(), invalidate: vi.fn() }));
 vi.mock('@workspace/api-client-react', () => ({
   useListAnthropicConversations: () => ({data:[{id:51,title:'Erstes Gespräch',createdAt:'2026-11-07T12:00:00Z'},{id:52,title:'Zweites Gespräch',createdAt:'2026-11-07T13:00:00Z'}]}),
@@ -85,6 +85,42 @@ describe("Real chat site: navigation and input",()=>{
     expect(state.create).toHaveBeenCalledTimes(1);
     await waitFor(()=>expect(readHandoff()).toBeNull());
     expect(screen.getByRole('textbox',{name:'Nachricht an Lukas'})).toBeVisible();
+  });
+  it("asks about a notice in a conversation of its own and says so above the question",async()=>{
+    const bodies:Record<string,unknown>[]=[];
+    const plain=vi.mocked(fetch).getMockImplementation()!;
+    vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(String(url).endsWith('/messages'))bodies.push(JSON.parse(String(init?.body)));return plain(url,init);}));
+    queueChat('Was heißt das?','send',{id:7,betreff:'Tagesbericht 28.12.2026'});
+    render(<StrictMode><Chat/></StrictMode>);
+    await waitFor(()=>expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({content:'Was heißt das?',meldung:7});
+    expect(state.create).toHaveBeenCalledWith({data:{title:'Rückfrage: Tagesbericht 28.12.2026'}});
+    // The next message is an ordinary one again.
+    const box=screen.getByRole('textbox',{name:'Nachricht an Lukas'});
+    await waitFor(()=>expect(box).toBeEnabled());
+    expect(screen.queryByRole('button',{name:'Ohne diese Meldung fragen'})).not.toBeInTheDocument();
+    await userEvent.setup().type(box,'Danke{enter}');
+    await waitFor(()=>expect(bodies).toHaveLength(2));
+    expect(bodies[1]).not.toHaveProperty('meldung');
+  });
+  it("keeps the notice when the question could not be sent, and lets it be removed",async()=>{
+    const bodies:Record<string,unknown>[]=[];
+    vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{if(!String(url).endsWith('/messages'))return Response.json([]);bodies.push(JSON.parse(String(init?.body)));return Response.json({error:'Testfehler'},{status:503});}));
+    queueChat('Was heißt das?','send',{id:7,betreff:'Zugang fehlt'});
+    render(<Chat/>);await screen.findByText('Testfehler');
+    const user=userEvent.setup();
+    expect(screen.getByText('Zugang fehlt')).toBeVisible();
+    await user.click(screen.getByRole('button',{name:'Senden'}));
+    await waitFor(()=>expect(bodies.map(b=>b.meldung)).toEqual([7,7]));
+    await user.click(await screen.findByRole('button',{name:'Ohne diese Meldung fragen'}));
+    await user.click(screen.getByRole('button',{name:'Senden'}));
+    await waitFor(()=>expect(bodies.map(b=>b.meldung)).toEqual([7,7,undefined]));
+  });
+  it("shows on stored questions which notice they were about",async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    state.messages=[{id:1,role:'user',content:'Was heißt das?',noticeId:7,noticeSubject:'Zugang fehlt',createdAt:new Date().toISOString()},{id:2,role:'assistant',content:'Es fehlt ein Passwort.',createdAt:new Date().toISOString()}];
+    render(<Chat/>);
+    expect(await screen.findByRole('link',{name:/Rückfrage zu\s*Zugang fehlt/})).toHaveAttribute('href','/meldungen');
   });
   it("receives the hero input in the event of a failed call creation",async()=>{
     queueChat('Diesen Text nicht verlieren','send');state.create.mockRejectedValue(new Error('offline'));
@@ -212,7 +248,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole("textbox",{name:"Nachricht an Lukas"}),"Review{enter}");
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith("/messages"))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:"Review",attachmentIds:[88],sprache:"de",frontier:true,
       videoMode:mode,...(mode==="detail"?{videoRegion:"right",videoAt:12.5}:{})});
   });
   it.each([true,false])("sends the visible attachment IDs only, including an explicit empty list (file %s)",async selected=>{
@@ -226,7 +262,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Read this{enter}');
     await waitFor(()=>expect(sent).toHaveLength(1));
     const post=vi.mocked(fetch).mock.calls.find(([url])=>String(url).endsWith('/messages'))!;
-    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de'});
+    expect(JSON.parse(String(post[1]?.body))).toEqual({content:'Read this',attachmentIds:selected?[88]:[],sprache:'de',frontier:true});
   });
   it("receive separate drafts at the exchange of conversations",async()=>{
     const user=userEvent.setup();render(<Chat/>);
@@ -623,7 +659,7 @@ describe("Real chat site: navigation and input",()=>{
     await user.click(screen.getByRole('button',{name:'Erlauben'}));
     await waitFor(()=>expect(posts).toHaveLength(2));
     expect(posts[0].url).toBe('/api/lukas/approvals/41/allow');
-    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',freigabe:41}});
+    expect(posts[1]).toEqual({url:'/api/anthropic/conversations/51/messages',body:{content:'Freigabe #41 erteilt: E-Mail senden',attachmentIds:[],sprache:'de',frontier:true,freigabe:41}});
     expect(await screen.findByTestId('chat-approval-41')).toHaveTextContent('erlaubt');
   });
   it("a second open request stays open when the first one is allowed",async()=>{
@@ -641,11 +677,30 @@ describe("Real chat site: navigation and input",()=>{
     expect(posts.map(p=>p.url)).toEqual(['/api/lukas/approvals/41/deny']);
   });
 
+  it("asks about a frontier model while Lukas waits, sends the click and clears the card with the answer",async()=>{
+    sessionStorage.setItem('lukas_active_chat','51');
+    const card={id:'c1',grund:'schwer',bisher:'GPT-6.1 Terra',status:'offen',modelle:[{spec:'openai:gpt-6.3-astra',name:'GPT-6.3 Astra',factor:8}]};
+    const clicks:unknown[]=[];let stream!:ReadableStreamDefaultController<Uint8Array>;
+    const event=(data:unknown)=>stream.enqueue(new TextEncoder().encode('data: '+JSON.stringify(data)+'\n\n'));
+    vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
+      if(String(url).endsWith('/messages'))return new Response(new ReadableStream<Uint8Array>({start(c){stream=c;event({savedMessageId:3});event({frontier:card});}}),{headers:{'Content-Type':'text/event-stream'}});
+      if(String(url).endsWith('/51/frontier')&&init?.method==='POST'){clicks.push(JSON.parse(String(init.body)));return Response.json({ok:true,karte:{...card,status:'erlaubt',modell:'openai:gpt-6.3-astra'}});}
+      return Response.json([]);
+    }));
+    const user=userEvent.setup();render(<Chat/>);
+    await user.type(screen.getByRole('textbox',{name:'Nachricht an Lukas'}),'Baue die App{enter}');
+    expect(await screen.findByRole('region',{name:/Darf ich dafür ein Spitzenmodell nutzen/})).toHaveTextContent('GPT-6.3 Astra');
+    await user.click(screen.getByRole('button',{name:'Für diese Aufgabe erlauben'}));
+    expect(await screen.findByText('GPT-6.3 Astra übernimmt diese Aufgabe.')).toBeVisible();
+    expect(clicks).toEqual([{karte:'c1',erlauben:true,sprache:'de',modell:'openai:gpt-6.3-astra'}]);
+    event({done:true});stream.close();
+    await waitFor(()=>expect(screen.queryByText('GPT-6.3 Astra übernimmt diese Aufgabe.')).toBeNull());
+  });
   it("sends the chosen model and depth, and nothing on automatic",async()=>{
     sessionStorage.setItem('lukas_active_chat','51');localStorage.removeItem('lukas_chat_modell');localStorage.removeItem('lukas_chat_denken');
     const bodies:Record<string,unknown>[]=[];
     vi.stubGlobal('fetch',vi.fn(async(url:string,init?:RequestInit)=>{
-      if(String(url).endsWith('/messages')){bodies.push(JSON.parse(String(init?.body)));return new Response('data: {"savedMessageId":3}\n\ndata: {"modell":"anthropic:claude-x","denktiefe":"high"}\n\ndata: {"done":true}\n\n',{headers:{'Content-Type':'text/event-stream'}});}
+      if(String(url).endsWith('/messages')){bodies.push(JSON.parse(String(init?.body)));return new Response('data: {"savedMessageId":3}\n\ndata: {"modell":"anthropic:claude-x","denktiefe":"high","bedarf":{"art":"data","stufe":"small","punkte":1},"eigenerServer":true}\n\ndata: {"done":true}\n\n',{headers:{'Content-Type':'text/event-stream'}});}
       if(String(url).endsWith('/lukas/modelle'))return Response.json({anbieter:[
         {id:'anthropic',name:'Anthropic',verbunden:true,schluessel:'x',modelle:[{id:'claude-x',name:'Claude X',denken:['low','high']},{id:'claude-alt',name:'Claude Alt'},{id:'nur-text',name:'Nur Text',ohneWerkzeuge:true}]},
         {id:'openai',name:'OpenAI',verbunden:false,schluessel:'y',modelle:[{id:'gpt',name:'GPT'}]}]});
@@ -658,7 +713,7 @@ describe("Real chat site: navigation and input",()=>{
     expect(bodies[0]).not.toHaveProperty('modell');expect(bodies[0]).not.toHaveProperty('denktiefe');
     await user.click(await screen.findByRole('button',{name:'Modell und Denktiefe: Auto, Auto'}));
     expect(screen.getAllByRole('radio').map(r=>r.textContent)).toEqual(['Auto','Niedrig','Mittel','Hoch','Sehr hoch','Maximal']);
-    expect(await screen.findByText(/Zuletzt benutzt: Claude X · Hoch/)).toBeInTheDocument();
+    expect(await screen.findByText(/Zuletzt benutzt: Claude X · Hoch · auf deinem eigenen Server/)).toHaveTextContent('Frage zu deinen Daten: ein kleines Modell reicht');
     await user.click(screen.getByRole('button',{name:/Modell auswählen/}));
     expect(screen.queryByText('GPT')).not.toBeInTheDocument();
     expect(screen.queryByText('Nur Text')).not.toBeInTheDocument();
@@ -693,6 +748,86 @@ describe("Real chat site: navigation and input",()=>{
     await waitFor(()=>expect(patches).toEqual(['/api/lukas/mcp/3 {"enabled":false}']));
     expect(screen.queryByRole('switch',{name:'Notion'})).not.toBeInTheDocument();
     expect(screen.getByRole('link',{name:'Plugins verwalten'})).toHaveAttribute('href','/plugins');
+  });
+});
+
+describe("Files are visible, never only named", () => {
+  const signed = "/api/attachments/file/90?until=1&key=a";
+  const png = () => new File(["bild"], "Angebot.png", { type: "image/png" });
+  let uploaded!: () => void;
+  let answered!: () => void;
+  let posted: { content: string; attachmentIds: number[] }[];
+  beforeEach(() => {
+    posted = [];
+    const row = { id: 90, filename: "Angebot.png", mimeType: "image/png", sizeBytes: 4, kind: "image", url: signed, messageId: null as number | null };
+    const upload = new Promise<void>(resolve => { uploaded = resolve; });
+    const reply = new Promise<void>(resolve => { answered = resolve; });
+    vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:angebot"; static revokeObjectURL = vi.fn(); });
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (/\/attachments\/\d+$/.test(url)) {
+        if (init?.method !== "POST") return Response.json(posted.length ? [row] : []);
+        await upload;
+        return Response.json([row], { status: 201 });
+      }
+      if (String(url).endsWith("/messages")) {
+        posted.push(JSON.parse(String(init?.body)));
+        row.messageId = 1;
+        const text = new TextEncoder();
+        return new Response(new ReadableStream({ async start(line) {
+          line.enqueue(text.encode('data: {"savedMessageId":1}\n\n'));
+          await reply;
+          const at = new Date().toISOString();
+          state.messages = [{ id: 1, role: "user", content: posted[0].content, createdAt: at }, { id: 2, role: "assistant", content: "Gesehen", createdAt: at }];
+          line.enqueue(text.encode('data: {"content":"Gesehen"}\n\ndata: {"done":true}\n\n'));
+          line.close();
+        } }), { headers: { "Content-Type": "text/event-stream" } });
+      }
+      return Response.json([]);
+    }));
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("shows a picture in the bar during the upload, while sending and in the stored message", async () => {
+    const user = userEvent.setup();
+    render(<Chat />);
+    await user.click(screen.getByRole("button", { name: "Erstes Gespräch" }));
+    await user.upload(screen.getByTestId("input-files"), png());
+    const bar = screen.getByRole("list", { name: "Angehängte Dateien" });
+    expect(screen.getByRole("img", { name: "Angebot.png" })).toHaveAttribute("src", "blob:angebot");
+    expect(screen.getByRole("status", { name: "lädt hoch…" })).toBeInTheDocument();
+    await act(async () => uploaded());
+    expect(await screen.findByRole("button", { name: "Angebot.png entfernen" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Senden" }));
+    // On its way: the picture has left the bar and stands in the conversation, without a stand-in text.
+    await waitFor(() => expect(bar).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Angebot.png öffnen" })).toBeInTheDocument();
+    expect(screen.queryByText("(Datei angehängt)")).toBeNull();
+    expect(posted[0]).toMatchObject({ content: "(Datei angehängt)", attachmentIds: [90] });
+    await act(async () => answered());
+    expect(await screen.findByText("Gesehen")).toBeInTheDocument();
+    expect(screen.getAllByRole("img", { name: "Angebot.png" })).toHaveLength(1);
+    expect(screen.queryByText("(Datei angehängt)")).toBeNull();
+  });
+
+  it("takes files from the start page into the new conversation without sending them", async () => {
+    queueFiles([png()]);
+    queueChat("Bitte prüfen", "draft");
+    render(<StrictMode><Chat /></StrictMode>);
+    expect(await screen.findByRole("img", { name: "Angebot.png" })).toBeInTheDocument();
+    await act(async () => uploaded());
+    expect(await screen.findByRole("button", { name: "Angebot.png entfernen" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Nachricht an Lukas" })).toHaveValue("Bitte prüfen");
+    expect(vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).endsWith("/attachments/55") && init?.method === "POST")).toHaveLength(1);
+    expect(posted).toHaveLength(0);
+  });
+
+  it("says so when a file of an old message no longer exists", async () => {
+    state.messages = [{ id: 1, role: "user", content: "(File attached)", createdAt: new Date().toISOString() }];
+    const user = userEvent.setup();
+    render(<Chat />);
+    await user.click(screen.getByRole("button", { name: "Erstes Gespräch" }));
+    expect(await screen.findByText("Datei nicht mehr vorhanden")).toBeInTheDocument();
+    expect(screen.queryByText("(File attached)")).toBeNull();
   });
 });
 

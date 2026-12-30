@@ -61,12 +61,54 @@ export type ChatStreamResult = {
  * OpenAI-compatible /chat/completions with stream:true (OpenRouter, Ollama, vLLM, Gemini
  * compatibility).
  */
-export async function readChatStream(body: ReadableStream<Uint8Array> | null, onDelta: OnDelta): Promise<ChatStreamResult> {
+/*
+ * Open models such as Qwen or DeepSeek write their thoughts into the answer, between <think> and
+ * </think>, unless their server separates them. Nobody asked for them as an answer.
+ */
+const OPEN = "<think>", CLOSE = "</think>";
+export function withoutThinking(content: string): string {
+  return content.replace(/^\s*<think>[\s\S]*?(?:<\/think>\s*|$)/, "");
+}
+function separateThinking(emit: OnDelta): { push: (text: string) => void; end: () => void } {
+  let state: "start" | "think" | "after" | "answer" = "start", held = "";
+  const push = (text: string) => {
+    held += text;
+    if (state === "start") {
+      const begin = held.trimStart();
+      if (begin.length < OPEN.length && OPEN.startsWith(begin)) return;
+      if (begin.startsWith(OPEN)) { state = "think"; held = begin.slice(OPEN.length); } else state = "answer";
+    }
+    if (state === "think") {
+      const end = held.indexOf(CLOSE);
+      // The end mark may arrive in pieces.
+      const ready = end >= 0 ? end : Math.max(0, held.length - CLOSE.length + 1);
+      if (ready) emit({ art: "denken", text: held.slice(0, ready) });
+      held = held.slice(end >= 0 ? end + CLOSE.length : ready);
+      if (end < 0) return;
+      state = "after";
+    }
+    if (state === "after") {
+      held = held.trimStart();
+      if (!held) return;
+      state = "answer";
+    }
+    if (held) emit({ art: "text", text: held });
+    held = "";
+  };
+  const end = () => { if (held) emit({ art: state === "think" ? "denken" : "text", text: held }); held = ""; };
+  return { push, end };
+}
+
+/** `onStart` runs once, with the first event of the answer. */
+export async function readChatStream(body: ReadableStream<Uint8Array> | null, onDelta: OnDelta, onStart?: () => void): Promise<ChatStreamResult> {
   const erg: ChatStreamResult = { content: "", toolCalls: [], finishReason: "stop" };
   const tools = new Map<number, { id: string; name: string; arguments: string }>();
   const reasoningPath: any[] = [];
   let done = false, finish = false, malformed = false;
+  const answer = separateThinking((delta) => { if (delta.art === "text") erg.content += delta.text; onDelta(delta); });
   for await (const { data } of sseEvents(body)) {
+    onStart?.();
+    onStart = undefined;
     if (data === "[DONE]") { done = true; break; }
     let chunk: any;
     try { chunk = JSON.parse(data); } catch { malformed = true; continue; }
@@ -89,10 +131,7 @@ export async function readChatStream(body: ReadableStream<Uint8Array> | null, on
     const choice = chunk.choices?.[0];
     if (!choice) continue;
     const delta = choice.delta ?? {};
-    if (typeof delta.content === "string" && delta.content) {
-      erg.content += delta.content;
-      onDelta({ art: "text", text: delta.content });
-    }
+    if (typeof delta.content === "string" && delta.content) answer.push(delta.content);
     const think = typeof delta.reasoning === "string" ? delta.reasoning : typeof delta.reasoning_content === "string" ? delta.reasoning_content : "";
     if (think) onDelta({ art: "denken", text: think });
     if (Array.isArray(delta.reasoning_details)) {
@@ -108,6 +147,7 @@ export async function readChatStream(body: ReadableStream<Uint8Array> | null, on
     }
     if (choice.finish_reason) { finish = true; erg.finishReason = String(choice.finish_reason); }
   }
+  answer.end();
   // A dropped tool fragment could otherwise turn missing arguments into {}.
   // Some compatible servers send a terminal choice instead of a DONE marker.
   if (tools.size && (malformed || (!finish && !done) ||

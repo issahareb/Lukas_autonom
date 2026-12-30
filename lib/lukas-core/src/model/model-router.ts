@@ -5,10 +5,21 @@ import { logger } from "../logger";
 import { inferenceMode, EUROPE_API, loopbackEndpoint } from "./inference-mode";
 import { modelChoiceNow } from "./model-selection";
 import { autoChoiceNow } from "./auto-selection";
+import { taskDemand, type TaskDemand } from "./task-demand";
+import { fastServerRoutes } from "./fast-servers";
+import { checkRoute } from "./route-policy";
 
 export type LukasProvider = "openai" | "anthropic" | "google" | "local";
 export type ModelProfile = "fast" | "general" | "reasoning" | "code" | "vision" | "long_context";
-export type ModelRoute = { provider: LukasProvider; model: string; profile: ModelProfile; reason: string };
+export type ModelRoute = {
+  provider: LukasProvider; model: string; profile: ModelProfile; reason: string;
+  /** Address of one of the operator's own servers (fast-servers.ts). Missing: the usual address of the provider. */
+  base?: string;
+  /** Context window published by that server, in tokens. */
+  context?: number;
+  /** Who answers if this route does not: the next own server, then the model that would have answered without one. */
+  backup?: ModelRoute[];
+};
 export type RouteInput = {
   userText: string;
   hasAttachments?: boolean;
@@ -17,6 +28,10 @@ export type RouteInput = {
   iteration?: number;
   /** Order for short continuations, without additional classification call. */
   previousUserText?: string;
+  /** The model at this level is stuck: take the next larger one (ModelSteps in escalation.ts). */
+  stuck?: boolean;
+  /** A person waits for a quick answer: small tasks may go to the operator's own servers. */
+  quick?: { category: string; conversation?: string };
 };
 const PROFILES: ModelProfile[] = ["fast", "general", "reasoning", "code", "vision", "long_context"];
 // Last case, as long as no model catalog is loaded (start, provider not reachable). In operation,
@@ -104,6 +119,8 @@ export function providerAvailable(provider: LukasProvider): boolean {
 }
 /** Cheap paths do not automatically escalate to Core/Astra. */
 export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
+  // An own server is an extra in front of the usual model, not a decision against its provider.
+  if (route.backup) return [...route.backup, ...route.backup.filter((r) => !r.base).flatMap(fallbackRoutes)];
   const cheap = ["fast", "general", "vision"].includes(route.profile);
   const explicit = nonEmpty(process.env["LUKAS_MODEL_FALLBACK_" + route.profile.toUpperCase()]);
   // A main model selected in the dashboard is the first replacement: who does not use OpenAI, should
@@ -127,28 +144,11 @@ export function fallbackRoutes(route: ModelRoute): ModelRoute[] {
 function resolve(route: ModelRoute): ModelRoute {
   return providerAvailable(route.provider) ? route : fallbackRoutes(route)[0] ?? route;
 }
-const TECH = /\b(typescript|javascript|python|react|npm|pnpm|github|repository|docker|stacktrace|nginx|caddy|systemd|ssh|sql|commit|pull request|merge|refactor|regex|json|yaml|bash|shell|cli|migration|cron|async|await|webpack|vite|eslint|tsc|code|api|endpoint|bug|fehler|build|deploy|server|vps|funktion|klasse|datei|branch|repo|git|node|test|tests|skript|script|logik|spalte|tabelle|container|job)\b/i;
-const CODE_ACTION = /\b(schreib|schreibe|baue?|bauen|implementier|programmier|debugg?e?|fix|behebe?|beheben|analysier|prüf|pruef|teste?n?|ändere?|aendere?|refactor|deploye?|installier|erstell|setz|konfigurier|mock|erklär|erklaer|indexier|optimier)\w*/i;
-const CODE_PROBLEM = /\b(stacktrace|konflikt|conflict|error|exception|rejection|failed|fehlschlag)\b|schlägt fehl|schlaegt fehl|schlagen fehl|wirft|(?:startet|läuft|laeuft|funktioniert) nicht/i;
-const CODE_SYNTAX = /(=>|;\s*$|\{\s*$|\bconst\b|\blet\b|\bfunction\b|\bimport\b|\bexport\b|\breturn\b|`{3}|\bSELECT\b.*\bFROM\b|\.(ts|tsx|js|jsx|mjs|py|sh|sql|go|rs|java|css|html)\b|[A-Za-z]+Error\b|\bexit code\b|\bmodule not found\b)/im;
-const COMPLEX = /(\b(analysier|analyse|begründ|begruend|vergleich|plan|beweis|research|reason|debug|ursach)\w*|\w*(strategie|architektur|konzept|analyse)\b|\btrade-?offs?\b|\bkomplex\w*|\bwarum genau\b|\bzerlege\b|\babwäg\w*)/i;
 const CONTINUATION = /^(?:ja[, ]+)?(?:bitte[, ]+)?(?:weiter|mach(?:e)? (?:das|weiter)|mach mal|umsetzen|setz(?:e)? (?:das )?um|ja bitte|und jetzt|passt das)(?: bitte)?[.!?]*$/i;
-// Close definition questions. "What is the cause of the failure?" remains analysis.
-const DEFINITION = /^(?:(?:kurz|einfach)[,:]?\s*)?(?:was (?:ist|sind|bedeutet|heißt|heisst)|wofür steht|what (?:is|are)|define|erklär(?:e)? mir(?: kurz)?|erklaer(?:e)? mir(?: kurz)?)\s+(?:(?:ein|eine|einen|der|die|das)\s+)?(?:python|typescript|javascript|json|yaml|react|docker|github|sql|ssh|api|regex|commit|merge|repository|plan|strategie|architektur|konzept)\s*[?.!]*$/i;
-const EXTERNAL_EFFECT = /\b(e-?mail\w*|mail\w*|sms|anruf\w*|anrufen|ruf\w*\s+(?:\S+\s+){0,3}an\b|r(?:ü|ue)ckruf\w*|angebot\w*|rechnung\w*|k(?:ü|ue)ndig\w*|antworte\w*\s+(?:ihm|ihr|dem|der))/i;
-const EFFECT_TOOLS = new Set(["email_send", "send_sms", "ruf_an", "plane_rueckruf", "propose_code_change", "execute_on_host", "create_subagent"]);
 /** Share continuation handling between model, prompt and tool routing. */
 export function isTaskContinuation(userText: string): boolean { return CONTINUATION.test(userText.trim()); }
 export function activeRoutingTask(userText: string, previousUserText?: string): string {
   return isTaskContinuation(userText) && previousUserText ? previousUserText : userText;
-}
-function profileFor(text: string): ModelProfile {
-  if (text.length > 12000) return "long_context";
-  if (DEFINITION.test(text.trim())) return "fast";
-  if (text.length < 160 && /^(?:vielen\s+)?dank(?:e)?(?:\s|[,.!]|$)/i.test(text.trim()) && !CODE_ACTION.test(text) && !text.includes("?")) return "fast";
-  if (CODE_SYNTAX.test(text) || (TECH.test(text) && (CODE_ACTION.test(text) || CODE_PROBLEM.test(text)))) return "code";
-  if (text.length > 1200 || COMPLEX.test(text)) return "reasoning";
-  return text.length < 260 && !/[?].*[?]/s.test(text) ? "fast" : "general";
 }
 /** Find last substantive order before the current message, even after several "continue". */
 export function previousRoutingTask(
@@ -161,32 +161,34 @@ export function previousRoutingTask(
   if (users.at(-1)?.trim() === currentText.trim()) users.pop();
   return users.reverse().find((text) => text.trim() && !CONTINUATION.test(text.trim()));
 }
-export function routeLukasModel(input: RouteInput): ModelRoute {
+/** What the task needs, calculated before the request (task-demand.ts). */
+export function demandOf(input: RouteInput): TaskDemand {
   const text = input.userText ?? "";
-  const tools = new Set(input.usedTools ?? []);
-  const continuation = CONTINUATION.test(text.trim()) && input.previousUserText;
-  let profile = profileFor(activeRoutingTask(text, input.previousUserText));
-  let reason: string = continuation ? localizedCopy.reasonRouteLukasContinuationPreviousMandate : localizedCopy.reasonRouteLukasExpenditureCurrentTask;
-  if (tools.has("execute_command") || tools.has("github_search_code") ||
-      (tools.has("github_read_path") && (profile === "code" || CONTINUATION.test(text.trim())))) {
-    if (profile !== "long_context") profile = "code";
-    reason = localizedCopy.routeLukasModelCurrentCodeRepoArbeit;
-  }
-  /*
-   * "Write Mr. K. that it will be Thursday" is short and without question - and ended up on
-   * "almost". An e-mail, a call, an offer goes out in operator's name; there, an error costs more
-   * than the larger model.
-   */
-  const task = activeRoutingTask(text, input.previousUserText);
-  if (profile === "fast" && (EXTERNAL_EFFECT.test(task) || [...tools].some((t) => EFFECT_TOOLS.has(t)))) {
-    profile = "general";
-    reason = localizedCopy.routeLukasModelExternalImpactMailCallOffer;
-  }
+  return taskDemand({
+    task: activeRoutingTask(text, input.previousUserText), continuation: isTaskContinuation(text),
+    usedTools: input.usedTools, iteration: input.iteration, stuck: input.stuck,
+  });
+}
+/** Could this route really answer, if an own server does not? Without a key, OpenAI could not. */
+function canTakeOver(route: ModelRoute, category: string): boolean {
+  if (!providerAvailable(route.provider) || (route.provider === "openai" && !nonEmpty(process.env.AI_INTEGRATIONS_OPENAI_API_KEY))) return false;
+  try { checkRoute(route, category, route.provider === "local" ? localBaseUrl() : undefined); return true; }
+  catch { return false; }
+}
+export function routeLukasModel(input: RouteInput): ModelRoute {
+  const demand = demandOf(input);
   const kinds = input.attachmentKinds ?? [];
   const visual = kinds.some((k) => /image|video|pdf|bild|dokument/i.test(k)) || (input.hasAttachments && kinds.length === 0);
-  if (visual) { profile = "vision"; reason = "Bild/Video/PDF im aktuellen Kontext"; }
-  const route = resolve(configured(profile, reason));
-  logger.info({ ...route, iteration: input.iteration ?? 0 }, "Lukas model route");
+  const profile: ModelProfile = visual ? "vision" : demand.profile;
+  const reason: string = visual ? "Bild/Video/PDF im aktuellen Kontext"
+    : localizedCopy.demandReason(demand.kind) + ` (${demand.points})`;
+  let route = resolve(configured(profile, reason));
+  // Own servers take small tasks unless somebody set a model for exactly this slot.
+  if (profile === "fast" && input.quick && !["variable", "dashboard"].includes(profileField("fast").quelle)) {
+    const [first, next] = fastServerRoutes({ lookup: demand.kind !== "chat", ...input.quick, reason });
+    if (first) route = { ...first, backup: [...(next ? [next] : []), ...(canTakeOver(route, input.quick.category) ? [route] : [])] };
+  }
+  logger.info({ provider: route.provider, model: route.model, profile, reason, level: demand.level, iteration: input.iteration ?? 0 }, "Lukas model route");
   return route;
 }
 /** A model somebody picked by hand. The task still sets the profile, and with it limits and tools. */

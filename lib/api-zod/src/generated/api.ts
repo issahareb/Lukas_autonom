@@ -495,15 +495,16 @@ export const CancelScheduledCallbackResponse = zod.object({
 
 
 /**
- * @summary First-party consented events; per-site server write token required
+ * @summary Consented events, either from a website's server with its write token or from /lukas-visits.js with the public key of a connected website
  */
 export const IngestWebsiteEventsHeader = zod.object({
-  "x-activity-token": zod.string()
+  "x-activity-token": zod.string().optional().describe('Write token of a website from LUKAS_WEBSITES. Not used together with key.'),
+  "origin": zod.string().optional().describe('Set by the browser. With key it must be the connected domain or one of its subdomains.')
 })
 
 export const IngestWebsiteEventsBody = zod.looseObject({
 
-}).describe('Version 1 batch, site, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.')
+}).describe('Version 1 batch, site or key, session/page UUIDs, path without query, 1-40 validated events. Field values are never accepted.')
 
 export const IngestWebsiteEventsResponse = zod.void()
 
@@ -530,9 +531,38 @@ export const StreamWebsiteAnalyticsResponse = zod.unknown()
 
 
 /**
- * @summary List domains configured in LUKAS_WEBSITES and LUKAS_WEBSITES_EXTERN without exposing tokens
+ * @summary List the websites from LUKAS_WEBSITES, LUKAS_WEBSITES_EXTERN and the dashboard without exposing tokens
  */
 export const GetLukasWebsitesResponse = zod.unknown()
+
+
+/**
+ * @summary Connect a website of your own. Its pages then load /lukas-visits.js with the returned key.
+ */
+export const connectLukasWebsiteBodyDomainMax = 300;
+
+
+
+export const ConnectLukasWebsiteBody = zod.object({
+  "domain": zod.string().max(connectLukasWebsiteBodyDomainMax).describe('Address of the website. www, path and protocol are removed.'),
+  "sprache": zod.enum(['de', 'en']).optional().describe('Language of error messages')
+})
+
+export const ConnectLukasWebsiteResponse = zod.void()
+
+
+/**
+ * @summary Remove a website connected in the dashboard together with its numbers
+ */
+export const disconnectLukasWebsitePathIdMax = 2147483647;
+
+
+
+export const DisconnectLukasWebsiteParams = zod.object({
+  "id": zod.coerce.number().int().min(1).max(disconnectLukasWebsitePathIdMax)
+})
+
+export const DisconnectLukasWebsiteResponse = zod.void()
 
 
 /**
@@ -608,18 +638,18 @@ export const GetLukasKiZugaengeResponse = zod.unknown()
  * @summary Verify a key or endpoint with the provider before storing encrypted credentials
  */
 export const ConnectLukasKiZugangParams = zod.object({
-  "id": zod.enum(['openai', 'anthropic', 'google', 'openrouter', 'endpunkt'])
+  "id": zod.enum(['openai', 'anthropic', 'google', 'openrouter', 'endpunkt', 'server'])
 })
 
 export const ConnectLukasKiZugangBody = zod.looseObject({
 
-}).describe('schluessel?, basisUrl? (endpoint only), bezeichnung?')
+}).describe('schluessel?, basisUrl? (endpoint and server), bezeichnung?. The ID server adds one more own server for quick answers, all other IDs replace their single connection.')
 
 export const ConnectLukasKiZugangResponse = zod.unknown()
 
 
 /**
- * @summary Disconnect a dashboard credential without changing host variables
+ * @summary Disconnect a dashboard credential or remove an own server (server-xxxxxxxx) without changing host variables
  */
 export const DisconnectLukasKiZugangParams = zod.object({
   "id": zod.coerce.string()
@@ -651,13 +681,42 @@ export const GetLukasBetriebResponse = zod.unknown()
 
 
 /**
- * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premiumErlaubt lets Lukas switch to the strongest connected model for hard tasks (default true).
+ * @summary Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen.
  */
 export const UpdateLukasBetriebBody = zod.looseObject({
 
-}).describe('herzschlagMin?, ruhetaktMin?, premiumErlaubt?')
+}).describe('herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus')
 
 export const UpdateLukasBetriebResponse = zod.unknown()
+
+
+/**
+ * @summary What is left and what today cost, for the usage card
+ */
+export const GetLimitsQueryParams = zod.object({
+  "since": zod.date().optional().describe('Midnight in the time zone of the person, at most 26 hours ago. Without it the UTC day counts.')
+})
+
+export const GetLimitsResponse = zod.unknown()
+
+
+/**
+ * @summary Enter the current balance of an API account. Measured calls are subtracted from then on.
+ */
+export const EnterCreditParams = zod.object({
+  "account": zod.enum(['openai', 'anthropic', 'google', 'openrouter'])
+})
+
+export const enterCreditBodyUsdMin = 0;
+export const enterCreditBodyUsdMax = 1000000;
+
+
+
+export const EnterCreditBody = zod.object({
+  "usd": zod.number().min(enterCreditBodyUsdMin).max(enterCreditBodyUsdMax)
+})
+
+export const EnterCreditResponse = zod.unknown()
 
 
 /**
@@ -1133,13 +1192,7 @@ export const GetVerbrauchResponse = zod.object({
   "zeitzone": zod.enum(['UTC']),
   "tageswerte": zod.array(zod.record(zod.string(), zod.unknown())).describe('tag, erfasst, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt, liveSekunden, liveSitzungen, liveOhneMesswert, liveOffen.'),
   "modelle": zod.array(zod.record(zod.string(), zod.unknown())).describe('provider, model, quelle, aufrufe, eingabe, ausgabe, cacheLesen, cacheSchreiben, gesamt.'),
-  "liveModelle": zod.array(zod.record(zod.string(), zod.unknown())).describe('model, quelle, sekunden, sitzungen, ohneMesswert, offen.'),
-  "guthaben": zod.union([zod.object({
-  "id": zod.int(),
-  "usd": zod.number(),
-  "organisation": zod.string(),
-  "bestaetigtAt": zod.coerce.date()
-}),zod.null()])
+  "liveModelle": zod.array(zod.record(zod.string(), zod.unknown())).describe('model, quelle, sekunden, sitzungen, ohneMesswert, offen.')
 })
 
 
@@ -1449,30 +1502,6 @@ export const CreateVerbrauchAbnahmeBody = zod.object({
 })
 
 export const CreateVerbrauchAbnahmeResponse = zod.record(zod.string(), zod.unknown())
-
-
-/**
- * No automatic deduction of usage or automatic provider billing query
- * @summary Confirm a manually observed OpenAI credit balance
- */
-export const confirmOpenaiGuthabenBodyUsdMin = -1000000;
-export const confirmOpenaiGuthabenBodyUsdMax = 10000000;
-
-export const confirmOpenaiGuthabenBodyOrganisationMax = 120;
-
-
-
-export const ConfirmOpenaiGuthabenBody = zod.object({
-  "usd": zod.number().min(confirmOpenaiGuthabenBodyUsdMin).max(confirmOpenaiGuthabenBodyUsdMax),
-  "organisation": zod.string().min(1).max(confirmOpenaiGuthabenBodyOrganisationMax)
-})
-
-export const ConfirmOpenaiGuthabenResponse = zod.object({
-  "id": zod.int(),
-  "usd": zod.number(),
-  "organisation": zod.string(),
-  "bestaetigtAt": zod.coerce.date()
-})
 
 
 /**
@@ -2701,7 +2730,9 @@ export const GetAnthropicConversationResponse = zod.object({
   "conversationId": zod.int(),
   "role": zod.string(),
   "content": zod.string(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "noticeId": zod.int().nullish().describe('The notice this message asks about.'),
+  "noticeSubject": zod.string().nullish().describe('Subject of that notice. Null when the notice no longer exists.')
 })),
   "laeuft": zod.boolean().optional().describe('Whether the conversation has an active turn. The dashboard continues polling while this is true.'),
   "laeuftSeit": zod.coerce.date().nullish()
@@ -2730,7 +2761,9 @@ export const ListAnthropicMessagesResponseItem = zod.object({
   "conversationId": zod.int(),
   "role": zod.string(),
   "content": zod.string(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "noticeId": zod.int().nullish().describe('The notice this message asks about.'),
+  "noticeSubject": zod.string().nullish().describe('Subject of that notice. Null when the notice no longer exists.')
 })
 export const ListAnthropicMessagesResponse = zod.array(ListAnthropicMessagesResponseItem)
 
@@ -2746,11 +2779,14 @@ export const sendAnthropicMessageBodyAttachmentIdsItemMax = 2147483647;
 
 export const sendAnthropicMessageBodyAttachmentIdsMax = 25;
 
+export const sendAnthropicMessageBodyMeldungMax = 2147483647;
+
 
 
 export const SendAnthropicMessageBody = zod.object({
   "content": zod.string(),
-  "attachmentIds": zod.array(zod.int().min(1).max(sendAnthropicMessageBodyAttachmentIdsItemMax)).max(sendAnthropicMessageBodyAttachmentIdsMax).optional().describe('The exact pending attachments selected in this conversation, in display order. Send an empty array for text only. If omitted while files are pending, the server asks for a selection.')
+  "attachmentIds": zod.array(zod.int().min(1).max(sendAnthropicMessageBodyAttachmentIdsItemMax)).max(sendAnthropicMessageBodyAttachmentIdsMax).optional().describe('The exact pending attachments selected in this conversation, in display order. Send an empty array for text only. If omitted while files are pending, the server asks for a selection.'),
+  "meldung": zod.int().min(1).max(sendAnthropicMessageBodyMeldungMax).optional().describe('Id of the notice this message asks about. The server adds its stored text for the model as data, and the notice stays open. An unknown id is refused with 404 before anything is saved.')
 })
 
 export const SendAnthropicMessageResponse = zod.unknown()
@@ -2883,6 +2919,31 @@ export const StopConversationResponse = zod.object({
 
 
 /**
+ * While a hard task is running, Lukas can ask whether a frontier model may take over. karte is null when nothing is open. The same card arrives in the message stream as frontier. A client that can show it sends frontier: true with the message.
+ * @summary Open question about a frontier model for the running task
+ */
+export const GetFrontierQuestionParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const GetFrontierQuestionResponse = zod.unknown()
+
+
+/**
+ * @summary Allow or decline a frontier model for this task
+ */
+export const DecideFrontierQuestionParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DecideFrontierQuestionBody = zod.looseObject({
+
+}).describe('karte (ID of the shown card), erlauben (boolean), modell? (one of the offered models), sprache?')
+
+export const DecideFrontierQuestionResponse = zod.unknown()
+
+
+/**
  * Returns a temporary file from one public HTTPS source or one pending video in its original conversation. No model or chat history is involved.
  * @summary Download or convert authorized media in the owner dashboard
  */
@@ -2923,6 +2984,15 @@ export const ListAttachmentsResponseItem = zod.object({
   "sizeBytes": zod.int(),
   "kind": zod.string(),
   "url": zod.string(),
+  "origin": zod.object({
+  "by": zod.enum(['lukas']),
+  "kind": zod.enum(['motion-video']),
+  "script": zod.string(),
+  "film": zod.string(),
+  "cut": zod.string(),
+  "source": zod.string(),
+  "seconds": zod.number()
+}).optional().describe('Only for a file Lukas made. Names the models that wrote the script and built the film.'),
   "createdAt": zod.coerce.date()
 })
 export const ListAttachmentsResponse = zod.array(ListAttachmentsResponseItem)
@@ -2951,16 +3021,30 @@ export const UploadAttachmentsResponseItem = zod.object({
   "sizeBytes": zod.int(),
   "kind": zod.string(),
   "url": zod.string(),
+  "origin": zod.object({
+  "by": zod.enum(['lukas']),
+  "kind": zod.enum(['motion-video']),
+  "script": zod.string(),
+  "film": zod.string(),
+  "cut": zod.string(),
+  "source": zod.string(),
+  "seconds": zod.number()
+}).optional().describe('Only for a file Lukas made. Names the models that wrote the script and built the film.'),
   "createdAt": zod.coerce.date()
 })
 export const UploadAttachmentsResponse = zod.array(UploadAttachmentsResponseItem)
 
 
 /**
- * @summary Serve an attachment inline without changing its content
+ * @summary Serve an attachment inline without changing its content. The browser opens pictures without the access code, so the url of an attachment is signed and valid for 6 to 12 hours.
  */
 export const GetAttachmentFileParams = zod.object({
   "id": zod.coerce.number().int()
+})
+
+export const GetAttachmentFileQueryParams = zod.object({
+  "until": zod.coerce.number().int().optional().describe('End of validity in seconds since 1970. Part of the signed url.'),
+  "key": zod.coerce.string().optional().describe('Signature over id and until. Opens only this attachment for reading.')
 })
 
 export const GetAttachmentFileResponse = zod.unknown()

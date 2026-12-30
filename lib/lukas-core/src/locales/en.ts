@@ -110,6 +110,7 @@ ${value0}`,
 } as const satisfies { [K in keyof typeof import("./de").modelContextWindowMessages]: typeof import("./de").modelContextWindowMessages[K] extends string ? string : typeof import("./de").modelContextWindowMessages[K] };
 
 export const modelEscalationMessages = {
+  escalationReasonDemandingTask: "The task is demanding",
   escalationReasonAnswerWasUnfinished: "Answer was unfinished",
   escalationReasonAlreadyRoundsWithoutCompletion: (value0: string) => `already ${value0} rounds without completion`,
 } as const satisfies { [K in keyof typeof import("./de").modelEscalationMessages]: typeof import("./de").modelEscalationMessages[K] extends string ? string : typeof import("./de").modelEscalationMessages[K] };
@@ -132,6 +133,8 @@ export const modelModelClientMessages = {
   emptyAnswerAskAgain: "Your last answer was empty. Give the requested answer now. Rely only on the results at hand and say openly what is still missing or did not work. Do not repeat an action whose result is already there.",
   openaiStreamStreamWithoutClosing: "Stream without closing",
   openaiStreamResponseFailed: "Response failed",
+  fastServerTooSlow: "The own server did not answer in time",
+  fastServerNoUsableAnswer: "The own server returned no usable answer",
   callLocalLukasLocalBaseUrlNot: "LUKAS_LOCAL_BASE_URL is not set",
   callLocalLocalModelDidNotDeliver: (value0: string) => `Local model did not deliver JSON: ${value0}`,
   lastErrorCallNoConfiguredAchievableModel: "No configured, achievable model for ",
@@ -140,11 +143,8 @@ export const modelModelClientMessages = {
 
 export const modelModelRouterMessages = {
   filterFallbackRoutesReplacement: "Replacement for ",
+  demandReason: (kind: string): string => ({ chat: "short conversation", question: "short question", data: "question about own data", web: "quick web lookup", text: "text or longer conversation", effect: "external effect (email, call, quote)", code: "code", analysis: "analysis or planning", long: "very long text" } as Record<string, string>)[kind] ?? kind,
   chosenInChat: "chosen in the chat",
-  reasonRouteLukasContinuationPreviousMandate: "Continuation of the previous mandate",
-  reasonRouteLukasExpenditureCurrentTask: "Expenditure of the current task",
-  routeLukasModelCurrentCodeRepoArbeit: "Ongoing development work in the repository",
-  routeLukasModelExternalImpactMailCallOffer: "External impact (mail, call, offer) — not the smallest model",
   directModelDirectModelSupportsOpenAi: "directModel supports OpenAI only; use directRoute/callLukasModel",
 } as const satisfies { [K in keyof typeof import("./de").modelModelRouterMessages]: typeof import("./de").modelModelRouterMessages[K] extends string ? string : typeof import("./de").modelModelRouterMessages[K] };
 

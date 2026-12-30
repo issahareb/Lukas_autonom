@@ -1,10 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { bigint, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, integer, jsonb, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
 import { conversations } from "./conversations";
+
+/** Who made a file that was not uploaded: shown under the video and never edited afterwards. */
+export type AttachmentOrigin = {
+  by: "lukas"; kind: "motion-video";
+  /** Names of the models that wrote the script and built the film. */
+  script: string; film: string; cut: string;
+  /** Host of the website the film is about. */
+  source: string; seconds: number;
+};
 
 /*
  * Files for private chat. Small files keep their original inline Base64 format.
@@ -24,6 +33,8 @@ export const attachments = pgTable("lukas_attachments", {
   sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
   data: text("data").notNull(),
   videoSha256: text("video_sha256"),
+  // Set for a film Lukas made. Such a row never counts as an unsent upload of the operator.
+  origin: jsonb("origin").$type<AttachmentOrigin>(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

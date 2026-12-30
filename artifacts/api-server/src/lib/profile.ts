@@ -17,6 +17,7 @@ export * from "./profile-status";
 import { logger } from "./logger";
 import { startAutoChoice } from "./model-catalog";
 import { loadAiCredentials } from "./ai-credentials";
+import { loadOwnServers } from "./own-servers";
 import { cleanRuntime, runtimeNow, setRuntime, type Runtime } from "./runtime-settings";
 import { cleanModelChoice, setModelChoice, type ModelChoice } from "../../../../lib/lukas-core/src/model/model-selection";
 
@@ -88,7 +89,8 @@ export async function startProfileInterval(): Promise<void> {
   if (interval) return;
   await applyInitialImport().catch((err) => logger.warn({ err }, "LUKAS_COLLECTION_IMPORT not applied"));
   await Promise.all([loadProfile(), loadKnowledge(), loadAiCredentials()]);
-  interval = setInterval(() => void Promise.all([loadProfile(), loadKnowledge(), loadAiCredentials()]), 60_000);
+  void loadOwnServers();
+  interval = setInterval(() => void Promise.all([loadProfile(), loadKnowledge(), loadAiCredentials(), loadOwnServers()]), 60_000);
   interval.unref();
   startAutoChoice();
 }

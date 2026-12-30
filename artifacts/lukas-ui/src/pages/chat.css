@@ -172,3 +172,15 @@
 @media (prefers-reduced-motion: reduce) {
   .chat-page *, .chat-page *::before, .chat-page *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* A film Lukas made: the picture first, the credit always visible below it. */
+.motion-film { width: 100%; max-width: 420px; margin: 0; overflow: hidden; border-radius: 22px; background: var(--hd-sunken); }
+.motion-film video { display: block; width: 100%; max-height: min(70vh, 620px); background: #0d120b; }
+.motion-film figcaption { display: flex; align-items: center; gap: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.4; color: var(--foreground); }
+.motion-film figcaption > svg { flex-shrink: 0; }
+.motion-film figcaption span { display: grid; min-width: 0; flex: 1; }
+.motion-film strong { font-weight: 650; }
+.motion-film small { font-size: 12px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.motion-film a { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; margin: -6px -8px -6px 0; border-radius: 50%; color: inherit; }
+.motion-film a:hover { background: var(--hd-hover); }
+.motion-film a:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
