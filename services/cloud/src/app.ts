@@ -29,7 +29,7 @@ import { factor, planOf, PLANS, PRODUCTS, standing } from "./plans";
 import { languageOf, refusal, texts } from "./texts";
 import { remember, type Outside } from "./tools";
 
-type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; computers?: Computers };
+type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; computers?: Computers; pulse?: number };
 type Signed = Request & { account: string; token: string };
 const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
 const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" } as const;
@@ -43,7 +43,7 @@ function zoneOf(req: Request): string {
   return "Europe/Berlin";
 }
 
-export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config) }: Parts): express.Express {
+export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config), pulse: every = 15_000 }: Parts): express.Express {
   const invites = new Invites(pool, identity, config.owners);
   const app = express(), limited = createRateLimiter();
   app.disable("x-powered-by");
@@ -208,7 +208,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
 
   const stopState = async (account: string) => {
     const { rows: [row] } = await pool.query<{ stopped_at: Date | null; stop_reason: string }>("SELECT stopped_at, stop_reason FROM accounts WHERE id=$1", [account]);
-    return { aktiv: !!row?.stopped_at, grund: row?.stop_reason ?? "", geaendertAt: row?.stopped_at?.toISOString() ?? null };
+    return { aktiv: !!row.stopped_at, grund: row.stop_reason, geaendertAt: row.stopped_at?.toISOString() ?? null };
   };
   app.get("/api/lukas/notstopp", async (req, res) => { res.json(await stopState(who(req))); });
   app.post("/api/lukas/notstopp", async (req, res) => {
@@ -259,7 +259,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     open = true;
     for (const event of waiting) write(event);
     // Some networks cut a line on which nothing happens while a model thinks.
-    const pulse = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(": \n\n"); }, 15_000);
+    const pulse = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(": \n\n"); }, every);
     try { await finished; } finally { clearInterval(pulse); res.end(); }
   });
   app.post(chat + "/:id/stop", async (req, res) => {
@@ -320,7 +320,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const text = error instanceof Declined ? error.message : error instanceof Refused ? refusal(error, language(req)) : error instanceof NotFromApple ? say(req).purchase
       : error instanceof AlreadyUsed ? say(req).purchaseTaken : status < 500 ? say(req).empty : say(req).broken;
     // The route, never the address with its numbers and never what somebody wrote.
-    if (status >= 500) logger.error({ err: error instanceof Error ? error.message : "?", route: req.route?.path, status }, "Cloud request failed");
+    if (status >= 500) logger.error({ err: String(error), route: req.route?.path, status }, "Cloud request failed");
     if (res.headersSent) return void res.end();
     res.status(status >= 400 && status < 600 ? status : 500).json({ error: text });
   });

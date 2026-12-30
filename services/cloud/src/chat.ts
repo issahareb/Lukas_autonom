@@ -73,6 +73,9 @@ export class Chats {
   private readonly turns = new Map<number, Turn>();
   /** So long Lukas waits for a yes. After that the normal model works. */
   patience = 120_000;
+  /** How long a planned job and a small call beside the conversations may take. */
+  longest = 12 * 60_000;
+  brief = 22_000;
   constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers) {}
 
   running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
@@ -114,7 +117,7 @@ export class Chats {
     const text = question.text.trim();
     if (!text && !question.files.length || text.length > MAX_TEXT) throw new Declined(400, say.empty);
     if (this.turns.has(conversation)) throw new Declined(409, say.busy);
-    let done = () => {};
+    let done!: () => void;
     const turn: Turn = { id: question.turn ?? randomUUID(), account, conversation, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0,
       finished: new Promise((resolve) => { done = resolve; }) };
     // Taken before the first wait, so that two questions at the same moment cannot both pass.
@@ -139,7 +142,7 @@ export class Chats {
       return { finished: this.answer(turn, question, text, own.rows[0], state, potEmpty, send).then(() => undefined)
         .catch((error) => {
           if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
-          logger.error({ err: error instanceof Error ? error.message : "?" }, "Cloud turn failed");
+          logger.error({ err: String(error) }, "Cloud turn failed");
           send({ error: say.noModel });
         }).finally(release) };
     } catch (error) {
@@ -174,15 +177,14 @@ export class Chats {
     if (!state.plan.jobs) return "plan";
     if (state.saving || state.left.background <= 0) return "budget";
     const place = job.conversation ?? -job.id;
-    if (this.turns.has(place)) return "busy";
     const { rows: [person] } = await this.pool.query<{ name: string; profile: Profile; stopped: boolean }>("SELECT name, profile, stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1", [job.account]);
     if (!person || person.stopped) return "closing";
     if (this.turns.has(place)) return "busy";
-    let done = () => {};
+    let done!: () => void;
     const turn: Turn = { id: randomUUID(), account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true,
       finished: new Promise((resolve) => { done = resolve; }) };
     this.turns.set(place, turn);
-    const timer = setTimeout(() => turn.controller.abort("timeout"), 12 * 60_000);
+    const timer = setTimeout(() => turn.controller.abort("timeout"), this.longest);
     try {
       const result = await this.answer(turn, { account: job.account, conversation: place, text: job.instruction, files: [], language: job.language, zone: job.zone }, job.instruction, person, state, false, () => {}, job);
       return result ?? "failed";
@@ -358,7 +360,7 @@ export class Chats {
     const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, finished: Promise.resolve() };
     const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], 2_000);
     if (!held) return;
-    const timer = setTimeout(() => controller.abort(), 22_000);
+    const timer = setTimeout(() => controller.abort(), this.brief);
     try {
       return (await this.measured(turn, held, messages, () => callLukasModel({
         route, messages, signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!route.backup,
@@ -369,9 +371,9 @@ export class Chats {
   /** What a call is expected to cost and what it can cost at most, in micro-USD. */
   private cost({ route }: Way, messages: Messages, tools: OpenAI.Chat.Completions.ChatCompletionTool[], longest: number) {
     const { rate } = rateFor(route.base ? OWN_SERVER : route), input = estimateTokens({ messages, tools });
-    const most = (output: number) => upperBound(input, output, rate) ?? 0;
+    const most = (output: number) => upperBound(input, output, rate)!;
     // The estimate counts two bytes per token, ordinary text has about four.
-    return { most, expected: Math.max(1, priceOf({ fresh: Math.ceil(input / 2), read: 0, write: 0, output: Math.min(EXPECTED_OUTPUT, longest) }, rate) ?? 0) };
+    return { most, expected: Math.max(1, priceOf({ fresh: Math.ceil(input / 2), read: 0, write: 0, output: Math.min(EXPECTED_OUTPUT, longest) }, rate)!) };
   }
 
   /**
@@ -411,7 +413,7 @@ export class Chats {
     }
     const micros = attempt.costUsd && !own ? attempt.costUsd * 1_000_000 : priceOf(tokens, rate);
     if (micros === null) return;
-    return { model: attempt.model, micros, pot: own ? "instant" : this.potOf({ provider, model }), paid: !own, input: (tokens.fresh ?? 0) + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output ?? 0 };
+    return { model: attempt.model, micros, pot: own ? "instant" : this.potOf({ provider, model }), paid: !own, input: tokens.fresh! + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output ?? 0 };
   }
 
   /**

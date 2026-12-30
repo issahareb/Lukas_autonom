@@ -50,7 +50,7 @@ export const PLANS: Record<PlanName, Plan> = {
 };
 const strongest = (month: Month) => month.micros - month.instant - month.searches * SEARCH;
 /** Part of the models for demanding work that a price takes, in percent. */
-export const percentOf = (plan: Plan, micros: number) => plan.month ? micros / strongest(plan.month) * 100 : 0;
+export const percentOf = (plan: Plan, micros: number) => micros / strongest(plan.month!) * 100;
 /** From here on somebody has to say yes before the most expensive model works. */
 export const ASKS_BELOW = 20;
 /** How much more than Free, so that the app does not promise a number of its own. */
@@ -187,7 +187,7 @@ export async function charge(db: Db, account: string, plan: PlanName, item: Char
 
 /** Each warning reaches the person once, also when two questions cross the line together. */
 export async function announce(db: Db, state: Standing): Promise<boolean> {
-  return !!state.news && !!(await db.query("UPDATE quotas SET warned=$2 WHERE id=$1 AND warned<$2", [state.quota ?? null, state.news])).rowCount;
+  return !!state.news && !!(await db.query("UPDATE quotas SET warned=$2 WHERE id=$1 AND warned<$2", [state.quota, state.news])).rowCount;
 }
 
 /** The emergency stop is on. Nothing may begin any more, whichever instance it was pressed in. */

@@ -140,7 +140,7 @@ export function outside(braveKey?: string): Outside {
       try { return { ok: true, text: await webSearch(query, undefined, { signal, brave: false }), micros }; }
       catch (error) {
         signal.throwIfAborted();
-        return { ok: false, text: "The search did not work: " + (error instanceof Error ? error.message : "unknown").slice(0, 200) + ". This does not mean that there is nothing to find.", micros };
+        return { ok: false, text: "The search did not work: " + String((error as Error).message).slice(0, 200) + ". This does not mean that there is nothing to find.", micros };
       }
     },
     // Only public addresses, checked again after every redirect.
@@ -184,7 +184,7 @@ export async function remember(db: Db, account: string, facts: string[]): Promis
   return saved.rowCount ?? 0;
 }
 
-export type ToolResult = { ok: boolean; text: string; micros?: number; /** What the money went for. */ spent?: "web_search" | "computer"; /** Already taken from the account. */ booked?: boolean };
+export type ToolResult = { ok: boolean; text: string; micros?: number; };
 /** Takes money from the account before a fee arises. undefined: it does not fit any more. */
 export type TakeMoney = (model: string, micros: number) => Promise<Hold | undefined>;
 /** One per turn: it knows which addresses are allowed. */
@@ -223,7 +223,7 @@ export class Toolbox {
           if (found.ok) this.searched.add(same);
           this.foreign = true;
           this.learn(text);
-          return { ok: found.ok, text, micros: found.micros, spent: "web_search", booked: !!held };
+          return { ok: found.ok, text, micros: found.micros };
         }
         case "fetch_url": {
           const url = normal(value("url"));
@@ -260,7 +260,7 @@ export class Toolbox {
     } catch (error) {
       signal.throwIfAborted();
       if (error instanceof Halted) throw error;
-      return { ok: false, text: "Failed: " + (error instanceof Error ? error.message : "unknown").slice(0, 300) };
+      return { ok: false, text: "Failed: " + String((error as Error).message).slice(0, 300) };
     }
   }
 
@@ -278,7 +278,7 @@ export class Toolbox {
       if (ran.lost) note += "[Your computer broke down since you last used it. Files of that last time may be missing. Check before you rely on them, and tell the person if something is gone.]\n";
       return ran;
     };
-    const done = (ok: boolean, text: string): ToolResult => ({ ok, text, micros, spent: "computer", booked: !!this.take });
+    const done = (ok: boolean, text: string): ToolResult => ({ ok, text, micros });
     const write = async (path: string, data: Uint8Array) => {
       const ran = await run(offline(`mkdir -p -- "$(dirname -- ${quote(path)})" && cat > ${quote(path)} && test "$(stat -c %s -- ${quote(path)})" = ${data.length}`, 60) + " 2>&1", 60, { stdin: data });
       return ran.code === 0 ? undefined : "This did not work: " + (ran.out.toString().trim().slice(0, 500) || "the file did not arrive completely");

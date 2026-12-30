@@ -77,6 +77,8 @@ export class Computers {
   private readonly opening = new Map<string, Promise<Machine>>();
   /** Accounts whose machine broke down, until somebody was told. */
   private readonly broken = new Set<string>();
+  /** Once a second while a computer is just being put away. */
+  tries = 90;
   constructor(private readonly pool: pg.Pool, private readonly machines: Machines, private readonly grants: ReadonlyMap<string, PlanName>) {}
 
   /** `command` is one of `offline` or `install`. What the machine cost since the last time comes back with the result. */
@@ -102,7 +104,7 @@ export class Computers {
     return mine;
   }
   private async open(account: string, seconds: number): Promise<Machine> {
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < this.tries; i++) {
       const { rows: [kept] } = await this.pool.query<Kept>(
         `INSERT INTO computers(account_id,name,idle_at) VALUES($1,$2,now()+make_interval(secs=>$3)) ON CONFLICT(account_id) DO UPDATE SET idle_at=greatest(computers.idle_at,EXCLUDED.idle_at)
          RETURNING name, machine, saved, coalesce(closing_until>now(),false) AS closing`, [account, "lukas-" + randomUUID(), seconds + IDLE]);
@@ -139,7 +141,7 @@ export class Computers {
     await this.pool.query("DELETE FROM computers WHERE machine IS NULL AND idle_at<now()-interval '180 days'");
     const { rows: gone } = await this.pool.query<{ id: number; name: string; machine: string | null }>(
       `UPDATE computer_waste SET next_at=now()+interval '10 minutes' WHERE id IN (SELECT id FROM computer_waste WHERE next_at<now() ORDER BY next_at LIMIT 20 FOR UPDATE SKIP LOCKED) RETURNING id, name, machine`);
-    const careful = (what: string, work: Promise<void>) => work.catch((error) => logger.warn({ err: error instanceof Error ? error.message : "?" }, what));
+    const careful = (what: string, work: Promise<void>) => work.catch((error) => logger.warn({ err: String(error) }, what));
     await Promise.all([...idle.map((one) => careful("A computer could not be put away", this.putAway(one))), ...gone.map((one) => careful("A computer could not be deleted", this.clear(one)))]);
   }
   private async putAway({ account, name, machine }: { account: string; name: string; machine: string }): Promise<void> {

@@ -124,10 +124,10 @@ export class Jobs {
     for (const job of claimed) {
       // More starts than tries: it took the whole service down each time.
       const done = this.closed ? Promise.resolve<Outcome>("closing") : job.tries > TRIES ? Promise.resolve<Outcome>("failed") : work(job).catch((error): Outcome => {
-        logger.warn({ err: error instanceof Error ? error.message : "?" }, "A planned job failed");
+        logger.warn({ err: String(error) }, "A planned job failed");
         return "failed";
       });
-      const run: Promise<void> = done.then((end) => this.finish(job, end)).then(() => undefined, (error) => { logger.error({ err: error instanceof Error ? error.message : "?" }, "A planned job could not be put away"); })
+      const run: Promise<void> = done.then((end) => this.finish(job, end)).then(() => undefined, (error) => { logger.error({ err: String(error) }, "A planned job could not be put away"); })
         .finally(() => this.running.delete(run));
       this.running.add(run);
     }
