@@ -154,9 +154,10 @@ const stopped = new Promise((done) => server.once("close", done));
 let result = 1;
 try {
   const address = `http://127.0.0.1:${port}`;
+  // A busy Mac on GitHub needs more than a minute to set up the embedded database.
   for (let attempt = 0; ; attempt++) {
     if (await fetch(`${address}/api/healthz`).then((r) => r.ok, () => false)) break;
-    if (attempt > 90 || server.exitCode !== null) throw new Error(`The server did not start.\n${log.join("").slice(-4000)}`);
+    if (attempt > 480 || server.exitCode !== null) throw new Error(`The server did not start.\n${log.join("").slice(-4000)}`);
     await new Promise((next) => setTimeout(next, 500));
   }
   const local = "127.0.0.1,localhost";
