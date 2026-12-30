@@ -34,6 +34,7 @@ walk() {
   xcodebuild test-without-building -project apps/ios/Lukas.xcodeproj -scheme Lukas \
   -destination "platform=iOS Simulator,name=$device" -derivedDataPath build/ios \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
+  -collect-test-diagnostics never \
   -only-testing:"LukasUITests/$class" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 || status=$?
 }
 # When the app keeps a walk waiting, keep what it was doing. The log only says that it waited.

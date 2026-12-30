@@ -24,15 +24,19 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(address.waitForExistence(timeout: patience))
         address.tap()
         address.typeText(server)
-        app.secureTextFields["code"].tap()
-        app.secureTextFields["code"].typeText("falsch")
+        // Typed openly: after a hidden field iOS offers to save a password. That window belongs to the
+        // system, comes seconds later and takes the keyboard away from the chat.
+        app.buttons["Code anzeigen"].tap()
+        let secret = app.textFields["code"]
+        XCTAssertTrue(secret.waitForExistence(timeout: patience))
+        secret.tap()
+        secret.typeText("falsch")
         app.buttons["next"].tap()
         let refused = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Zugangscode stimmt nicht'")).firstMatch
         XCTAssertTrue(refused.waitForExistence(timeout: patience), "a wrong code must be named")
 
-        app.secureTextFields["code"].tap()
-        // A secure field starts over on the first key after it was left.
-        app.secureTextFields["code"].typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + code)
+        secret.tap()
+        secret.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + code)
         app.buttons["next"].tap()
         XCTAssertTrue(app.buttons["agree"].waitForExistence(timeout: patience), "nothing may be sent before the consent")
         keep("20-consent")
@@ -68,52 +72,23 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: patience), "after disconnecting nothing may be left")
     }
 
+    /// A slow simulator can lose the first keys. What stands in the field is checked before it is sent once.
     private func sendGreeting(in app: XCUIApplication) {
         let field = app.descendants(matching: .any)["message"].firstMatch
-        let send = app.buttons["send"]
         let greeting = "Hallo Lukas"
-        // SpringBoard can take focus *after* the first tap, even with a one-time code.
-        // Only decline saving the test password. Never accept or dismiss other prompts.
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let alert = system.alerts.firstMatch
-
         XCTAssertTrue(field.waitForExistence(timeout: patience))
-        dismissPasswordPrompt(alert)
-        field.tap()
-        // The system can show this several seconds after the keyboard first opens.
-        if alert.waitForExistence(timeout: 8) { dismissPasswordPrompt(alert) }
-        let deadline = Date().addingTimeInterval(patience)
-        var attempts = 0
-        // The keyboard may disappear and return while iOS presents the prompt.
-        // Retry only an empty draft. Never append to a partial draft or tap Send twice.
-        repeat {
-            dismissPasswordPrompt(alert)
-            let value = field.value as? String ?? ""
-            if value == greeting && send.exists && send.isEnabled && send.isHittable {
-                send.tap()
-                return
-            }
-            if attempts < 2 && (value.isEmpty || value == field.placeholderValue) && field.isHittable {
-                field.tap()
-                field.typeText(greeting)
-                attempts += 1
-            }
-            Thread.sleep(forTimeInterval: 0.5)
-        } while Date() < deadline
-        keep("20-unsent-draft")
-        if field.value as? String != greeting {
-            XCTFail("the keyboard did not enter the test message")
-        } else {
-            XCTFail("the message was not sent: Send was not enabled and hittable")
+        let complete = NSPredicate(format: "value == %@", greeting)
+        for _ in 0..<2 {
+            field.tap()
+            field.typeText(greeting)
+            if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: complete, object: field)], timeout: 15) == .completed { break }
+            let typed = field.value as? String ?? ""
+            // Only an empty field gets a second try. A part of the text would only grow.
+            guard typed.isEmpty || typed == field.placeholderValue else { break }
         }
-    }
-
-    private func dismissPasswordPrompt(_ alert: XCUIElement) {
-        guard alert.exists else { return }
-        let titles = ["Save Password?", "Passwort sichern?", "Passwort speichern?"]
-        guard titles.contains(where: { alert.label == $0 || alert.staticTexts[$0].exists }) else { return }
-        let decline = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Not Now", "Jetzt nicht"] as NSArray)).firstMatch
-        if decline.exists && decline.isHittable { decline.tap() }
+        keep("20-draft")
+        XCTAssertEqual(field.value as? String, greeting, "the keyboard must enter the message")
+        app.buttons["send"].tap()
     }
 
     private func keep(_ name: String) {

@@ -41,7 +41,7 @@ jobs:
     # image often gets no machine. The Intel one has the same Xcode, but its simulator is slow,
     # so every walk gets a Mac of its own.
     runs-on: macos-26-intel
-    timeout-minutes: 80
+    timeout-minutes: 95
     strategy:
       fail-fast: false
       matrix:
@@ -64,14 +64,18 @@ jobs:
         run: npm ci && npm run typecheck:libs && npm run build -w @workspace/api-server && npm run build:ui
       - name: Build the app and its tests
         run: bash apps/ios/scripts/build.sh simulator
+      # A walk that hangs ends before the job does. Otherwise its pictures and logs would be lost.
       - name: Walk through the demo in German
         if: matrix.walk == 'german'
+        timeout-minutes: 45
         run: bash apps/ios/scripts/ui-tests.sh german de 0 DemoTests
       - name: Walk through the demo in English, dark
         if: matrix.walk == 'english'
+        timeout-minutes: 45
         run: bash apps/ios/scripts/ui-tests.sh english en 1 DemoTests
       - name: Connect the app to a real Lukas
         if: matrix.walk == 'server'
+        timeout-minutes: 45
         run: node apps/ios/scripts/live-check.mjs -- bash apps/ios/scripts/ui-tests.sh server de 0 ServerTests
       - name: Keep the pictures
         if: always()
