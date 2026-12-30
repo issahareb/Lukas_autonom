@@ -19,7 +19,7 @@ struct TodayCard: View {
     private static let tile = Color(red: 0.110, green: 0.114, blue: 0.094)
     private static let text = Color(red: 0.953, green: 0.949, blue: 0.918)
     private static let quiet = Color(red: 0.675, green: 0.678, blue: 0.635)
-    private static let glow = Color(red: 0.663, green: 0.769, blue: 1)
+    private static var glow: Color { Color.glow }
     private static let red = Color(red: 1, green: 0.561, blue: 0.478)
 
     var body: some View {

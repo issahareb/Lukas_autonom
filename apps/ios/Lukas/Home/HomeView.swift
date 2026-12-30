@@ -35,6 +35,12 @@ struct HomeView: View {
                     Section { TodayCard(usage: usage.card, arrived: usage.arrived, enter: enter, upgrade: app.account?.isFree == true ? { app.showsPlans = true } : nil) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
                 Group {
+                    Section {
+                        NavigationLink { ColourPage() } label: {
+                            LabeledContent(t("Lukas’ colour", "Lukas’ Farbe")) { Circle().fill(Color.glow).stroke(Color.line).frame(width: 24, height: 24).accessibilityHidden(true) }
+                        }
+                        .accessibilityIdentifier("colour")
+                    }
                     if app.isHosted {
                         AccountSections()
                         Section(t("On this iPhone", "Auf diesem iPhone")) {
@@ -209,6 +215,7 @@ struct HomeView: View {
             async let mood = service.status()
             async let halt = service.emergencyStop()
             (status, stop) = try await (mood, halt)
+            if let status, !app.isHosted { app.hear(status) }
             problem = nil
         } catch {
             problem = ChatModel.reason(error) == .unauthorized ? (app.isHosted ? t("You are signed out.", "Du bist abgemeldet.") : t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.")) : t("Lukas cannot be reached.", "Lukas ist nicht erreichbar.")

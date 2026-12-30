@@ -25,7 +25,6 @@ struct LineField: UIViewRepresentable {
         field.font = UIFontMetrics(forTextStyle: .title3).scaledFont(for: .systemFont(ofSize: 20, weight: .semibold))
         field.adjustsFontForContentSizeCategory = true
         field.textColor = UIColor(.ink)
-        field.tintColor = UIColor(.glowText)
         field.returnKeyType = .done
         field.delegate = context.coordinator
         field.addTarget(context.coordinator, action: #selector(Owner.changed), for: .editingChanged)
@@ -38,6 +37,7 @@ struct LineField: UIViewRepresentable {
         let owner = context.coordinator
         owner.line = self
         if field.text != text { field.text = text }
+        field.tintColor = UIColor(.glowText)
         field.attributedPlaceholder = NSAttributedString(string: placeholder, attributes: [.foregroundColor: UIColor(.muted).withAlphaComponent(0.7)])
         if owner.kind != kind {
             owner.kind = kind

@@ -249,6 +249,36 @@ final class DemoTests: XCTestCase {
         _ = find(app.buttons["demo"])
     }
 
+    /// He takes on a chosen colour everywhere, and it survives a new start of the app.
+    func testColour() {
+        enterDemo()
+        find(app.buttons["tab-lukas"]).tap()
+        let row = app.descendants(matching: .any)["colour"].firstMatch
+        _ = find(row)
+        scrollTo(row)
+        row.tap()
+        let coral = find(app.buttons["colour-" + t("Coral", "Koralle")])
+        XCTAssertTrue(app.buttons["colour-" + t("Ice blue", "Eisblau")].isSelected)
+        coral.tap()
+        XCTAssertTrue(coral.isSelected)
+        keep("17-colour")
+        app.navigationBars.buttons.firstMatch.tap()
+        _ = find(row)
+        for _ in 0..<4 { app.swipeDown() }
+        keep("18-colour-lukas")
+        app.buttons["tab-chat"].tap()
+        keep("19-colour-chat")
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-LukasStartFresh" }
+        app.launch()
+        find(app.buttons["tab-lukas"]).tap()
+        let again = app.descendants(matching: .any)["colour"].firstMatch
+        _ = find(again)
+        scrollTo(again)
+        again.tap()
+        XCTAssertTrue(find(app.buttons["colour-" + t("Coral", "Koralle")]).isSelected)
+    }
+
     func testConversationList() {
         enterDemo()
         find(app.buttons["conversations"]).tap()

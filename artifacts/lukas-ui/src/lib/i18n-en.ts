@@ -2911,5 +2911,11 @@ export const EN: Record<string, string> = {
   "Google hat die Anfrage nicht beantwortet.": "Google did not answer the request.",
   "Von Google kam keine Antwort. Ob die Anfrage berechnet wird, ist unklar, deshalb wird sie nicht von selbst wiederholt.": "No answer came from Google. Whether the request is billed is unclear, so it is not repeated by itself.",
 
+  // accent-setting.tsx
+  "Lukas’ Farbe": "Lukas’ colour",
+  "Sein Gesicht, sein Licht und die Akzente nehmen sie an, hier und in der iPhone-App. Sehr dunkle Farben werden aufgehellt, damit seine Augen sichtbar bleiben.": "His face, his light and the accents take it on, here and in the iPhone app. Very dark colours are lightened so that his eyes stay visible.",
+  "Eisblau": "Ice blue", "Limette": "Lime", "Honig": "Honey", "Koralle": "Coral", "Flieder": "Lilac", "Weiß": "White",
+  "Eigene Farbe": "Your own colour",
+
   ...TOOL_LABELS_EN,
 };

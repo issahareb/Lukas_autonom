@@ -21,7 +21,7 @@ import {
   type ImportSelection,
 } from "../lib/backup";
 import { logger } from "../lib/logger";
-import { runtimeOverview } from "../lib/runtime-settings";
+import { isColour, runtimeNow, runtimeOverview } from "../lib/runtime-settings";
 import { ESCALATION_MODES, isEscalationMode } from "../../../../lib/lukas-core/src/model/escalation";
 import { backgroundSpending } from "@workspace/lukas-core/usage/spend-policy";
 import { CredentialError as AccessError, aiCredentialsOverview, openRouterLogin, searchLocal, disconnectAi, connectAi } from "../lib/ai-credentials";
@@ -138,10 +138,11 @@ router.put("/lukas/betrieb", async (req, res) => {
     const raw = req.body ?? {};
     if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(localizedCopy.expectObject);
     for (const k of Object.keys(raw)) {
-      if (!["herzschlagMin", "ruhetaktMin", "premium", "premiumErlaubt"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
+      if (!["herzschlagMin", "ruhetaktMin", "premium", "premiumErlaubt", "farbe"].includes(k)) throw new Error(`Unbekannte Einstellung: ${k}`);
     }
     if ("premiumErlaubt" in raw && typeof raw.premiumErlaubt !== "boolean") throw new Error(localizedCopy.mustTrueFalse("premiumErlaubt"));
     if ("premium" in raw && !isEscalationMode(raw.premium)) throw new Error(localizedCopy.mustOneOf("premium", ESCALATION_MODES.join(", ")));
+    if ("farbe" in raw && !isColour(raw.farbe)) throw new Error(localizedCopy.mustColour);
     for (const k of ["herzschlagMin", "ruhetaktMin"] as const) {
       if (k in raw && !(typeof raw[k] === "number" && Number.isFinite(raw[k]) && raw[k] >= 0)) throw new Error(localizedCopy.mustNumber(`${k}`));
     }
@@ -163,6 +164,7 @@ router.get("/lukas/einrichtung", (_req, res) => {
     bereiche: AREAS,
     firmenwissen: knowledgeNow().length,
     telefon: { eingerichtet: phoneConfigured() },
+    farbe: runtimeNow().farbe,
   });
 });
 

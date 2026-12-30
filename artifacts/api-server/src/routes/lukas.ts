@@ -19,6 +19,7 @@ import {
 } from "@workspace/db";
 import { eq, desc, ilike, and, ne } from "drizzle-orm";
 import { getLukasStatus, DEFAULT_STATUS } from "../lib/lukas-status";
+import { runtimeNow } from "../lib/runtime-settings";
 import { getCharacter } from "../lib/emotion-engine";
 import { runReflection } from "../lib/reflection";
 import { getDebugLog, recordDebugEvent } from "../lib/debug-log";
@@ -58,6 +59,7 @@ router.get("/lukas/status", async (req, res) => {
       lastActive: status.updatedAt.toISOString(),
       activeGoalsCount: activeGoals.length,
       memoriesCount: Number(memoriesCount),
+      accent: runtimeNow().farbe,
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to get status" });

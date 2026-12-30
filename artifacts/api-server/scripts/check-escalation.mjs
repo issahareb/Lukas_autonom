@@ -122,6 +122,9 @@ ok(m.bereinigeBetrieb({ herzschlagMin: 0 }).herzschlagMin === 0, "Herzschlag 0 =
 ok(m.bereinigeBetrieb({ herzschlagMin: 120, ruhetaktMin: 30 }).ruhetaktMin === 120, "Ruhetakt nie kuerzer als der Herzschlag");
 ok(m.bereinigeBetrieb({ herzschlagMin: 120, ruhetaktMin: 0 }).ruhetaktMin === 0, "Ruhetakt 0 = nur bei Anlass");
 ok(m.bereinigeBetrieb({ herzschlagMin: 60 }, { herzschlagMin: 30, ruhetaktMin: 300, premium: "aus" }).premium === "aus", "Teilaenderung behaelt die uebrigen Werte");
+ok(m.bereinigeBetrieb({}).farbe === "#a9c4ff", "Ohne Wahl ist Lukas eisblau");
+ok(m.bereinigeBetrieb({ farbe: "#FF9E8A" }).farbe === "#ff9e8a", "Gewaehlte Farbe bleibt, klein geschrieben");
+ok(["rot", "#fff", "#a9c4ff80", "url(x)", 7, null].every((farbe) => m.bereinigeBetrieb({ farbe }, { ...m.bereinigeBetrieb({}), farbe: "#a8e6c3" }).farbe === "#a8e6c3"), "Keine Farbe: die bisherige bleibt");
 ok(!("fremd" in m.bereinigeBetrieb({ fremd: 1 })), "Unbekannte Felder fallen weg");
 
 console.log(`OK — Betrieb & Premium-Eskalation: ${n} Prüfungen`);

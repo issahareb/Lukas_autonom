@@ -620,6 +620,8 @@ export interface LukasStatus {
   lastActive?: string | null;
   activeGoalsCount: number;
   memoriesCount: number;
+  /** The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff". */
+  accent?: string;
 }
 
 /**
@@ -1163,7 +1165,7 @@ export type ConnectLukasKiZugangBody = { [key: string]: unknown };
 export type LoginLukasOpenrouterBody = { [key: string]: unknown };
 
 /**
- * herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus
+ * herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus, farbe?: "#rrggbb"
  */
 export type UpdateLukasBetriebBody = { [key: string]: unknown };
 

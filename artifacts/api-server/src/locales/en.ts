@@ -3067,6 +3067,7 @@ export const routesSetupWizardMessages = {
   providerNotConnected: (value0: string) => `${value0} provider is not connected.`,
   notConnected: "Not connected",
   expectObject: "Expect an object",
+  mustColour: "farbe must be a colour like #a9c4ff",
   mustTrueFalse: (value0: string) => `${value0} must be true or false`,
   mustOneOf: (value0: string, value1: string) => `${value0} must be one of these values: ${value1}`,
   mustNumber: (value0: string) => `${value0} must be a number from 0`,

@@ -10,6 +10,8 @@ public struct LukasStatus: Codable, Equatable, Sendable {
     public var lastActive: Date?
     public var activeGoalsCount: Int
     public var memoriesCount: Int
+    /// The colour he wears, "#a9c4ff". nil: this server is older than the choice.
+    public var accent: String?
 }
 
 public struct Conversation: Codable, Equatable, Identifiable, Sendable {

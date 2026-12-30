@@ -12,9 +12,9 @@
 .today-grid { display: grid; gap: 10px; }
 .today-grid > article { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 14px 16px 16px; border-radius: 18px; background: #1c1d18; }
 .today h3 { display: flex; align-items: center; gap: 8px; min-height: 22px; font-size: 14px; font-weight: 600; }
-.today h3 > svg { color: #a9c4ff; }
-.today h3 em { margin-left: auto; padding: 2px 9px; border-radius: 99px; background: #a9c4ff24; color: #a9c4ff; font-size: 12px; font-style: normal; }
-.today h3 > i { width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: #a9c4ff; box-shadow: 0 0 0 4px #a9c4ff2e; animation: today-pulse 1.6s var(--ease-in-out) infinite alternate; }
+.today h3 > svg { color: var(--hd-glow); }
+.today h3 em { margin-left: auto; padding: 2px 9px; border-radius: 99px; background: color-mix(in srgb, var(--hd-glow) 14%, transparent); color: var(--hd-glow); font-size: 12px; font-style: normal; }
+.today h3 > i { width: 8px; height: 8px; margin-left: auto; border-radius: 50%; background: var(--hd-glow); box-shadow: 0 0 0 4px color-mix(in srgb, var(--hd-glow) 18%, transparent); animation: today-pulse 1.6s var(--ease-in-out) infinite alternate; }
 @keyframes today-pulse { to { opacity: .35; } }
 .today-meter { display: grid; gap: 6px; }
 .today-meter > div { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
@@ -24,14 +24,14 @@
 .today-meter strong { margin-left: auto; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .today-meter[data-low] strong { color: #ff8f7a; }
 .today-bar { position: relative; display: block; height: 9px; border-radius: 4px; background: #ffffff1f; overflow: hidden; }
-.today-bar i { display: block; height: 100%; border-radius: inherit; background: #a9c4ff; transform-origin: left; transition: transform .6s var(--ease-out); }
+.today-bar i { display: block; height: 100%; border-radius: inherit; background: var(--hd-glow); transform-origin: left; transition: transform .6s var(--ease-out); }
 .today-meter[data-low] .today-bar i { background: #ff6f55; }
 .today-bar b { position: absolute; inset-block: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #0f100d; }
 .today-sum + .today-bar { height: 5px; }
 .today-credit { display: grid; gap: 6px; }
 .today-credit + .today-credit { padding-top: 12px; border-top: 1px solid #ffffff14; }
 .today-name { font-size: 14px; font-weight: 550; }
-.today-link { justify-self: start; min-height: 32px; padding: 0; border: 0; background: none; color: #a9c4ff; font-size: 13px; font-weight: 550; text-decoration: underline; text-decoration-color: #a9c4ff66; text-underline-offset: 4px; }
+.today-link { justify-self: start; min-height: 32px; padding: 0; border: 0; background: none; color: var(--hd-glow); font-size: 13px; font-weight: 550; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--hd-glow) 40%, transparent); text-underline-offset: 4px; }
 .today-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .today-form label { flex: 1 1 100%; display: grid; gap: 6px; font-size: 13px; color: #d9dacf; }
 .today-form input { min-height: 44px; padding: 0 14px; border: 1px solid #ffffff38; border-radius: 12px; background: #0f100d; color: inherit; font-size: 16px; font-variant-numeric: tabular-nums; }
@@ -42,11 +42,11 @@
 .today-sum strong { font-size: 30px; font-weight: 650; letter-spacing: -.035em; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .today-now ul { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .today-now li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; font-size: 14px; font-weight: 550; }
-.today-now time { color: #a9c4ff; font-variant-numeric: tabular-nums; }
+.today-now time { color: var(--hd-glow); font-variant-numeric: tabular-nums; }
 .today-now li small { grid-column: 1 / -1; font-weight: 400; overflow-wrap: anywhere; }
 .today-empty { font-size: 13.5px; line-height: 1.5; color: #a9aa9f; }
 .today > .today-empty { padding: 4px 8px 12px; }
-.today :is(button, input):focus-visible { outline: 2px solid #a9c4ff; outline-offset: 2px; }
+.today :is(button, input):focus-visible { outline: 2px solid var(--hd-glow); outline-offset: 2px; }
 @container (min-width: 560px) {
   .today-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .today-now { grid-column: 1 / -1; }

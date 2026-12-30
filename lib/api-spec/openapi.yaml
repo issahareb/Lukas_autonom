@@ -845,19 +845,19 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premium }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, frontierModelle (newest model per frontier family), modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
+        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premium, farbe }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, frontierModelle (newest model per frontier family), modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
         "401": { description: "Sign-in required" }
     put:
       operationId: updateLukasBetrieb
       tags: [lukas]
-      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen."
+      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen. farbe is the colour of his eyes and his light."
       security:
         - LukasBearer: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus' }
+            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus, farbe?: "#rrggbb"' }
       responses:
         "200": { description: "Saved settings in GET format" }
         "400": { description: "Invalid value" }
@@ -5437,6 +5437,9 @@ components:
           type: integer
         memoriesCount:
           type: integer
+        accent:
+          type: string
+          description: The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".
       required:
         - mood
         - energy
