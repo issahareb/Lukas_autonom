@@ -30,6 +30,28 @@ public actor DemoLukas: LukasService {
         messages = seed.notices
     }
 
+    /// An order the start page of the demo offers. The title is the short form for the list.
+    public struct Order: Sendable {
+        public let symbol: String
+        public let text: String
+        public let title: String?
+    }
+    /// They stand here and not in the app, so that a test sends exactly what a person taps.
+    public static func orders(language: String) -> [Order] {
+        func t(_ de: String, _ en: String) -> String { language == "de" ? de : en }
+        return [
+            Order(symbol: "megaphone",
+                  text: t("Erstelle Social-Media-Profile für unser Café und poste zweimal am Tag. Lass vorher einen Recherche-Agenten etablierte Konkurrenten auswerten und speichere das Gelernte als Skill.",
+                          "Create social media profiles for our café and post twice a day. Let a research agent study established competitors first and save what you learn as a skill."),
+                  title: t("Bau unser Social Media auf", "Build up our social media")),
+            Order(symbol: "phone", text: t("Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag", "Phone our bakery and move the delivery to Thursday"), title: nil),
+            Order(symbol: "globe",
+                  text: t("Bau eine Mittagstisch-Seite für unsere Website und schick mir jeden Montag die Besucherzahlen.",
+                          "Build a lunch page for our website and send me the visitor numbers every Monday."),
+                  title: t("Bau eine neue Seite für unsere Website", "Build a new page for our website")),
+        ]
+    }
+
     private func t(_ de: String, _ en: String) -> String { german ? de : en }
     private func newId() -> Int { nextId += 1; return nextId }
     private func wait(_ seconds: Double) async { if pace > 0 { try? await Task.sleep(for: .seconds(seconds * pace)) } }
@@ -122,7 +144,7 @@ public actor DemoLukas: LukasService {
         yield(.model(name: "demo", ownServer: false))
         history[id] = []
         var answer: String
-        let lower = message.text.lowercased()
+        let lower = message.text.lowercased().replacingOccurrences(of: "-", with: " ")
         if let approval = requests.first(where: { $0.id == message.approval }), approval.tool == "browser_do" {
             await use(id, yield, "browser_do", "{}", t("Demo: Es wurde nichts veröffentlicht und nichts bestellt.", "Demo: nothing was published or ordered."))
             answer = t("Erledigt. In der Demo geht natürlich nichts wirklich online. Auf deinem Server hätte ich genau die Schritte ausgeführt, die du eben erlaubt hast.",

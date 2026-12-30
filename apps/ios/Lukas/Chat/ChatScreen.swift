@@ -37,6 +37,8 @@ struct ConversationView: View {
     @State private var preview: URL?
     @State private var previewFailed = false
     @State private var reported: Message?
+    /// The view stays with the answer that is being written, until a finger takes over.
+    @State private var follows = false
 
     var body: some View {
         ScrollViewReader { reader in
@@ -59,7 +61,18 @@ struct ConversationView: View {
             .defaultScrollAnchor(.bottom).shortContentAtTop().solidTopEdge()
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.turn?.question) { _, question in
-                if question != nil { withAnimation { reader.scrollTo("end", anchor: .bottom) } }
+                if question != nil {
+                    follows = true
+                    withAnimation { reader.scrollTo("end", anchor: .bottom) }
+                }
+            }
+            // The keyboard closes while the first words arrive. The anchor alone loses the end then.
+            .followingEnd($follows, while: chat.turn != nil) { reader.scrollTo("end", anchor: .bottom) }
+            .task(id: chat.turn == nil) {
+                guard chat.turn == nil, follows else { return }
+                // The last words and the card come in just after the turn ends.
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { follows = false }
             }
         }
         .overlay { if isEmpty { EmptyChat(chat: chat) } }
@@ -153,12 +166,7 @@ private struct EmptyChat: View {
     }
     private var suggestions: [Suggestion] {
         chat.service.isDemo
-            ? [Suggestion(symbol: "megaphone", text: t("Create social media profiles for our café and post twice a day. Let a research agent study established competitors first and save what you learn as a skill.",
-                                                       "Erstelle Social-Media-Profile für unser Café und poste zweimal am Tag. Lass vorher einen Recherche-Agenten etablierte Konkurrenten auswerten und speichere das Gelernte als Skill."),
-                          title: t("Build up our social media", "Bau unser Social Media auf")),
-               Suggestion(symbol: "phone", text: t("Phone our bakery and move the delivery to Thursday", "Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag")),
-               Suggestion(symbol: "globe", text: t("Build a lunch page for our website and send me the visitor numbers every Monday.", "Bau eine Mittagstisch-Seite für unsere Website und schick mir jeden Montag die Besucherzahlen."),
-                          title: t("Build a new page for our website", "Bau eine neue Seite für unsere Website"))]
+            ? DemoLukas.orders(language: AppLanguage.code).map { Suggestion(symbol: $0.symbol, text: $0.text, title: $0.title) }
             : app.isHosted
             ? [Suggestion(symbol: "globe", text: t("What is in the news today?", "Was gibt es heute Neues?")),
                Suggestion(symbol: "fork.knife", text: t("Plan a week of quick dinners", "Plane mir eine Woche schnelle Abendessen")),

@@ -106,7 +106,9 @@ final class DemoTests: XCTestCase {
         _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("no phone rings", "klingelt kein Telefon"))).firstMatch, 30)
         keep("23-after-the-call")
         ask(t("Build a new page for our website", "Bau eine neue Seite für unsere Website"))
-        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("Every Monday at 8 am I send", "Jeden Montag um 8 Uhr schicke ich"))).firstMatch, 30)
+        let end = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("Every Monday at 8 am I send", "Jeden Montag um 8 Uhr schicke ich"))).firstMatch, 30)
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(isReachable(end), "the chat stays with the answer to a second message")
         keep("24-website")
     }
 
