@@ -28,6 +28,7 @@ The [iPhone app](apps/ios/README.md) connects to your Personal server. Builds co
 
 Personal runs for one person on a server you control. Connect a [local model or a provider with your own API key](docs/model-routing.md). Lukas [checks tool permissions](artifacts/api-server/src/lib/policy.ts) before acting. The dashboard includes an emergency stop.
 
+- **Use tools.** Read documents, delegate research to specialist agents and run code in a configured sandbox. Check the [tool policy](artifacts/api-server/src/lib/policy.ts) before granting access.
 - **Plan the day.** [Open your daily overview](docs/engineering/PERSONAL-DAY.md) to see callbacks, pending approvals and scheduled work without a model call.
 - **Check a claim.** [Research a public question](docs/engineering/RESEARCH.md) and see which sources Lukas actually read.
 - **Track the business.** [Choose dashboard widgets](artifacts/lukas-ui/HOME_WIDGETS.md) for revenue and ad performance from a CSV or a scheduled feed.

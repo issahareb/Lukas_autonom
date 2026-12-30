@@ -28,6 +28,7 @@ In der [iPhone-App](apps/ios/README.md) kannst du deinen Personal-Server verbind
 
 Mit Personal betreibst du Lukas für dich auf deinem eigenen Server. Verbinde [ein lokales Modell oder einen Anbieter mit deinem eigenen API-Schlüssel](docs/model-routing.md). Lukas [prüft die Berechtigungen](artifacts/api-server/src/lib/policy.ts) vor der Ausführung. Im Dashboard findest du den Not-Stopp.
 
+- **Werkzeuge einsetzen.** Lass Lukas Dokumente lesen, Recherchen an spezialisierte Agenten delegieren und Code in einer eingerichteten Sandbox ausführen. Prüfe vorab die [Zugriffsregeln](artifacts/api-server/src/lib/policy.ts).
 - **Den Tag planen.** Die [Tagesübersicht](docs/engineering/PERSONAL-DAY.md) zeigt Rückrufe, offene Freigaben und geplante Aufgaben ohne Modellaufruf.
 - **Eine Aussage prüfen.** [Starte eine Webrecherche](docs/engineering/RESEARCH.md) und sieh nach, welche Quellen Lukas tatsächlich gelesen hat.
 - **Kennzahlen verfolgen.** Wähle [Widgets für die Startseite](artifacts/lukas-ui/HOME_WIDGETS.md) und importiere Einnahmen und Werbedaten per CSV oder über eine automatische Verbindung.
