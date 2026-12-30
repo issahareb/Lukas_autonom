@@ -32,6 +32,9 @@ struct Composer: View {
                 TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
                     .lineLimit(1...7).focused($hasFocus).padding(.vertical, 11)
                     .accessibilityIdentifier("message")
+                    .onChange(of: hasFocus) { _, focused in
+                        if focused && !still { playLight() } else { lightStart = nil }
+                    }
                     .simultaneousGesture(TapGesture().onEnded {
                         if hasFocus && !still { playLight() }
                     })
@@ -47,12 +50,7 @@ struct Composer: View {
             }
         }
         .padding(.horizontal, 12)
-        .onChange(of: hasFocus) { _, now in
-            if now && !still { playLight() } else { lightStart = nil }
-            withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) {
-                isWriting = now
-            }
-        }
+        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
