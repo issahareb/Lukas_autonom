@@ -288,7 +288,7 @@ export class Chats {
       content = draft.trim() || say.halted;
     }
     if (!content) throw Error("Empty answer");
-    if (job) return { answer: content, steps, files: tools.given };
+    if (job) return { answer: content, steps };
     // The conversation may be gone by now. Then there is nothing to keep.
     await inTransaction(this.pool, async (client) => {
       // The last look before the answer goes out, under a lock: whoever presses stop now waits for it, or it for them.

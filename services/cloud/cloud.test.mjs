@@ -1458,7 +1458,7 @@ test("one appointment brings one result and one bill, whatever breaks in between
   await run();
   assert.deepEqual(await answers(anna), ["Da."]);
   // The old one wakes up. Its number no longer counts, and the appointment is over.
-  assert.equal(await jobs.finish(first, { answer: "Zu spät.", steps: [], files: [] }), "lost");
+  assert.equal(await jobs.finish(first, { answer: "Zu spät.", steps: [] }), "lost");
   assert.equal(await jobs.finish(first, "failed"), "lost");
   assert.deepEqual([await answers(anna), (await listed(anna))[0].news, (await listed(anna))[0].state], [["Da."], 1, ""]);
   const { rows } = await pool.query("SELECT state, tries, ended_at IS NOT NULL AS over, held_until FROM runs");
@@ -1482,10 +1482,22 @@ test("one appointment brings one result and one bill, whatever breaks in between
   await expire(old);
   const next = await claim(anna);
   assert.deepEqual([next.run === old.run, next.worker === old.worker], [true, false]);
-  assert.equal(await jobs.finish(old, { answer: "Alt.", steps: [], files: [] }), "lost");
-  assert.equal(await jobs.finish(next, { answer: "Neu.", steps: [], files: [] }), "kept");
+  assert.equal(await jobs.finish(old, { answer: "Alt.", steps: [] }), "lost");
+  assert.equal(await jobs.finish(next, { answer: "Neu.", steps: [] }), "kept");
   assert.deepEqual((await answers(anna)).slice(2), ["Neu."]);
-  assert.equal(await jobs.finish({ ...next, account: (await pro("dieb@example.com")).id }, "failed"), "lost");
+  const held = await claim(anna), thief = await pro("dieb@example.com");
+  assert.equal(await jobs.finish({ ...held, account: thief.id }, { answer: "Fremd.", steps: [] }), "lost");
+  assert.deepEqual([await answers(thief), (await answers(anna)).length], [[], 3]);
+  // Both hold the same number: one of them ends it.
+  const both = await Promise.all([jobs.finish(held, { answer: "Eins.", steps: [] }), jobs.finish(held, { answer: "Zwei.", steps: [] })]);
+  assert.deepEqual([both.sort(), (await answers(anna)).length], [["kept", "lost"], 4]);
+
+  // The conversation of the results is gone while he works, others of the same person are still there.
+  const last = await claim(anna);
+  assert.ok(last.conversation && await anna.chat());
+  await anna.ask("DELETE", "/anthropic/conversations/" + last.conversation);
+  assert.equal(await jobs.finish(last, { answer: "Neu angefangen.", steps: [] }), "kept");
+  assert.deepEqual(await answers(anna), ["Neu angefangen."]);
 });
 
 test("a call that never came back stays on the bill, and a job that takes the service down is given up", async () => {
@@ -1511,7 +1523,7 @@ test("the emergency stop counts in every instance, up to the last moment", async
   await quiet();
   const anna = await pro("notaus@example.com"), chat = await anna.chat(), other = (on) => pool.query("UPDATE accounts SET stopped_at=CASE WHEN $2 THEN now() END WHERE id=$1", [anna.id, on]);
   await planned(anna);
-  const job = await claim(anna), result = { answer: "Fertig.", steps: [], files: [] };
+  const job = await claim(anna), result = { answer: "Fertig.", steps: [] };
   await other(true);
   assert.equal(await jobs.finish(job, result), "ended");
   assert.deepEqual([await answers(anna), (await listed(anna))[0].news], [[], 0], "finished, but not delivered");
@@ -1642,6 +1654,72 @@ test("what was planned for one time waits for the plan, for the budget and for t
   [job] = await listed(anna);
   assert.deepEqual([await answers(anna), job.nextAt, job.state, job.news], [["Doch noch."], null, "", 1]);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM runs")).rows[0].n, 1, "one appointment all along");
+});
+
+test("an appointment remembers how often it was started, and how it ended", async () => {
+  await quiet();
+  const anna = await pro("versuche@example.com"), run1 = async () => (await pool.query("SELECT r.tries, r.state, r.ended_at IS NOT NULL AS over FROM runs r JOIN jobs j ON j.id=r.job_id WHERE j.account_id=$1 ORDER BY r.due_at DESC LIMIT 1", [anna.id])).rows[0];
+  await planned(anna);
+  const job = await claim(anna);
+  // Handed back without having worked: it does not count. An empty month neither, for a single time.
+  assert.equal(await jobs.finish({ ...job, tries: 2 }, "busy"), "ended");
+  assert.deepEqual(await run1(), { tries: 1, state: "", over: false });
+  const again = await claim(anna);
+  assert.equal(await jobs.finish({ ...again, tries: 2, days: [] }, "budget"), "ended");
+  assert.deepEqual(await run1(), { tries: 0, state: "", over: false });
+  // The third start is still a real one.
+  const third = await claim(anna);
+  await expire(third); await pool.query("UPDATE runs SET tries=2 WHERE id=$1", [third.run]);
+  provider.script = [say("Beim dritten Mal.")];
+  await run();
+  assert.deepEqual([await answers(anna), await run1()], [["Beim dritten Mal."], { tries: 3, state: "done", over: true }]);
+  // What was stopped says so, and is not called a failure of its own.
+  const halted = await claim(anna);
+  await pool.query("UPDATE accounts SET stopped_at=now() WHERE id=$1", [anna.id]);
+  assert.equal(await jobs.finish(halted, { answer: "Zu spät.", steps: [] }), "ended");
+  await pool.query("UPDATE accounts SET stopped_at=NULL WHERE id=$1", [anna.id]);
+  assert.equal((await run1()).state, "stopped");
+  const poor = await claim(anna);
+  await jobs.finish(poor, "budget");
+  assert.equal((await run1()).state, "budget");
+
+  // The database is away for a moment: three times, with a pause, then it is said.
+  let asked = 0; const start = Date.now();
+  await assert.rejects(new m.Jobs({ connect: async () => { asked++; throw new Error("away"); } }).finish(poor, "failed"), /away/);
+  assert.deepEqual([asked, Date.now() - start >= 900], [3, true]);
+});
+
+test("planning looks closely: days, dates, lengths, places", async () => {
+  await quiet();
+  const anna = await pro("genau@example.com"), eve = await pro("voll@example.com");
+  const add = (who, more = {}, most = 10) => jobs.add(who.id, "de", "Europe/Berlin", most, { title: "T", instruction: "I", time: "07:00", days: [1], date: "", ...more });
+  const day = (ahead) => new Date(Date.now() + ahead * DAY).toISOString().slice(0, 10);
+  for (const days of [[0], [8], [1.5], [-1], ["1"], [7, 8]]) assert.match(await add(anna, { days }), /numbers from 1/, JSON.stringify(days));
+  for (const date of ["2027-1-3", "2027-02-30", "2027-13-01", "morgen", ""]) assert.match(await add(anna, { days: [], date }), /or a date like/, date);
+  assert.equal(await add(anna, { days: [], date: day(-1) }), "This time has already passed");
+  assert.equal(await add(anna, { days: [], date: day(368) }), "At most one year ahead");
+  assert.ok((await add(anna, { days: [], date: day(364) })).id);
+  const { id } = await add(anna, { days: [7], title: "t".repeat(90), instruction: "i".repeat(4100) });
+  const made = (await listed(anna)).find((job) => job.id === id);
+  assert.deepEqual([made.title.length, made.instruction.length, made.days], [80, 4000, [7]]);
+  // Places are counted for each person, and the last one is given once.
+  const race = await Promise.all(Array.from({ length: 6 }, () => add(eve, {}, 1)));
+  assert.deepEqual([race.filter((one) => one.id).length, race.filter((one) => /All 1 places/.test(one)).length], [1, 5]);
+  assert.ok((await add(anna, {}, 3)).id, "what others have planned takes nobody's place");
+});
+
+test("looking at one result leaves the others new", async () => {
+  await quiet();
+  const anna = await pro("gelesen@example.com"), eve = await pro("ungelesen@example.com");
+  for (const who of [anna, anna, eve]) await planned(who);
+  for (const who of [anna, eve]) await due(who);
+  provider.script = [say("A."), say("B."), say("C.")];
+  await run();
+  const [one, two] = await listed(anna);
+  await jobs.seen(anna.id, one.conversationId);
+  assert.deepEqual([Object.fromEntries((await listed(anna)).map((job) => [job.id, job.news])), (await listed(eve))[0].news], [{ [one.id]: 0, [two.id]: 1 }, 1]);
+  await jobs.seen(eve.id, two.conversationId);
+  assert.equal(await jobs.news(anna.id), 1, "not with the number of somebody else");
 });
 
 test("a job only searches, reads and remembers", async () => {
@@ -2293,7 +2371,7 @@ test("the database goes away while jobs are looked for or put away", async () =>
   // Claimed, and then nothing can be written any more.
   let down = false;
   const shaky = new m.Jobs({ connect: async () => { if (down) throw Error("connection lost"); return pool.connect(); } });
-  await shaky.tick(async () => { down = true; return { answer: "Fertig.", steps: [], files: [] }; });
+  await shaky.tick(async () => { down = true; return { answer: "Fertig.", steps: [] }; });
   await shaky.settled();
   assert.equal((await listed(anna))[0].news, 0);
   // The service ends while it is claiming: the job is given back at once.

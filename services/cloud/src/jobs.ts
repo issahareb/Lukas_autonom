@@ -16,7 +16,6 @@
 import type pg from "pg";
 import { logger } from "@workspace/lukas-core/logger";
 import { inTransaction, type Db } from "./db";
-import { handOver } from "./files";
 import type { Language } from "./texts";
 
 /** Why a job did not run the last time. Empty: everything is fine. */
@@ -30,7 +29,7 @@ export type Job = {
 };
 export type Wish = { title: string; instruction: string; time: string; days: unknown; date: string };
 export type Outcome = "budget" | "plan" | "busy" | "closing" | "stopped" | "failed";
-export type Result = { answer: string; steps: unknown[]; files: Parameters<typeof handOver>[3] };
+export type Result = { answer: string; steps: unknown[] };
 
 /** Results in a row that nobody opened. Then the job waits until somebody looks again. */
 const UNREAD = 14;
@@ -173,8 +172,7 @@ async function conclude(client: Db, job: Job, end: Result | Outcome): Promise<"k
     // The conversation may have been deleted since the last time. Then it begins again.
     const conversation = there ? job.conversation! : (await client.query<{ id: number }>("INSERT INTO conversations(account_id,title) VALUES($1,$2) RETURNING id", [job.account, job.title])).rows[0].id;
     await client.query("INSERT INTO messages(conversation_id,role,content) VALUES($1,'user',$2)", [conversation, job.instruction]);
-    const { rows: [{ id }] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps) VALUES($1,'assistant',$2,$3) RETURNING id", [conversation, result.answer, JSON.stringify(result.steps)]);
-    await handOver(client, conversation, id, result.files);
+    await client.query("INSERT INTO messages(conversation_id,role,content,steps) VALUES($1,'assistant',$2,$3)", [conversation, result.answer, JSON.stringify(result.steps)]);
     await client.query("UPDATE jobs SET conversation_id=$2, unread=unread+1, last_at=now() WHERE id=$1", [job.id, conversation]);
   }
   const state: JobState = result ? "" : end === "budget" || end === "plan" ? end : "failed";
