@@ -32,6 +32,7 @@ export const LOCK = {
   konsolidierung: 815_003,
   selbstheilung: 815_004,
   dauerauftrag: 815_005,
+  zielarbeit: 815_006,
 } as const;
 
 export type LockName = keyof typeof LOCK;

@@ -1885,6 +1885,19 @@ export const GetGoalsResponseItem = zod.object({
   "priority": zod.string(),
   "status": zod.string(),
   "progress": zod.string(),
+  "doneWhen": zod.string(),
+  "evidence": zod.string(),
+  "agent": zod.string().nullable(),
+  "plan": zod.union([zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional(),
+  "tage": zod.array(zod.int()).optional(),
+  "minuten": zod.int().optional()
+}),zod.null()]),
+  "planText": zod.string().nullable(),
+  "nextRun": zod.coerce.date().nullable(),
+  "lastRun": zod.coerce.date().nullable(),
+  "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -1896,8 +1909,17 @@ export const GetGoalsResponse = zod.array(GetGoalsResponseItem)
  */
 export const CreateGoalBody = zod.object({
   "title": zod.string(),
-  "description": zod.string(),
-  "priority": zod.string()
+  "description": zod.string().optional(),
+  "priority": zod.string().optional(),
+  "doneWhen": zod.string().optional(),
+  "agent": zod.string().nullish(),
+  "plan": zod.union([zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional(),
+  "tage": zod.array(zod.int()).optional(),
+  "minuten": zod.int().optional()
+}),zod.null()]).optional(),
+  "timezone": zod.string().optional()
 })
 
 export const CreateGoalResponse = zod.object({
@@ -1907,6 +1929,19 @@ export const CreateGoalResponse = zod.object({
   "priority": zod.string(),
   "status": zod.string(),
   "progress": zod.string(),
+  "doneWhen": zod.string(),
+  "evidence": zod.string(),
+  "agent": zod.string().nullable(),
+  "plan": zod.union([zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional(),
+  "tage": zod.array(zod.int()).optional(),
+  "minuten": zod.int().optional()
+}),zod.null()]),
+  "planText": zod.string().nullable(),
+  "nextRun": zod.coerce.date().nullable(),
+  "lastRun": zod.coerce.date().nullable(),
+  "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -1920,9 +1955,21 @@ export const UpdateGoalParams = zod.object({
 })
 
 export const UpdateGoalBody = zod.object({
+  "title": zod.string().optional(),
+  "description": zod.string().optional(),
+  "priority": zod.string().optional(),
   "progress": zod.string().nullish(),
   "status": zod.string().nullish(),
-  "note": zod.string().nullish()
+  "note": zod.string().nullish(),
+  "doneWhen": zod.string().optional(),
+  "agent": zod.string().nullish(),
+  "plan": zod.union([zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional(),
+  "tage": zod.array(zod.int()).optional(),
+  "minuten": zod.int().optional()
+}),zod.null()]).optional(),
+  "timezone": zod.string().optional()
 })
 
 export const UpdateGoalResponse = zod.object({
@@ -1932,6 +1979,19 @@ export const UpdateGoalResponse = zod.object({
   "priority": zod.string(),
   "status": zod.string(),
   "progress": zod.string(),
+  "doneWhen": zod.string(),
+  "evidence": zod.string(),
+  "agent": zod.string().nullable(),
+  "plan": zod.union([zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional(),
+  "tage": zod.array(zod.int()).optional(),
+  "minuten": zod.int().optional()
+}),zod.null()]),
+  "planText": zod.string().nullable(),
+  "nextRun": zod.coerce.date().nullable(),
+  "lastRun": zod.coerce.date().nullable(),
+  "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -1945,6 +2005,293 @@ export const DeleteGoalParams = zod.object({
 })
 
 export const DeleteGoalResponse = zod.void()
+
+
+/**
+ * @summary What the runs for a goal brought, newest first
+ */
+export const GetGoalReportsParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const GetGoalReportsResponseItem = zod.object({
+  "id": zod.int(),
+  "agent": zod.string().nullable(),
+  "status": zod.string(),
+  "text": zod.string(),
+  "reached": zod.string().nullable(),
+  "createdAt": zod.coerce.date()
+})
+export const GetGoalReportsResponse = zod.array(GetGoalReportsResponseItem)
+
+
+/**
+ * @summary Work on a goal now. The report follows when the run is finished.
+ */
+export const RunGoalParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const RunGoalResponse = zod.object({
+  "id": zod.int(),
+  "title": zod.string(),
+  "description": zod.string(),
+  "priority": zod.string(),
+  "status": zod.string(),
+  "progress": zod.string(),
+  "doneWhen": zod.string(),
+  "evidence": zod.string(),
+  "agent": zod.string().nullable(),
+  "plan": zod.union([zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional(),
+  "tage": zod.array(zod.int()).optional(),
+  "minuten": zod.int().optional()
+}),zod.null()]),
+  "planText": zod.string().nullable(),
+  "nextRun": zod.coerce.date().nullable(),
+  "lastRun": zod.coerce.date().nullable(),
+  "running": zod.boolean(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Own agents first, then the built-in ones
+ */
+export const GetAgentsResponseItem = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "purpose": zod.string(),
+  "prompt": zod.string(),
+  "colour": zod.enum(['eis', 'lime', 'minze', 'gold', 'koralle', 'rose', 'violett', 'graphit']),
+  "profile": zod.union([zod.literal('fast'),zod.literal('general'),zod.literal('reasoning'),zod.literal('code'),zod.literal(null)]).nullable(),
+  "abilities": zod.array(zod.enum(['web', 'memory', 'code', 'github', 'numbers', 'mail', 'browser'])),
+  "suggestions": zod.array(zod.string()),
+  "other": zod.array(zod.string()),
+  "builtIn": zod.boolean(),
+  "uses": zod.int(),
+  "lastUsed": zod.coerce.date().nullable()
+})
+export const GetAgentsResponse = zod.array(GetAgentsResponseItem)
+
+
+/**
+ * @summary Build an agent
+ */
+export const CreateAgentBody = zod.object({
+  "name": zod.string(),
+  "purpose": zod.string().optional(),
+  "prompt": zod.string(),
+  "colour": zod.enum(['eis', 'lime', 'minze', 'gold', 'koralle', 'rose', 'violett', 'graphit']).optional(),
+  "profile": zod.union([zod.literal('fast'),zod.literal('general'),zod.literal('reasoning'),zod.literal('code'),zod.literal(null)]).nullish(),
+  "abilities": zod.array(zod.enum(['web', 'memory', 'code', 'github', 'numbers', 'mail', 'browser'])).optional(),
+  "suggestions": zod.array(zod.string()).optional()
+})
+
+export const CreateAgentResponse = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "purpose": zod.string(),
+  "prompt": zod.string(),
+  "colour": zod.enum(['eis', 'lime', 'minze', 'gold', 'koralle', 'rose', 'violett', 'graphit']),
+  "profile": zod.union([zod.literal('fast'),zod.literal('general'),zod.literal('reasoning'),zod.literal('code'),zod.literal(null)]).nullable(),
+  "abilities": zod.array(zod.enum(['web', 'memory', 'code', 'github', 'numbers', 'mail', 'browser'])),
+  "suggestions": zod.array(zod.string()),
+  "other": zod.array(zod.string()),
+  "builtIn": zod.boolean(),
+  "uses": zod.int(),
+  "lastUsed": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Suggest an agent from a description. Nothing is stored.
+ */
+export const DraftAgentBody = zod.object({
+  "idea": zod.string()
+})
+
+export const DraftAgentResponse = zod.object({
+  "name": zod.string(),
+  "purpose": zod.string(),
+  "prompt": zod.string(),
+  "colour": zod.enum(['eis', 'lime', 'minze', 'gold', 'koralle', 'rose', 'violett', 'graphit']),
+  "abilities": zod.array(zod.enum(['web', 'memory', 'code', 'github', 'numbers', 'mail', 'browser'])),
+  "suggestions": zod.array(zod.string())
+})
+
+
+/**
+ * @summary Change an own agent
+ */
+export const UpdateAgentParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const UpdateAgentBody = zod.object({
+  "name": zod.string().optional(),
+  "purpose": zod.string().optional(),
+  "prompt": zod.string().optional(),
+  "colour": zod.enum(['eis', 'lime', 'minze', 'gold', 'koralle', 'rose', 'violett', 'graphit']).optional(),
+  "profile": zod.union([zod.literal('fast'),zod.literal('general'),zod.literal('reasoning'),zod.literal('code'),zod.literal(null)]).nullish(),
+  "abilities": zod.array(zod.enum(['web', 'memory', 'code', 'github', 'numbers', 'mail', 'browser'])).optional(),
+  "suggestions": zod.array(zod.string()).optional()
+})
+
+export const UpdateAgentResponse = zod.object({
+  "id": zod.string(),
+  "name": zod.string(),
+  "purpose": zod.string(),
+  "prompt": zod.string(),
+  "colour": zod.enum(['eis', 'lime', 'minze', 'gold', 'koralle', 'rose', 'violett', 'graphit']),
+  "profile": zod.union([zod.literal('fast'),zod.literal('general'),zod.literal('reasoning'),zod.literal('code'),zod.literal(null)]).nullable(),
+  "abilities": zod.array(zod.enum(['web', 'memory', 'code', 'github', 'numbers', 'mail', 'browser'])),
+  "suggestions": zod.array(zod.string()),
+  "other": zod.array(zod.string()),
+  "builtIn": zod.boolean(),
+  "uses": zod.int(),
+  "lastUsed": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Remove an own agent. His goals pause.
+ */
+export const DeleteAgentParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const DeleteAgentResponse = zod.void()
+
+
+/**
+ * @summary Conversations with agents, newest first
+ */
+export const GetGroupsResponseItem = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "members": zod.array(zod.string()),
+  "running": zod.boolean(),
+  "speaking": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "last": zod.string().nullish()
+})
+export const GetGroupsResponse = zod.array(GetGroupsResponseItem)
+
+
+/**
+ * @summary Start a conversation with one or several agents
+ */
+export const CreateGroupBody = zod.object({
+  "name": zod.string().optional(),
+  "members": zod.array(zod.string())
+})
+
+export const CreateGroupResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "members": zod.array(zod.string()),
+  "running": zod.boolean(),
+  "speaking": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "last": zod.string().nullish()
+})
+
+
+/**
+ * @summary A group with its messages, or only those after one
+ */
+export const GetGroupParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const GetGroupQueryParams = zod.object({
+  "after": zod.coerce.number().int().optional()
+})
+
+export const GetGroupResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "members": zod.array(zod.string()),
+  "running": zod.boolean(),
+  "speaking": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "last": zod.string().nullish(),
+  "messages": zod.array(zod.object({
+  "id": zod.int(),
+  "from": zod.string(),
+  "name": zod.string(),
+  "text": zod.string(),
+  "failed": zod.boolean(),
+  "createdAt": zod.coerce.date()
+}))
+})
+
+
+/**
+ * @summary Rename a group or change its members
+ */
+export const UpdateGroupParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const UpdateGroupBody = zod.object({
+  "name": zod.string().optional(),
+  "members": zod.array(zod.string()).optional()
+})
+
+export const UpdateGroupResponse = zod.object({
+  "id": zod.int(),
+  "name": zod.string(),
+  "members": zod.array(zod.string()),
+  "running": zod.boolean(),
+  "speaking": zod.string().nullable(),
+  "updatedAt": zod.coerce.date(),
+  "last": zod.string().nullish()
+})
+
+
+/**
+ * @summary Delete a group with its messages
+ */
+export const DeleteGroupParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const DeleteGroupResponse = zod.void()
+
+
+/**
+ * @summary Say something. The answers follow one after another.
+ */
+export const SendGroupMessageParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const SendGroupMessageBody = zod.object({
+  "text": zod.string()
+})
+
+export const SendGroupMessageResponse = zod.object({
+  "id": zod.int(),
+  "from": zod.string(),
+  "name": zod.string(),
+  "text": zod.string(),
+  "failed": zod.boolean(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Stop the answers that are still to come
+ */
+export const StopGroupParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const StopGroupResponse = zod.void()
 
 
 /**
@@ -2063,6 +2410,19 @@ export const GetLukasDashboardResponse = zod.object({
   "priority": zod.string(),
   "status": zod.string(),
   "progress": zod.string(),
+  "doneWhen": zod.string(),
+  "evidence": zod.string(),
+  "agent": zod.string().nullable(),
+  "plan": zod.union([zod.object({
+  "art": zod.enum(['taeglich', 'werktags', 'woechentlich', 'intervall']),
+  "zeit": zod.string().optional(),
+  "tage": zod.array(zod.int()).optional(),
+  "minuten": zod.int().optional()
+}),zod.null()]),
+  "planText": zod.string().nullable(),
+  "nextRun": zod.coerce.date().nullable(),
+  "lastRun": zod.coerce.date().nullable(),
+  "running": zod.boolean(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })),
@@ -2237,6 +2597,18 @@ export const GetMeldungenResponseItem = zod.object({
   "status": zod.string().describe('offen | erledigt'),
   "antwort": zod.string().nullish(),
   "gelesen": zod.boolean().describe('Whether Lukas has already received the reply'),
+  "report": zod.union([zod.object({
+  "day": zod.coerce.date(),
+  "toCheck": zod.int().describe('How many points a person should look at. 0 for a quiet day'),
+  "notes": zod.array(zod.string()).describe('These points, word for word'),
+  "actions": zod.int(),
+  "approvals": zod.int(),
+  "chats": zod.int(),
+  "callsIn": zod.int(),
+  "callsOut": zod.int(),
+  "requests": zod.int(),
+  "modelCalls": zod.int()
+}),zod.null()]).optional().describe('The numbers of a daily report. null for every other notice'),
   "createdAt": zod.coerce.date(),
   "erledigtAt": zod.coerce.date().nullish()
 }).describe('Requests for operator input and automatic notices')
@@ -2278,6 +2650,18 @@ export const AnswerMeldungResponse = zod.object({
   "status": zod.string().describe('offen | erledigt'),
   "antwort": zod.string().nullish(),
   "gelesen": zod.boolean().describe('Whether Lukas has already received the reply'),
+  "report": zod.union([zod.object({
+  "day": zod.coerce.date(),
+  "toCheck": zod.int().describe('How many points a person should look at. 0 for a quiet day'),
+  "notes": zod.array(zod.string()).describe('These points, word for word'),
+  "actions": zod.int(),
+  "approvals": zod.int(),
+  "chats": zod.int(),
+  "callsIn": zod.int(),
+  "callsOut": zod.int(),
+  "requests": zod.int(),
+  "modelCalls": zod.int()
+}),zod.null()]).optional().describe('The numbers of a daily report. null for every other notice'),
   "createdAt": zod.coerce.date(),
   "erledigtAt": zod.coerce.date().nullish()
 }).describe('Requests for operator input and automatic notices')
@@ -2294,6 +2678,18 @@ export const GetWartendesResponse = zod.object({
   "dringend": zod.boolean(),
   "smsId": zod.int().optional(),
   "smsStatus": zod.string().nullish().describe('Current outcome of the linked SMS or incoming for a received reply'),
+  "report": zod.union([zod.object({
+  "day": zod.coerce.date(),
+  "toCheck": zod.int().describe('How many points a person should look at. 0 for a quiet day'),
+  "notes": zod.array(zod.string()).describe('These points, word for word'),
+  "actions": zod.int(),
+  "approvals": zod.int(),
+  "chats": zod.int(),
+  "callsIn": zod.int(),
+  "callsOut": zod.int(),
+  "requests": zod.int(),
+  "modelCalls": zod.int()
+}),zod.null()]).optional().describe('The numbers of a daily report. null for every other notice'),
   "createdAt": zod.coerce.date()
 })),
   "freigaben": zod.array(zod.object({
@@ -2306,7 +2702,7 @@ export const GetWartendesResponse = zod.object({
   "gesamt": zod.object({
   "meldungen": zod.int(),
   "freigaben": zod.int()
-}).describe('Totals separate from the displayed subset')
+}).describe('Totals separate from the displayed subset. Daily reports in which nothing waits are left out')
 }).describe('Abbreviated representations of the full objects')
 
 
@@ -2718,7 +3114,10 @@ export const GetMediaJobsResponse = zod.array(GetMediaJobsResponseItem)
 export const ListAnthropicConversationsResponseItem = zod.object({
   "id": zod.int(),
   "title": zod.string(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().optional().describe('When the newest message was written. Only in the list.'),
+  "running": zod.boolean().optional().describe('Lukas is working in this chat. Only in the list.'),
+  "unread": zod.boolean().optional().describe('There is an answer nobody has looked at yet. Only in the list.')
 })
 export const ListAnthropicConversationsResponse = zod.array(ListAnthropicConversationsResponseItem)
 
@@ -2733,7 +3132,10 @@ export const CreateAnthropicConversationBody = zod.object({
 export const CreateAnthropicConversationResponse = zod.object({
   "id": zod.int(),
   "title": zod.string(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date().optional().describe('When the newest message was written. Only in the list.'),
+  "running": zod.boolean().optional().describe('Lukas is working in this chat. Only in the list.'),
+  "unread": zod.boolean().optional().describe('There is an answer nobody has looked at yet. Only in the list.')
 })
 
 
@@ -2773,6 +3175,24 @@ export const DeleteAnthropicConversationResponse = zod.void()
 
 
 /**
+ * @summary Mark the answers of a conversation as looked at
+ */
+export const SeeAnthropicConversationParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const seeAnthropicConversationBodyMessageIdMax = 2147483647;
+
+
+
+export const SeeAnthropicConversationBody = zod.object({
+  "messageId": zod.int().min(1).max(seeAnthropicConversationBodyMessageIdMax).optional().describe('The newest message that was shown. Without it everything counts as looked at.')
+})
+
+export const SeeAnthropicConversationResponse = zod.void()
+
+
+/**
  * @summary List messages in a conversation
  */
 export const ListAnthropicMessagesParams = zod.object({
@@ -2809,7 +3229,8 @@ export const sendAnthropicMessageBodyMeldungMax = 2147483647;
 export const SendAnthropicMessageBody = zod.object({
   "content": zod.string(),
   "attachmentIds": zod.array(zod.int().min(1).max(sendAnthropicMessageBodyAttachmentIdsItemMax)).max(sendAnthropicMessageBodyAttachmentIdsMax).optional().describe('The exact pending attachments selected in this conversation, in display order. Send an empty array for text only. If omitted while files are pending, the server asks for a selection.'),
-  "meldung": zod.int().min(1).max(sendAnthropicMessageBodyMeldungMax).optional().describe('Id of the notice this message asks about. The server adds its stored text for the model as data, and the notice stays open. An unknown id is refused with 404 before anything is saved.')
+  "meldung": zod.int().min(1).max(sendAnthropicMessageBodyMeldungMax).optional().describe('Id of the notice this message asks about. The server adds its stored text for the model as data, and the notice stays open. An unknown id is refused with 404 before anything is saved.'),
+  "gewartet": zod.boolean().optional().describe('True for a message that was written while an earlier turn was still running. It then never counts as the approval of an action.')
 })
 
 export const SendAnthropicMessageResponse = zod.unknown()
@@ -2937,6 +3358,29 @@ export const StopConversationParams = zod.object({
 })
 
 export const StopConversationResponse = zod.object({
+  "ok": zod.boolean()
+})
+
+
+/**
+ * The running turn takes the message after its current step. The message stream then reports hinzugefuegt with the same key and the number of the saved message. Without that report the message was not used and belongs into a normal message. An added message never confirms an approval.
+ * @summary Add a message to the turn Lukas is working on
+ */
+export const AddToRunningTurnParams = zod.object({
+  "id": zod.coerce.number().int()
+})
+
+export const addToRunningTurnBodyContentMax = 20000;
+
+
+
+export const AddToRunningTurnBody = zod.object({
+  "key": zod.uuid().describe('Chosen by the client. A repeated request with the same key adds nothing.'),
+  "content": zod.string().max(addToRunningTurnBodyContentMax),
+  "sprache": zod.enum(['de', 'en']).optional()
+})
+
+export const AddToRunningTurnResponse = zod.object({
   "ok": zod.boolean()
 })
 

@@ -15,6 +15,7 @@ import { db } from "@workspace/db";
 import { approvals } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { pendingNoticePage } from "./notify";
+import { reportFacts, type ReportFacts } from "./report-facts";
 
 export type PendingNotice = {
   id: number;
@@ -24,6 +25,8 @@ export type PendingNotice = {
   createdAt: string;
   veraltet?: boolean;
   geprueftAt?: string | null;
+  /** The numbers of a daily report. */
+  report: ReportFacts | null;
 };
 
 export type PendingApproval = {
@@ -38,7 +41,7 @@ export type Pending = {
   meldungen: PendingNotice[];
   freigaben: PendingApproval[];
   /** How much there is TOTAL — the lists above are shortened. */
-  gesamt: { meldungen: number; freigaben: number };
+  gesamt: { meldungen: number; freigaben: number; };
 };
 
 /** How many are on the front page, more becomes the wall. */
@@ -72,6 +75,7 @@ export async function pending(nowValue = Date.now()): Promise<Pending> {
       createdAt: m.createdAt.toISOString(),
       veraltet: noticeIsStale(m, nowValue),
       geprueftAt: m.geprueftAt?.toISOString() ?? null,
+      report: reportFacts(m),
     })),
     freigaben: pendingValue.slice(0, SHOW).map((a) => ({
       id: a.id,

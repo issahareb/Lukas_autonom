@@ -59,7 +59,10 @@ export async function changeWorkBudget(input: Parameters<typeof saveWorkBudget>[
 
 async function dueJobs(): Promise<string[]> {
   const { rows } = await pool.query<{ titel: string }>(
-    "SELECT titel FROM lukas_dauerauftraege WHERE aktiv AND naechster_lauf <= now() ORDER BY naechster_lauf LIMIT 20",
+    `SELECT titel FROM (
+       SELECT titel, naechster_lauf FROM lukas_dauerauftraege WHERE aktiv
+       UNION ALL SELECT title, naechster_lauf FROM lukas_goals WHERE status='active' AND plan IS NOT NULL
+     ) work WHERE naechster_lauf <= now() ORDER BY naechster_lauf LIMIT 20`,
   );
   return rows.map(row => row.titel);
 }

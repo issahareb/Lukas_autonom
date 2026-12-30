@@ -276,6 +276,16 @@ jobs:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
         run: node artifacts/api-server/scripts/check-connected-websites-sql.mjs
 
+      - name: List of chats on PostgreSQL
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-chats-sql.mjs
+
+      - name: Goals, agents and groups on PostgreSQL
+        env:
+          ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+        run: node artifacts/api-server/scripts/check-goals-sql.mjs
+
       - name: Free tokens on PostgreSQL
         env:
           ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres

@@ -67,9 +67,11 @@ export const withUsageJob=(_q,_id,fn)=>fn();
     export const allLukasTools=async(task,discovered)=>discovered
       ?globalThis.__chatAccessCheck.tools.filter(t=>discovered.includes(t.function.name))
       :globalThis.__chatAccessCheck.filterTools?waehleWerkzeuge(globalThis.__chatAccessCheck.tools,task):globalThis.__chatAccessCheck.tools;
-    export async function executeLukasTool(name,input){globalThis.__chatAccessCheck.calls.push({name,input});
+    export async function executeLukasTool(name,input,context){globalThis.__chatAccessCheck.calls.push({name,input});globalThis.__chatAccessCheck.context=context;
       if(globalThis.__chatAccessCheck.execute)return globalThis.__chatAccessCheck.execute(name,input);
       throw new Error(name==='email_search'?'EMAIL_USER fehlt':'VPS_SSH_KEY: All configured authentication methods failed');}`,
+  'goal-runs': 'export const createGoal=async()=>{throw Error("no goal in this check");};',
+  'subagents': 'export const findAgent=async()=>undefined;',
   'pg': `export default {Client:class {
     on(){} async connect(){} async end(){}
     async query(sql,args){
@@ -382,6 +384,60 @@ try {
     if(mode==="success"||mode==="progress")assert.equal(answer,verified);
   }
   console.log("PASS eight real dashboard corrections, read-only attempts, partial progress and no replay");
+  // A message added while Lukas works: the turn takes it after its step, follows only its words from
+  // then on, and it never counts as the person's yes to an open action.
+  {
+    const url='http://127.0.0.1:'+server.address().port+'/anthropic/conversations/1/';
+    const post=(path,body)=>fetch(url+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+    const key=n=>'00000000-0000-4000-8000-00000000000'+n;
+    assert.equal((await post('add',{key:key(1),content:'Hallo'})).status,409,'nothing runs');
+    for(const body of [{content:'x'},{key:'1',content:'x'},{key:key(1),content:' '},{key:key(1)}])
+      assert.equal((await post('add',body)).status,400);
+    state.tools=['email_search'].map(name=>({type:'function',function:{name,parameters:{type:'object',properties:fields(name)}}}));
+    state.rows=[];state.modelCalls=0;state.calls=[];
+    const contexts=[],answers=[];
+    state.execute=async()=>{
+      contexts.push(state.context);
+      if(contexts.length===1){
+        for(const [n,content] of [[1,'Ja, mach das.'],[1,'Ja, mach das.'],[2,'Und nur die von heute.'],[3,'/ziel Neues Ziel'],[4,'x'.repeat(20001)]])
+          answers.push((await post('add',{key:key(n),content})).status);
+      }
+      return 'Zwei Mails';
+    };
+    state.model=async({messages})=>{
+      const n=state.modelCalls++;
+      const words=messages.filter(m=>m.role==='user').map(m=>m.content);
+      if(n===0)assert.equal(words.length,1);
+      if(n===1){
+        assert.deepEqual(words.slice(-2),['Ja, mach das.','Und nur die von heute.']);
+        assert.ok(messages.findLastIndex(m=>m.role==='tool')<messages.findLastIndex(m=>m.role==='user'),'tool results stay with their call');
+        assert.match(messages.at(-1).content,/bestätigt keine offene Freigabe/);
+      }
+      if(n<2)return {content:'',toolCalls:[{id:'t'+n,name:'email_search',arguments:JSON.stringify({limit:n+1})}]};
+      return {content:'Antwort.',toolCalls:[]};
+    };
+    const reply=await post('messages',{content:'Lies mein E-Mail-Postfach'});
+    const events=(await reply.text()).split('\n').filter(l=>l.startsWith('data: {')).map(l=>JSON.parse(l.slice(6)));
+    assert.deepEqual(answers,[202,202,202,409,409],'repeats add nothing, commands and very long texts wait');
+    assert.deepEqual(events.filter(e=>e.hinzugefuegt).map(e=>e.hinzugefuegt.key),[key(1),key(2)]);
+    assert.deepEqual(state.rows.filter(r=>r.role==='user').map(r=>r.content),['Lies mein E-Mail-Postfach','Ja, mach das.','Und nur die von heute.']);
+    assert.equal(state.rows.at(-1).role,'assistant');
+    assert.equal(contexts[0].rawUserMessage,'Lies mein E-Mail-Postfach');
+    assert.equal(contexts[1].rawUserMessage,undefined,'an added yes approves nothing');
+    assert.equal(contexts[1].ownerCallGrant,undefined);
+    assert.ok(events.some(e=>e.done));
+    assert.equal((await post('add',{key:key(5),content:'Zu spät'})).status,409,'the turn is over');
+    // Written before the last answer was there, sent afterwards: it cannot be the yes to anything in that answer.
+    for(const [gewartet,raw] of [[true,undefined],['true','Ja, lies mein E-Mail-Postfach'],[undefined,'Ja, lies mein E-Mail-Postfach']]){
+      state.rows=[];state.modelCalls=0;contexts.length=0;
+      state.execute=async()=>{contexts.push(state.context);return 'Eine Mail';};
+      state.model=async()=>state.modelCalls++===0?{content:'',toolCalls:[{id:'w',name:'email_search',arguments:'{"limit":1}'}]}:{content:'Antwort.',toolCalls:[]};
+      await(await post('messages',{content:'Ja, lies mein E-Mail-Postfach',gewartet})).text();
+      assert.equal(contexts.length,1,'waited: '+gewartet);
+      assert.equal(contexts[0].rawUserMessage,raw,'waited: '+gewartet);
+    }
+    console.log('PASS messages added to a running turn: order, repeats, limits, no approval, too late, waited');
+  }
   if(failures.length){console.log('PR39 FAILURES '+JSON.stringify(failures));process.exitCode=1;}
 
 } finally {

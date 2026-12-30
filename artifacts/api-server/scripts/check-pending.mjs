@@ -102,6 +102,16 @@ const notice = (id, urgent, alterMin, subject = `Betreff ${id}`) => ({
   createdAt: new Date(NOW - alterMin * 60_000),
 });
 
+// A quiet daily report lies in the inbox. One with something to look at also waits here.
+{
+  const report = (id, extra = "") => ({ ...notice(id, false, id, "Tagesbericht 03.11.2026"),
+    text: `Tagesbericht für 03.11.2026\n\nAKTIONEN MIT WIRKUNG NACH AUSSEN: keine\n${extra}\nFREIGABEN: keine angefragt · jetzt offen 0\n\nKUNDENKONTAKT\nAntworten im Website-Chat 0 · Anrufe eingehend 0 · ausgehend 0 · Telefonanfragen 0\n\nMODELLAUFRUFE: 0 (0 Token rein, 0 raus)\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard.` });
+  globalThis.__freigaben = [];
+  globalThis.__meldungen = [report(1), report(2, "  ! 2 mit unklarem Ausgang. Prüfen."), notice(3, false, 5)];
+  const w = await pending(NOW);
+  check("a quiet report does not wait, the other one does", w.meldungen.map(m => m.id).sort().join() === "2,3" && w.gesamt.meldungen === 2);
+}
+
 // Expired permits do NOT appear • • — — —
 globalThis.__meldungen = [];
 globalThis.__freigaben = [

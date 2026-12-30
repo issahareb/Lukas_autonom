@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { pgTable, serial, text, integer, real, timestamp, jsonb, boolean, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -61,9 +62,27 @@ export const goalsTable = pgTable("lukas_goals", {
   /** Mission contract: where "completed" is verifiably recognized, but without proof no completed. */
   erledigtWenn: text("erledigt_wenn").notNull().default(""),
   nachweis: text("nachweis").notNull().default(""),
+  /** Short name of the agent who works on it. Empty: Lukas himself. */
+  agent: text("agent"),
+  /** Same shape as a standing order. Empty: Lukas picks it up between conversations. */
+  plan: jsonb("plan").$type<{ art: string; zeit?: string; tage?: number[]; minuten?: number }>(),
+  zeitzone: text("zeitzone").notNull().default("Europe/Berlin"),
+  naechsterLauf: timestamp("naechster_lauf", { withTimezone: true }),
+  letzterLauf: timestamp("letzter_lauf", { withTimezone: true }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+}, (t) => [index("lukas_goals_faellig_idx").on(t.naechsterLauf).where(sql`plan IS NOT NULL`)]);
+
+/** What a run for a goal brought. `erreicht` holds the evidence when the agent considers it achieved. */
+export const goalReportsTable = pgTable("lukas_ziel_berichte", {
+  id: serial("id").primaryKey(),
+  goalId: integer("goal_id").notNull().references(() => goalsTable.id, { onDelete: "cascade" }),
+  agent: text("agent"),
+  status: text("status").notNull(),
+  text: text("text").notNull(),
+  erreicht: text("erreicht").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [index("lukas_ziel_berichte_goal_idx").on(t.goalId, t.id)]);
 
 /**
  * Target balance: which work allowances (consumption contractions, root_id) have worked on a target,

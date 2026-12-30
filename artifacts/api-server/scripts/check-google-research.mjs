@@ -77,8 +77,9 @@ try {
 
   // Twenty taps at once are one request.
   let open; const gate = new Promise(r => { open = r; }); reply = async () => { await gate; return Response.json(grounded); };
-  const many = Array.from({ length: 20 }, () => ask('Preise Essen'));
-  await new Promise(r => setTimeout(r, 150)); open();
+  // The first one answers only when all the others have been refused.
+  let refused = 0; const many = Array.from({ length: 20 }, async () => { const answer = await ask('Preise Essen'); if (++refused === 19) open(); return answer; });
+  setTimeout(open, 5_000).unref();
   assert.deepEqual((await Promise.all(many)).map(r => r.status).sort(), [200, ...Array(19).fill(409)]); assert.equal(sent.length, 1);
 
   // Neither question nor answer is in the log, and no other part of Lukas can reach this way.

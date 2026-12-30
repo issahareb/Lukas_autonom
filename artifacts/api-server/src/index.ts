@@ -29,6 +29,7 @@ import { startPhoneMonitor } from "./lib/call-monitor";
 import { startMoltbookWorker, stopMoltbookWorker } from "./lib/moltbook-worker";
 import { startAutonomy, stopAutonomy } from "./lib/autonomy";
 import { startSchedule, stopSchedule } from "./lib/schedule";
+import { startGoalRuns, stopGoalRuns } from "./lib/goal-runs";
 import { startAlerts, stopAlerts } from "./lib/alarm";
 import { startDailyReport, stopDailyReport } from "./lib/daily-report";
 import { startSelfRepair, stopSelfRepair } from "./lib/self-repair";
@@ -214,6 +215,7 @@ const server = app.listen(bind, (err) => {
     startConsolidationWorker();
     startSandboxCleanup();
     startSchedule();
+    startGoalRuns();
     startAlerts();
     startDailyReport();
     startAdWatch();
@@ -237,6 +239,7 @@ const server = app.listen(bind, (err) => {
     stopConsolidationWorker();
     stopSandboxCleanup();
     stopSchedule();
+    stopGoalRuns();
     stopAlerts();
     stopDailyReport();
     return Promise.all([developmentStopped, stopCallbacks(), shutdownLiveSessions(), stopInstanceBus()]).then(() => {});

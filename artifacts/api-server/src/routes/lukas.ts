@@ -26,6 +26,7 @@ import { getDebugLog, recordDebugEvent } from "../lib/debug-log";
 import { listNotifications, answerNotice, confirmNotice } from "../lib/notify";
 import { metrics } from "../lib/metrics";
 import { pending } from "../lib/pending";
+import { reportFacts } from "../lib/report-facts";
 import { listCredentials, setAccess, deleteAccess } from "../lib/credentials";
 import { vaultReady } from "../lib/vault";
 import { buildBrain, brainVault } from "../lib/brain";
@@ -224,83 +225,6 @@ router.delete("/lukas/memories/:id", async (req, res) => {
     res.status(204).end();
   } catch (err) {
     res.status(500).json({ error: "Failed to delete memory" });
-  }
-});
-
-// ── GOALS ──────────────────────────────────────────────────────────────────
-router.get("/lukas/goals", async (req, res) => {
-  try {
-    const rows = await db
-      .select()
-      .from(goalsTable)
-      .orderBy(desc(goalsTable.createdAt));
-
-    res.json(
-      rows.map((g) => ({
-        ...g,
-        createdAt: g.createdAt.toISOString(),
-        updatedAt: g.updatedAt.toISOString(),
-      }))
-    );
-  } catch (err) {
-    res.status(500).json({ error: "Failed to get goals" });
-  }
-});
-
-router.post("/lukas/goals", async (req, res) => {
-  try {
-    const { title, description, priority = "medium" } = req.body;
-    if (!title || !description)
-      return void res.status(400).json({ error: "title and description required" });
-
-    const [row] = await db
-      .insert(goalsTable)
-      .values({ title, description, priority, status: "active", progress: "just started" })
-      .returning();
-
-    res.status(201).json({
-      ...row,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    });
-  } catch (err) {
-    res.status(500).json({ error: "Failed to create goal" });
-  }
-});
-
-router.patch("/lukas/goals/:id", async (req, res) => {
-  try {
-    const { progress, status, note } = req.body;
-    const id = parseInt(req.params.id);
-
-    const updates: Record<string, unknown> = { updatedAt: new Date() };
-    if (progress !== undefined) updates.progress = progress;
-    if (status !== undefined) updates.status = status;
-
-    const [row] = await db
-      .update(goalsTable)
-      .set(updates)
-      .where(eq(goalsTable.id, id))
-      .returning();
-
-    if (!row) return void res.status(404).json({ error: "Goal not found" });
-
-    res.json({
-      ...row,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    });
-  } catch (err) {
-    res.status(500).json({ error: "Failed to update goal" });
-  }
-});
-
-router.delete("/lukas/goals/:id", async (req, res) => {
-  try {
-    await db.delete(goalsTable).where(eq(goalsTable.id, parseInt(req.params.id)));
-    res.status(204).end();
-  } catch (err) {
-    res.status(500).json({ error: "Failed to delete goal" });
   }
 });
 
@@ -509,6 +433,7 @@ router.get("/lukas/meldungen", async (_req, res) => {
         erledigtAt: m.erledigtAt?.toISOString() ?? null,
         geprueftAt: m.geprueftAt?.toISOString() ?? null,
         veraltet: m.status === "offen" && noticeIsStale(m),
+        report: reportFacts(m),
       })),
     );
   } catch (err) {

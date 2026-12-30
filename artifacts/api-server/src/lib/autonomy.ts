@@ -8,7 +8,7 @@ import { addReviewStep, routineFor, submitReview, startReviews, processReview } 
 import { backgroundPaused, supervised, goalEventsOnly, pauseConfigured, goalEventsConfigured } from "./background-pause";
 import { db } from "@workspace/db";
 import { goalsTable, diaryTable, approvals } from "@workspace/db";
-import { eq, desc, and, gt, inArray } from "drizzle-orm";
+import { eq, desc, and, gt, inArray, isNull } from "drizzle-orm";
 import { runLukasTurn } from "./lukas-brain";
 import { openEpisode, closeEpisode } from "./memory-writer";
 import { logger } from "./logger";
@@ -51,7 +51,8 @@ async function briefing(): Promise<GoalBrief | null> {
   const goals = await db
     .select()
     .from(goalsTable)
-    .where(eq(goalsTable.status, "active"))
+    // A goal with a rhythm or an agent has its own runs (goal-runs.ts).
+    .where(and(eq(goalsTable.status, "active"), isNull(goalsTable.plan), isNull(goalsTable.agent)))
     .orderBy(desc(goalsTable.updatedAt))
     .limit(8);
 

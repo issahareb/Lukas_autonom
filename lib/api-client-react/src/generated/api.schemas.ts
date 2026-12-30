@@ -445,6 +445,21 @@ export interface MeldungAntwort {
   antwort: string;
 }
 
+export interface ReportFacts {
+  day: string;
+  /** How many points a person should look at. 0 for a quiet day */
+  toCheck: number;
+  /** These points, word for word */
+  notes: string[];
+  actions: number;
+  approvals: number;
+  chats: number;
+  callsIn: number;
+  callsOut: number;
+  requests: number;
+  modelCalls: number;
+}
+
 /**
  * Requests for operator input and automatic notices
  */
@@ -466,6 +481,8 @@ export interface Meldung {
   antwort?: string | null;
   /** Whether Lukas has already received the reply */
   gelesen: boolean;
+  /** The numbers of a daily report. null for every other notice */
+  report?: ReportFacts | null;
   createdAt: string;
   /** @nullable */
   erledigtAt?: string | null;
@@ -482,6 +499,8 @@ export type WartendesMeldungenItem = {
      * @nullable
      */
   smsStatus?: string | null;
+  /** The numbers of a daily report. null for every other notice */
+  report?: ReportFacts | null;
   createdAt: string;
 };
 
@@ -494,7 +513,7 @@ export type WartendesFreigabenItem = {
 };
 
 /**
- * Totals separate from the displayed subset
+ * Totals separate from the displayed subset. Daily reports in which nothing waits are left out
  */
 export type WartendesGesamt = {
   meldungen: number;
@@ -507,7 +526,7 @@ export type WartendesGesamt = {
 export interface Wartendes {
   meldungen: WartendesMeldungenItem[];
   freigaben: WartendesFreigabenItem[];
-  /** Totals separate from the displayed subset */
+  /** Totals separate from the displayed subset. Daily reports in which nothing waits are left out */
   gesamt: WartendesGesamt;
 }
 
@@ -663,6 +682,23 @@ export interface MemoryInput {
   tags?: string[];
 }
 
+export type GoalPlanArt = typeof GoalPlanArt[keyof typeof GoalPlanArt];
+
+
+export const GoalPlanArt = {
+  taeglich: 'taeglich',
+  werktags: 'werktags',
+  woechentlich: 'woechentlich',
+  intervall: 'intervall',
+} as const;
+
+export interface GoalPlan {
+  art: GoalPlanArt;
+  zeit?: string;
+  tage?: number[];
+  minuten?: number;
+}
+
 export interface Goal {
   id: number;
   title: string;
@@ -670,23 +706,306 @@ export interface Goal {
   priority: string;
   status: string;
   progress: string;
+  doneWhen: string;
+  evidence: string;
+  /** @nullable */
+  agent: string | null;
+  plan: GoalPlan | null;
+  /** @nullable */
+  planText: string | null;
+  /** @nullable */
+  nextRun: string | null;
+  /** @nullable */
+  lastRun: string | null;
+  running: boolean;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface GoalInput {
   title: string;
-  description: string;
-  priority: string;
+  description?: string;
+  priority?: string;
+  doneWhen?: string;
+  /** @nullable */
+  agent?: string | null;
+  plan?: GoalPlan | null;
+  timezone?: string;
 }
 
 export interface GoalUpdate {
+  title?: string;
+  description?: string;
+  priority?: string;
   /** @nullable */
   progress?: string | null;
   /** @nullable */
   status?: string | null;
   /** @nullable */
   note?: string | null;
+  doneWhen?: string;
+  /** @nullable */
+  agent?: string | null;
+  plan?: GoalPlan | null;
+  timezone?: string;
+}
+
+export interface GoalReport {
+  id: number;
+  /** @nullable */
+  agent: string | null;
+  status: string;
+  text: string;
+  /** @nullable */
+  reached: string | null;
+  createdAt: string;
+}
+
+export type AgentColour = typeof AgentColour[keyof typeof AgentColour];
+
+
+export const AgentColour = {
+  eis: 'eis',
+  lime: 'lime',
+  minze: 'minze',
+  gold: 'gold',
+  koralle: 'koralle',
+  rose: 'rose',
+  violett: 'violett',
+  graphit: 'graphit',
+} as const;
+
+/**
+ * @nullable
+ */
+export type AgentProfile = typeof AgentProfile[keyof typeof AgentProfile] | null;
+
+
+export const AgentProfile = {
+  fast: 'fast',
+  general: 'general',
+  reasoning: 'reasoning',
+  code: 'code',
+} as const;
+
+export type AgentAbilitiesItem = typeof AgentAbilitiesItem[keyof typeof AgentAbilitiesItem];
+
+
+export const AgentAbilitiesItem = {
+  web: 'web',
+  memory: 'memory',
+  code: 'code',
+  github: 'github',
+  numbers: 'numbers',
+  mail: 'mail',
+  browser: 'browser',
+} as const;
+
+export interface Agent {
+  id: string;
+  name: string;
+  purpose: string;
+  prompt: string;
+  colour: AgentColour;
+  /** @nullable */
+  profile: AgentProfile;
+  abilities: AgentAbilitiesItem[];
+  suggestions: string[];
+  other: string[];
+  builtIn: boolean;
+  uses: number;
+  /** @nullable */
+  lastUsed: string | null;
+}
+
+export type AgentInputColour = typeof AgentInputColour[keyof typeof AgentInputColour];
+
+
+export const AgentInputColour = {
+  eis: 'eis',
+  lime: 'lime',
+  minze: 'minze',
+  gold: 'gold',
+  koralle: 'koralle',
+  rose: 'rose',
+  violett: 'violett',
+  graphit: 'graphit',
+} as const;
+
+/**
+ * @nullable
+ */
+export type AgentInputProfile = typeof AgentInputProfile[keyof typeof AgentInputProfile] | null;
+
+
+export const AgentInputProfile = {
+  fast: 'fast',
+  general: 'general',
+  reasoning: 'reasoning',
+  code: 'code',
+} as const;
+
+export type AgentInputAbilitiesItem = typeof AgentInputAbilitiesItem[keyof typeof AgentInputAbilitiesItem];
+
+
+export const AgentInputAbilitiesItem = {
+  web: 'web',
+  memory: 'memory',
+  code: 'code',
+  github: 'github',
+  numbers: 'numbers',
+  mail: 'mail',
+  browser: 'browser',
+} as const;
+
+export interface AgentInput {
+  name: string;
+  purpose?: string;
+  prompt: string;
+  colour?: AgentInputColour;
+  /** @nullable */
+  profile?: AgentInputProfile;
+  abilities?: AgentInputAbilitiesItem[];
+  suggestions?: string[];
+}
+
+export type AgentUpdateColour = typeof AgentUpdateColour[keyof typeof AgentUpdateColour];
+
+
+export const AgentUpdateColour = {
+  eis: 'eis',
+  lime: 'lime',
+  minze: 'minze',
+  gold: 'gold',
+  koralle: 'koralle',
+  rose: 'rose',
+  violett: 'violett',
+  graphit: 'graphit',
+} as const;
+
+/**
+ * @nullable
+ */
+export type AgentUpdateProfile = typeof AgentUpdateProfile[keyof typeof AgentUpdateProfile] | null;
+
+
+export const AgentUpdateProfile = {
+  fast: 'fast',
+  general: 'general',
+  reasoning: 'reasoning',
+  code: 'code',
+} as const;
+
+export type AgentUpdateAbilitiesItem = typeof AgentUpdateAbilitiesItem[keyof typeof AgentUpdateAbilitiesItem];
+
+
+export const AgentUpdateAbilitiesItem = {
+  web: 'web',
+  memory: 'memory',
+  code: 'code',
+  github: 'github',
+  numbers: 'numbers',
+  mail: 'mail',
+  browser: 'browser',
+} as const;
+
+export interface AgentUpdate {
+  name?: string;
+  purpose?: string;
+  prompt?: string;
+  colour?: AgentUpdateColour;
+  /** @nullable */
+  profile?: AgentUpdateProfile;
+  abilities?: AgentUpdateAbilitiesItem[];
+  suggestions?: string[];
+}
+
+export interface AgentIdea {
+  idea: string;
+}
+
+export type AgentDraftColour = typeof AgentDraftColour[keyof typeof AgentDraftColour];
+
+
+export const AgentDraftColour = {
+  eis: 'eis',
+  lime: 'lime',
+  minze: 'minze',
+  gold: 'gold',
+  koralle: 'koralle',
+  rose: 'rose',
+  violett: 'violett',
+  graphit: 'graphit',
+} as const;
+
+export type AgentDraftAbilitiesItem = typeof AgentDraftAbilitiesItem[keyof typeof AgentDraftAbilitiesItem];
+
+
+export const AgentDraftAbilitiesItem = {
+  web: 'web',
+  memory: 'memory',
+  code: 'code',
+  github: 'github',
+  numbers: 'numbers',
+  mail: 'mail',
+  browser: 'browser',
+} as const;
+
+export interface AgentDraft {
+  name: string;
+  purpose: string;
+  prompt: string;
+  colour: AgentDraftColour;
+  abilities: AgentDraftAbilitiesItem[];
+  suggestions: string[];
+}
+
+export interface AgentGroup {
+  id: number;
+  name: string;
+  members: string[];
+  running: boolean;
+  /** @nullable */
+  speaking: string | null;
+  updatedAt: string;
+  /** @nullable */
+  last?: string | null;
+}
+
+export interface AgentGroupInput {
+  name?: string;
+  members: string[];
+}
+
+export interface AgentGroupUpdate {
+  name?: string;
+  members?: string[];
+}
+
+export interface AgentGroupText {
+  text: string;
+}
+
+export interface AgentGroupMessage {
+  id: number;
+  from: string;
+  name: string;
+  text: string;
+  failed: boolean;
+  createdAt: string;
+}
+
+export interface AgentGroupDetail {
+  id: number;
+  name: string;
+  members: string[];
+  running: boolean;
+  /** @nullable */
+  speaking: string | null;
+  updatedAt: string;
+  /** @nullable */
+  last?: string | null;
+  messages: AgentGroupMessage[];
 }
 
 export interface DiaryEntry {
@@ -859,6 +1178,12 @@ export interface AnthropicConversation {
   id: number;
   title: string;
   createdAt: string;
+  /** When the newest message was written. Only in the list. */
+  updatedAt?: string;
+  /** Lukas is working in this chat. Only in the list. */
+  running?: boolean;
+  /** There is an answer nobody has looked at yet. Only in the list. */
+  unread?: boolean;
 }
 
 export interface AnthropicMessage {
@@ -892,6 +1217,8 @@ export interface AnthropicMessageInput {
      * @maximum 2147483647
      */
   meldung?: number;
+  /** True for a message that was written while an earlier turn was still running. It then never counts as the approval of an action. */
+  gewartet?: boolean;
 }
 
 export interface AnthropicConversationWithMessages {
@@ -1957,6 +2284,10 @@ limit?: number | null;
 exclude?: string | null;
 };
 
+export type GetGroupParams = {
+after?: number;
+};
+
 export type GetDiaryEntriesParams = {
 /**
  * @nullable
@@ -2039,6 +2370,15 @@ export type ReviseProposalBody = {
   comment: string;
 };
 
+export type SeeAnthropicConversationBody = {
+  /**
+     * The newest message that was shown. Without it everything counts as looked at.
+     * @minimum 1
+     * @maximum 2147483647
+     */
+  messageId?: number;
+};
+
 export type RateAnthropicMessageBody = {
   gut: boolean;
   notiz?: string;
@@ -2079,6 +2419,22 @@ bot?: string;
  * @maximum 500
  */
 limit?: number;
+};
+
+export type AddToRunningTurnBodySprache = typeof AddToRunningTurnBodySprache[keyof typeof AddToRunningTurnBodySprache];
+
+
+export const AddToRunningTurnBodySprache = {
+  de: 'de',
+  en: 'en',
+} as const;
+
+export type AddToRunningTurnBody = {
+  /** Chosen by the client. A repeated request with the same key adds nothing. */
+  key: string;
+  /** @maxLength 20000 */
+  content: string;
+  sprache?: AddToRunningTurnBodySprache;
 };
 
 /**
