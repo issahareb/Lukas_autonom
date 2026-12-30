@@ -36,12 +36,43 @@ jobs:
       - name: Build for a real iPhone as the App Store gets it
         run: bash apps/ios/scripts/build.sh device
 
+  build:
+    # Once for all walks, on a Mac without a simulator. Next to one that starts for the first time the same
+    # work takes several times as long.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the app and its tests
+        run: bash apps/ios/scripts/build.sh simulator
+      # tar keeps links and the right to run, which an artifact alone does not.
+      - name: Pack them for the walks
+        run: tar -czf build/ios-products.tar.gz -C build/ios Build/Products
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iphone-products
+          path: build/ios-products.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: iphone-logs-build
+          path: build/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   app:
+    needs: build
     # Xcode 26 is what the App Store requires. Macs are free for public repositories. The Arm
     # image often gets no machine. The Intel one has the same Xcode, but its simulator is slow,
     # so every walk gets a Mac of its own.
     runs-on: macos-26-intel
-    timeout-minutes: 100
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +86,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # The first start of a simulator keeps the Mac busy for many minutes. It may do that while the app is built.
+      # The first start of a simulator keeps the Mac busy for many minutes. It may do that while the rest is prepared.
       # The search index of the Mac would only compete with it.
       - name: Start the simulator early
         run: bash apps/ios/scripts/simulator.sh
@@ -65,8 +96,12 @@ jobs:
       - name: Build the hosted Lukas
         if: matrix.walk == 'account'
         run: npm ci && node services/cloud/build.mjs
-      - name: Build the app and its tests
-        run: bash apps/ios/scripts/build.sh simulator
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: iphone-products
+          path: build
+      - name: Unpack the app and its tests
+        run: mkdir -p build/ios && tar -xzf build/ios-products.tar.gz -C build/ios
       # A walk that hangs ends before the job does. Otherwise its pictures and logs would be lost.
       - name: Walk through the demo in German
         if: matrix.walk == 'german'
