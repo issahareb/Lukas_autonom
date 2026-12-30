@@ -75,7 +75,7 @@ struct BrainPage: View {
         if app.brain.failed {
             ProblemNote(text: t("Lukas' brain could not be loaded.", "Lukas’ Gehirn ließ sich nicht laden."), action: (t("Try again", "Nochmal"), { Task { await app.brain.load(app) } }))
         } else if let space {
-            if space.nodes.count { !$0.isSelf } == 0 {
+            if space.nodes.allSatisfy(\.isSelf) {
                 Text(t("Still empty. With every conversation something is added here.", "Noch leer. Mit jedem Gespräch kommt hier etwas dazu.")).font(.subheadline).foregroundStyle(.muted).multilineTextAlignment(.center).padding(.bottom, 24)
             } else if let chosen, space.nodes.indices.contains(chosen) {
                 card(space, chosen).id(chosen).transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))

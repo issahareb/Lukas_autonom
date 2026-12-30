@@ -15,7 +15,7 @@ writeFileSync(openai, "export const openai = { responses: { create: async (body)
 writeFileSync(entry, [
   'export { providerSearch } from "../src/lib/provider-search.ts";',
   'export { webSearch } from "../src/lib/web-search.ts";',
-  `export { callLukasModel, readWebSearch } from "${core}/model/model-client.ts";`,
+  `export { callLukasModel, readClaudeSearch, readWebSearch } from "${core}/model/model-client.ts";`,
   `export { chosenRoute } from "${core}/model/model-router.ts";`,
   `export { withAttemptObserver } from "${core}/usage/job.ts";`,
 ].join("\n"));
@@ -76,6 +76,56 @@ try {
   assert.ok(Math.abs(calls[0].costUsd - 0.0122) < 1e-9, `booked ${calls[0].costUsd}`);
   assert.equal(m.readWebSearch(good().output).searches, 1, "opening a page is no second search");
 
+  assert.match(found, /über OpenAI|by OpenAI/);
+
+  // Nobody needs OpenAI: with a Claude key alone Claude searches, on its cheapest model.
+  delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "y";
+  const page = (url, title) => ({ type: "web_search_result", url, title, encrypted_content: "x" });
+  const claude = {
+    id: "m", model: "claude-haiku-5-5", stop_reason: "end_turn",
+    usage: { input_tokens: 20_000, output_tokens: 400, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, server_tool_use: { web_search_requests: 2 } },
+    content: [
+      { type: "server_tool_use", id: "s1", name: "web_search", input: { query: "lukas" } },
+      { type: "web_search_tool_result", tool_use_id: "s1", content: [page("https://example.org/read", "Gelesen"), page("https://hareb.digital/lukas/", "LUKAS"), page("javascript:alert(1)", "x")] },
+      { type: "server_tool_use", id: "s2", name: "web_search", input: { query: "lukas agent" } },
+      { type: "web_search_tool_result", tool_use_id: "s2", content: { type: "web_search_tool_result_error", error_code: "unavailable" } },
+      { type: "text", text: "L.U.K.A.S. ist " },
+      { type: "text", text: "ein KI-Agent von Issa Hareb.", citations: [{ type: "web_search_result_location", url: "https://hareb.digital/lukas/", title: "LUKAS", encrypted_index: "x", cited_text: "Der KI-Agent aus Essen" }] },
+    ],
+  };
+  const pages = globalThis.fetch, asked = [];
+  let reply = () => new Response(JSON.stringify(claude), { status: 200, headers: { "content-type": "application/json" } });
+  globalThis.fetch = async (url, init) => String(url).startsWith("https://api.anthropic.com/") ? (asked.push(JSON.parse(init.body)), reply()) : pages(url, init);
+  seen = []; calls.length = 0; globalThis.sent = [];
+  const byClaude = await m.withAttemptObserver(call => calls.push(call), () => search());
+  assert.equal(globalThis.sent.length, 0);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].model, "claude-haiku-5-5");
+  assert.deepEqual(asked[0].tools, [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }]);
+  assert.equal(asked[0].tool_choice, undefined, "newer Claude models refuse a forced tool");
+  assert.match(byClaude, /Claude/);
+  assert.match(byClaude, /L\.U\.K\.A\.S\. ist ein KI-Agent von Issa Hareb/);
+  assert.match(byClaude, /1\. LUKAS\n {3}https:\/\/hareb\.digital\/lukas\/\n {3}Der KI-Agent aus Essen/);
+  assert.deepEqual(seen.map(s => s.url), ["https://hareb.digital/lukas/", "https://example.org/read"]);
+  // The same tokens as above, and two searches.
+  assert.ok(Math.abs(calls[0].costUsd - 0.0222) < 1e-9, `booked ${calls[0].costUsd}`);
+  assert.deepEqual(m.readClaudeSearch({}), { searches: 0, sources: [] });
+
+  // With both keys OpenAI is asked first and Claude helps out.
+  process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "x";
+  globalThis.answer = () => { throw Object.assign(Error("no balance"), { status: 429 }); };
+  asked.length = 0; globalThis.sent = [];
+  assert.match(await search(), /Claude/);
+  assert.ok(globalThis.sent.length >= 1 && asked.length === 1);
+  // Switched off by the organization: the free ways follow.
+  reply = () => new Response('{"error":{"message":"web search is not enabled"}}', { status: 400 });
+  reached = 0;
+  assert.match(await search(), /keine Suchergebnisse verifiziert/);
+  assert.ok(reached > 0);
+  delete process.env.ANTHROPIC_API_KEY;
+  globalThis.fetch = pages;
+
   // A refusal, a silent provider or an answer without a source is no dead end.
   for (const answer of [() => { throw Object.assign(Error("no access"), { status: 403 }); }, () => ({ ...good(), output: [] })]) {
     globalThis.answer = answer; reached = 0;
@@ -100,7 +150,7 @@ try {
   assert.equal(globalThis.sent.length, 0);
   // Never on another provider and never beside Lukas' own tools.
   const messages = [{ role: "user", content: "x" }];
-  await assert.rejects(m.callLukasModel({ route: m.chosenRoute("anthropic:claude-opus-5-6", "general"), messages, webSearch: true }));
+  await assert.rejects(m.callLukasModel({ route: m.chosenRoute("google:gemini-x", "general"), messages, webSearch: true }));
   await assert.rejects(m.callLukasModel({ route: m.chosenRoute("openai:gpt-6-luna", "fast"), messages, webSearch: true, tools: [{ type: "function", function: { name: "x", parameters: {} } }] }));
   assert.equal(globalThis.sent.length, 0);
   console.log("Provider web search: request, sources, fee and fallback PASS");

@@ -348,7 +348,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         let share = CGFloat(1 - exp(-6 * seconds)), page = bounds.insetBy(dx: 8, dy: 0).inset(by: UIEdgeInsets(top: safeAreaInsets.top + 60, left: 0, bottom: safeAreaInsets.bottom + max(90, covered), right: 0))
         var taken: [CGRect] = [], placed: Set<Int> = []
         // Those already visible go first, otherwise names would flicker while the brain turns.
-        let order = arrival < 0.98 ? [] : candidates.filter { (labels[$0]?.alpha ?? 0) > 0.3 } + candidates.filter { (labels[$0]?.alpha ?? 0) <= 0.3 }
+        let order: [Int] = arrival < 0.98 ? [] : candidates.filter { (labels[$0]?.alpha ?? 0) > 0.3 } + candidates.filter { (labels[$0]?.alpha ?? 0) <= 0.3 }
         for node in order {
             guard placed.count < 8, let spot = project(space.places[node]) else { continue }
             let label = labels[node] ?? makeLabel(node, space.nodes[node].title)

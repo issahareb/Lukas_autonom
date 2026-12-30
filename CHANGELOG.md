@@ -4,6 +4,22 @@ Versions follow `MAJOR.MINOR.PATCH`. Before 1.0 a minor version can change
 settings or behaviour. Each entry then says what to do. Published versions are
 listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 
+## Unreleased
+
+### Added
+
+- **Lukas' brain in the iPhone app.** A tap on it flies through his face into his head. Every cell
+  can be turned, searched and opened, and connections light up while he thinks.
+- **Model and thinking depth in the iPhone app**, in the message bar like in the dashboard.
+- **Dependable web search with the key you already have.** With an OpenAI or a Claude key Lukas
+  uses the search of that provider, about 0.01 USD per search plus tokens. `LUKAS_PROVIDER_SEARCH=off`
+  switches it off. See [Browser and search](docs/browser-without-vps.md).
+
+### Changed
+
+- The first start of the iPhone app is an experience of its own, pages slide side by side, and
+  answers appear evenly instead of in bursts.
+
 ## 0.9.0 · 2026-12-29
 
 The first version meant for installation outside the project. Everything before it

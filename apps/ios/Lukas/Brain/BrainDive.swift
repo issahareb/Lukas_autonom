@@ -66,7 +66,8 @@ final class BrainDive: UIView {
             view.center = middle
             head?.camera.camera?.zNear = 0.5
             // The same size on the screen as the small head with its angle of 20 degrees.
-            head?.camera.camera?.fieldOfView = 2 * atan(tan(10 * .pi / 180) * view.bounds.height / max(source.height, 1)) * 180 / .pi
+            let larger: CGFloat = view.bounds.height / max(source.height, 1), half: CGFloat = atan(tan(CGFloat.pi / 18) * larger)
+            head?.camera.camera?.fieldOfView = half * 360 / CGFloat.pi
             // Never wait forever for a first picture.
             Task { [weak self] in try? await Task.sleep(for: .seconds(1)); self?.begin() }
         } else { begin() }
@@ -124,7 +125,8 @@ final class BrainDive: UIView {
         let first = Self.start - glass
         SCNTransaction.begin()
         SCNTransaction.disableActions = true
-        head.camera.position = SCNVector3(0, Self.startHeight + (-1 - Self.startHeight) * share, glass + first * pow(2.6 / first, share))
+        let height: Float = Self.startHeight - (1 + Self.startHeight) * share, away: Float = glass + first * pow(2.6 / first, share)
+        head.camera.position = SCNVector3(x: 0, y: height, z: away)
         SCNTransaction.commit()
         let from = convert(CGPoint(x: source.midX, y: source.midY), from: nil), slide = Self.smooth(way / 0.45)
         head.view.center = CGPoint(x: from.x + (bounds.midX - from.x) * slide, y: from.y + (bounds.midY - from.y) * slide)
