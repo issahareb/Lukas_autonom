@@ -28,7 +28,8 @@ import { inTransaction } from "./db";
 import { kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
 import { charge, freePotEmpty, standing, type Charge, type Plan } from "./plans";
 import { instructions, proTip, texts, type Language } from "./texts";
-import { Toolbox, TOOLS, type Outside } from "./tools";
+import type { Profile } from "./meet";
+import { inView, Toolbox, TOOLS, type Outside } from "./tools";
 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
@@ -42,6 +43,8 @@ export type Question = { account: string; conversation: number; text: string; fi
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
 const MAX_TEXT = 100_000;
+/** One demanding answer can cost 0.16 USD. With less left in the window, the strongest normal model answers. */
+const PREMIUM_FROM = 200_000;
 /** What an own server is worth in the window of a plan. It costs no money per question, but it is not endless. */
 const OWN_SERVER = { provider: "openai", model: "gpt-6-luna" };
 
@@ -86,8 +89,8 @@ export class Chats {
     this.turns.set(conversation, turn);
     const release = () => { this.turns.delete(conversation); done(); };
     try {
-      const own = await this.pool.query<{ title: string; stopped: boolean; name: string }>(
-        "SELECT c.title, a.stopped_at IS NOT NULL AS stopped, a.name FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2", [conversation, account]);
+      const own = await this.pool.query<{ title: string; stopped: boolean; name: string; profile: Profile }>(
+        "SELECT c.title, a.stopped_at IS NOT NULL AS stopped, a.name, a.profile FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2", [conversation, account]);
       if (!own.rowCount) throw new Declined(404, say.notFound);
       if (own.rows[0].stopped) throw new Declined(409, say.stopped);
       const state = await standing(this.pool, account, this.config.grants, true), free = state.plan.name === "free";
@@ -100,7 +103,7 @@ export class Chats {
       if (potEmpty && !fastServers().some((server) => server.models.length && !server.resting)) throw new Declined(402, say.freePot);
       const saved = await this.save(question, text, own.rows[0].title);
       send({ savedMessageId: saved });
-      return this.answer(turn, question, text, own.rows[0].name, state.plan, state.leftMicros, potEmpty, send)
+      return this.answer(turn, question, text, own.rows[0], state.plan, state.leftMicros, potEmpty, send)
         .catch((error) => {
           logger.error({ err: error instanceof Error ? error.message : "?" }, "Cloud turn failed");
           send({ error: say.noModel });
@@ -124,7 +127,7 @@ export class Chats {
     });
   }
 
-  private async answer(turn: Turn, question: Question, text: string, name: string, plan: Plan, left: number, potEmpty: boolean, send: (event: ChatEvent) => void): Promise<void> {
+  private async answer(turn: Turn, question: Question, text: string, person: { name: string; profile: Profile }, plan: Plan, left: number, potEmpty: boolean, send: (event: ChatEvent) => void): Promise<void> {
     const { language, account } = question, { signal } = turn.controller, free = plan.name === "free", say = texts(language);
     const history = await this.history(question.conversation, free ? 24_000 : 80_000);
     const previous = previousRoutingTask(history.messages as Array<{ role: string; content?: unknown }>, text);
@@ -134,10 +137,12 @@ export class Chats {
     if (tip) send({ hinweis: tip });
 
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name, facts: facts.rows, free, hard });
+    const view = inView(facts.rows, text);
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard });
     const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
+    const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     const route = free ? this.freeRoute(demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
-      : routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
+      : plan.premium && hard && left >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : usual();
 
     const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files);
     let thought = "", draft = "", content = "", stopped = false;
@@ -200,6 +205,27 @@ export class Chats {
     const [first, ...backup] = needsModel ? [...paid, ...own] : [...own, ...paid];
     if (!first) throw Error("No model for the free plan");
     return { ...first, ...(backup.length ? { backup } : {}) };
+  }
+
+  /** The first connected premium model. The normal choice takes over when it does not answer. */
+  private premiumRoute(profile: ModelRoute["profile"], usual: ModelRoute): ModelRoute {
+    const [first, ...others] = this.config.premiumModels.map((spec) => chosenRoute(spec, profile)).filter((route) => canTakeOver(route, "chat"));
+    return first ? { ...first, backup: [...others, usual] } : usual;
+  }
+
+  /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
+  async aside(account: string, task: string, material: string): Promise<string | undefined> {
+    const state = await standing(this.pool, account, this.config.grants, true);
+    if (state.leftMicros <= 0) return;
+    const route = this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
+    const messages: Messages = [{ role: "system", content: task }, { role: "user", content: material }], controller = new AbortController();
+    const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, finished: Promise.resolve() };
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    try {
+      return (await this.measured(turn, state.plan, messages, () => callLukasModel({
+        route, messages, signal: controller.signal, quelle: "chat", effort: "low", maxTokens: 2_000, allowFallback: !!route.backup,
+      }), () => 0)).content;
+    } finally { clearTimeout(timer); }
   }
 
   /** Runs one model call and books what it cost, also when it failed or was stopped half-way. */

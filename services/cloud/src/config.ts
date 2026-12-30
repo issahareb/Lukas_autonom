@@ -24,6 +24,10 @@ export type Config = {
   freeDailyUsd: number;
   /** Accounts with a plan that nobody pays for: address to plan. */
   grants: ReadonlyMap<string, PlanName>;
+  /** Who may invite others: proven addresses. */
+  owners: ReadonlySet<string>;
+  /** For demanding tasks of the paid plans. The first one whose provider is connected answers. */
+  premiumModels: string[];
   braveKey?: string;
 };
 
@@ -58,6 +62,9 @@ export function readConfig(env: Env = process.env): Config {
     if (!address?.includes("@") || !isPlan(plan)) throw Error("LUKAS_CLOUD_GRANTS must look like name@example.com=pro");
     grants.set(address, plan);
   }
+  const list = (name: string, fallback = "") => (text(name) ?? fallback).split(",").map((part) => part.trim()).filter(Boolean);
+  const owners = new Set(list("LUKAS_CLOUD_OWNERS").map((address) => address.toLowerCase()));
+  if ([...owners].some((address) => !address.includes("@"))) throw Error("LUKAS_CLOUD_OWNERS must be a list of e-mail addresses");
   return {
     port: Number(text("PORT") ?? 8080), databaseUrl: need("DATABASE_URL"), app: need("LUKAS_CLOUD_APP"),
     // Hosting panels often store a multi-line key with "\n" written out.
@@ -65,8 +72,9 @@ export function readConfig(env: Env = process.env): Config {
     ...(google ? { google: { client: google } } : {}),
     ...(mail ? { mail: { smtp: mail[0], from: mail[1] } } : {}),
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
-    freeModels: (text("LUKAS_CLOUD_FREE_MODEL") ?? "openai:gpt-6-luna").split(",").map((part) => part.trim()).filter(Boolean),
-    freeDailyUsd: daily, grants,
+    freeModels: list("LUKAS_CLOUD_FREE_MODEL", "openai:gpt-6-luna"),
+    premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
+    freeDailyUsd: daily, grants, owners,
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
   };
 }

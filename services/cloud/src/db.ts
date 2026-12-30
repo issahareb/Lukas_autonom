@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   id uuid PRIMARY KEY, name text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '',
   stopped_at timestamptz, stop_reason text NOT NULL DEFAULT '',
   session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz;
 CREATE TABLE IF NOT EXISTS identities (
   provider text NOT NULL CHECK (provider IN ('apple','google','email')), subject text NOT NULL,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
@@ -58,6 +59,11 @@ CREATE TABLE IF NOT EXISTS purchases (
   original_id text PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, product text NOT NULL, plan text NOT NULL,
   environment text NOT NULL, expires_at timestamptz NOT NULL, revoked_at timestamptz, renews boolean, signed_at timestamptz NOT NULL);
 CREATE INDEX IF NOT EXISTS purchases_account ON purchases(account_id);
+CREATE TABLE IF NOT EXISTS invites (
+  id serial PRIMARY KEY, digest text NOT NULL UNIQUE, note text NOT NULL, plan text NOT NULL, days int NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, revoked_at timestamptz,
+  redeemed_at timestamptz, ends_at timestamptz, account_id uuid REFERENCES accounts ON DELETE SET NULL);
+CREATE INDEX IF NOT EXISTS invites_account ON invites(account_id);
 `;
 
 export async function openDb(connectionString: string): Promise<pg.Pool> {
@@ -88,5 +94,6 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 /** What nobody needs any more. Runs once an hour. */
 export async function sweep(db: Db): Promise<void> {
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
+  await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
   await db.query("DELETE FROM files WHERE message_id IS NULL AND created_at<now()-interval '1 day'");
 }

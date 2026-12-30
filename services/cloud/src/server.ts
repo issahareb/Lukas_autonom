@@ -16,9 +16,9 @@ import { outside } from "./tools";
 // This service keeps its own accounts of what a call cost (plans.ts).
 setUsageTables(false);
 const config = readConfig(), pool = await openDb(config.databaseUrl);
-const chats = new Chats(pool, config, outside(config.braveKey));
+const web = outside(config.braveKey), chats = new Chats(pool, config, web);
 const app = createApp({
-  pool, config, chats, identity: new Identity(pool, config, config.mail && codeMail(config.mail)),
+  pool, config, chats, web, identity: new Identity(pool, config, config.mail && codeMail(config.mail)),
   store: new AppleStore(pool, config),
 });
 

@@ -11,17 +11,38 @@ on the web and remember what somebody wants remembered.
 
 | | Free | Pro | Max |
 | --- | --- | --- | --- |
-| Models | Own servers and one small hosted model | Chosen for each task, up to the strongest normal model | Same as Pro |
-| Use | A small share, about 30 to 60 questions a week | 14 times Free | 36 times Free |
+| Models | Own servers and one small hosted model | Chosen for each task, premium models for demanding ones | Same as Pro |
+| Use | A small share per day and week, about 26 to 60 questions a week | 20 times Free | 36 times Free |
 | Files | 50 MB | 1 GB | 5 GB |
 
 Free says so when a task is too demanding for it: before the answer, once, in one sentence, with what
 Pro would change. It still answers. How the numbers come about is explained in
 [plans and prices](../../docs/cloud-plans.md).
 
+## Getting to know each other
+
+After the first sign-in the app asks a few questions. Only the name is needed. The birthday, whether Lukas
+is for private use or for a company, its website and what another AI app already knew are up to the person.
+Lukas reads the website and takes the other answer apart into single sentences, but **nothing of either is
+kept before the person has seen the list and removed what is wrong.** Lines that look like a password, a
+key or a card number are left out.
+
+Lukas keeps up to 500 memories. The model sees the newest and those that fit the question, and looks up
+the others with a tool.
+
+## Invitations
+
+Accounts named in `LUKAS_CLOUD_OWNERS` can invite people in the app. A code opens a new, empty Lukas with
+Pro for 7 days; nothing of the owner's is visible there. Codes cannot be collected: each has 100 random
+bits, only its digest is stored, the owner sees it once, it works once and for two weeks at most, tries are
+limited, and every wrong code gets the same answer. The owner can end an invitation at any time.
+
+Whoever came by invitation can add Apple, Google or an e-mail address later and keeps everything. Without
+that, the account exists only on that phone.
+
 ## What it stores
 
-An account, its conversations and files, what the person asked Lukas to remember, and what each model
+An account, the answers to the first questions, its conversations and files, what the person asked Lukas to remember, and what each model
 call cost. Sessions and codes are stored as digests only. In the app a person can read and delete the
 memories, export everything as one file and delete the account. Deleting removes everything at once.
 What remains carries no person: the cost of past calls and Apple's purchase number, so that a running
@@ -52,6 +73,9 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
 | `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `5`. Then own servers go on alone |
 | `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
+| `LUKAS_CLOUD_OWNERS` | no | E-mail addresses that may invite others: `name@example.com`. They count only once a code or a sign-in has proven them |
+| `LUKAS_CLOUD_PREMIUM_MODEL` | no | Models for demanding tasks of the paid plans, the first connected one answers: `anthropic:claude-opus-5-6,openai:gpt-6.3-astra` |
+| `ANTHROPIC_API_KEY` | no | For Claude models |
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |
 | `BRAVE_SEARCH_API_KEY` | no | Web search. Without it Lukas reads addresses he is given, but cannot search |
 
@@ -68,6 +92,7 @@ In App Store Connect, create the four subscriptions `digital.hareb.lukas.pro.mon
 - **Two ways in, one account, only with proof.** If the address of an Apple or Google sign-in already
   has an account, a code goes to that address first.
 - **A purchase counts only with Apple's signature**, for this app, and for one account.
+- **An invitation is a key.** It is shown once, works once and is never logged or listed.
 - **Money has a ceiling everywhere:** per session, per week, per answer, and per day for all free
   accounts together.
 - **Web pages and documents give no orders.** After foreign text, Lukas remembers nothing and opens

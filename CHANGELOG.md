@@ -11,6 +11,12 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 - **Lukas' brain in the iPhone app.** A tap on it flies through his face into his head. Every cell
   can be turned, searched and opened, and connections light up while he thinks.
 - **Model and thinking depth in the iPhone app**, in the message bar like in the dashboard.
+- **Getting to know each other** in Lukas with an account: name, birthday if you like, private or
+  company. He reads the company's website and takes over what ChatGPT, Claude or Gemini already knew,
+  and remembers only what you confirm. See [Lukas with an account](services/cloud/README.md).
+- **Invitations** for Lukas with an account: a protected code opens a new, empty Lukas with Pro for
+  seven days.
+- **Premium models in Pro and Max** for demanding tasks. Free now has a daily and a weekly share.
 - **Dependable web search with the key you already have.** With an OpenAI or a Claude key Lukas
   uses the search of that provider, about 0.01 USD per search plus tokens. `LUKAS_PROVIDER_SEARCH=off`
   switches it off. See [Browser and search](docs/browser-without-vps.md).
