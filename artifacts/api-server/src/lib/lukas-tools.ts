@@ -488,7 +488,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       if (!ctx.motionVideo || !ctx.signal) return JSON.stringify({ ok: false, status: "failed", reason: motionCopy.onlyChat });
       return await ctx.motionVideo(input, ctx.signal);
     case "web_search":
-      return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal });
+      return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal, turn: ctx.progressKey });
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
       const result = await memoryContextFor(String(input.query), 10,

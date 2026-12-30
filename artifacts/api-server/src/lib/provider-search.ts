@@ -4,7 +4,7 @@ import { callLukasModel } from "./ai/model-client";
 import { chosenRoute, directRoute, providerAvailable, type ModelRoute } from "./ai/model-router";
 import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import { logger } from "./logger";
-import type { ProviderSearch } from "./web-search";
+import { refused, rests, type ProviderSearch } from "./web-search";
 
 const off = () => /^(?:0|off|no|false)$/i.test(process.env.LUKAS_PROVIDER_SEARCH?.trim() ?? "")
   // A hard spending account only counts tokens and could not hold the fee.
@@ -30,6 +30,7 @@ function searchers(): Array<{ name: string; route: ModelRoute }> {
 export const providerSearch: ProviderSearch = async (query, signal) => {
   if (off()) return;
   for (const { name, route } of searchers()) {
+    if (rests(name)) continue;
     const limit = AbortSignal.timeout(Number(process.env.LUKAS_PROVIDER_SEARCH_MS ?? 40000));
     try {
       const found = await callLukasModel({
@@ -42,7 +43,12 @@ export const providerSearch: ProviderSearch = async (query, signal) => {
       if (found.webSources?.length) return { by: name, summary: found.content.trim(), results: found.webSources.slice(0, 12).map(s => ({ title: line(s.title), url: s.url, snippet: line(s.quote ?? "") })) };
     } catch (err) {
       signal?.throwIfAborted();
-      logger.warn({ provider: name, status: (err as { status?: unknown })?.status, reason: (err as Error)?.name }, "Provider web search failed, trying the next way");
+      const { name: reason = "", message = "", headers } = err as Error & { headers?: Headers };
+      const status = (err as { status?: number }).status ?? (Number(/^Anthropic (\d{3}):/.exec(message)?.[1]) || undefined);
+      logger.warn({ provider: name, status, reason }, "Provider web search failed, trying the next way");
+      refused(name, status, headers?.get?.("retry-after"));
+      // Sent, but no answer: it may be billed already. A second paid search on suspicion would double that.
+      if (!status && (limit.aborted || /Connection|Timeout|Abort|^TypeError$/.test(reason))) return;
     }
   }
   return;

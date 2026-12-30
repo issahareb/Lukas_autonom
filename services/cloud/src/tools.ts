@@ -11,11 +11,12 @@
  */
 import type OpenAI from "openai";
 import { safeFetch } from "../../../artifacts/api-server/src/lib/network-guard";
-import { webSearch } from "../../../artifacts/api-server/src/lib/web-search";
+import { braveSearch, rests, webSearch, type BraveFailure } from "../../../artifacts/api-server/src/lib/web-search";
 import { install, isSource, offline, quote, type Computers } from "./computer";
 import type { Db } from "./db";
 import { givenType, usedStorage, type StoredFile } from "./files";
 import type { Jobs } from "./jobs";
+import type { Hold } from "./plans";
 import { clock, type Language } from "./texts";
 
 type Tool = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -23,7 +24,7 @@ const tool = (name: string, description: string, properties: Record<string, unkn
   type: "function", function: { name, description, parameters: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } },
 });
 export const TOOLS: Tool[] = [
-  tool("web_search", "Search the web. Use it for anything current or uncertain. Returns titles, addresses and short excerpts.", { query: { type: "string", description: "Search terms in the language of the best sources" } }),
+  tool("web_search", "Search the web for anything current or uncertain. Not for rewriting, summarising or calculating what is already here. If the message names a page, read that first. Returns titles, addresses and short excerpts.", { query: { type: "string", description: "Search terms in the language of the best sources" } }),
   tool("fetch_url", "Read a web page as text. Use an address from the message, the search results or a page you have read.", { url: { type: "string" } }),
   tool("save_memory", "Remember one lasting fact about the person for all later conversations.", { fact: { type: "string", description: "One sentence" } }),
   tool("search_memory", "Search everything you remember about the person. Use it when the facts in front of you do not contain what you need.", { query: { type: "string", description: "One to five words" } }),
@@ -106,21 +107,33 @@ async function limited(response: Response): Promise<string> {
 }
 
 export type Outside = {
-  /** What one search costs, in micro-USD. */
+  /** What one search costs at most, in micro-USD. */
   searchMicros: number;
-  search(query: string, signal: AbortSignal): Promise<string>;
+  /** `micros`: what it did cost. Nothing when the paid service refused and a free one answered. */
+  search(query: string, signal: AbortSignal): Promise<{ ok: boolean; text: string; micros: number }>;
   open(url: string, signal: AbortSignal): Promise<Response>;
 };
 export function outside(braveKey?: string): Outside {
   return {
     searchMicros: braveKey ? 5_000 : 0,
     async search(query, signal) {
-      if (!braveKey) return webSearch(query);
-      const url = "https://api.search.brave.com/res/v1/web/search?" + new URLSearchParams({ q: query.slice(0, 400), count: "8", text_decorations: "false" });
-      const response = await fetch(url, { signal, redirect: "error", headers: { accept: "application/json", "x-subscription-token": braveKey } });
-      if (!response.ok) throw Error("Search answered " + response.status);
-      const data = await response.json() as { web?: { results?: Array<{ title?: string; url?: string; description?: string; age?: string }> } };
-      return (data.web?.results ?? []).map((hit, i) => `${i + 1}. ${decode(hit.title ?? "")}${hit.age ? ` (${hit.age})` : ""}\n   ${hit.url}\n   ${decode(hit.description ?? "")}`).join("\n\n") || "No results.";
+      let micros = 0;
+      if (braveKey && !rests("brave")) {
+        micros = 5_000;
+        try {
+          const hits = await braveSearch(query, braveKey, signal);
+          return { ok: true, text: hits.map((hit, i) => `${i + 1}. ${hit.title}\n   ${hit.url}\n   ${hit.snippet}`).join("\n\n") || "No results.", micros };
+        } catch (error) {
+          signal.throwIfAborted();
+          // Only a clear refusal costs nothing. After silence it may be billed.
+          if ((error as BraveFailure).status) micros = 0;
+        }
+      }
+      try { return { ok: true, text: await webSearch(query, undefined, { signal, brave: false }), micros }; }
+      catch (error) {
+        signal.throwIfAborted();
+        return { ok: false, text: "The search did not work: " + (error instanceof Error ? error.message : "unknown").slice(0, 200) + ". This does not mean that there is nothing to find.", micros };
+      }
     },
     // Only public addresses, checked again after every redirect.
     open: (url, signal) => safeFetch(url, { publicOnly: true, signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; LukasAgent/1.0)", Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9" } }),
@@ -163,16 +176,21 @@ export async function remember(db: Db, account: string, facts: string[]): Promis
   return saved.rowCount ?? 0;
 }
 
-export type ToolResult = { ok: boolean; text: string; micros?: number; /** What the money went for. */ spent?: "web_search" | "computer" };
+export type ToolResult = { ok: boolean; text: string; micros?: number; /** What the money went for. */ spent?: "web_search" | "computer"; /** Already taken from the account. */ booked?: boolean };
+/** Takes money from the account before a fee arises. undefined: it does not fit any more. */
+export type TakeMoney = (model: string, micros: number) => Promise<Hold | undefined>;
 /** One per turn: it knows which addresses are allowed. */
 export class Toolbox {
   private readonly known = new Set<string>();
   /** Files for the person, to go with the answer. */
   readonly given: Given[] = [];
   private brought = false;
+  /** Searches of this turn that brought something. Their hits are still in front of the model. */
+  private readonly searched = new Set<string>();
   /** `foreign`: something from outside is already in front of the model, for example an attached document. */
   constructor(private readonly db: Db, private readonly account: string, private readonly message: string, private readonly web: Outside, private readonly language: Language,
-              private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk) { this.learn(message); }
+              private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk,
+              private readonly take?: TakeMoney) { this.learn(message); }
 
   private learn(text: string, links: string[] = []) {
     for (const address of [...(text.match(ADDRESS) ?? []), ...links]) { const url = normal(address); if (url) this.known.add(url); }
@@ -187,10 +205,17 @@ export class Toolbox {
         case "web_search": {
           const query = value("query");
           if (!query) return { ok: false, text: "query is missing" };
-          const text = (await this.web.search(query, timed)).slice(0, PAGE_CHARS);
+          const same = query.toLowerCase().replace(/\s+/g, " ");
+          if (this.searched.has(same)) return { ok: true, text: "You have already searched for exactly this. The results are above." };
+          const most = this.web.searchMicros, held = most ? await this.take?.("web_search", most) : undefined;
+          if (most && this.take && !held) return { ok: false, text: "The budget of the plan has no room for another search. Answer with what you have, and say that you could not look it up." };
+          // If this throws, nobody knows whether the search is billed. What was taken stays taken.
+          const found = await this.web.search(query, timed), text = found.text.slice(0, PAGE_CHARS);
+          await held?.settle(found.micros);
+          if (found.ok) this.searched.add(same);
           this.foreign = true;
           this.learn(text);
-          return { ok: true, text, micros: this.web.searchMicros, spent: "web_search" };
+          return { ok: found.ok, text, micros: found.micros, spent: "web_search", booked: !!held };
         }
         case "fetch_url": {
           const url = normal(value("url"));

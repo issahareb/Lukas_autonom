@@ -26,9 +26,9 @@ import { logger } from "@workspace/lukas-core/logger";
 import type { Config } from "./config";
 import type { Computers } from "./computer";
 import { inTransaction } from "./db";
-import { backgroundSpent, deliver, type Job, type Jobs, type Outcome as JobOutcome } from "./jobs";
+import { deliver, type Job, type Jobs, type Outcome as JobOutcome } from "./jobs";
 import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
-import { charge, freePotEmpty, standing, type Charge, type Plan } from "./plans";
+import { backgroundSpent, charge, freePotEmpty, hold, standing, type Charge, type Plan } from "./plans";
 import { instructions, proTip, texts, type Language } from "./texts";
 import type { Profile } from "./meet";
 import { COMPUTER_TOOLS, inView, JOB_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
@@ -184,7 +184,8 @@ export class Chats {
     const route = small ? this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
       : plan.premium && hard && left >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : usual();
 
-    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, plan.jobs && !job ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk);
+    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, plan.jobs && !job ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk,
+      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, background: turn.background }));
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     try {
@@ -213,7 +214,8 @@ export class Chats {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
           const outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
-          if (outcome.micros) { turn.micros += outcome.micros; await charge(this.pool, account, plan.name, { model: outcome.spent ?? "tool", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0, background: turn.background }); }
+          if (outcome.micros) turn.micros += outcome.micros;
+          if (outcome.micros && !outcome.booked) await charge(this.pool, account, plan.name, { model: outcome.spent ?? "tool", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0, background: turn.background });
           const step: Step = { tool: call.name, input: call.arguments.slice(0, 2000), result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
           steps.push(step);
           send({ step });

@@ -657,7 +657,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }) : openai;
   const options = {
     signal: input.signal,
-    ...(input.videoReview || input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+    ...(input.webSearch || input.videoReview || input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
   };
   if (input.videoReview === "audio") {
     // The Responses image adapter cannot forward audio. This request is

@@ -106,12 +106,14 @@ const shim = (name, text) => writeFileSync(path.join(shims, name), "#!/bin/bash\
 shim("unshare", 'while [ "$1" != sh ]; do shift; done; exec "$@"');
 shim("setpriv", 'while [ "$1" != env ]; do shift; done; exec "$@"');
 shim("ip", "exit 0");
-const machine = (id, home) => ({
+const machine = (id, home, born = Date.now()) => ({
   id,
   run: (command, { stdin, most = 1_000_000, signal }) => new Promise((done, fail) => {
     if (rail.fail === "run") return fail(Error("The machine is gone"));
     const install = /(?:npm|pip|apt-get) install[^\n]*/.exec(command);
     if (install) { rail.installs.push(install[0]); command = command.replace(/^\([\s\S]*?\n\)/, "(true)"); }
+    // Its clock starts with it. The one of this system has been running for hours, and somebody would pay for them.
+    command = command.replaceAll("cat /proc/uptime", `echo ${((Date.now() - born) / 1000 + 1).toFixed(2)} 0.00`);
     const child = spawn("bash", ["-c", command.replaceAll("/home/lukas", home)], { signal, env: { ...process.env, PATH: shims + ":" + process.env.PATH } }), out = [];
     let err = "";
     child.stdout.on("data", (part) => out.push(part)); child.stderr.on("data", (part) => { err += part; });
@@ -162,7 +164,7 @@ before(async () => {
     fetch: async (address, init) => { revoked.push([String(address), Object.fromEntries(init.body)]); return Response.json({ refresh_token: "r1" }); },
   });
   const outside = {
-    searchMicros: 5000, search: async (query) => { web.searches.push(query); return web.result; },
+    searchMicros: 5000, search: async (query) => { web.searches.push(query); if (web.fails) throw web.fails; return { ok: true, text: web.result, micros: web.costs ?? 5000 }; },
     open: async (address) => { const page = web.pages.get(address); return page ? new Response(page, { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 }); },
   };
   jobs = new m.Jobs(pool);
@@ -389,6 +391,89 @@ test("Free says honestly what it cannot do, Pro gets the stronger model", async 
   const better = await paid.talk(await paid.chat(), HARD);
   assert.equal(better.tip, undefined);
   assert.equal(provider.calls.at(-1).model, "gpt-6.3-astra");
+});
+
+const fees = async (who) => (await pool.query("SELECT micros::int, held, background FROM charges WHERE account_id=$1 AND model='web_search' ORDER BY id", [who.id])).rows;
+const spend = (who, micros, plan = "pro") => pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output) VALUES($1,$2,'test',$3,true,0,0,0)", [who.id, plan, micros]);
+
+test("a search is paid before it is sent, once, and the last cent cannot be spent twice", async () => {
+  const anna = await pro("suche@example.com"), chat = await anna.chat();
+  await anna.talk(chat, "Hallo");
+  const { leftMicros } = await m.standing(pool, anna.id, config.grants);
+  // Room for one search and a half. Two processes ask 20 times at the same moment.
+  await spend(anna, leftMicros - 7500);
+  const second = await m.openDb(config.databaseUrl);
+  const take = (from, more = {}) => m.hold(from, anna.id, config.grants, 5, { model: "web_search", micros: 5000, ...more });
+  const held = (await Promise.all(Array.from({ length: 20 }, (_, i) => take(i % 2 ? pool : second)))).filter(Boolean);
+  assert.equal(held.length, 1);
+  assert.deepEqual(await fees(anna), [{ micros: 5000, held: true, background: false }], "it counts before the answer is there");
+  await held[0].settle(0);
+  assert.deepEqual(await fees(anna), [], "refused by the service: nothing was spent");
+  await (await take(pool)).settle(5000);
+  assert.deepEqual(await fees(anna), [{ micros: 5000, held: false, background: false }]);
+  await second.end();
+
+  // Without room the search is not sent, and Lukas hears why. Another account is not affected.
+  web.searches.length = 0;
+  provider.script = [call("web_search", { query: "a" }), say("Ohne Suche.")];
+  const { events } = await anna.talk(chat, "Such a im Internet");
+  assert.match(events.find((event) => event.step).step.result, /no room for another search/);
+  assert.equal(web.searches.length, 0);
+  assert.ok(await m.hold(pool, (await pro("suche2@example.com")).id, config.grants, 5, { model: "web_search", micros: 5000 }));
+
+  // Jobs have their own part, and all free accounts share one amount.
+  const ben = await pro("suche3@example.com");
+  await pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background) VALUES($1,'pro','test',747000,true,0,0,0,true)", [ben.id]);
+  assert.equal(await m.hold(pool, ben.id, config.grants, 5, { model: "web_search", micros: 5000, background: true }), undefined);
+  assert.ok(await m.hold(pool, ben.id, config.grants, 5, { model: "web_search", micros: 5000 }));
+  const guests = await Promise.all(["frei1@example.com", "frei2@example.com", "frei3@example.com"].map(signIn));
+  const spent = Number((await pool.query("SELECT coalesce(sum(micros),0) AS n FROM charges WHERE plan='free' AND paid")).rows[0].n);
+  const got = await Promise.all(guests.map((who) => m.hold(pool, who.id, config.grants, (spent + 7500) / 1e6, { model: "web_search", micros: 5000 })));
+  assert.equal(got.filter(Boolean).length, 1);
+});
+
+test("a search that got no answer stays paid, a refused one is free, and the same search runs once", async () => {
+  const anna = await pro("suche4@example.com"), chat = await anna.chat();
+  web.searches.length = 0;
+  provider.script = [{ tools: [["web_search", { query: "Preise Essen" }], ["web_search", { query: "preise  essen" }]] }, say("Fertig.")];
+  const { events } = await anna.talk(chat, "Such Preise");
+  assert.equal(web.searches.length, 1);
+  assert.match(events.filter((event) => event.step)[1].step.result, /already searched/);
+  assert.equal((await fees(anna)).length, 1);
+  web.costs = 0;
+  provider.script = [call("web_search", { query: "b" }), say("Fertig.")];
+  await anna.talk(chat, "Such b");
+  assert.equal((await fees(anna)).length, 1);
+  delete web.costs; web.fails = Error("timeout");
+  provider.script = [call("web_search", { query: "c" }), say("Ging nicht.")];
+  assert.equal((await anna.talk(chat, "Such c")).answer, "Ging nicht.");
+  delete web.fails;
+  assert.deepEqual((await fees(anna)).map((fee) => fee.held), [false, true]);
+});
+
+test("the search service of the operator: a refusal costs nothing and rests, silence stays unclear", async () => {
+  const real = globalThis.fetch, asked = [], signal = new AbortController().signal;
+  let brave = () => Response.json({ web: { results: [{ title: "Preise", url: "https://a.example/", description: "x" }, { title: "Preise", url: "https://a.example/?utm_source=y", description: "x" }] } });
+  globalThis.fetch = async (address) => {
+    const { hostname } = new URL(address);
+    asked.push(hostname);
+    return hostname === "api.search.brave.com" ? brave() : new Response("", { status: 403 });
+  };
+  try {
+    const service = m.outside("key");
+    const found = await service.search("Preise", signal);
+    assert.deepEqual([found.ok, found.micros, found.text.match(/https:/g).length], [true, 5000, 1]);
+    brave = () => { throw new TypeError("fetch failed"); };
+    const lost = await service.search("Preise", signal);
+    assert.deepEqual([lost.ok, lost.micros], [false, 5000]);
+    assert.match(lost.text, /does not mean/);
+    brave = () => new Response("", { status: 429, headers: { "retry-after": "30" } });
+    assert.equal((await service.search("Preise", signal)).micros, 0);
+    asked.length = 0;
+    assert.equal((await service.search("Preise", signal)).micros, 0);
+    assert.ok(!asked.includes("api.search.brave.com"), "it waits as long as it was asked to");
+    assert.equal(m.outside().searchMicros, 0);
+  } finally { globalThis.fetch = real; }
 });
 
 test("tools: search, read, remember, and pages cannot give orders", async () => {

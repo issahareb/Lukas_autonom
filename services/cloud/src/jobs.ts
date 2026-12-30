@@ -127,7 +127,3 @@ export function deliver(pool: pg.Pool, job: Job, answer: string, steps: unknown[
   });
 }
 
-/** What planned jobs cost in the last seven days, in micro-USD. Counted back from now, so that it also holds for somebody who never writes. */
-export async function backgroundSpent(db: Db, account: string): Promise<number> {
-  return (await db.query<{ spent: number }>("SELECT coalesce(sum(micros),0)::float8 AS spent FROM charges WHERE account_id=$1 AND background AND at>now()-interval '7 days'", [account])).rows[0].spent;
-}

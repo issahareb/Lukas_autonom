@@ -12,7 +12,7 @@ const stub = join(dir, 'stub.mjs');
 const output = join(dir, 'entry.mjs');
 writeFileSync(stub, 'export const browserServiceConfigured=()=>false;export const browserServiceCall=()=>{throw Error("BROWSER MUST NOT RUN")};');
 await build({
-  stdin: { contents: 'export { webSearch, searchFit, parseHtmlTreffer, parseLiteTreffer } from "./src/lib/web-search";', resolveDir: process.cwd(), loader: 'ts' },
+  stdin: { contents: 'export { webSearch, searchFit, distinct, parseHtmlTreffer, parseLiteTreffer } from "./src/lib/web-search";', resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', outfile: output,
   plugins: [{ name: 'stub', setup(b) { b.onResolve({ filter: /browser-service$/ }, () => ({ path: stub })); } }],
 });
@@ -25,7 +25,7 @@ const TEST_PAGE = '<html><body>anomaly</body></html>';
 
 const old = globalThis.fetch;
 try {
-  const { webSearch, searchFit, parseHtmlTreffer: parseHtmlHits, parseLiteTreffer: parseLiteHits } = await import(output);
+  const { webSearch, searchFit, distinct, parseHtmlTreffer: parseHtmlHits, parseLiteTreffer: parseLiteHits } = await import(output);
 
   // Parser
   assert.deepEqual(parseHtmlHits(HTML), [{ url: 'https://example.com/a', title: 'Titel A', snippet: 'Ausschnitt A' }]);
@@ -109,13 +109,56 @@ try {
   brave = () => new Response('private', { status: 402 });
   assert.match(await webSearch('test'), /Titel A/);
   assert.equal(callsValue.at(-1)[1], undefined, 'the key only goes to its own service');
+  // The refused key rests: the next search does not try it again.
+  callsValue = [];
+  assert.match(await webSearch('test'), /Titel A/);
+  assert.ok(callsValue.every(([host]) => host !== 'api.search.brave.com'));
+  const clock = Date.now; let ahead = 700_000;
+  Date.now = () => clock() + ahead;
+
+  // Twenty times the same at one moment, in one turn: one request, one fee, and everybody gets the hits.
+  brave = () => Response.json({ web: { results: [{ title: 'Preise Essen', url: 'https://example.net/c', description: '' }] } });
+  let asked = 0;
+  const provider = async () => { asked++; return { by: 'OpenAI', summary: 'S', results: [{ title: 'P', url: 'https://example.net/p' }] }; };
+  callsValue = [];
+  const seen = [];
+  const same = await Promise.all(Array.from({ length: 20 }, (_, i) => webSearch(i % 2 ? 'Preise  Essen' : 'preise essen', page => seen.push(page.url), { provider, turn: 'a' })));
+  assert.equal(callsValue.length, 1);
+  assert.equal(new Set(same).size, 1);
+  assert.equal(seen.length, 20);
+  assert.equal(asked, 0, 'hits that fit need no second, dearer search');
+  // Another turn never gets a share of it, and nothing is kept for later.
+  await Promise.all([webSearch('preise essen', undefined, { turn: 'a' }), webSearch('preise essen', undefined, { turn: 'b' })]);
+  assert.equal(callsValue.length, 3);
+
+  // Hits about something else: one dearer search, not more. Without one, Lukas is warned.
+  brave = () => Response.json({ web: { results: [{ title: 'Kochen', url: 'https://example.net/k', description: 'Rezepte' }] } });
+  assert.match(await webSearch('Handelsregister Musterfirma Essen', undefined, { provider }), /example\.net\/p/);
+  assert.equal(asked, 1);
+  assert.match(await webSearch('Handelsregister Musterfirma Essen'), /passen kaum[\s\S]*example\.net\/k/);
+
+  // Stopped: no other way starts.
+  const stop = new AbortController();
+  brave = () => { stop.abort(); throw stop.signal.reason; };
+  callsValue = [];
+  await assert.rejects(webSearch('test', undefined, { provider, signal: stop.signal }));
+  assert.equal(callsValue.length, 1); assert.equal(asked, 1);
+
+  // Whoever books the fee elsewhere asks Brave elsewhere.
+  callsValue = [];
+  assert.match(await webSearch('test', undefined, { brave: false }), /Titel A/);
+  assert.ok(callsValue.every(([host]) => host !== 'api.search.brave.com'));
   delete process.env.BRAVE_SEARCH_API_KEY;
+  Date.now = clock;
+
+  // The same page with a tracking parameter counts once, two different pages count twice.
+  assert.deepEqual(distinct(['https://www.example.com/a/?utm_source=x', 'https://example.com/a', 'https://example.com/a?id=2'].map(url => ({ title: '', url }))).map(hit => hit.url), ['https://www.example.com/a/?utm_source=x', 'https://example.com/a?id=2']);
 
   // Namesakes instead of an answer: the model is told.
   const bible = [{ title: 'Lukas 1', url: 'https://bible.example/', snippet: 'Evangelium' }];
   assert.ok(searchFit('L.U.K.A.S. Issa Hareb', bible) < 0.4);
   assert.ok(searchFit('L.U.K.A.S. Issa Hareb', [{ title: 'Lukas', url: 'https://hareb.digital/lukas/', snippet: 'von Issa Hareb' }]) === 1);
-  console.log("Check web search ways: 11 Faelle ok");
+  console.log("Check web search ways: 18 Faelle ok");
 } finally {
   globalThis.fetch = old;
   rmSync(dir, { recursive: true, force: true });

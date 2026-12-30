@@ -8,7 +8,8 @@
  * costs 2.2 US cents. Of 19.99 EUR a month, 14.28 EUR remain after 19 % VAT and Apple's 15 %. A
  * week of 3.00 USD costs at most 12.23 EUR a month, so even a fully used plan pays for itself.
  */
-import type { Db } from "./db";
+import type pg from "pg";
+import { inTransaction, type Db } from "./db";
 
 export type PlanName = "free" | "pro" | "max";
 type Window = { micros: number; seconds: number };
@@ -104,9 +105,44 @@ export async function charge(db: Db, account: string, plan: PlanName, item: Char
     [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background]);
 }
 
+/**
+ * Money is taken BEFORE something that costs a fee is sent. The row counts like any other from the first
+ * moment, so three searches at the same time cannot all spend the same last cent, in one process or in two.
+ * What a planned job may still cost and the common pot of the free accounts are looked at under the same lock.
+ * undefined: it does not fit any more, and nothing may be sent.
+ *
+ * `settle` puts in what it really cost. Nobody calls it when the answer never came: then the whole
+ * amount stays, because the provider may well have billed it.
+ */
+export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string, PlanName>, freeDailyUsd: number, item: { model: string; micros: number; background?: boolean }): Promise<Hold | undefined> {
+  const micros = Math.ceil(item.micros);
+  return inTransaction(pool, async (client) => {
+    await client.query("SELECT 1 FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
+    const { plan, leftMicros } = await standing(client, account, grants);
+    if (leftMicros < micros || item.background && plan.background - await backgroundSpent(client, account) < micros) return;
+    if (plan.name === "free") {
+      await client.query("SELECT pg_advisory_xact_lock(726513903)");
+      if (await freeSpent(client) + micros > freeDailyUsd * 1_000_000) return;
+    }
+    const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held) VALUES($1,$2,$3,$4,true,0,0,0,$5,true) RETURNING id",
+      [account, plan.name, item.model, micros, !!item.background]);
+    return {
+      micros,
+      settle: async (real) => { await (real > 0 ? pool.query("UPDATE charges SET micros=$2, held=false WHERE id=$1", [id, Math.ceil(real)]) : pool.query("DELETE FROM charges WHERE id=$1", [id])); },
+    };
+  });
+}
+export type Hold = { micros: number; settle(real: number): Promise<void> };
+
+/** What planned jobs cost in the last seven days, in micro-USD. Counted back from now, so that it also holds for somebody who never writes. */
+export async function backgroundSpent(db: Db, account: string): Promise<number> {
+  return (await db.query<{ spent: number }>("SELECT coalesce(sum(micros),0)::float8 AS spent FROM charges WHERE account_id=$1 AND background AND at>now()-interval '7 days'", [account])).rows[0].spent;
+}
+
 /** All free accounts share one daily amount. It protects the operator from a flood of new accounts. */
-export async function freePotEmpty(db: Db, usd: number): Promise<boolean> {
+export const freePotEmpty = async (db: Db, usd: number) => await freeSpent(db) >= usd * 1_000_000;
+async function freeSpent(db: Db): Promise<number> {
   const { rows: [row] } = await db.query<{ spent: number }>(
     "SELECT coalesce(sum(micros),0)::float8 AS spent FROM charges WHERE plan='free' AND paid AND at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'");
-  return row.spent >= usd * 1_000_000;
+  return row.spent;
 }
