@@ -1054,6 +1054,7 @@ test("a paid month has no locks, warns in time, and keeps short answers going", 
 
   // The strong models have had their part. The small one answers, and thinks longer.
   await spend(anna, (await left(anna)).strong, "strong");
+  assert.equal((await month(anna)).month.leftPercent, 0);
   provider.calls.length = 0;
   assert.equal((await anna.talk(chat, HARD)).status, 200);
   assert.deepEqual([models(), provider.calls[0].reasoning.effort], [["gpt-6-luna"], "high"]);
@@ -1085,6 +1086,27 @@ test("a paid month has no locks, warns in time, and keeps short answers going", 
   assert.deepEqual([(await month(anna)).month.leftPercent, (await left(anna)).strong], [100, strong]);
   await anna.talk(chat, "Neuer Monat");
   assert.equal((await months(anna)).length, 2);
+});
+
+test("the best of a purchase, an invitation and a grant counts, with its own end and its own part of a month", async () => {
+  const anna = await pro("bestes@example.com"), found = async (grants = new Map()) => { const { plan, ...rest } = await m.planOf(pool, anna.id, grants); return { ...rest, plan: plan.name }; };
+  const { purchase, until, ...bought } = await found();
+  assert.deepEqual([bought, typeof purchase, until > new Date()], [{ plan: "pro", share: 1 }, "string", true]);
+  const invitedFor = async (plan, days) => { await pool.query("DELETE FROM invites WHERE account_id=$1", [anna.id]); await pool.query("INSERT INTO invites(digest,note,plan,days,expires_at,redeemed_at,ends_at,account_id) VALUES('best','',$1,$2,now(),now(),now()+interval '5 days',$3)", [plan, days, anna.id]); };
+  await invitedFor("max", 15);
+  const guest = await found();
+  assert.deepEqual([guest.plan, guest.share, guest.purchase], ["max", 0.5, undefined], "what is bought is something else");
+  assert.ok(Math.abs(guest.until - Date.now() - 5 * DAY) < 60_000);
+  await invitedFor("max", 31);
+  assert.equal((await found()).share, 1, "never more than a month");
+  await invitedFor("pro", 7);
+  assert.equal((await found()).purchase, purchase, "the same plan changes nothing");
+  // A grant has no end and is a whole month, also after an invitation.
+  assert.deepEqual(await found(new Map([["bestes@example.com", "max"]])), { plan: "max", share: 1 });
+  assert.equal((await found(new Map([["andere@example.com", "max"]]))).plan, "pro");
+  await pool.query("DELETE FROM purchases WHERE account_id=$1", [anna.id]);
+  assert.equal((await found()).share, 0.35);
+  assert.deepEqual(await found(new Map([["bestes@example.com", "max"]])), { plan: "max", share: 1 });
 });
 
 test("whatever the answers cost, an account never costs more than its month", async () => {
@@ -1181,8 +1203,27 @@ test("demanding tasks of a paid plan go to the premium model, with little left t
 
 test("old codes, numbers and drafts disappear", async () => {
   await pool.query("INSERT INTO nonces VALUES('old',now()-interval '2 hours')");
+  const anna = await pro("aufraeumen@example.com"), chat = await anna.chat(), kept = async (table, column, values) => (await pool.query(`SELECT ${column} AS v FROM ${table} WHERE ${column}::text=ANY($1) ORDER BY 1`, [values])).rows.map((row) => row.v);
+  // Invitations are kept for ninety days after their end, whichever way they ended.
+  await pool.query(`INSERT INTO invites(digest,note,plan,days,expires_at,ends_at,revoked_at) VALUES
+    ('weg1','','pro',7,now()-interval '91 days',NULL,NULL), ('weg2','','pro',7,now(),now()-interval '91 days',NULL), ('weg3','','pro',7,now(),now(),now()-interval '91 days'),
+    ('da1','','pro',7,now()-interval '89 days',NULL,NULL), ('da2','','pro',7,now()-interval '91 days',now()-interval '89 days',NULL)`);
+  // A call that runs right now is not cleaned up, and one that has ended is not touched.
+  await pool.query("INSERT INTO charges(account_id,plan,model,micros,expected,held,paid,input,cached,output,at) VALUES($1,'pro','laeuft',700,90,true,true,0,0,0,now()-interval '50 minutes'), ($1,'pro','fertig',700,90,false,true,0,0,0,now()-interval '2 hours')", [anna.id]);
   await m.sweep(pool);
   assert.equal((await pool.query("SELECT 1 FROM nonces WHERE digest='old'")).rowCount, 0);
+  assert.deepEqual(await kept("invites", "digest", ["weg1", "weg2", "weg3", "da1", "da2"]), ["da1", "da2"]);
+  assert.deepEqual((await pool.query("SELECT model, micros::int, held, background FROM charges WHERE model IN ('laeuft','fertig') ORDER BY model")).rows, [{ model: "fertig", micros: 700, held: false, background: false }, { model: "laeuft", micros: 700, held: true, background: false }]);
+  await pool.query("DELETE FROM charges WHERE model IN ('laeuft','fertig')"); await pool.query("DELETE FROM invites WHERE digest IN ('da1','da2')");
+  // The question about a strong model is gone after a day.
+  const { rows: columns } = await pool.query("SELECT column_name AS name, data_type AS type FROM information_schema.columns WHERE table_schema='cloud' AND table_name='cards' AND is_nullable='NO' AND column_default IS NULL");
+  const value = { conversation_id: chat, account_id: anna.id }, filler = (one) => value[one.name] ?? (/int|numeric|double/.test(one.type) ? 1 : one.type.startsWith("timestamp") ? new Date() : one.type === "ARRAY" ? [] : one.type.startsWith("json") ? "{}" : one.type === "uuid" ? randomUUID() : "x");
+  await pool.query(`INSERT INTO cards(${columns.map((one) => one.name).join()}) VALUES(${columns.map((_, i) => "$" + (i + 1)).join()})`, columns.map(filler));
+  await m.sweep(pool);
+  assert.equal((await pool.query("SELECT 1 FROM cards")).rowCount, 1, "it is still fresh");
+  await pool.query("UPDATE cards SET created_at=now()-interval '25 hours'");
+  await m.sweep(pool);
+  assert.equal((await pool.query("SELECT 1 FROM cards")).rowCount, 0);
 });
 
 test("somebody who asks too often waits", async () => {
@@ -1602,9 +1643,14 @@ test("the database takes no link to somebody else, and nobody reads one", async 
   // A database from before gets the same rules, and wrong links are cut.
   await pool.query("ALTER TABLE jobs DROP CONSTRAINT jobs_own_conversation"); await pool.query("ALTER TABLE files DROP CONSTRAINT files_own_message");
   await pool.query("UPDATE jobs SET conversation_id=$2 WHERE id=$1", [id, room]);
-  await pool.query("INSERT INTO files(conversation_id,message_id,filename,mime_type,size_bytes,data) VALUES($1,$2,'fremd','text/plain',1,'a')", [mine, message.id]);
+  await pool.query("INSERT INTO files(conversation_id,message_id,filename,mime_type,size_bytes,data) VALUES($1,$2,'fremd','text/plain',1,'a'), ($3,$2,'eigen','text/plain',1,'a')", [mine, message.id, room]);
+  const right = await planned(anna), before = right.nextAt;
+  await pool.query("UPDATE jobs SET conversation_id=$2 WHERE id=$1", [right.id, mine]);
   await (await m.openDb(config.databaseUrl)).end();
-  assert.equal((await listed(anna))[0].conversationId, null);
+  const now = Object.fromEntries((await listed(anna)).map((job) => [job.id, job]));
+  assert.equal(now[id].conversationId, null);
+  assert.deepEqual([now[right.id].conversationId, now[right.id].nextAt, now[right.id].state], [mine, before, ""], "right links and running jobs stay as they are");
+  assert.equal((await pool.query("SELECT 1 FROM files WHERE filename='eigen'")).rowCount, 1);
   assert.equal((await pool.query("SELECT 1 FROM files WHERE filename='fremd'")).rowCount, 0);
   await assert.rejects(pool.query("UPDATE jobs SET conversation_id=$2 WHERE id=$1", [id, room]), foreign);
 });
