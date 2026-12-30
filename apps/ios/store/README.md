@@ -10,8 +10,9 @@ What App Store Connect asks for, with the answers for this app. Checked against 
 1. Finish the enrolment in the Apple Developer Program and accept the agreements in App Store Connect.
 2. *Business → Compliance*: state the trader status for the EU. As a trader, address or P.O. box,
    phone number and email address appear on the product page. Apple checks them, so start early.
-3. Create the identifier `digital.hareb.lukas` and the app entry (platform iOS, main language
-   German, SKU `lukas-ios`).
+3. Create the identifier `digital.hareb.lukas` with *Sign in with Apple* and the app entry *LUKAS –
+   AI Agent* (platform iOS, primary language English (U.S.), SKU `LUKAS-IOS-001`). Add German as a
+   second language there.
 4. *Users and Access → Integrations → App Store Connect API*: create a team key with the role
    *Admin* and store it in this repository under *Settings → Environments → app-store*:
    `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (content of the file) and `APPLE_TEAM_ID`. Admin,
