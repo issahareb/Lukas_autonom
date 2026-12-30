@@ -204,7 +204,7 @@ struct BrainList: View {
                     }
                     .contentShape(.rect)
                 }
-                .buttonStyle(.plain).listRowBackground(Color.clear).listRowSeparatorTint(.line)
+                .buttonStyle(.plain).listRowBackground(Color.clear).listRowSeparatorTint(.line).accessibilityIdentifier("thought")
             }
             .listStyle(.plain).scrollContentBackground(.hidden).background(Color.paper)
             .overlay { if found.isEmpty { ContentUnavailableView.search(text: search) } }

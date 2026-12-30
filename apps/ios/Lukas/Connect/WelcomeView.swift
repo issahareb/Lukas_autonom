@@ -296,9 +296,13 @@ private struct Bubbles: View {
     private func bubble(_ symbol: String, angle: Double, sway: Double) -> some View {
         let near = CGFloat(sin(angle)), side = CGFloat(cos(angle))
         let x: CGFloat = side * size * 0.63
-        let y: CGFloat = near * size * 0.15 - size * 0.02 + CGFloat(sway) * size * 0.025
+        // The near half passes below his chin and never in front of his face.
+        let depth: CGFloat = near > 0 ? 0.42 : 0.15
+        let y: CGFloat = near * size * depth - size * 0.02 + CGFloat(sway) * size * 0.025
         let surface = Color.white.opacity(0.62 + 0.2 * Double(near))
-        return Image(systemName: symbol).font(.system(size: size * 0.078, weight: .semibold)).foregroundStyle(.onLime)
+        let sign = Text(Image(systemName: symbol)).font(.system(size: size * 0.078, weight: .semibold)).foregroundStyle(Color.onLime)
+        // Drawn, because an image is read out by its name even where it is only decoration.
+        return Canvas { context, area in context.draw(sign, at: CGPoint(x: area.width / 2, y: area.height / 2)) }
             .frame(width: size * 0.19, height: size * 0.19).background(surface, in: .circle)
             .overlay { Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1) }
             .shadow(color: .black.opacity(0.1), radius: 8, y: 5)

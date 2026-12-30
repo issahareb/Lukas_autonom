@@ -99,8 +99,9 @@ final class DemoTests: XCTestCase {
         search.tap()
         let field = find(app.searchFields.firstMatch)
         field.tap()
-        field.typeText("Mara")
-        find(app.cells.firstMatch).tap()
+        field.typeText(t("Bakery", "Bäckerei"))
+        // The page behind the search has rows of its own, so the row is found by its name.
+        find(app.buttons.matching(NSPredicate(format: "identifier == 'thought' AND label CONTAINS[c] %@", t("Bakery", "Bäckerei"))).firstMatch).tap()
         _ = find(app.descendants(matching: .any)["brain-card"].firstMatch)
         keep("48-thought")
         app.buttons["leave-brain"].tap()
