@@ -48,7 +48,7 @@ struct TodayCard: View {
     @ViewBuilder private var left: some View {
         tile("key", usage.plan == nil ? t("Balance", "Guthaben") : "Lukas", badge: usage.plan?.name) {
             if let plan = usage.plan {
-                window(t("Session", "Sitzung"), plan.session)
+                window(plan.session.seconds >= 86_400 ? t("Today", "Heute") : t("Session", "Sitzung"), plan.session)
                 window(t("Week", "Woche"), plan.week)
                 if let upgrade {
                     Button(t("More with Pro", "Mehr mit Pro"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.green).buttonStyle(.plain)

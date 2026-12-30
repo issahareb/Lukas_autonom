@@ -17,24 +17,36 @@ struct AccountSections: View {
     @State private var isBusy = false
 
     var body: some View {
+        if app.account?.isLoose == true {
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(t("Keep your Lukas", "Behalte deinen Lukas")).font(.headline)
+                    Text(t("So far he lives only on this iPhone. Add a sign-in, and you find him again on every device.", "Bisher gibt es ihn nur auf diesem iPhone. Füge eine Anmeldung hinzu, dann findest du ihn auf jedem Gerät wieder.")).font(.subheadline).foregroundStyle(.muted)
+                    SignInChoices()
+                }
+                .buttonStyle(.borderless).padding(.vertical, 6)
+            }
+        }
         Section(t("Account", "Konto")) {
             if let account = app.account {
                 VStack(alignment: .leading, spacing: 3) {
                     if !account.name.isEmpty { Text(account.name).font(.headline) }
                     if !account.email.isEmpty { Text(account.email).font(account.name.isEmpty ? .headline : .subheadline).foregroundStyle(account.name.isEmpty ? Color.ink : .muted).lineLimit(1).truncationMode(.middle) }
-                    if account.name.isEmpty && account.email.isEmpty { Text(t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
+                    if account.name.isEmpty && account.email.isEmpty { Text(account.isLoose ? t("Here by invitation", "Auf Einladung hier") : t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
                 }
                 LabeledContent(t("Plan", "Plan")) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)
                         if let until = account.until {
                             let day = until.formatted(.dateTime.day().month(.wide).year().locale(AppLanguage.locale))
-                            Text(account.renews == false ? t("ends on \(day)", "endet am \(day)") : t("renews on \(day)", "verlängert sich am \(day)")).font(.footnote)
+                            Text(account.renews != true ? t("ends on \(day)", "endet am \(day)") : t("renews on \(day)", "verlängert sich am \(day)")).font(.footnote)
                         }
                     }
                 }
                 Button(account.isFree ? t("See Pro and Max", "Pro und Max ansehen") : t("See all plans", "Alle Pläne ansehen")) { app.showsPlans = true }.accessibilityIdentifier("plans")
                 if account.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.manageSubscriptionsSheet(isPresented: $manages) }
+                if account.met == false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
+                if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
                 storage(account.storage)
             } else { ProgressView() }
         }

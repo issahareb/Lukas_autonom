@@ -16,6 +16,8 @@ struct PlansView: View {
     @State private var thanks: String?
     @State private var manages = false
     @State private var isOffline = false
+    @State private var asksForCode = false
+    @State private var code = ""
 
     private var paid: [LukasCloud.Offer.Plan] { app.offer?.plans.filter { !$0.products.isEmpty } ?? [] }
 
@@ -44,6 +46,11 @@ struct PlansView: View {
         }
         .task { await load() }
         .manageSubscriptionsSheet(isPresented: $manages)
+        .alert(t("Your invitation", "Deine Einladung"), isPresented: $asksForCode) {
+            TextField("LUKAS-", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button(t("Use", "Einlösen")) { redeem() }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        }
         .sensoryFeedback(.success, trigger: thanks)
     }
 
@@ -51,7 +58,7 @@ struct PlansView: View {
         VStack(spacing: 8) {
             HeadView(expression: thanks == nil ? .happy : .delighted, plays: true).frame(width: 128, height: 128)
             Text(thanks ?? t("More Lukas", "Mehr Lukas")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
-            Text(t("Stronger models for demanding tasks, and a lot more of everything.", "Stärkere Modelle für anspruchsvolle Aufgaben und von allem deutlich mehr."))
+            Text(t("Premium models for demanding tasks, and a lot more of everything.", "Premium-Modelle für anspruchsvolle Aufgaben und von allem deutlich mehr."))
                 .font(.subheadline).multilineTextAlignment(.center)
         }
         .foregroundStyle(.onStage).padding(.horizontal, 24).padding(.vertical, 20).frame(maxWidth: .infinity)
@@ -79,7 +86,7 @@ struct PlansView: View {
             }
             VStack(alignment: .leading, spacing: 9) {
                 point(t("\(plan.factor) times as much as Free", "\(plan.factor)-mal so viel wie Free"))
-                point(t("Stronger models for code, analysis and long tasks", "Stärkere Modelle für Code, Analysen und lange Aufgaben"))
+                point(t("Premium models for code, analysis and long tasks", "Premium-Modelle für Code, Analysen und lange Aufgaben"))
                 point(t("\(size(plan.storage)) for your files, up to \(size(plan.messageFiles)) per message", "\(size(plan.storage)) für deine Dateien, bis \(size(plan.messageFiles)) je Nachricht"))
                 point(t("\(plan.atOnce) answers at the same time", "\(plan.atOnce) Antworten gleichzeitig"))
             }
@@ -108,6 +115,9 @@ struct PlansView: View {
             Text(t("The subscription renews on its own until you cancel it, at the latest 24 hours before it ends. Your Apple Account is charged. You cancel in the settings of your iPhone or under “Manage subscription”. When a limit is reached, Lukas says when it goes on. Nothing extra is ever charged.",
                    "Das Abo verlängert sich von selbst, bis du es kündigst, spätestens 24 Stunden vor dem Ende. Bezahlt wird über deinen Apple Account. Kündigen kannst du in den Einstellungen deines iPhones oder unter „Abo verwalten“. Ist ein Limit erreicht, sagt dir Lukas, wann es weitergeht. Mehr als das Abo wird nie berechnet."))
                 .font(.caption).foregroundStyle(.muted).multilineTextAlignment(.center)
+            if app.offer?.signIn.invite == true, app.account?.isFree == true {
+                Button { asksForCode = true } label: { link(t("I have an invitation", "Ich habe eine Einladung")) }.buttonStyle(.plain).foregroundStyle(.glowText).disabled(busy != nil)
+            }
             HStack(spacing: 4) {
                 Button { restore() } label: { link(t("Restore purchases", "Käufe wiederherstellen")) }.disabled(busy != nil)
                 Link(destination: Links.terms) { link(t("Terms", "Bedingungen")) }
@@ -136,6 +146,17 @@ struct PlansView: View {
         busy = "restore"
         problem = nil
         Task { show(await app.shop.restore()); busy = nil }
+    }
+
+    private func redeem() {
+        guard let cloud = app.cloud else { return }
+        busy = "invitation"
+        problem = nil
+        Task {
+            do { try await cloud.redeem(invite: code); await app.readAccount(); thanks = t("Welcome. Your days with Pro have begun.", "Willkommen. Deine Tage mit Pro haben begonnen.") }
+            catch { problem = SignInChoices.explain(error) }
+            busy = nil
+        }
     }
 
     private func show(_ result: Shop.Result) {

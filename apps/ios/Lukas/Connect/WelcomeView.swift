@@ -49,7 +49,7 @@ struct WelcomeStage: View {
         .contentShape(.rect)
         .onTapGesture { if scene == .hello { show(.choices) } }
         // The app is already behind it when he goes there.
-        .allowsHitTesting(app.service == nil)
+        .allowsHitTesting(app.service == nil || app.isMeeting)
         .accessibilityHidden(app.service != nil)
         .accessibilityAction { if scene == .hello { show(.choices) } }
         .task { await introduce() }
@@ -57,10 +57,12 @@ struct WelcomeStage: View {
             guard app.service == nil else { return }
             if watches { show(.watching) } else if scene == .watching { show(.choices) }
         }
-        .task(id: app.service == nil) { if app.service != nil { await arrive() } }
+        .task(id: isOutside) { if !isOutside { await arrive() } }
         .sensoryFeedback(.impact(weight: .light), trigger: wave)
     }
 
+    /// Not signed in yet, or still getting to know each other.
+    private var isOutside: Bool { app.service == nil || app.isMeeting }
     private var watches: Bool { app.isConnecting || app.signIn != nil }
 
     // MARK: The way
@@ -150,7 +152,7 @@ struct WelcomeStage: View {
     private func greeting(_ size: CGSize) -> some View {
         ZStack {
             words(t("Hello.", "Hallo."), t("I'm Lukas.", "Ich bin Lukas."), isShown: scene == .hello)
-            words(t("Nice to have you here.", "Schön, dass du da bist."), nil, isShown: scene == .arriving)
+            words(t("Nice to have you here.", "Schön, dass du da bist."), app.account?.name.split(separator: " ").first.map { "\($0)." }, isShown: scene == .arriving)
         }
         .frame(width: size.width).position(x: size.width / 2, y: size.height * 0.4 + Self.largest(size) * 0.5 + 62)
     }
@@ -201,6 +203,10 @@ struct WelcomeStage: View {
         if isHosted {
             VStack(spacing: 10) {
                 SignInChoices()
+                if app.offer?.signIn.invite == true {
+                    Button { app.signIn = .init(step: .invite) } label: { small(t("I have an invitation", "Ich habe eine Einladung")) }
+                        .buttonStyle(.plain).foregroundStyle(.glowText).accessibilityIdentifier("invitation")
+                }
                 HStack(spacing: 6) {
                     Button { app.startDemo() } label: { small(t("Look around first", "Erst umsehen")) }.accessibilityIdentifier("demo")
                     Button { app.isConnecting = true } label: { small(t("My own server", "Eigener Server")) }.accessibilityIdentifier("connect")
@@ -340,10 +346,11 @@ private extension View {
     }
 }
 
-/// Address, code and consent open over the lower part of the stage. Lukas stays visible above, also with the keyboard.
+/// Address, code, consent and the first questions open over the lower part of the stage. Lukas stays visible above, also with the keyboard.
 struct WelcomePanel: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var still
+    let isOnStage: Bool
     private static let corners = UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
 
     var body: some View {
@@ -354,12 +361,14 @@ struct WelcomePanel: View {
                 if app.service == nil {
                     if app.isConnecting { panel { ConnectView { app.isConnecting = false } } }
                     else if let start = app.signIn { panel { AccountSheet(step: start.step) { app.signIn = nil } }.id(start.id) }
+                } else if app.isMeeting, isOnStage, let cloud = app.cloud {
+                    panel { MeetView(cloud: cloud, name: app.account?.name ?? "") { Task { await app.endMeeting() } } }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.top, max(0, WelcomeStage.watching(whole) - space.safeAreaInsets.top))
         }
-        .animation(still ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.14), value: app.isConnecting || app.signIn != nil)
+        .animation(still ? .easeInOut(duration: 0.25) : .spring(duration: 0.6, bounce: 0.14), value: app.isConnecting || app.signIn != nil || app.isMeeting)
     }
 
     private func panel(@ViewBuilder _ content: () -> some View) -> some View {

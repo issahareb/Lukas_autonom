@@ -85,7 +85,9 @@ struct HomeView: View {
                             isPresented: $asksToLeave, titleVisibility: .visible) {
             Button(app.isDemo ? t("Leave", "Verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Trennen"), role: .destructive) { app.signOut() }.accessibilityIdentifier("leave-now")
         } message: {
-            if app.isHosted {
+            if app.account?.isLoose == true {
+                Text(t("You have no sign-in yet, so you could not come back to this Lukas. Add one first if you want to keep him.", "Du hast noch keine Anmeldung und kämst zu diesem Lukas nicht zurück. Füge vorher eine hinzu, wenn du ihn behalten möchtest."))
+            } else if app.isHosted {
                 Text(t("Everything is removed from this iPhone. Your account keeps your conversations for the next time.", "Von diesem iPhone verschwindet alles. Dein Konto behält deine Gespräche für das nächste Mal."))
             } else if !app.isDemo {
                 Text(t("The access code and all files are removed from this iPhone. Your server keeps its data. You can delete single conversations in the list.",

@@ -57,6 +57,8 @@ struct SignInChoices: View {
 
     /// On the welcome page everything stays on one stage. Elsewhere it is a sheet.
     private func open(_ step: AccountSheet.Step) {
+        // The conditions have been agreed to when the invitation was used.
+        if case .consent(let candidate) = step, app.account?.isLoose == true { _ = app.accept(candidate); return }
         let start = AccountSheet.Start(step: step)
         if app.service == nil { app.signIn = start } else { sheet = start }
     }
@@ -91,6 +93,8 @@ struct SignInChoices: View {
     }
 
     static func cloud() throws -> LukasCloud {
+        // Whoever came by invitation keeps their Lukas: the new way in is added to it.
+        if let cloud = AppState.shared.cloud, AppState.shared.account?.isLoose == true { return cloud }
         guard let address = AppState.hosted else { throw LukasError.notLukas }
         return LukasCloud(address: address, language: AppLanguage.code)
     }
@@ -148,7 +152,7 @@ struct SignInView: View {
 
 /// E-mail address, code, consent: one sheet for the whole way.
 struct AccountSheet: View {
-    enum Step { case email, code(email: String, ticket: String?), consent(AppState.Candidate) }
+    enum Step { case email, invite, code(email: String, ticket: String?), consent(AppState.Candidate) }
     struct Start: Identifiable { let id = UUID(); let step: Step }
 
     @Environment(AppState.self) private var app
@@ -169,6 +173,7 @@ struct AccountSheet: View {
                 switch step {
                 case .email: page(t("What is your email address?", "Wie lautet deine E-Mail-Adresse?"), t("We send you a code. You need no password.", "Wir schicken dir einen Code. Ein Passwort brauchst du nicht.")) { emailField }
                 case .code(let email, _): page(t("Enter the code", "Gib den Code ein"), t("It is in the email to \(email).", "Er steht in der E-Mail an \(email).")) { codeField(email) }
+                case .invite: page(t("Welcome", "Schön, dass du kommst"), t("Enter the code from your invitation. It opens a new Lukas that belongs to you alone.", "Gib den Code aus deiner Einladung ein. Er öffnet einen neuen Lukas, der nur dir gehört.")) { inviteField }
                 case .consent(let candidate): ConsentView(candidate: candidate) { close() }
                 }
             }
@@ -181,12 +186,12 @@ struct AccountSheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled({ if case .email = step { false } else { true } }())
+        .interactiveDismissDisabled(number > 0)
     }
 
     private func close() { if let leave { leave() } else { dismiss() } }
 
-    private var number: Int { switch step { case .email: 0; case .code: 1; case .consent: 2 } }
+    private var number: Int { switch step { case .email, .invite: 0; case .code: 1; case .consent: 2 } }
 
     private func page(_ title: String, _ text: String, @ViewBuilder field: () -> some View) -> some View {
         ScrollView {
@@ -214,6 +219,36 @@ struct AccountSheet: View {
                 .buttonStyle(.actionWide).disabled(isBusy || !email.contains("@")).accessibilityIdentifier("send-code")
         }
         .onChange(of: email) { old, new in problem = nil; app.welcomeFace = nil; Gaze.shared.typed(old, new) }
+    }
+
+    private var inviteField: some View {
+        VStack(spacing: 14) {
+            TextField("LUKAS-", text: $code, axis: .vertical)
+                .textInputAutocapitalization(.characters).autocorrectionDisabled().keyboardType(.asciiCapable).focused($isWriting).submitLabel(.done)
+                .font(.system(.title3, design: .monospaced, weight: .bold)).multilineTextAlignment(.center).padding(.horizontal, 18).padding(.vertical, 20)
+                .background(Color.sunken, in: .rect(cornerRadius: 24, style: .continuous))
+                .accessibilityLabel(t("Invitation code", "Einladungscode")).accessibilityIdentifier("invite-field")
+            Button { redeem() } label: { if isBusy { ProgressView() } else { Text(t("Open my Lukas", "Meinen Lukas öffnen")) } }
+                .buttonStyle(.actionWide).disabled(isBusy || code.isEmpty).accessibilityIdentifier("redeem")
+        }
+        .onChange(of: code) { old, new in
+            problem = nil
+            app.welcomeFace = nil
+            Gaze.shared.typed(old, new)
+            // "Done" on the keyboard writes a line break here.
+            if new.contains("\n") { code = new.replacing("\n", with: ""); redeem() }
+        }
+    }
+
+    private func redeem() {
+        guard !code.isEmpty else { return }
+        let code = code
+        work {
+            guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(invite: code) else { throw LukasError.notLukas }
+            let candidate = try await app.check(session: token)
+            isWriting = false
+            step = .consent(candidate)
+        }
     }
 
     private func codeField(_ email: String) -> some View {
@@ -257,7 +292,7 @@ struct AccountSheet: View {
                 guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(email: email, code: digits, ticket: ticket) else { throw LukasError.notLukas }
                 let candidate = try await app.check(session: token)
                 isWriting = false
-                step = .consent(candidate)
+                if app.account?.isLoose == true { _ = app.accept(candidate); close() } else { step = .consent(candidate) }
             } catch { code = ""; throw error }
         }
     }

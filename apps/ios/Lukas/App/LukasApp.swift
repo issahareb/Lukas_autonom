@@ -47,7 +47,7 @@ struct RootView: View {
             if app.service == nil || !hasLanded {
                 WelcomeStage { app.isArriving = false; withAnimation(.easeOut(duration: 0.25)) { hasLanded = true } }.transition(.opacity)
             }
-            WelcomePanel()
+            WelcomePanel(isOnStage: !hasLanded)
             if let entry = app.brain.entry { BrainPage(entry: entry) }
             FingerWatch().frame(width: 0, height: 0)
         }
@@ -60,6 +60,9 @@ struct RootView: View {
             if AppState.hosted != nil && app.pairing == nil && (app.isHosted || app.isDemo) { SignInView() } else { ConnectView() }
         }
         .sheet(isPresented: $app.showsPlans) { PlansView() }
+        .sheet(isPresented: Binding(get: { app.isMeeting && hasLanded }, set: { if !$0 { app.isMeeting = false } })) {
+            if let cloud = app.cloud { MeetView(cloud: cloud, name: app.account?.name ?? "") { Task { await app.endMeeting() } } }
+        }
         .alert(app.farewell ?? "", isPresented: Binding(get: { app.farewell != nil }, set: { if !$0 { app.farewell = nil } })) {}
         // The app switcher and a locked app show the face, never the content.
         .onChange(of: isCovered, initial: true) { _, covered in Curtain.shared.set(covered, app: app) }

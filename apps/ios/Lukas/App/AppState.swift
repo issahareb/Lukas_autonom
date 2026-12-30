@@ -50,6 +50,8 @@ final class AppState {
     let shop = Shop()
     let brain = BrainModel()
     var showsPlans = false
+    /// Lukas and a new person are getting to know each other. Until then nobody arrives in the app.
+    var isMeeting = false
     /// The last word after an account was deleted.
     var farewell: String?
     var tab: Tab = .chat
@@ -141,9 +143,23 @@ final class AppState {
         // Another server has other models.
         choice = ModelChoice()
         providers = candidate.providers
+        let isNew = candidate.account?.met == false, isOnStage = service == nil, before = cloud
+        if isNew && isOnStage { isMeeting = true }
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
         account = candidate.account
+        if isNew && !isOnStage {
+            // The sheet of the sign-in goes first.
+            Task { try? await Task.sleep(for: .seconds(0.9)); if account?.met == false { isMeeting = true } }
+        }
+        // Whoever came by invitation and signs in now gets a session of the new way in.
+        if let before, candidate.account != nil { Task { try? await before.signOut() } }
         return true
+    }
+
+    /// Answered or put off. What was said is already on the server.
+    func endMeeting() async {
+        await readAccount()
+        isMeeting = false
     }
 
     func startDemo() {
@@ -181,7 +197,7 @@ final class AppState {
         choice = ModelChoice()
         service = nil; address = nil; inbox = nil; chat = nil; cloud = nil; account = nil
         providers = []; newProviders = []
-        locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false
+        locksWithFaceID = false; reminds = false; isLocked = false; isSignedOut = false; isMeeting = false
         confirmsWithFaceID = true
     }
 
