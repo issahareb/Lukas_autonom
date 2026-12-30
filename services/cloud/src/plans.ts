@@ -5,7 +5,7 @@
  * messages: a short question takes little of the month, an hour of coding takes much.
  *
  * NOBODY MAY COST MORE THAN THEY BRING IN (docs/cloud-plans.md). Of 19.99 EUR a month, 14.28 EUR remain
- * after 19 % VAT and Apple's 15 %. Pro may cost 8 EUR of it and Max 16 EUR of 28.56 EUR, plus 1 EUR so that
+ * after 19 % VAT and Apple's 15 %. Pro may cost 10 EUR of it and Max 16 EUR of 28.56 EUR, plus 1 EUR so that
  * short answers never stop. The limits are amounts of money, so a higher price means fewer answers, not a loss.
  *
  * A paid month has no locks by hour or week. It is divided so that it cannot be gone in one evening:
@@ -45,7 +45,7 @@ const DAY = 86_400, MB = 1024 * 1024;
 const SEARCH = 5_000;
 export const PLANS: Record<PlanName, Plan> = {
   free: { name: "free", title: "Free", windows: { session: { micros: 50_000, seconds: DAY }, week: { micros: 150_000, seconds: 7 * DAY } }, turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB, premium: false, jobs: 0, computer: false },
-  pro: { name: "pro", title: "Pro", month: { micros: 8_500_000, instant: 2_100_000, searches: 300, reserve: 1_000_000, background: 3_000_000 }, turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 10, computer: true },
+  pro: { name: "pro", title: "Pro", month: { micros: 10_600_000, instant: 2_100_000, searches: 300, reserve: 1_000_000, background: 3_000_000 }, turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 10, computer: true },
   max: { name: "max", title: "Max", month: { micros: 17_000_000, instant: 3_150_000, searches: 500, reserve: 1_000_000, background: 6_000_000 }, turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 25, computer: true },
 };
 const strongest = (month: Month) => month.micros - month.instant - month.searches * SEARCH;

@@ -260,13 +260,13 @@ test("what a plan contains is a decision, not a side effect", () => {
   const MB = 1024 * 1024;
   assert.deepEqual(m.PLANS, {
     free: { name: "free", title: "Free", windows: { session: { micros: 50_000, seconds: 86_400 }, week: { micros: 150_000, seconds: 604_800 } }, turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB, premium: false, jobs: 0, computer: false },
-    pro: { name: "pro", title: "Pro", month: { micros: 8_500_000, instant: 2_100_000, searches: 300, reserve: 1_000_000, background: 3_000_000 }, turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 10, computer: true },
+    pro: { name: "pro", title: "Pro", month: { micros: 10_600_000, instant: 2_100_000, searches: 300, reserve: 1_000_000, background: 3_000_000 }, turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 10, computer: true },
     max: { name: "max", title: "Max", month: { micros: 17_000_000, instant: 3_150_000, searches: 500, reserve: 1_000_000, background: 6_000_000 }, turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 25, computer: true },
   });
   assert.deepEqual(m.PRODUCTS, { "digital.hareb.lukas.pro.month": "pro", "digital.hareb.lukas.pro.year": "pro", "digital.hareb.lukas.max.month": "max", "digital.hareb.lukas.max.year": "max" });
   assert.equal(m.ASKS_BELOW, 20);
-  // 1 % of the strong part: 8.50 minus 2.10 for short answers minus 300 searches at half a cent.
-  assert.equal(m.percentOf(m.PLANS.pro, 49_000), 1);
+  // 1 % of the strong part: 10.60 minus 2.10 for short answers minus 300 searches at half a cent.
+  assert.equal(m.percentOf(m.PLANS.pro, 70_000), 1);
   assert.deepEqual(["free", "gold", undefined].map(m.isPlan), [true, false, false]);
   assert.deepEqual([m.better("free", "max"), m.better("max", "pro"), m.better("pro", "pro")], ["max", "max", "pro"]);
 });
@@ -274,7 +274,7 @@ test("what a plan contains is a decision, not a side effect", () => {
 test("the app learns what is on offer without an account, and nothing else", async () => {
   const { data } = await phone().get("/cloud");
   assert.deepEqual(data.signIn, { apple: true, google: GOOGLE, email: true, invite: true, guest: 3 });
-  assert.deepEqual(data.plans.map((plan) => [plan.name, plan.factor, plan.products.length]), [["free", 1, 0], ["pro", 13, 2], ["max", 26, 2]]);
+  assert.deepEqual(data.plans.map((plan) => [plan.name, plan.factor, plan.products.length]), [["free", 1, 0], ["pro", 16, 2], ["max", 26, 2]]);
   for (const route of ["/cloud/account", "/lukas/status", "/anthropic/conversations", "/attachments/1", "/cloud/facts", "/lukas/limits"]) {
     assert.equal((await phone().get(route)).status, 401, route);
     assert.equal((await phone("A".repeat(43)).get(route)).status, 401, route);
@@ -1016,7 +1016,7 @@ test("a paid month has no locks, warns in time, and keeps short answers going", 
   assert.deepEqual([plan.session, plan.week, plan.searches, plan.saving, (await months(anna)).length], [undefined, undefined, { left: 300, total: 300 }, false, 1]);
   assert.ok(plan.month.seconds >= 28 * 86_400 && plan.month.seconds <= 31 * 86_400);
   const strong = (await left(anna)).strong;
-  assert.equal(strong, 8_500_000 - 2_100_000 - 300 * 5_000);
+  assert.equal(strong, 10_600_000 - 2_100_000 - 300 * 5_000);
 
   // Half of it in five days: it says how long the rest lasts, once.
   await pool.query("UPDATE quotas SET starts_at=now()-interval '5 days', ends_at=now()+interval '25 days' WHERE account_id=$1", [anna.id]);
@@ -1123,8 +1123,8 @@ test("whatever the answers cost, an account never costs more than its month", as
   provider.script = [];
   const { rows: [spent] } = await pool.query("SELECT sum(micros) FILTER (WHERE pot='strong')::float8 AS strong, sum(micros)::float8 AS total, count(*) FILTER (WHERE pot='strong')::int AS calls FROM charges WHERE account_id=$1", [anna.id]);
   assert.ok(spent.calls > 3, "strong models worked");
-  assert.ok(spent.strong <= 4_900_000, `the strong models took ${spent.strong}`);
-  assert.ok(spent.total <= 9_500_000);
+  assert.ok(spent.strong <= 7_000_000, `the strong models took ${spent.strong}`);
+  assert.ok(spent.total <= 11_600_000);
   chats.patience = 120_000;
 
   // 300 searches, and not one more, even if they cost nothing at all.
@@ -1163,10 +1163,10 @@ test("one payment is one month: not two after a new account, a larger plan or a 
   const owner = await signIn("chef@example.com"), { code } = await invite(owner, { days: 7 }), friend = await signIn("sieben@example.com");
   await friend.ask("POST", "/cloud/invite", { code });
   await friend.talk(await friend.chat(), "Hallo");
-  assert.ok(Math.abs((await left(friend)).strong - 4_900_000 * 0.35) < 1);
+  assert.ok(Math.abs((await left(friend)).strong - 7_000_000 * 0.35) < 1);
   await spend(friend, 1_000_000, "strong");
   await buy(friend, { originalTransactionId: "7400" });
-  assert.equal((await left(friend)).strong, 4_900_000);
+  assert.equal((await left(friend)).strong, 7_000_000);
 
   // Two accounts with an invitation become one. What both have cost counts.
   const enter = async () => phone((await phone().ask("POST", "/cloud/sign-in/invite", { code: (await invite(owner, { days: 7 })).code })).data.token);
@@ -1180,7 +1180,7 @@ test("one payment is one month: not two after a new account, a larger plan or a 
   const both = phone(second.now.data.token);
   both.id = (await both.get("/cloud/account")).data.id;
   assert.equal(both.id, first.id);
-  assert.ok(Math.abs((await left(both)).strong - (4_900_000 * 0.35 - 1_000_000)) < 1);
+  assert.ok(Math.abs((await left(both)).strong - (7_000_000 * 0.35 - 1_000_000)) < 1);
   assert.equal((await months(both)).filter((one) => one.runs).length, 1);
 });
 
@@ -2229,7 +2229,7 @@ test("in the middle of the work the money runs out: a short end from what is the
   provider.script = [{ ...call("web_search", { query: "Essen" }), hold: true }, say("Kurz gesagt: Regen.")];
   const talk = anna.talk(chat, "Such nach dem Wetter in Essen");
   await until(() => provider.hold, "it runs");
-  await spend(anna, 8_600_000);
+  await spend(anna, 10_700_000);
   await spend(anna, 1_100_000, "reserve");
   provider.hold(); provider.hold = undefined;
   const { answer } = await talk;

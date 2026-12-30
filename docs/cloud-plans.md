@@ -22,11 +22,14 @@ without it: `price / 1.19 × 0.85`.
 | --- | --- | --- |
 | Price per month | 19.99 € | 39.99 € |
 | After VAT and Apple | 14.28 € | 28.56 € |
-| Models, computer and searches, at most | 8.50 USD, 7.97 € | 17.00 USD, 15.94 € |
+| Models, computer and searches, at most | 10.60 USD, 9.94 € | 17.00 USD, 15.94 € |
 | Reserve for short answers, at most | 1.00 USD, 0.94 € | 1.00 USD, 0.94 € |
-| Remains at full use | 5.37 € | 11.68 € |
-| Remains at full use, paid yearly (199.99 € and 399.99 €) | 2.99 € a month | 6.93 € a month |
-| The same without the Small Business Program, monthly and yearly | 2.85 € and 0.89 € | 6.64 € and 2.73 € |
+| Remains at full use | 3.40 € | 11.68 € |
+| Remains at full use, paid yearly (199.99 € and 399.99 €) | 1.02 € a month | 6.93 € a month |
+| The same without the Small Business Program, monthly and yearly | 0.88 € and **−1.08 €** | 6.64 € and 2.73 € |
+
+**Do not sell Pro yearly before Apple has confirmed the Small Business Program.** Without it, a yearly Pro that is
+used to the limit costs more than it brings in.
 
 The server, the domain, the mail provider and the Free plan have to be paid from what remains. Free tokens
 and credit from a provider are not in this table: the plans must pay for themselves without them.
@@ -39,7 +42,7 @@ answers and costs the same.
 
 | | Pro | Max |
 | --- | --- | --- |
-| Demanding work: strong models and the computer | 4.90 USD | 11.35 USD |
+| Demanding work: strong models and the computer | 7.00 USD | 11.35 USD |
 | Kept for the small model | 2.10 USD | 3.15 USD |
 | Web searches | 300, 1.50 USD | 500, 2.50 USD |
 
@@ -82,9 +85,9 @@ lists no price for kept disks; if that changes, it has to be added here.
 
 ## Invitations
 
-An invitation gives somebody a paid plan for a few days, 7 unless the owner says otherwise. It gets the part of
+An invitation gives somebody a paid plan for some days, 30 unless the owner says otherwise. It gets the part of
 a month that its days are, but at least 35 percent, so that somebody can really try it. Seven days of Pro
-therefore cost at most 3.33 USD with the reserve and 30 days at most 9.50 USD, usually far less. Whoever pays
+therefore cost at most 4.06 USD with the reserve and 30 days at most 11.60 USD, usually far less. Whoever pays
 afterwards starts a full month. At most 25 invitations can be open or in use at the same time.
 
 ## Phone calls
@@ -92,7 +95,7 @@ afterwards starts a full month. At most 25 invitations can be open or in use at 
 Phone calls belong to the paid plans, never to Free. The hosted Lukas cannot make calls yet: today they need
 a Lukas on a server of one's own with its own phone number. Before the plans may offer them, a call has to
 count against the limits, because a minute costs far more than a question: the voice model alone is 0.05 USD,
-the line comes on top. Pro's 4.90 USD for demanding work would be used up after 98 minutes.
+the line comes on top. Pro's 7.00 USD for demanding work would be used up after 140 minutes.
 
 ## Free
 
