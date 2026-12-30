@@ -48,8 +48,7 @@ final class DemoTests: XCTestCase {
 
     private func ask(_ text: String) {
         let field = find(app.descendants(matching: .any)["message"].firstMatch)
-        field.tap()
-        field.typeText(text)
+        field.enter(text)
         find(app.buttons["send"]).tap()
     }
 
@@ -61,6 +60,7 @@ final class DemoTests: XCTestCase {
 
     private func scrollTo(_ element: XCUIElement) {
         for _ in 0..<8 where !isReachable(element) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 where !isReachable(element) { app.swipeDown(velocity: .slow) }
         XCTAssertTrue(isReachable(element), "\(element) cannot be reached")
     }
 
@@ -69,8 +69,7 @@ final class DemoTests: XCTestCase {
         snap("40-hello")
         find(app.buttons["connect"]).tap()
         let address = find(app.textFields["address"])
-        address.tap()
-        address.typeText("lukas.example.com")
+        address.enter("lukas.example.com")
         keep("41-he-watches")
         app.buttons[t("Cancel", "Abbrechen")].firstMatch.tap()
         find(app.buttons["demo"]).tap()
@@ -92,8 +91,7 @@ final class DemoTests: XCTestCase {
         let text = find(app.descendants(matching: .any)["google-text"].firstMatch)
         XCTAssertEqual(text.value as? String, "Ha")
         keep("45a-google")
-        text.tap()
-        text.typeText(t(" password: dog123", " Passwort: hund123"))
+        text.enter(t(" password: dog123", " Passwort: hund123"))
         XCTAssertFalse(open.isEnabled, "a password does not go to Google")
         keep("45b-google-refused")
         app.buttons[t("Cancel", "Abbrechen")].firstMatch.tap()
@@ -111,8 +109,7 @@ final class DemoTests: XCTestCase {
         keep("47-brain")
         search.tap()
         let field = find(app.searchFields.firstMatch)
-        field.tap()
-        field.typeText(t("Bakery", "Bäckerei"))
+        field.enter(t("Bakery", "Bäckerei"))
         // The page behind the search has rows of its own, so the row is found by its name.
         find(app.buttons.matching(NSPredicate(format: "identifier == 'thought' AND label CONTAINS[c] %@", t("Bakery", "Bäckerei"))).firstMatch).tap()
         _ = find(app.descendants(matching: .any)["brain-card"].firstMatch)
@@ -254,7 +251,7 @@ final class DemoTests: XCTestCase {
         enterDemo()
         find(app.buttons["tab-lukas"]).tap()
         let row = app.descendants(matching: .any)["colour"].firstMatch
-        _ = find(row)
+        // The list builds its rows as they come near the screen.
         scrollTo(row)
         row.tap()
         let coral = find(app.buttons["colour-" + t("Coral", "Koralle")])
@@ -273,7 +270,6 @@ final class DemoTests: XCTestCase {
         app.launch()
         find(app.buttons["tab-lukas"]).tap()
         let again = app.descendants(matching: .any)["colour"].firstMatch
-        _ = find(again)
         scrollTo(again)
         again.tap()
         XCTAssertTrue(find(app.buttons["colour-" + t("Coral", "Koralle")]).isSelected)

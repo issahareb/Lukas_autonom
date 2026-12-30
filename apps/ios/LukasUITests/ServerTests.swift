@@ -22,21 +22,18 @@ final class ServerTests: XCTestCase {
         app.buttons["connect"].tap()
         let address = app.textFields["address"]
         XCTAssertTrue(address.waitForExistence(timeout: patience))
-        address.tap()
-        address.typeText(server)
+        address.enter(server)
         // Typed openly: after a hidden field iOS offers to save a password. That window belongs to the
         // system, comes seconds later and takes the keyboard away from the chat.
         app.buttons["Code anzeigen"].tap()
         let secret = app.textFields["code"]
         XCTAssertTrue(secret.waitForExistence(timeout: patience))
-        secret.tap()
-        secret.typeText("falsch")
+        secret.enter("falsch")
         app.buttons["next"].tap()
         let refused = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Zugangscode stimmt nicht'")).firstMatch
         XCTAssertTrue(refused.waitForExistence(timeout: patience), "a wrong code must be named")
 
-        secret.tap()
-        secret.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + code)
+        secret.enter(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + code)
         app.buttons["next"].tap()
         XCTAssertTrue(app.buttons["agree"].waitForExistence(timeout: patience), "nothing may be sent before the consent")
         keep("20-consent")
@@ -89,8 +86,7 @@ final class ServerTests: XCTestCase {
         let field = app.textFields["page-text"]
         let ready = NSPredicate(format: "isEnabled == true")
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: field)], timeout: patience), .completed, "the field of the page must open")
-        field.tap()
-        field.typeText("anna@example.com")
+        field.enter("anna@example.com")
         keep("25-browser-typing")
         app.buttons["wheel-done"].tap()
         XCTAssertTrue(app.staticTexts["Ich bin im Browser fertig."].waitForExistence(timeout: patience), "Lukas must hear that he may go on")
@@ -119,8 +115,7 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: patience))
         let complete = NSPredicate(format: "value == %@", greeting)
         for _ in 0..<2 {
-            field.tap()
-            field.typeText(greeting)
+            field.enter(greeting)
             if XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: complete, object: field)], timeout: 15) == .completed { break }
             let typed = field.value as? String ?? ""
             // Only an empty field gets a second try. A part of the text would only grow.

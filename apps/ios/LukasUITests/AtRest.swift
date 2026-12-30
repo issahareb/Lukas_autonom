@@ -8,12 +8,23 @@ extension XCUIElement {
     @MainActor var isHittableAtRest: Bool {
         var last = CGRect.null
         for _ in 0..<15 {
-            guard exists else { return false }
-            let now = frame
+            // A list takes rows away that leave the screen. Asking a missing one for its frame would end the walk.
+            guard let now = try? snapshot().frame else { return false }
             if now == last { return !now.isEmpty && isHittable }
             last = now
             Thread.sleep(forTimeInterval: 0.2)
         }
         return false
     }
+
+    /// Taps a field and writes once the field listens. A page that is still sliding in takes the first tap away.
+    @MainActor func enter(_ text: String) {
+        for _ in 0..<4 {
+            tap()
+            for _ in 0..<15 where !listens { Thread.sleep(forTimeInterval: 0.2) }
+            if listens { break }
+        }
+        typeText(text)
+    }
+    @MainActor private var listens: Bool { value(forKey: "hasKeyboardFocus") as? Bool ?? false }
 }
