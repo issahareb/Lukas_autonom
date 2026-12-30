@@ -25,6 +25,27 @@ walk() {
   -test-timeouts-enabled YES -default-test-execution-time-allowance 300 \
   -only-testing:"LukasUITests/$class" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 || status=$?
 }
+# When the app keeps a walk waiting, keep what it was doing. The log only says that it waited.
+watch_app() {
+  kept=0
+  while [ "$kept" -lt 20 ]; do
+    sleep 5
+    app="$(pgrep -x Lukas | head -1 || true)"
+    [ -n "$app" ] && [ -f "build/results/$folder.log" ] || continue
+    waited=$(($(date +%s) - $(/usr/bin/stat -f %m "build/results/$folder.log")))
+    [ "$waited" -ge 20 ] || continue
+    kept=$((kept + 1))
+    {
+      tail -n 1 "build/results/$folder.log"
+      ps -o %cpu=,time= -p "$app"
+      sample "$app" 2
+    } >"build/results/$folder-waiting-$kept.log" 2>&1 || true
+    sleep 15
+  done
+}
+watch_app &
+watcher=$!
+trap 'kill "$watcher" 2>/dev/null || true' EXIT
 walk
 # A freshly started simulator is sometimes not ready. Then no test has run at all, and one more start is fair.
 if grep -q "The test runner failed to initialize for UI testing" "build/results/$folder.log"; then
