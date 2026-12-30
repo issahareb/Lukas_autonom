@@ -10,6 +10,7 @@
  */
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { createInterface } from "node:readline";
 import { mkdtemp, rm } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -61,13 +62,22 @@ const port = free.address().port;
 await new Promise((done) => free.close(done));
 
 const log = [];
+let received = 0;
 const server = spawn(process.execPath, ["scripts/start-local.mjs", "--embedded"], {
   cwd: root,
   env: {
     PATH: process.env.PATH, HOME: folder, LUKAS_PGLITE_DIR: join(folder, "pg"), PORT: String(port), LUKAS_API_TOKEN: code,
     LUKAS_LOCAL_BASE_URL: `http://127.0.0.1:${model.address().port}/v1`, LUKAS_LOCAL_MODEL: "test-model",
+    NODE_OPTIONS: `--import=${new URL("./trace-message.mjs", import.meta.url).href}`,
   },
   stdio: ["ignore", "pipe", "pipe"],
+});
+// Only forward a fixed diagnostic. Never print the chat, headers or access code.
+createInterface({ input: server.stdout }).on("line", (line) => {
+  if (line === "[ios-test] message POST received") {
+    received++;
+    console.log(line);
+  }
 });
 for (const stream of [server.stdout, server.stderr]) stream.on("data", (piece) => { log.push(String(piece)); if (log.length > 400) log.shift(); });
 const stopped = new Promise((done) => server.once("close", done));
@@ -101,6 +111,7 @@ try {
 } finally {
   server.kill("SIGTERM");
   await stopped;
+  console.log(`[ios-test] message POSTs received by the local API: ${received}`);
   model.closeAllConnections();
   model.close();
   await rm(folder, { recursive: true, force: true, maxRetries: 3 });

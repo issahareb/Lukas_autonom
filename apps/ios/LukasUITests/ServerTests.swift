@@ -38,11 +38,7 @@ final class ServerTests: XCTestCase {
         keep("20-consent")
         app.buttons["agree"].tap()
 
-        let field = app.descendants(matching: .any)["message"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: patience))
-        field.tap()
-        field.typeText("Hallo Lukas")
-        app.buttons["send"].tap()
+        sendGreeting(in: app)
         let answer = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Umlaute kommen an'")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: patience), "the answer of the real server must appear")
         XCTAssertTrue(app.buttons["Antwort kopieren"].waitForExistence(timeout: patience), "the saved answer replaces the running one")
@@ -70,6 +66,54 @@ final class ServerTests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: patience), "after disconnecting nothing may be left")
+    }
+
+    private func sendGreeting(in app: XCUIApplication) {
+        let field = app.descendants(matching: .any)["message"].firstMatch
+        let send = app.buttons["send"]
+        let greeting = "Hallo Lukas"
+        // SpringBoard can take focus *after* the first tap, even with a one-time code.
+        // Only decline saving the test password. Never accept or dismiss other prompts.
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let alert = system.alerts.firstMatch
+
+        XCTAssertTrue(field.waitForExistence(timeout: patience))
+        dismissPasswordPrompt(alert)
+        field.tap()
+        // The system can show this several seconds after the keyboard first opens.
+        if alert.waitForExistence(timeout: 8) { dismissPasswordPrompt(alert) }
+        let deadline = Date().addingTimeInterval(patience)
+        var attempts = 0
+        // The keyboard may disappear and return while iOS presents the prompt.
+        // Retry only an empty draft. Never append to a partial draft or tap Send twice.
+        repeat {
+            dismissPasswordPrompt(alert)
+            let value = field.value as? String ?? ""
+            if value == greeting && send.exists && send.isEnabled && send.isHittable {
+                send.tap()
+                return
+            }
+            if attempts < 2 && (value.isEmpty || value == field.placeholderValue) && field.isHittable {
+                field.tap()
+                field.typeText(greeting)
+                attempts += 1
+            }
+            Thread.sleep(forTimeInterval: 0.5)
+        } while Date() < deadline
+        keep("20-unsent-draft")
+        if field.value as? String != greeting {
+            XCTFail("the keyboard did not enter the test message")
+        } else {
+            XCTFail("the message was not sent: Send was not enabled and hittable")
+        }
+    }
+
+    private func dismissPasswordPrompt(_ alert: XCUIElement) {
+        guard alert.exists else { return }
+        let titles = ["Save Password?", "Passwort sichern?", "Passwort speichern?"]
+        guard titles.contains(where: { alert.label == $0 || alert.staticTexts[$0].exists }) else { return }
+        let decline = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Not Now", "Jetzt nicht"] as NSArray)).firstMatch
+        if decline.exists && decline.isHittable { decline.tap() }
     }
 
     private func keep(_ name: String) {
