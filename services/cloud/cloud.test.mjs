@@ -1444,9 +1444,13 @@ test("no route is without a limit, not even the health check, and an IPv6 block 
   assert.equal((await knock("2001:db8:2::1", "/healthz")).status, 200, "somebody else is not affected");
 });
 
+/** The mail way keeps its line open for the next letter. A test does not wait until that ends by itself. */
+const hangUp = (server, sockets) => { for (const socket of sockets) socket.destroy(); return new Promise((closed) => server.close(closed)); };
+
 test("the mail carries the code, in the language of the person", async () => {
   let mail = "";
-  const server = net.createServer((socket) => {
+  const sockets = [], server = net.createServer((socket) => {
+    sockets.push(socket);
     socket.write("220 test ESMTP\r\n");
     let data = false;
     socket.on("data", (chunk) => {
@@ -1468,7 +1472,7 @@ test("the mail carries the code, in the language of the person", async () => {
   await send("anna@example.com", "654321", "en");
   assert.match(mail, /Subject: 654321 is your code for L\.U\.K\.A\.S\.[\s\S]*nobody gets in without the code/);
   mail = german;
-  await new Promise((closed) => server.close(closed));
+  await hangUp(server, sockets);
   const mode = ({ host, port, secure, requireTLS, ignoreTLS, auth }) => [host, port, secure, requireTLS, ignoreTLS, auth];
   assert.deepEqual(mode(m.mailServer("smtps://a%40b.de:p%3Aw@mail.example")), ["mail.example", 465, true, true, false, { user: "a@b.de", pass: "p:w" }]);
   assert.deepEqual(mode(m.mailServer("smtp://mail.example")), ["mail.example", 587, false, true, false, undefined]);
@@ -1479,8 +1483,8 @@ test("the mail carries the code, in the language of the person", async () => {
 });
 
 test("a mail server that refuses one address is told apart from one that is away", async () => {
-  const reply = {};
-  const server = net.createServer((socket) => {
+  const reply = {}, sockets = [], server = net.createServer((socket) => {
+    sockets.push(socket);
     socket.on("error", () => undefined).write("220 test ESMTP\r\n");
     let data = false;
     socket.on("data", (chunk) => {
@@ -1500,7 +1504,7 @@ test("a mail server that refuses one address is told apart from one that is away
     reply.address = reply.sender = undefined; reply[part] = answer;
     await assert.rejects(send(letter), (error) => !(error instanceof m.Undeliverable), part);
   }
-  await new Promise((closed) => { server.close(closed); });
+  await hangUp(server, sockets);
 });
 
 test("Resend gets letters over HTTPS, and says what is wrong with one", async () => {
