@@ -19,6 +19,7 @@ import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { Declined, type Chats } from "./chat";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
+import { Guests } from "./guests";
 import { deleteAccount, Refused, type Identity, type Outcome } from "./identity";
 import { Invites } from "./invites";
 import { factsFrom, introduce, siteTask, siteText, webAddress } from "./meet";
@@ -26,7 +27,7 @@ import { planOf, PLANS, PRODUCTS, standing } from "./plans";
 import { languageOf, refusal, texts } from "./texts";
 import { remember, type Outside } from "./tools";
 
-type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; web: Outside };
+type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; web: Outside; guests?: Guests };
 type Signed = Request & { account: string; token: string };
 const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
 const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" } as const;
@@ -40,7 +41,7 @@ function zoneOf(req: Request): string {
   return "Europe/Berlin";
 }
 
-export function createApp({ pool, config, identity, store, chats, web }: Parts): express.Express {
+export function createApp({ pool, config, identity, store, chats, web, guests = new Guests(pool, identity, config) }: Parts): express.Express {
   const invites = new Invites(pool, identity, config.owners);
   const app = express(), limited = createRateLimiter();
   app.disable("x-powered-by");
@@ -61,7 +62,7 @@ export function createApp({ pool, config, identity, store, chats, web }: Parts):
   app.get("/api/cloud", (_req, res) => {
     res.json({
       service: "lukas-cloud",
-      signIn: { apple: !!config.apple, google: config.google?.client ?? null, email: !!config.mail, invite: config.owners.size > 0 },
+      signIn: { apple: !!config.apple, google: config.google?.client ?? null, email: !!config.mail, invite: config.owners.size > 0, guest: config.guests?.questions ?? 0 },
       plans: Object.values(PLANS).map((plan) => ({
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         // How much more than Free, so that the app does not promise a number of its own.
@@ -89,6 +90,7 @@ export function createApp({ pool, config, identity, store, chats, web }: Parts):
   app.post("/api/cloud/sign-in/google", entry, async (req, res) => enter(req, res, await identity.google(req.body ?? {}, await loose(req))));
   const invitation = limit(10, 10 * MINUTE, "invitation");
   app.post("/api/cloud/sign-in/invite", invitation, async (req, res) => enter(req, res, await invites.enter(req.body?.code)));
+  app.post("/api/cloud/sign-in/guest", limit(10, 60 * MINUTE, "guest"), async (req, res) => enter(req, res, await guests.enter(req.body?.device)));
   app.post("/api/cloud/sign-in/email", limit(10, 10 * MINUTE, "mail"), async (req, res) => { await identity.sendCode(req.body ?? {}, language(req)); res.status(204).end(); });
   app.post("/api/cloud/sign-in/code", entry, async (req, res) => enter(req, res, await identity.withCode(req.body ?? {}, await loose(req))));
   app.post("/api/cloud/apple/notifications", async (req, res) => { await store.notified(req.body ?? {}); res.json({}); });
@@ -104,12 +106,12 @@ export function createApp({ pool, config, identity, store, chats, web }: Parts):
 
   app.get("/api/cloud/account", async (req, res) => {
     const account = who(req), { plan, until } = await planOf(pool, account, config.grants);
-    const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; renews: boolean | null; profile: object; met: boolean; invited: boolean }>(
-      `SELECT name, email, profile, met_at IS NOT NULL AS met, EXISTS (SELECT 1 FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()) AS invited, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
+    const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; renews: boolean | null; profile: object; met: boolean; invited: boolean; guest: number | null }>(
+      `SELECT name, email, profile, guest_left AS guest, met_at IS NOT NULL AS met, EXISTS (SELECT 1 FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()) AS invited, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
-      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, owner: await invites.isOwner(account) });
+      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, owner: await invites.isOwner(account) });
   });
   app.delete("/api/cloud/account", async (req, res) => {
     const account = who(req);

@@ -106,13 +106,13 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "identity", "mail", "plans", "tools", "texts", "invites", "meet"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "meet"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
   const pair = await generateKeyPair("ES256", { extractable: true });
   config = m.readConfig({ DATABASE_URL: url.href, LUKAS_CLOUD_APP: APP, LUKAS_CLOUD_APPLE_TEAM: "TEAM", LUKAS_CLOUD_APPLE_KEY_ID: "KEY", LUKAS_CLOUD_APPLE_KEY: (await exportPKCS8(pair.privateKey)).replaceAll("\n", "\\n"),
-    LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE, LUKAS_CLOUD_SMTP_URL: "smtp://127.0.0.1:2525", LUKAS_CLOUD_MAIL_FROM: "lukas@example.com", LUKAS_CLOUD_GRANTS: "gast@example.com=max", LUKAS_CLOUD_OWNERS: "Chef@example.com", LUKAS_CLOUD_PREMIUM_MODEL: "anthropic:claude-opus-5-6,openai:gpt-6.3-astra" });
+    LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE, LUKAS_CLOUD_SMTP_URL: "smtp://127.0.0.1:2525", LUKAS_CLOUD_MAIL_FROM: "lukas@example.com", LUKAS_CLOUD_GRANTS: "gast@example.com=max", LUKAS_CLOUD_OWNERS: "Chef@example.com", LUKAS_CLOUD_GUEST_QUESTIONS: "3", LUKAS_CLOUD_PREMIUM_MODEL: "anthropic:claude-opus-5-6,openai:gpt-6.3-astra" });
   pool = await m.openDb(config.databaseUrl);
   await (await m.openDb(config.databaseUrl)).end(); // a second start on the same database
   const keys = { apple: await generateKeyPair("RS256"), google: await generateKeyPair("RS256") };
@@ -128,7 +128,7 @@ before(async () => {
     open: async (address) => { const page = web.pages.get(address); return page ? new Response(page, { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 }); },
   };
   chats = new m.Chats(pool, config, outside);
-  const app = m.createApp({ pool, config, identity, chats, web: outside, store: new m.AppleStore(pool, config, apple.root) });
+  const app = m.createApp({ pool, config, identity, chats, web: outside, guests: new m.Guests(pool, identity, config, appleDevices), store: new m.AppleStore(pool, config, apple.root) });
   await new Promise((ready) => { listening = app.listen(0, "127.0.0.1", ready); });
   base = `http://127.0.0.1:${listening.address().port}/api`;
 });
@@ -173,6 +173,16 @@ async function signIn(email) {
   await pool.query("UPDATE codes SET sent_at=now()-interval '1 hour'");
   return Object.assign(phone(data.token), { id: (await phone(data.token).get("/cloud/account")).data.id, created: data.created });
 }
+/** Apple's side of the device check: two bits per device, and a sentence for a device it has never seen. */
+const devices = { bits: new Map(), calls: [], down: false };
+async function appleDevices(address, init) {
+  const { device_token: device, ...body } = JSON.parse(init.body), call = String(address).split("/").at(-1);
+  devices.calls.push({ address: String(address), authorization: init.headers.authorization, ...body });
+  if (devices.down) return new Response("down", { status: 503 });
+  if (!device.startsWith("iPhone")) return new Response("Bad Device Token", { status: 400 });
+  if (call === "update_two_bits") { devices.bits.set(device, { bit0: body.bit0, bit1: body.bit1 }); return new Response(""); }
+  return devices.bits.has(device) ? Response.json({ ...devices.bits.get(device), last_update_time: "2026-12" }) : new Response("Failed to find bit state");
+}
 const buy = async (who, more) => who.ask("POST", "/cloud/purchase", { signed: await apple.signed(receipt(more)) });
 let numbers = 5000;
 const pro = async (email, product = "digital.hareb.lukas.pro.month") => { const who = await signIn(email); assert.equal((await buy(who, { originalTransactionId: String(numbers++), productId: product })).status, 200); return who; };
@@ -184,13 +194,13 @@ test("a half-finished configuration is a start error", () => {
   assert.equal(m.readConfig(good).freeDailyUsd, 5);
   assert.deepEqual(m.readConfig({ ...good, LUKAS_CLOUD_FREE_MODEL: "openai:a, local:b" }).freeModels, ["openai:a", "local:b"]);
   for (const [bad, reason] of [[{ LUKAS_CLOUD_GOOGLE_CLIENT: "" }, /Nobody could sign in/], [{ LUKAS_CLOUD_GOOGLE_CLIENT: "x" }, /not a Google client/], [{ LUKAS_CLOUD_SMTP_URL: "smtp://x" }, /LUKAS_CLOUD_MAIL_FROM/],
-    [{ LUKAS_CLOUD_APPLE_TEAM: "T" }, /APPLE_KEY_ID, LUKAS_CLOUD_APPLE_KEY/], [{ LUKAS_CLOUD_GRANTS: "a@b.de=gold" }, /GRANTS/], [{ LUKAS_CLOUD_FREE_DAILY_USD: "-1" }, /DAILY/], [{ DATABASE_URL: "" }, /DATABASE_URL/], [{ LUKAS_CLOUD_APP: "" }, /CLOUD_APP/]])
+    [{ LUKAS_CLOUD_APPLE_TEAM: "T" }, /APPLE_KEY_ID, LUKAS_CLOUD_APPLE_KEY/], [{ LUKAS_CLOUD_GRANTS: "a@b.de=gold" }, /GRANTS/], [{ LUKAS_CLOUD_FREE_DAILY_USD: "-1" }, /DAILY/], [{ LUKAS_CLOUD_GUEST_QUESTIONS: "10" }, /APPLE_KEY/], [{ LUKAS_CLOUD_GUEST_QUESTIONS: "viele" }, /0 to 100/], [{ DATABASE_URL: "" }, /DATABASE_URL/], [{ LUKAS_CLOUD_APP: "" }, /CLOUD_APP/]])
     assert.throws(() => m.readConfig({ ...good, ...bad }), reason);
 });
 
 test("the app learns what is on offer without an account, and nothing else", async () => {
   const { data } = await phone().get("/cloud");
-  assert.deepEqual(data.signIn, { apple: true, google: GOOGLE, email: true });
+  assert.deepEqual(data.signIn, { apple: true, google: GOOGLE, email: true, invite: true, guest: 3 });
   assert.deepEqual(data.plans.map((plan) => [plan.name, plan.factor, plan.products.length]), [["free", 1, 0], ["pro", 20, 2], ["max", 36, 2]]);
   for (const route of ["/cloud/account", "/lukas/status", "/anthropic/conversations", "/attachments/1", "/cloud/facts", "/lukas/limits"]) {
     assert.equal((await phone().get(route)).status, 401, route);
@@ -827,4 +837,58 @@ test("the mail carries the code, in the language of the person", async () => {
   assert.match(mail, /Subject: =\?UTF-8\?Q\?123456_ist_dein_Code/);
   assert.match(mail, /To: <?anna@example\.com>?/);
   assert.throws(() => m.codeMail({ smtp: "http://x", from: "a@b.de" }));
+});
+
+test("a guest asks without signing in, once per device, and keeps the conversation", async () => {
+  const visitor = phone(), one = "iPhone" + "A".repeat(30), other = "iPhone" + "B".repeat(30);
+  assert.equal((await visitor.ask("POST", "/cloud/sign-in/guest", {})).status, 400);
+  assert.equal((await visitor.ask("POST", "/cloud/sign-in/guest", { device: "Script" + "A".repeat(30) })).status, 403, "Apple does not know this device");
+  devices.down = true;
+  assert.equal((await visitor.ask("POST", "/cloud/sign-in/guest", { device: one })).status, 502);
+  devices.down = false;
+  devices.bits.set(one, { bit0: false, bit1: true });
+  const { status, data } = await visitor.ask("POST", "/cloud/sign-in/guest", { device: one });
+  assert.equal(status, 200, JSON.stringify(data));
+  assert.deepEqual(devices.bits.get(one), { bit0: true, bit1: true }, "the second bit is not ours to change");
+  assert.ok(devices.calls.every((call) => call.address.startsWith("https://api.devicecheck.apple.com/v1/") && /^Bearer [\w-]+\.[\w-]+\.[\w-]+$/.test(call.authorization)));
+  const again = await visitor.ask("POST", "/cloud/sign-in/guest", { device: one });
+  assert.equal(again.status, 403);
+  assert.match(again.data.error, /Melde dich an/);
+
+  const guest = phone(data.token), chat = await guest.chat();
+  assert.deepEqual([(await guest.get("/cloud/account")).data.guest, (await guest.get("/cloud/account")).data.plan], [3, "free"]);
+  for (let i = 0; i < 3; i++) assert.equal((await guest.talk(chat, "Frage " + i)).status, 200);
+  const calls = provider.calls.length, over = await guest.talk(chat, "Noch eine");
+  assert.equal(over.status, 402);
+  assert.match(over.error, /Fragen ohne Anmeldung/);
+  assert.equal(provider.calls.length, calls, "no model is asked for it");
+  // Throwing the conversation away brings no question back.
+  const second = await guest.chat();
+  assert.equal((await guest.talk(second, "Und hier?")).status, 402);
+
+  assert.equal((await guest.ask("POST", "/cloud/sign-in/email", { email: "gastfrau@example.com" })).status, 204);
+  const signed = await guest.ask("POST", "/cloud/sign-in/code", { email: "gastfrau@example.com", code: codes.get("gastfrau@example.com") });
+  const known = phone(signed.data.token), account = (await known.get("/cloud/account")).data;
+  assert.deepEqual([account.guest, account.signIn], [null, ["email"]]);
+  assert.equal((await known.talk(chat, "Weiter")).status, 200, "the same conversation goes on");
+
+  // Guests leave half of the daily pot to people with an account.
+  const next = phone((await phone().ask("POST", "/cloud/sign-in/guest", { device: other })).data.token), talk = await next.chat();
+  const { rows: [{ spent }] } = await pool.query("SELECT coalesce(sum(micros),0)::float8/1e6 AS spent FROM charges WHERE plan='free' AND paid AND at>=date_trunc('day',now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'");
+  const usual = config.freeDailyUsd;
+  config.freeDailyUsd = spent * 1.5;
+  try {
+    assert.equal((await next.talk(talk, "Hallo")).status, 402);
+    assert.equal((await known.talk(chat, "Hallo")).status, 200);
+  } finally { config.freeDailyUsd = usual; }
+
+  // Nobody can come back to an account without a sign-in and without a session.
+  const lost = (await next.get("/cloud/account")).data.id;
+  await pool.query("UPDATE accounts SET created_at=now()-interval '2 days' WHERE id=ANY($1)", [[lost, account.id]]);
+  await m.sweep(pool);
+  assert.equal((await next.get("/cloud/account")).status, 200, "still in use");
+  await next.ask("POST", "/cloud/sign-out");
+  await known.ask("POST", "/cloud/sign-out");
+  await m.sweep(pool);
+  assert.deepEqual((await pool.query("SELECT id FROM accounts WHERE id=ANY($1)", [[lost, account.id]])).rows.map((row) => row.id), [account.id]);
 });

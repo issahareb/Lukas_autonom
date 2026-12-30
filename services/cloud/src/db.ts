@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   id uuid PRIMARY KEY, name text NOT NULL DEFAULT '', email text NOT NULL DEFAULT '',
   stopped_at timestamptz, stop_reason text NOT NULL DEFAULT '',
   session_start timestamptz, week_start timestamptz, created_at timestamptz NOT NULL DEFAULT now());
-ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS profile jsonb NOT NULL DEFAULT '{}', ADD COLUMN IF NOT EXISTS met_at timestamptz, ADD COLUMN IF NOT EXISTS guest_left int;
 CREATE TABLE IF NOT EXISTS identities (
   provider text NOT NULL CHECK (provider IN ('apple','google','email')), subject text NOT NULL,
   account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE, created_at timestamptz NOT NULL DEFAULT now(),
@@ -95,5 +95,8 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 export async function sweep(db: Db): Promise<void> {
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
+  // Without a sign-in and without a session there is no way back to an account.
+  await db.query(`DELETE FROM accounts a WHERE created_at<now()-interval '1 day'
+    AND NOT EXISTS (SELECT 1 FROM identities WHERE account_id=a.id) AND NOT EXISTS (SELECT 1 FROM sessions WHERE account_id=a.id)`);
   await db.query("DELETE FROM files WHERE message_id IS NULL AND created_at<now()-interval '1 day'");
 }

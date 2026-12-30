@@ -23,7 +23,7 @@ export type SignedIn = { token: string; account: string; created: boolean };
 export type Outcome = SignedIn | { confirm: string; ticket: string };
 /** The person can do something about it. Everything else is an error of ours. */
 export class Refused extends Error {
-  constructor(readonly reason: "expired" | "invalid" | "tooMany" | "address" | "mail" | "invite", readonly status = 400) { super(reason); }
+  constructor(readonly reason: "expired" | "invalid" | "tooMany" | "address" | "mail" | "invite" | "guest" | "device", readonly status = 400) { super(reason); }
 }
 
 const APPLE = "https://appleid.apple.com";
@@ -102,9 +102,10 @@ export class Identity {
     return inTransaction(this.pool, (client) => this.attach(client, person, loose));
   }
 
-  /** An account that nobody has signed in to yet, for an invitation. Whoever holds the session has it. */
-  async open(client: Db): Promise<SignedIn> {
+  /** An account that nobody has signed in to yet, for an invitation or a guest. Whoever holds the session has it. */
+  async open(client: Db, questions?: number): Promise<SignedIn> {
     const account = await this.row(client, "", "");
+    if (questions !== undefined) await client.query("UPDATE accounts SET guest_left=$2 WHERE id=$1", [account, questions]);
     return { token: await this.session(client, account), account, created: true };
   }
   private async row(client: Db, name: string, email: string): Promise<string> {
@@ -134,7 +135,7 @@ export class Identity {
     const own = loose && loose !== account && (await client.query("SELECT 1 FROM accounts a WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM identities WHERE account_id=a.id) FOR UPDATE", [loose])).rowCount ? loose : undefined;
     if (!account && own) {
       account = own;
-      await client.query("UPDATE accounts SET name=CASE WHEN name='' THEN $2 ELSE name END, email=$3 WHERE id=$1", [account, person.name, person.email]);
+      await client.query("UPDATE accounts SET name=CASE WHEN name='' THEN $2 ELSE name END, email=$3, guest_left=NULL WHERE id=$1", [account, person.name, person.email]);
     } else if (!account) account = await this.row(client, person.name, person.email);
     else if (own) await carry(client, own, account);
     else if (person.name) await client.query("UPDATE accounts SET name=$2 WHERE id=$1 AND name=''", [account, person.name]);

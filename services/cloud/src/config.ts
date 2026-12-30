@@ -26,6 +26,8 @@ export type Config = {
   grants: ReadonlyMap<string, PlanName>;
   /** Who may invite others: proven addresses. */
   owners: ReadonlySet<string>;
+  /** Questions without signing in, once per device. Needs the Apple key, with DeviceCheck switched on for it. */
+  guests?: { questions: number; address: string };
   /** For demanding tasks of the paid plans. The first one whose provider is connected answers. */
   premiumModels: string[];
   braveKey?: string;
@@ -56,6 +58,9 @@ export function readConfig(env: Env = process.env): Config {
 
   const daily = Number(text("LUKAS_CLOUD_FREE_DAILY_USD") ?? 5);
   if (!Number.isFinite(daily) || daily < 0) throw Error("LUKAS_CLOUD_FREE_DAILY_USD must be an amount in USD");
+  const questions = Number(text("LUKAS_CLOUD_GUEST_QUESTIONS") ?? 0);
+  if (!Number.isInteger(questions) || questions < 0 || questions > 100) throw Error("LUKAS_CLOUD_GUEST_QUESTIONS must be a number from 0 to 100");
+  if (questions && !apple) throw Error("LUKAS_CLOUD_GUEST_QUESTIONS needs LUKAS_CLOUD_APPLE_KEY: Apple says whether a device has had its questions");
   const grants = new Map<string, PlanName>();
   for (const entry of (text("LUKAS_CLOUD_GRANTS") ?? "").split(",").filter((part) => part.trim())) {
     const [address, plan] = entry.split("=").map((part) => part.trim().toLowerCase());
@@ -69,6 +74,7 @@ export function readConfig(env: Env = process.env): Config {
     port: Number(text("PORT") ?? 8080), databaseUrl: need("DATABASE_URL"), app: need("LUKAS_CLOUD_APP"),
     // Hosting panels often store a multi-line key with "\n" written out.
     ...(apple ? { apple: { team: apple[0], keyId: apple[1], key: apple[2].replaceAll("\\n", "\n") } } : {}),
+    ...(questions ? { guests: { questions, address: (text("LUKAS_CLOUD_DEVICECHECK_URL") ?? "https://api.devicecheck.apple.com").replace(/\/$/, "") } } : {}),
     ...(google ? { google: { client: google } } : {}),
     ...(mail ? { mail: { smtp: mail[0], from: mail[1] } } : {}),
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",

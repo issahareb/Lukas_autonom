@@ -89,8 +89,8 @@ export class Chats {
     this.turns.set(conversation, turn);
     const release = () => { this.turns.delete(conversation); done(); };
     try {
-      const own = await this.pool.query<{ title: string; stopped: boolean; name: string; profile: Profile }>(
-        "SELECT c.title, a.stopped_at IS NOT NULL AS stopped, a.name, a.profile FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2", [conversation, account]);
+      const own = await this.pool.query<{ title: string; stopped: boolean; name: string; profile: Profile; guest: number | null }>(
+        "SELECT a.guest_left AS guest, c.title, a.stopped_at IS NOT NULL AS stopped, a.name, a.profile FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2", [conversation, account]);
       if (!own.rowCount) throw new Declined(404, say.notFound);
       if (own.rows[0].stopped) throw new Declined(409, say.stopped);
       const state = await standing(this.pool, account, this.config.grants, true), free = state.plan.name === "free";
@@ -99,9 +99,13 @@ export class Chats {
         const week = state.week.leftPercent <= 0;
         throw new Declined(402, (week ? say.weekUsed : say.sessionUsed)((week ? state.week : state.session).resetsAt, question.zone, free));
       }
-      const potEmpty = free && await freePotEmpty(this.pool, this.config.freeDailyUsd);
+      const guest = free && own.rows[0].guest !== null;
+      if (guest && own.rows[0].guest! <= 0) throw new Declined(402, say.guestUsed);
+      // Guests may only use the first half, so that people with an account never go short because of them.
+      const potEmpty = free && await freePotEmpty(this.pool, this.config.freeDailyUsd / (guest ? 2 : 1));
       if (potEmpty && !fastServers().some((server) => server.models.length && !server.resting)) throw new Declined(402, say.freePot);
       const saved = await this.save(question, text, own.rows[0].title);
+      if (guest) await this.pool.query("UPDATE accounts SET guest_left=guest_left-1 WHERE id=$1 AND guest_left>0", [account]);
       send({ savedMessageId: saved });
       return this.answer(turn, question, text, own.rows[0], state.plan, state.leftMicros, potEmpty, send)
         .catch((error) => {
