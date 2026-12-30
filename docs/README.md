@@ -73,6 +73,7 @@ The detailed English guides include translated historical reports. For current d
 | [PHONE-NOTES.md](PHONE-NOTES.md) | Call notes and the call dashboard |
 | [browser-without-vps.md](browser-without-vps.md) | Browser service without a VPS |
 | [web-search.md](web-search.md) | Web search: order, costs, searching with Google |
+| [free-tokens.md](free-tokens.md) | Free OpenAI tokens for tests and public texts, separate from everything private |
 | [dashboard-inputs.md](dashboard-inputs.md) | Dashboard: reliable navigation and input |
 | [website-activity.md](website-activity.md) | Website activity |
 | [higgsfield-production-system.md](higgsfield-production-system.md) | Media production with Higgsfield |

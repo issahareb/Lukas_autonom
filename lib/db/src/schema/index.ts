@@ -29,3 +29,4 @@ export * from "./home-metrics";
 export * from "./personal-plugins";
 export * from "./work-budget";
 export * from "./wallet";
+export * from "./free-tokens";

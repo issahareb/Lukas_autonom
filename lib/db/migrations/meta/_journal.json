@@ -351,6 +351,13 @@
       "when": 1797991200000,
       "tag": "0049_notice_questions_and_websites",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797994800000,
+      "tag": "0050_free_tokens",
+      "breakpoints": true
     }
   ]
 }
