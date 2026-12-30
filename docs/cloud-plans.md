@@ -68,6 +68,21 @@ In Pro and Max, demanding tasks go to a premium model: Claude Opus 5.6, or GPT-6
 is connected. Such an answer costs between 4 and 33 US cents instead of 2, an estimate from list prices. With
 less than 0.20 USD left for demanding work, the strongest normal model answers instead.
 
+### Who does what
+
+The small model prepares a demanding task and looks everything up, the strong one thinks, decides and writes. A
+calculation with list prices, for an assumed number of rounds and page lengths, not a measurement:
+
+| Task | Strong model alone | With helpers |
+| --- | --- | --- |
+| Research and an answer, Claude Opus 5.6 | 0.275 USD | 0.133 USD |
+| The same with 20 lookups | 0.853 USD | 0.154 USD |
+| Research and an answer, GPT-6.2 Sol | 0.137 USD | 0.071 USD |
+| The same with 20 lookups | 0.426 USD | 0.085 USD |
+
+The preparation itself costs about 0.4 US cents. When there is nothing to look up, it says so in one word and the
+strong model starts right away.
+
 ## Work at fixed times
 
 Jobs take their money from the month of the plan, at most 3 USD of it in Pro and 6 USD in Max. The most a plan
@@ -89,6 +104,11 @@ An invitation gives somebody a paid plan for some days, 30 unless the owner says
 a month that its days are, but at least 35 percent, so that somebody can really try it. Seven days of Pro
 therefore cost at most 4.06 USD with the reserve and 30 days at most 11.60 USD, usually far less. Whoever pays
 afterwards starts a full month. At most 25 invitations can be open or in use at the same time.
+
+Two settings make this an exact budget, for example for a group of testers. `LUKAS_CLOUD_INVITE_USD=20` gives every
+new invitation 20 USD, also when its plan would hold less. `LUKAS_CLOUD_INVITES_USD=100` is what
+all invitations of 31 days may cost together: five codes, and the sixth is refused. A code that nobody used gives its
+amount back, a used one does not. The owner sees in the app what each invitation has cost.
 
 ## Phone calls
 

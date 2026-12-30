@@ -17,6 +17,18 @@ The kind of task sets the base: 0 for a short conversation, 1 for a question or 
 
 The menu beside the chat input shows the result under "Last used", for example "Question about your data: a small model is enough". The rules are in `lib/lukas-core/src/model/task-demand.ts`, the 67 example sentences they are checked with in `artifacts/api-server/scripts/check-task-demand.mjs`. They are rules for words, not a proof of quality. A model chosen by hand in the chat always wins.
 
+### Small models look things up, the strong one decides
+
+Most of the words in a big task are searching, reading and sorting. Lukas gives them to helpers. On your own server
+the researcher works with the "fast" model unless you choose another one for it. Lukas gets the findings with
+their sources and decides himself.
+
+In [Lukas with an account](../services/cloud/README.md) this is a fixed order for every demanding task: the small
+model reads the conversation and looks up what is needed, the strong model starts with that material, and what is
+still missing it gives to at most three helpers side by side. The strong model has no web search of its own there, so
+it never pays for reading pages. The preparation contains findings and no solution. The rules are in
+`services/cloud/src/helpers.ts`, the calculated savings in [Plans and prices](cloud-plans.md#who-does-what).
+
 ### Own servers for the small tasks
 
 Under **Settings → Own servers for quick answers** you add the address of a server with Ollama, vLLM, llama.cpp or LM Studio, and a key if it needs one. The host can do the same with `LUKAS_FAST_SERVERS`. See [Local and open models](local-models.md) for the setup.

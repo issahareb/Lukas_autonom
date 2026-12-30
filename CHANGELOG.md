@@ -8,6 +8,22 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 
 ### Added
 
+- **A new way around the app and the dashboard on the phone.** Home on the left (a second tap leads to the start
+  page), goals in the middle, all tools on the right: studio, notifications, agents, editor and more. The side bar
+  holds the chats, the search and the settings. A chat in which Lukas works pulses, an unread answer has a dot.
+- **Goals with a rhythm.** Lukas or an agent of yours keeps working on a goal, every day or every week, and reports
+  what is new. Create them on the page *Goals*, with `/goal` or in plain words in the chat.
+- **Your own agents and groups.** Give an agent a name, a task, a colour and what it may do. In a group several of
+  them talk about your question, and Lukas joins in.
+- **Commands with "/"** in the chat of the app and the dashboard.
+- **Messages can wait.** Write on while Lukas works: the message goes out by itself after his answer, or with *Send
+  now* right into the running one. It never counts as a yes to something he asked in the meantime.
+- **Kling, Runway, Recraft and fal as plugins**, sorted under photo and video. The studio offers them with one button
+  when nothing is connected yet.
+- **Lukas' brain is sharp at every distance.** Cells, threads and their edges are calculated for every pixel, like
+  vector graphics, and no longer burn out to white. One can come closer without an end: inside a cell there is always
+  a finer pattern.
+- **Memories as a list under the brain** in the iPhone app, sorted by kind.
 - **Lukas' colour is yours to choose**, in the dashboard under *Settings* and in the iPhone app: eight colours or
   any of your own. His eyes, his mouth, his light and the accents take it on, on every device. Colours too dark
   for his face are lightened. In the hosted Lukas the choice stays on the iPhone.
@@ -20,11 +36,17 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 - **Getting to know each other** in Lukas with an account: name, birthday if you like, private or
   company. He reads the company's website and takes over what ChatGPT, Claude or Gemini already knew,
   and remembers only what you confirm. See [Lukas with an account](services/cloud/README.md).
+- **News by e-mail** for Lukas with an account, if you run it: Lukas asks at a good moment, the mailbox confirms,
+  one tap ends it. The owner writes the letters in the app. Works with Resend or any other SMTP service, and stays off
+  until you set it up. See [News by e-mail](services/cloud/README.md#news-by-e-mail).
 - **Invitations** for Lukas with an account: a protected code opens a new, empty Lukas with Pro for
   30 days.
 - **A few questions without an account** in Lukas with accounts, once per device. The conversation goes on
   after signing in.
 - **Premium models in Pro and Max** for demanding tasks. Free now has a daily and a weekly share.
+- **Small models prepare, the strong one decides** in Lukas with an account. By calculation, a demanding task with
+  research costs a half to a fifth. See [Plans and prices](docs/cloud-plans.md).
+- **A budget for invitations**: an amount for each one and one for all together.
 - **Work at fixed times** in Lukas with an account, from Pro: "Send me the industry news every morning at seven."
   Jobs are planned in the chat, run on the server and have their own part of the week.
 - **Dependable web search with the key you already have.** With an OpenAI or a Claude key Lukas
@@ -37,6 +59,10 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 
 ### Changed
 
+- **A tidier inbox.** Daily reports are one short card, notifications are grouped by day, and one button marks
+  everything as read.
+- Lukas' face in the app turns without being cut off, blinks like a living being and answers a tap in many ways.
+- The researcher among the helpers uses the small model, Lukas decides with what it found.
 - The first start of the iPhone app is an experience of its own, pages slide side by side, and
   answers appear evenly instead of in bursts.
 - **Lukas is ice blue instead of lime**, in the app, the dashboard and the company version. His
