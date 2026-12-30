@@ -37,8 +37,8 @@ His colour can be chosen. `LukasKit/Sources/LukasKit/Accent.swift` calculates ev
 sums as the dashboard (`artifacts/lukas-ui/src/lib/accent.ts`); both are held to one list of results.
 
 The head is a 3D model. `node apps/ios/scripts/head.mjs` builds it from the face of the dashboard,
-together with its still pictures. `--preview <folder>` only draws it. The app icon is his face on
-black glass from edge to edge; `node apps/ios/scripts/icon.mjs` calculates it for the light, dark and tinted home screen.
+together with its still pictures. `--preview <folder>` only draws it. The app icon is the logo
+from `docs/assets/logo`; `node apps/ios/scripts/icon.mjs` draws it for the light, dark and tinted home screen and for the dashboard.
 
 ## Connect
 
