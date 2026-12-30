@@ -227,6 +227,8 @@ final class DemoTests: XCTestCase {
 
     /// Apple's own check: contrast, text sizes, touch areas and labels.
     func testAccessibility() throws {
+        // One run names everything there is to fix, not only the first thing.
+        continueAfterFailure = true
         print("graphics: \(MTLCreateSystemDefaultDevice()?.name ?? "none, the head is shown as a picture")")
         _ = find(app.buttons["demo"])
         Thread.sleep(forTimeInterval: 1.5)
