@@ -182,10 +182,13 @@ async function book(id: string, micros: number, basis: string): Promise<void> {
   );
 }
 
-/** Hold the highest plausible price. Undefined means that the budget does not cover it. */
-export async function reserveWork(route: { provider: string; model: string }, inputTokens: number, outputTokens: number): Promise<WorkCharge | undefined> {
+/** Hold the highest plausible price, `feesUsd` for provider tools included. Undefined means that the budget does not cover it. */
+export async function reserveWork(route: { provider: string; model: string }, inputTokens: number, outputTokens: number, feesUsd = 0): Promise<WorkCharge | undefined> {
   if (![inputTokens, outputTokens].every(n => Number.isSafeInteger(n) && n >= 0)) return;
-  const held = await hold(route, rates => upperBound(inputTokens, outputTokens, rateFor(route, rates).rate));
+  const held = await hold(route, rates => {
+    const tokens = upperBound(inputTokens, outputTokens, rateFor(route, rates).rate);
+    return tokens === null ? null : tokens + Math.ceil(feesUsd * MICROS);
+  });
   if (!held) return;
   return {
     id: held.id, heldMicros: held.micros,

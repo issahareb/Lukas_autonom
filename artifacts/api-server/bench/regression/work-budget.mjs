@@ -136,6 +136,12 @@ if (!process.argv[2]) {
     await twice.settle({ usage: { eingabe: 1, ausgabe: 1, cacheLesen: null, cacheSchreiben: null }, failed: false, unreached: false });
     await twice.settle({ failed: true, unreached: true });
     assert.equal((await last()).charged, 110, "The first known outcome wins");
+    const plain = await reserveWork({ provider: "local", model: "fixture" }, 100, 100);
+    await plain.settle({ failed: true, unreached: true });
+    const search = await reserveWork({ provider: "local", model: "fixture" }, 100, 100, 0.03);
+    assert.equal(search.heldMicros, plain.heldMicros + 30_000, "The fee of a provider tool is held with the tokens");
+    await search.settle({ usage: { eingabe: 1, ausgabe: 1, cacheLesen: null, cacheSchreiben: null }, reportedUsd: 0.0101, failed: false, unreached: false });
+    assert.equal((await last()).charged, 10_100, "and booked as one amount");
     const sums = await workBudget();
     const [{ total }] = await rows("SELECT sum(coalesce(charged_microusd, held_microusd))::int total FROM lukas_work_charges");
     assert.equal(sums.monthMicros, total);
