@@ -19,6 +19,7 @@ struct Composer: View {
     @State private var takesPhoto = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var tooLarge = false
+    @State private var button = CGRect.zero
     @FocusState private var hasFocus: Bool
 
     var body: some View {
@@ -66,17 +67,28 @@ struct Composer: View {
         .accessibilityLabel(t("Attach a file", "Datei anhängen"))
     }
 
+    /// Nothing to send: the same button starts a conversation by voice.
+    private var talks: Bool { app.speaks && !chat.isBusy && !chat.canSend && chat.pending.isEmpty && !chat.isUploading }
+
+    private func press() {
+        if chat.isBusy { return chat.stop() }
+        hasFocus = false
+        if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+    }
+
     private var send: some View {
-        Button { if chat.isBusy { chat.stop() } else { hasFocus = false; withAnimation(.smooth(duration: 0.4)) { chat.send() } } } label: {
-            Image(systemName: chat.isBusy ? "stop.fill" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
+        Button(action: press) {
+            Image(systemName: chat.isBusy ? "stop.fill" : talks ? "waveform" : "arrow.up").font(.headline.weight(.bold)).contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(Color.onAction).frame(width: 40, height: 40)
                 .background(Color.action, in: .circle).padding(2)
         }
-        .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend)
-        .opacity(chat.isBusy || chat.canSend ? 1 : 0.4).scaleEffect(chat.isBusy || chat.canSend ? 1 : 0.88)
-        .animation(.bouncy(duration: 0.35), value: chat.isBusy || chat.canSend)
+        .buttonStyle(.plain).disabled(!chat.isBusy && !chat.canSend && !talks)
+        .opacity(chat.isBusy || chat.canSend || talks ? 1 : 0.4).scaleEffect(chat.isBusy || chat.canSend || talks ? 1 : 0.88)
+        .animation(.bouncy(duration: 0.35), value: chat.isBusy || chat.canSend || talks)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { button = $0 }
         .sensoryFeedback(.impact(weight: .light), trigger: chat.turn?.question) { _, now in now != nil }
-        .accessibilityLabel(chat.isBusy ? t("Stop", "Stopp") : t("Send", "Senden")).accessibilityIdentifier("send")
+        .accessibilityLabel(chat.isBusy ? t("Stop", "Stopp") : talks ? t("Talk to Lukas", "Mit Lukas sprechen") : t("Send", "Senden"))
+        .accessibilityIdentifier(talks ? "voice" : "send")
     }
 
     /// Closed only a small sign, open with the names of what was chosen.

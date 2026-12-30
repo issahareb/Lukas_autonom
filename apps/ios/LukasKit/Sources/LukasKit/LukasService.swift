@@ -43,4 +43,8 @@ public protocol LukasService: Sendable {
     func upload(_ files: [FileToSend], to conversation: Int) async throws -> [ChatFile]
     func removeAttachment(_ id: Int) async throws
     func content(of attachment: ChatFile) async throws -> Data
+
+    /// Answers the phone's half of a voice connection with the other half.
+    func openVoice(_ sdp: String) async throws -> VoiceConnection
+    func closeVoice(_ connection: VoiceConnection) async
 }

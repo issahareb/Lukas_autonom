@@ -43,12 +43,13 @@ struct RootView: View {
         @Bindable var app = app
         ZStack {
             Color.paper.ignoresSafeArea()
-            if app.service != nil { Pages().accessibilityHidden(app.isArriving || app.brain.entry != nil).transition(.opacity) }
+            if app.service != nil { Pages().accessibilityHidden(app.isArriving || app.brain.entry != nil || app.voice != nil).transition(.opacity) }
             if app.service == nil || !hasLanded {
                 WelcomeStage { app.isArriving = false; withAnimation(.easeOut(duration: 0.25)) { hasLanded = true } }.transition(.opacity)
             }
             WelcomePanel(isOnStage: !hasLanded)
             if let entry = app.brain.entry { BrainPage(entry: entry) }
+            if let place = app.voice { VoicePage(origin: place) }
             FingerWatch().frame(width: 0, height: 0)
         }
         .animation(.smooth(duration: 0.5), value: app.service == nil)

@@ -37,6 +37,16 @@ struct LiveServer {
         await #expect(throws: LukasError.self) { try await lukas.enter(balance: -1, for: "openai") }
     }
 
+    /// This server has no voice model. The app must hear that from it and not wait.
+    @Test func aServerWithoutAVoiceSaysSo() async throws {
+        let lukas = try lukas()
+        await #expect(throws: LukasError.self) { try await lukas.openVoice("nonsense") }
+        let error = await #expect(throws: LukasError.self) { try await lukas.openVoice("v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n") }
+        guard case .server(status: 502, message: let message?) = error else { Issue.record("\(String(describing: error))"); return }
+        #expect(!message.isEmpty)
+        await lukas.closeVoice(VoiceConnection(sdp: "", sessionId: "unknown", closeToken: String(repeating: "a", count: 64)))
+    }
+
     @Test func aConversationFromStartToDeletion() async throws {
         let lukas = try lukas()
         let chat = ChatModel(service: lukas, language: "de")

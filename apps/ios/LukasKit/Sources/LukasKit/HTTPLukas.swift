@@ -114,6 +114,20 @@ public final class HTTPLukas: LukasService {
         } + (overview.server ?? []).map { AIProvider(id: $0.id, name: $0.name, own: true) }
     }
 
+    public func openVoice(_ sdp: String) async throws -> VoiceConnection {
+        try ServerLine.decoded(VoiceConnection.self, await call("POST", "/lukas/live-session", body: ["sdp": sdp]))
+    }
+
+    public func closeVoice(_ connection: VoiceConnection) async {
+        // An unanswered end is tried again. Otherwise the session runs until the server's own limit.
+        for wait in [0, 2, 5] {
+            try? await Task.sleep(for: .seconds(wait))
+            do { _ = try await call("POST", "/lukas/live-session/\(connection.sessionId)/close", body: ["closeToken": connection.closeToken]); return }
+            catch LukasError.server(status: 404, message: _) { return }
+            catch {}
+        }
+    }
+
     public func models() async throws -> [ModelProvider] {
         struct Catalog: Decodable {
             struct Model: Decodable { var id: String; var name: String; var denken: [String]?; var ohneWerkzeuge: Bool? }

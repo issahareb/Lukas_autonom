@@ -42,6 +42,12 @@ to edge; `node apps/ios/scripts/icon.mjs` calculates it for the light, dark and 
 In the dashboard open *Settings → iPhone app* and scan the code, or type in the address and
 the access code (`LUKAS_API_TOKEN`). Outside a private network the app accepts only `https`.
 
+## Talking
+
+The window for talking uses the same connection as the dashboard, `gpt-live-1` with the OpenAI key of your
+server, at list price 0.05 USD a minute. `Lukas/Voice/Voice.html` holds the WebRTC part, because WebKit already
+has it: no further library in the app. An account has no voice yet, see [plans and prices](../../docs/cloud-plans.md).
+
 ## Accounts
 
 The build setting `LUKAS_CLOUD` holds the host of the hosted Lukas, for example `lukas.example.com`. It
@@ -61,6 +67,8 @@ under every purchase.
   Files you pick under *Files* are sent as they are.
 - Requests go only to the server you chose. Signing in with Google also asks Google. Which AI providers the server uses is shown before the first
   message. When one is added, the app asks again.
+- While you talk with Lukas, the sound goes directly between the phone and the voice service of your server
+  (WebRTC). The app records nothing. The conversation ends when you close the window or leave the app.
 - Background checks ask your server how many items are waiting. iOS decides when. The
   notification does not say what it is about.
 

@@ -56,6 +56,8 @@ final class AppState {
     /// The last word after an account was deleted.
     var farewell: String?
     var tab: Tab = .chat
+    /// Somebody talks with Lukas. The window grows from this place.
+    var voice: CGPoint?
     /// Address and code from a scanned or opened link, waiting for a look and a tap.
     var pairing: Pairing?
     var isConnecting = false
@@ -71,6 +73,8 @@ final class AppState {
     var choice = ModelChoice() { didSet { chat?.choice = choice; defaults.set(try? JSONEncoder().encode(choice), forKey: "choice") } }
     /// The hosted Lukas chooses by plan.
     var choosesModel: Bool { !isHosted }
+    /// The hosted Lukas has no voice yet: a minute costs far more than a question (docs/cloud-plans.md).
+    var speaks: Bool { !isHosted && !isSignedOut }
 
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }

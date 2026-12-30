@@ -10,6 +10,9 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 
 - **Lukas' brain in the iPhone app.** A tap on it flies through his face into his head. Every cell
   can be turned, searched and opened, and connections light up while he thinks.
+- **Talking with Lukas in the iPhone app.** The button in the empty message bar opens a window of its own:
+  Lukas moves his mouth, one light follows his voice and another yours. Needs an OpenAI key on your server,
+  like the voice chat in the dashboard.
 - **Model and thinking depth in the iPhone app**, in the message bar like in the dashboard.
 - **Getting to know each other** in Lukas with an account: name, birthday if you like, private or
   company. He reads the company's website and takes over what ChatGPT, Claude or Gemini already knew,

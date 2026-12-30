@@ -289,6 +289,7 @@
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone lets you talk to Lukas. The sound goes straight to the voice service your server uses.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -320,6 +321,7 @@
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The microphone lets you talk to Lukas. The sound goes straight to the voice service your server uses.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

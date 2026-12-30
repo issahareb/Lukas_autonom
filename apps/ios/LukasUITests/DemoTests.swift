@@ -112,6 +112,28 @@ final class DemoTests: XCTestCase {
         keep("49-back")
     }
 
+    /// Talking: out of the button, a few sentences, and back into the chat.
+    func testVoice() {
+        enterDemo()
+        find(app.buttons["voice"]).tap()
+        snap("60-voice-opens")
+        _ = find(app.staticTexts["voice-state"])
+        snap("61-voice")
+        // The last sentence stays, the others pass by.
+        _ = find(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", t("ten to three", "zehn vor drei"))).firstMatch, 60)
+        keep("62-voice-end")
+        app.buttons["mute"].tap()
+        app.buttons["end-voice"].tap()
+        let voice = find(app.buttons["voice"])
+        let back = Date.now.addingTimeInterval(15)
+        while !voice.isHittable, Date.now < back { Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertTrue(voice.isHittable, "the way out ends in the chat")
+        XCTAssertFalse(app.buttons["end-voice"].exists)
+        // With text the same button sends.
+        ask(t("Hello", "Hallo"))
+        _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch, 30)
+    }
+
     func testAnswerWithSourcesAndTable() {
         enterDemo()
         keep("01-empty-chat")

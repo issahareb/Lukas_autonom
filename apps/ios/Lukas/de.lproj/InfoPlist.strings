@@ -2,3 +2,4 @@
 "NSCameraUsageDescription" = "Mit der Kamera machst du Fotos für den Chat und scannst den Code aus deinem Dashboard.";
 "NSFaceIDUsageDescription" = "Face ID öffnet die App und bestätigt heikle Freigaben.";
 "NSLocalNetworkUsageDescription" = "Die App verbindet sich mit deinem Lukas, wenn er in deinem Heimnetz läuft.";
+"NSMicrophoneUsageDescription" = "Mit dem Mikrofon sprichst du mit Lukas. Der Ton geht direkt an den Sprachdienst, den dein Server benutzt.";

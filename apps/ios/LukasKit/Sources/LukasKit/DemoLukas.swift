@@ -69,6 +69,9 @@ public actor DemoLukas: LukasService {
     }
     public func brain() async throws -> Brain { Brain.demo(german: german) }
     public func providers() async throws -> [AIProvider] { [] }
+    /// The demo has no server. What is said there comes from `DemoVoice`.
+    public func openVoice(_ sdp: String) async throws -> VoiceConnection { VoiceConnection(sdp: "", sessionId: "demo", closeToken: "") }
+    public func closeVoice(_ connection: VoiceConnection) async {}
     public func models() async throws -> [ModelProvider] {
         [ModelProvider(id: "demo", name: "Demo", models: [
             .init(id: "demo:small", name: t("Schnelles Modell", "Fast model"), depths: []),

@@ -11,6 +11,8 @@ struct HeadView: View {
     var expression: FaceExpression = .neutral
     var thinks = false
     var plays = false
+    /// The conversation he moves his mouth to.
+    var voice: VoiceModel?
     @State private var model: HeadModel?
     @State private var isDrawn = false
     @Environment(\.accessibilityReduceMotion) private var still
@@ -22,7 +24,7 @@ struct HeadView: View {
                 Image(uiImage: UIImage(named: "Head-\(expression.rawValue)") ?? UIImage()).resizable()
             }
             if let model {
-                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, still: still) { isDrawn = true }
+                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still) { isDrawn = true }
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -129,16 +131,19 @@ private struct HeadScene: UIViewRepresentable {
     let expression: FaceExpression
     let thinks: Bool
     let plays: Bool
+    let voice: VoiceModel?
     let still: Bool
     let drawn: () -> Void
 
     func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
     func makeUIView(context: Context) -> SCNView {
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
+        context.coordinator.talk(voice)
         return context.coordinator.view
     }
     func updateUIView(_ view: SCNView, context: Context) {
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still)
+        context.coordinator.talk(voice)
     }
     static func dismantleUIView(_ view: SCNView, coordinator: HeadPlayer) { coordinator.stop() }
 }
@@ -154,6 +159,8 @@ private struct HeadScene: UIViewRepresentable {
     private var expression = FaceExpression.neutral
     private var thinks = false
     private var life: Task<Void, Never>?
+    private var speech: Task<Void, Never>?
+    private var voice: VoiceModel?
     private var reaction: Task<Void, Never>?
     private var isHeld = false
     private var still = false
@@ -209,6 +216,7 @@ private struct HeadScene: UIViewRepresentable {
 
     func stop() {
         life?.cancel()
+        speech?.cancel()
         reaction?.cancel()
     }
 
@@ -228,6 +236,41 @@ private struct HeadScene: UIViewRepresentable {
     private func setEyes(_ eyes: (left: Double, right: Double)) {
         self.eyes.left?.scale.y = Float(eyes.left)
         self.eyes.right?.scale.y = Float(eyes.right)
+    }
+
+    // MARK: Speech
+
+    func talk(_ voice: VoiceModel?) {
+        guard self.voice !== voice else { return }
+        self.voice = voice
+        speech?.cancel()
+        speech = nil
+        if let voice { speech = Task { [weak self] in await self?.speak(voice) } }
+    }
+
+    /// The mouth opens with the loudness, the head goes along a little.
+    private func speak(_ voice: VoiceModel) async {
+        // His laughing mouth is a filled shape, so it can open and close.
+        guard let mouth = face?.childNode(withName: "Mouth_happy", recursively: true) else { return }
+        let box = mouth.boundingBox, middle = (box.min.y + box.max.y) / 2, rest = mouth.position.y
+        var open = 0.0, lift = 0.0, drawn = -1.0
+        func form(_ size: Double, _ lift: Double) {
+            mouth.scale.y = Float(size)
+            mouth.position.y = rest + middle * Float(1 - size)
+            if !still { head.position.y = Float(lift) }
+        }
+        while !Task.isCancelled, !voice.isOver {
+            try? await Task.sleep(for: .milliseconds(33))
+            let loud = voice.his
+            open += (loud - open) * (loud > open ? 0.6 : 0.35)
+            lift += (loud - lift) * 0.14
+            let now = open + lift
+            // Nothing new, nothing to draw.
+            guard abs(now - drawn) > 0.006 else { continue }
+            drawn = now
+            animate(0.05) { form(0.3 + 1.05 * open, 1.5 * lift) }
+        }
+        animate(0.25) { form(1, 0) }
     }
 
     private func blink() async {
