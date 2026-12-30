@@ -10,6 +10,8 @@ for name in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 APPLE_TEAM_ID BUILD_NUMBER; do
   [ -n "${!name:-}" ] || { echo "$name is missing. See apps/ios/store/README.md."; exit 1; }
 done
 cd "$(dirname "$0")/../../.."
+python3 apps/ios/scripts/check-store.py --upload "${LUKAS_LISTING:?Select cloud or self-hosted}" --cloud "${LUKAS_CLOUD:-}"
+node apps/ios/scripts/store-texts.mjs
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 (umask 077 && printf '%s\n' "$ASC_KEY_P8" >"$work/key.p8")

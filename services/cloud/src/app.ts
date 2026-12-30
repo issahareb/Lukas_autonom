@@ -11,7 +11,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import multer from "multer";
 import type pg from "pg";
-import { providerAvailable } from "@workspace/lukas-core/model/model-router";
+import { allowed, recipients, scope } from "./permission";
 import { logger } from "@workspace/lukas-core/logger";
 import { positiveId } from "../../../artifacts/api-server/src/lib/attachment-content";
 import { clientIp, createRateLimiter } from "../../../artifacts/api-server/src/lib/client-ip";
@@ -32,7 +32,7 @@ import { remember, type Outside } from "./tools";
 type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; computers?: Computers };
 type Signed = Request & { account: string; token: string };
 const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
-const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" } as const;
+
 
 const language = (req: Request) => languageOf(req.headers["accept-language"]);
 const bearer = (req: Request) => /^Bearer (\S{1,100})$/.exec(req.headers.authorization ?? "")?.[1];
@@ -45,6 +45,7 @@ function zoneOf(req: Request): string {
 
 export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config) }: Parts): express.Express {
   const invites = new Invites(pool, identity, config.owners);
+  if (config.store) recipients(config);
   const app = express(), limited = createRateLimiter();
   app.disable("x-powered-by");
   const say = (req: Request) => texts(language(req));
@@ -63,7 +64,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   // --- Without an account ---------------------------------------------------------------------
   app.get("/api/cloud", (_req, res) => {
     res.json({
-      service: "lukas-cloud",
+      service: "lukas-cloud", ...(config.store ? { storePolicy: 1 } : {}),
       signIn: { apple: !!config.apple, google: config.google?.client ?? null, email: !!config.mail, invite: config.owners.size > 0, guest: config.guests?.questions ?? 0 },
       plans: Object.values(PLANS).map((plan) => ({
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
@@ -90,6 +91,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   };
   app.post("/api/cloud/sign-in/apple", entry, async (req, res) => enter(req, res, await identity.apple(req.body ?? {}, await loose(req))));
   app.post("/api/cloud/sign-in/google", entry, async (req, res) => enter(req, res, await identity.google(req.body ?? {}, await loose(req))));
+  app.use(["/api/cloud/sign-in/invite", "/api/cloud/invite", "/api/cloud/invites"], (req, _res, next) => next(config.store || !config.owners.size ? missing(req) : undefined));
   const invitation = limit(10, 10 * MINUTE, "invitation");
   app.post("/api/cloud/sign-in/invite", invitation, async (req, res) => enter(req, res, await invites.enter(req.body?.code)));
   app.post("/api/cloud/sign-in/guest", limit(10, 60 * MINUTE, "guest"), async (req, res) => enter(req, res, await guests.enter(req.body?.device)));
@@ -106,13 +108,28 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   });
   const who = (req: Request) => (req as Signed).account;
 
+  const approvalRequired = (req: Request) => new Declined(409, language(req) === "de" ? "Bitte prüfe die KI-Freigabe unter Lukas." : "Check AI permission under Lukas.");
+  app.put("/api/cloud/permission", async (req, res) => {
+    if (!config.store) throw missing(req);
+    const ids: unknown = req.body?.providers;
+    const expected = scope(config);
+    if (!Array.isArray(ids) || !ids.every(id => typeof id === "string") || JSON.stringify(ids.sort()) !== expected) throw approvalRequired(req);
+    await pool.query("UPDATE accounts SET ai_scope=$2, ai_allowed_at=now() WHERE id=$1", [who(req), expected]);
+    res.status(204).end();
+  });
+  app.delete("/api/cloud/permission", async (req, res) => {
+    if (!config.store) throw missing(req);
+    await pool.query("UPDATE accounts SET ai_scope=NULL, ai_allowed_at=NULL WHERE id=$1", [who(req)]);
+    await chats.endAll(who(req));
+    res.status(204).end();
+  });
   app.get("/api/cloud/account", async (req, res) => {
     const account = who(req), { plan, until } = await planOf(pool, account, config.grants);
     const { rows: [row] } = await pool.query<{ name: string; email: string; ways: string[]; renews: boolean | null; profile: object; met: boolean; invited: boolean; guest: number | null }>(
       `SELECT name, email, profile, guest_left AS guest, met_at IS NOT NULL AS met, EXISTS (SELECT 1 FROM invites WHERE account_id=$1 AND revoked_at IS NULL AND ends_at>now()) AS invited, (SELECT coalesce(array_agg(provider ORDER BY provider),'{}') FROM identities WHERE account_id=$1) AS ways,
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
-    res.json({ id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
+    res.json({ ...(config.store ? { aiAllowed: await allowed(pool, config, account) } : {}), id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
       storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, owner: await invites.isOwner(account) });
   });
   app.delete("/api/cloud/account", async (req, res) => {
@@ -132,6 +149,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   // --- Getting to know each other -------------------------------------------------------------------
   app.put("/api/cloud/profile", async (req, res) => { await introduce(pool, who(req), Object(req.body)); res.status(204).end(); });
   app.post("/api/cloud/meet/website", limit(12, 60 * MINUTE, "website"), async (req, res) => {
+    if (!await allowed(pool, config, who(req))) throw approvalRequired(req);
     const address = webAddress(req.body?.website), text = address && await siteText(web, address, AbortSignal.timeout(20_000)).catch(() => undefined);
     const facts = text ? factsFrom(await chats.aside(who(req), siteTask(language(req)), text).catch(() => undefined) ?? "", 10) : [];
     if (!facts.length) throw new Declined(422, say(req).site);
@@ -169,9 +187,9 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
-      account: (await list("SELECT name, email, profile, created_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
+      account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
       conversations: await list(`SELECT c.id, c.title, c.created_at,
-          (SELECT coalesce(json_agg(json_build_object('role',m.role,'content',m.content,'at',m.created_at,'steps',m.steps) ORDER BY m.id),'[]') FROM messages m WHERE m.conversation_id=c.id) AS messages,
+          (SELECT coalesce(json_agg(json_build_object('role',m.role,'content',m.content,'at',m.created_at,'steps',m.steps,'rating',m.rating,'note',m.note) ORDER BY m.id),'[]') FROM messages m WHERE m.conversation_id=c.id) AS messages,
           (SELECT coalesce(json_agg(json_build_object('id',f.id,'name',f.filename,'type',f.mime_type,'bytes',f.size_bytes) ORDER BY f.id),'[]') FROM files f WHERE f.conversation_id=c.id) AS files
         FROM conversations c WHERE c.account_id=$1 ORDER BY c.id`),
       jobs: await list("SELECT title, instruction, at AS time, days, zone, next_at, created_at FROM jobs WHERE account_id=$1 ORDER BY id"),
@@ -189,8 +207,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/lukas/wartet", async (req, res) => { res.json({ gesamt: { meldungen: await jobs.news(who(req)), freigaben: 0 } }); });
   app.get(["/api/lukas/approvals", "/api/lukas/meldungen"], (_req, res) => { res.json([]); });
   app.get("/api/lukas/ki/zugaenge", (_req, res) => {
-    const used = (Object.keys(PROVIDERS) as Array<keyof typeof PROVIDERS>).filter((id) => id === "openai" ? !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY : providerAvailable(id));
-    res.json({ zugaenge: used.map((id) => ({ id, name: PROVIDERS[id], verbunden: true })), server: [] });
+    res.json({ zugaenge: recipients(config), server: [] });
   });
   app.get("/api/lukas/limits", async (req, res) => {
     const account = who(req), { plan, session, week } = await standing(pool, account, config.grants), now = new Date();
@@ -245,6 +262,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.status(204).end();
   });
   app.post(chat + "/:id/messages", async (req, res) => {
+    if (!await allowed(pool, config, who(req))) throw approvalRequired(req);
     const { id } = await conversationOf(req, req.params.id);
     const files = Array.isArray(req.body?.attachmentIds) ? req.body.attachmentIds.filter((n: unknown) => Number.isSafeInteger(n) && Number(n) > 0 && Number(n) <= 2147483647).slice(0, MAX_FILES) : [];
     const turn = String(req.headers["x-lukas-turn"] ?? "");

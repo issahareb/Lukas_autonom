@@ -144,7 +144,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "meet", "jobs", "computer"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "meet", "jobs", "computer", "permission"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -1229,4 +1229,108 @@ test("whatever way an account goes, its computer goes too", async () => {
   await computers.tick();
   assert.ok(!rail.running.has(running));
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM computer_waste")).rows[0].n, 0);
+});
+
+test("Store configuration cannot offer private unlocks or Google alone", () => {
+  const values = { LUKAS_CLOUD_STORE: "1", LUKAS_CLOUD_APP: APP, DATABASE_URL: "postgres://test", LUKAS_CLOUD_SMTP_URL: "smtp://localhost", LUKAS_CLOUD_MAIL_FROM: "test@example.com" };
+  assert.equal(m.readConfig(values).store, true);
+  assert.throws(() => m.readConfig({ ...values, LUKAS_CLOUD_OWNERS: "owner@example.com" }), /invitations/);
+  assert.throws(() => m.readConfig({ ...values, LUKAS_CLOUD_GOOGLE_CLIENT: GOOGLE }), /Apple/);
+  assert.throws(() => m.readConfig({ ...values, LUKAS_CLOUD_STORE: "true" }), /STORE/);
+  assert.throws(() => m.readConfig({ ...values, LUKAS_CLOUD_OTHER_AI: "https://private" }), /public/i);
+});
+
+test("Store permission binds the recipient list to one account and can be withdrawn", async () => {
+  const earlier = { ...config };
+  Object.assign(config, { store: true, otherAI: "Local test", owners: new Set(), braveKey: "test" });
+  try {
+    const visitor = phone(), a = await signIn("store-a@example.com"), b = await signIn("store-b@example.com");
+    const offer = (await visitor.get("/cloud")).data;
+    assert.equal(offer.storePolicy, 1);
+    assert.equal(offer.signIn.invite, false);
+    for (const path of ["/cloud/invite", "/cloud/invites", "/cloud/sign-in/invite"])
+      assert.equal((await a.ask("POST", path, { code: "test" })).status, 404);
+    const list = async () => (await a.get("/lukas/ki/zugaenge")).data.zugaenge.map(item => item.id);
+    const providers = await list();
+    assert.ok(providers.includes("search-brave") && providers.includes("cloud-v1"));
+    const permission = async who => (await who.get("/cloud/account")).data.aiAllowed;
+    assert.equal(await permission(a), false);
+    const chat = await a.chat();
+    assert.equal((await a.talk(chat, "No model call")).status, 409);
+    assert.equal((await a.ask("POST", "/cloud/meet/website", { website: "example.com" })).status, 409);
+    assert.equal((await visitor.ask("PUT", "/cloud/permission", { providers })).status, 401);
+    for (const wrong of [[], null, ["unknown"], [3], [...providers, providers[0]]])
+      assert.equal((await a.ask("PUT", "/cloud/permission", { providers: wrong })).status, 409);
+    assert.equal((await a.ask("PUT", "/cloud/permission", { providers })).status, 204);
+    assert.equal(await permission(a), true);
+    assert.equal(await permission(b), false);
+    config.braveKey = undefined;
+    assert.equal(await permission(a), false);
+    assert.equal((await a.ask("PUT", "/cloud/permission", { providers })).status, 409);
+    assert.equal((await a.ask("PUT", "/cloud/permission", { providers: await list() })).status, 204);
+    assert.equal((await a.ask("DELETE", "/cloud/permission")).status, 204);
+    assert.equal(await permission(a), false);
+    assert.equal((await a.talk(chat, "No model call")).status, 409);
+    assert.equal((await a.ask("DELETE", "/cloud/account")).status, 200);
+  } finally { Object.assign(config, { otherAI: undefined, braveKey: undefined }, earlier); }
+});
+
+test("Store jobs pause on recipient change and withdrawal, resume after explicit confirmation", async () => {
+  const prior = { ...config };
+  Object.assign(config, { store: true, otherAI: "Local test", owners: new Set(), braveKey: "test" });
+  try {
+    const anna = await pro("store-job@example.com");
+    const consent = async () => {
+      const providers = (await anna.get("/lukas/ki/zugaenge")).data.zugaenge.map(item => item.id);
+      assert.equal((await anna.ask("PUT", "/cloud/permission", { providers })).status, 204);
+    };
+    await consent();
+    provider.script = [plan(), say("Geplant.")];
+    assert.equal((await anna.talk(await anna.chat(), "Such mir werktags um 7 die Nachrichten")).status, 200);
+    assert.equal((await listed(anna)).length, 1);
+    await due(anna);
+    const count = provider.calls.length;
+    config.otherAI = "Changed name";
+    await run();
+    assert.equal(provider.calls.length, count);
+    assert.equal((await listed(anna))[0].news, 0);
+    await consent();
+    assert.equal((await anna.ask("DELETE", "/cloud/permission")).status, 204);
+    await run();
+    assert.equal(provider.calls.length, count);
+    assert.equal(await chats.aside(anna.id, "test", "example"), undefined);
+    await consent();
+    provider.script = [say("Nachrichten.")];
+    await run();
+    assert.equal((await listed(anna))[0].news, 1);
+    assert.equal((await anna.ask("DELETE", "/cloud/account")).status, 200);
+    assert.equal((await pool.query("SELECT 1 FROM accounts WHERE id=$1", [anna.id])).rowCount, 0);
+  } finally { Object.assign(config, { otherAI: undefined, braveKey: undefined }, prior); }
+});
+
+test("Store recipients disclose each configured route and omit credentials and endpoints", () => {
+  const keys = ["AI_INTEGRATIONS_OPENAI_API_KEY", "AI_INTEGRATIONS_OPENAI_BASE_URL", "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY", "LUKAS_FAST_SERVERS", "LUKAS_LOCAL_BASE_URL", "OPENROUTER_API_KEY"];
+  const prior = new Map(keys.map(k => [k, process.env[k]]));
+  const options = { ...config, store: true, braveKey: undefined, computers: undefined, otherAI: undefined };
+  try {
+    for (const k of keys) delete process.env[k];
+    assert.deepEqual(m.recipients(options).map(p => p.id), ["cloud-v1"]);
+    assert.deepEqual(m.recipients({ ...options, store: false }), []);
+    process.env.ANTHROPIC_API_KEY = "fixture-anthropic";
+    process.env.GEMINI_API_KEY = "fixture-google";
+    process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "fixture-openai";
+    const full = { ...options, braveKey: "fixture-brave", computers: { token: "fixture-railway" } };
+    assert.deepEqual(JSON.parse(m.scope(full)), ["anthropic", "cloud-v1", "compute-railway", "google", "openai", "search-brave"]);
+    for (const key of ["LUKAS_FAST_SERVERS", "LUKAS_LOCAL_BASE_URL", "AI_INTEGRATIONS_OPENAI_BASE_URL", "OPENROUTER_API_KEY"]) {
+      process.env[key] = "https://private.example.org";
+      assert.throws(() => m.recipients(full), /OTHER_AI/);
+      const names = m.recipients({ ...full, otherAI: "Example Provider" });
+      assert.equal(names.at(-1).name, "Example Provider");
+      assert.doesNotMatch(JSON.stringify(names), /private\.example|fixture-/);
+      delete process.env[key];
+    }
+  } finally {
+    for (const [k,v] of prior) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
 });

@@ -31,10 +31,13 @@ jobs:
         run: node apps/ios/scripts/labels.mjs --check
       - name: App Store texts fit
         run: node apps/ios/scripts/store-texts.mjs
+      - run: python3 apps/ios/scripts/check-store.py
       - name: Test the core of the app
         run: swift test --package-path apps/ios/LukasKit
       - name: Build for a real iPhone as the App Store gets it
         run: bash apps/ios/scripts/build.sh device
+      - name: Check Cloud archive separately without a production connection
+        run: bash apps/ios/scripts/build.sh device LUKAS_CLOUD=account.example.org
 
   build:
     # Once for all walks, on a Mac without a simulator. Next to one that starts for the first time the same
@@ -76,13 +79,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        walk: [german, english, server, account]
+        walk: [german, english, server, account, media]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        if: matrix.walk == 'server' || matrix.walk == 'account'
+        if: matrix.walk == 'server' || matrix.walk == 'account' || matrix.walk == 'media'
         with:
           node-version: 22
           cache: npm
@@ -94,7 +97,7 @@ jobs:
         if: matrix.walk == 'server'
         run: npm ci && npm run typecheck:libs && npm run build -w @workspace/api-server && npm run build:ui
       - name: Build the hosted Lukas
-        if: matrix.walk == 'account'
+        if: matrix.walk == 'account' || matrix.walk == 'media'
         run: npm ci && node services/cloud/build.mjs
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
@@ -102,6 +105,9 @@ jobs:
           path: build
       - name: Unpack the app and its tests
         run: mkdir -p build/ios && tar -xzf build/ios-products.tar.gz -C build/ios
+      - name: Verify the public Cloud policy with disposable local data
+        if: matrix.walk == 'account'
+        run: node apps/ios/scripts/live-check.mjs --cloud --store -- node apps/ios/scripts/check-store-service.mjs
       # A walk that hangs ends before the job does. Otherwise its pictures and logs would be lost.
       - name: Walk through the demo in German
         if: matrix.walk == 'german'
@@ -119,6 +125,10 @@ jobs:
         if: matrix.walk == 'account'
         timeout-minutes: 60
         run: node apps/ios/scripts/live-check.mjs --cloud -- bash apps/ios/scripts/ui-tests.sh account de 0 HostedTests
+      - name: Capture the public Cloud account in German and English
+        if: matrix.walk == 'media'
+        timeout-minutes: 60
+        run: node apps/ios/scripts/live-check.mjs --cloud --store -- bash apps/ios/scripts/ui-tests.sh media de 0 StoreMediaTests
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -157,7 +167,14 @@ jobs:
           pattern: iphone-pictures-*
           merge-multiple: true
           path: build/pictures
-      - run: node apps/ios/scripts/store-pictures.mjs build/pictures build/store
+      - run: node apps/ios/scripts/store-pictures.mjs build/pictures build/store cloud
+      - run: node apps/ios/scripts/store-pictures.mjs build/pictures build/own self-hosted
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: own-server-screenshots
+          path: build/own/
+          if-no-files-found: error
+          retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-store-screenshots

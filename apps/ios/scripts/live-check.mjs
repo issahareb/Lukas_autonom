@@ -49,7 +49,9 @@ const model = createServer((request, response) => {
       ?? asks("den Browser", "browser_uebergabe", { sitzung: "musterladen", grund: "Melde dich bitte im Musterladen an.", art: "anmeldung", seite: "https://shop.example/login" });
     const call = question.includes("Firmenwissen") && !messages.slice(asked).some((m) => m.role === "tool") && tools.some((tool) => tool.function?.name === wanted)
       ? { name: wanted, arguments: JSON.stringify({ titel: "Testpreis", inhalt: "Der Test kostet 1 Euro.", bereich: "angebot", oeffentlich: true }) } : plan ?? card;
-    const answer = "Hallo aus dem Testmodell. Größe und Umlaute kommen an.";
+    const answer = hosted && question.includes("zu frischem Brot") ? "Drei Ideen für dein Brot:\n\n• Ziegenkäse mit Honig und Rosmarin\n• Weiße Bohnen mit Zitrone und Olivenöl\n• Tomaten mit Basilikum und Meersalz\n\nIst dein Brot noch warm? Dann probier zuerst den Ziegenkäse."
+      : hosted && question.includes("with fresh bread") ? "Three toppings to try:\n\n• Goat cheese with honey and rosemary\n• White beans with lemon and olive oil\n• Tomatoes with basil and sea salt\n\nIs your bread still warm? Try the goat cheese first."
+      : "Hallo aus dem Testmodell. Größe und Umlaute kommen an.";
     const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
     const calls = call ? [{ index: 0, id: "call_1", type: "function", function: call }] : undefined;
     if (!stream) {
@@ -133,7 +135,7 @@ const server = spawn(process.execPath, hosted ? ["services/cloud/dist/server.mjs
   cwd: root,
   env: hosted
     ? { ...basics, DATABASE_URL: database.url, LUKAS_CLOUD_APP: "digital.hareb.lukas", LUKAS_FAST_SERVERS: models,
-        LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>", LUKAS_CLOUD_OWNERS: "chef@example.com",
+        LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>", ...(process.argv.slice(2, process.argv.indexOf("--")).includes("--store") ? { LUKAS_CLOUD_STORE: "1", LUKAS_CLOUD_OTHER_AI: "Local simulator" } : { LUKAS_CLOUD_OWNERS: "chef@example.com" }),
         LUKAS_CLOUD_APPLE_TEAM: "TEST", LUKAS_CLOUD_APPLE_KEY_ID: "TEST", LUKAS_CLOUD_APPLE_KEY: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }),
         LUKAS_CLOUD_GUEST_QUESTIONS: "2", LUKAS_CLOUD_DEVICECHECK_URL: models.replace(/\/v1$/, "") }
     : { ...basics, LUKAS_PGLITE_DIR: join(folder, "pg"), LUKAS_API_TOKEN: code, LUKAS_LOCAL_BASE_URL: models, LUKAS_LOCAL_MODEL: "test-model",

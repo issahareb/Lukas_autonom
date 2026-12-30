@@ -2,4 +2,4 @@
 "NSCameraUsageDescription" = "The camera takes photos for the chat and scans the code from your dashboard.";
 "NSFaceIDUsageDescription" = "Face ID opens the app and confirms sensitive approvals.";
 "NSLocalNetworkUsageDescription" = "The app connects to your Lukas when it runs in your home network.";
-"NSMicrophoneUsageDescription" = "The microphone lets you talk to Lukas. The sound goes straight to the voice service your server uses.";
+"NSMicrophoneUsageDescription" = "For voice chat with your own server, your microphone sends audio directly to OpenAI.";

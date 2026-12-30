@@ -1,0 +1,1 @@
+assistant,memory,tasks,writing,PDF,photos,study,coding,organizer,notes,planner,documents

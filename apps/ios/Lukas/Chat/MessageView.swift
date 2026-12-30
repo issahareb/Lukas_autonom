@@ -315,7 +315,7 @@ struct ReportView: View {
                 Section {
                     TextField(t("What was wrong?", "Was war falsch?"), text: $note, axis: .vertical).lineLimit(4...10)
                 } footer: {
-                    Text(app.isHosted ? t("Hareb Digital receives your note together with this answer and uses it to make Lukas better.", "Hareb Digital bekommt deine Notiz zusammen mit dieser Antwort und macht Lukas damit besser.")
+                    Text(app.isHosted ? t("Hareb Digital stores the rating and note with this answer. For harmful content, use the email report below.", "Hareb Digital speichert die Bewertung und Notiz bei dieser Antwort. Melde schädliche Inhalte über die E-Mail-Funktion unten.")
                          : t("Stays on your server. Lukas uses it to do better.", "Bleibt auf deinem Server. Lukas nutzt es, um besser zu werden."))
                 }
                 Section {

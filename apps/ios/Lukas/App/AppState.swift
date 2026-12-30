@@ -30,7 +30,12 @@ final class AppState {
         #if DEBUG
         name = UserDefaults.standard.string(forKey: "LukasCloud") ?? name
         #endif
+        #if !DEBUG
+        guard let address = try? ServerAddress(name), address.isEncrypted else { return nil }
+        return address
+        #else
         return try? ServerAddress(name)
+        #endif
     }()
 
     private(set) var service: (any LukasService)?
@@ -167,7 +172,12 @@ final class AppState {
 
     func loadOffer() async throws {
         guard offer == nil, let address = Self.hosted else { return }
-        offer = try await LukasCloud(address: address, language: AppLanguage.code).offer()
+        let found = try await LukasCloud(address: address, language: AppLanguage.code).offer()
+        #if !DEBUG
+        guard found.storePolicy == 1, found.signIn.invite != true,
+              found.signIn.google == nil || found.signIn.apple else { throw LukasError.notLukas }
+        #endif
+        offer = found
     }
 
     /// The user has seen who receives the messages and agreed.
@@ -176,12 +186,13 @@ final class AppState {
         defaults.set(candidate.address.url.absoluteString, forKey: "server")
         defaults.set(candidate.account != nil, forKey: "hosted")
         defaults.set(false, forKey: "demo")
+        defaults.removeObject(forKey: "agreed")
         agree(to: candidate.providers)
         // Another server has other models.
         choice = ModelChoice()
         providers = candidate.providers
         // A guest came to ask something. They introduce themselves when they sign in.
-        let isNew = candidate.account?.met == false && candidate.account?.guest == nil, isOnStage = service == nil, before = cloud
+        let isNew = candidate.account?.met == false && candidate.account?.guest == nil && candidate.account?.aiAllowed != false, isOnStage = service == nil, before = cloud
         // Whoever signs in after their first questions goes on in the same conversation.
         let talk = account?.isLoose == true ? chat?.conversationId : nil, draft = chat?.draft ?? ""
         guest = nil
@@ -267,7 +278,12 @@ final class AppState {
 
     func readAccount() async {
         guard let cloud else { return }
-        do { account = try await cloud.account(); isSignedOut = false }
+        do {
+            let latest = try await cloud.account()
+            guard self.cloud === cloud else { return }
+            account = latest
+            isSignedOut = false
+        }
         catch LukasError.unauthorized { isSignedOut = true }
         catch {}
     }
@@ -279,7 +295,15 @@ final class AppState {
         defaults.set(known.union(providers.filter { !$0.own }.map(\.id)).sorted(), forKey: "agreed")
         newProviders = []
     }
-    func agreeToNewProviders() { agree(to: newProviders) }
+    func agreeToNewProviders() async throws {
+        let current = providers
+        if let cloud {
+            try await cloud.allowAI(current)
+            guard self.cloud === cloud, current == providers else { throw LukasError.notLukas }
+            await readAccount()
+        }
+        agree(to: current)
+    }
 
     /// Runs on every return to the app and before a new conversation.
     func refresh() async {

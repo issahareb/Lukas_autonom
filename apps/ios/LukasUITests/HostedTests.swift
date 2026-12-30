@@ -6,9 +6,69 @@ import XCTest
 /// simulated model and mailbox (scripts/live-check.mjs --cloud starts them). Apple and Google need
 /// a real phone, so the walk takes the way by e-mail.
 @MainActor
-final class HostedTests: XCTestCase {
-    private var app: XCUIApplication!
+class CloudWalk: XCTestCase {
+    fileprivate var app: XCUIApplication!
 
+    fileprivate func start(_ more: [String] = [], language: String = "de") throws {
+        guard let cloud = ProcessInfo.processInfo.environment["LUKAS_TEST_CLOUD"] else { throw XCTSkip("no hosted service") }
+        continueAfterFailure = false
+        // One long way on a slow machine.
+        executionTimeAllowance = 1500
+        app = XCUIApplication()
+        app.launchArguments = ["-LukasStartFresh", "-LukasCloud", cloud, "-LukasSamplePrices", "-LukasPaste", "Anna backt gern Brot.|Anna mag Kaffee.", "-AppleLanguages", "(\(language))", "-AppleLocale", language == "de" ? "de_DE" : "en_US"] + more
+        app.launch()
+    }
+
+    /// The code of the newest mail. It is taken out, so that nobody reads an old one.
+    fileprivate func code(in mailbox: String, line: UInt = #line) -> String {
+        let end = Date.now.addingTimeInterval(60)
+        var code = ""
+        while code.count != 6, Date.now < end { code = (try? String(contentsOfFile: mailbox, encoding: .utf8)) ?? ""; Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertEqual(code.count, 6, "the mail did not arrive", line: line)
+        try? FileManager.default.removeItem(atPath: mailbox)
+        return code
+    }
+
+    /// The field for a message, once it stands above the bar. When a sheet with a keyboard closes, the bar comes back
+    /// and the field moves up. On a slow Mac a tap in between lands on the bar.
+    fileprivate func messageField(line: UInt = #line) -> XCUIElement {
+        let field = find(app.descendants(matching: .any)["message"].firstMatch, line: line), bar = app.buttons["tab-lukas"]
+        func isInPlace() -> Bool { field.isHittableAtRest && bar.exists && field.frame.maxY <= bar.frame.minY }
+        let end = Date.now.addingTimeInterval(60)
+        while !isInPlace(), Date.now < end { Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertTrue(isInPlace(), "the field stands under the bar", line: line)
+        return field
+    }
+
+    /// On a page without the bar at the bottom.
+    fileprivate func reach(_ element: XCUIElement, line: UInt = #line) {
+        _ = find(element, line: line)
+        for _ in 0..<8 where !element.isHittableAtRest { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element.isHittableAtRest, "\(element) cannot be reached", line: line)
+    }
+
+    /// Service and simulator share one slow Mac. The walk checks what happens, not how fast.
+    fileprivate func find(_ element: XCUIElement, _ seconds: TimeInterval = 60, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(element.waitForExistence(timeout: seconds), "\(element) is missing", line: line)
+        return element
+    }
+    fileprivate func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    fileprivate func scrollTo(_ element: XCUIElement) {
+        func isReachable() -> Bool { element.isHittableAtRest && element.frame.maxY <= app.buttons["tab-lukas"].frame.minY }
+        for _ in 0..<12 where !isReachable() { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(isReachable(), "\(element) cannot be reached")
+    }
+    fileprivate func keep(_ name: String) {
+        Thread.sleep(forTimeInterval: 1.5)
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+}
+
+@MainActor
+final class HostedTests: CloudWalk {
     func testAccountFromTheFirstCodeToItsEnd() throws {
         guard let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] else { throw XCTSkip("no hosted service") }
         try start()
@@ -191,61 +251,58 @@ final class HostedTests: XCTestCase {
         XCTAssertFalse(text("Machen wir weiter").exists)
         keep("50-same-conversation")
     }
+}
 
-    private func start(_ more: [String] = []) throws {
-        guard let cloud = ProcessInfo.processInfo.environment["LUKAS_TEST_CLOUD"] else { throw XCTSkip("no hosted service") }
-        continueAfterFailure = false
-        // One long way on a slow machine.
-        executionTimeAllowance = 1500
-        app = XCUIApplication()
-        app.launchArguments = ["-LukasStartFresh", "-LukasCloud", cloud, "-LukasSamplePrices", "-LukasPaste", "Anna backt gern Brot.|Anna mag Kaffee.", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + more
-        app.launch()
-    }
-
-    /// The code of the newest mail. It is taken out, so that nobody reads an old one.
-    private func code(in mailbox: String, line: UInt = #line) -> String {
-        let end = Date.now.addingTimeInterval(60)
-        var code = ""
-        while code.count != 6, Date.now < end { code = (try? String(contentsOfFile: mailbox, encoding: .utf8)) ?? ""; Thread.sleep(forTimeInterval: 0.3) }
-        XCTAssertEqual(code.count, 6, "the mail did not arrive", line: line)
-        try? FileManager.default.removeItem(atPath: mailbox)
-        return code
-    }
-
-    /// The field for a message, once it stands above the bar. When a sheet with a keyboard closes, the bar comes back
-    /// and the field moves up. On a slow Mac a tap in between lands on the bar.
-    private func messageField(line: UInt = #line) -> XCUIElement {
-        let field = find(app.descendants(matching: .any)["message"].firstMatch, line: line), bar = app.buttons["tab-lukas"]
-        func isInPlace() -> Bool { field.isHittableAtRest && bar.exists && field.frame.maxY <= bar.frame.minY }
-        let end = Date.now.addingTimeInterval(60)
-        while !isInPlace(), Date.now < end { Thread.sleep(forTimeInterval: 0.3) }
-        XCTAssertTrue(isInPlace(), "the field stands under the bar", line: line)
-        return field
-    }
-
-    /// On a page without the bar at the bottom.
-    private func reach(_ element: XCUIElement, line: UInt = #line) {
-        _ = find(element, line: line)
-        for _ in 0..<8 where !element.isHittableAtRest { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(element.isHittableAtRest, "\(element) cannot be reached", line: line)
-    }
-
-    /// Service and simulator share one slow Mac. The walk checks what happens, not how fast.
-    private func find(_ element: XCUIElement, _ seconds: TimeInterval = 60, line: UInt = #line) -> XCUIElement {
-        XCTAssertTrue(element.waitForExistence(timeout: seconds), "\(element) is missing", line: line)
-        return element
-    }
-    private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
-    private func scrollTo(_ element: XCUIElement) {
-        func isReachable() -> Bool { element.isHittableAtRest && element.frame.maxY <= app.buttons["tab-lukas"].frame.minY }
-        for _ in 0..<12 where !isReachable() { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(isReachable(), "\(element) cannot be reached")
-    }
-    private func keep(_ name: String) {
-        Thread.sleep(forTimeInterval: 1.5)
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = name
-        picture.lifetime = .keepAlways
-        add(picture)
+@MainActor
+final class StoreMediaTests: CloudWalk {
+    /// Store media uses only the hosted Free account, a local mailbox and deterministic replies.
+    func testStoreMedia() throws {
+        guard let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] else { throw XCTSkip("no hosted service") }
+        for language in ["de", "en"] {
+            let de = language == "de"
+            let fact = de ? "Anna backt gern Brot." : "Anna enjoys baking bread."
+            let prefix = "store-" + language + "-"
+            try start(language: language)
+            find(app.buttons["email"]).tap()
+            find(app.textFields["email-address"]).tap()
+            app.textFields["email-address"].typeText("media-\(language)@example.com\n")
+            let field = find(app.textFields["email-code"])
+            field.tap()
+            field.typeText(code(in: mailbox))
+            _ = find(app.buttons["without-ai"])
+            XCTAssertFalse(app.buttons["invite"].exists)
+            find(app.buttons["agree"]).tap()
+            let line = find(app.textFields["meet-field"])
+            line.tap()
+            line.typeText("Anna\n")
+            _ = find(text(de ? "Wann bist du geboren" : "When were you born"))
+            find(app.buttons["meet-skip"]).tap()
+            find(app.buttons["use-private"]).tap()
+            _ = find(text(de ? "Was sollte ich noch" : "What else should I know"))
+            find(line).tap()
+            line.typeText(fact + "\n")
+            reach(app.buttons["meet-start"])
+            app.buttons["meet-start"].tap()
+            let message = messageField()
+            keep(prefix + "start")
+            message.tap()
+            message.typeText(de ? "Was passt zu frischem Brot?" : "What goes well with fresh bread?")
+            find(app.buttons["send"]).tap()
+            _ = find(app.buttons[de ? "Antwort kopieren" : "Copy answer"].firstMatch)
+            _ = find(text(de ? "Rosmarin" : "rosemary"))
+            keep(prefix + "chat")
+            app.buttons["tab-memory"].tap()
+            _ = find(text(fact))
+            keep(prefix + "memory")
+            app.buttons["tab-lukas"].tap()
+            _ = find(app.buttons["emergency-stop"])
+            _ = find(app.descendants(matching: .any)["today"].firstMatch)
+            keep(prefix + "lukas")
+            let revoke = app.buttons["withdraw-ai"]
+            scrollTo(revoke)
+            revoke.tap()
+            _ = find(app.buttons["review-ai"])
+            app.terminate()
+        }
     }
 }

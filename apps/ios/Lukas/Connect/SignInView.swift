@@ -21,11 +21,14 @@ struct SignInChoices: View {
     var body: some View {
         VStack(spacing: 11) {
             if let ways = app.offer?.signIn {
+                Text(t("Signing in creates or opens a cloud account. Hareb Digital stores your login ID and any name or email shared. You decide separately whether to use AI.",
+                       "Mit der Anmeldung öffnest oder erstellst du ein Cloud-Konto. Hareb Digital speichert die Anmelde-ID sowie übermittelte Namen und E-Mail-Adressen. Über KI entscheidest du gesondert."))
+                    .font(.footnote).foregroundStyle(.muted)
                 if ways.apple {
                     Button { run(.apple) } label: { label(t("Continue with Apple", "Mit Apple fortfahren"), busy == .apple) { Image(systemName: "apple.logo").font(.title3) } }
                         .buttonStyle(ActionButton(wide: true, color: scheme == .dark ? .black : .white, surface: scheme == .dark ? .white : .black)).accessibilityIdentifier("apple")
                 }
-                if ways.google != nil {
+                if ways.google != nil && ways.apple {
                     Button { run(.google) } label: { label(t("Continue with Google", "Mit Google fortfahren"), busy == .google) { Image("Google").resizable().frame(width: 19, height: 19) } }
                         .buttonStyle(.quietWide).accessibilityIdentifier("google")
                 }
@@ -34,6 +37,8 @@ struct SignInChoices: View {
                         .buttonStyle(.quietWide).accessibilityIdentifier("email")
                 }
                 if takesGuests {
+                    Text(t("Guest chats are stored in the cloud. Apple DeviceCheck marks the trial on this device.",
+                           "Gastchats werden in der Cloud gespeichert. Apple DeviceCheck merkt sich die Testnutzung auf diesem Gerät.")).font(.footnote).foregroundStyle(.muted)
                     Button { tryOut() } label: { label(t("Try it without an account", "Ohne Anmeldung ausprobieren"), busy == .guest) {} }
                         .buttonStyle(.quietWide).accessibilityIdentifier("guest")
                 }
@@ -64,7 +69,7 @@ struct SignInChoices: View {
     /// On the welcome page everything stays on one stage. Elsewhere it is a sheet.
     private func open(_ step: AccountSheet.Step) {
         // The conditions have been agreed to at the beginning.
-        if case .consent(let candidate) = step, app.account?.isLoose == true { _ = app.accept(candidate); return }
+        if case .consent(let candidate) = step, app.account?.isLoose == true, candidate.account?.aiAllowed == nil { _ = app.accept(candidate); return }
         let start = AccountSheet.Start(step: step)
         if app.service == nil { app.signIn = start } else { sheet = start }
     }
@@ -246,10 +251,9 @@ struct AccountSheet: View {
             Button { redeem() } label: { if isBusy { ProgressView() } else { Text(t("Open my Lukas", "Meinen Lukas öffnen")) } }
                 .buttonStyle(.actionWide).disabled(isBusy || code.isEmpty).accessibilityIdentifier("redeem")
         }
-        .onChange(of: code) { old, new in
+        .onChange(of: code) { _, new in
             problem = nil
             app.welcomeFace = nil
-            Gaze.shared.typed(old, new)
             // "Done" on the keyboard writes a line break here.
             if new.contains("\n") { code = new.replacing("\n", with: ""); redeem() }
         }
@@ -307,7 +311,7 @@ struct AccountSheet: View {
                 guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(email: email, code: digits, ticket: ticket) else { throw LukasError.notLukas }
                 let candidate = try await app.check(session: token)
                 isWriting = false
-                if app.account?.isLoose == true { _ = app.accept(candidate); close() } else { step = .consent(candidate) }
+                if app.account?.isLoose == true, candidate.account?.aiAllowed == nil { _ = app.accept(candidate); close() } else { step = .consent(candidate) }
             } catch { code = ""; throw error }
         }
     }

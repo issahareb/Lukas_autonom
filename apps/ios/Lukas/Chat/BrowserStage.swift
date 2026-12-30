@@ -37,7 +37,7 @@ struct BrowserCard: View {
             Button(action: take) {
                 VStack(spacing: 0) {
                     HStack(spacing: 7) {
-                        Image(systemName: site.isEmpty ? "globe" : "lock.fill").font(.caption2)
+                        Image(systemName: "globe").font(.caption2)
                         Text(site.isEmpty ? t("Opens when you take over", "Öffnet sich, wenn du übernimmst") : site).font(.footnote.weight(.medium)).lineLimit(1)
                         Spacer(minLength: 0)
                     }
@@ -116,7 +116,7 @@ struct BrowserStage: View {
         HStack(spacing: 8) {
             Button { browser.send(.back) } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(t("Previous page", "Vorige Seite"))
             HStack(spacing: 7) {
-                Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.muted)
+                Image(systemName: "globe").font(.caption2).foregroundStyle(.muted)
                 TextField(t("Web address", "Webadresse"), text: Binding { address ?? browser.view?.site ?? "" } set: { address = $0 })
                     .focused($focus, equals: .address).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled().submitLabel(.go)
                     .font(.subheadline.weight(.medium))
@@ -142,7 +142,7 @@ struct BrowserStage: View {
             Portrait(expression: .curious, size: 38)
             VStack(alignment: .leading, spacing: 1) {
                 Text(wheel.handover?.reason ?? t("You have the wheel", "Du steuerst")).font(.footnote.weight(.semibold)).foregroundStyle(.ink).lineLimit(2)
-                Text(t("Lukas waits. Passwords you type here never reach him.", "Lukas wartet. Passwörter, die du hier eingibst, erreichen ihn nie.")).font(.caption).foregroundStyle(.muted)
+                Text(t("Your server and the site receive your input. Check the address before entering any details.", "Dein Server und die Website erhalten Eingaben. Prüfe zuerst die Adresse.")).font(.caption).foregroundStyle(.muted)
             }
             Spacer(minLength: 0)
         }

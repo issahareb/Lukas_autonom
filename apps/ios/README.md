@@ -30,7 +30,7 @@ node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud   
 ```
 
 `.github/workflows/ios.yml` builds the app on a Mac for every pull request, runs the UI tests
-in German and English, light and dark, and keeps a picture of every screen. Six of them become App
+in German and English, light and dark, and keeps a picture of every screen. Four hosted views per language become App
 Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
 The head is a 3D model. `node apps/ios/scripts/head.mjs` builds it from the face of the dashboard,
@@ -63,9 +63,9 @@ under every purchase.
 - The access code is stored in the keychain of this iPhone, not in backups and not in iCloud.
 - Address, settings and the names of the AI providers you agreed to are stored in the app.
 - Files from conversations are kept temporarily and removed with the next start.
-- Photos from the library and the camera are sent as a new JPEG without place, time and camera.
-  Files you pick under *Files* are sent as they are.
-- Requests go only to the server you chose. Signing in with Google also asks Google. Which AI providers the server uses is shown before the first
+- Photos from the library and the camera are sent as a new JPEG when still images are selected.
+  Files you pick under *Files* and moving images in self-hosted mode can retain metadata.
+- Cloud account data goes to the hosted service and approved processors. Signing in with Google also asks Google. Which AI providers the server uses is shown before the first
   message. When one is added, the app asks again.
 - While you talk with Lukas, the sound goes directly between the phone and the voice service of your server
   (WebRTC). The app records nothing. The conversation ends when you close the window or leave the app.

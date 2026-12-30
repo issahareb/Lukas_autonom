@@ -4,6 +4,12 @@ name: iPhone app to TestFlight
 # the account holder submits a build for review in App Store Connect.
 on:
   workflow_dispatch:
+    inputs:
+      listing:
+        description: Confirm which listing matches this build
+        required: true
+        type: choice
+        options: [cloud, self-hosted]
 
 permissions:
   contents: read
@@ -30,5 +36,6 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BUILD_NUMBER: ${{ github.run_number }}
+          LUKAS_LISTING: ${{ inputs.listing }}
           LUKAS_CLOUD: ${{ vars.LUKAS_CLOUD }}
         run: bash apps/ios/scripts/upload.sh

@@ -43,6 +43,7 @@ public final class LukasCloud: Sendable {
             }
         }
         var service: String
+        public var storePolicy: Int?
         public var signIn: SignIn
         public var plans: [Plan]
         /// The plan a product of the App Store belongs to.
@@ -60,6 +61,7 @@ public final class LukasCloud: Sendable {
         public var id: UUID
         public var name: String
         public var email: String
+        public var aiAllowed: Bool?
         public var signIn: [String]
         public var plan: String
         public var title: String
@@ -192,6 +194,13 @@ public final class LukasCloud: Sendable {
     }
 
     // MARK: The account
+
+    public func allowAI(_ providers: [AIProvider]) async throws {
+        _ = try await line.call("PUT", "/cloud/permission", body: ["providers": providers.map(\.id)])
+    }
+    public func withdrawAI() async throws {
+        _ = try await line.call("DELETE", "/cloud/permission")
+    }
 
     public func account() async throws -> Account { try await line.get("/cloud/account") }
     public func signOut() async throws { _ = try await line.call("POST", "/cloud/sign-out", body: [:]) }

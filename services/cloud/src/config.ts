@@ -7,6 +7,8 @@
 import { isPlan, type PlanName } from "./plans";
 
 export type Config = {
+  store: boolean;
+  otherAI?: string;
   port: number;
   databaseUrl: string;
   /** Bundle ID of the iPhone app. Apple's sign-in tokens and purchases are only valid for it. */
@@ -73,7 +75,14 @@ export function readConfig(env: Env = process.env): Config {
   const list = (name: string, fallback = "") => (text(name) ?? fallback).split(",").map((part) => part.trim()).filter(Boolean);
   const owners = new Set(list("LUKAS_CLOUD_OWNERS").map((address) => address.toLowerCase()));
   if ([...owners].some((address) => !address.includes("@"))) throw Error("LUKAS_CLOUD_OWNERS must be a list of e-mail addresses");
+  const store = text("LUKAS_CLOUD_STORE") === "1";
+  if (text("LUKAS_CLOUD_STORE") && !store) throw Error("Expected LUKAS_CLOUD_STORE=1 or unset");
+  if (store && owners.size) throw Error("Store builds cannot redeem private invitations");
+  if (store && google && !apple) throw Error("Enable Apple alongside Google for the Store");
+  const otherAI = text("LUKAS_CLOUD_OTHER_AI");
+  if (otherAI && !/^[\p{L}\p{N} .,&()_-]{1,160}$/u.test(otherAI)) throw Error("Public AI names only");
   return {
+    store, ...(otherAI ? { otherAI } : {}),
     port: Number(text("PORT") ?? 8080), databaseUrl: need("DATABASE_URL"), app: need("LUKAS_CLOUD_APP"),
     // Hosting panels often store a multi-line key with "\n" written out.
     ...(apple ? { apple: { team: apple[0], keyId: apple[1], key: apple[2].replaceAll("\\n", "\n") } } : {}),

@@ -23,6 +23,7 @@ import { withAttemptObserver, type MeasuredAttempt } from "@workspace/lukas-core
 import { priceOf, rateFor } from "@workspace/lukas-core/usage/prices";
 import { estimateTokens } from "@workspace/lukas-core/usage/work-budget";
 import { logger } from "@workspace/lukas-core/logger";
+import { allowed } from "./permission";
 import type { Config } from "./config";
 import type { Computers } from "./computer";
 import { inTransaction } from "./db";
@@ -146,7 +147,7 @@ export class Chats {
     const place = job.conversation ?? -job.id;
     if (this.turns.has(place)) return "busy";
     const { rows: [person] } = await this.pool.query<{ name: string; profile: Profile; stopped: boolean }>("SELECT name, profile, stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1", [job.account]);
-    if (!person || person.stopped) return "closing";
+    if (!person || person.stopped || !await allowed(this.pool, this.config, job.account)) return "closing";
     if (this.turns.has(place)) return "busy";
     let done = () => {};
     const turn: Turn = { id: randomUUID(), account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true,
@@ -189,6 +190,7 @@ export class Chats {
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     try {
       for (let round = 1; ; round++) {
+        if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
         const last = round >= plan.rounds || turn.micros >= left;
         send({ runde: round });
         draft = "";
@@ -212,6 +214,7 @@ export class Chats {
         for (const call of result.toolCalls) {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
+          if (!await allowed(this.pool, this.config, account)) throw new Declined(409, say.stopped);
           const outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
           if (outcome.micros) { turn.micros += outcome.micros; await charge(this.pool, account, plan.name, { model: outcome.spent ?? "tool", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0, background: turn.background }); }
           const step: Step = { tool: call.name, input: call.arguments.slice(0, 2000), result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
@@ -260,6 +263,7 @@ export class Chats {
 
   /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
   async aside(account: string, task: string, material: string): Promise<string | undefined> {
+    if (!await allowed(this.pool, this.config, account)) return;
     const state = await standing(this.pool, account, this.config.grants, true);
     if (state.leftMicros <= 0) return;
     const route = this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));

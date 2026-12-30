@@ -19,6 +19,8 @@ struct Composer: View {
     @State private var takesPhoto = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var tooLarge = false
+    @State private var asksForVoice = false
+    @State private var photoFailed = false
     @State private var button = CGRect.zero
     @FocusState private var hasFocus: Bool
 
@@ -46,8 +48,13 @@ struct Composer: View {
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
         .onChange(of: photos) { _, items in if !items.isEmpty { photos = []; take(items) } }
+        .alert(t("Photo omitted. Could not remove metadata.", "Foto ausgelassen. Metadaten konnten nicht entfernt werden."), isPresented: $photoFailed) {}
+        .alert(t("Share audio with OpenAI?", "Audio an OpenAI senden?"), isPresented: $asksForVoice) {
+            Button(t("Agree and talk", "Zustimmen und sprechen")) { app.voice = CGPoint(x: button.midX, y: button.midY) }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        } message: { Text(t("Your voice and IP address go directly to OpenAI during this conversation.", "Deine Stimme und IP-Adresse gehen für dieses Gespräch direkt an OpenAI.")) }
         .alert(t("This file is too large.", "Diese Datei ist zu groß."), isPresented: $tooLarge) {} message: {
-            Text(t("Files may have 20 MB, videos 128 MB, five at a time.", "Dateien dürfen 20 MB haben, Videos 128 MB, fünf auf einmal."))
+            Text(app.isHosted ? t("Choose up to five photos, PDFs or text files within your plan limit.", "Wähle bis zu fünf Fotos, PDFs oder Textdateien innerhalb deines Tariflimits.") : t("Files may have 20 MB, videos 128 MB, five at a time.", "Dateien dürfen 20 MB haben, Videos 128 MB, fünf auf einmal."))
         }
     }
 
@@ -73,7 +80,7 @@ struct Composer: View {
     private func press() {
         if chat.isBusy { return chat.stop() }
         hasFocus = false
-        if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
+        if talks && !app.isDemo { asksForVoice = true } else if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
     }
 
     private var send: some View {
@@ -150,13 +157,14 @@ struct Composer: View {
             for (index, item) in items.enumerated() {
                 guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
                 let type = item.supportedContentTypes.first { $0.preferredMIMEType != nil } ?? .jpeg
-                if Photo.isStill(type), let picture = await Task.detached(operation: { Photo.jpeg(data) }).value {
+                if Photo.isStill(type) || app.isHosted {
+                    guard let picture = await Task.detached(operation: { Photo.jpeg(data) }).value else { photoFailed = true; continue }
                     found.append(FileToSend(name: "\(t("Photo", "Foto")) \(index + 1).jpg", mimeType: "image/jpeg", data: picture))
                     continue
                 }
                 found.append(FileToSend(name: "\(type.conforms(to: .movie) ? "Video" : t("Photo", "Foto")) \(index + 1).\(type.preferredFilenameExtension ?? "jpg")", mimeType: type.preferredMIMEType ?? "image/jpeg", data: data))
             }
-            await upload(found)
+            if !found.isEmpty { await upload(found) }
         }
     }
 
@@ -177,7 +185,7 @@ struct Composer: View {
                 guard size <= 128 * 1024 * 1024, let data = await Task.detached(operation: { try? Data(contentsOf: url) }).value else { tooLarge = true; continue }
                 found.append(FileToSend(name: url.lastPathComponent, mimeType: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream", data: data))
             }
-            await upload(found)
+            if !found.isEmpty { await upload(found) }
         }
     }
 }

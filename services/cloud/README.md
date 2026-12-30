@@ -94,10 +94,10 @@ without a sign-in and without a session is deleted, because nobody can come back
 
 An account, the answers to the first questions, its conversations, files and jobs, what the person asked Lukas to remember, and what each model
 call cost. In the paid plans also the disk of its computer, which lies at Railway. Sessions and codes are stored as digests only. In the app a person can read and delete the
-memories, export everything as one file and delete the account. The export does not contain the computer; files
-from it are listed there once Lukas has handed them over. Deleting removes everything at once, and the disk at
+memories, export account data as JSON and delete the account. The export does not contain the computer; files
+from it are listed there once Lukas has handed them over. Deleting removes active account content, and the disk at
 Railway follows within a minute, or as soon as Railway answers again.
-What remains carries no person: the cost of past calls and Apple's purchase number, so that a running
+Records left without a direct account link include the cost of past calls and Apple's purchase number, so that a running
 subscription can be restored.
 
 ## Run it
@@ -168,3 +168,18 @@ commands and tries to get out of it. The third lets the core of the iPhone app s
 in, chat, export and delete an account. On a Mac, `.github/workflows/ios.yml` walks the same way through
 the app itself. None of them proves that the real Apple, Google, mail provider and
 Railway accept your configuration: sign in once with each and let Lukas run one command before you open the service.
+
+## Public iPhone build
+
+For the patched public iPhone client set `LUKAS_CLOUD_STORE=1`. Keep owners unset, and do not
+reuse a private trial database. Google requires Apple in this mode. For custom, fast or routed
+endpoints, set `LUKAS_CLOUD_OTHER_AI` to a reviewed list of actual public recipient names.
+Include downstream providers and constrain routing to this list. Never put keys or URLs there.
+Change the disclosure revision in permission.ts for material changes, before routing any traffic.
+All replicas must agree. Rolling mixed-policy instances are not suitable for this switch.
+The app confirms the current recipients via PUT /api/cloud/permission. DELETE withdraws it.
+Both require an authenticated account. Jobs, chats and website analysis check this permission.
+Withdrawal cannot recall work already sent to processors. Logging out alone leaves jobs enabled.
+Independently verify service agreements, subprocessors, retention and deletion before launch.
+The JSON account export lists attachment metadata, not attachment bytes or a computer image.
+Do not start a store deployment with the environment of the internal invitation tests.
