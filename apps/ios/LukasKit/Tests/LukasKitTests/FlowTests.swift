@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
+import Observation
 import Testing
 @testable import LukasKit
 
@@ -37,12 +38,11 @@ import Testing
         let chat = ChatModel(service: DemoLukas(language: "en", pace: 0), language: "en")
         chat.writing.flows = true
         chat.draft = "How much revenue did we have in November?"
+        // Told about every change, right before it. Looking from time to time would miss some.
+        let steps = Steps(chat.writing)
         chat.send()
-        var seen: [String] = []
-        for _ in 0..<2000 where chat.isBusy {
-            if seen.last != chat.writing.shown { seen.append(chat.writing.shown) }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        for _ in 0..<2000 where chat.isBusy { try? await Task.sleep(for: .milliseconds(5)) }
+        let seen = steps.seen
         #expect(!chat.isBusy && seen.count > 6, "in many small steps: \(seen.count)")
         #expect(seen.filter { !$0.isEmpty }.last == chat.messages.last?.content)
         #expect(chat.writing.shown.isEmpty && chat.writing.fresh == 0)
@@ -61,5 +61,14 @@ import Testing
         let text = "## Umsatz\n\nIm **November** waren es `12` [Rechnungen](https://hareb.digital).\n\n| Monat | Summe |\n|---|---|\n| Nov | 1.402 € |\n\n1. eins\n2. *zwei*\n\n```sql\nselect **;\n```\n\nFertig."
         for end in 0...text.count { _ = MarkdownBlock.parse(unfinished: String(text.prefix(end))) }
         #expect(MarkdownBlock.parse(unfinished: text) == MarkdownBlock.parse(text))
+    }
+}
+
+@MainActor private final class Steps {
+    private(set) var seen: [String] = []
+    private let writing: WritingText
+    init(_ writing: WritingText) { self.writing = writing; watch() }
+    private func watch() {
+        withObservationTracking { _ = writing.shown } onChange: { [self] in MainActor.assumeIsolated { seen.append(writing.shown); watch() } }
     }
 }
