@@ -10,6 +10,7 @@ import {
   readProject,
   captions,
   edl,
+  fcpxml,
   looks,
   total,
 } from "./timeline";
@@ -91,4 +92,18 @@ describe("Studio timeline", () => {
     expect(variants.map(total)).toEqual([4, 4, 4]);
     expect(p.clips[0].zoom).toBe(1);
   });
+});
+it("keeps FCPXML local, escapes names and preserves clip offsets", () => {
+  const file = new File(["test"], 'A & "B".mp4');
+  const result = fcpxml(p, [{ ...media[0], file }]);
+  const doc = new DOMParser().parseFromString(result, "application/xml");
+  expect(doc.querySelector("parsererror")).toBeNull();
+  expect(doc.querySelector("asset")?.getAttribute("name")).toBe(file.name);
+  expect(doc.querySelector("media-rep")?.getAttribute("src")).toBe(
+    "file:///LukasMedia/A%20%26%20%22B%22.mp4",
+  );
+  expect(doc.querySelectorAll("asset-clip")[1].getAttribute("offset")).toBe(
+    "60/30s",
+  );
+  expect(result).not.toContain("blob:");
 });

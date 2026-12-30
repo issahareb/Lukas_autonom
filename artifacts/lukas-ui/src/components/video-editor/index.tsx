@@ -9,7 +9,7 @@ import {
   DialogDescription,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useLanguage } from "@/lib/i18n";
+import { useT } from "@/lib/i18n";
 const Editor = lazy(() => import("./editor"));
 
 export function CutButton({
@@ -24,14 +24,8 @@ export function CutButton({
   const [open, setOpen] = useState(false),
     [changed, setChanged] = useState(false);
   const [discard, ask] = useState(false);
-  const de = useLanguage().sprache === "de";
-  const label = film
-    ? de
-      ? "Film bearbeiten"
-      : "Edit film"
-    : de
-      ? "Video schneiden"
-      : "Edit video";
+  const t = useT();
+  const label = film ? t("Film bearbeiten") : t("Video schneiden");
   return (
     <Dialog
       open={open}
@@ -60,13 +54,9 @@ export function CutButton({
         className="w-[min(100%,65rem)] max-w-none max-h-[96dvh] overflow-y-auto p-4 sm:p-6 block"
         onInteractOutside={(e) => e.preventDefault()}
       >
-        <DialogTitle className="mb-1 mr-8">
-          {de ? "Videoschnitt" : "Video editor"}
-        </DialogTitle>
+        <DialogTitle className="mb-1 mr-8">{t("Videoschnitt")}</DialogTitle>
         <DialogDescription className="mb-4">
-          {de
-            ? "Lokal im Browser · Originaldateien bleiben unverändert"
-            : "In this browser · Your original files stay untouched"}
+          {t("Lokal im Browser · Originaldateien bleiben unverändert")}
         </DialogDescription>
         {discard && (
           <div
@@ -74,16 +64,14 @@ export function CutButton({
             className="sticky top-0 z-10 rounded-xl bg-background border p-3 shadow-lg"
           >
             <p>
-              {de
-                ? "Editor schließen? Ungesicherte Schnitte gehen verloren."
-                : "Close editor? Unsaved edits will be lost."}
+              {t("Editor schließen? Ungesicherte Schnitte gehen verloren.")}
             </p>
             <div className="flex gap-3 flex-wrap mt-2">
               <button
                 className="rounded-full border px-3 py-2"
                 onClick={() => ask(false)}
               >
-                {de ? "Weiter bearbeiten" : "Keep editing"}
+                {t("Weiter bearbeiten")}
               </button>
               <button
                 className="rounded-full border px-3 py-2 text-destructive"
@@ -93,15 +81,13 @@ export function CutButton({
                   setChanged(false);
                 }}
               >
-                {de ? "Schließen" : "Close editor"}
+                {t("Schließen")}
               </button>
             </div>
           </div>
         )}
-        <Suspense
-          fallback={<p>{de ? "Editor wird geladen …" : "Loading editor…"}</p>}
-        >
-          <Editor film={film} onChange={setChanged} de={de} />
+        <Suspense fallback={<p>{t("Editor wird geladen …")}</p>}>
+          <Editor film={film} onChange={setChanged} />
         </Suspense>
       </DialogContent>
     </Dialog>

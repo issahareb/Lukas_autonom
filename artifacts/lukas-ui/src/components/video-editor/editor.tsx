@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { useT } from "@/lib/i18n";
 import { useState, useRef, useEffect } from "react";
 import {
   Scissors,
@@ -29,6 +30,7 @@ import {
   readProject,
   captions,
   edl,
+  fcpxml,
 } from "./timeline";
 import { detect, render, speech } from "./render";
 import "./editor.css";
@@ -87,11 +89,9 @@ async function inspect(file: File): Promise<Source> {
 }
 
 export default function Editor({
-  de,
   film,
   onChange,
 }: {
-  de: boolean;
   film?: {
     url: string;
     name: string;
@@ -99,7 +99,7 @@ export default function Editor({
   };
   onChange: (dirty: boolean) => void;
 }) {
-  const t = (g: string, e: string) => (de ? g : e);
+  const t = useT();
   const [media, setMedia] = useState<Source[]>([]),
     [p, set] = useState(emptyProject);
   const [back, history] = useState<Project[]>([]),
@@ -137,12 +137,7 @@ export default function Editor({
   }
   function edit(next: Project, at = index) {
     if (total(next) > 180.001 || next.clips.length > 80) {
-      say(
-        t(
-          "Maximal 180 Sekunden und 80 Clips.",
-          "Limit of 180 seconds and 80 clips.",
-        ),
-      );
+      say(t("Maximal 180 Sekunden und 80 Clips."));
       return;
     }
     history([...back.slice(-39), p]);
@@ -205,7 +200,7 @@ export default function Editor({
       throw error;
     }
     if (!added.length) {
-      say(t("Datei bereits in der Liste.", "File already loaded."));
+      say(t("Datei bereits in der Liste."));
       return;
     }
     next.forEach((x) => urls.current.add(x.url));
@@ -246,25 +241,13 @@ export default function Editor({
       }
       edit({ ...p, clips }, 0);
       if (clips.length !== added.length)
-        say(
-          t(
-            "Weitere Videos findest du unter Quellvideos.",
-            "Find remaining files in Source videos.",
-          ),
-        );
+        say(t("Weitere Videos findest du unter Quellvideos."));
     } else if (total(p) + added.reduce((n, a) => n + duration(a), 0) <= 180)
       edit({ ...p, clips: [...p.clips, ...added] }, p.clips.length);
-    else
-      say(
-        t(
-          "Dateien geladen. Füge einzelne Clips hinzu.",
-          "Files loaded. Add individual clips.",
-        ),
-      );
+    else say(t("Dateien geladen. Füge einzelne Clips hinzu."));
   }
   const loadError = t(
     "Video nicht lesbar. Maximal 12 Videos, je 256 MB und insgesamt 512 MB.",
-    "Cannot open video. Up to 12 videos, 256 MB each and 512 MB in total.",
   );
   useEffect(() => {
     if (film)
@@ -340,7 +323,7 @@ export default function Editor({
           .catch(() => {
             if (!dead) {
               play(false);
-              say(t("Erneut auf Play tippen.", "Tap play again."));
+              say(t("Erneut auf Play tippen."));
             }
           });
       else {
@@ -361,31 +344,29 @@ export default function Editor({
     };
   }, [p, index, playing, playing ? 0 : time]);
 
-  const undo = t("Zurück", "Undo"),
-    redo = t("Wiederholen", "Redo");
+  const undo = t("Rückgängig"),
+    redo = t("Wiederholen");
   const choose = (i: number) => {
     play(false);
     select(i);
     seek(0);
   };
-  const backLabel = t("Nach links", "Move left"),
-    nextLabel = t("Nach rechts", "Move right");
+  const backLabel = t("Nach links"),
+    nextLabel = t("Nach rechts");
   return (
     <section className="cut">
       {note && <p role="status">{note}</p>}
       {busy && (
         <div className="cut-row" role="status">
           <progress max={100} value={progress === -1 ? undefined : progress} />
-          {progress === -1 ? t("Verarbeite …", "Working…") : progress + " %"}
-          <button onClick={() => job.current?.abort()}>
-            {t("Abbrechen", "Cancel")}
-          </button>
+          {progress === -1 ? t("Verarbeite …") : progress + " %"}
+          <button onClick={() => job.current?.abort()}>{t("Abbrechen")}</button>
         </div>
       )}
       <fieldset disabled={busy}>
         <div className="cut-row">
           <label className="cut-pick">
-            {t("＋ Videos", "＋ Videos")}
+            {t("＋ Videos")}
             <input
               type="file"
               multiple
@@ -399,7 +380,7 @@ export default function Editor({
             />
           </label>
           <label className="cut-pick">
-            {t("Projekt öffnen", "Open project")}
+            {t("Projekt öffnen")}
             <input
               type="file"
               accept=".json"
@@ -407,23 +388,17 @@ export default function Editor({
                 const file = e.target.files?.[0];
                 e.target.value = "";
                 if (file)
-                  void work(
-                    async (signal) => {
-                      if (file.size > 500000) throw Error("limit");
-                      const next = readProject(await file.text(), media);
-                      signal.throwIfAborted();
-                      edit(next, 0);
-                    },
-                    t(
-                      "Lade zuerst die passenden Originalvideos und dann die Projektdatei.",
-                      "Load the matching original videos before opening the project file.",
-                    ),
-                  );
+                  void work(async (signal) => {
+                    if (file.size > 500000) throw Error("limit");
+                    const next = readProject(await file.text(), media);
+                    signal.throwIfAborted();
+                    edit(next, 0);
+                  }, t("Lade zuerst die passenden Originalvideos und dann die Projektdatei."));
               }}
             />
           </label>
           <select
-            aria-label={t("Format", "Format")}
+            aria-label={t("Format")}
             value={p.format}
             onChange={(e) => edit({ ...p, format: e.target.value as Format })}
           >
@@ -459,11 +434,10 @@ export default function Editor({
         {!c && (
           <div className="cut-empty">
             <Scissors size={32} />
-            <strong>{t("Dein erster Schnitt", "Your first cut")}</strong>
+            <strong>{t("Dein erster Schnitt")}</strong>
             <p>
               {t(
                 "Wähle ein Video oder öffne einen fertigen Lukas-Film im Chat. Lade für ein gespeichertes Projekt zuerst die Originale.",
-                "Choose a video or edit a Lukas film from chat. Load the originals first for a saved project.",
               )}
             </p>
           </div>
@@ -484,7 +458,7 @@ export default function Editor({
                   ref={screen}
                   width={w}
                   height={h}
-                  aria-label={t("Vorschau", "Preview")}
+                  aria-label={t("Vorschau")}
                 />
                 <div className="cut-row">
                   <button
@@ -494,7 +468,7 @@ export default function Editor({
                     {playing ? <Pause /> : <Play />}
                   </button>
                   <input
-                    aria-label={t("Abspielposition", "Playhead")}
+                    aria-label={t("Abspielposition")}
                     type="range"
                     min="0"
                     max={duration(c)}
@@ -515,17 +489,17 @@ export default function Editor({
                   {index + 1} · {m.file.name}
                 </strong>
                 <label>
-                  {t("Animierter Titel", "Animated title")}
+                  {t("Animierter Titel")}
                   <input
                     type="text"
                     maxLength={90}
                     value={c.title}
-                    placeholder={t("Text eingeben", "Enter text")}
+                    placeholder={t("Text eingeben")}
                     onChange={(e) => update({ title: e.target.value })}
                   />
                 </label>
                 <label>
-                  {t("Anfang", "In")} · {c.start.toFixed(2)} s
+                  {t("Anfang")} · {c.start.toFixed(2)} s
                   <input
                     type="range"
                     step=".01"
@@ -536,7 +510,7 @@ export default function Editor({
                   />
                 </label>
                 <label>
-                  {t("Ende", "Out")} · {c.end.toFixed(2)} s
+                  {t("Ende")} · {c.end.toFixed(2)} s
                   <input
                     type="range"
                     step=".01"
@@ -559,7 +533,7 @@ export default function Editor({
                 </label>
                 <div className="cut-row">
                   <select
-                    aria-label={t("Farbe", "Color")}
+                    aria-label={t("Farbe")}
                     value={c.tone}
                     onChange={(e) =>
                       update({ tone: e.target.value as Clip["tone"] })
@@ -575,7 +549,7 @@ export default function Editor({
                       checked={c.fade}
                       onChange={(e) => update({ fade: e.target.checked })}
                     />{" "}
-                    {t("Blende", "Fade")}
+                    {t("Blende")}
                   </label>
                   <label>
                     <input
@@ -583,83 +557,64 @@ export default function Editor({
                       checked={!c.muted}
                       onChange={(e) => update({ muted: !e.target.checked })}
                     />{" "}
-                    {t("Originalton", "Audio")}
+                    {t("Originalton")}
                   </label>
                 </div>
               </div>
             </div>
             <div className="cut-row">
               <strong>
-                {t("Zeitleiste", "Timeline")} · {total(p).toFixed(1)} s
+                {t("Zeitleiste")} · {total(p).toFixed(1)} s
               </strong>
               <button
                 disabled={time < 0.2 || time > duration(c) - 0.2}
                 onClick={() => replace(split(c, c.start + time))}
               >
                 <Scissors />
-                {t("Teilen", "Split")}
+                {t("Teilen")}
               </button>
               <button
                 onClick={() =>
-                  void work(
-                    async (signal) => {
-                      const points = await detect(m, c.start, c.end, signal);
-                      signal.throwIfAborted();
-                      if (points.length <= 2) {
-                        say(
-                          t(
-                            "Keine deutlichen Szenenwechsel gefunden.",
-                            "No clear scene changes found.",
-                          ),
-                        );
-                        return;
-                      }
-                      replace(
-                        points.slice(1).map((end, i) => ({
-                          ...c,
-                          start: points[i],
-                          end,
-                          title: i ? "" : c.title,
-                        })),
-                      );
-                    },
-                    t(
-                      "Szenenerkennung hier nicht verfügbar.",
-                      "Scene detection unavailable.",
-                    ),
-                  )
+                  void work(async (signal) => {
+                    const points = await detect(m, c.start, c.end, signal);
+                    signal.throwIfAborted();
+                    if (points.length <= 2) {
+                      say(t("Keine deutlichen Szenenwechsel gefunden."));
+                      return;
+                    }
+                    replace(
+                      points.slice(1).map((end, i) => ({
+                        ...c,
+                        start: points[i],
+                        end,
+                        title: i ? "" : c.title,
+                      })),
+                    );
+                  }, t("Szenenerkennung hier nicht verfügbar."))
                 }
               >
-                {t("Szenen erkennen", "Detect scenes")}
+                {t("Szenen erkennen")}
               </button>
             </div>
             <div className="cut-row">
               <button
                 disabled={c.muted}
                 onClick={() =>
-                  void work(
-                    async (signal) => {
-                      const parts = await speech(m, c, signal);
-                      signal.throwIfAborted();
-                      if (
-                        parts.length === 1 &&
-                        duration(parts[0]) === duration(c)
-                      ) {
-                        say(
-                          t(
-                            "Keine längeren Pausen erkannt.",
-                            "No sustained pauses found.",
-                          ),
-                        );
-                        return;
-                      }
-                      replace(parts);
-                    },
-                    t("Tonspur nicht lesbar.", "Cannot read the audio track."),
-                  )
+                  void work(async (signal) => {
+                    const parts = await speech(m, c, signal);
+                    signal.throwIfAborted();
+                    if (
+                      parts.length === 1 &&
+                      duration(parts[0]) === duration(c)
+                    ) {
+                      say(t("Keine längeren Pausen erkannt."));
+                      return;
+                    }
+                    replace(parts);
+                  }, t("Tonspur nicht lesbar."))
                 }
               >
-                {t("Pausen kürzen", "Trim pauses")}
+                {t("Pausen kürzen")}
               </button>
               <button
                 onClick={() => {
@@ -667,12 +622,11 @@ export default function Editor({
                   say(
                     t(
                       "Drei Varianten und das Original stehen unten zur Auswahl.",
-                      "Choose from three looks and the original below.",
                     ),
                   );
                 }}
               >
-                {t("3 Varianten", "3 looks")}
+                {t("3 Varianten")}
               </button>
             </div>
             <div className="cut-track">
@@ -708,26 +662,23 @@ export default function Editor({
                 <ArrowRight />
               </button>
               <button
-                aria-label={t("Duplizieren", "Duplicate")}
+                aria-label={t("Duplizieren")}
                 onClick={() => replace([c, c], index + 1)}
               >
                 <Copy />
               </button>
-              <button
-                aria-label={t("Entfernen", "Remove")}
-                onClick={() => replace([])}
-              >
+              <button aria-label={t("Entfernen")} onClick={() => replace([])}>
                 <Trash2 />
               </button>
               <button onClick={() => save([p, ...versions].slice(0, 10))}>
-                {t("Version merken", "Keep version")}
+                {t("Version merken")}
               </button>
             </div>
           </>
         )}
         {!!versions.length && (
           <div className="cut-row">
-            <small>{t("In dieser Sitzung", "This session")}</small>
+            <small>{t("In dieser Sitzung")}</small>
             {versions.map((v, i) => (
               <button key={i} onClick={() => edit(v, 0)}>
                 V{versions.length - i} · {v.clips[0].tone} ·{" "}
@@ -739,12 +690,11 @@ export default function Editor({
         {!!media.length && (
           <details>
             <summary>
-              {t("Quellvideos", "Source videos")} · {media.length}
+              {t("Quellvideos")} · {media.length}
             </summary>
             <small>
               {t(
                 "Zum Anfügen antippen. Pro Video werden anfangs bis zu 60 Sekunden verwendet. Maximal 180 Sekunden insgesamt.",
-                "Tap to append. Initially uses up to 60 seconds per video. Up to 180 seconds total.",
               )}
             </small>
             {media.map((x) => (
@@ -767,49 +717,45 @@ export default function Editor({
             <small className="w-full">
               {t(
                 "Projektdateien speichern die Schnitte ohne Originalvideos. EDL überträgt den Rohschnitt, SRT die Titel.",
-                "Project files save edits without the original video files. EDL carries the rough cut, SRT the titles.",
               )}
             </small>
             <button
               className="cut-primary"
               onClick={() =>
-                void work(
-                  async (signal) => {
-                    status(0);
-                    forgetOutput();
-                    const blob = await render(
-                      p,
-                      media,
-                      signal,
-                      status,
-                      film?.origin.film,
-                    );
-                    signal.throwIfAborted();
-                    const url = URL.createObjectURL(blob);
-                    urls.current.add(url);
-                    const ext = blob.type.split("/")[1];
-                    result({
-                      url,
-                      ext,
-                      file: new File([blob], "Lukas-Studio." + ext, {
-                        type: blob.type,
-                      }),
-                    });
-                  },
-                  t(
-                    "Export fehlgeschlagen. Prüfe das Videoformat und die WebCodecs-Unterstützung oder sichere das Projekt.",
-                    "Export failed. Check video format and WebCodecs support or save the project.",
-                  ),
-                )
+                void work(async (signal) => {
+                  status(0);
+                  forgetOutput();
+                  const blob = await render(
+                    p,
+                    media,
+                    signal,
+                    status,
+                    film?.origin.film,
+                  );
+                  signal.throwIfAborted();
+                  const url = URL.createObjectURL(blob);
+                  urls.current.add(url);
+                  const ext = blob.type.split("/")[1];
+                  result({
+                    url,
+                    ext,
+                    file: new File([blob], "Lukas-Studio." + ext, {
+                      type: blob.type,
+                    }),
+                  });
+                }, t("Export fehlgeschlagen. Prüfe das Videoformat und die WebCodecs-Unterstützung oder sichere das Projekt."))
               }
             >
-              {t("Film exportieren", "Export movie")}
+              {t("Film exportieren")}
             </button>
             <button onClick={() => download(JSON.stringify(p), "Studio.json")}>
-              {t("Projekt sichern", "Save project")}
+              {t("Projekt sichern")}
             </button>
             <button onClick={() => download(edl(p, media), "Studio.edl")}>
               EDL
+            </button>
+            <button onClick={() => download(fcpxml(p, media), "Studio.fcpxml")}>
+              FCPXML
             </button>
             {captions(p) && (
               <button onClick={() => download(captions(p), "Studio.srt")}>
@@ -825,12 +771,11 @@ export default function Editor({
           className="cut-result"
           onClick={() =>
             void navigator.share({ files: [output.file] }).catch((e) => {
-              if (e?.name !== "AbortError")
-                say(t("Bitte nutze den Download.", "Please use download."));
+              if (e?.name !== "AbortError") say(t("Bitte nutze den Download."));
             })
           }
         >
-          {t("Teilen oder in Dateien sichern", "Share or save to Files")}
+          {t("Teilen oder in Dateien sichern")}
         </button>
       )}
       {output && (
@@ -840,7 +785,7 @@ export default function Editor({
           download={"Lukas-Studio." + output.ext}
         >
           <Download />
-          {t("Herunterladen", "Download")} · {output.ext.toUpperCase()}
+          {t("Herunterladen")} · {output.ext.toUpperCase()}
         </a>
       )}
     </section>

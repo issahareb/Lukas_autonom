@@ -262,3 +262,70 @@ export function looks(p: Project): Project[] {
     })),
   }));
 }
+
+// Portable rough cut. Placeholder media paths deliberately point to a local folder.
+// A recipient relinks the original clips in Final Cut. Never include chat URLs or credentials.
+export function fcpxml(p: Project, media: Source[]) {
+  const [width, height] = sizes[p.format];
+  const xml = (s: string) =>
+    s
+      .replace(/[\x00-\x1f\ufffe\uffff]/g, " ")
+      .replaceAll("&", "&amp;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;");
+  const time = (n: number) => String(n) + "/30s";
+  const used = media.filter((m) => p.clips.some((c) => c.source === m.id));
+  const assets = used.map((m, i) => {
+    const name = m.file.name.replace(/[\\/:]/g, "_");
+    const location = encodeURIComponent(name).replaceAll("'", "%27");
+    return (
+      '<asset id="r' +
+      (i + 2) +
+      '" name="' +
+      xml(name) +
+      '" start="0s" duration="' +
+      time(Math.ceil(m.seconds * 30)) +
+      '" hasVideo="1"><media-rep kind="original-media" src="file:///LukasMedia/' +
+      location +
+      '"/></asset>'
+    );
+  });
+  let at = 0;
+  const cuts = p.clips.map((c) => {
+    const ref = used.findIndex((m) => m.id === c.source);
+    const length = Math.round(duration(c) * 30);
+    const tag =
+      '<asset-clip ref="r' +
+      (ref + 2) +
+      '" name="' +
+      xml(used[ref].file.name) +
+      '" offset="' +
+      time(at) +
+      '" start="' +
+      time(Math.round(c.start * 30)) +
+      '" duration="' +
+      time(length) +
+      '">';
+    at += length;
+    return (
+      tag +
+      '<adjust-conform type="fill"/>' +
+      (c.muted ? '<adjust-volume amount="-96dB"/>' : "") +
+      "</asset-clip>"
+    );
+  });
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n<fcpxml version="1.10"><resources><format id="r1" frameDuration="1/30s" width="' +
+    width +
+    '" height="' +
+    height +
+    '"/>' +
+    assets.join("") +
+    '</resources><library><event name="Lukas Studio"><project name="Lukas Studio"><sequence format="r1" duration="' +
+    time(at) +
+    '" tcStart="0s" tcFormat="NDF"><spine>' +
+    cuts.join("") +
+    "</spine></sequence></project></event></library></fcpxml>"
+  );
+}
