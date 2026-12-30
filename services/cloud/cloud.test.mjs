@@ -471,7 +471,7 @@ test("the search service of the operator: a refusal costs nothing and rests, sil
     assert.equal((await service.search("Preise", signal)).micros, 0);
     asked.length = 0;
     assert.equal((await service.search("Preise", signal)).micros, 0);
-    assert.ok(!asked.includes("api.search.brave.com"), "it waits as long as it was asked to");
+    assert.ok(asked.every((host) => host !== "api.search.brave.com"), "it waits as long as it was asked to");
     assert.equal(m.outside().searchMicros, 0);
   } finally { globalThis.fetch = real; }
 });
