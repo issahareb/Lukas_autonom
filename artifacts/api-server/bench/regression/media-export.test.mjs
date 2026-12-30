@@ -11,7 +11,7 @@ import { isolate } from "./local-only.mjs";
 import "tsx/esm";
 
 isolate();
-const { resolveMedia, publicLink, mediaLocation } = await import("../../src/lib/media-source.ts");
+const { resolveMedia, publicLink, mediaLocation, hostedMediaLink } = await import("../../src/lib/media-source.ts");
 const { renderMedia } = await import("../../src/lib/media-conversion.ts");
 const url = "https://studio.example/demo";
 const cdn = "https://v.tiktokcdn.com/test.mp4";
@@ -85,6 +85,35 @@ test("public page adapters only accept a usable, unprotected media object", () =
     ["<script>alert(1)</script>", ig],
   ])
     assert.throws(() => mediaLocation(html, page), { code });
+});
+test("social posts bind the selected video to the provider and refuse restricted or unrelated content", async () => {
+  const ig = new URL("https://www.instagram.com/reel/demo/");
+  const x = new URL("https://x.com/demo/status/234");
+  const file = "https://a.cdninstagram.com/post.mp4";
+  const video = { "@type": "VideoObject", contentUrl: file };
+  const ld = (value) => '<script type="application/ld+json">' + JSON.stringify(value) + '</script>';
+  assert.equal(mediaLocation(ld({video, url: ig.href}), ig), file);
+  assert.equal(mediaLocation(ld({"@graph":[{url: ig.href, video}]}), ig), file);
+  assert.equal(mediaLocation(yt(format).replace("var ytInitialPlayerResponse", 'window["ytInitialPlayerResponse"]'), new URL("https://youtube.com/watch?v=abcdefghijk")), stream);
+  for (const [html, page] of [
+    [ld(video), x],
+    [ld({video, url: "/reel/another/"}), ig],
+    [ld([video, {...video, contentUrl: file + "?2"}]), ig],
+    [ld({...video, requiresSubscription: true}), ig],
+    [ld({...video, isAccessibleForFree: "false"}), ig],
+    [ld(video) + '<video controlslist="nodownload">', ig],
+    [ld(video) + '<meta property="og:url" content="/p/another/">', ig],
+    [ld(video), new URL("https://instagram.com/demo/")],
+    ['<meta name="twitter:player:stream" content="https://video.twimg.com.example/test.mp4">', x],
+  ]) assert.throws(() => mediaLocation(html, page));
+  for (const link of [ig.href, x.href, "https://youtu.be/abcdefghijk", "https://vm.tiktok.com/short"])
+    assert.equal(hostedMediaLink(link), true);
+  for (const link of [url, file, "https://x.com/me", "https://www.instagram.com.evil.example/reel/demo/", "https://youtube.com/watch?v=abcdefghijk&v=12345678901"])
+    assert.equal(hostedMediaLink(link), false);
+  await inDirectory(async (dir) => {
+    for (const link of [x, ig]) await assert.rejects(resolveMedia(link.href, dir, signal,
+      async () => new Response(null, {status:302, headers: {location: link.pathname.replace("234","987").replace("demo","other")}})), {code:"SOURCE_BLOCKED"});
+  });
 });
 test("no credentials, nonstandard ports, protected sources, internal hosts or insecure redirects", async () => {
   for (const raw of [
@@ -249,6 +278,8 @@ test("each site fixture goes from one share link to an actual downloadable MP3",
     for (const [share, location, html, media] of [
       ["https://youtu.be/abcdefghijk", "https://www.youtube.com/watch?v=abcdefghijk", yt(format), stream],
       ["https://vm.tiktok.com/short", "https://www.tiktok.com/@studio/video/12345", tiktok({}), cdn],
+      ["https://twitter.com/test/status/234", "https://x.com/test/status/234",
+        '<meta name="twitter:player:stream" content="https://video.twimg.com/test.mp4">', "https://video.twimg.com/test.mp4"],
       [
         "https://instagr.am/reel/12345",
         "https://www.instagram.com/reel/12345/",

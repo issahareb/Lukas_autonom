@@ -7,6 +7,7 @@
  * EVERY QUERY CARRIES THE ACCOUNT. A number in an address is only a wish; whether the conversation
  * belongs to the person who asks is part of the same statement that reads or changes it.
  */
+import { exportMedia } from "../../../artifacts/api-server/src/lib/media-export-handler";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import multer from "multer";
@@ -244,6 +245,15 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const { rows: [row] } = await pool.query<{ stopped_at: Date | null; stop_reason: string }>("SELECT stopped_at, stop_reason FROM accounts WHERE id=$1", [account]);
     return { aktiv: !!row.stopped_at, grund: row.stop_reason, geaendertAt: row.stopped_at?.toISOString() ?? null };
   };
+  // Each account can stop its own active conversion. No cloud attachment ID
+  // is accepted here and the user never chooses a filesystem path.
+  app.post("/api/media/export", limit(4, 10 * MINUTE, "media-export"), async (req, res) => {
+    const account = who(req);
+    return exportMedia(req, res, {
+      stopped: async () => (await stopState(account)).aktiv,
+      cleanupFailed: () => logger.warn("Cloud media export cleanup failed"),
+    });
+  });
   app.get("/api/lukas/notstopp", async (req, res) => { res.json(await stopState(who(req))); });
   app.post("/api/lukas/notstopp", async (req, res) => {
     const active = req.body?.aktiv === true;

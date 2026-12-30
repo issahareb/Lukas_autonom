@@ -487,7 +487,9 @@ export default function Chat() {
         local[i] = undefined;
       });
       if(exportFormat && uploaded.length===1 && uploaded[0].kind==="video")
-        setInput(current => current===input ? (exportFormat==="original" ? "Original" : exportFormat.toUpperCase()) : current);
+        setInput(current => current!==input ? current : exportFormat==="review"
+          ? t("Describe this video and explain what happens.")
+          : exportFormat==="original" ? "Original" : exportFormat.toUpperCase());
       setPending((prev) => [...prev, ...uploaded]);
     } catch (err) {
       if(uploadChat.current === activeId) setUploadError(err instanceof Error ? apiMessage(err.message, t) : t("Upload failed"));
@@ -1197,6 +1199,7 @@ export default function Chat() {
 
                     {media && <MediaExport key={JSON.stringify([activeId, media.source, media.format])}
                       selection={media} headers={authHeaders} action={exportAction} onLocked={setExportLocked}
+                      onReview={file => void handleFiles([file], "review")}
                       onVideo={(files, format) => void handleFiles(files, format)}
                       onChat={() => setSendNormally(true)} onDone={() => { setInput(""); setSendNormally(true); }} />}
                     {!media?.direct && plan.hint}
