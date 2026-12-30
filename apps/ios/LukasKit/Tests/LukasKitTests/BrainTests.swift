@@ -116,10 +116,18 @@ struct BrainTests {
         let kinds = ["erinnerung", "aussage", "episode", "ziel", "agent", "gefuehl"]
         for topic in 0..<44 { nodes.append(Brain.Node(id: "t\(topic)", kind: "thema", title: "", weight: 0.5)); links.append(Brain.Link("lukas", "t\(topic)")) }
         for number in 0..<1220 {
-            nodes.append(Brain.Node(id: "n\(number)", kind: kinds[min(5, Int(chance.next() * chance.next() * 8))], title: "", weight: Double(chance.next())))
-            for _ in 0..<(chance.next() < 0.66 ? 2 : 1) { links.append(Brain.Link("n\(number)", chance.next() < 0.15 ? "lukas" : "t\(Int(chance.next() * 43.9))", weight: Double(chance.next()))) }
+            let kind = Int(chance.next() * chance.next() * 8), weight = Double(chance.next()), count = chance.next() < 0.66 ? 2 : 1
+            nodes.append(Brain.Node(id: "n\(number)", kind: kinds[min(5, kind)], title: "", weight: weight))
+            for _ in 0..<count {
+                let far = chance.next() < 0.15, topic = Int(chance.next() * 43.9), strength = Double(chance.next())
+                links.append(Brain.Link("n\(number)", far ? "lukas" : "t\(topic)", weight: strength))
+            }
         }
-        let colors: [SIMD3<Float>] = [0x78BAFF, 0x9F99FF, 0x65D8CE, 0xF0C878, 0xA6E08C, 0xE59AD8].map { SIMD3(Float($0 >> 16 & 0xFF), Float($0 >> 8 & 0xFF), Float($0 & 0xFF)) / 255 }
+        let palette: [UInt32] = [0x78BAFF, 0x9F99FF, 0x65D8CE, 0xF0C878, 0xA6E08C, 0xE59AD8]
+        let colors = palette.map { (hex: UInt32) -> SIMD3<Float> in
+            let red = Float(hex >> 16 & 0xFF), green = Float(hex >> 8 & 0xFF), blue = Float(hex & 0xFF)
+            return SIMD3<Float>(red, green, blue) / 255
+        }
         let drawing = BrainDrawing(BrainSpace(Brain(nodes: nodes, links: links))) { $0.isSelf ? [1, 0.91, 0.76] : colors[$0.area.rawValue] }
         var file = Data()
         for rows in [drawing.cells, drawing.links, drawing.arms, BrainSpace.shell(36_000).map { SIMD4($0.place, $0.light) }] {
