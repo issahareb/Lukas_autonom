@@ -17,6 +17,8 @@ Choose how to connect and copy the matching [Docker](#running-it) command.
 [Connect Telegram for private chat](docs/operations/telegram.md) (optional).
 [Connect a ChatGPT plan in the dashboard](services/chatgpt/README.md) (text task preview).
 
+**Using the [iPhone app](apps/ios/README.md)?** Connect your own server or, where available, sign in to Lukas Cloud. [See which accounts get a cloud computer](#cloud-computer).
+
 Built by [Issa Hareb](#independent-review) using an iPhone 13 Pro Max and rented servers.
 
 [Install](#running-it) · [Capabilities](#what-it-can-do) · [Results](#benchmark-results) · [Independent review](#independent-review) · [Limits](#current-limits)
@@ -185,6 +187,19 @@ LUKAS_DOMAIN=app.example.org \
   Mail server acceptance still leaves delivery unconfirmed.
   A [daily report](artifacts/api-server/src/lib/daily-report.ts) summarizes actions, approvals and usage.
   [Recurring errors](artifacts/api-server/src/lib/self-repair.ts) can lead to [proposed fixes for review](docs/engineering/CODE-PROPOSALS.md).
+
+### Cloud computer
+
+When the operator enables this option, **Pro and Max** accounts each get an isolated Linux workspace.
+Guest and Free sessions have no computer. The standard Personal installation does not include this Cloud service.
+
+> **In chat with a CSV attached** · “Group sales by month, flag missing amounts and send me an Excel file with a chart.”
+
+Lukas starts the computer on demand (2 vCPUs, 4 GB RAM) and returns the file in chat.
+Model-generated commands run offline for up to four minutes each. The workspace has no interactive desktop or browser for signing in to websites.
+
+- **Files** · After inactivity, Lukas saves the disk on Railway and stops the computer. Later chats on the same account can reuse the files. The account export excludes the disk. Download important files before clearing the workspace or deleting the account. After 180 days of inactivity, Lukas deletes the workspace.
+- **Setup and costs** · Operators need a [separate Railway project with an empty environment](services/cloud/README.md#a-computer-for-every-account). Railway bills the operator for usage, which also counts toward the account’s plan allowance.
 
 ### Enterprise and other options
 

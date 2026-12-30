@@ -17,6 +17,8 @@ Wähle den Zugriff und kopiere den passenden Befehl für [Docker](#betrieb).
 [Telegram für den privaten Chat einrichten](docs/operations/telegram.md) (optional).
 [ChatGPT-Abo im Dashboard verbinden](services/chatgpt/README.de.md) (Vorschau für Textaufträge).
 
+**Du nutzt die [iPhone-App](apps/ios/README.md)?** Verbinde deinen eigenen Server oder melde dich bei Lukas Cloud an, sofern verfügbar. [Wer bekommt einen Cloud-Rechner?](#cloud-rechner)
+
 Entwickelt von [Issa Hareb](#unabhängige-prüfung) mit einem iPhone 13 Pro Max und gemieteten Servern.
 
 [Installation](#betrieb) · [Funktionen](#was-er-kann) · [Ergebnisse](#benchmark-ergebnisse) · [Unabhängige Prüfung](#unabhängige-prüfung) · [Grenzen](#aktuelle-grenzen)
@@ -189,6 +191,19 @@ LUKAS_DOMAIN=app.example.org \
   Die Annahme durch den Mailserver lässt die Zustellung offen.
   Ein [Tagesbericht](artifacts/api-server/src/lib/daily-report.ts) fasst Aktionen, Freigaben und Verbrauch zusammen.
   Bei [wiederkehrenden Fehlern](artifacts/api-server/src/lib/self-repair.ts) kann L.U.K.A.S. [Korrekturen zur Prüfung vorschlagen](docs/engineering/CODE-PROPOSALS.md).
+
+### Cloud-Rechner
+
+Wenn der Betreiber die Funktion aktiviert, bekommt jedes **Pro- und Max-Konto** einen eigenen isolierten Linux-Arbeitsbereich.
+Gäste und Free-Konten haben keinen Rechner. Die Standardinstallation von Personal enthält diesen Cloud-Dienst nicht.
+
+> **Im Chat mit einer angehängten CSV-Datei** · „Fasse die Umsätze pro Monat zusammen, markiere fehlende Beträge und schick mir eine Excel-Datei mit Diagramm.“
+
+Lukas startet den Rechner bei Bedarf (2 vCPUs, 4 GB RAM) und liefert die Datei im Chat.
+Vom Modell erzeugte Befehle laufen ohne Internetzugriff jeweils höchstens vier Minuten. Einen interaktiven Desktop oder einen Browser für Anmeldungen gibt es dort bisher nicht.
+
+- **Dateien** · Nach einer Nutzungspause speichert Lukas den Stand der Festplatte bei Railway und schaltet den Rechner ab. Spätere Chats desselben Kontos können die Dateien weiterverwenden. Der Kontoexport enthält kein Abbild der Festplatte. Lade wichtige Dateien herunter, bevor du den Arbeitsbereich leerst oder dein Konto löschst. Nach 180 Tagen ohne Nutzung wird der Arbeitsbereich gelöscht.
+- **Einrichtung und Kosten** · Betreiber benötigen ein [separates Railway-Projekt mit leerer Umgebung](services/cloud/README.md#a-computer-for-every-account). Railway berechnet dem Betreiber die Nutzung. Sie zählt auch zum Kontingent des jeweiligen Tarifs.
 
 ### Enterprise und weitere Optionen
 
