@@ -16,11 +16,13 @@ import { pathToFileURL } from "node:url";
 const dir = mkdtempSync(join(process.cwd(), ".cache-boundaries-"));
 const stub = join(dir, "stub.mjs"), entry = join(dir, "entry.mjs");
 writeFileSync(stub, `
-export const logger = { info(){}, warn(){}, error(){}, debug(){} };
+export const logger = { info(data, text){ globalThis.__log?.(data, text); }, warn(){}, error(){}, debug(){} };
 export const recordDailyUsage = async () => {};
 export const pool = {}; export const sendEmail = async () => {}; export const requesterName = () => "";
 export const openai = { responses: { create: async r => globalThis.__provider(r) } };`);
 writeFileSync(entry, `export { callLukasModel } from "../src/lib/ai/model-client.ts";
+export { withUsageJob } from "../src/lib/usage-job.ts";
+export { fitContextWithStats } from "../../../lib/lukas-core/src/model/context-window.ts";
 export { transcriptLines } from "../src/lib/phone-enquiries.ts";`);
 
 const tokens = text => Math.ceil(text.length / 4);
@@ -76,7 +78,7 @@ try {
     plugins: [{ name: "providers", setup(b) {
       b.onResolve({ filter: /(^|\/)(logger|daily-budget|email|sales)$/ }, () => ({ path: stub }));
     } }] });
-  const { callLukasModel, transcriptLines } = await import(pathToFileURL(join(dir, "test.mjs")));
+  const { callLukasModel, transcriptLines, withUsageJob, fitContextWithStats } = await import(pathToFileURL(join(dir, "test.mjs")));
   for (const key of Object.keys(process.env)) if (/^LUKAS_/.test(key)) delete process.env[key];
   const filler = (label, n) => Array.from({ length: n }, (_, i) => `${label} ${i} lorem ipsum dolor.`).join(" ");
   const soul = filler("Rule", 1200);
@@ -147,6 +149,65 @@ try {
     await callLukasModel({ route: route("gpt-6-luna"), quelle: "telefon", allowFallback: false, tools: [],
       messages: [{ role: "system", content: "Short rule." }, { role: "user", content: filler("Text", 900) }] });
     check("a one-off call writes nothing to the cache", c.sum.write === 0 && c.sum.plain > 1024);
+  }
+
+  // 5b. A long task: many rounds, long results, tools found on the way. Everything in one turn.
+  {
+    const tool = name => ({ type: "function", function: { name, description: filler("Use", 12), parameters: { type: "object", properties: {} } } });
+    const names = list => (list ?? []).map(t => t.name);
+    async function task({ long, late = {}, gone, model = () => "gpt-6.1-terra", provider = c => c.receive }) {
+      const c = cache(), logged = []; globalThis.__provider = provider(c);
+      globalThis.__log = (data, text) => { if (text === "Little read from the cache") logged.push(data.changed); };
+      await withUsageJob("chat", 1, async () => {
+        let mine = [...tools, tool("lies_ergebnis")];
+        const convo = [system("task"), { role: "user", content: `Do the long task. ${filler("Detail", 10)}` }];
+        for (let round = 0; round < 14; round++) {
+          if (late[round]) mine = [...mine, tool(late[round])];
+          if (gone?.round === round) mine = mine.filter(t => t.function.name !== gone.name);
+          await callLukasModel({ route: route(model(round)), quelle: "chat", cacheKey: "lukas-1", allowFallback: false, tools: mine, messages: convo });
+          const calls = [`a${round}`, `b${round}`];
+          convo.push({ role: "assistant", content: "", tool_calls: calls.map(id => ({ id, type: "function", function: { name: "tool_1", arguments: "{}" } })) },
+            { role: "tool", tool_call_id: calls[0], content: filler(`Result ${round}`, Math.ceil(long / 28)) }, { role: "tool", tool_call_id: calls[1], content: "ok" });
+        }
+      });
+      globalThis.__log = undefined;
+      return { c, logged, bodies: c.sum.requests.map(r => r.body) };
+    }
+    const short = await task({ long: 2000 }), long = await task({ long: 6000 });
+    report("Long task, short results", short.c); report("Long task, long results", long.c);
+    check("a long task with long results reads at least 80 percent", long.c.share() > 0.8);
+    check("the newest results are always complete", long.bodies.every(b => !b.input.filter(i => i.type === "function_call_output").slice(-2).some(i => i.output.includes("[…gekürzt…]"))));
+    check("old results are shortened, together", long.bodies.at(-1).input.filter(i => i.output?.includes("[…gekürzt…]")).length >= 6
+      && new Set(long.bodies.map(b => b.input.filter(i => i.output?.includes("[…gekürzt…]")).length)).size <= 4);
+
+    const found = await task({ long: 2000, late: { 2: "found_first", 6: "found_second" } });
+    report("Long task, tools found on the way", found.c);
+    check("tools found on the way cost no second reading", found.c.share() > 0.85 && found.logged.length === 0);
+    check("the front of the request stays the same", found.bodies.every(b => names(b.tools).join() === names(found.bodies[0].tools).join()));
+    const places = b => b.input.flatMap((item, i) => item.type === "additional_tools" ? [`${b.input[i - 1].call_id}:${names(item.tools)}`] : []);
+    check("a found tool stands behind the results of its round and stays there",
+      places(found.bodies[2]).join() === "b1:found_first" && found.bodies.slice(6).every(b => places(b).join() === "b1:found_first,b5:found_second"));
+
+    const denied = await task({ long: 2000, late: { 2: "found_first" }, gone: { round: 5, name: "found_first" } });
+    check("a tool that is no longer allowed is gone everywhere", denied.bodies.slice(5).every(b => !JSON.stringify(b).includes("found_first")));
+
+    const refusing = await task({ long: 2000, late: { 2: "found_first" }, provider: c => r => {
+      if (JSON.stringify(r.input).includes('"additional_tools"')) throw Object.assign(new Error("Invalid value: 'additional_tools'."), { status: 400 });
+      return c.receive(r);
+    } });
+    check("a gateway without appended tools gets them at the front", refusing.bodies.length === 14
+      && refusing.bodies.slice(2).every(b => names(b.tools).includes("found_first") && !JSON.stringify(b.input).includes("additional_tools")));
+
+    const switched = await task({ long: 2000, model: round => round < 5 ? "gpt-6-luna" : "gpt-6.1-terra" });
+    check("a miss is explained by its cause, without text", switched.logged.join() === "model");
+  }
+
+  // 5c. Results waiting to be shortened never push an earlier exchange out of the conversation.
+  {
+    const history = Array.from({ length: 12 }, (_, i) => [{ role: "user", content: `Question ${i}` }, { role: "assistant", content: filler("Answer", 90) }]).flat();
+    const full = fitContextWithStats([...history, { role: "user", content: "Now" }]);
+    const withWaiting = fitContextWithStats([...history, { role: "user", content: "Now" }, { role: "tool", tool_call_id: "x", content: "y".repeat(30_000) }], 1, 30_000);
+    check("the same exchanges stay in view", full.weggelassen === withWaiting.weggelassen);
   }
 
   // 6. Customers stay apart, older models get the request they know, and a refusal costs no answer.

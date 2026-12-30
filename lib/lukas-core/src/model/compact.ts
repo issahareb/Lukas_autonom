@@ -97,6 +97,26 @@ export function needsResultReader(messages: readonly Message[], depth?: Depth): 
   return false;
 }
 
+/**
+ * How many results have been shortened so far when that happens in batches.
+ *
+ * Shortening one more result in every round changes text the provider has just stored, so nothing
+ * after it is ever read from the cache. In a batch the text stays as sent until enough has piled
+ * up. Reading along the transcript gives the same places in every later round.
+ */
+function shortenedInBatches(results: readonly string[], min: number, protect: number, batch: number): number {
+  let done = 0, waiting = 0;
+  for (let i = 0; i < results.length - protect; ++i) {
+    if (results[i].length > min) waiting += results[i].length;
+    if (waiting > batch) { done = i + 1; waiting = 0; }
+  }
+  return done;
+}
+
+/** Characters of old results that may wait before they are shortened together, for providers that
+ * sell repeated text cheaper. */
+export const COMPACTION_BATCH = setting(process.env.LUKAS_VERDICHTEN_BUENDEL, 40_000);
+
 /** Prepare a disposable view of the transcript. Only tool text changes.
  * Keep call/result ordering, the original inputs, and the newest results.
  * An increased depth can always recover the original text. */
@@ -104,9 +124,15 @@ export function compactToolResults(
   messages: Message[],
   retrievable = true,
   depth?: Depth,
+  batch = 0,
 ): Message[] {
   messages = restrictedView(messages);
-  const { min, protect: keep } = retention(messages, depth);
+  const { min, protect: recentResults } = retention(messages, depth);
+  let keep = recentResults;
+  if (batch > 0 && !compactProfile) {
+    const results = messages.filter(m => m.role === "tool").map(m => typeof m.content === "string" ? m.content : "");
+    keep = Math.max(keep, results.length - shortenedInBatches(results, min, keep, batch));
+  }
   let protect = keep;
   const retained = new Set<number>();
   const addressable = new Set<string>();

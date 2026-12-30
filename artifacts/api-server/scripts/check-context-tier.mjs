@@ -241,7 +241,7 @@ export { fitContextWithStats } from "${core("context-window.ts")}";
   const client = readSource("../../lib/lukas-core/src/model/model-client.ts");
   assert.match(
     client,
-    /const compacted = compactToolResults\(input\.messages, canRetrieve, input\.kontext\);[\s\S]*const matched = fitContextWithStats\(compacted, input\.kontext\?\.faktor\)/,
+    /const compacted = compactToolResults\(input\.messages, canRetrieve, input\.kontext, batch\);[\s\S]*const matched = fitContextWithStats\(compacted, input\.kontext\?\.faktor, waiting\)/,
     "both shaping stages apply the selected level in order",
   );
 
