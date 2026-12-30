@@ -38,6 +38,7 @@ import { ModelMenu, PlusMenu, useChatChoice, type UsedModel } from "@/components
 import { updatePending } from "@/hooks/use-pending";
 import { MediaExport, mediaSelection } from "@/components/media-export";
 import { ChatContent } from "@/components/chat-content";
+import { FlowingContent, type FlowHandle } from "@/components/flowing-content";
 import { LukasPeek } from "@/components/lukas-peek";
 import { useReaction } from "@/hooks/use-reaction";
 import { Bubble, OwnText } from "@/components/chat-message";
@@ -119,6 +120,8 @@ export default function Chat() {
   const [frontier, setFrontier] = useState<{ chat: number; frage: FrontierQuestion } | null>(null);
   useReportLukasState("chat", streaming ? "thinking" : "idle");
   const [streamContent, setStreamContent] = useState("");
+  const flowing = useRef<FlowHandle>(null);
+  const [wholeReply, setWholeReply] = useState(false);
   // Keep the verified reply visible between "done" and the conversation refetch.
   const [learned, setLearned] = useState<{ messageId?: number; row: ReplyCorrection } | null>(null);
   const [finishedTurn, setFinishedTurn] = useState<{
@@ -212,14 +215,26 @@ export default function Chat() {
 
   useLayoutEffect(() => {
     if (atBottom) scrollToBottom("auto");
-  }, [activeConv?.messages, optimisticMsg, streamContent, streaming, approvals.length, atBottom, scrollToBottom]);
+  }, [activeConv?.messages, optimisticMsg, streaming, approvals.length, atBottom, scrollToBottom]);
   // While he works, unfolding the steps or a new thought keeps the end in view.
   useEffect(() => {
     const content = scrollRef.current?.firstElementChild;
     if (!streaming || !atBottom || !content || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => scrollToBottom("auto"));
+    let frame = 0;
+    // A new line glides in. Anything taller, for example a card, is shown at once.
+    const glide = () => {
+      cancelAnimationFrame(frame);
+      const el = scrollRef.current;
+      if (!el) return;
+      const left = el.scrollHeight - el.clientHeight - el.scrollTop;
+      if (left > 72 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return scrollToBottom("auto");
+      if (left < 1) return;
+      el.scrollTop += Math.max(1, left * 0.22);
+      frame = requestAnimationFrame(glide);
+    };
+    const observer = new ResizeObserver(glide);
     observer.observe(content);
-    return () => observer.disconnect();
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }, [streaming, atBottom, scrollToBottom]);
 
   useLayoutEffect(() => {
@@ -575,6 +590,7 @@ export default function Chat() {
     setVideoProgress("");
     setStreaming(true);
     setStreamContent("");
+    setWholeReply(false);
     setStreamError(null);
     setPendingOnLateArrival(false);
     setLiveTool(null);
@@ -703,6 +719,8 @@ export default function Chat() {
           }
           if (typeof parsed.content === "string") {
             verified = true;
+            // Nothing of it was seen yet: a finished answer does not have to be typed out.
+            if (!reply) setWholeReply(true);
             reply = parsed.content;
             publish();
           }
@@ -757,6 +775,9 @@ export default function Chat() {
         if (!confirmed) throw new Error(t("Could not confirm that your message was saved. Check the conversation before resending."));
         setStreamError(null);
         setPendingOnLateArrival(true);
+      } else if (reply && !controller.signal.aborted) {
+        publish();
+        await flowing.current?.finish();
       }
     } catch (err) {
       if (!confirmed) {
@@ -1031,7 +1052,7 @@ export default function Chat() {
                       <Bubble own={false}>
                         {progress && <p role="status" aria-live="polite" className="mb-2 leading-relaxed">{progress}</p>}
                         <WorkHistory eintraege={liveHistory} live videoProgress={videoProgress} aktuellesWerkzeug={liveTool} seit={liveSince} gefragt={new Set(openApprovals.map(a => a.tool))} />
-                        {streamContent && <ChatContent text={streamContent} />}
+                        {streamContent && <FlowingContent ref={flowing} text={streamContent} atOnce={wholeReply} />}
                       </Bubble>
                     )}
 

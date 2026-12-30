@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { publicTarget, startProxy } from './proxy.mjs';
-import { createEngine, extractSearchResults, searchProviders, showsAmount } from './engine.mjs';
+import { createEngine, extractSearchResults, searchFit, searchProviders, showsAmount } from './engine.mjs';
 import { chromium } from 'playwright';
 import { startServer } from './server.mjs';
 
@@ -15,6 +15,14 @@ test('independent search only uses alternate providers',()=>{
   assert.deepEqual(independent.map(x=>new URL(x.url).hostname),['www.bing.com','www.google.com']);
   for(const provider of independent)assert.equal(new URL(provider.url).searchParams.get('q'),text);
   assert.deepEqual(searchProviders('search',text).map(x=>x.kind),['bing','google','ddg']);
+});
+
+test('hits that only share one common word do not fit',()=>{
+  const bible=[{title:'Lukas 1 - Bibel',url:'https://bible.example/lukas',snippet:'Das Evangelium nach Lukas'},{title:'Lukas (Name)',url:'https://names.example/',snippet:'Vorname'}];
+  const right=[{title:'L.U.K.A.S.',url:'https://hareb.digital/lukas/',snippet:'KI-Agent von Issa Hareb'},...bible];
+  assert.ok(searchFit('L.U.K.A.S. Issa Hareb KI-Agent',bible)<0.4);
+  assert.ok(searchFit('L.U.K.A.S. Issa Hareb KI-Agent',right)>0.4);
+  assert.equal(searchFit('Lukas',bible),1);assert.equal(searchFit('新能源汽车',bible),1);
 });
 
 test('network validation rejects internal, mapped, rebinding and non-web destinations',async()=>{

@@ -21,6 +21,16 @@ export function searchProviders(operation, text) {
   return providers;
 }
 
+/** How much of the question the best hits contain, 0 to 1. Bing sometimes understands only the first
+ * word and answers with namesakes. Same measure as searchFit in artifacts/api-server/src/lib/web-search.ts. */
+export function searchFit(query, results) {
+  const letters = value => value.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/\b(?:\p{L}\.){2,}/gu, short => short.replaceAll('.','')+' ');
+  const words = [...new Set(letters(String(query || '').replace(/\b(?:site|filetype|intitle|inurl):/gi,' ')).match(/[a-z0-9]{3,}/g) ?? [])];
+  if (words.length < 2) return 1;
+  const fits = results.map(r => { const all = letters(`${r.title} ${r.url} ${r.snippet || ''}`); return words.filter(word => all.includes(word)).length / words.length; });
+  return fits.sort((a,b) => b-a).slice(0,3).reduce((sum,fit,_,best) => sum + fit/best.length, 0);
+}
+
 export async function extractSearchResults(page, kind) {
   return page.evaluate(kind => {
     const nodes = kind === 'bing' ? [...document.querySelectorAll('li.b_algo')] : kind === 'google' ? [...document.querySelectorAll('a:has(h3)')] : [...document.querySelectorAll('.result')];
@@ -393,15 +403,20 @@ export function createEngine(proxyPort, dataDir, configureContext = async () => 
       let page = state.page;
       let status = null;
       if (operation === 'search' || operation === 'search-independent') {
+        let best = null;
         for (const provider of searchProviders(operation,input.query)) {
           try {
             status = await navigate(page, provider.url);
             if (status && status >= 400) continue;
             await page.locator(provider.selector).first().waitFor({state:'visible',timeout:5000}).catch(()=>{});
             const results = await extractSearchResults(page, provider.kind);
-            if (results.length) return {ok:true,results,provider:provider.kind};
+            if (!results.length) continue;
+            const fit = searchFit(input.query, results);
+            if (!best || fit > best.fit) best = {fit,results,provider:provider.kind};
+            if (fit >= 0.4) break;
           } catch { /* Try a different public search provider; never solve a challenge. */ }
         }
+        if (best) return {ok:true,results:best.results,provider:best.provider};
         return {ok:false,fehler:'Die Suchanbieter liefern keine lesbaren Treffer oder verlangen eine Browserprüfung. Keine Ergebnisse verifiziert.'};
       }
       if (operation === 'render') {

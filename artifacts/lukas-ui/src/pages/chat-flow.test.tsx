@@ -501,6 +501,12 @@ describe("Real chat site: navigation and input",()=>{
       await act(async()=>{ await vi.advanceTimersByTimeAsync(150); p({delta:'ße aus Essen!'}); });
       expect(document.querySelector('.chat-rich-text')).toBeNull();
       await act(async()=>{ await vi.advanceTimersByTimeAsync(50); });
+      // From here on the words flow in, and what is visible is always a beginning of the text.
+      await act(async()=>{ await vi.advanceTimersByTimeAsync(200); });
+      const begun=document.querySelector('.chat-rich-text')!.textContent!;
+      expect(begun.length).toBeGreaterThan(0);
+      expect('Grüße aus Essen!'.startsWith(begun)).toBe(true);
+      await act(async()=>{ await vi.advanceTimersByTimeAsync(500); });
       expect(screen.getByText('Grüße aus Essen!')).toBeVisible();
       await act(async()=>{ p({delta:' Veraltet'}); p({content:'Geprüfte Antwort'}); });
       expect(screen.getByText('Geprüfte Antwort')).toBeVisible();

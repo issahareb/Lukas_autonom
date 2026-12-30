@@ -395,3 +395,10 @@
   }
 }
 
+
+/* The words that have just appeared in a running answer (components/flowing-content.tsx). */
+::highlight(lukas-fresh-1) { color: color-mix(in srgb, currentColor 86%, transparent); }
+::highlight(lukas-fresh-2) { color: color-mix(in srgb, currentColor 68%, transparent); }
+::highlight(lukas-fresh-3) { color: color-mix(in srgb, currentColor 48%, transparent); }
+::highlight(lukas-fresh-4) { color: color-mix(in srgb, currentColor 28%, transparent); }
+::highlight(lukas-fresh-5) { color: color-mix(in srgb, currentColor 10%, transparent); }

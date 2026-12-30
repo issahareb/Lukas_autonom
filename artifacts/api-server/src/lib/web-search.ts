@@ -4,7 +4,7 @@ import { libWebSearchMessages as localizedCopy } from "../locales/de";
 import type { ObserveWeb } from "./research-sources";
 import { browserServiceCall, browserServiceConfigured } from "./browser-service";
 
-type SearchResult = { title: string; url: string; snippet?: string };
+export type SearchResult = { title: string; url: string; snippet?: string };
 type BrowserSearch = { ok: boolean; results?: SearchResult[]; fehler?: string };
 const text = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 function format(results: SearchResult[], observe?: ObserveWeb) {
@@ -48,9 +48,44 @@ const PATHS: Array<{ hole: (q: string, signal: AbortSignal) => Promise<Response>
       headers: { "User-Agent": UA }, signal }), parse: parseLiteHits },
 ];
 
-export async function webSearch(query: string, observe?: ObserveWeb): Promise<string> {
+const letters = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+  // "L.U.K.A.S." and "Lukas" are the same word.
+  .replace(/\b(?:\p{L}\.){2,}/gu, short => short.replaceAll(".", "") + " ");
+
+/** How much of the question the best hits really contain, 0 to 1. A search page that only understood
+ * one common word of it answers confidently with something else. */
+export function searchFit(query: string, results: SearchResult[]): number {
+  const words = [...new Set(letters(query.replace(/\b(?:site|filetype|intitle|inurl):/gi, " ")).match(/[a-z0-9]{3,}/g) ?? [])];
+  if (words.length < 2) return 1;
+  const fits = results.map(r => { const all = letters(`${r.title} ${r.url} ${r.snippet ?? ""}`); return words.filter(word => all.includes(word)).length / words.length; });
+  return fits.sort((a, b) => b - a).slice(0, 3).reduce((sum, fit, _, best) => sum + fit / best.length, 0);
+}
+const POOR_FIT = 0.4;
+
+/** Brave Search, with the operator's own key. Terms and prices: https://brave.com/search/api/ */
+async function braveSearch(query: string, key: string): Promise<SearchResult[]> {
+  const url = "https://api.search.brave.com/res/v1/web/search?" + new URLSearchParams({ q: query.slice(0, 400), count: "8", text_decorations: "false" });
+  const response = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "error", headers: { accept: "application/json", "x-subscription-token": key } });
+  if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw Error(`Brave Search: HTTP ${response.status}`); }
+  const data = await response.json() as { web?: { results?: Array<{ title?: string; url?: string; description?: string }> } };
+  return (data.web?.results ?? []).filter(hit => /^https?:\/\//.test(hit.url ?? "")).map(hit => ({ title: text(hit.title ?? ""), url: hit.url!, snippet: text(hit.description ?? "") }));
+}
+
+/** A search with the key of the model provider, see provider-search.ts. Undefined: not available or nothing found. */
+export type ProviderSearch = (query: string, signal?: AbortSignal) => Promise<{ summary: string; results: SearchResult[] } | undefined>;
+
+export async function webSearch(query: string, observe?: ObserveWeb, options: { provider?: ProviderSearch; signal?: AbortSignal } = {}): Promise<string> {
   if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
   const q = query.slice(0,1000);
+  const key = process.env.BRAVE_SEARCH_API_KEY?.trim();
+  if (key) {
+    try {
+      const results = await braveSearch(q, key);
+      if (results.length) return format(results, observe);
+    } catch { /* no balance, no line: the free ways still work */ }
+  }
+  const found = await options.provider?.(q, options.signal);
+  if (found) return localizedCopy.webSearchFoundBy + "\n" + found.summary + "\n\n" + format(found.results, observe);
   /*
    * Each individual can wait at the most 10 seconds, all together at the most ALL_MS; otherwise
    * Lukas waits four times as long as before the browser takes over at a hanging DuckDuckGo.
@@ -90,7 +125,7 @@ export async function webSearch(query: string, observe?: ObserveWeb): Promise<st
       const result = await browserServiceCall<BrowserSearch>(
         independentOnly ? "search-independent" : "search", {query:q},
       );
-      if (result.ok && result.results?.length) return "[Browser-Websuche]\n" + format(result.results, observe);
+      if (result.ok && result.results?.length) return "[Browser-Websuche]\n" + (searchFit(q, result.results) < POOR_FIT ? localizedCopy.webSearchHitsDoNotFit : "") + format(result.results, observe);
       return localizedCopy.webSearchWebSearchCurrentlyNotSuccessful + (result.fehler || localizedCopy.webSearchNoVerifiableHitsSearchProvider) + localizedCopy.webSearchKnownSourcePagesCanChecked;
     } catch { return localizedCopy.webSearchWebSearchRailwayBrowserCurrently; }
   }

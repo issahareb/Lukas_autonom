@@ -12,7 +12,7 @@ const stub = join(dir, 'stub.mjs');
 const output = join(dir, 'entry.mjs');
 writeFileSync(stub, 'export const browserServiceConfigured=()=>false;export const browserServiceCall=()=>{throw Error("BROWSER MUST NOT RUN")};');
 await build({
-  stdin: { contents: 'export { webSearch, parseHtmlTreffer, parseLiteTreffer } from "./src/lib/web-search";', resolveDir: process.cwd(), loader: 'ts' },
+  stdin: { contents: 'export { webSearch, searchFit, parseHtmlTreffer, parseLiteTreffer } from "./src/lib/web-search";', resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, platform: 'node', format: 'esm', outfile: output,
   plugins: [{ name: 'stub', setup(b) { b.onResolve({ filter: /browser-service$/ }, () => ({ path: stub })); } }],
 });
@@ -25,7 +25,7 @@ const TEST_PAGE = '<html><body>anomaly</body></html>';
 
 const old = globalThis.fetch;
 try {
-  const { webSearch, parseHtmlTreffer: parseHtmlHits, parseLiteTreffer: parseLiteHits } = await import(output);
+  const { webSearch, searchFit, parseHtmlTreffer: parseHtmlHits, parseLiteTreffer: parseLiteHits } = await import(output);
 
   // Parser
   assert.deepEqual(parseHtmlHits(HTML), [{ url: 'https://example.com/a', title: 'Titel A', snippet: 'Ausschnitt A' }]);
@@ -94,7 +94,28 @@ try {
       (status !== 429 || err.retryAfter === "23"));
     assert.equal(calls,1);
   }
-  console.log("Check web search ways: 9 Faelle ok");
+
+  // A search service with the operator's own key comes first, and its failure is no dead end.
+  process.env.BRAVE_SEARCH_API_KEY = 'test-key';
+  callsValue = [];
+  let brave = () => Response.json({ web: { results: [{ title: 'Treffer <b>C</b>', url: 'https://example.net/c', description: 'Ausschnitt' }, { title: 'x', url: 'javascript:alert(1)' }] } });
+  globalThis.fetch = async (url, opt) => {
+    callsValue.push([new URL(url).hostname, opt?.headers?.['x-subscription-token']]);
+    return new URL(url).hostname === 'api.search.brave.com' ? brave() : new Response(HTML, { status: 200 });
+  };
+  const paid = await webSearch('test');
+  assert.match(paid, /Treffer C/); assert.doesNotMatch(paid, /javascript/);
+  assert.deepEqual(callsValue, [['api.search.brave.com', 'test-key']]);
+  brave = () => new Response('private', { status: 402 });
+  assert.match(await webSearch('test'), /Titel A/);
+  assert.equal(callsValue.at(-1)[1], undefined, 'the key only goes to its own service');
+  delete process.env.BRAVE_SEARCH_API_KEY;
+
+  // Namesakes instead of an answer: the model is told.
+  const bible = [{ title: 'Lukas 1', url: 'https://bible.example/', snippet: 'Evangelium' }];
+  assert.ok(searchFit('L.U.K.A.S. Issa Hareb', bible) < 0.4);
+  assert.ok(searchFit('L.U.K.A.S. Issa Hareb', [{ title: 'Lukas', url: 'https://hareb.digital/lukas/', snippet: 'von Issa Hareb' }]) === 1);
+  console.log("Check web search ways: 11 Faelle ok");
 } finally {
   globalThis.fetch = old;
   rmSync(dir, { recursive: true, force: true });

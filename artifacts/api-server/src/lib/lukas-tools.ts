@@ -8,6 +8,7 @@ import { checkWorkspaceSubmission } from "./workspace-exports";
 import { needsObservation, checkObservation, observationTool } from "./workspace-evidence";
 import { workspaceFeedback, workspaceSchema, workspaceSchemas } from "./workspace-tools";
 import { webSearch } from "./web-search";
+import { providerSearch } from "./provider-search";
 import { inputOnlyDraft, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
@@ -487,7 +488,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       if (!ctx.motionVideo || !ctx.signal) return JSON.stringify({ ok: false, status: "failed", reason: motionCopy.onlyChat });
       return await ctx.motionVideo(input, ctx.signal);
     case "web_search":
-      return await webSearch(String(input.query), ctx.observeWeb);
+      return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal });
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
       const result = await memoryContextFor(String(input.query), 10,

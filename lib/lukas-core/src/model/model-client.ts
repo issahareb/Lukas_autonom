@@ -28,6 +28,7 @@ import { reserveModelAttempt } from "../usage/reservation";
 import { assertSpendingPolicy, usesWorkBudget, WorkBudgetDenied } from "../usage/spend-policy";
 import { estimateTokens, reserveWork, type WorkCharge } from "../usage/work-budget.ts";
 import type { HoldReceipt } from "../usage/hold-receipt.ts";
+import { priceOf, rateFor } from "../usage/prices.ts";
 import { requestIdFrom, safeRequestId } from "../usage/reconcile.ts";
 import { missingUsageHook, dailyBudgetHooks } from "../hooks";
 import { readAnthropicStream, readChatStream, safe, withoutThinking, type OnDelta } from "./stream";
@@ -37,6 +38,9 @@ export type LukasToolCall = {
   name: string;
   arguments: string;
 };
+
+/** `quote`: the part of the answer that rests on this page. */
+export type WebSource = { url: string; title: string; quote?: string };
 
 export type LukasModelResult = {
   content: string;
@@ -63,6 +67,8 @@ export type LukasModelResult = {
   ausgelasseneWerkzeugbilder?: number;
   /** A successful request still carried an image after context compaction. */
   sentImage?: true;
+  /** Pages the provider's web search read or cited (CallInput.webSearch), cited ones first. */
+  webSources?: WebSource[];
 };
 
 type CallInput = {
@@ -100,6 +106,11 @@ type CallInput = {
   cacheKey?: string;
   /** The last message is a text of whole lines to which only new lines are added from call to call. */
   growingText?: boolean;
+  /**
+   * Let OpenAI search the web for this request. Replaces `tools`, OpenAI routes only. Every search
+   * costs a fee on top of the tokens; it is booked with the call.
+   */
+  webSearch?: boolean;
   /** Cancels a disconnected voice session or an expired delegation. */
   signal?: AbortSignal;
   /**
@@ -631,6 +642,12 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     request.input = cached.input;
     request.prompt_cache_options = { mode: cached.mode };
   }
+  if (input.webSearch) {
+    request.tools = [{ type: "web_search", search_context_size: "medium" }];
+    request.tool_choice = "required";
+    request.max_tool_calls = WEB_SEARCHES_PER_CALL;
+    request.include = ["web_search_call.action.sources"];
+  }
   recordToolSchema(tools);
 
   // Loading the SDK only for customer locks: otherwise the platform client is sufficient.
@@ -684,6 +701,8 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    * the error log. The numbers come in every answer anyway, they were just thrown away.
    */
   const consumed = recordUsage(input.route.model, response.usage, input.route.provider, input.quelle);
+  const found = input.webSearch ? readWebSearch(response.output) : undefined;
+  if (found?.searches) recordWebSearchFee(input.route, response.usage, found.searches);
 
   const content = String(response.output_text ?? "");
 
@@ -711,7 +730,41 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     finishReason: response.status === "incomplete" ? (response.incomplete_details?.reason === "max_output_tokens" ? "max_output_tokens" : "incomplete") : toolCalls.length ? "tool_calls" : String(response.status ?? "stop"),
     route: input.route,
     usage: consumed,
+    ...(found ? { webSources: found.sources } : {}),
   };
+}
+
+/** Published price: 10 USD per 1,000 searches, https://developers.openai.com/api/docs/pricing */
+const WEB_SEARCH_USD = 0.01;
+const WEB_SEARCHES_PER_CALL = 3;
+/** The pages it reads are billed as input. Room for them in a hold on the monthly budget. */
+const WEB_SEARCH_INPUT_TOKENS = 60_000;
+
+export function readWebSearch(output: unknown): { searches: number; sources: WebSource[] } {
+  let searches = 0;
+  const sources = new Map<string, WebSource>(), read: WebSource[] = [];
+  for (const item of Array.isArray(output) ? output : []) {
+    if (item?.type === "web_search_call") {
+      // Opening a page or looking within one belongs to the search and has no fee of its own.
+      if (!item.action || item.action.type === "search") searches++;
+      for (const s of item.action?.sources ?? []) if (typeof s?.url === "string") read.push({ url: s.url, title: String(s.title ?? "") });
+    }
+    for (const part of item?.type === "message" ? item.content ?? [] : []) for (const a of part?.annotations ?? []) {
+      if (a?.type !== "url_citation" || typeof a.url !== "string" || sources.has(a.url)) continue;
+      const before = String(part.text ?? "").slice(0, a.start_index ?? 0).trimEnd();
+      sources.set(a.url, { url: a.url, title: String(a.title ?? ""), quote: before.slice(before.lastIndexOf("\n") + 1).slice(-300) });
+    }
+  }
+  for (const s of read) if (!sources.has(s.url)) sources.set(s.url, s);
+  return { searches, sources: [...sources.values()].filter(s => /^https?:\/\//.test(s.url)) };
+}
+
+/** Tokens alone would leave out the larger part of what a search costs. */
+function recordWebSearchFee(route: ModelRoute, usage: any, searches: number): void {
+  const receipt = normalizeUsage(usage)?.receipt;
+  if (!receipt) return;
+  const tokens = priceOf({ fresh: receipt.eingabe, output: receipt.ausgabe, read: receipt.cacheLesen, write: receipt.cacheSchreiben }, rateFor(route).rate) ?? 0;
+  recordProviderReceipt({ usage: { ...usageReceipt(usage), cost: tokens / 1e6 + searches * WEB_SEARCH_USD } });
 }
 
 /*
@@ -1091,7 +1144,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
       ? { ...m, content: withoutSeparator(m.content) } : m,
   );
   const end = moveDynamicContextAfterHistory(messages, CACHE_SEPARATOR);
-  const routes = input.videoReview || input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
+  if (input.webSearch && (input.route.provider !== "openai" || input.tools?.length || input.attemptLimit)) throw new Error("Web search needs an OpenAI route without other tools");
+  const routes = input.webSearch || input.videoReview || input.attemptLimit || input.providerKey || input.allowFallback === false || media.omitted
     ? [input.route]
     : [input.route, ...fallbackRoutes(input.route).filter(r => !media.hasMedia || !onlyTextModel(r))];
   let lastError: unknown = new Error(localizedCopy.lastErrorCallNoConfiguredAchievableModel + input.route.profile);
@@ -1134,7 +1188,8 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
     const fund = async (limit: number) => {
       if (!fromWorkBudget) return;
       prepared.workCharge = await reserveWork(route,
-        estimateTokens({ messages: prepared.messages, tools: declared }), limit).catch(err => {
+        estimateTokens({ messages: prepared.messages, tools: declared }) + (input.webSearch ? WEB_SEARCH_INPUT_TOKENS : 0), limit,
+        input.webSearch ? WEB_SEARCHES_PER_CALL * WEB_SEARCH_USD : 0).catch(err => {
         logger.warn({ err }, "Work budget not readable");
         return undefined;
       });
