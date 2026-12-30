@@ -41,7 +41,7 @@ jobs:
     # image often gets no machine. The Intel one has the same Xcode, but its simulator is slow,
     # so every walk gets a Mac of its own.
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +55,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # The first start of a simulator keeps the Mac busy for many minutes. It may do that while the app is built.
+      # The search index of the Mac would only compete with it.
+      - name: Start the simulator early
+        run: bash apps/ios/scripts/simulator.sh
       - name: Build Lukas
         if: matrix.walk == 'server'
         run: npm ci && npm run typecheck:libs && npm run build -w @workspace/api-server && npm run build:ui
