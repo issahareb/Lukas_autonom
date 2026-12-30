@@ -42,6 +42,7 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 - **Lukas is ice blue instead of lime**, in the app, the dashboard and the company version. His
   head and face keep their shape. Buttons are ink, so the colour belongs to him alone.
   The dashboard's own icon now shows his face too.
+- **A new app icon**: Lukas' face in ice blue on black glass, from edge to edge, in the app and the dashboard.
 - While Lukas works, slow waves of light run behind the message bar.
 
 ## 0.9.0 · 2026-12-29
