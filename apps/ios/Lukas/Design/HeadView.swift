@@ -168,7 +168,12 @@ private struct HeadScene: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isOpaque = false
         view.antialiasingMode = .multisampling4X
+        #if targetEnvironment(simulator)
+        // No graphics card draws here, and the glass over the page is drawn again with every picture of him.
+        view.preferredFramesPerSecond = 10
+        #else
         view.preferredFramesPerSecond = 60
+        #endif
         view.delegate = self
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
@@ -238,12 +243,19 @@ private struct HeadScene: UIViewRepresentable {
             try? await Task.sleep(for: .seconds(thinks ? Double.random(in: 0.9...1.7) : Double.random(in: 1.8...3.6)))
             // Behind another page he rests.
             guard !Task.isCancelled else { return }
-            guard view.window != nil, !isHeld else { continue }
+            guard view.window != nil, !isHeld, !isCovered else { continue }
             if thinks { look(.random(in: -1...1), .random(in: -0.2...1)) }
             else if Int.random(in: 0..<3) == 0 { look(.random(in: -0.8...0.8), .random(in: -0.5...0.6), seconds: 0.8) }
             else { look(0, 0, seconds: 0.8) }
             if Int.random(in: 0..<3) > 0 { await blink() }
         }
+    }
+
+    /// A sheet lies over his page. The page stays in the window then.
+    private var isCovered: Bool {
+        var part: UIResponder? = view
+        while let now = part, !(now is UIViewController) { part = now.next }
+        return (part as? UIViewController)?.presentedViewController != nil
     }
 
     private func animate(_ seconds: Double, _ change: () -> Void) {
