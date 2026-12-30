@@ -28,7 +28,7 @@ struct WelcomeStage: View {
             ZStack(alignment: .topLeading) {
                 Color.paper.opacity(scene == .landing ? 0 : 1)
                 light(size)
-                if scene == .choices { hero(size, floor).transition(.opacity) }
+                if scene == .choices { hero(size, floor).accessibilityHidden(app.service != nil).transition(.opacity) }
                 greeting(size)
                 let head = place(size, floor)
                 Waves(count: wave).frame(width: 10, height: 10).position(head.middle)
@@ -41,17 +41,16 @@ struct WelcomeStage: View {
                 if app.service == nil && scene == .choices {
                     lowerEnd(size, floor).transition(.move(edge: .bottom).combined(with: .opacity))
                 }
+                // A tap skips the greeting. On the whole stage it would turn every decoration into a nameless button for VoiceOver.
+                if scene == .hello { Color.clear.contentShape(.rect).onTapGesture { show(.choices) }.accessibilityHidden(true) }
             }
             .frame(width: size.width, height: size.height).ignoresSafeArea()
         }
         .ignoresSafeArea(.keyboard)
         .foregroundStyle(.onStage)
-        .contentShape(.rect)
-        .onTapGesture { if scene == .hello { show(.choices) } }
+        // The app is already behind it when he goes there.
         // The app is already behind it when he goes there.
         .allowsHitTesting(app.service == nil || app.isMeeting)
-        .accessibilityHidden(app.service != nil)
-        .accessibilityAction { if scene == .hello { show(.choices) } }
         .task { await introduce() }
         .onChange(of: watches) { _, watches in
             guard app.service == nil else { return }
@@ -163,7 +162,7 @@ struct WelcomeStage: View {
             if let second { Text(second).blurIn(isShown, delay: 0.75) }
         }
         .font(.system(.largeTitle, weight: .black)).multilineTextAlignment(.center).padding(.horizontal, 24)
-        .accessibilityHidden(!isShown)
+        .accessibilityHidden(!isShown || app.service != nil)
     }
 
     private func hero(_ size: CGSize, _ edges: EdgeInsets) -> some View {
