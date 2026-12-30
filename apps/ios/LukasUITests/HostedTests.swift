@@ -62,7 +62,7 @@ final class HostedTests: XCTestCase {
         app.buttons["meet-start"].tap()
 
         // A demanding task on the free plan: an honest word, and the way to a larger plan.
-        let message = find(app.descendants(matching: .any)["message"].firstMatch)
+        let message = messageField()
         keep("33-first-chat")
         message.tap()
         message.typeText("Programmiere mir einen Compiler in Rust mit Lexer, Parser, LLVM-Backend und Tests")
@@ -141,7 +141,7 @@ final class HostedTests: XCTestCase {
         find(app.buttons["agree"]).tap()
         find(app.buttons["meet-later"]).tap()
         // With Pro he also works on his own.
-        let message = find(app.descendants(matching: .any)["message"].firstMatch)
+        let message = messageField()
         message.tap()
         message.typeText("Such mir jeden Morgen die Nachrichten")
         find(app.buttons["send"]).tap()
@@ -166,7 +166,7 @@ final class HostedTests: XCTestCase {
         keep("47-without-an-account")
         tryOut.tap()
         find(app.buttons["agree"]).tap()
-        let message = find(app.descendants(matching: .any)["message"].firstMatch)
+        let message = messageField()
         _ = find(text("Noch 2 Fragen"))
         message.tap()
         message.typeText("Hallo Lukas")
@@ -210,6 +210,17 @@ final class HostedTests: XCTestCase {
         XCTAssertEqual(code.count, 6, "the mail did not arrive", line: line)
         try? FileManager.default.removeItem(atPath: mailbox)
         return code
+    }
+
+    /// The field for a message, once it stands above the bar. When a sheet with a keyboard closes, the bar comes back
+    /// and the field moves up. On a slow Mac a tap in between lands on the bar.
+    private func messageField(line: UInt = #line) -> XCUIElement {
+        let field = find(app.descendants(matching: .any)["message"].firstMatch, line: line), bar = app.buttons["tab-lukas"]
+        func isInPlace() -> Bool { field.isHittableAtRest && bar.exists && field.frame.maxY <= bar.frame.minY }
+        let end = Date.now.addingTimeInterval(60)
+        while !isInPlace(), Date.now < end { Thread.sleep(forTimeInterval: 0.3) }
+        XCTAssertTrue(isInPlace(), "the field stands under the bar", line: line)
+        return field
     }
 
     /// On a page without the bar at the bottom.

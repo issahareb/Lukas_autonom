@@ -7,6 +7,9 @@ set -euo pipefail
 folder="$1" language="$2" dark="$3" class="$4"
 results="build/results/$folder.xcresult"
 mkdir -p build/results "build/pictures/$folder"
+# What build.sh wrote, here or on another Mac. The paths in it are relative.
+plan="$(find build/ios/Build/Products -maxdepth 1 -name "*.xctestrun" 2>/dev/null | head -1 || true)"
+[ -n "$plan" ] || { echo "Run build.sh simulator first."; exit 2; }
 device="${LUKAS_SIMULATOR:-iPhone 17 Pro}"
 bash "$(dirname "$0")/simulator.sh"
 # The status bar as Apple shows it: 9:41, full signal, full battery. Without it the pictures still count.
@@ -36,7 +39,7 @@ walk() {
   status=0
   rm -rf "$results"
   TEST_RUNNER_LUKAS_LANGUAGE="$language" \
-  xcodebuild test-without-building -project apps/ios/Lukas.xcodeproj -scheme Lukas \
+  xcodebuild test-without-building -xctestrun "$plan" \
   -destination "platform=iOS Simulator,name=$device" -derivedDataPath build/ios \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
   -collect-test-diagnostics never \
