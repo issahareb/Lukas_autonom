@@ -37,6 +37,8 @@ struct ConversationView: View {
     @State private var preview: URL?
     @State private var previewFailed = false
     @State private var reported: Message?
+    /// The view stays with the answer that is being written, until a finger takes over.
+    @State private var follows = false
 
     var body: some View {
         ScrollViewReader { reader in
@@ -59,7 +61,18 @@ struct ConversationView: View {
             .defaultScrollAnchor(.bottom).shortContentAtTop().solidTopEdge()
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.turn?.question) { _, question in
-                if question != nil { withAnimation { reader.scrollTo("end", anchor: .bottom) } }
+                if question != nil {
+                    follows = true
+                    withAnimation { reader.scrollTo("end", anchor: .bottom) }
+                }
+            }
+            // The keyboard closes while the first words arrive. The anchor alone loses the end then.
+            .followingEnd($follows, while: chat.turn != nil) { reader.scrollTo("end", anchor: .bottom) }
+            .task(id: chat.turn == nil) {
+                guard chat.turn == nil, follows else { return }
+                // The last words and the card come in just after the turn ends.
+                try? await Task.sleep(for: .seconds(1))
+                if !Task.isCancelled { follows = false }
             }
         }
         .overlay { if isEmpty { EmptyChat(chat: chat) } }
@@ -67,7 +80,8 @@ struct ConversationView: View {
         .floatingBottom { Composer(chat: chat, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
             if app.isSignedOut {
-                ProblemNote(text: t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
+                ProblemNote(text: app.isHosted ? t("You are signed out. Sign in again to keep going.", "Du bist abgemeldet. Melde dich neu an, um weiterzumachen.")
+                            : t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
                             action: reconnect)
                     .padding(.horizontal, 18).padding(.vertical, 8).background(Color.paper)
             }
@@ -91,6 +105,8 @@ struct ConversationView: View {
             ProblemNote(text: explain(.unauthorized), action: reconnect)
         case .couldNotLoad(let error):
             ProblemNote(text: explain(error), action: (t("Try again", "Nochmal"), { Task { await chat.load() } }))
+        case .notSent(let error) where error.isPlanLimit:
+            ProblemNote(text: explain(error), action: largerPlan)
         case .notSent(let error):
             ProblemNote(text: t("Not sent. Your text is back in the field. ", "Nicht gesendet. Dein Text steht wieder im Feld. ") + explain(error))
         case .notConfirmed:
@@ -106,11 +122,17 @@ struct ConversationView: View {
         }
     }
 
-    private var reconnect: (title: String, run: () -> Void) { (t("Connect again", "Neu verbinden"), { app.isConnecting = true }) }
+    /// Nothing to offer to whoever already has the largest one.
+    private var largerPlan: (title: String, run: () -> Void)? {
+        if let largest = app.offer?.plans.last, app.account?.plan == largest.name { return nil }
+        return (title: t("See plans", "Pläne ansehen"), run: { app.showsPlans = true })
+    }
+
+    private var reconnect: (title: String, run: () -> Void) { (app.isHosted ? t("Sign in", "Anmelden") : t("Connect again", "Neu verbinden"), { app.isConnecting = true }) }
 
     private func explain(_ error: LukasError) -> String {
         switch error {
-        case .unauthorized: t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.")
+        case .unauthorized: app.isHosted ? t("You are signed out.", "Du bist abgemeldet.") : t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.")
         case .offline: t("Lukas cannot be reached.", "Lukas ist nicht erreichbar.")
         case .notLukas: t("The server answers, but it is not Lukas.", "Der Server antwortet, aber nicht als Lukas.")
         case .server(let status, let message): message ?? t("The server reports error \(status).", "Der Server meldet Fehler \(status).")
@@ -133,17 +155,22 @@ struct DemoNote: View {
 }
 
 private struct EmptyChat: View {
+    @Environment(AppState.self) private var app
     let chat: ChatModel
     private struct Suggestion: Identifiable {
         let symbol: String
         let text: String
+        /// Long orders stand shorter in the list. The chat shows what was really sent.
+        var title: String?
         var id: String { text }
     }
     private var suggestions: [Suggestion] {
         chat.service.isDemo
-            ? [Suggestion(symbol: "chart.bar", text: t("How much revenue did we have in November?", "Wie viel Umsatz hatten wir im November?")),
-               Suggestion(symbol: "envelope", text: t("Send Mara the quote by email", "Schick Mara das Angebot per Mail")),
-               Suggestion(symbol: "checklist", text: t("Make a plan for the next four weeks", "Mach einen Plan für die nächsten vier Wochen"))]
+            ? DemoLukas.orders(language: AppLanguage.code).map { Suggestion(symbol: $0.symbol, text: $0.text, title: $0.title) }
+            : app.isHosted
+            ? [Suggestion(symbol: "globe", text: t("What is in the news today?", "Was gibt es heute Neues?")),
+               Suggestion(symbol: "fork.knife", text: t("Plan a week of quick dinners", "Plane mir eine Woche schnelle Abendessen")),
+               Suggestion(symbol: "wand.and.stars", text: t("What can you do for me?", "Was kannst du für mich tun?"))]
             : [Suggestion(symbol: "clock.arrow.circlepath", text: t("What happened since yesterday?", "Was ist seit gestern passiert?")),
                Suggestion(symbol: "calendar", text: t("What is on my calendar this week?", "Was steht diese Woche im Kalender?")),
                Suggestion(symbol: "wand.and.stars", text: t("What can you do for me?", "Was kannst du für mich tun?"))]
@@ -175,7 +202,7 @@ private struct EmptyChat: View {
         Button { chat.draft = suggestion.text; chat.send() } label: {
             HStack(spacing: 13) {
                 RowSymbol(name: suggestion.symbol)
-                Text(suggestion.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+                Text(suggestion.title ?? suggestion.text).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
             .padding(.leading, 9).padding(.trailing, 16).padding(.vertical, 9).cardSurface(29).contentShape(.rect)

@@ -1,0 +1,87 @@
+# Lukas with an account
+
+The personal Lukas is a server of its own: one person, one address, one access code. This service is
+the other way in. A person signs in with Apple, Google or an e-mail address in the
+[iPhone app](../../apps/ios/README.md) and starts. The operator runs one server for everybody.
+
+It is a separate, much smaller program. It shares the model layer, the safety rules for reading web
+pages and the app's language with the personal Lukas, and nothing else: no database, no phone, no
+calendar, no computer to work on. What it can do is talk, read pictures and documents, look things up
+on the web and remember what somebody wants remembered.
+
+| | Free | Pro | Max |
+| --- | --- | --- | --- |
+| Models | Own servers and one small hosted model | Chosen for each task, up to the strongest normal model | Same as Pro |
+| Use | A small share, about 30 to 60 questions a week | 14 times Free | 36 times Free |
+| Files | 50 MB | 1 GB | 5 GB |
+
+Free says so when a task is too demanding for it: before the answer, once, in one sentence, with what
+Pro would change. It still answers. How the numbers come about is explained in
+[plans and prices](../../docs/cloud-plans.md).
+
+## What it stores
+
+An account, its conversations and files, what the person asked Lukas to remember, and what each model
+call cost. Sessions and codes are stored as digests only. In the app a person can read and delete the
+memories, export everything as one file and delete the account. Deleting removes everything at once.
+What remains carries no person: the cost of past calls and Apple's purchase number, so that a running
+subscription can be restored.
+
+## Run it
+
+You need PostgreSQL 14 or newer and at least one way to sign in. The service creates its tables in a
+schema of its own, `cloud`, so it can share a database server.
+
+```sh
+docker build -f services/cloud/Dockerfile -t lukas-cloud .
+docker run --env-file cloud.env -p 8080:8080 lukas-cloud
+```
+
+Put HTTPS in front of it. Behind a proxy, the service takes the visitor's address from `X-Real-IP`, and
+the proxy must set that header itself. `GET /api/healthz` answers as soon as the database does.
+
+| Variable | Needed | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | yes | PostgreSQL |
+| `LUKAS_CLOUD_APP` | yes | Bundle ID of the app, for example `digital.hareb.lukas`. Sign-ins and purchases of other apps are refused |
+| `LUKAS_CLOUD_APPLE_TEAM`, `LUKAS_CLOUD_APPLE_KEY_ID`, `LUKAS_CLOUD_APPLE_KEY` | one way to sign in | Sign in with Apple: team ID, key ID and the whole `.p8` file. The key also ends the sign-in at Apple when an account is deleted, which Apple requires |
+| `LUKAS_CLOUD_GOOGLE_CLIENT` | one way to sign in | OAuth client of the type "iOS" |
+| `LUKAS_CLOUD_SMTP_URL`, `LUKAS_CLOUD_MAIL_FROM` | one way to sign in | Sends the six-digit codes. `smtps://user:password@host` or `smtp://` with STARTTLS |
+| `AI_INTEGRATIONS_OPENAI_API_KEY` | for hosted models | Key of the model provider. Give it a spending limit there as well |
+| `LUKAS_FAST_SERVERS`, `LUKAS_FAST_SERVER_KEYS` | no | [Own model servers](../../docs/local-models.md). They answer everyday questions of the Free plan first |
+| `LUKAS_CLOUD_FREE_MODEL` | no | Hosted model of the Free plan and its replacements, `openai:gpt-6-luna` |
+| `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `5`. Then own servers go on alone |
+| `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
+| `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |
+| `BRAVE_SEARCH_API_KEY` | no | Web search. Without it Lukas reads addresses he is given, but cannot search |
+
+With own servers only, the Free plan works without any model provider.
+
+In App Store Connect, create the four subscriptions `digital.hareb.lukas.pro.month`, `….pro.year`,
+`….max.month` and `….max.year` in one group, with Max above Pro, and enter
+`https://<address>/api/cloud/apple/notifications` for server notifications, version 2.
+
+## Rules that hold
+
+- **A sign-in belongs to one attempt.** Tokens of Apple and Google count only with a nonce this service
+  issued, once.
+- **Two ways in, one account, only with proof.** If the address of an Apple or Google sign-in already
+  has an account, a code goes to that address first.
+- **A purchase counts only with Apple's signature**, for this app, and for one account.
+- **Money has a ceiling everywhere:** per session, per week, per answer, and per day for all free
+  accounts together.
+- **Web pages and documents give no orders.** After foreign text, Lukas remembers nothing and opens
+  only addresses that really appeared.
+
+## Test it
+
+```sh
+ADMIN_DATABASE_URL=postgresql://… node --test services/cloud/cloud.test.mjs
+node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud
+```
+
+The first command checks the service over HTTP against a real PostgreSQL. Models, mail and Apple are
+stand-ins, the certificates of the "Apple" included. The second lets the core of the iPhone app sign
+in, chat, export and delete an account. On a Mac, `.github/workflows/ios.yml` walks the same way through
+the app itself. Neither proves that the real Apple, Google and mail provider
+accept your configuration: sign in once with each before you open the service.

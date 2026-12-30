@@ -170,7 +170,7 @@ export function demandOf(input: RouteInput): TaskDemand {
   });
 }
 /** Could this route really answer, if an own server does not? Without a key, OpenAI could not. */
-function canTakeOver(route: ModelRoute, category: string): boolean {
+export function canTakeOver(route: ModelRoute, category: string): boolean {
   if (!providerAvailable(route.provider) || (route.provider === "openai" && !nonEmpty(process.env.AI_INTEGRATIONS_OPENAI_API_KEY))) return false;
   try { checkRoute(route, category, route.provider === "local" ? localBaseUrl() : undefined); return true; }
   catch { return false; }

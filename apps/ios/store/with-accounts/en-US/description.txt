@@ -1,0 +1,27 @@
+L.U.K.A.S. is your personal assistant. Sign in with Apple, Google or your email address and start.
+
+ASK
+Write what you need: an explanation, a translation, a plan for the week, a piece of code. Lukas looks up what is current on the web and names the source.
+
+SHOW
+Send photos, PDFs and texts along. Lukas reads the letter, the invoice or the timetable and tells you what matters.
+
+REMEMBER
+Tell Lukas what to remember. All of it stands on a page of its own, and you can delete every sentence.
+
+HONEST
+When a task is too demanding for the free version, Lukas says so before he answers. He still helps as well as he can.
+
+FREE, PRO AND MAX
+Free costs nothing and needs no payment details. Pro and Max use stronger models for demanding tasks and give you a lot more room in the week. The subscriptions renew on their own until you cancel them, at the latest 24 hours before they end. When a limit is reached, Lukas tells you when it goes on. Nothing is ever charged beyond the subscription.
+
+YOUR DATA
+No ads, no tracking. Before you start, the app shows where your messages are stored and which AI providers receive them for the answer. Photos are sent without the place they were taken. You can export everything and delete your account in the app.
+
+RATHER RUN IT YOURSELF?
+The software is open source (AGPL-3.0). Connect the app to your own L.U.K.A.S. server. There he can do more: write emails, add appointments, make calls, and he asks you before every step that reaches the outside.
+
+AI answers can be wrong. Check what is important. You can report every answer in the app.
+
+Terms of use: https://www.apple.com/legal/internet-services/itunes/dev/stdeula/
+Privacy: https://hareb.digital/lukas-app/datenschutz

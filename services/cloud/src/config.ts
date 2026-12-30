@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+/*
+ * Everything the service needs to know from outside. A sign-in that is only half configured is a
+ * start error: a button that fails for every user is worse than a service that does not start.
+ */
+import { isPlan, type PlanName } from "./plans";
+
+export type Config = {
+  port: number;
+  databaseUrl: string;
+  /** Bundle ID of the iPhone app. Apple's sign-in tokens and purchases are only valid for it. */
+  app: string;
+  /** With this key, deleting an account also ends the sign-in at Apple. Apple requires that. */
+  apple?: { team: string; keyId: string; key: string };
+  /** The OAuth client of the iPhone app. It has no secret. */
+  google?: { client: string };
+  mail?: { smtp: string; from: string };
+  /** Purchases from TestFlight and from Apple's reviewers. They cost nothing. */
+  sandbox: boolean;
+  /** The model of the Free plan and who takes over if it does not answer. */
+  freeModels: string[];
+  /** What all free accounts together may cost per day. */
+  freeDailyUsd: number;
+  /** Accounts with a plan that nobody pays for: address to plan. */
+  grants: ReadonlyMap<string, PlanName>;
+  braveKey?: string;
+};
+
+type Env = Record<string, string | undefined>;
+
+export function readConfig(env: Env = process.env): Config {
+  const text = (name: string) => env[name]?.trim() || undefined;
+  const need = (name: string) => {
+    const value = text(name);
+    if (!value) throw Error(name + " is required");
+    return value;
+  };
+  /** All of them or none. */
+  const group = (...names: string[]) => {
+    const values = names.map(text);
+    if (values.every((value) => !value)) return;
+    const missing = names.filter((_, i) => !values[i]);
+    if (missing.length) throw Error("Incomplete configuration, missing: " + missing.join(", "));
+    return values as string[];
+  };
+  const apple = group("LUKAS_CLOUD_APPLE_TEAM", "LUKAS_CLOUD_APPLE_KEY_ID", "LUKAS_CLOUD_APPLE_KEY");
+  const mail = group("LUKAS_CLOUD_SMTP_URL", "LUKAS_CLOUD_MAIL_FROM");
+  const google = text("LUKAS_CLOUD_GOOGLE_CLIENT");
+  if (google && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(google)) throw Error("LUKAS_CLOUD_GOOGLE_CLIENT is not a Google client ID");
+  if (!apple && !mail && !google) throw Error("Nobody could sign in. Configure Apple, Google or e-mail (see services/cloud/README.md)");
+
+  const daily = Number(text("LUKAS_CLOUD_FREE_DAILY_USD") ?? 5);
+  if (!Number.isFinite(daily) || daily < 0) throw Error("LUKAS_CLOUD_FREE_DAILY_USD must be an amount in USD");
+  const grants = new Map<string, PlanName>();
+  for (const entry of (text("LUKAS_CLOUD_GRANTS") ?? "").split(",").filter((part) => part.trim())) {
+    const [address, plan] = entry.split("=").map((part) => part.trim().toLowerCase());
+    if (!address?.includes("@") || !isPlan(plan)) throw Error("LUKAS_CLOUD_GRANTS must look like name@example.com=pro");
+    grants.set(address, plan);
+  }
+  return {
+    port: Number(text("PORT") ?? 8080), databaseUrl: need("DATABASE_URL"), app: need("LUKAS_CLOUD_APP"),
+    // Hosting panels often store a multi-line key with "\n" written out.
+    ...(apple ? { apple: { team: apple[0], keyId: apple[1], key: apple[2].replaceAll("\\n", "\n") } } : {}),
+    ...(google ? { google: { client: google } } : {}),
+    ...(mail ? { mail: { smtp: mail[0], from: mail[1] } } : {}),
+    sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
+    freeModels: (text("LUKAS_CLOUD_FREE_MODEL") ?? "openai:gpt-6-luna").split(",").map((part) => part.trim()).filter(Boolean),
+    freeDailyUsd: daily, grants,
+    ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
+  };
+}

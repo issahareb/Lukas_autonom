@@ -8,6 +8,11 @@ public enum ToolLabels {
     struct Entry: Sendable { var icon: String; var de: Forms; var en: Forms }
     public enum Form: Sendable { case done, running, request }
 
+    /// Only the hosted Lukas has it. In the dashboard, a person removes a memory on its page.
+    private static let hosted = ["forget_memory": Entry(icon: "brain", de: .init(done: "Vergessen", running: "Vergisst etwas", request: "Aus dem Gedächtnis löschen"),
+                                                        en: .init(done: "Forgotten", running: "Forgetting something", request: "Remove from memory"))]
+    private static func entry(_ name: String) -> Entry? { tools[name] ?? hosted[name] }
+
     /// A connected service is written mcp__service__tool. Its known tools keep their own label.
     static func connected(_ tool: String) -> (service: String, name: String)? {
         guard let hit = tool.wholeMatch(of: #/mcp__([^_].*?)__(.+)/#) else { return nil }
@@ -18,7 +23,7 @@ public enum ToolLabels {
     public static func label(_ tool: String, _ form: Form, language: String) -> String {
         let service = connected(tool)
         let name = service?.name ?? tool
-        guard let entry = tools[name] else {
+        guard let entry = entry(name) else {
             return service.map { "\($0.service) · \($0.name.replacingOccurrences(of: "_", with: " "))" } ?? tool.replacingOccurrences(of: "_", with: " ")
         }
         let forms = language == "de" ? entry.de : entry.en
@@ -28,7 +33,7 @@ public enum ToolLabels {
 
     /// Name of an SF Symbol.
     public static func symbol(_ tool: String) -> String {
-        switch tools[connected(tool)?.name ?? tool]?.icon {
+        switch entry(connected(tool)?.name ?? tool)?.icon {
         case "terminal": "terminal"
         case "users": "person.2"
         case "globe": "globe"

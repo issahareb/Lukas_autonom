@@ -3,6 +3,12 @@ L.U.K.A.S. is an assistant that runs on your own server. This app puts it in you
 CHAT
 Ask questions and hand over tasks. You see what Lukas is doing and can read every step. Send photos, videos and files along with your message. If the connection drops, Lukas keeps working and the answer appears as soon as you are back.
 
+HAND OVER WHOLE JOBS
+“Build up our social media and learn from the best first.” Lukas brings in helpers for the research, evaluates it, makes videos, keeps what it learned as a skill and schedules the posts. It can also take on your website, plans and appointments.
+
+PHONE CALLS
+Lukas calls for you, introduces itself as an AI assistant and reports back. You need your own phone number from a phone provider for this.
+
 DECIDE
 Before Lukas sends an email, places an order or calls someone, it asks you. You see the recipient, the text and the amount, then you allow or decline. Sensitive approvals can be confirmed with Face ID.
 

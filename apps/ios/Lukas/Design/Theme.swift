@@ -161,4 +161,20 @@ extension View {
     @ViewBuilder func shortContentAtTop() -> some View {
         if #available(iOS 18, *) { defaultScrollAnchor(.top, for: .alignment) } else { self }
     }
+
+    /// Goes to the end whenever the page grows or the keyboard moves. Scrolling by hand stops it,
+    /// and scrolling back to the end while Lukas still writes starts it again.
+    @ViewBuilder func followingEnd(_ follows: Binding<Bool>, while writing: Bool, _ goToEnd: @escaping () -> Void) -> some View {
+        if #available(iOS 18, *) {
+            onScrollGeometryChange(for: CGSize.self) { CGSize(width: $0.containerSize.height - $0.contentInsets.bottom, height: $0.contentSize.height) } action: { _, _ in
+                if follows.wrappedValue { goToEnd() }
+            }
+            .onScrollPhaseChange { _, phase, context in
+                if phase == .interacting { follows.wrappedValue = false }
+                let geometry = context.geometry
+                let left = geometry.contentSize.height + geometry.contentInsets.bottom - geometry.contentOffset.y - geometry.containerSize.height
+                if phase == .idle, writing, left < 40 { follows.wrappedValue = true }
+            }
+        } else { self }
+    }
 }

@@ -129,13 +129,14 @@ extension AppState.Candidate: Hashable {
 struct ConsentView: View {
     @Environment(AppState.self) private var app
     let candidate: AppState.Candidate
+    var accepted: () -> Void = {}
     @State private var failed = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text(t("Who receives your messages", "Wer deine Nachrichten bekommt")).font(.title.weight(.heavy))
-                Recipients(host: candidate.address.host, providers: candidate.providers)
+                Recipients(host: candidate.address.host, providers: candidate.providers, isHosted: candidate.account != nil)
                 if !candidate.address.isEncrypted {
                     ProblemNote(text: t("The connection stays in your home network and is not encrypted.", "Die Verbindung bleibt in deinem Heimnetz und ist nicht verschlüsselt."))
                 }
@@ -146,23 +147,49 @@ struct ConsentView: View {
         .background(Color.paper).foregroundStyle(.ink)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 2) {
-                Button(t("Agree and connect", "Zustimmen und verbinden")) { failed = !app.accept(candidate) }
-                    .buttonStyle(.limeWide).accessibilityIdentifier("agree")
-                Link(destination: Links.privacy) {
-                    Text(t("Privacy policy", "Datenschutzerklärung")).font(.footnote.weight(.medium)).padding(.horizontal, 10).frame(minHeight: 44).contentShape(.rect)
+                Button(candidate.account == nil ? t("Agree and connect", "Zustimmen und verbinden") : t("Agree and start", "Zustimmen und loslegen")) {
+                    if app.accept(candidate) { accepted() } else { failed = true }
+                }
+                .buttonStyle(.limeWide).accessibilityIdentifier("agree")
+                HStack(spacing: 6) {
+                    small(t("Privacy policy", "Datenschutzerklärung"), Links.privacy)
+                    if candidate.account != nil { small(t("Terms of use", "Nutzungsbedingungen"), Links.terms) }
                 }
             }
             .padding(.horizontal, 24).padding(.top, 12).background(Color.paper)
         }
+    }
+
+    private func small(_ text: String, _ url: URL) -> some View {
+        Link(destination: url) { Text(text).font(.footnote.weight(.medium)).padding(.horizontal, 10).frame(minHeight: 44).contentShape(.rect) }
     }
 }
 
 struct Recipients: View {
     let host: String
     let providers: [AIProvider]
+    var isHosted = false
     private var others: [AIProvider] { providers.filter { !$0.own } }
 
     var body: some View {
+        if isHosted { hosted } else { own }
+    }
+
+    private var hosted: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            row("person.crop.circle", "Hareb Digital", t("Runs this Lukas. Your account, conversations, files and what Lukas remembers are stored there, so that you find them on every device. You can export and delete all of it in the app.",
+                                                        "Betreibt diesen Lukas. Dein Konto, deine Gespräche, deine Dateien und was sich Lukas merkt, liegen dort, damit du sie auf jedem Gerät findest. In der App kannst du alles exportieren und löschen."))
+            if !others.isEmpty {
+                row("sparkles", others.map(\.name).joined(separator: ", "),
+                    t("To answer, these AI providers receive your messages and files and what Lukas remembers about you. Simple questions can also be answered by models on our own servers.",
+                      "Für die Antwort bekommen diese KI-Anbieter deine Nachrichten und Dateien und was sich Lukas über dich gemerkt hat. Einfache Fragen können auch Modelle auf eigenen Servern beantworten."))
+            }
+            row("magnifyingglass", t("The web", "Das Netz"), t("When Lukas looks something up, the search service gets the words he searches for, not your name.",
+                                                              "Schlägt Lukas etwas nach, bekommt der Suchdienst die Suchwörter, nicht deinen Namen."))
+        }
+    }
+
+    private var own: some View {
         VStack(alignment: .leading, spacing: 18) {
             row("server.rack", host, t("Your server receives your messages, files and decisions and stores them there. The maker of the app receives nothing.",
                                        "Dein Server bekommt deine Nachrichten, Dateien und Entscheidungen und speichert sie dort. Der Hersteller der App bekommt nichts."))
@@ -196,7 +223,7 @@ struct NewProvidersView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text(t("A new AI provider was added", "Ein neuer KI-Anbieter ist dazugekommen")).font(.title.weight(.heavy))
-                Recipients(host: app.address?.host ?? "", providers: app.newProviders)
+                Recipients(host: app.address?.host ?? "", providers: app.newProviders, isHosted: app.isHosted)
             }
             .padding(24).padding(.top, 12)
         }
@@ -204,7 +231,7 @@ struct NewProvidersView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
                 Button(t("Agree", "Zustimmen")) { app.agreeToNewProviders() }.buttonStyle(.limeWide)
-                Button(t("Disconnect", "Verbindung trennen"), role: .destructive) { app.forget() }.buttonStyle(.quietWide)
+                Button(app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen"), role: .destructive) { app.signOut() }.buttonStyle(.quietWide)
             }
             .padding(.horizontal, 24).padding(.vertical, 12)
         }

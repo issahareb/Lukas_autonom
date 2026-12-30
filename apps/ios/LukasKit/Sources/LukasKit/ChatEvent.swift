@@ -36,6 +36,8 @@ public enum ChatEvent: Equatable, Sendable {
     case model(name: String, ownServer: Bool)
     case frontier(FrontierCard)
     case progress(String)
+    /// The plan is too small for this task, said honestly and before the answer.
+    case tip(String)
     case answer(String)
     case failure(String)
     case done
@@ -56,6 +58,7 @@ public enum ChatEvent: Equatable, Sendable {
         if let model = text("modell") { events.append(.model(name: model, ownServer: flag("eigenerServer"))) }
         if let card = decode("frontier", as: FrontierCard.self) { events.append(.frontier(card)) }
         if let progress = text("videoProgress") { events.append(.progress(progress)) }
+        if let tip = text("hinweis") { events.append(.tip(tip)) }
         if flag("neustart") { events.append(.restart(checking: text("phase") == "pruefen")) }
         if let thought = text("denken") { events.append(.thought(thought)) }
         if let delta = text("delta") { events.append(.text(delta)) }
@@ -88,6 +91,7 @@ public struct ChatTurn: Equatable, Sendable {
     public private(set) var ownServer = false
     public private(set) var frontier: FrontierCard?
     public private(set) var progress = ""
+    public private(set) var tip: String?
     public private(set) var failure: String?
     public private(set) var isDone = false
 
@@ -129,6 +133,8 @@ public struct ChatTurn: Equatable, Sendable {
             frontier = card
         case .progress(let text):
             progress = text
+        case .tip(let text):
+            tip = text
         case .answer(let text):
             phase = .writing
             reply = text
@@ -147,6 +153,6 @@ public struct ChatTurn: Equatable, Sendable {
         a.question == b.question && a.phase == b.phase && a.savedMessageId == b.savedMessageId && a.reply == b.reply
             && a.entries == b.entries && a.runningTool?.tool == b.runningTool?.tool && a.runningTool?.input == b.runningTool?.input
             && a.model == b.model && a.ownServer == b.ownServer && a.frontier == b.frontier && a.progress == b.progress
-            && a.failure == b.failure && a.isDone == b.isDone
+            && a.tip == b.tip && a.failure == b.failure && a.isDone == b.isDone
     }
 }

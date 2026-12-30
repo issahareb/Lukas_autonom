@@ -16,7 +16,9 @@ struct GlassBar: View {
             if !isTyping {
                 HStack(spacing: 4) {
                     item(.chat, "Chat", "bubble.left.fill", "tab-chat")
-                    item(.inbox, t("Inbox", "Posteingang"), "tray.fill", "tab-inbox", count: app.inbox?.count ?? 0)
+                    // The hosted Lukas does nothing outside, so nothing waits for a yes there.
+                    if app.isHosted { item(.inbox, t("Memory", "Gedächtnis"), "brain.fill", "tab-memory") }
+                    else { item(.inbox, t("Inbox", "Posteingang"), "tray.fill", "tab-inbox", count: app.inbox?.count ?? 0) }
                     item(.lukas, "Lukas", "slider.horizontal.3", "tab-lukas")
                 }
                 .padding(5)

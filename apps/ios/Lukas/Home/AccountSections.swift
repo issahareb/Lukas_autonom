@@ -1,0 +1,108 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import AuthenticationServices
+import LukasKit
+import StoreKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The account at the hosted Lukas: who, which plan, and everything one can take along or delete.
+struct AccountSections: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.authorizationController) private var apple
+    @State private var manages = false
+    @State private var export: ExportFile?
+    @State private var problem: String?
+    @State private var asksToDelete = false
+    @State private var isBusy = false
+
+    var body: some View {
+        Section(t("Account", "Konto")) {
+            if let account = app.account {
+                VStack(alignment: .leading, spacing: 3) {
+                    if !account.name.isEmpty { Text(account.name).font(.headline) }
+                    if !account.email.isEmpty { Text(account.email).font(account.name.isEmpty ? .headline : .subheadline).foregroundStyle(account.name.isEmpty ? Color.ink : .muted).lineLimit(1).truncationMode(.middle) }
+                    if account.name.isEmpty && account.email.isEmpty { Text(t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
+                }
+                LabeledContent(t("Plan", "Plan")) {
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)
+                        if let until = account.until {
+                            let day = until.formatted(.dateTime.day().month(.wide).year().locale(AppLanguage.locale))
+                            Text(account.renews == false ? t("ends on \(day)", "endet am \(day)") : t("renews on \(day)", "verlängert sich am \(day)")).font(.footnote)
+                        }
+                    }
+                }
+                Button(account.isFree ? t("See Pro and Max", "Pro und Max ansehen") : t("See all plans", "Alle Pläne ansehen")) { app.showsPlans = true }.accessibilityIdentifier("plans")
+                if account.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.manageSubscriptionsSheet(isPresented: $manages) }
+                storage(account.storage)
+            } else { ProgressView() }
+        }
+
+        Section(t("Your data", "Deine Daten")) {
+            if let problem { ProblemNote(text: problem).listRowInsets(EdgeInsets()) }
+            // A sheet on a whole section would belong to each of its rows.
+            Button(t("Export everything", "Alles exportieren")) { load() }
+                .fileExporter(isPresented: Binding(get: { export != nil }, set: { if !$0 { export = nil } }), document: export, contentType: .json, defaultFilename: "lukas-export") { _ in export = nil }
+            Button(t("Delete account", "Konto löschen"), role: .destructive) { asksToDelete = true }.accessibilityIdentifier("delete-account")
+                .confirmationDialog(t("Delete your account?", "Konto löschen?"), isPresented: $asksToDelete, titleVisibility: .visible) {
+                    Button(t("Delete for good", "Endgültig löschen"), role: .destructive) { delete() }.accessibilityIdentifier("delete-for-good")
+                } message: {
+                    Text(t("Conversations, files and everything Lukas remembers about you are deleted at once and cannot be brought back.", "Gespräche, Dateien und alles, was sich Lukas über dich gemerkt hat, werden sofort gelöscht und lassen sich nicht zurückholen.")
+                         + (app.account?.renews == true ? t(" Your subscription does not end with it. Please cancel it first under “Manage subscription”.", " Dein Abo endet damit nicht. Kündige es bitte vorher unter „Abo verwalten“.") : ""))
+                }
+        }
+        .disabled(isBusy)
+    }
+
+    private func storage(_ storage: LukasCloud.Account.Storage) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(t("Files", "Dateien"))
+                Spacer()
+                Text(t("\(size(storage.used)) of \(size(storage.total))", "\(size(storage.used)) von \(size(storage.total))")).foregroundStyle(.muted).monospacedDigit()
+            }
+            ProgressView(value: min(1, Double(storage.used) / Double(max(1, storage.total)))).accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+    }
+    private func size(_ bytes: Int) -> String { Int64(bytes).formatted(.byteCount(style: .memory).locale(AppLanguage.locale)) }
+
+    private func load() {
+        guard let cloud = app.cloud else { return }
+        work { export = ExportFile(data: try await cloud.export()) }
+    }
+
+    private func delete() {
+        work {
+            var code: String?
+            // Only a fresh answer from Apple lets the server end "Sign in with Apple" there as well.
+            if app.account?.signIn.contains("apple") == true {
+                do { code = try await AppleID.ask(apple).authorizationCode.map { String(decoding: $0, as: UTF8.self) } }
+                catch where SignInChoices.isCancelled(error) { return }
+                catch {}
+            }
+            let wasApple = app.account?.signIn.contains("apple") == true
+            let forgotten = try await app.deleteAccount(appleCode: code)
+            app.farewell = t("Your account and everything in it are deleted.", "Dein Konto und alles darin sind gelöscht.")
+                + (wasApple && !forgotten ? t(" Apple still lists the sign-in. You remove it in the settings of your iPhone under your name → Sign in with Apple.", " Apple führt die Anmeldung noch. Du entfernst sie in den Einstellungen deines iPhones unter deinem Namen → Mit Apple anmelden.") : "")
+        }
+    }
+
+    private func work(_ job: @escaping @MainActor () async throws -> Void) {
+        isBusy = true
+        problem = nil
+        Task {
+            defer { isBusy = false }
+            do { try await job() } catch { problem = SignInChoices.explain(error) }
+        }
+    }
+}
+
+struct ExportFile: FileDocument {
+    static let readableContentTypes: [UTType] = [.json]
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}

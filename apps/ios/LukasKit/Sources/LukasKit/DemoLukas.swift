@@ -30,6 +30,28 @@ public actor DemoLukas: LukasService {
         messages = seed.notices
     }
 
+    /// An order the start page of the demo offers. The title is the short form for the list.
+    public struct Order: Sendable {
+        public let symbol: String
+        public let text: String
+        public let title: String?
+    }
+    /// They stand here and not in the app, so that a test sends exactly what a person taps.
+    public static func orders(language: String) -> [Order] {
+        func t(_ de: String, _ en: String) -> String { language == "de" ? de : en }
+        return [
+            Order(symbol: "megaphone",
+                  text: t("Erstelle Social-Media-Profile für unser Café und poste zweimal am Tag. Lass vorher einen Recherche-Agenten etablierte Konkurrenten auswerten und speichere das Gelernte als Skill.",
+                          "Create social media profiles for our café and post twice a day. Let a research agent study established competitors first and save what you learn as a skill."),
+                  title: t("Bau unser Social Media auf", "Build up our social media")),
+            Order(symbol: "phone", text: t("Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag", "Phone our bakery and move the delivery to Thursday"), title: nil),
+            Order(symbol: "globe",
+                  text: t("Bau eine Mittagstisch-Seite für unsere Website und schick mir jeden Montag die Besucherzahlen.",
+                          "Build a lunch page for our website and send me the visitor numbers every Monday."),
+                  title: t("Bau eine neue Seite für unsere Website", "Build a new page for our website")),
+        ]
+    }
+
     private func t(_ de: String, _ en: String) -> String { german ? de : en }
     private func newId() -> Int { nextId += 1; return nextId }
     private func wait(_ seconds: Double) async { if pace > 0 { try? await Task.sleep(for: .seconds(seconds * pace)) } }
@@ -38,8 +60,8 @@ public actor DemoLukas: LukasService {
 
     public func status() async throws -> LukasStatus {
         LukasStatus(mood: t("konzentriert", "focused"), energy: t("hoch", "high"),
-                    obsession: t("die Angebote dieser Woche", "this week's quotes"),
-                    note: t("Zwei Dinge brauchen noch dein Ja, der Rest läuft.", "Two things still need your yes. The rest is on track."),
+                    obsession: t("die Beiträge dieser Woche", "this week's posts"),
+                    note: t("Drei Dinge brauchen noch dein Ja, der Rest läuft.", "Three things still need your yes. The rest is on track."),
                     lastActive: .now, activeGoalsCount: 3, memoriesCount: 128)
     }
     public func waiting() async throws -> Waiting {
@@ -122,8 +144,15 @@ public actor DemoLukas: LukasService {
         yield(.model(name: "demo", ownServer: false))
         history[id] = []
         var answer: String
-        let lower = message.text.lowercased()
-        if message.approval != nil {
+        let lower = message.text.lowercased().replacingOccurrences(of: "-", with: " ")
+        if let approval = requests.first(where: { $0.id == message.approval }), approval.tool == "browser_do" {
+            await use(id, yield, "browser_do", "{}", t("Demo: Es wurde nichts veröffentlicht und nichts bestellt.", "Demo: nothing was published or ordered."))
+            answer = t("Erledigt. In der Demo geht natürlich nichts wirklich online. Auf deinem Server hätte ich genau die Schritte ausgeführt, die du eben erlaubt hast.",
+                       "Done. Nothing really goes online in the demo, of course. On your server I would have taken exactly the steps you just allowed.")
+        } else if let approval = requests.first(where: { $0.id == message.approval }), approval.tool == "ruf_an" {
+            await use(id, yield, "ruf_an", "{}", t("Demo: Es wurde niemand angerufen.", "Demo: nobody was called."), seconds: 1.6)
+            answer = DemoSeed.call(german: german)
+        } else if message.approval != nil {
             await use(id, yield, "email_send", "{\"to\":\"mara@example.com\"}", t("Demo: Es wurde keine echte Mail verschickt.", "Demo: no real email was sent."))
             answer = t("Erledigt. In der Demo geht natürlich keine echte Mail raus. Auf deinem Server hätte Mara das Angebot jetzt im Postfach.",
                        "Done. The demo does not send a real email, of course. On your server, Mara would have the quote in the inbox now.")
@@ -132,6 +161,33 @@ public actor DemoLukas: LukasService {
             answer = notice.isOpen ? t("Es geht um „\(notice.betreff)“: \(notice.text)\n\nIch würde Mittwoch nehmen, da ist weniger los. Antworte direkt in der Meldung, dann sage ich dem Fotografen zu.",
                        "This is about \"\(notice.betreff)\": \(notice.text)\n\nI would take Wednesday, it is quieter. Reply in the notification and I will confirm with the photographer.")
                 : t("„\(notice.betreff)“ ist erledigt. Da ist nichts mehr offen.", "\"\(notice.betreff)\" is done. Nothing is open there.")
+        } else if !Set(lower.split { !$0.isLetter }).isDisjoint(with: ["ruf", "anruf", "anrufen", "telefoniere", "telefonat", "phone", "call"]) {
+            await think(id, yield, t("Ich suche die Nummer heraus und bereite das Gespräch vor. Anrufen darf ich nur mit einem Ja.",
+                          "I look up the number and prepare the call. I may only call with a yes."))
+            await use(id, yield, "telefon_kontakte", "{}", t("Bäckerei Beispiel gefunden", "Found Example Bakery"), seconds: 0.5)
+            requests.insert(DemoSeed(german: german, now: .now).call(id: newId(), conversation: id), at: 0)
+            await use(id, yield, "ruf_an", "{}", t("Wartet auf deine Freigabe.", "Waiting for your approval."), ok: false, seconds: 0.4)
+            answer = t("Das Gespräch mit der Bäckerei ist vorbereitet. Ich rufe an, sobald du unten zustimmst, und melde mich danach mit dem Ergebnis.",
+                       "The call to the bakery is prepared. I will call as soon as you agree below and get back to you with the result.")
+        } else if lower.contains("social media") {
+            await think(id, yield, t("Erst lernen, dann posten. Für die Recherche hole ich mir Verstärkung, die nur lesen darf. Veröffentlichen darf ich nur mit einem Ja.",
+                          "Learn first, then post. For the research I bring in help that may only read. I may only publish with a yes."))
+            await use(id, yield, "create_subagent", "{\"name\":\"recherche\"}", t("Recherche: darf lesen, aber nichts veröffentlichen", "Researcher: may read, but not publish"), seconds: 0.7)
+            await use(id, yield, "ask_subagent", "{\"helfer\":\"recherche\"}", t("5 etablierte Cafés, 148 Beiträge ausgewertet", "5 established cafés, 148 posts analyzed"), seconds: 1.6)
+            await use(id, yield, "skill_entwerfen", "{\"name\":\"social-media\"}", t("„Social Media für unser Café“", "\"Social media for our café\""), seconds: 0.7)
+            await use(id, yield, "motion_video", "{\"format\":\"9:16\"}", t("Erstes Video, 18 Sekunden, Hochformat", "First video, 18 seconds, vertical"), seconds: 1.4)
+            await use(id, yield, "plane_dauerauftrag", "{}", t("Täglich um 8:30 und 17:00 Uhr", "Every day at 8:30 am and 5 pm"), seconds: 0.5)
+            requests.insert(DemoSeed(german: german, now: .now).post(id: newId(), conversation: id), at: 0)
+            await use(id, yield, "browser_do", "{}", t("Wartet auf deine Freigabe.", "Waiting for your approval."), ok: false, seconds: 0.4)
+            answer = DemoSeed.social(german: german)
+        } else if lower.contains("website") {
+            await think(id, yield, t("Ich sehe mir erst an, was Besucher heute tun, und baue dann genau dafür eine Seite.",
+                          "First I look at what visitors do today, then I build a page for exactly that."))
+            await use(id, yield, "website_diagnose", "{\"tage\":30}", t("30 Tage gelesen, die meisten suchen den Mittagstisch", "Read 30 days, most visitors look for lunch"))
+            await use(id, yield, "firmenwissen_lesen", "{}", t("Angebot, Preise und Öffnungszeiten gelesen", "Read offer, prices and opening hours"), seconds: 0.6)
+            await use(id, yield, "propose_code_change", "{}", t("Neue Seite „Mittagstisch“ als Vorschlag", "New page \"Lunch\" as a proposal"), seconds: 1.5)
+            await use(id, yield, "plane_dauerauftrag", "{}", t("Jeden Montag um 8:00 Uhr", "Every Monday at 8 am"), seconds: 0.5)
+            answer = DemoSeed.website(german: german)
         } else if ["mail", "angebot", "quote", "nachricht", "message"].contains(where: lower.contains) {
             await think(id, yield, t("Mara wartet auf das Angebot. Ich lese die letzte Mail und schreibe einen Entwurf. Verschicken darf ich ihn nur mit einem Ja.",
                           "Mara is waiting for the quote. I will read the last email and write a draft. I may only send it with a yes."))
@@ -154,25 +210,27 @@ public actor DemoLukas: LukasService {
             card = nil
             await use(id, yield, "firmenwissen_lesen", "{}", t("Angebot, Preise und Öffnungszeiten gelesen", "Read offer, prices and opening hours"))
             answer = t("""
-            \(allowed ? "Danke, ich nehme das stärkere Modell." : "Ich arbeite mit dem normalen Modell weiter.") So würde ich die nächsten vier Wochen angehen:
+            \(allowed ? "Danke, ich nehme das stärkere Modell." : "Ich arbeite mit dem normalen Modell weiter.") So kommt ihr in zwölf Wochen zur Eröffnung:
 
-            ## Vier Wochen, vier Schritte
+            ## Zwölf Wochen, fünf Etappen
 
-            1. **Woche 1:** Speisekarte und Fotos erneuern
-            2. **Woche 2:** Mittagstisch auf der Website sichtbar machen
-            3. **Woche 3:** Stammgäste per Mail einladen
-            4. **Woche 4:** Zahlen ansehen und entscheiden, was bleibt
+            1. **Woche 1–2:** Drei Standorte vergleichen, Mieten und Laufkundschaft prüfen
+            2. **Woche 3–4:** Kosten und Finanzierung durchrechnen
+            3. **Woche 5–8:** Umbau, Genehmigungen und Lieferanten begleiten
+            4. **Woche 6–10:** Team suchen und Gespräche vorbereiten
+            5. **Woche 11–12:** Eröffnung ankündigen und Stammgäste einladen
 
             > Das sind Beispieldaten. Mit deinem Server plane ich mit deinen echten Zahlen.
             """, """
-            \(allowed ? "Thank you, I am using the stronger model." : "I am continuing with the normal model.") This is how I would approach the next four weeks:
+            \(allowed ? "Thank you, I am using the stronger model." : "I am continuing with the normal model.") This gets you to the opening in twelve weeks:
 
-            ## Four weeks, four steps
+            ## Twelve weeks, five stages
 
-            1. **Week 1:** Refresh the menu and photos
-            2. **Week 2:** Show the lunch offer on the website
-            3. **Week 3:** Invite regulars by email
-            4. **Week 4:** Look at the numbers and decide what stays
+            1. **Weeks 1–2:** Compare three locations, check rents and foot traffic
+            2. **Weeks 3–4:** Work through costs and financing
+            3. **Weeks 5–8:** Follow the conversion, permits and suppliers
+            4. **Weeks 6–10:** Look for a team and prepare interviews
+            5. **Weeks 11–12:** Announce the opening and invite regulars
 
             > This is sample data. With your server I plan with your real numbers.
             """)
@@ -183,8 +241,8 @@ public actor DemoLukas: LukasService {
             answer = DemoSeed.revenue(german: german)
         } else {
             await think(id, yield, t("Eine kurze Frage. Ich antworte direkt.", "A short question. I will answer right away."))
-            answer = t("Ich bin gerade in der Demo, deshalb antworte ich mit vorbereiteten Texten. Frag mich zum Beispiel nach dem **Umsatz**, nach einem **Angebot per Mail** oder nach einem **Plan** für die nächsten Wochen.\n\nMit deinem eigenen Server lese ich Mails, recherchiere, schreibe Code, plane Termine und melde mich, wenn ich dich brauche.",
-                       "I am in the demo right now, so my answers are prepared texts. Ask me about **revenue**, a **quote by email** or a **plan** for the next weeks.\n\nWith your own server I read email, do research, write code, plan dates and get in touch when I need you.")
+            answer = t("Ich bin gerade in der Demo, deshalb antworte ich mit vorbereiteten Texten. Frag mich zum Beispiel nach **Social Media**, einem **Anruf**, einer neuen **Website**, einem **Plan**, dem **Umsatz** oder einem **Angebot per Mail**.\n\nMit deinem eigenen Server lese ich Mails, recherchiere, schreibe Code, plane Termine und melde mich, wenn ich dich brauche.",
+                       "I am in the demo right now, so my answers are prepared texts. Ask me about **social media**, a **phone call**, a new **website**, a **plan**, **revenue** or a **quote by email**.\n\nWith your own server I read email, do research, write code, plan dates and get in touch when I need you.")
         }
         if stopFlag.contains(id) { answer = t("Gestoppt. Ich mache hier nichts mehr, bis du dich meldest.", "Stopped. I will not continue until you write to me.") }
         else {
@@ -302,17 +360,107 @@ struct DemoSeed {
         """
     }
 
-    func mail(id: Int, conversation: Int?) -> Approval {
-        Approval(id: id, conversationId: conversation, tool: "email_send", riskTier: "R2",
-                 argumentsPreview: "An:      mara@example.com\nBetreff: " + t("Ihr Angebot für die neue Speisekarte", "Your quote for the new menu") + "\n\n"
-                    + t("Hallo Mara,\n\nvielen Dank für die Anfrage. Die neue Speisekarte mit zwölf Fotos kostet 480 € und ist in zehn Tagen fertig.\n\nPasst der Donnerstag für ein kurzes Gespräch?\n\nViele Grüße\nCafé Beispiel",
-                        "Hello Mara,\n\nthank you for your message. The new menu with twelve photos costs €480 and is ready in ten days.\n\nWould Thursday work for a short call?\n\nBest regards\nCafé Example"),
+    static func social(german: Bool) -> String {
+        german ? """
+        Die Recherche ist fertig. Das kommt bei fünf etablierten Cafés an:
+
+        | Format | Reaktionen | Bei uns |
+        | --- | --- | --- |
+        | Kurzvideo aus der Küche | 3,1-fach | täglich |
+        | Team und Gäste | 1,8-fach | täglich |
+        | Reine Angebote | 0,6-fach | selten |
+
+        Das Gelernte liegt als Skill bereit, damit ich es bei jedem Beitrag nutzen kann. Geplant sind **zwei Beiträge am Tag**. Der erste ist fertig und wartet auf dein Ja.
+        """ : """
+        The research is done. This is what works for five established cafés:
+
+        | Format | Reactions | For us |
+        | --- | --- | --- |
+        | Short kitchen video | 3.1 times | daily |
+        | Team and guests | 1.8 times | daily |
+        | Offers only | 0.6 times | rarely |
+
+        What I learned is ready as a skill, so I can use it for every post. The plan is **two posts a day**. The first one is finished and waits for your yes.
+        """
+    }
+
+    static func website(german: Bool) -> String {
+        german ? """
+        Die neue Seite liegt als Vorschlag bereit. Veröffentlicht wird sie erst, wenn du sie übernimmst.
+
+        ## Mittagstisch
+
+        - **Oben:** die Karte der Woche mit Preisen
+        - **Darunter:** Tisch reservieren, ohne Umweg
+        - **Unten:** Anfahrt und Öffnungszeiten
+
+        Jeden Montag um 8 Uhr schicke ich dir die Zahlen und sage dazu, was ich als Nächstes ändern würde.
+        """ : """
+        The new page is ready as a proposal. It only goes live once you accept it.
+
+        ## Lunch
+
+        - **Top:** this week's menu with prices
+        - **Below:** book a table, no detour
+        - **Bottom:** directions and opening hours
+
+        Every Monday at 8 am I send you the numbers and tell you what I would change next.
+        """
+    }
+
+    static func call(german: Bool) -> String {
+        german ? """
+        Die Bäckerei liefert ab jetzt **donnerstags um 7:30 Uhr**. So lief das Gespräch, 1 Minute 42:
+
+        > **Lukas:** Hallo, hier ist Lukas, ein KI-Assistent. Ich rufe für das Café Beispiel an. Können Sie die Lieferung auf Donnerstag verschieben?
+        >
+        > **Bäckerei:** Donnerstag geht, dann aber erst um halb acht.
+        >
+        > **Lukas:** Halb acht passt. Vielen Dank.
+
+        Der neue Termin steht im Kalender. Das ist ein Beispiel, in der Demo klingelt kein Telefon.
+        """ : """
+        From now on the bakery delivers on **Thursdays at 7:30 am**. This is how the call went, 1 minute 42:
+
+        > **Lukas:** Hello, this is Lukas, an AI assistant. I am calling for Café Example. Could you move the delivery to Thursday?
+        >
+        > **Bakery:** Thursday works, but not before half past seven.
+        >
+        > **Lukas:** Half past seven is fine. Thank you.
+
+        The new time is in the calendar. This is an example, no phone rings in the demo.
+        """
+    }
+
+    func call(id: Int, conversation: Int?) -> Approval {
+        Approval(id: id, conversationId: conversation, tool: "ruf_an", riskTier: "R2",
+                 argumentsPreview: "{\"nummer\":\"" + t("Bäckerei Beispiel", "Example Bakery") + "\",\"anlass\":\""
+                    + t("Die Brotlieferung von Mittwoch auf Donnerstag verschieben", "Move the bread delivery from Wednesday to Thursday") + "\"}",
                  reason: nil, status: "pending", geltung: "einmal", verbleibend: 1, expired: false, createdAt: now, decidedAt: nil,
                  expiresAt: now.addingTimeInterval(24 * 3600))
     }
 
+    /// The first post: what goes online is readable before the yes.
+    func post(id: Int, conversation: Int?) -> Approval {
+        let text = t("Halb sieben, die ersten Brote sind im Ofen. Um acht ist die Tür offen.", "Half past six, the first loaves are in the oven. The door opens at eight.")
+        return Approval(id: id, conversationId: conversation, tool: "browser_do", riskTier: "R3",
+                 argumentsPreview: "{\"sitzung\":\"Social Media\",\"schritte\":[{\"art\":\"oeffne\",\"url\":\"https://example.com/cafe\"},{\"art\":\"lade_hoch\",\"datei\":\"" + t("morgens-in-der-kueche.mp4", "morning-in-the-kitchen.mp4")
+                    + "\"},{\"art\":\"tippe\",\"text\":\"" + text + "\"},{\"art\":\"klicke\",\"wahl\":\"" + t("Veröffentlichen", "Publish") + "\"}]}",
+                 reason: nil, status: "pending", geltung: "einmal", verbleibend: 1, expired: false, createdAt: now, decidedAt: nil,
+                 expiresAt: now.addingTimeInterval(24 * 3600))
+    }
+
+    func mail(id: Int, conversation: Int?, at time: Date? = nil) -> Approval {
+        Approval(id: id, conversationId: conversation, tool: "email_send", riskTier: "R2",
+                 argumentsPreview: "An:      mara@example.com\nBetreff: " + t("Ihr Angebot für die neue Speisekarte", "Your quote for the new menu") + "\n\n"
+                    + t("Hallo Mara,\n\nvielen Dank für die Anfrage. Die neue Speisekarte mit zwölf Fotos kostet 480 € und ist in zehn Tagen fertig.\n\nPasst der Donnerstag für ein kurzes Gespräch?\n\nViele Grüße\nCafé Beispiel",
+                        "Hello Mara,\n\nthank you for your message. The new menu with twelve photos costs €480 and is ready in ten days.\n\nWould Thursday work for a short call?\n\nBest regards\nCafé Example"),
+                 reason: nil, status: "pending", geltung: "einmal", verbleibend: 1, expired: false, createdAt: time ?? now, decidedAt: nil,
+                 expiresAt: now.addingTimeInterval(24 * 3600))
+    }
+
     var approvals: [Approval] {
-        [mail(id: 41, conversation: 2),
+        [post(id: 43, conversation: nil), mail(id: 41, conversation: 2, at: ago(0.2)),
          Approval(id: 42, conversationId: 2, tool: "browser_do", riskTier: "R3",
                   argumentsPreview: "{\"sitzung\":\"" + t("Bestellung", "Order") + "\",\"zahlung\":{\"karte\":1,\"haendler\":\"example.com\",\"betrag\":38.9,\"waehrung\":\"EUR\"},\"schritte\":[{\"art\":\"oeffne\",\"url\":\"https://example.com/warenkorb\"},{\"art\":\"klicke\",\"wahl\":\"" + t("Zahlungspflichtig bestellen", "Place order") + "\"}]}",
                   reason: nil, status: "pending", geltung: "einmal", verbleibend: 1, expired: false, createdAt: ago(0.4), decidedAt: nil,

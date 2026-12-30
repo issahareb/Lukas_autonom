@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import AuthenticationServices
+import LukasKit
+import SwiftUI
+
+/// Apple, Google or e-mail: one tap to a Lukas that is already running. There are no passwords.
+struct SignInChoices: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.authorizationController) private var apple
+    @Environment(\.webAuthenticationSession) private var browser
+    @Environment(\.colorScheme) private var scheme
+    @State private var sheet: Start?
+    @State private var problem: String?
+    @State private var busy: Way?
+    @State private var isOffline = false
+    private enum Way { case apple, google }
+    private struct Start: Identifiable { let id = UUID(); let step: AccountSheet.Step }
+
+    var body: some View {
+        VStack(spacing: 11) {
+            if let ways = app.offer?.signIn {
+                if ways.apple {
+                    Button { run(.apple) } label: { label(t("Continue with Apple", "Mit Apple fortfahren"), busy == .apple) { Image(systemName: "apple.logo").font(.title3) } }
+                        .buttonStyle(LimeButton(wide: true, color: scheme == .dark ? .black : .white, surface: scheme == .dark ? .white : .black)).accessibilityIdentifier("apple")
+                }
+                if ways.google != nil {
+                    Button { run(.google) } label: { label(t("Continue with Google", "Mit Google fortfahren"), busy == .google) { Image("Google").resizable().frame(width: 19, height: 19) } }
+                        .buttonStyle(.quietWide).accessibilityIdentifier("google")
+                }
+                if ways.email {
+                    Button { problem = nil; sheet = Start(step: .email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
+                        .buttonStyle(.quietWide).accessibilityIdentifier("email")
+                }
+            } else if isOffline {
+                ProblemNote(text: t("Signing in is not possible right now. Check your connection.", "Die Anmeldung ist gerade nicht erreichbar. Prüfe deine Verbindung."), action: (t("Try again", "Nochmal"), { Task { await load() } }))
+            } else {
+                ProgressView().frame(height: 50)
+            }
+            if let problem { ProblemNote(text: problem) }
+        }
+        .disabled(busy != nil)
+        .task { await load() }
+        .sheet(item: $sheet) { AccountSheet(step: $0.step) }
+    }
+
+    private func label(_ text: String, _ isBusy: Bool, @ViewBuilder symbol: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            if isBusy { ProgressView() } else { symbol().accessibilityHidden(true) }
+            Text(text)
+        }
+    }
+
+    private func load() async {
+        isOffline = false
+        do { try await app.loadOffer() } catch { isOffline = !(error is CancellationError) }
+    }
+
+    private func run(_ way: Way) {
+        busy = way
+        problem = nil
+        Task {
+            defer { busy = nil }
+            do {
+                switch try await (way == .apple ? askApple() : askGoogle()) {
+                case .signedIn(let token, _): sheet = Start(step: .consent(try await app.check(session: token)))
+                case .confirm(let email, let ticket): sheet = Start(step: .code(email: email, ticket: ticket))
+                }
+            } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
+        }
+    }
+
+    private func askApple() async throws -> LukasCloud.Entry {
+        let cloud = try Self.cloud(), nonce = try await cloud.nonce()
+        let person = try await AppleID.ask(apple, scopes: [.fullName, .email], nonce: nonce)
+        guard let token = person.identityToken else { throw LukasError.notLukas }
+        // Apple tells the name only the first time.
+        return try await cloud.signIn(apple: String(decoding: token, as: UTF8.self), nonce: nonce, name: person.fullName?.formatted() ?? "")
+    }
+
+    private func askGoogle() async throws -> LukasCloud.Entry {
+        let cloud = try Self.cloud(), nonce = try await cloud.nonce()
+        guard let client = app.offer?.signIn.google, let google = GoogleSignIn(client: client, nonce: nonce) else { throw LukasError.notLukas }
+        let answer = try await browser.authenticate(using: google.url, callbackURLScheme: google.scheme)
+        return try await cloud.signIn(google: google.token(from: answer), nonce: nonce)
+    }
+
+    static func cloud() throws -> LukasCloud {
+        guard let address = AppState.hosted else { throw LukasError.notLukas }
+        return LukasCloud(address: address, language: AppLanguage.code)
+    }
+
+    static func isCancelled(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? ASAuthorizationError)?.code == .canceled || (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
+    }
+
+    static func explain(_ error: any Error) -> String {
+        switch error as? LukasError {
+        case .server(_, let message?): message
+        case .offline: t("Lukas cannot be reached. Check your connection.", "Lukas ist nicht erreichbar. Prüfe deine Verbindung.")
+        default: t("That did not work. Please try again.", "Das hat nicht geklappt. Bitte versuch es noch einmal.")
+        }
+    }
+}
+
+enum AppleID {
+    @MainActor static func ask(_ controller: AuthorizationController, scopes: [ASAuthorization.Scope] = [], nonce: String? = nil) async throws -> ASAuthorizationAppleIDCredential {
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        request.requestedScopes = scopes
+        // Apple sees only the fingerprint of the number.
+        request.nonce = nonce.map(Fingerprint.hex)
+        guard case .appleID(let person) = try await controller.performRequest(request) else { throw LukasError.notLukas }
+        return person
+    }
+}
+
+/// For somebody who looks around in the demo or whose session has ended.
+struct SignInView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var ownServer = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 22) {
+                    Portrait(size: 148).padding(.top, 18)
+                    Text(app.isSignedOut ? t("Please sign in again", "Bitte melde dich neu an") : t("Your own Lukas", "Dein eigener Lukas")).font(.title.weight(.heavy)).multilineTextAlignment(.center)
+                    SignInChoices()
+                    if !app.isHosted {
+                        Button(t("I have my own server", "Ich habe einen eigenen Server")) { ownServer = true }
+                            .font(.footnote.weight(.medium)).buttonStyle(.plain).foregroundStyle(.olive).frame(minHeight: 44)
+                    }
+                }
+                .padding(.horizontal, 24)
+            }
+            .background(Color.paper).foregroundStyle(.ink)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Cancel", "Abbrechen")) { dismiss() } } }
+        }
+        .sheet(isPresented: $ownServer) { ConnectView() }
+    }
+}
+
+/// E-mail address, code, consent: one sheet for the whole way.
+struct AccountSheet: View {
+    enum Step { case email, code(email: String, ticket: String?), consent(AppState.Candidate) }
+
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State var step: Step
+    @State private var email = ""
+    @State private var code = ""
+    @State private var problem: String?
+    @State private var note: String?
+    @State private var isBusy = false
+    @FocusState private var isWriting: Bool
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch step {
+                case .email: page(t("What is your email address?", "Wie lautet deine E-Mail-Adresse?"), t("We send you a code. You need no password.", "Wir schicken dir einen Code. Ein Passwort brauchst du nicht.")) { emailField }
+                case .code(let email, _): page(t("Enter the code", "Gib den Code ein"), t("It is in the email to \(email).", "Er steht in der E-Mail an \(email).")) { codeField(email) }
+                case .consent(let candidate): ConsentView(candidate: candidate) { dismiss() }
+                }
+            }
+            .background(Color.paper)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(t("Cancel", "Abbrechen")) { if case .consent(let candidate) = step { app.refuse(candidate) }; dismiss() }
+                }
+            }
+        }
+        .interactiveDismissDisabled({ if case .email = step { false } else { true } }())
+    }
+
+    private func page(_ title: String, _ text: String, @ViewBuilder field: () -> some View) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(title).font(.title.weight(.heavy))
+                Text(text).foregroundStyle(.muted)
+                field()
+                if let problem { ProblemNote(text: problem) }
+                if let note { Text(note).font(.footnote).foregroundStyle(.muted) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(24)
+        }
+        .foregroundStyle(.ink).scrollDismissesKeyboard(.interactively)
+        .onAppear { isWriting = true }
+    }
+
+    private var emailField: some View {
+        VStack(spacing: 14) {
+            TextField("name@example.com", text: $email)
+                .keyboardType(.emailAddress).textContentType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .focused($isWriting).submitLabel(.continue).onSubmit { send(email) }
+                .padding(.horizontal, 18).frame(minHeight: 54).background(Color.sunken, in: .capsule)
+                .accessibilityLabel(t("Email address", "E-Mail-Adresse")).accessibilityIdentifier("email-address")
+            Button { send(email) } label: { if isBusy { ProgressView() } else { Text(t("Send code", "Code senden")) } }
+                .buttonStyle(.limeWide).disabled(isBusy || !email.contains("@")).accessibilityIdentifier("send-code")
+        }
+        .onChange(of: email) { problem = nil }
+    }
+
+    private func codeField(_ email: String) -> some View {
+        VStack(spacing: 14) {
+            TextField("000000", text: $code)
+                .keyboardType(.numberPad).textContentType(.oneTimeCode).focused($isWriting)
+                .font(.system(.largeTitle, design: .rounded, weight: .bold)).monospacedDigit().tracking(8).multilineTextAlignment(.center)
+                .frame(minHeight: 72).background(Color.sunken, in: .rect(cornerRadius: 24, style: .continuous))
+                .accessibilityLabel(t("Code from the email", "Code aus der E-Mail")).accessibilityIdentifier("email-code")
+            if isBusy { ProgressView() }
+            HStack {
+                Button(t("Send again", "Noch einmal senden")) { send(email) }
+                Spacer()
+                Button(t("Other address", "Andere Adresse")) { step = .email }
+            }
+            .font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.olive).frame(minHeight: 44).disabled(isBusy)
+        }
+        // iOS fills in the code from the mail, then nobody has to tap anything.
+        .onChange(of: code) { _, text in
+            let digits = String(text.filter { $0.isASCII && $0.isNumber }.prefix(6))
+            if digits != text { code = digits; return }
+            // The field is emptied after a wrong code. The reason stays until the next key.
+            if !digits.isEmpty { problem = nil }
+            if digits.count == 6 { enter(email, digits) }
+        }
+    }
+
+    private func send(_ address: String) {
+        let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        work {
+            try await SignInChoices.cloud().sendCode(to: address)
+            if case .code = step { note = t("A new code is on its way.", "Ein neuer Code ist unterwegs.") } else { code = ""; step = .code(email: address, ticket: nil) }
+        }
+    }
+
+    private func enter(_ email: String, _ digits: String) {
+        var ticket: String?
+        if case .code(_, let known) = step { ticket = known }
+        work {
+            do {
+                guard case .signedIn(let token, _) = try await SignInChoices.cloud().signIn(email: email, code: digits, ticket: ticket) else { throw LukasError.notLukas }
+                let candidate = try await app.check(session: token)
+                isWriting = false
+                step = .consent(candidate)
+            } catch { code = ""; throw error }
+        }
+    }
+
+    private func work(_ job: @escaping @MainActor () async throws -> Void) {
+        guard !isBusy else { return }
+        isBusy = true
+        problem = nil
+        note = nil
+        Task {
+            defer { isBusy = false }
+            do { try await job() } catch { problem = SignInChoices.explain(error) }
+        }
+    }
+}

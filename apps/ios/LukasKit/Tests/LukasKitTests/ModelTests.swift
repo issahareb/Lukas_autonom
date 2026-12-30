@@ -187,10 +187,10 @@ private final class Shaky: LukasService, @unchecked Sendable {
     @Test func theInboxCountsAndDecides() async {
         let inbox = InboxModel(service: DemoLukas(language: "de", pace: 0))
         await inbox.load()
-        #expect(inbox.count == 3 && inbox.openNotices.first?.dringend == true)
+        #expect(inbox.count == 4 && inbox.openNotices.first?.dringend == true)
         await inbox.decide(inbox.openApprovals[0], .deny)
         #expect(await inbox.answer(inbox.openNotices[0], "Mittwoch"))
-        #expect(inbox.count == 1 && inbox.notices.first { $0.id == 31 }?.antwort == "Mittwoch")
+        #expect(inbox.count == 2 && inbox.notices.first { $0.id == 31 }?.antwort == "Mittwoch")
     }
 }
 
@@ -204,6 +204,25 @@ private final class Shaky: LukasService, @unchecked Sendable {
         #expect(chat.turn?.frontier?.status == "erlaubt" || !chat.isBusy)
         await until("the answer") { !chat.isBusy }
         #expect(chat.messages.last?.content.contains(language == "de" ? "stärkere Modell" : "stronger model") == true)
+    }
+
+    /// The orders of the start page, word for word: what goes outside waits for a yes, and nothing happens before it.
+    @Test(arguments: ["de", "en"], [(0, "browser_do", 6), (1, "ruf_an", 2), (2, nil, 4)] as [(Int, String?, Int)])
+    func theOrdersOfTheStartPageAreUnderstood(language: String, order: (index: Int, tool: String?, steps: Int)) async throws {
+        let chat = ChatModel(service: DemoLukas(language: language, pace: 0), language: language)
+        chat.draft = DemoLukas.orders(language: language)[order.index].text
+        chat.send()
+        await until("the answer") { !chat.isBusy && chat.messages.last?.role == .assistant }
+        #expect(chat.messages.last?.steps?.filter { !$0.isThought }.count == order.steps)
+        guard let tool = order.tool else { return #expect(chat.openApprovals.isEmpty) }
+        await until("the request") { !chat.openApprovals.isEmpty }
+        let request = try #require(chat.openApprovals.first)
+        #expect(request.tool == tool && chat.openApprovals.count == 1)
+        #expect(ApprovalPreview(tool: request.tool, text: request.argumentsPreview).fields.count >= 2)
+        await chat.decide(request, .once)
+        let end = tool == "ruf_an" ? ["klingelt kein Telefon", "no phone rings"] : ["nichts wirklich online", "really goes online"]
+        await until("the result") { !chat.isBusy && end.contains { chat.messages.last?.content.contains($0) == true } }
+        #expect(chat.openApprovals.isEmpty)
     }
 
     @Test func stopEndsTheTurn() async {

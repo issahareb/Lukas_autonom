@@ -42,6 +42,7 @@ export { routeLukasModel, fallbackRoutes } from "${core}model-router";
 export { withoutThinking, readChatStream } from "${core}stream";
 export { inSpendScope } from "../../../lib/lukas-core/src/usage/spend-policy";
 export { quickTask } from "../src/lib/ai/quick-task";
+export * from "../src/lib/model-servers";
 export * from "../src/lib/own-servers";`);
 let m;
 try {

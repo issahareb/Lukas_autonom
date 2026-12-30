@@ -16,6 +16,7 @@ struct MessageView: View {
         } else {
             VStack(alignment: .leading, spacing: 12) {
                 if let steps = message.steps, !steps.isEmpty { StepsView(entries: steps.map { $0.isThought ? .thought($0.result) : .step($0) }) }
+                if let tip = message.tip { TipCard(text: tip) }
                 if !message.content.isEmpty { MarkdownView(text: message.content).textSelection(.enabled) }
                 FilesView(files: chat.files(of: message), service: chat.service, open: open)
                 actions
@@ -214,6 +215,7 @@ struct TurnView: View {
             }
             if turn.entries.contains(where: { if case .step = $0 { true } else { false } }) { StepsView(entries: turn.entries, isLive: true) }
             if let card = turn.frontier, card.isOpen { FrontierCardView(chat: chat, card: card) }
+            if let tip = turn.tip { TipCard(text: tip) }
             if !turn.reply.isEmpty { MarkdownView(text: turn.reply) }
         }
     }
@@ -227,6 +229,25 @@ struct TurnView: View {
         case .thinking, .working: t("Thinking …", "Denkt nach …")
         case .writing, .finished: t("Writing …", "Schreibt …")
         }
+    }
+}
+
+/// An honest word before the answer: the free plan reaches its end here, and a larger one goes further.
+struct TipCard: View {
+    @Environment(AppState.self) private var app
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Image(systemName: "sparkles").foregroundStyle(.olive).accessibilityHidden(true)
+                Text(text).font(.subheadline).foregroundStyle(.ink)
+            }
+            if app.account?.isFree == true {
+                Button(t("See Pro", "Pro ansehen")) { app.showsPlans = true }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.olive)
+                    .padding(.leading, 28).frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("see-pro")
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.limeSoft, in: .rect(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -265,6 +286,7 @@ struct FrontierCardView: View {
 
 /// Lukas learns from it on the user's own server. The mail goes to the maker of the app, only if wanted.
 struct ReportView: View {
+    @Environment(AppState.self) private var app
     let chat: ChatModel
     let message: Message
     @State private var note = ""
@@ -279,7 +301,8 @@ struct ReportView: View {
                 Section {
                     TextField(t("What was wrong?", "Was war falsch?"), text: $note, axis: .vertical).lineLimit(4...10)
                 } footer: {
-                    Text(t("Stays on your server. Lukas uses it to do better.", "Bleibt auf deinem Server. Lukas nutzt es, um besser zu werden."))
+                    Text(app.isHosted ? t("Hareb Digital receives your note together with this answer and uses it to make Lukas better.", "Hareb Digital bekommt deine Notiz zusammen mit dieser Antwort und macht Lukas damit besser.")
+                         : t("Stays on your server. Lukas uses it to do better.", "Bleibt auf deinem Server. Lukas nutzt es, um besser zu werden."))
                 }
                 Section {
                     Button { if let mail { openURL(mail) } } label: { Label(t("Report harmful content to the developer", "Schädlichen Inhalt dem Entwickler melden"), systemImage: "envelope") }

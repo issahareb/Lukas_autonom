@@ -30,4 +30,5 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BUILD_NUMBER: ${{ github.run_number }}
+          LUKAS_CLOUD: ${{ vars.LUKAS_CLOUD }}
         run: bash apps/ios/scripts/upload.sh

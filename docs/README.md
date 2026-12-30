@@ -22,6 +22,8 @@ The detailed English guides include translated historical reports. For current d
 | [architecture-decisions.md](architecture-decisions.md) | What was built, what was decided differently, and why |
 | [SECURITY-MODEL.md](SECURITY-MODEL.md) | Trust boundaries, attacks, remaining risk |
 | [Enterprise](../services/enterprise/README.en.md) | Deployment, seats, sign-in, permissions and recovery |
+| [Hosted Lukas](../services/cloud/README.md) | Sign-in with Apple, Google or e-mail, plans and subscriptions for the iPhone app |
+| [Plans and prices](cloud-plans.md) | How the limits of the hosted plans were calculated |
 | [Shared core](../lib/lukas-core/README.en.md) | Key modules, boundaries and checks |
 | [motion-videos.md](motion-videos.md) | From a company website to a finished motion video, with script, animation, sound and cut |
 | [wallet.md](wallet.md) | Sign-ins, cards and addresses that Lukas uses without seeing them |

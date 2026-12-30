@@ -23,15 +23,21 @@ struct HomeView: View {
                 Section { face }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 if app.isDemo { Section { DemoNote() }.plainRow() }
                 Section { emergency } footer: {
-                    Text(t("The stop blocks actions with outside effects, such as emails, calls and orders, and work Lukas starts on its own. You can keep chatting.",
+                    Text(app.isHosted ? t("The stop ends every running answer, also on your other devices. Lukas begins nothing new until you release it.",
+                                          "Der Stopp beendet jede laufende Antwort, auch auf deinen anderen Geräten. Lukas beginnt nichts Neues, bis du ihn löst.")
+                         : t("The stop blocks actions with outside effects, such as emails, calls and orders, and work Lukas starts on its own. You can keep chatting.",
                            "Der Stopp sperrt Aktionen mit Wirkung nach außen, zum Beispiel Mails, Anrufe und Bestellungen, und Arbeit, die Lukas selbst beginnt. Schreiben könnt ihr weiter."))
                 }
                 .listRowBackground(Color.sunken)
                 if let usage {
-                    Section { TodayCard(usage: usage.card, arrived: usage.arrived, enter: enter) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                    Section { TodayCard(usage: usage.card, arrived: usage.arrived, enter: enter, upgrade: app.account?.isFree == true ? { app.showsPlans = true } : nil) }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
                 Group {
-                    if !app.isDemo {
+                    if app.isHosted {
+                        AccountSections()
+                        Section(t("On this iPhone", "Auf diesem iPhone")) { Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID) }
+                        Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
+                    } else if !app.isDemo {
                         Section {
                             Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
                             Toggle(t("Face ID before sensitive approvals", "Face ID vor heiklen Freigaben"), isOn: $app.confirmsWithFaceID)
@@ -52,7 +58,7 @@ struct HomeView: View {
                         LabeledContent(t("Version", "Version"), value: version)
                     }
                     Section {
-                        Button(app.isDemo ? t("Leave the demo", "Demo verlassen") : t("Disconnect", "Verbindung trennen"), role: .destructive) { asksToLeave = true }
+                        Button(leave, role: .destructive) { asksToLeave = true }
                             .accessibilityIdentifier("leave")
                     }
                 }
@@ -72,11 +78,13 @@ struct HomeView: View {
         .confirmationDialog(t("Stop Lukas?", "Lukas anhalten?"), isPresented: $asksToStop, titleVisibility: .visible) {
             Button(t("Stop now", "Jetzt anhalten"), role: .destructive) { setStop(true) }.accessibilityIdentifier("stop-now")
         } message: { Text(t("Takes effect at once and stays until you release it.", "Gilt sofort und bleibt, bis du ihn wieder löst.")) }
-        .confirmationDialog(app.isDemo ? t("Leave the demo?", "Demo verlassen?") : t("Disconnect from \(app.address?.host ?? "")?", "Verbindung zu \(app.address?.host ?? "") trennen?"),
+        .confirmationDialog(app.isDemo ? t("Leave the demo?", "Demo verlassen?") : app.isHosted ? t("Sign out?", "Abmelden?") : t("Disconnect from \(app.address?.host ?? "")?", "Verbindung zu \(app.address?.host ?? "") trennen?"),
                             isPresented: $asksToLeave, titleVisibility: .visible) {
-            Button(app.isDemo ? t("Leave", "Verlassen") : t("Disconnect", "Trennen"), role: .destructive) { app.forget() }
+            Button(app.isDemo ? t("Leave", "Verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Trennen"), role: .destructive) { app.signOut() }.accessibilityIdentifier("leave-now")
         } message: {
-            if !app.isDemo {
+            if app.isHosted {
+                Text(t("Everything is removed from this iPhone. Your account keeps your conversations for the next time.", "Von diesem iPhone verschwindet alles. Dein Konto behält deine Gespräche für das nächste Mal."))
+            } else if !app.isDemo {
                 Text(t("The access code and all files are removed from this iPhone. Your server keeps its data. You can delete single conversations in the list.",
                        "Zugangscode und alle Dateien verschwinden von diesem iPhone. Dein Server behält seine Daten. Einzelne Gespräche löschst du in der Liste."))
             }
@@ -91,7 +99,7 @@ struct HomeView: View {
                     Text(isHalted ? t("On hold", "Angehalten") : Words.mood(status.mood)).font(.title.weight(.heavy))
                     if !status.note.isEmpty && !isHalted { Text(status.note).font(.subheadline).multilineTextAlignment(.center).lineLimit(4) }
                     HStack(spacing: 10) {
-                        number(status.activeGoalsCount, t("goals", "Ziele"))
+                        if !app.isHosted { number(status.activeGoalsCount, t("goals", "Ziele")) }
                         number(status.memoriesCount, t("memories", "Erinnerungen"))
                     }
                     .padding(.top, 8)
@@ -147,7 +155,7 @@ struct HomeView: View {
     }
 
     private var recipients: some View {
-        ScrollView { Recipients(host: app.address?.host ?? "", providers: app.providers).padding(24) }
+        ScrollView { Recipients(host: app.address?.host ?? "", providers: app.providers, isHosted: app.isHosted).padding(24) }
             .background(Color.paper).foregroundStyle(.ink)
             .navigationTitle(t("Recipients", "Empfänger")).navigationBarTitleDisplayMode(.inline)
     }
@@ -157,6 +165,8 @@ struct HomeView: View {
             HStack { Text(title).foregroundStyle(.ink); Spacer(); Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(.muted) }
         }
     }
+
+    private var leave: String { app.isDemo ? t("Leave the demo", "Demo verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen") }
 
     private var version: String {
         let info = Bundle.main.infoDictionary
@@ -171,7 +181,7 @@ struct HomeView: View {
             (status, stop) = try await (mood, halt)
             problem = nil
         } catch {
-            problem = ChatModel.reason(error) == .unauthorized ? t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.") : t("Lukas cannot be reached.", "Lukas ist nicht erreichbar.")
+            problem = ChatModel.reason(error) == .unauthorized ? (app.isHosted ? t("You are signed out.", "Du bist abgemeldet.") : t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.")) : t("Lukas cannot be reached.", "Lukas ist nicht erreichbar.")
         }
     }
 

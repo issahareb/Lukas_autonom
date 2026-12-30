@@ -8,6 +8,7 @@ import type { HoldReceipt } from "./hold-receipt.ts";
 import { safeRequestId } from "./reconcile.ts";
 import { trackUsageWrite } from "./source";
 import { logger } from "../logger";
+import { hasUsageTables } from "../hooks";
 import { MEASUREMENT_VERSION, measurementRevision, typeOfTask, checkCaseStudy, type CaseStudy } from "./methodology";
 
 type Job = { id: string; rootId: string; parentId: string | null; quelle: string; conversationId?: number; status: string; gestartetAt: Date; beendetAt?: Date; messung: { version: number; revision: string | null; aufgabenart: string; promptHash?: string; fallstudie?: CaseStudy } };
@@ -56,6 +57,7 @@ function save(job: Promise<unknown>) {
   trackUsageWrite(job.catch(() => logger.warn("Order measurement not stored")));
 }
 async function writeJob(a: Job) {
+  if (!hasUsageTables()) return;
   const { db, usageJobs } = await import("@workspace/db");
   await db.insert(usageJobs).values(a).onConflictDoUpdate({ target: usageJobs.id,
     set: { status: a.status, beendetAt: a.beendetAt ?? null, messung: a.messung } });
@@ -147,7 +149,7 @@ export async function measureModelCall<T>(input: { route: { model: string; provi
       quelle: input.quelle ?? a.quelle, phase, status, eingabe: c.usage?.eingabe ?? null, ausgabe: c.usage?.ausgabe ?? null,
       cacheLesen: c.usage?.cacheLesen ?? null, cacheSchreiben: c.usage?.cacheSchreiben ?? null,
       kontext: { ...context, ...input.textCounts, ...c.schema }, dauerMs: Date.now() - started.getTime(), gestartetAt: started, nachweis: c.nachweis };
-    save(import("@workspace/db").then(async ({ db, usageCalls }) => { await db.insert(usageCalls).values(row); }));
+    if (hasUsageTables()) save(import("@workspace/db").then(async ({ db, usageCalls }) => { await db.insert(usageCalls).values(row); }));
     const observe = observations.getStore();
     if (observe) {
       const amount = c.nachweis?.usage?.cost;

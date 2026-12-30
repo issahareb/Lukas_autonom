@@ -39,6 +39,8 @@ const TECH = /\b(typescript|javascript|python|react|npm|pnpm|github|repository|d
 const CODE_ACTION = /\b(schreib|schreibe|baue?|bauen|implement|programmier|debugg?e?|fix|behebe?|beheben|analysier|pruef|teste?n?|aendere?|refactor|deploye?|installier|erstell|setz|konfigurier|mock|erklaer|indexier|optimier)\w*/i;
 const CODE_PROBLEM = /\b(stacktrace|konflikt|conflict|error|exception|rejection|failed|fehlschlag)\b|schlaegt fehl|schlagen fehl|wirft|(?:startet|laeuft|funktioniert) nicht/i;
 const CODE_SYNTAX = /(=>|;\s*$|\{\s*$|\bconst\b|\blet\b|\bfunction\b|\bimport\b|\bexport\b|\breturn\b|`{3}|\bSELECT\b.*\bFROM\b|\.(ts|tsx|js|jsx|mjs|py|sh|sql|go|rs|java|css|html)\b|[A-Za-z]+Error\b|\bexit code\b|\bmodule not found\b)/im;
+/** "Program me a snake game", "kannst du mir einen Rechner programmieren": programming, whatever it becomes. */
+const PROGRAMMING = /\b(?:programmier(?:e|en|t)?\s+(?:mir|uns|bitte|mal|doch|ein|eine|einen|das|den|die|mein\w*|unser\w*)\b|(?:ein|eine|einen|das|den|die|mein\w*|unser\w*)\s+(?:\S+\s+){1,6}programmier(?:en|t|st)?\b|(?:program|code)\s+(?:me|us|a|an|the|my|our)\b)/i;
 const REVIEW = /\b(?:pruef|check|review|audit|bewert|kontrollier)\w*\b[^.!?\n]{0,60}(?:vertr(?:a|ae)g|risik|recht|\bagb\b|datenschutz|sicherheit|bilanz|jahresabschluss|web-?seite|website|konkurren|wettbewerb|contract|risks?\b|security|legal|competitor)/i;
 const COMPLEX = /(\b(?:find\w*|krieg\w*) (?:bitte )?heraus,? (?:warum|wieso|weshalb|woran)\b|\bfind out why\b|\b(?:business|marketing|projekt|finanz|vertriebs|zeit|wachstums)plan\w*|\b(analysier|analyse|analyz|begruend|vergleich|compar|justif|evaluat|plan|beweis|research|reason|debug|ursach)\w*|\w*(strategie|strategy|architektur|architecture|konzept|analyse|analysis)\b|\btrade-?offs?\b|\bkomplex\w*|\bwarum genau\b|\bzerlege\b|\babwaeg\w*)/i;
 // Close definition questions. "What is the cause of the failure?" remains analysis.
@@ -86,7 +88,7 @@ function kindOf(text: string): TaskKind {
   if (CODE_SYNTAX.test(text) || (TECH.test(text) && (CODE_ACTION.test(text) || CODE_PROBLEM.test(text)))) return "code";
   const found = lookup(text);
   if (found) return found;
-  if (PRODUCT.test(text) && !HOW_QUESTION.test(text)) return "code";
+  if ((PRODUCT.test(text) || PROGRAMMING.test(text)) && !HOW_QUESTION.test(text)) return "code";
   if (text.length > 1200 || COMPLEX.test(text) || REVIEW.test(text)) return "analysis";
   if (ENTRY.test(text)) return "data";
   if (text.length < 160 && BRIEF.test(text) && !EXTERNAL_EFFECT.test(text)) return "question";

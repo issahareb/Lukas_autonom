@@ -53,6 +53,8 @@ public struct Message: Codable, Equatable, Identifiable, Sendable {
     /// The notice this message asks about, and its subject while it still exists.
     public var noticeId: Int?
     public var noticeSubject: String?
+    /// What the app said about the plan above this answer.
+    public var tip: String?
 }
 
 public struct ConversationDetail: Codable, Equatable, Identifiable, Sendable {
@@ -221,6 +223,9 @@ public enum LukasError: Error, Equatable, Sendable {
     case notLukas
     case offline
     case server(status: Int, message: String?)
+
+    /// The plan is used up for now. The message says when it goes on.
+    public var isPlanLimit: Bool { if case .server(status: 402, message: _) = self { true } else { false } }
 }
 
 public enum LukasCoding {

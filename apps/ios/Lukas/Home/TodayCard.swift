@@ -9,6 +9,8 @@ struct TodayCard: View {
     /// When this answer arrived, to turn the clock of the server into the one of the phone.
     let arrived: Date
     let enter: (UsageToday.Credit, Double) async -> Bool
+    /// Set while a larger plan can be bought.
+    var upgrade: (() -> Void)?
     @State private var asksFor: UsageToday.Credit?
     @State private var amount = ""
     @State private var notSaved = false
@@ -48,6 +50,10 @@ struct TodayCard: View {
             if let plan = usage.plan {
                 window(t("Session", "Sitzung"), plan.session)
                 window(t("Week", "Woche"), plan.week)
+                if let upgrade {
+                    Button(t("More with Pro", "Mehr mit Pro"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.green).buttonStyle(.plain)
+                        .frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("more-with-pro")
+                }
             } else if usage.credits.isEmpty {
                 note(t("No paid AI provider is connected. Your own models cost nothing here.", "Kein bezahlter KI-Anbieter verbunden. Eigene Modelle kosten hier nichts."))
             } else {
