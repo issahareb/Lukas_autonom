@@ -127,6 +127,7 @@ public enum GoalStep: Sendable { case pause, resume, complete
     /// How many wait for the person.
     public var decisions: Int { goals.filter(\.needsDecision).count }
     public var isWorking: Bool { goals.contains(where: \.isRunning) }
+    public var refreshInterval: Duration { .seconds(isWorking ? 4 : 60) }
     /// What waits for the person first, then what is being worked on, then the rest in its order.
     private func rank(_ goal: Goal) -> Int { goal.needsDecision ? 0 : goal.isRunning ? 1 : goal.isActive ? 2 : 3 }
 

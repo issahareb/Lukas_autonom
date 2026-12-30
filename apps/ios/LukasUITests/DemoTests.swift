@@ -65,8 +65,14 @@ final class DemoTests: XCTestCase {
     }
 
     private func scrollTo(_ element: XCUIElement) {
-        for _ in 0..<8 where !isReachable(element) { app.swipeUp(velocity: .slow) }
-        for _ in 0..<8 where !isReachable(element) { app.swipeDown(velocity: .slow) }
+        for _ in 0..<8 {
+            if isReachable(element) { break }
+            app.swipeUp(velocity: .slow)
+        }
+        for _ in 0..<8 {
+            if isReachable(element) { break }
+            app.swipeDown(velocity: .slow)
+        }
         XCTAssertTrue(isReachable(element), "\(element) cannot be reached")
     }
 
@@ -213,7 +219,10 @@ final class DemoTests: XCTestCase {
         let allow = find(app.buttons["allow"].firstMatch, 60)
         keep("20-post")
         let steps = find(app.buttons[t("6 steps", "6 Schritte")].firstMatch)
-        for _ in 0..<8 where !steps.isHittableAtRest { app.swipeDown(velocity: .slow) }
+        for _ in 0..<8 {
+            if steps.isHittableAtRest { break }
+            app.swipeDown(velocity: .slow)
+        }
         steps.tap()
         for _ in 0..<3 { app.swipeDown(velocity: .slow) }
         keep("21-job")

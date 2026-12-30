@@ -25,11 +25,14 @@ import Testing
         guard let goal = model.goals.first(where: { $0.title == "Read more" }) else { Issue.record("not stored"); return }
         #expect(goal.nextRun != nil && goal.agent == "texter")
 
+        #expect(model.refreshInterval == Duration.seconds(60))
         #expect(await model.run(goal.id))
+        #expect(model.refreshInterval == Duration.seconds(4))
         #expect(model.isWorking && model.open.first { $0.isRunning }?.id == goal.id)
         for _ in 0..<400 { await model.load(); if !model.isWorking { break }; try? await Task.sleep(for: .milliseconds(5)) }
         await model.loadReports(of: goal.id)
         #expect(!model.isWorking && model.reports[goal.id]?.count == 1)
+        #expect(model.refreshInterval == Duration.seconds(60))
 
         #expect(await model.step(.pause, goal.id))
         #expect(model.goals.first { $0.id == goal.id }?.nextRun == nil)

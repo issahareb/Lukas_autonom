@@ -69,7 +69,10 @@ final class ServerTests: XCTestCase {
         XCTAssertTrue(researcher.waitForExistence(timeout: patience), "the server's researcher must be selectable in the app")
         keep("22a-agents")
         open("settings", in: app)
-        for _ in 0..<8 where !app.buttons["leave"].isHittableAtRest { app.swipeUp() }
+        for _ in 0..<8 {
+            if app.buttons["leave"].isHittableAtRest { break }
+            app.swipeUp()
+        }
         app.buttons["leave"].tap()
         XCTAssertTrue(app.buttons["Trennen"].firstMatch.waitForExistence(timeout: patience))
         app.buttons["Trennen"].firstMatch.tap()

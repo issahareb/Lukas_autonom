@@ -25,7 +25,10 @@ extension XCUIElement {
     @MainActor func enter(_ text: String) {
         for _ in 0..<4 {
             tap()
-            for _ in 0..<15 where !listens { Thread.sleep(forTimeInterval: 0.2) }
+            for _ in 0..<15 {
+                if listens { break }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
             if listens { break }
         }
         typeText(text)

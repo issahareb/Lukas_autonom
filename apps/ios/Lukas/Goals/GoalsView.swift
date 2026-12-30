@@ -38,16 +38,18 @@ struct GoalsView: View {
             }
             .overlay { if let model = app.goals { if model.isLoaded { if model.goals.isEmpty { empty } } else if model.problem == nil { ProgressView() } } }
             .refreshable { await app.goals?.load() }
-            // While somebody works on a goal the page follows, otherwise a visit is enough.
-            .task(id: app.tab) {
-                guard app.tab == .goals else { return }
-                while !Task.isCancelled {
-                    await app.goals?.load()
-                    try? await Task.sleep(for: .seconds(app.goals?.isWorking == true ? 4 : 60))
-                }
-            }
             .sheet(item: $edits) { GoalForm(subject: $0) }
             .navigationDestination(item: $shown) { GoalPage(id: $0) }
+        }
+        // The list disappears when the detail page opens. Keep following the
+        // run on the stack and interrupt the idle wait as soon as work starts.
+        .task(id: app.tab == .goals ? app.goals?.refreshInterval : nil) {
+            guard app.tab == .goals, let model = app.goals else { return }
+            while !Task.isCancelled {
+                await model.load()
+                do { try await Task.sleep(for: model.refreshInterval) }
+                catch { return }
+            }
         }
     }
 
@@ -238,7 +240,9 @@ private struct GoalPage: View {
                         }
                         MarkdownView(text: report.text)
                     }
-                    .padding(18).cardSurface().accessibilityIdentifier("goal-report")
+                    .padding(18).cardSurface()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("goal-report")
                 }
             } else if model.problem == nil { ProgressView().frame(maxWidth: .infinity) }
         }
