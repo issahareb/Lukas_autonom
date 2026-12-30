@@ -55,7 +55,7 @@ try {
   const hello = { model: "gpt-6-luna", input: "Hallo", max_output_tokens: 500 };
 
   // Closed until both are there, and closed for good with a key or token that something else uses.
-  for (const env of [{}, { LUKAS_FREE_POT_KEY: KEY }, { LUKAS_FREE_POT_TOKEN: TOKEN }, { LUKAS_FREE_POT_KEY: KEY, LUKAS_FREE_POT_TOKEN: "short" },
+  for (const env of [{}, { LUKAS_FREE_POT_KEY: KEY }, { LUKAS_FREE_POT_TOKEN: TOKEN }, { LUKAS_FREE_POT_KEY: KEY, LUKAS_FREE_POT_TOKEN: "s".repeat(31) },
     { LUKAS_FREE_POT_KEY: KEY, LUKAS_FREE_POT_TOKEN: TOKEN, AI_INTEGRATIONS_OPENAI_API_KEY: ` ${KEY} ` },
     { LUKAS_FREE_POT_KEY: KEY, LUKAS_FREE_POT_TOKEN: TOKEN, LUKAS_API_TOKEN: TOKEN }]) {
     for (const name of ["LUKAS_FREE_POT_KEY", "LUKAS_FREE_POT_TOKEN", "AI_INTEGRATIONS_OPENAI_API_KEY", "LUKAS_API_TOKEN"]) delete process.env[name];
@@ -63,6 +63,9 @@ try {
     assert.equal((await ask(hello, { token: env.LUKAS_FREE_POT_TOKEN })).status, 404, JSON.stringify(Object.keys(env)));
   }
   Object.assign(process.env, { LUKAS_FREE_POT_KEY: KEY, LUKAS_FREE_POT_TOKEN: TOKEN, LUKAS_API_TOKEN: "a".repeat(40), AI_INTEGRATIONS_OPENAI_API_KEY: "sk-the-private-one" });
+  process.env.LUKAS_FREE_POT_TOKEN = "s".repeat(32);
+  assert.equal((await ask(hello)).status, 401, "32 characters are enough");
+  process.env.LUKAS_FREE_POT_TOKEN = TOKEN;
   assert.equal((await ask(hello, { work: "chat" })).status, 404, "a chat is no reason to come here");
   assert.equal((await ask(hello, { token: "a".repeat(40) })).status, 401);
   assert.equal((await fetch(`${base}/test/v1/usage`)).status, 401);
@@ -77,7 +80,17 @@ try {
   await ask({ model: "gpt-5.6-luna", input: [{ role: "user", content: [{ type: "input_text", text: "Hallo" }] }] }, { work: "marketing" });
   assert.deepEqual([sent[1].body.max_output_tokens, await count(), await count("small")], [8_000, 100, 100], "every group has its own count");
   const usage = await (await fetch(`${base}/code/v1/usage`, { headers: { authorization: `Bearer ${TOKEN}` } })).json();
+  assert.deepEqual(usage.pots.map((one) => one.models.length), [5, 4]);
+  assert.ok(usage.pots[1].models.includes("gpt-5.6-luna"));
   assert.deepEqual(usage.pots.map(({ pot, used, total, left }) => [pot, used, total, left]), [["large", 100, 900_000, 899_900], ["small", 100, 9_000_000, 8_999_900]]);
+
+  await set(7);
+  assert.deepEqual((await (await fetch(`${base}/code/v1/usage`, { headers: { authorization: `Bearer ${TOKEN}` } })).json()).pots.map((one) => one.used), [7, 0]);
+  await set(100);
+  // The model's own thoughts and earlier answers may come back with the next request.
+  assert.equal((await ask({ ...hello, max_output_tokens: 1, input: [{ type: "reasoning", summary: [], content: [{ type: "reasoning_text", text: "a" }] }, { role: "assistant", content: [{ type: "output_text", text: "b" }] },
+    { type: "function_call", call_id: "a", name: "x", arguments: "{}" }, { type: "function_call_output", call_id: "a", output: "c" }] })).status, 200);
+  await set(100);
 
   // What could cost money or carry something private never leaves.
   const before = sent.length;
@@ -88,10 +101,14 @@ try {
     "a picture": { ...hello, input: [{ role: "user", content: [{ type: "input_image", image_url: "https://a.example/b.png" }] }] },
     "a picture from a tool": { ...hello, input: [{ type: "function_call_output", call_id: "a", output: [{ type: "input_image", image_url: "x" }] }] },
     "a reference": { ...hello, input: [{ type: "item_reference", id: "x" }] }, "nothing": { model: hello.model }, "an empty entry": { ...hello, input: [null] },
-    "a strange length": { ...hello, max_output_tokens: -5 }, "a list": [hello],
+    "a strange length": { ...hello, max_output_tokens: -5 }, "no length at all": { ...hello, max_output_tokens: 0 }, "a list": [hello],
+    "a thought that is a message": { ...hello, input: [{ role: "user", content: [{ type: "reasoning_text", text: "a" }] }] },
+    "a picture in a thought": { ...hello, input: [{ type: "reasoning", content: [{ type: "input_image", image_url: "x" }] }] },
     "a password": { ...hello, input: "password: hunter2hunter2" }, "a bank account": { ...hello, input: "DE89 3704 0044 0532 0130 00" },
     "a credit card": { ...hello, instructions: "Visa 4111 1111 1111 1111" },
   })) assert.equal((await ask(body)).status, 400, name);
+  assert.equal((await fetch(`${base}/test/v1/responses`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}`, "content-type": "text/plain" }, body: "Hallo" })).status, 400);
+  assert.match((await ask({ ...hello, ["x".repeat(60)]: 1 })).json().error.message, /^"x{40}" is not/);
   m.setEmergencyStopState(true, "Test");
   assert.equal((await ask(hello)).status, 503);
   m.setEmergencyStopState(false);
@@ -113,7 +130,8 @@ try {
   reply = () => Response.json({ error: {} }, { status: 400 });
   await set(0);
   assert.deepEqual([(await ask(hello)).status, await count()], [400, 0]);
-  for (const [name, answerOf, status] of [["a failure", () => Response.json({}, { status: 500 }), 500], ["an answer without numbers", () => new Response("?"), 200],
+  for (const [name, answerOf, status] of [["a failure", () => Response.json({}, { status: 500 }), 500], ["an answer without numbers", () => new Response("?"), 200], ["half a token", () => Response.json({ usage: { total_tokens: 0.5 } }), 200],
+    ["an impossible number", () => Response.json({ usage: { total_tokens: -1 } }), 200], ["an answer without a body", () => new Response(null), 200],
     ["no connection", () => { throw new TypeError("fetch failed"); }, 502]]) {
     reply = answerOf;
     await set(0);
@@ -121,6 +139,14 @@ try {
     const counted = await count();
     assert.ok(counted > 1_500 && counted < 1_900, `${name}: ${counted}`);
   }
+  reply = () => Response.json({ usage: { total_tokens: 0 } });
+  await set(0);
+  const nothing = await ask(hello);
+  assert.deepEqual([nothing.status, await count()], [200, 0]);
+  // Broken off in the middle: the caller must notice.
+  reply = () => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode("data: ")); setTimeout(() => c.error(new Error("gone")), 20); } }));
+  await assert.rejects(ask({ ...hello, stream: true }));
+  assert.ok(await count() > 1_500);
   await set(0);
   const leave = new AbortController();
   let stopped;
@@ -137,6 +163,20 @@ try {
   const through = all.filter((one) => one.status === 200).length;
   assert.ok(through >= 3 && through < 12, `${through} went through`);
   assert.equal(await count(), 894_000 + through * 1_000);
+  // Up to the last token, and not one more.
+  reply = () => new Response("?");
+  await set(0);
+  await ask(hello);
+  const one = await count();
+  await set(900_000 - one);
+  assert.deepEqual([(await ask(hello)).status, await count()], [200, 900_000]);
+  await set(900_000 - one + 1);
+  assert.equal((await ask(hello)).status, 429);
+  await pool.query("DELETE FROM lukas_free_tokens");
+  const whole = { ...hello, input: "x".repeat(900_000 - one + hello.input.length) };
+  assert.equal((await ask({ ...whole, input: whole.input + "x" })).status, 429);
+  assert.deepEqual([(await ask(whole)).status, await count()], [200, 900_000]);
+  reply = () => Response.json({ usage: { total_tokens: 1_000 } });
   await set(899_990);
   const late = await ask(hello);
   assert.deepEqual([late.status, late.json().error.type], [429, "free_pot"]);

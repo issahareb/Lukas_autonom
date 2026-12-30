@@ -39,7 +39,8 @@ type Database = { query: (text: string, values?: unknown[]) => Promise<{ rows: a
 
 /** Why a request cannot go through, or nothing. */
 function objection(body: any, tools: boolean): string | undefined {
-  if (!body || typeof body !== "object" || Array.isArray(body)) return "The request must be a JSON object.";
+  // The parser lets only objects and lists through, and nothing when the request is not JSON.
+  if (!body || Array.isArray(body)) return "The request must be a JSON object.";
   const unknown = Object.keys(body).find((name) => !FIELDS.has(name));
   if (unknown) return `"${unknown.slice(0, 40)}" is not allowed here.`;
   if (typeof body.model !== "string" || !Object.hasOwn(MODELS, body.model)) return "This model has no free tokens.";
@@ -121,7 +122,7 @@ export function freePot(db: Database, send: typeof fetch = fetch) {
         method: "POST", redirect: "error", signal: AbortSignal.any([gone.signal, AbortSignal.timeout(600_000)]), body: JSON.stringify(body),
         headers: { "content-type": "application/json", authorization: `Bearer ${process.env.LUKAS_FREE_POT_KEY!.trim()}` },
       });
-      res.status(answer.status).type(answer.headers.get("content-type") ?? "application/json");
+      res.status(answer.status).type(answer.headers.get("content-type") ?? "text/plain");
       const decoder = new TextDecoder();
       let text = "";
       for await (const piece of answer.body ?? []) { text += decoder.decode(piece, { stream: true }); res.write(piece); }
