@@ -21,6 +21,7 @@ struct Composer: View {
     @State private var tooLarge = false
     @State private var button = CGRect.zero
     @FocusState private var hasFocus: Bool
+    @State private var lightStart: ContinuousClock.Instant?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,15 +32,27 @@ struct Composer: View {
                 TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
                     .lineLimit(1...7).focused($hasFocus).padding(.vertical, 11)
                     .accessibilityIdentifier("message")
+                    .simultaneousGesture(TapGesture().onEnded {
+                        if hasFocus && !still { playLight() }
+                    })
                 if app.choosesModel { model } else { Color.clear.frame(width: 0, height: 44).accessibilityHidden(true) }
                 send
             }
         }
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading ? 0 : 6)
         .glassTile(.rect(cornerRadius: 28, style: .continuous))
-        .overlay { EdgeLight(runs: isWriting && !still) }
+        .overlay {
+            if hasFocus, !still, let lightStart {
+                EdgeLight().id(lightStart).transition(.identity)
+            }
+        }
         .padding(.horizontal, 12)
-        .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
+        .onChange(of: hasFocus) { _, now in
+            if now && !still { playLight() } else { lightStart = nil }
+            withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) {
+                isWriting = now
+            }
+        }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
@@ -52,6 +65,13 @@ struct Composer: View {
     }
 
     private var free: Int { max(1, 5 - chat.pending.count) }
+
+    // A single touch can deliver both focus and tap. Let an in-flight lap finish.
+    private func playLight() {
+        let now = ContinuousClock.now
+        if let lightStart, now - lightStart < .seconds(EdgeLight.duration) { return }
+        lightStart = now
+    }
 
     private var add: some View {
         Menu {
@@ -216,22 +236,40 @@ private struct OpeningRow: Layout {
     }
 }
 
-/// A light that runs once around the edge when the bar opens.
+/// One pass along the actual outline. An angular gradient races along the long sides
+/// of a short field, especially while the keyboard changes the height.
 private struct EdgeLight: View {
-    let runs: Bool
-    private struct Way { var turn = 0.0; var strength = 0.0 }
+    static let duration = 1.18
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 28, style: .continuous)
-            .keyframeAnimator(initialValue: Way(), trigger: runs) { _, way in
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .strokeBorder(AngularGradient(stops: [.init(color: .glow.opacity(0), location: 0), .init(color: .glow.opacity(0), location: 0.55), .init(color: .glow, location: 0.9), .init(color: .white, location: 0.97), .init(color: .glow.opacity(0), location: 1)],
-                                                  center: .center, angle: .degrees(way.turn - 120)), lineWidth: 2.4)
-                    .opacity(way.strength)
-            } keyframes: { _ in
-                KeyframeTrack(\.turn) { LinearKeyframe(0, duration: 0.01); CubicKeyframe(420, duration: runs ? 1.15 : 0.02) }
-                KeyframeTrack(\.strength) { LinearKeyframe(runs ? 1 : 0, duration: 0.12); LinearKeyframe(runs ? 1 : 0, duration: 0.6); LinearKeyframe(0, duration: 0.45) }
+        KeyframeAnimator(initialValue: 0.0, repeating: false) { progress in
+            Canvas { context, size in
+                let width: CGFloat = 2.4
+                guard size.width > width, size.height > width, progress > 0, progress < 1 else { return }
+                let rect = CGRect(origin: .zero, size: size)
+                let edge = RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .inset(by: width / 2).path(in: rect)
+                let stroke = StrokeStyle(lineWidth: width, lineCap: .round)
+                // Grow the trail from the starting point, then let it leave at the same seam.
+                let trail: CGFloat = 0.18
+                let head = CGFloat(progress) * (1 + trail)
+                let count = 24
+                let step = trail / CGFloat(count)
+                for index in 0..<count {
+                    let start = head - trail + CGFloat(index) * step
+                    let lower = max(0, start)
+                    let upper = min(1, start + step)
+                    guard upper > lower else { continue }
+                    let strength = Double(index + 1) / Double(count)
+                    let color = index == count - 1 ? Color.white : Color.glow.opacity(strength * strength)
+                    context.stroke(edge.trimmedPath(from: lower, to: upper), with: .color(color), style: stroke)
+                }
             }
-            .allowsHitTesting(false).accessibilityHidden(true)
+        } keyframes: { _ in
+            LinearKeyframe(1.0, duration: Self.duration)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
