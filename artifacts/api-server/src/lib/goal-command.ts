@@ -19,11 +19,12 @@ const DAYS: Record<string, number> = {
 };
 const DAY = Object.keys(DAYS).join("|");
 // A bare number is no time: "jeden Tag 3 Beiträge" are three posts. "um 9", "9 Uhr" and "9:30" are times.
-const TIME = String.raw`(?:\s*,?\s*((?:um|gegen|at|@)\s*\d{1,2}(?:[:.]\d{2})?(?:\s*(?:uhr|am|pm|h))?|\d{1,2}[:.]\d{2}(?:\s*(?:uhr|am|pm))?|\d{1,2}\s*(?:uhr|am|pm|h))(?![\d\p{L}]))?`;
+// White space has been one blank each before these are used, so no pattern has to try long runs of it.
+const TIME = String.raw`(?: ?,? ?((?:um|gegen|at|@) ?\d{1,2}(?:[:.]\d{2})?(?: ?(?:uhr|am|pm|h))?|\d{1,2}[:.]\d{2}(?: ?(?:uhr|am|pm))?|\d{1,2} ?(?:uhr|am|pm|h))(?![\d\p{L}]))?`;
 const RHYTHM = new RegExp(String.raw`(?<![\p{L}\d])(?:` + [
-  String.raw`(?<every>alle|every)\s+(?<count>\d{1,3})\s+(?<unit>minuten|minutes|stunden|hours|tage|days)`,
+  String.raw`(?<every>alle|every) (?<count>\d{1,3}) (?<unit>minuten|minutes|stunden|hours|tage|days)`,
   String.raw`(?<hourly>stündlich|jede stunde|hourly|every hour)`,
-  String.raw`(?:jeden|immer|every|each|on)\s+(?<day>${DAY})s?${TIME}`,
+  String.raw`(?:jeden|immer|every|each|on) (?<day>${DAY})s?${TIME}`,
   String.raw`(?<work>werktags|jeden werktag|every weekday|on weekdays|weekdays)${TIME}`,
   String.raw`(?<daily>täglich|jeden tag|daily|every day)${TIME}`,
   String.raw`(?<weekly>wöchentlich|jede woche|weekly|every week)${TIME}`,
@@ -36,8 +37,18 @@ function clock(time: string | undefined): string {
   return `${String(h).padStart(2, "0")}:${minute}`;
 }
 
+const blanks = (text: string) => text.replace(/\s+/g, " ");
+/** Without blanks and marks at both ends. A pattern for the end would start again at every mark in the text. */
+function trimmed(text: string): string {
+  let from = 0, to = text.length;
+  while (from < to && " ,;:–-".includes(text[from])) from++;
+  while (to > from && " ,;:–-".includes(text[to - 1])) to--;
+  return text.slice(from, to);
+}
+
 /** Reads the rhythm out of the sentence. An impossible time stays in the text and nothing is planned. */
-export function readRhythm(text: string): { rest: string; plan: Plan | null } {
+export function readRhythm(input: string): { rest: string; plan: Plan | null } {
+  const text = blanks(input);
   const m = RHYTHM.exec(text);
   if (!m) return { rest: text, plan: null };
   const g = m.groups!;
@@ -66,7 +77,7 @@ export function parseGoalCommand(input: unknown): GoalCommand | null {
   const { rest, plan } = readRhythm(text);
   return {
     language: head[1].toLowerCase() === "goal" ? "en" : "de", agent, plan,
-    title: rest.replace(/\s+/g, " ").replace(/\s+([.,!?])/g, "$1").replace(/^[\s,;:–-]+|[\s,;:–-]+$/g, "").slice(0, 200),
+    title: trimmed(blanks(rest).replace(/ ([.,!?])/g, "$1")).slice(0, 200),
   };
 }
 

@@ -40,6 +40,14 @@ for (const [text, title, plan, agent = null] of [
 for (const no of ["/zieler x", "Mein /ziel ist x", "ziel x", "/goals", "", 5, undefined, null]) assert.equal(parseGoalCommand(no), null, String(no));
 assert.equal(parseGoalCommand("/ziel " + "x".repeat(500)).title.length, 200);
 assert.deepEqual(readRhythm("a täglich b"), { rest: "a   b", plan: day() });
+// Long runs of blanks and marks are read once, not once more from each of them.
+assert.equal(parseGoalCommand("/ziel  \t , – Rechnungen \n prüfen \t . ;:– ").title, "Rechnungen prüfen.");
+assert.equal(parseGoalCommand("/ziel ,;: ").title, "");
+for (const mark of ["\t", ",", " ,", "\t,\t", "jeden\t", "täglich\t"]) {
+  const begun = performance.now();
+  parseGoalCommand("/ziel x" + mark.repeat(100_000) + "x");
+  assert.ok(performance.now() - begun < 1000, JSON.stringify(mark));
+}
 
 assert.deepEqual(parseAgentCommand("/agent @Texter Schreib\nzwei Zeilen"), { agent: "texter", task: "Schreib\nzwei Zeilen" });
 for (const no of ["/agent texter", "/agent", "agent texter x", "/agenten texter x", 3, undefined]) {
