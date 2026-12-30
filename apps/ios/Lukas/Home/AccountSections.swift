@@ -54,6 +54,7 @@ struct AccountSections: View {
         }
 
         Section(t("Your data", "Deine Daten")) {
+            MemoryImportLink()
             if let problem { ProblemNote(text: problem).listRowInsets(EdgeInsets()) }
             // A sheet on a whole section would belong to each of its rows.
             Button(t("Export everything", "Alles exportieren")) { load() }

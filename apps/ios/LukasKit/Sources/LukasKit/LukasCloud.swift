@@ -272,6 +272,17 @@ public final class LukasCloud: Sendable {
         return try ServerLine.decoded(Answer.self, await line.call("POST", "/cloud/meet/\(kind)", body: body)).facts
     }
     /// What the person has confirmed.
+    /// The server may skip duplicates and facts that do not fit. Only report confirmed additions.
+    public func importMemories(_ draft: MemoryDraft) async throws -> Int {
+        let facts = draft.selection
+        guard !facts.isEmpty else { return 0 }
+        struct Reply: Decodable { let saved: Int }
+        let data = try await line.call("POST", "/cloud/facts", body: ["facts": facts])
+        let saved = try ServerLine.decoded(Reply.self, data).saved
+        guard (0...facts.count).contains(saved) else { throw LukasError.notLukas }
+        return saved
+    }
+
     public func remember(_ facts: [String]) async throws { _ = try await line.call("POST", "/cloud/facts", body: ["facts": facts]) }
 
     // MARK: Invitations, only for the owner

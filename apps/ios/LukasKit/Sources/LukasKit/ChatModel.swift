@@ -551,7 +551,7 @@ public final class InboxModel {
     }
 
     @discardableResult
-    private func act(_ key: String, _ action: (any LukasService) async throws -> Any) async -> Bool {
+    private func act<Result: Sendable>(_ key: String, _ action: (any LukasService) async throws -> Result) async -> Bool {
         guard !busy.contains(key) else { return false }
         busy.insert(key)
         defer { busy.remove(key) }

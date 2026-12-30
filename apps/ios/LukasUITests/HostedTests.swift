@@ -90,6 +90,18 @@ final class HostedTests: XCTestCase {
         let delete = app.buttons["delete-account"]
         scrollTo(app.buttons["plans"])
         keep("38-account")
+        // The introduction is already over. This time only the second fact is wanted.
+        let bring = app.buttons["import-memories"]
+        scrollTo(bring)
+        bring.tap()
+        find(app.buttons["memory-sample"]).tap()
+        let save = find(app.buttons["memory-save"])
+        XCTAssertFalse(save.isEnabled)
+        find(app.switches["memory-line-1"]).tap()
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        _ = find(text("Neu bei Lukas gespeichert: 1 von 1"))
+        find(app.buttons["memory-done"]).tap()
         scrollTo(delete)
         delete.tap()
         find(app.buttons["delete-for-good"].firstMatch).tap()
