@@ -3,7 +3,7 @@
 // Draws the app icon: the whole tile is Lukas' face. The shell runs along the edge that iOS cuts, the
 // glass fills the rest. Calculated instead of painted, so that the frame has the same width everywhere:
 //   node apps/ios/scripts/icon.mjs [<target folder>]
-import { writeFileSync } from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 
@@ -27,7 +27,6 @@ const glass = (x, y) => box(x, y, 0.835, 0.835, 0.56, 2.3);
 const gap = 0.014, eye = { x: 0.345, y: -0.03, width: 0.13, height: 0.205 };
 const looks = {
   icon: { shell: linear("#f1efe9"), bright: 1 },
-  "icon-dark": { shell: linear("#c9c7c0"), bright: 0.86 },
   "icon-tinted": { shell: linear("#d8d8d8"), bright: 0.9, grey: true },
 };
 const lime = linear("#d2f36f"), limeCore = linear("#e2f99b");
@@ -100,3 +99,5 @@ for (const [name, look] of Object.entries(looks)) {
   head.writeUInt32BE(size, 0); head.writeUInt32BE(size, 4); head.set([8, 2, 0, 0, 0], 8);
   writeFileSync(`${target}/${name}.png`, Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", deflateSync(rows, { level: 9 })), chunk("IEND", Buffer.alloc(0))]));
 }
+// The white frame stays on the dark home screen too. Without its own file iOS would darken it.
+copyFileSync(`${target}/icon.png`, `${target}/icon-dark.png`);
