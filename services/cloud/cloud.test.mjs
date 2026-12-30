@@ -1478,6 +1478,31 @@ test("the mail carries the code, in the language of the person", async () => {
   assert.throws(() => m.codeMail({ smtp: "http://x", from: "a@b.de" }));
 });
 
+test("a mail server that refuses one address is told apart from one that is away", async () => {
+  const reply = {};
+  const server = net.createServer((socket) => {
+    socket.on("error", () => undefined).write("220 test ESMTP\r\n");
+    let data = false;
+    socket.on("data", (chunk) => {
+      if (data) { if (chunk.toString().includes("\r\n.\r\n")) { data = false; socket.write((reply.data ?? "250 ok") + "\r\n"); } return; }
+      for (const line of chunk.toString().split("\r\n").filter(Boolean)) {
+        if (/^RCPT/i.test(line)) socket.write((reply.address ?? "250 ok") + "\r\n");
+        else if (/^MAIL/i.test(line)) socket.write((reply.sender ?? "250 ok") + "\r\n");
+        else if (/^DATA/i.test(line)) { data = true; socket.write("354 go\r\n"); }
+        else socket.write("250 ok\r\n");
+      }
+    });
+  });
+  await new Promise((ready) => server.listen(0, "127.0.0.1", ready));
+  const send = m.letterMail({ smtp: `smtp://127.0.0.1:${server.address().port}`, from: "a@example.com" }), letter = { to: "weg@example.com", subject: "x", text: "y" };
+  for (const answer of ["500 no", "550 no such user"]) { reply.address = answer; await assert.rejects(send(letter), m.Undeliverable, answer); }
+  for (const [part, answer] of [["address", "450 try later"], ["sender", "550 not you"], ["data", "554 no"]]) {
+    reply.address = reply.sender = undefined; reply[part] = answer;
+    await assert.rejects(send(letter), (error) => !(error instanceof m.Undeliverable), part);
+  }
+  await new Promise((closed) => { server.close(closed); });
+});
+
 test("Resend gets letters over HTTPS, and says what is wrong with one", async () => {
   const calls = [];
   let status = 200;
@@ -1682,6 +1707,66 @@ test("a letter goes out only after the owner has read it, and to nobody twice", 
   const gone = (await owner.ask("POST", "/cloud/news-mails", { subject: "Weg", text: "Text" })).data.id;
   assert.equal((await owner.ask("DELETE", "/cloud/news-mails/" + gone)).status, 204);
   await pool.query("DELETE FROM accounts WHERE email LIKE 'leser%'");
+});
+
+test("what is kept about a yes stays true, whatever is tapped afterwards", async () => {
+  await pool.query("DELETE FROM news_consents");
+  const kept = async (id) => (await pool.query("SELECT state, answer, wording, ended_at IS NOT NULL AS ended FROM news_consents WHERE account_id=$1", [id])).rows[0];
+  const anna = await reader("beweis@example.com"), { wording } = await kept(anna.id);
+  assert.match(wording, /Ja, gern/);
+  // The proof is what stood there when it was confirmed, also when the same question comes in English later.
+  assert.equal(await news.answer(anna.id, "yes", "en"), true);
+  assert.deepEqual(await kept(anna.id), { state: "on", answer: "yes", wording, ended: false });
+  assert.equal(await news.answer(anna.id, "later", "de"), true);
+  assert.deepEqual(await kept(anna.id), { state: "on", answer: "later", wording, ended: false });
+  assert.equal(await news.answer(anna.id, "no", "de"), true);
+  assert.deepEqual(await kept(anna.id), { state: "off", answer: "no", wording, ended: true });
+
+  // A no to a yes that was never confirmed ends nothing, and a new yes brings its own words.
+  const bert = await signIn("nie@example.com");
+  await news.answer(bert.id, "later", "de");
+  assert.deepEqual(await kept(bert.id), { state: "off", answer: "later", wording: "", ended: false });
+  await news.answer(bert.id, "yes", "en");
+  assert.deepEqual(await kept(bert.id), { state: "waiting", answer: "yes", wording: Object.values(m.texts("en").news.question).join(" | "), ended: false });
+  await news.answer(bert.id, "no", "de");
+  assert.deepEqual(await kept(bert.id), { state: "off", answer: "no", wording: Object.values(m.texts("en").news.question).join(" | "), ended: false });
+  assert.deepEqual([await news.confirm(undefined), await news.leave(undefined)], [undefined, undefined]);
+});
+
+test("one letter changes nothing about another, and nothing goes out unread", async () => {
+  await pool.query("DELETE FROM news_consents");
+  const owner = await signIn("chefin@example.com"), write = async (more, id) => await news.write({ subject: "Eins", text: "Text", ...more }, id);
+  assert.equal(await write({ subject: " " }), undefined);
+  assert.equal(await write({ subject: undefined }), undefined);
+  assert.equal((await write({ subject: "s".repeat(151) + " ", subjectEn: "e".repeat(151), textEn: "Text" })).subject, "s".repeat(150));
+  const first = await write({ subjectEn: "One", textEn: "Text" }), second = await write({ subject: "Zwei" }), row = async (id) => (await pool.query("SELECT tested, state, next_at>now()+interval '50 minutes' AS rests FROM news_mails WHERE id=$1", [id])).rows[0];
+  assert.equal(await news.test(987_654_321, owner.id), false);
+  assert.equal(await news.test(first.id, (await signIn("ohne@example.com")).id.replace(/^......../, "00000000")), false, "nobody with an address");
+  assert.equal(await news.test(first.id, owner.id), true);
+  assert.deepEqual([(await row(first.id)).tested, (await row(second.id)).tested], [true, false]);
+  // Changed while the test was on its way: every part of it counts.
+  for (const more of [{ subject: "Neu" }, { text: "Neu" }, { subjectEn: "New" }, { textEn: "New" }]) {
+    const { id } = await write({ subjectEn: "One", textEn: "Text" });
+    const late = new m.News(pool, config.news, async () => { await write({ subjectEn: "One", textEn: "Text", ...more }, id); });
+    assert.equal(await late.test(id, owner.id), false, JSON.stringify(more));
+    assert.equal((await row(id)).tested, false);
+  }
+  // Two letters to two readers. What goes wrong with one says nothing about the others.
+  await reader("a1@example.com"); await reader("a2@example.com");
+  await news.release(first.id);
+  assert.equal(await news.tick(), 2);
+  await news.test(second.id, owner.id); await news.release(second.id);
+  const sent = async () => (await pool.query("SELECT mail_id AS mail, refused FROM news_sent WHERE mail_id=ANY($1::bigint[]) ORDER BY mail_id, refused", [[first.id, second.id]])).rows.map((one) => [Number(one.mail) === Number(first.id) ? 1 : 2, one.refused]);
+  let turn = 0;
+  const shaky = new m.News(pool, config.news, async () => { if (++turn === 2) throw Error("smtp"); });
+  await assert.rejects(shaky.tick(), /smtp/);
+  assert.deepEqual(await sent(), [[1, false], [1, false], [2, false]], "only the one that failed is open again");
+  assert.deepEqual(await row(second.id), { tested: true, state: "sending", rests: true });
+  await pool.query("UPDATE news_mails SET next_at=now() WHERE id=$1", [second.id]);
+  await new m.News(pool, config.news, async () => { throw new m.Undeliverable("no"); }).tick();
+  assert.deepEqual(await sent(), [[1, false], [1, false], [2, false], [2, true]]);
+  assert.equal((await row(second.id)).state, "sent");
+  await pool.query("DELETE FROM news_mails");
 });
 
 test("a guest asks without signing in, once per device, and keeps the conversation", async () => {
