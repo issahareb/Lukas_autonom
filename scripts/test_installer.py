@@ -229,11 +229,17 @@ esac
         self.assertFalse((self.root / "lookups").exists())
 
     def test_explicit_choices_bypass_release_discovery(self):
-        for ref in ("main", "v0.9.0", "a" * 40):
+        for ref in ("main", "v0.9.0"):
             with self.subTest(ref=ref):
                 self.invoke(ok=True, RELEASE="offline", LUKAS_REF=ref)
                 self.assertTrue((self.root / "refs").read_text().strip().endswith("/commits/" + ref))
                 self.assertFalse((self.root / "lookups").exists())
+
+    def test_full_commit_needs_no_question(self):
+        self.invoke(ok=True, RELEASE="offline", LUKAS_REF="a" * 40)
+        self.assertEqual(self.settings()["LUKAS_VERSION"], "a" * 7)
+        for name in ("refs", "lookups"):
+            self.assertFalse((self.root / name).exists())
 
     def test_release_lookup_never_guesses(self):
         for tag in ("nightly", "v1;id", "v0.9", "v0.9.0-rc.1", "v00.9.0", "v0.9.0+build"):
