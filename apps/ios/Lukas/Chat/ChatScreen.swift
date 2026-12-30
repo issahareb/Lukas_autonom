@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
 import QuickLook
+import StoreKit
 import SwiftUI
 
 struct ChatScreen: View {
@@ -41,6 +42,9 @@ struct ChatScreen: View {
 struct ConversationView: View {
     @Environment(AppState.self) private var app
     @Bindable var chat: ChatModel
+    @Environment(\.requestReview) private var requestReview
+    @Environment(\.scenePhase) private var activity
+    @State private var reviewMoment = 0
     @State private var preview: URL?
     @State private var previewFailed = false
     @State private var reported: Message?
@@ -121,6 +125,26 @@ struct ConversationView: View {
         .onAppear { chat.writing.flows = !still }
         .task { await chat.load() }
         .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
+        .onChange(of: chat.confirmedAnswers) { _, count in
+            guard count > 0, !app.isDemo, app.account?.guest == nil, chat.isInView, isCalm else { return }
+            app.reviewCadence.answered()
+            reviewMoment = count
+        }
+        .task(id: reviewMoment) {
+            // The simulator would present a development prompt during automated walks.
+            #if !targetEnvironment(simulator)
+            guard reviewMoment > 0 else { return }
+            do { try await Task.sleep(for: .seconds(4)) } catch { return }
+            guard activity == .active, app.chat === chat, chat.isInView, isCalm,
+                  chat.confirmedAnswers == reviewMoment, !app.isLocked, !app.isMeeting,
+                  !app.showsPlans, !app.showsChats, !app.showsTools, !app.asksForNews,
+                  reported == nil, wheel == nil, preview == nil, !isWriting,
+                  !chat.isUploading, chat.draft.isEmpty, chat.waiting.isEmpty, chat.pending.isEmpty,
+                  let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                  app.reviewCadence.claim(version: version) else { return }
+            requestReview()
+            #endif
+        }
         // A thumbs up or a finished answer. The server says whether it is the moment.
         .task(id: Moment(praised: chat.ratings.values.count { $0 }, isDone: chat.turn == nil && chat.messages.last?.role == .assistant)) {
             guard !app.asksForNews, isCalm, chat.messages.last?.role == .assistant else { return }

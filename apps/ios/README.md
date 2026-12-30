@@ -89,6 +89,18 @@ under every purchase.
 - Background checks ask your server how many items are waiting. iOS decides when. The
   notification does not say what it is about.
 
+## Diagnose a problem on your iPhone
+
+Open **Settings → Diagnostics** and turn on **Record chat steps** before reproducing a problem. The list shows up to 60 technical events with elapsed seconds. For example, an upload can start and fail before a request is sent. Leaving a conversation is recorded separately from a stop request. Neither event confirms cancellation on the server.
+
+The journal starts off. It stays in memory during the session and contains no messages, screen recordings, user identifiers, URLs or file names. You can inspect the complete technical report before sharing it with a recipient of your choice. There is no automatic upload or external analytics SDK. Clear the steps, turn off recording or sign out to erase them.
+
+**Einstellungen → Diagnose** öffnet das freiwillige Protokoll. Schalte **Chatabläufe protokollieren** ein und wiederhole den fehlerhaften Vorgang. Unter **Bericht prüfen** siehst du vor dem Teilen den vollständigen Inhalt. Das Protokoll enthält höchstens 60 technische Ereignisse mit relativen Zeitangaben. Beim Ausschalten, beim Abmelden und beim Beenden der App wird es gelöscht.
+
+### App Store feedback
+
+After three newly confirmed replies in an active session the app can ask StoreKit for a rating at a quiet moment. This uses no votes, message content or diagnostic history. Only the version and date of an attempt persist locally to limit prompts to once per version and at least 120 days apart. iOS controls display. TestFlight does not present the App Store review request. Help and contact remain available to everyone in Settings.
+
 ## Languages
 
 Texts stand next to each other in the code: `t("English", "Deutsch")`. Names of tools come from
