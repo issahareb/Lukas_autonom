@@ -25,11 +25,12 @@ import { estimateTokens } from "@workspace/lukas-core/usage/work-budget";
 import { logger } from "@workspace/lukas-core/logger";
 import type { Config } from "./config";
 import { inTransaction } from "./db";
+import { backgroundSpent, deliver, type Job, type Jobs, type Outcome as JobOutcome } from "./jobs";
 import { kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
 import { charge, freePotEmpty, standing, type Charge, type Plan } from "./plans";
 import { instructions, proTip, texts, type Language } from "./texts";
 import type { Profile } from "./meet";
-import { inView, Toolbox, TOOLS, type Outside } from "./tools";
+import { inView, JOB_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
@@ -37,6 +38,8 @@ export type Step = { tool: string; input: string; result: string; ok: boolean; m
 type Turn = {
   id: string; account: string; conversation: number; startedAt: Date; controller: AbortController;
   model?: string; output: number; micros: number; finished: Promise<void>;
+  /** Nobody waits for it, and it does not take a place from a question. */
+  background?: boolean;
 };
 export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string };
 /** Said before anything was saved. The app keeps the text in the input field. */
@@ -45,12 +48,14 @@ export class Declined extends Error { constructor(readonly status: number, messa
 const MAX_TEXT = 100_000;
 /** One demanding answer can cost 0.16 USD. With less left in the window, the strongest normal model answers. */
 const PREMIUM_FROM = 200_000;
+/** The service ends, nobody pressed stop. */
+const CLOSING = "closing";
 /** What an own server is worth in the window of a plan. It costs no money per question, but it is not endless. */
 const OWN_SERVER = { provider: "openai", model: "gpt-6-luna" };
 
 export class Chats {
   private readonly turns = new Map<number, Turn>();
-  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside) {}
+  constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs) {}
 
   running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
   turnOf = (conversation: number) => this.turns.get(conversation);
@@ -65,7 +70,7 @@ export class Chats {
   /** Before the service ends: give running answers a moment, then keep what is there. */
   async close(patience: number): Promise<void> {
     const all = Promise.allSettled([...this.turns.values()].map((turn) => turn.finished));
-    const timer = setTimeout(() => { for (const turn of this.turns.values()) turn.controller.abort(); }, patience);
+    const timer = setTimeout(() => { for (const turn of this.turns.values()) turn.controller.abort(CLOSING); }, patience);
     await all;
     clearTimeout(timer);
   }
@@ -94,7 +99,7 @@ export class Chats {
       if (!own.rowCount) throw new Declined(404, say.notFound);
       if (own.rows[0].stopped) throw new Declined(409, say.stopped);
       const state = await standing(this.pool, account, this.config.grants, true), free = state.plan.name === "free";
-      if (this.running(account).length > state.plan.turns) throw new Declined(429, say.busy);
+      if (this.running(account).filter((one) => !one.background).length > state.plan.turns) throw new Declined(429, say.busy);
       if (state.leftMicros <= 0) {
         const week = state.week.leftPercent <= 0;
         throw new Declined(402, (week ? say.weekUsed : say.sessionUsed)((week ? state.week : state.session).resetsAt, question.zone, free));
@@ -131,9 +136,37 @@ export class Chats {
     });
   }
 
-  private async answer(turn: Turn, question: Question, text: string, person: { name: string; profile: Profile }, plan: Plan, left: number, potEmpty: boolean, send: (event: ChatEvent) => void): Promise<void> {
+  /** A planned job. It says what became of it, and throws when it should be tried again. */
+  async work(job: Job): Promise<JobOutcome> {
+    const state = await standing(this.pool, job.account, this.config.grants);
+    if (!state.plan.jobs) return "plan";
+    const left = Math.min(state.leftMicros, state.plan.background - await backgroundSpent(this.pool, job.account));
+    if (left <= 0) return "budget";
+    const place = job.conversation ?? -job.id;
+    if (this.turns.has(place)) return "busy";
+    const { rows: [person] } = await this.pool.query<{ name: string; profile: Profile; stopped: boolean }>("SELECT name, profile, stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1", [job.account]);
+    if (!person || person.stopped) return "closing";
+    if (this.turns.has(place)) return "busy";
+    let done = () => {};
+    const turn: Turn = { id: randomUUID(), account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true,
+      finished: new Promise((resolve) => { done = resolve; }) };
+    this.turns.set(place, turn);
+    const timer = setTimeout(() => turn.controller.abort("timeout"), 12 * 60_000);
+    try {
+      await this.answer(turn, { account: job.account, conversation: place, text: job.instruction, files: [], language: job.language, zone: job.zone }, job.instruction, person, state.plan, left, false, () => {}, job);
+      return "done";
+    } catch (error) {
+      const { aborted, reason } = turn.controller.signal;
+      if (!aborted || reason === "timeout") throw error;
+      return reason === CLOSING ? "closing" : "stopped";
+    } finally { clearTimeout(timer); this.turns.delete(place); done(); }
+  }
+
+  private async answer(turn: Turn, question: Question, text: string, person: { name: string; profile: Profile }, plan: Plan, left: number, potEmpty: boolean, send: (event: ChatEvent) => void, job?: Job): Promise<void> {
     const { language, account } = question, { signal } = turn.controller, free = plan.name === "free", say = texts(language);
-    const history = await this.history(question.conversation, free ? 24_000 : 80_000);
+    const history = await this.history(question.conversation, job ? 12_000 : free ? 24_000 : 80_000);
+    // The question of a job is only kept together with its answer.
+    if (job) history.messages.push({ role: "user", content: text });
     const previous = previousRoutingTask(history.messages as Array<{ role: string; content?: unknown }>, text);
     const demand = demandOf({ userText: text, previousUserText: previous });
     const hard = demand.level === "large" || demand.level === "top";
@@ -142,13 +175,15 @@ export class Chats {
 
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
     const view = inView(facts.rows, text);
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard });
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, jobs: job ? "now" : plan.jobs ? "offer" : "pro" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
-    const route = free ? this.freeRoute(demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
+    // Everyday work without anybody waiting is done by the small model, on every plan.
+    const small = free || !!job && !hard, offered = plan.jobs && !job ? [...TOOLS, ...JOB_TOOLS] : TOOLS;
+    const route = small ? this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
       : plan.premium && hard && left >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : usual();
 
-    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files);
+    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, plan.jobs && !job ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined);
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
     try {
@@ -157,9 +192,9 @@ export class Chats {
         send({ runde: round });
         draft = "";
         const result = await this.measured(turn, plan, messages, () => callLukasModel({
-          route, messages, ...(last ? { idleTools: TOOLS } : { tools: TOOLS }), signal, quelle: "chat", adaptiveEffort: true,
+          route, messages, ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true,
           // More thinking is the cheapest way to make a small model better.
-          ...(free ? { effort: hard ? "high" : "low", maxTokens: hard ? 10_000 : 5_000, allowFallback: !!route.backup } : {}),
+          ...(small ? { effort: hard ? "high" : job ? "medium" : "low", maxTokens: hard ? 10_000 : 5_000, allowFallback: !!route.backup } : {}),
           onDelta: (delta) => {
             if (delta.art === "neu") { draft = ""; thought = ""; send({ neustart: true }); return; }
             turn.output += delta.text.length / 4;
@@ -177,7 +212,7 @@ export class Chats {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
           const outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
-          if (outcome.micros) { turn.micros += outcome.micros; await charge(this.pool, account, plan.name, { model: "web_search", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0 }); }
+          if (outcome.micros) { turn.micros += outcome.micros; await charge(this.pool, account, plan.name, { model: "web_search", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0, background: turn.background }); }
           const step: Step = { tool: call.name, input: call.arguments.slice(0, 2000), result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
           steps.push(step);
           send({ step });
@@ -185,12 +220,14 @@ export class Chats {
         }
       }
     } catch (error) {
-      if (!signal.aborted) throw error;
+      // Half a result of a job is no result.
+      if (!signal.aborted || job) throw error;
       stopped = true;
       keepThought();
       content = draft.trim() || say.halted;
     }
     if (!content) throw Error("Empty answer");
+    if (job) return deliver(this.pool, job, content, steps);
     // The conversation may be gone by now. Then there is nothing to keep.
     await this.pool.query("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1",
       [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
@@ -241,7 +278,7 @@ export class Chats {
         const item = this.price(attempt, messages, turn.controller.signal.aborted, streamed());
         if (!item) continue;
         micros += item.micros;
-        await charge(this.pool, turn.account, plan.name, item);
+        await charge(this.pool, turn.account, plan.name, { ...item, background: turn.background });
       }
     };
     try { return await withAttemptObserver((attempt) => { attempts.push(attempt); }, call); }

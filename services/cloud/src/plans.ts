@@ -24,15 +24,18 @@ export type Plan = {
   messageFiles: number;
   /** Demanding tasks go to a premium model. */
   premium: boolean;
+  /** Planned jobs at the same time, and what they may cost in seven days. That is a part of the week, nothing on top. */
+  jobs: number;
+  background: number;
 };
 const HOUR = 3600, MB = 1024 * 1024;
 const windows = (session: number, week: number, hours = 5) => ({
   session: { micros: session, seconds: hours * HOUR }, week: { micros: week, seconds: 7 * 24 * HOUR },
 });
 export const PLANS: Record<PlanName, Plan> = {
-  free: { name: "free", title: "Free", ...windows(50_000, 150_000, 24), turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB, premium: false },
-  pro: { name: "pro", title: "Pro", ...windows(1_000_000, 3_000_000), turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true },
-  max: { name: "max", title: "Max", ...windows(1_800_000, 5_400_000), turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB, premium: true },
+  free: { name: "free", title: "Free", ...windows(50_000, 150_000, 24), turns: 1, rounds: 4, storage: 50 * MB, messageFiles: 4 * MB, premium: false, jobs: 0, background: 0 },
+  pro: { name: "pro", title: "Pro", ...windows(1_000_000, 3_000_000), turns: 3, rounds: 10, storage: 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 10, background: 750_000 },
+  max: { name: "max", title: "Max", ...windows(1_800_000, 5_400_000), turns: 5, rounds: 14, storage: 5 * 1024 * MB, messageFiles: 20 * MB, premium: true, jobs: 25, background: 1_350_000 },
 };
 const RANK: PlanName[] = ["free", "pro", "max"];
 export const isPlan = (value: unknown): value is PlanName => RANK.includes(value as PlanName);
@@ -93,10 +96,10 @@ export async function standing(db: Db, account: string, grants: ReadonlyMap<stri
   return { plan, session, week, leftMicros: Math.min(a, b), ...(until ? { until } : {}) };
 }
 
-export type Charge = { model: string; micros: number; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number };
+export type Charge = { model: string; micros: number; /** Real money, not only a share of an own server. */ paid: boolean; input: number; cached: number; output: number; /** A planned job, not a question. */ background?: boolean };
 export async function charge(db: Db, account: string, plan: PlanName, item: Charge): Promise<void> {
-  await db.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
-    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output]);
+  await db.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+    [account, plan, item.model, Math.ceil(item.micros), item.paid, item.input, item.cached, item.output, !!item.background]);
 }
 
 /** All free accounts share one daily amount. It protects the operator from a flood of new accounts. */

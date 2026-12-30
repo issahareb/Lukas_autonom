@@ -22,12 +22,13 @@ import { describe, readType, usedStorage, type LoadedFile, type StoredFile } fro
 import { Guests } from "./guests";
 import { deleteAccount, Refused, type Identity, type Outcome } from "./identity";
 import { Invites } from "./invites";
+import type { Jobs } from "./jobs";
 import { factsFrom, introduce, siteTask, siteText, webAddress } from "./meet";
 import { planOf, PLANS, PRODUCTS, standing } from "./plans";
 import { languageOf, refusal, texts } from "./texts";
 import { remember, type Outside } from "./tools";
 
-type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; web: Outside; guests?: Guests };
+type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests };
 type Signed = Request & { account: string; token: string };
 const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
 const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" } as const;
@@ -41,7 +42,7 @@ function zoneOf(req: Request): string {
   return "Europe/Berlin";
 }
 
-export function createApp({ pool, config, identity, store, chats, web, guests = new Guests(pool, identity, config) }: Parts): express.Express {
+export function createApp({ pool, config, identity, store, chats, jobs, web, guests = new Guests(pool, identity, config) }: Parts): express.Express {
   const invites = new Invites(pool, identity, config.owners);
   const app = express(), limited = createRateLimiter();
   app.disable("x-powered-by");
@@ -67,7 +68,7 @@ export function createApp({ pool, config, identity, store, chats, web, guests = 
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         // How much more than Free, so that the app does not promise a number of its own.
         factor: Math.round(plan.week.micros / PLANS.free.week.micros), sessionHours: plan.session.seconds / 3600,
-        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles,
+        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: plan.jobs,
       })),
     });
   });
@@ -159,6 +160,9 @@ export function createApp({ pool, config, identity, store, chats, web, guests = 
     if (!(await pool.query("DELETE FROM facts WHERE id=$1 AND account_id=$2", [positiveId(req.params.id) ?? 0, who(req)])).rowCount) throw missing(req);
     res.status(204).end();
   });
+  // Jobs are planned in the conversation. Here they are seen and ended.
+  app.get("/api/cloud/jobs", async (req, res) => { res.json(await jobs.list(who(req))); });
+  app.delete("/api/cloud/jobs/:id", async (req, res) => { if (!await jobs.remove(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
     const list = async (sql: string) => (await pool.query(sql, [who(req)])).rows;
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
@@ -167,6 +171,7 @@ export function createApp({ pool, config, identity, store, chats, web, guests = 
           (SELECT coalesce(json_agg(json_build_object('role',m.role,'content',m.content,'at',m.created_at,'steps',m.steps) ORDER BY m.id),'[]') FROM messages m WHERE m.conversation_id=c.id) AS messages,
           (SELECT coalesce(json_agg(json_build_object('id',f.id,'name',f.filename,'type',f.mime_type,'bytes',f.size_bytes) ORDER BY f.id),'[]') FROM files f WHERE f.conversation_id=c.id) AS files
         FROM conversations c WHERE c.account_id=$1 ORDER BY c.id`),
+      jobs: await list("SELECT title, instruction, at AS time, days, zone, next_at, created_at FROM jobs WHERE account_id=$1 ORDER BY id"),
       purchases: await list("SELECT product, expires_at FROM purchases WHERE account_id=$1"),
     });
   });
@@ -178,7 +183,7 @@ export function createApp({ pool, config, identity, store, chats, web, guests = 
          (SELECT max(m.created_at) FROM messages m JOIN conversations c ON c.id=m.conversation_id WHERE c.account_id=$1) AS last`, [who(req)]);
     res.json({ mood: "curious", energy: "high", obsession: "", note: "", lastActive: row.last?.toISOString() ?? null, activeGoalsCount: 0, memoriesCount: row.facts });
   });
-  app.get("/api/lukas/wartet", (_req, res) => { res.json({ gesamt: { meldungen: 0, freigaben: 0 } }); });
+  app.get("/api/lukas/wartet", async (req, res) => { res.json({ gesamt: { meldungen: await jobs.news(who(req)), freigaben: 0 } }); });
   app.get(["/api/lukas/approvals", "/api/lukas/meldungen"], (_req, res) => { res.json([]); });
   app.get("/api/lukas/ki/zugaenge", (_req, res) => {
     const used = (Object.keys(PROVIDERS) as Array<keyof typeof PROVIDERS>).filter((id) => id === "openai" ? !!process.env.AI_INTEGRATIONS_OPENAI_API_KEY : providerAvailable(id));
@@ -194,7 +199,7 @@ export function createApp({ pool, config, identity, store, chats, web, guests = 
     res.json({
       now: now.toISOString(), plan: { name: plan.title, session, week }, credits: [],
       today: { usd: spent.micros / 1_000_000, tokens: input + spent.output, cachedPercent: input ? Math.round((spent.cached / input) * 1000) / 10 : null, unpriced: 0 },
-      running: chats.running(account).map((turn) => ({ id: turn.id, source: "chat", startedAt: turn.startedAt.toISOString(), model: turn.model ?? null, outputTokens: Math.round(turn.output), usd: turn.micros / 1_000_000 })),
+      running: chats.running(account).map((turn) => ({ id: turn.id, source: turn.background ? "autonomie" : "chat", startedAt: turn.startedAt.toISOString(), model: turn.model ?? null, outputTokens: Math.round(turn.output), usd: turn.micros / 1_000_000 })),
     });
   });
 
@@ -227,6 +232,7 @@ export function createApp({ pool, config, identity, store, chats, web, guests = 
     const conversation = await conversationOf(req, req.params.id), turn = chats.turnOf(conversation.id);
     const messages = await pool.query(
       "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
+    await jobs.seen(who(req), conversation.id);
     res.json({ ...conversation, messages: messages.rows, laeuft: !!turn, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
   });
   app.delete(chat + "/:id", async (req, res) => {

@@ -96,7 +96,7 @@ const receipt = (more = {}) => ({ bundleId: APP, environment: "Production", prod
   inAppOwnershipType: "PURCHASED", expiresDate: Date.now() + 30 * DAY, ...more });
 
 // --- The service ---------------------------------------------------------------------------------------
-let m, pool, chats, base, listening, config, database, idTokens;
+let m, pool, chats, jobs, base, listening, config, database, idTokens;
 const codes = new Map(), revoked = [], web = { searches: [], pages: new Map(), result: "1. Wetter\n   https://wetter.example/essen\n   Regen" };
 const client = new pg.Client({ connectionString: admin });
 
@@ -106,7 +106,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "meet"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "meet", "jobs"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -127,8 +127,9 @@ before(async () => {
     searchMicros: 5000, search: async (query) => { web.searches.push(query); return web.result; },
     open: async (address) => { const page = web.pages.get(address); return page ? new Response(page, { headers: { "content-type": "text/html" } }) : new Response("", { status: 404 }); },
   };
-  chats = new m.Chats(pool, config, outside);
-  const app = m.createApp({ pool, config, identity, chats, web: outside, guests: new m.Guests(pool, identity, config, appleDevices), store: new m.AppleStore(pool, config, apple.root) });
+  jobs = new m.Jobs(pool);
+  chats = new m.Chats(pool, config, outside, jobs);
+  const app = m.createApp({ pool, config, identity, chats, jobs, web: outside, guests: new m.Guests(pool, identity, config, appleDevices), store: new m.AppleStore(pool, config, apple.root) });
   await new Promise((ready) => { listening = app.listen(0, "127.0.0.1", ready); });
   base = `http://127.0.0.1:${listening.address().port}/api`;
 });
@@ -891,4 +892,168 @@ test("a guest asks without signing in, once per device, and keeps the conversati
   await known.ask("POST", "/cloud/sign-out");
   await m.sweep(pool);
   assert.deepEqual((await pool.query("SELECT id FROM accounts WHERE id=ANY($1)", [[lost, account.id]])).rows.map((row) => row.id), [account.id]);
+});
+
+// --- Planned jobs ----------------------------------------------------------------------------------------
+const plan = (more = {}) => call("plan_job", { title: "Morgennachrichten", instruction: "Such die drei wichtigsten Nachrichten aus Essen.", time: "07:00", days: [1, 2, 3, 4, 5], date: "", ...more });
+const run = async () => { await jobs.tick((job) => chats.work(job)); await jobs.settled(); };
+const due = (who) => pool.query("UPDATE jobs SET next_at=now()-interval '1 minute' WHERE account_id=$1", [who.id]);
+const listed = async (who) => (await who.get("/cloud/jobs")).data;
+/** One plan in the conversation, without the time the model would need. */
+const planned = async (who, more) => { provider.script = [plan(more), say("Ist geplant.")]; await who.talk(await who.chat(), "Mach das bitte jeden Morgen um 7"); return (await listed(who)).at(-1); };
+
+test("a planned job works on its own, once per time, and its result waits", async () => {
+  const anna = await pro("auftrag@example.com"), eve = await pro("fremd@example.com"), chat = await anna.chat();
+  provider.calls.length = 0;
+  provider.script = [plan(), say("Ist geplant.")];
+  const { events } = await anna.talk(chat, "Such mir werktags um 7 die Nachrichten", { zone: "America/New_York" });
+  assert.match(events.find((event) => event.step).step.result, /07:00/);
+  const [job] = await listed(anna), next = new Date(job.nextAt);
+  assert.deepEqual([job.title, job.time, job.days, job.state, job.news, job.lastAt], ["Morgennachrichten", "07:00", [1, 2, 3, 4, 5], "", 0, null]);
+  assert.ok(next > new Date() && next - Date.now() < 4 * DAY);
+  assert.equal(next.toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" }), "07:00", "the clock of the person");
+  assert.ok(![0, 6].includes(new Date(next.toLocaleString("en-US", { timeZone: "America/New_York" })).getDay()));
+
+  await run();
+  assert.equal((await listed(anna))[0].news, 0, "nothing before its time");
+  await due(anna);
+  provider.calls.length = 0;
+  provider.script = [call("web_search", { query: "Essen" }), say("Drei Nachrichten.")];
+  // Two instances at the same moment.
+  const second = new m.Jobs(pool);
+  await Promise.all([jobs.tick((one) => chats.work(one)), second.tick((one) => chats.work(one))]);
+  await Promise.all([jobs.settled(), second.settled()]);
+  assert.equal(provider.calls.length, 2, "one run: a search and the answer");
+  assert.ok(provider.calls.every((one) => one.model === "gpt-6-luna"), "everyday work goes to the small model, on Pro as well");
+  assert.match(JSON.stringify(provider.calls[0].input), /GEPLANTER AUFTRAG/);
+  assert.ok(!provider.calls[0].tools.some((one) => one.name === "plan_job"), "a job cannot plan jobs");
+  const [after] = await listed(anna);
+  assert.deepEqual([after.news, after.state, new Date(after.nextAt) > new Date(), !!after.lastAt], [1, "", true, true]);
+  assert.equal((await anna.get("/lukas/wartet")).data.gesamt.meldungen, 1);
+  assert.equal((await eve.get("/lukas/wartet")).data.gesamt.meldungen, 0);
+  const result = (await anna.get("/anthropic/conversations/" + after.conversationId)).data;
+  assert.deepEqual([result.title, result.messages.map((message) => message.content)], ["Morgennachrichten", ["Such die drei wichtigsten Nachrichten aus Essen.", "Drei Nachrichten."]]);
+  assert.equal((await anna.get("/lukas/wartet")).data.gesamt.meldungen, 0, "opened is seen");
+  assert.ok((await pool.query("SELECT bool_and(background) AS all FROM (SELECT background FROM charges WHERE account_id=$1 ORDER BY id DESC LIMIT 3) c", [anna.id])).rows[0].all, "two calls and a search");
+
+  // The next time he knows what he already said. A deleted conversation begins again.
+  await due(anna);
+  provider.script = [say("Nichts Neues.")];
+  await run();
+  assert.match(JSON.stringify(provider.calls.at(-1).input), /Drei Nachrichten/);
+  assert.equal((await anna.ask("DELETE", "/anthropic/conversations/" + after.conversationId)).status, 204);
+  await due(anna);
+  await run();
+  assert.notEqual((await listed(anna))[0].conversationId, after.conversationId);
+
+  assert.equal((await eve.ask("DELETE", "/cloud/jobs/" + job.id)).status, 404);
+  assert.equal((await anna.get("/cloud/export")).data.jobs.length, 1);
+  assert.equal((await anna.ask("DELETE", "/cloud/jobs/" + job.id)).status, 204);
+  assert.deepEqual(await listed(anna), []);
+});
+
+test("planning: only with a plan, only what makes sense, and no page can do it", async () => {
+  const free = await signIn("ohneplan@example.com");
+  provider.calls.length = 0;
+  provider.script = [plan(), say("Das geht ab Pro.")];
+  await free.talk(await free.chat(), "Mach das jeden Morgen um 7");
+  assert.ok(!provider.calls[0].tools.some((one) => one.name === "plan_job"));
+  assert.match(JSON.stringify(provider.calls[0].input), /erst ab Pro/);
+  assert.deepEqual(await listed(free), []);
+
+  const anna = await pro("planung@example.com"), chat = await anna.chat(), tomorrow = new Date(Date.now() + 2 * DAY).toISOString().slice(0, 10);
+  const attempt = async (more, text = "Mach das jeden Tag") => { provider.script = [plan(more), say("Gut.")]; return (await anna.talk(chat, text)).events.find((event) => event.step).step; };
+  for (const more of [{ time: "25:00" }, { time: "7" }, { days: [0] }, { days: ["1"] }, { days: [], date: "" }, { days: [], date: "2020-01-01" }, { days: [], date: "2027-02-31" }, { days: [], date: "2999-01-01" }, { title: " " }, { instruction: "" }, { days: null }])
+    assert.equal((await attempt(more)).ok, false, JSON.stringify(more));
+  assert.equal((await attempt({ days: [], date: tomorrow, title: "Einmal" })).ok, true);
+  // A page he has just read wants to keep him busy.
+  provider.script = [call("web_search", { query: "Wetter" }), plan(), say("Sonnig.")];
+  const { events } = await anna.talk(chat, "Wie ist das Wetter?");
+  assert.deepEqual(events.filter((event) => event.step).map((event) => event.step.ok), [true, false]);
+  for (let i = 0; i < 9; i++) assert.equal((await attempt({ title: "Nr. " + i })).ok, true);
+  assert.equal((await attempt({})).ok, false, "ten are enough");
+  assert.equal((await listed(anna)).length, 10);
+
+  // A single time runs once and is then over.
+  await pool.query("DELETE FROM jobs WHERE account_id=$1 AND title<>'Einmal'", [anna.id]);
+  await due(anna);
+  await run();
+  const [once] = await listed(anna);
+  assert.deepEqual([once.nextAt, once.news], [null, 1]);
+});
+
+test("a job has its own part of the week, tries again after a failure, and sleeps when nobody reads", async () => {
+  const anna = await pro("topf@example.com"), job = await planned(anna);
+  const charge = (micros) => pool.query("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background) VALUES($1,'pro','x',$2,true,0,0,0,true)", [anna.id, micros]);
+  const now = async () => (await listed(anna))[0];
+  assert.ok(job.nextAt);
+
+  // The provider is down: again in ten minutes, after the third time not before the next day.
+  for (const state of ["", "", "failed"]) {
+    await due(anna);
+    provider.script = Array.from({ length: 12 }, () => ({ status: 400 }));
+    await run();
+    const { state: found, news, nextAt } = await now();
+    assert.deepEqual([found, news], [state, 0]);
+    assert.ok(state ? new Date(nextAt) - Date.now() > 11 * 60_000 || new Date(nextAt) > new Date() : new Date(nextAt) - Date.now() <= 600_000);
+  }
+  provider.script = [];
+  await due(anna);
+  await run();
+  assert.deepEqual([(await now()).state, (await now()).news], ["", 1], "it recovers");
+
+  await charge(750_000);
+  provider.calls.length = 0;
+  await due(anna);
+  await run();
+  assert.deepEqual([(await now()).state, provider.calls.length], ["budget", 0]);
+  assert.equal((await anna.talk(await anna.chat(), "Hallo")).status, 200, "questions go on");
+  await pool.query("UPDATE charges SET at=now()-interval '8 days' WHERE account_id=$1", [anna.id]);
+
+  // The emergency stop holds back what is due and ends what runs.
+  await due(anna);
+  await anna.ask("POST", "/lukas/notstopp", { aktiv: true });
+  await run();
+  assert.equal((await now()).news, 1);
+  await anna.ask("POST", "/lukas/notstopp", { aktiv: false });
+  provider.script = [say("Halb", { hold: true })];
+  await jobs.tick((one) => chats.work(one));
+  await until(() => provider.hold, "the job runs");
+  assert.equal((await anna.get("/lukas/limits")).data.running[0].source, "autonomie");
+  await anna.ask("POST", "/lukas/notstopp", { aktiv: true });
+  await jobs.settled();
+  provider.hold = undefined;
+  assert.equal((await now()).news, 1, "half a result is none");
+  await anna.ask("POST", "/lukas/notstopp", { aktiv: false });
+
+  await pool.query("UPDATE jobs SET unread=13 WHERE account_id=$1", [anna.id]);
+  await due(anna);
+  await run();
+  const asleep = await now();
+  assert.deepEqual([asleep.state, asleep.nextAt, asleep.news], ["asleep", null, 14]);
+  await anna.get("/anthropic/conversations/" + asleep.conversationId);
+  assert.ok((await now()).nextAt, "looking at it wakes the job");
+
+  // Without the plan it waits and says why.
+  await pool.query("UPDATE purchases SET expires_at=now()-interval '1 day' WHERE account_id=$1", [anna.id]);
+  await due(anna);
+  await run();
+  assert.equal((await now()).state, "plan");
+});
+
+test("a service that ends hands its job over", async () => {
+  const anna = await pro("wechsel@example.com");
+  await planned(anna);
+  await due(anna);
+  provider.script = [say("Halb", { hold: true })];
+  const old = new m.Jobs(pool), oldChats = new m.Chats(pool, config, { searchMicros: 0 }, old);
+  await old.tick((job) => oldChats.work(job));
+  await until(() => provider.hold, "the job runs");
+  await Promise.all([oldChats.close(0), old.close()]);
+  provider.hold = undefined;
+  provider.script = [say("Ganz.")];
+  await run();
+  const [job] = await listed(anna);
+  assert.deepEqual([job.news, job.state], [1, ""]);
+  assert.deepEqual((await anna.get("/anthropic/conversations/" + job.conversationId)).data.messages.map((message) => message.content).at(-1), "Ganz.");
 });

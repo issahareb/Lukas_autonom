@@ -53,6 +53,7 @@ CREATE INDEX IF NOT EXISTS facts_account ON facts(account_id);
 CREATE TABLE IF NOT EXISTS charges (
   id bigserial PRIMARY KEY, account_id uuid REFERENCES accounts ON DELETE SET NULL, at timestamptz NOT NULL DEFAULT now(),
   plan text NOT NULL, model text NOT NULL, micros bigint NOT NULL, paid boolean NOT NULL, input int NOT NULL, cached int NOT NULL, output int NOT NULL);
+ALTER TABLE charges ADD COLUMN IF NOT EXISTS background boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS charges_account ON charges(account_id, at);
 CREATE INDEX IF NOT EXISTS charges_free ON charges(at) WHERE plan='free' AND paid;
 CREATE TABLE IF NOT EXISTS purchases (
@@ -64,6 +65,14 @@ CREATE TABLE IF NOT EXISTS invites (
   created_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, revoked_at timestamptz,
   redeemed_at timestamptz, ends_at timestamptz, account_id uuid REFERENCES accounts ON DELETE SET NULL);
 CREATE INDEX IF NOT EXISTS invites_account ON invites(account_id);
+CREATE TABLE IF NOT EXISTS jobs (
+  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  title text NOT NULL, instruction text NOT NULL, conversation_id int REFERENCES conversations ON DELETE SET NULL,
+  at text NOT NULL, days int[] NOT NULL, zone text NOT NULL, language text NOT NULL, next_at timestamptz, last_at timestamptz,
+  state text NOT NULL DEFAULT '', unread int NOT NULL DEFAULT 0, failures int NOT NULL DEFAULT 0, claimed_until timestamptz, created_at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS jobs_account ON jobs(account_id);
+CREATE INDEX IF NOT EXISTS jobs_due ON jobs(next_at) WHERE next_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS jobs_conversation ON jobs(conversation_id);
 `;
 
 export async function openDb(connectionString: string): Promise<pg.Pool> {
@@ -95,6 +104,8 @@ export async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClie
 export async function sweep(db: Db): Promise<void> {
   for (const table of ["nonces", "codes", "tickets", "sessions"]) await db.query(`DELETE FROM ${table} WHERE expires_at<now()-interval '1 hour'`);
   await db.query("DELETE FROM invites WHERE coalesce(revoked_at,ends_at,expires_at)<now()-interval '90 days'");
+  // Done, seen, and nothing more to come.
+  await db.query("DELETE FROM jobs WHERE next_at IS NULL AND state<>'asleep' AND unread=0 AND coalesce(last_at,created_at)<now()-interval '30 days'");
   // Without a sign-in and without a session there is no way back to an account.
   await db.query(`DELETE FROM accounts a WHERE created_at<now()-interval '1 day'
     AND NOT EXISTS (SELECT 1 FROM identities WHERE account_id=a.id) AND NOT EXISTS (SELECT 1 FROM sessions WHERE account_id=a.id)`);

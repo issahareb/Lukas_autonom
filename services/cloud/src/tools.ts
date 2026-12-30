@@ -13,7 +13,8 @@ import type OpenAI from "openai";
 import { safeFetch } from "../../../artifacts/api-server/src/lib/network-guard";
 import { webSearch } from "../../../artifacts/api-server/src/lib/web-search";
 import type { Db } from "./db";
-import type { Language } from "./texts";
+import type { Jobs } from "./jobs";
+import { clock, type Language } from "./texts";
 
 type Tool = OpenAI.Chat.Completions.ChatCompletionTool;
 const tool = (name: string, description: string, properties: Record<string, unknown>): Tool => ({
@@ -26,6 +27,20 @@ export const TOOLS: Tool[] = [
   tool("search_memory", "Search everything you remember about the person. Use it when the facts in front of you do not contain what you need.", { query: { type: "string", description: "One to five words" } }),
   tool("forget_memory", "Forget a remembered fact that is wrong or that the person wants gone.", { id: { type: "integer" } }),
 ];
+
+/** Only in a conversation of a plan with planned jobs. A job cannot plan jobs. */
+export const JOB_TOOLS: Tool[] = [
+  tool("plan_job", "Plan work that you do on your own at a fixed time, also while the app is closed. The result waits in a conversation of its own. At most once a day per job.", {
+    title: { type: "string", description: "Two to five words" },
+    instruction: { type: "string", description: "The whole task in the person's language, understandable without this conversation: what, about what, how long the result should be" },
+    time: { type: "string", description: "24-hour clock of the person, for example 07:30" },
+    days: { type: "array", items: { type: "integer" }, description: "1 = Monday to 7 = Sunday. Empty for a single time" },
+    date: { type: "string", description: "YYYY-MM-DD for a single time, otherwise empty" },
+  }),
+  tool("list_jobs", "List the planned jobs with their numbers and next times.", {}),
+  tool("delete_job", "Delete a planned job that the person no longer wants.", { id: { type: "integer" } }),
+];
+const PLANNING = /auftr[aä]g|erinner|jede[nrs]?\s|t[aä]glich|w[oö]chentlich|werktag|wochenend|morgen|abends|mittags|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|\buhr\b|l[oö]sch|every|daily|weekly|weekday|remind|schedul|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\bjobs?\b|delete|\bo'?clock\b|\d\s?[ap]m\b/i;
 
 export const MAX_FACTS = 500;
 const PAGE_BYTES = 2_000_000, PAGE_CHARS = 14_000;
@@ -134,7 +149,7 @@ export class Toolbox {
   private readonly known = new Set<string>();
   /** `foreign`: something from outside is already in front of the model, for example an attached document. */
   constructor(private readonly db: Db, private readonly account: string, private readonly message: string, private readonly web: Outside, private readonly language: Language,
-              private foreign = false) { this.learn(message); }
+              private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }) { this.learn(message); }
 
   private learn(text: string, links: string[] = []) {
     for (const address of [...(text.match(ADDRESS) ?? []), ...links]) { const url = normal(address); if (url) this.known.add(url); }
@@ -181,11 +196,26 @@ export class Toolbox {
           const gone = await this.db.query("DELETE FROM facts WHERE account_id=$1 AND id=$2", [this.account, Number.isSafeInteger(args?.id) ? args!.id : 0]);
           return gone.rowCount ? { ok: true, text: this.say("Vergessen.", "Forgotten.") } : { ok: false, text: "No such fact." };
         }
+        case "plan_job": case "list_jobs": case "delete_job": return await this.job(name, args, value);
         default: return { ok: false, text: "Unknown tool" };
       }
     } catch (error) {
       signal.throwIfAborted();
       return { ok: false, text: "Failed: " + (error instanceof Error ? error.message : "unknown").slice(0, 300) };
     }
+  }
+
+  private async job(name: string, args: Record<string, unknown> | undefined, value: (key: string) => string): Promise<ToolResult> {
+    if (!this.planned) return { ok: false, text: "Unknown tool" };
+    const { jobs, zone, most } = this.planned;
+    if (name === "list_jobs") {
+      const all = await jobs.list(this.account);
+      return { ok: true, text: all.map((job) => `- [${job.id}] ${job.title}: ${job.nextAt ? "next " + clock(job.nextAt, this.language, zone) : "no further run"}${job.state ? ` (last time: ${job.state})` : ""}\n  ${job.instruction.slice(0, 300)}`).join("\n") || "No planned jobs." };
+    }
+    // A page must not be able to keep Lukas busy every day, or to end what the person planned.
+    if (this.foreign && !PLANNING.test(this.message)) return { ok: false, text: "After reading foreign content only on request. Ask the person first." };
+    if (name === "delete_job") return await jobs.remove(this.account, Number.isSafeInteger(args?.id) ? Number(args!.id) : 0) ? { ok: true, text: this.say("Gelöscht.", "Deleted.") } : { ok: false, text: "No such job." };
+    const made = await jobs.add(this.account, this.language, zone, most, { title: value("title"), instruction: value("instruction"), time: value("time"), date: value("date"), days: args?.days });
+    return typeof made === "string" ? { ok: false, text: made } : { ok: true, text: this.say(`Geplant (Nummer ${made.id}). Das nächste Mal: ${clock(made.next, "de", zone)} Uhr.`, `Planned (number ${made.id}). Next time: ${clock(made.next, "en", zone)}.`) };
   }
 }
