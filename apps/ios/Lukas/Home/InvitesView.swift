@@ -26,8 +26,8 @@ struct InvitesView: View {
                 }
                 if let problem { ProblemNote(text: problem).listRowInsets(EdgeInsets()) }
             } footer: {
-                Text(t("Whoever has the code gets a new, empty Lukas with Pro for 7 days. They see nothing of yours. A code works once and has to be used within two weeks.",
-                       "Wer den Code hat, bekommt für 7 Tage einen neuen, leeren Lukas mit Pro. Von dir ist darin nichts zu sehen. Ein Code gilt einmal und muss innerhalb von zwei Wochen benutzt werden."))
+                Text(t("Whoever has the code gets a new, empty Lukas with Pro for 30 days. They see nothing of yours. A code works once and has to be used within two weeks.",
+                       "Wer den Code hat, bekommt für 30 Tage einen neuen, leeren Lukas mit Pro. Von dir ist darin nichts zu sehen. Ein Code gilt einmal und muss innerhalb von zwei Wochen benutzt werden."))
             }
             .listRowBackground(Color.sunken)
             if !invites.isEmpty {
@@ -48,7 +48,7 @@ struct InvitesView: View {
             Text(made.code).font(.system(.title3, design: .monospaced, weight: .bold)).multilineTextAlignment(.center).textSelection(.enabled).privacySensitive().accessibilityIdentifier("invite-code")
             Text(t("Send it now. This code is not shown again.", "Schick ihn jetzt weiter. Dieser Code wird nicht noch einmal angezeigt.")).font(.footnote).multilineTextAlignment(.center)
             HStack(spacing: 10) {
-                ShareLink(item: letter(made.code)) { Label(t("Share", "Teilen"), systemImage: "square.and.arrow.up") }.buttonStyle(.action)
+                ShareLink(item: letter(made.code, days: made.invite.days)) { Label(t("Share", "Teilen"), systemImage: "square.and.arrow.up") }.buttonStyle(.action)
                 Button { copy(made.code) } label: { Label(hasCopied ? t("Copied", "Kopiert") : t("Copy", "Kopieren"), systemImage: hasCopied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace)) }.buttonStyle(.quiet)
             }
             Button(t("Done", "Fertig")) { fresh = nil; hasCopied = false; note = "" }.font(.subheadline.weight(.semibold)).frame(minHeight: 44).accessibilityIdentifier("invite-done")
@@ -58,9 +58,9 @@ struct InvitesView: View {
         .foregroundStyle(.onStage).padding(20).frame(maxWidth: .infinity).background(Color.stage)
     }
 
-    private func letter(_ code: String) -> String {
-        t("I invite you to try L.U.K.A.S. for 7 days. Open the app, tap “I have an invitation” and enter this code:\n\n\(code)\n\nIt works once.",
-          "Ich lade dich ein, L.U.K.A.S. 7 Tage lang auszuprobieren. Öffne die App, tippe auf „Ich habe eine Einladung“ und gib diesen Code ein:\n\n\(code)\n\nEr gilt einmal.")
+    private func letter(_ code: String, days: Int) -> String {
+        t("I invite you to try L.U.K.A.S. for \(days) days. Open the app, tap “I have an invitation” and enter this code:\n\n\(code)\n\nIt works once.",
+          "Ich lade dich ein, L.U.K.A.S. \(days) Tage lang auszuprobieren. Öffne die App, tippe auf „Ich habe eine Einladung“ und gib diesen Code ein:\n\n\(code)\n\nEr gilt einmal.")
     }
 
     /// A secret: it stays on this phone and leaves the clipboard after ten minutes.

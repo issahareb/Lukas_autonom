@@ -21,7 +21,7 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
   company. He reads the company's website and takes over what ChatGPT, Claude or Gemini already knew,
   and remembers only what you confirm. See [Lukas with an account](services/cloud/README.md).
 - **Invitations** for Lukas with an account: a protected code opens a new, empty Lukas with Pro for
-  seven days.
+  30 days.
 - **A few questions without an account** in Lukas with accounts, once per device. The conversation goes on
   after signing in.
 - **Premium models in Pro and Max** for demanding tasks. Free now has a daily and a weekly share.

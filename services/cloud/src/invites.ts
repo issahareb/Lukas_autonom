@@ -50,7 +50,7 @@ export class Invites {
   async create(input: { note?: unknown; plan?: unknown; days?: unknown }): Promise<{ code: string; invite: Invite } | undefined> {
     const note = (typeof input.note === "string" ? input.note.replace(/\p{C}/gu, " ").trim() : "").slice(0, 60);
     const plan = isPlan(input.plan) && input.plan !== "free" ? input.plan : "pro";
-    const days = Number.isInteger(input.days) ? Math.min(31, Math.max(1, input.days as number)) : 7, code = newCode();
+    const days = Number.isInteger(input.days) ? Math.min(31, Math.max(1, input.days as number)) : 30, code = newCode();
     return inTransaction(this.pool, async (client) => {
       // Two taps at the same moment must not slip past the limit together.
       await client.query("SELECT pg_advisory_xact_lock(726513902)");

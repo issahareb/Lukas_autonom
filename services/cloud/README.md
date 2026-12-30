@@ -84,7 +84,7 @@ reach of its token. Create a project token for that environment and set `LUKAS_C
 ## Invitations
 
 Accounts named in `LUKAS_CLOUD_OWNERS` can invite people in the app. A code opens a new, empty Lukas with
-Pro for 7 days; nothing of the owner's is visible there. Codes cannot be collected: each has 100 random
+Pro for 30 days; nothing of the owner's is visible there. Codes cannot be collected: each has 100 random
 bits, only its digest is stored, the owner sees it once, it works once and for two weeks at most, tries are
 limited, and every wrong code gets the same answer. The owner can end an invitation at any time.
 

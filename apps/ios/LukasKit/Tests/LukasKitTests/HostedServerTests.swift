@@ -123,7 +123,7 @@ struct HostedServer {
         let owner = try service(try await signIn("chef@example.com").token)
         #expect(try await owner.account().owner == true)
         let made = try await owner.invite(note: "Mara")
-        #expect(made.invite.state == .open && made.invite.note == "Mara" && made.invite.days == 7)
+        #expect(made.invite.state == .open && made.invite.note == "Mara" && made.invite.days == 30)
 
         guard case .signedIn(let token, true) = try await service().signIn(invite: made.code) else { throw LukasError.notLukas }
         let friend = try service(token), account = try await friend.account()

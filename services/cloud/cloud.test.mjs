@@ -872,7 +872,7 @@ test("an invitation: only the owner makes one, it works once, and nobody can rea
 
   const { code, invite: made } = await invite(owner);
   assert.match(code, /^LUKAS(?:-[0-9A-HJKMNP-TV-Z]{5}){4}$/);
-  assert.deepEqual([made.note, made.plan, made.days, made.state], ["Mara", "pro", 7, "open"]);
+  assert.deepEqual([made.note, made.plan, made.days, made.state], ["Mara", "pro", 30, "open"]);
   const everything = JSON.stringify([(await owner.get("/cloud/invites")).data, (await pool.query("SELECT * FROM invites")).rows]);
   for (const part of [code, code.slice(6), code.slice(6).replaceAll("-", "")]) assert.ok(!everything.includes(part), "neither the list nor the database knows the code");
 
@@ -885,7 +885,7 @@ test("an invitation: only the owner makes one, it works once, and nobody can rea
 
   const friend = phone(tries.find((one) => one.status === 200).data.token), { data: account } = await friend.get("/cloud/account");
   assert.deepEqual([account.plan, account.invited, account.met, account.owner, account.signIn, account.name], ["pro", true, false, false, [], ""]);
-  assert.ok(Math.abs(new Date(account.until) - Date.now() - 7 * DAY) < 60_000);
+  assert.ok(Math.abs(new Date(account.until) - Date.now() - 30 * DAY) < 60_000);
   assert.deepEqual((await friend.get("/cloud/facts")).data, [], "a new, empty Lukas");
   assert.deepEqual((await friend.get("/anthropic/conversations")).data, []);
   assert.equal((await owner.get("/cloud/invites")).data[0].state, "active");
@@ -1160,7 +1160,7 @@ test("one payment is one month: not two after a new account, a larger plan or a 
   assert.equal((await left(again)).strong, 17_000_000 - 3_150_000 - 500 * 5_000 - 1_000_000);
 
   // Seven days are a part of a month, and whoever pays after them gets a whole one.
-  const owner = await signIn("chef@example.com"), { code } = await invite(owner), friend = await signIn("sieben@example.com");
+  const owner = await signIn("chef@example.com"), { code } = await invite(owner, { days: 7 }), friend = await signIn("sieben@example.com");
   await friend.ask("POST", "/cloud/invite", { code });
   await friend.talk(await friend.chat(), "Hallo");
   assert.ok(Math.abs((await left(friend)).strong - 4_900_000 * 0.35) < 1);
@@ -1169,7 +1169,7 @@ test("one payment is one month: not two after a new account, a larger plan or a 
   assert.equal((await left(friend)).strong, 4_900_000);
 
   // Two accounts with an invitation become one. What both have cost counts.
-  const enter = async () => phone((await phone().ask("POST", "/cloud/sign-in/invite", { code: (await invite(owner)).code })).data.token);
+  const enter = async () => phone((await phone().ask("POST", "/cloud/sign-in/invite", { code: (await invite(owner, { days: 7 })).code })).data.token);
   const first = await enter(), second = await enter();
   for (const one of [first, second]) { one.id = (await one.get("/cloud/account")).data.id; await one.talk(await one.chat(), "Hallo"); await spend(one, 500_000, "strong"); }
   for (const one of [first, second]) {
