@@ -93,6 +93,18 @@ public final class HTTPLukas: LukasService {
     private func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T { try await line.get(path, query: query) }
     private func decoded<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T { try ServerLine.decoded(type, data) }
 
+    /// A personal server stores reviewed facts as external memories with their source.
+    public func importMemories(_ draft: MemoryDraft, from source: OtherAI) async throws -> Int {
+        let entries = draft.selection.map { ["inhalt": $0, "kategorie": "personal"] }
+        guard !entries.isEmpty else { return 0 }
+        let provider = source.name?.lowercased() ?? "sonstige"
+        struct Reply: Decodable { let gespeichert: Int }
+        let data = try await call("POST", "/lukas/erinnerungen/import", body: ["eintraege": entries, "anbieter": provider])
+        let saved = try decoded(Reply.self, data).gespeichert
+        guard (0...entries.count).contains(saved) else { throw LukasError.notLukas }
+        return saved
+    }
+
     // MARK: State
 
     public func status() async throws -> LukasStatus { try await get("/lukas/status") }

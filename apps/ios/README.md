@@ -16,6 +16,20 @@ A demo with invented data works without either.
 | `LukasUITests/` | Walks through the demo, a connection to a real server and an account from sign-in to deletion |
 | `store/` | Texts, privacy answers and the checklist for the App Store |
 
+## Import memories after setup
+
+Open **Settings → Your data → Import memories** (**Einstellungen → Deine Daten → Erinnerungen importieren**).
+Choose ChatGPT, Claude, Gemini or another AI. Copy the question, send it in the other app,
+then paste its answer or open a UTF-8 text or Markdown file. Use one fact per line.
+Review up to 300 entries at a time (120 KB per batch, 300 UTF-16 units per entry).
+The preview runs on the phone without a model call. No entries are selected initially.
+Remove secrets and instructions before saving. Later conversations can share saved entries
+with the selected model.
+
+The connected server receives only the selected lines and, on a personal server, the source label.
+Cloud accounts skip existing matches. On personal servers, avoid reimporting old lists.
+The introduction, profile and existing conversations stay as they are.
+
 ## Build
 
 Open `Lukas.xcodeproj` in Xcode 26 or newer, choose your team under *Signing & Capabilities*

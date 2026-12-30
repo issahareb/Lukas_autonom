@@ -187,6 +187,18 @@ struct HostedServer {
         #expect(known.name == "Mara" && known.met == true)
         #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Ich mag kurze Antworten."])
 
+        // A later import is independent of the introduction. Only explicitly chosen lines arrive.
+        var draft = try MemoryDraft("Mara mag Tee.\nMara mag Kaffee.\nIch mag kurze Antworten.")
+        draft.choose(0, true)
+        draft.choose(2, true)
+        #expect(try await friend.importMemories(draft) == 1)
+        #expect(try await friend.importMemories(draft) == 0)
+        #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Ich mag kurze Antworten.", "Mara mag Tee."])
+        #expect(try await friend.account().met == true)
+        #expect(try await owner.facts().allSatisfy { $0.text != "Mara mag Tee." })
+        let added = try #require(try await friend.facts().first { $0.text == "Mara mag Tee." })
+        try await friend.forget(fact: added.id)
+
         // Work at a fixed time is planned in the chat and ends with one tap.
         let chat = ChatModel(service: HTTPLukas(address: friend.address, code: token, language: "de", zone: .current), language: "de")
         chat.draft = "Such mir jeden Morgen die Nachrichten"

@@ -33,6 +33,7 @@ struct SettingsView: View {
                         }
                         Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
                     } else if !app.isDemo {
+                        Section(t("Your data", "Deine Daten")) { MemoryImportLink() }
                         Section {
                             Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
                             Toggle(t("Face ID before sensitive approvals", "Face ID vor heiklen Freigaben"), isOn: $app.confirmsWithFaceID)
