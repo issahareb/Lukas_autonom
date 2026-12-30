@@ -85,8 +85,26 @@ export class Computers {
   async run(account: string, command: string, order: Order): Promise<Ran & { micros: number; /** What was done since the disk was last kept is gone. */ lost: boolean }> {
     order.signal?.throwIfAborted();
     const machine = await this.machine(account, order.seconds);
-    const ran = await machine.run(`(${command}\n); code=$?; ${METER}; exit $code`, order);
-    return { ...ran, micros: await this.cost(account, machine.id, ran.err), lost: this.broken.delete(account) };
+    const lease = randomUUID();
+    const held = await this.pool.query(
+      `INSERT INTO computer_work(id,account_id,machine,expires_at)
+       SELECT $1,account_id,machine,now()+make_interval(secs=>$4) FROM computers
+       WHERE account_id=$2 AND machine=$3 AND (closing_until IS NULL OR closing_until<now()) FOR UPDATE`,
+      [lease, account, machine.id, order.seconds + IDLE]);
+    if (!held.rowCount) throw Error("The computer changed before the command started");
+    try {
+      order.signal?.throwIfAborted();
+      const ran = await machine.run(`(${command}\n); code=$?; ${METER}; exit $code`, order);
+      // A timeout may truncate stderr. Read the cumulative counters without repeating the command.
+      const reading = meter(ran.err) ? ran.err : await machine.run(METER, { seconds: 10 }).then(r => r.err, () => "");
+      return { ...ran, micros: await this.cost(account, machine.id, reading), lost: this.broken.delete(account) };
+    } finally {
+      // Only a completed operation starts the idle countdown. Other leases still protect their work.
+      await this.pool.query(
+        `WITH finished AS (DELETE FROM computer_work WHERE id=$1 RETURNING account_id,machine)
+         UPDATE computers c SET idle_at=now()+make_interval(secs=>$2) FROM finished f
+         WHERE c.account_id=f.account_id AND c.machine=f.machine`, [lease, IDLE]);
+    }
   }
   async info(account: string): Promise<{ since: Date; running: boolean } | null> {
     const { rows: [row] } = await this.pool.query<{ since: Date; running: boolean }>("SELECT created_at AS since, machine IS NOT NULL AS running FROM computers WHERE account_id=$1", [account]);
@@ -106,8 +124,9 @@ export class Computers {
   private async open(account: string, seconds: number): Promise<Machine> {
     for (let i = 0; i < this.tries; i++) {
       const { rows: [kept] } = await this.pool.query<Kept>(
-        `INSERT INTO computers(account_id,name,idle_at) VALUES($1,$2,now()+make_interval(secs=>$3)) ON CONFLICT(account_id) DO UPDATE SET idle_at=greatest(computers.idle_at,EXCLUDED.idle_at)
-         RETURNING name, machine, saved, coalesce(closing_until>now(),false) AS closing`, [account, "lukas-" + randomUUID(), seconds + IDLE]);
+        `INSERT INTO computers(account_id,name,idle_at) VALUES($1,$2,now()+make_interval(secs=>$3)) ON CONFLICT(account_id) DO UPDATE
+         SET idle_at=CASE WHEN computers.closing_until IS NULL THEN greatest(computers.idle_at,EXCLUDED.idle_at) ELSE computers.idle_at END
+         RETURNING name, machine, saved, closing_until IS NOT NULL AS closing`, [account, "lukas-" + randomUUID(), seconds + IDLE]);
       // It is just being put away. Then it starts again from the kept disk.
       if (kept.closing) { await new Promise((done) => setTimeout(done, 1000)); continue; }
       const running = kept.machine && await this.machines.find(kept.machine);
@@ -124,7 +143,11 @@ export class Computers {
 
   private async cost(account: string, machine: string, text: string): Promise<number> {
     const now = meter(text);
-    if (!now) return 0;
+    if (!now) {
+      // Never move the meter forward on missing data. The next valid sample includes the gap.
+      logger.warn({ machine }, "Computer usage unavailable pending the next cumulative sample");
+      return 0;
+    }
     const { rows: [before] } = await this.pool.query<{ up: number; cpu: number }>(
       `UPDATE computers c SET up=greatest(c.up,$3), cpu=greatest(c.cpu,$4) FROM (SELECT up, cpu FROM computers WHERE account_id=$1 FOR UPDATE) o
        WHERE c.account_id=$1 AND c.machine=$2 RETURNING o.up, o.cpu`, [account, machine, now.up, now.cpu]);
@@ -133,9 +156,12 @@ export class Computers {
 
   /** Puts away what nobody uses, and clears what belongs to nobody. Several instances can do this at once. */
   async tick(): Promise<void> {
+    await this.pool.query("DELETE FROM computer_work WHERE expires_at<now()");
     const { rows: idle } = await this.pool.query<{ account: string; name: string; machine: string }>(
       `UPDATE computers SET closing_until=now()+interval '5 minutes' WHERE account_id IN (
-         SELECT account_id FROM computers WHERE machine IS NOT NULL AND idle_at<now() AND (closing_until IS NULL OR closing_until<now()) ORDER BY idle_at LIMIT 10 FOR UPDATE SKIP LOCKED)
+         SELECT account_id FROM computers c WHERE machine IS NOT NULL AND idle_at<now() AND (closing_until IS NULL OR closing_until<now())
+         AND NOT EXISTS (SELECT 1 FROM computer_work w WHERE w.account_id=c.account_id AND w.machine=c.machine AND w.expires_at>now())
+         ORDER BY idle_at LIMIT 10 FOR UPDATE SKIP LOCKED)
        RETURNING account_id AS account, name, machine`);
     // Half a year without use. Whoever comes back gets an empty one.
     await this.pool.query("DELETE FROM computers WHERE machine IS NULL AND idle_at<now()-interval '180 days'");
@@ -151,8 +177,13 @@ export class Computers {
       if (micros) await charge(this.pool, account, (await planOf(this.pool, account, this.grants)).plan.name, { model: "computer", pot: "strong", micros, paid: true, input: 0, cached: 0, output: 0 });
       await running.save(name);
     }
-    const kept = await this.pool.query("UPDATE computers SET machine=NULL, closing_until=NULL, saved=saved OR $3 WHERE account_id=$1 AND machine=$2", [account, machine, !!running]);
-    await running?.end();
+    // Keep the machine ID until Railway confirms destruction. A failed stop is retried
+    // after the closing lease, even if this process has been replaced in the meantime.
+    if (running) {
+      await this.pool.query("UPDATE computers SET saved=true WHERE account_id=$1 AND machine=$2", [account, machine]);
+      await running.end();
+    }
+    const kept = await this.pool.query("UPDATE computers SET machine=NULL, closing_until=NULL WHERE account_id=$1 AND machine=$2", [account, machine]);
     // The account was deleted in the meantime, so the disk that was just kept must go as well.
     if (!kept.rowCount) await this.pool.query("INSERT INTO computer_waste(name) VALUES($1)", [name]);
   }

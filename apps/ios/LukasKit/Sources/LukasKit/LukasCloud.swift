@@ -95,11 +95,16 @@ public final class LukasCloud: Sendable {
         public var website = ""
         public init() {}
     }
+    public enum InvitePlan: String, Codable, Sendable, CaseIterable {
+        case pro, max
+        public var title: String { self == .max ? "Max" : "Pro" }
+    }
     public struct Invite: Decodable, Equatable, Identifiable, Sendable {
         public enum State: String, Decodable, Sendable { case open, active, ended }
         public var id: Int
         public var note: String
         public var days: Int
+        public var plan: InvitePlan?
         public var state: State
         /// Open: until then it can be used. Active: until then the plan runs.
         public var until: Date?
@@ -272,7 +277,9 @@ public final class LukasCloud: Sendable {
     // MARK: Invitations, only for the owner
 
     public func invites() async throws -> [Invite] { try await line.get("/cloud/invites") }
-    public func invite(note: String) async throws -> NewInvite { try ServerLine.decoded(NewInvite.self, await line.call("POST", "/cloud/invites", body: ["note": note])) }
+    public func invite(note: String, plan: InvitePlan = .pro) async throws -> NewInvite {
+        try ServerLine.decoded(NewInvite.self, await line.call("POST", "/cloud/invites", body: ["note": note, "plan": plan.rawValue]))
+    }
     public func end(invite: Int) async throws { _ = try await line.call("DELETE", "/cloud/invites/\(invite)") }
 
     // MARK: News by e-mail

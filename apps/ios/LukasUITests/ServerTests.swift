@@ -64,7 +64,9 @@ final class ServerTests: XCTestCase {
         keep("22-real-lukas")
         // A page of the dashboard, signed in by the app and without its own navigation.
         open("agents", in: app)
-        XCTAssertTrue(app.webViews.staticTexts["Rechercheur"].waitForExistence(timeout: patience), "the page of the server opens in the app")
+        // The dashboard now wraps the name and purpose in one button. WebKit exposes its combined label.
+        let researcher = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Rechercheur'")).firstMatch
+        XCTAssertTrue(researcher.waitForExistence(timeout: patience), "the server's researcher must be selectable in the app")
         keep("22a-agents")
         open("settings", in: app)
         for _ in 0..<8 where !app.buttons["leave"].isHittableAtRest { app.swipeUp() }
