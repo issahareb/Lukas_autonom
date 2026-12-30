@@ -70,6 +70,20 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(isReachable(element), "\(element) cannot be reached")
     }
 
+    func testComposerRetapKeepsEditing() {
+        enterDemo()
+        let field = find(app.descendants(matching: .any)["message"].firstMatch)
+        field.tap()
+        app.typeText("123")
+        field.tap()
+        snap("composer-retap")
+        app.typeText("4")
+        // The second tap may move the caret. Only the light may restart.
+        let digits = (field.value as? String ?? "").filter { $0.isNumber }
+        XCTAssertEqual(String(digits.sorted()), "1234")
+        XCTAssertTrue(find(app.buttons["send"]).isHittable)
+    }
+
     /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
     func testFirstStart() {
         snap("40-hello")
