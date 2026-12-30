@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import DeviceCheck
 import LocalAuthentication
 import LukasKit
 import Observation
@@ -75,6 +76,7 @@ final class AppState {
     var confirmsWithFaceID = true { didSet { defaults.set(confirmsWithFaceID, forKey: "confirm") } }
     var reminds = false { didSet { defaults.set(reminds, forKey: "remind") } }
 
+    @ObservationIgnored private var guest: Candidate?
     @ObservationIgnored private let defaults = UserDefaults.standard
     /// Face ID itself sends the app into the background for a moment. It must not ask in a circle.
     @ObservationIgnored private var asksToUnlock = true
@@ -122,9 +124,36 @@ final class AppState {
         return Candidate(address: address, code: token, service: service, providers: try await providers, account: try await account)
     }
 
+    /// A few questions without signing in. The server gives them out once per device.
+    func openAsGuest() async throws -> Candidate {
+        if let guest { return guest }
+        guard let address = Self.hosted, let device = await Self.deviceToken(),
+              case .signedIn(let token, _) = try await LukasCloud(address: address, language: AppLanguage.code).signIn(device: device) else { throw LukasError.notLukas }
+        let candidate = try await check(session: token)
+        guest = candidate
+        return candidate
+    }
+    /// Says that this is a genuine device with this app, and nothing about the person.
+    private static func deviceToken() async -> Data? {
+        #if DEBUG
+        // The simulator has none.
+        if let sample = UserDefaults.standard.string(forKey: "LukasDevice") { return Data(sample.utf8) }
+        #endif
+        return try? await DCDevice.current.generateToken()
+    }
+    /// Whether the welcome page offers it.
+    var takesGuests: Bool {
+        guard offer?.signIn.guest ?? 0 > 0 else { return false }
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "LukasDevice") != nil { return true }
+        #endif
+        return DCDevice.current.isSupported
+    }
+
     /// The user looked at the conditions and did not agree. The session ends on the server too.
     func refuse(_ candidate: Candidate) {
-        guard candidate.account != nil else { return }
+        // The questions of this device are not given out again, so they wait for a second thought.
+        guard let account = candidate.account, account.guest == nil else { return }
         Task { try? await LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code).signOut() }
     }
 
@@ -143,10 +172,16 @@ final class AppState {
         // Another server has other models.
         choice = ModelChoice()
         providers = candidate.providers
-        let isNew = candidate.account?.met == false, isOnStage = service == nil, before = cloud
+        // A guest came to ask something. They introduce themselves when they sign in.
+        let isNew = candidate.account?.met == false && candidate.account?.guest == nil, isOnStage = service == nil, before = cloud
+        // Whoever signs in after their first questions goes on in the same conversation.
+        let talk = account?.isLoose == true ? chat?.conversationId : nil, draft = chat?.draft ?? ""
+        guest = nil
         if isNew && isOnStage { isMeeting = true }
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
         account = candidate.account
+        if let talk { open(talk) }
+        if !isOnStage { chat?.draft = draft }
         if isNew && !isOnStage {
             // The sheet of the sign-in goes first.
             Task { try? await Task.sleep(for: .seconds(0.9)); if account?.met == false { isMeeting = true } }

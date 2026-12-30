@@ -14,7 +14,7 @@ import { createServer } from "node:http";
 import { createServer as createSocket } from "node:net";
 import { createInterface } from "node:readline";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,9 @@ const model = createServer((request, response) => {
   let raw = "";
   request.on("data", (piece) => { raw += piece; });
   request.on("end", async () => {
+    // Apple's device check: every device is new here.
+    if (request.url.startsWith("/v1/query_two_bits")) return response.end("Failed to find bit state");
+    if (request.url.startsWith("/v1/update_two_bits")) return response.end();
     if (request.url.endsWith("/models")) {
       return response.setHeader("content-type", "application/json").end(JSON.stringify({ object: "list", data: [{ id: "test-model", object: "model", max_model_len: 32768 }] }));
     }
@@ -95,7 +98,9 @@ const server = spawn(process.execPath, hosted ? ["services/cloud/dist/server.mjs
   cwd: root,
   env: hosted
     ? { ...basics, DATABASE_URL: database.url, LUKAS_CLOUD_APP: "digital.hareb.lukas", LUKAS_FAST_SERVERS: models,
-        LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>", LUKAS_CLOUD_OWNERS: "chef@example.com" }
+        LUKAS_CLOUD_SMTP_URL: `smtp://127.0.0.1:${mails.address().port}`, LUKAS_CLOUD_MAIL_FROM: "L.U.K.A.S. <test@example.com>", LUKAS_CLOUD_OWNERS: "chef@example.com",
+        LUKAS_CLOUD_APPLE_TEAM: "TEST", LUKAS_CLOUD_APPLE_KEY_ID: "TEST", LUKAS_CLOUD_APPLE_KEY: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" }),
+        LUKAS_CLOUD_GUEST_QUESTIONS: "2", LUKAS_CLOUD_DEVICECHECK_URL: models.replace(/\/v1$/, "") }
     : { ...basics, LUKAS_PGLITE_DIR: join(folder, "pg"), LUKAS_API_TOKEN: code, LUKAS_LOCAL_BASE_URL: models, LUKAS_LOCAL_MODEL: "test-model",
         NODE_OPTIONS: `--import=${new URL("./trace-message.mjs", import.meta.url).href}` },
   stdio: ["ignore", "pipe", "pipe"],

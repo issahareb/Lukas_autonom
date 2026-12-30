@@ -59,6 +59,7 @@ struct ConversationView: View {
                             .transition(.offset(y: 18).combined(with: .opacity))
                     }
                     if let problem = chat.problem { note(problem) }
+                    if app.account?.guest == 0, !chat.isBusy { GuestEnd().transition(.offset(y: 26).combined(with: .opacity)) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 18).padding(.top, 10).padding(.bottom, 14)
@@ -88,6 +89,7 @@ struct ConversationView: View {
         .overlay { if chat.isLoading { ProgressView() } }
         .floatingBottom(works: chat.isBusy) { Composer(chat: chat, isWriting: $isWriting, open: open) }
         .safeAreaInset(edge: .top, spacing: 0) {
+            if let left = app.account?.guest, left > 0, !app.isSignedOut { GuestNote(left: left) }
             if app.isSignedOut {
                 ProblemNote(text: app.isHosted ? t("You are signed out. Sign in again to keep going.", "Du bist abgemeldet. Melde dich neu an, um weiterzumachen.")
                             : t("Your access code no longer works. Connect again to keep going.", "Dein Zugangscode gilt nicht mehr. Verbinde dich neu, um weiterzumachen."),
@@ -97,6 +99,7 @@ struct ConversationView: View {
         }
         .onAppear { chat.writing.flows = !still }
         .task { await chat.load() }
+        .task(id: chat.turn == nil) { if chat.turn == nil, app.account?.guest != nil { await app.readAccount() } }
         .quickLookPreview($preview)
         .sheet(item: $reported) { ReportView(chat: chat, message: $0) }
         .alert(t("This file could not be opened.", "Diese Datei ließ sich nicht öffnen."), isPresented: $previewFailed) {}
@@ -115,6 +118,8 @@ struct ConversationView: View {
             ProblemNote(text: explain(.unauthorized), action: reconnect)
         case .couldNotLoad(let error):
             ProblemNote(text: explain(error), action: (t("Try again", "Nochmal"), { Task { await chat.load() } }))
+        case .notSent(let error) where error.isPlanLimit && app.account?.guest != nil:
+            ProblemNote(text: explain(error))
         case .notSent(let error) where error.isPlanLimit:
             ProblemNote(text: explain(error), action: largerPlan)
         case .notSent(let error):
@@ -161,6 +166,34 @@ struct DemoNote: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .background(Color.glowSoft, in: .rect(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// How many questions are left without an account. One tap leads to the sign-in.
+private struct GuestNote: View {
+    @Environment(AppState.self) private var app
+    let left: Int
+    var body: some View {
+        Button { app.isConnecting = true } label: {
+            HStack(spacing: 6) {
+                Text(left == 1 ? t("1 question left without an account", "Noch 1 Frage ohne Anmeldung") : t("\(left) questions left without an account", "Noch \(left) Fragen ohne Anmeldung")).foregroundStyle(.muted).contentTransition(.numericText(countsDown: true))
+                Text(t("Sign in", "Anmelden")).fontWeight(.semibold).foregroundStyle(.glowText)
+            }
+            .font(.footnote).frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(.plain).animation(.smooth, value: left).accessibilityIdentifier("guest-left")
+    }
+}
+
+/// The questions of a guest are used up. The conversation stays and goes on after the sign-in.
+private struct GuestEnd: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(t("Shall we go on?", "Machen wir weiter?")).font(.title3.weight(.heavy)).accessibilityAddTraits(.isHeader)
+            Text(t("Sign in, it is free. This conversation stays, and I remember what matters to you.", "Melde dich an, das kostet nichts. Dieses Gespräch bleibt, und ich merke mir, was dir wichtig ist.")).font(.subheadline).foregroundStyle(.muted)
+            SignInChoices()
+        }
+        .padding(20).cardSurface(28).accessibilityElement(children: .contain).accessibilityIdentifier("guest-end")
     }
 }
 

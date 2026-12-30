@@ -10,11 +10,13 @@ struct SignInChoices: View {
     @Environment(\.authorizationController) private var apple
     @Environment(\.webAuthenticationSession) private var browser
     @Environment(\.colorScheme) private var scheme
+    /// The way without an account stands below the others.
+    var takesGuests = false
     @State private var sheet: AccountSheet.Start?
     @State private var problem: String?
     @State private var busy: Way?
     @State private var isOffline = false
-    private enum Way { case apple, google }
+    private enum Way { case apple, google, guest }
 
     var body: some View {
         VStack(spacing: 11) {
@@ -30,6 +32,10 @@ struct SignInChoices: View {
                 if ways.email {
                     Button { problem = nil; open(.email) } label: { label(t("Continue with email", "Mit E-Mail fortfahren"), false) { Image(systemName: "envelope") } }
                         .buttonStyle(.quietWide).accessibilityIdentifier("email")
+                }
+                if takesGuests {
+                    Button { tryOut() } label: { label(t("Try it without an account", "Ohne Anmeldung ausprobieren"), busy == .guest) {} }
+                        .buttonStyle(.quietWide).accessibilityIdentifier("guest")
                 }
             } else if isOffline {
                 ProblemNote(text: t("Signing in is not possible right now. Check your connection.", "Die Anmeldung ist gerade nicht erreichbar. Prüfe deine Verbindung."), action: (t("Try again", "Nochmal"), { Task { await load() } }))
@@ -57,7 +63,7 @@ struct SignInChoices: View {
 
     /// On the welcome page everything stays on one stage. Elsewhere it is a sheet.
     private func open(_ step: AccountSheet.Step) {
-        // The conditions have been agreed to when the invitation was used.
+        // The conditions have been agreed to at the beginning.
         if case .consent(let candidate) = step, app.account?.isLoose == true { _ = app.accept(candidate); return }
         let start = AccountSheet.Start(step: step)
         if app.service == nil { app.signIn = start } else { sheet = start }
@@ -77,6 +83,15 @@ struct SignInChoices: View {
         }
     }
 
+    private func tryOut() {
+        busy = .guest
+        problem = nil
+        Task {
+            defer { busy = nil }
+            do { open(.consent(try await app.openAsGuest())) } catch { if !Self.isCancelled(error) { problem = Self.explain(error) } }
+        }
+    }
+
     private func askApple() async throws -> LukasCloud.Entry {
         let cloud = try Self.cloud(), nonce = try await cloud.nonce()
         let person = try await AppleID.ask(apple, scopes: [.fullName, .email], nonce: nonce)
@@ -93,7 +108,7 @@ struct SignInChoices: View {
     }
 
     static func cloud() throws -> LukasCloud {
-        // Whoever came by invitation keeps their Lukas: the new way in is added to it.
+        // Whoever came by invitation or as a guest keeps their Lukas: the new way in is added to it.
         if let cloud = AppState.shared.cloud, AppState.shared.account?.isLoose == true { return cloud }
         guard let address = AppState.hosted else { throw LukasError.notLukas }
         return LukasCloud(address: address, language: AppLanguage.code)

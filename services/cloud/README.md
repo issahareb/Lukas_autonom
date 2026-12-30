@@ -40,6 +40,14 @@ limited, and every wrong code gets the same answer. The owner can end an invitat
 Whoever came by invitation can add Apple, Google or an e-mail address later and keeps everything. Without
 that, the account exists only on that phone.
 
+## Without an account
+
+With `LUKAS_CLOUD_GUEST_QUESTIONS` people can ask a few questions before they sign in. Apple's
+[DeviceCheck](https://developer.apple.com/documentation/devicecheck) keeps one mark per device, "has had the
+questions". It survives a deleted app and says nothing about the person. Whoever signs in afterwards goes on in
+the same conversation. All guests together use at most half of the daily amount of the Free plan. An account
+without a sign-in and without a session is deleted, because nobody can come back to it.
+
 ## What it stores
 
 An account, the answers to the first questions, its conversations and files, what the person asked Lukas to remember, and what each model
@@ -74,6 +82,8 @@ the proxy must set that header itself. `GET /api/healthz` answers as soon as the
 | `LUKAS_CLOUD_FREE_DAILY_USD` | no | What all free accounts together may cost a day, `5`. Then own servers go on alone |
 | `LUKAS_CLOUD_GRANTS` | no | Accounts with a plan nobody pays for: `name@example.com=pro` |
 | `LUKAS_CLOUD_OWNERS` | no | E-mail addresses that may invite others: `name@example.com`. They count only once a code or a sign-in has proven them |
+| `LUKAS_CLOUD_GUEST_QUESTIONS` | no | Questions without signing in, once per device, `0` to `100`. Off by default. Needs the Apple key above, with *DeviceCheck* switched on for it |
+| `LUKAS_CLOUD_DEVICECHECK_URL` | no | For builds straight from Xcode: `https://api.development.devicecheck.apple.com`. TestFlight and the App Store use the default |
 | `LUKAS_CLOUD_PREMIUM_MODEL` | no | Models for demanding tasks of the paid plans, the first connected one answers: `anthropic:claude-opus-5-6,openai:gpt-6.3-astra` |
 | `ANTHROPIC_API_KEY` | no | For Claude models |
 | `LUKAS_CLOUD_SANDBOX` | no | `off` refuses test purchases. TestFlight and Apple's reviewers need them |

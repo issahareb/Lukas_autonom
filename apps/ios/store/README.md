@@ -90,7 +90,7 @@ or to the App Store, the following must be true.
 1. The [hosted service](../../../services/cloud/README.md) runs under an https address of its own, with
    backups and spending limits.
 2. *Certificates, Identifiers & Profiles*: *Sign in with Apple* is switched on for the App ID, and a key
-   for it exists. Google Cloud: an OAuth client of the type iOS for `digital.hareb.lukas`.
+   for it exists, with *DeviceCheck* switched on as well for the questions without an account. Google Cloud: an OAuth client of the type iOS for `digital.hareb.lukas`.
 3. *Business*: the agreement for paid apps, tax form and bank account. Join the
    [Small Business Program](https://developer.apple.com/app-store/small-business-program/) for 15 %.
 4. *Subscriptions*: one group with Max above Pro and the products `digital.hareb.lukas.pro.month`,
@@ -100,7 +100,8 @@ or to the App Store, the following must be true.
 
 **Privacy answers.** Linked to the person, for *App Functionality*, not for tracking: *Name*, *Email
 Address*, *User ID*, *Purchase History*, *Photos or Videos*, *Other User Content* and *Other Usage
-Data* (what an answer cost, for the limits). `PrivacyInfo.xcprivacy` gets the same entries. The privacy
+Data* (what an answer cost, for the limits). Apple's DeviceCheck for guests keeps one mark at Apple and
+gives the service no identifier. `PrivacyInfo.xcprivacy` gets the same entries. The privacy
 page names the operator, the place of storage, the AI providers, the search service and the mail
 provider before the first tester signs in.
 
@@ -110,6 +111,8 @@ provider before the first tester signs in.
 
 > **Account:** "Continue with email" on the first screen. Address: `<address>`, code: `<how the reviewer
 > gets it>`. This account has the plan Pro without a purchase, so that everything is reachable.
+> **Without an account:** "Try it without an account" on the first screen, a few questions per device.
+> **Invitation codes:** the entry field is switched off on the server for the public version (3.1.1).
 > **Subscriptions:** tab *Lukas* → *See all plans*. Price, duration, terms and privacy stand on that
 > page. A subscription only raises limits and opens stronger models of our own service.
 > **Delete account:** tab *Lukas* → *Delete account*. Everything goes at once, and "Sign in with Apple"

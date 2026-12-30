@@ -58,7 +58,7 @@ struct HostedServer {
 
     @Test func whatIsOnOfferNeedsNoAccount() async throws {
         let offer = try await service().offer()
-        #expect(offer.signIn.email && !offer.signIn.apple && offer.signIn.google == nil && !offer.signIn.isEmpty)
+        #expect(offer.signIn.email && offer.signIn.apple && offer.signIn.guest == 2 && offer.signIn.google == nil && !offer.signIn.isEmpty)
         #expect(offer.plans.map(\.name) == ["free", "pro", "max"])
         #expect(offer.plan(of: "digital.hareb.lukas.pro.year")?.title == "Pro")
         #expect(offer.plan(of: "something.else") == nil)
@@ -165,6 +165,36 @@ struct HostedServer {
         try await owner.end(invite: made.invite.id)
         #expect(try await service(kept).account().isFree)
         #expect(try await owner.invites().first?.state == .ended)
+    }
+
+    @Test func aGuestAsksFirstAndSignsInLater() async throws {
+        await #expect(throws: LukasError.self) { try await service().signIn(device: Data()) }
+        guard case .signedIn(let token, true) = try await service().signIn(device: Data("a device that Apple knows".utf8)) else { throw LukasError.notLukas }
+        let guest = try service(token), account = try await guest.account()
+        #expect(account.guest == 2 && account.isLoose && account.isFree && account.invited == false)
+        let chat = ChatModel(service: HTTPLukas(address: guest.address, code: token, language: "de"), language: "de")
+        for text in ["Hallo", "Und noch etwas"] {
+            chat.draft = text
+            chat.send()
+            await wait("the answer") { !chat.isBusy && chat.messages.last?.role == .assistant }
+        }
+        #expect(try await guest.account().guest == 0)
+        chat.draft = "Eine dritte Frage"
+        chat.send()
+        await wait("the refusal") { !chat.isBusy && chat.problem != nil }
+        guard case .notSent(let error)? = chat.problem else { Issue.record("sent anyway"); return }
+        #expect(error.isPlanLimit && chat.draft == "Eine dritte Frage")
+
+        var code = ""
+        try? FileManager.default.removeItem(atPath: mailbox)
+        try await guest.sendCode(to: "gerda@example.com")
+        await wait("the mail") { code = (try? String(contentsOfFile: mailbox, encoding: .utf8)) ?? ""; return code.count == 6 }
+        guard case .signedIn(let kept, _) = try await guest.signIn(email: "gerda@example.com", code: code), let id = chat.conversationId else { throw LukasError.notLukas }
+        let known = try await service(kept).account()
+        #expect(known.id == account.id && known.guest == nil && !known.isLoose)
+        let again = ChatModel(service: HTTPLukas(address: guest.address, code: kept, language: "de"), conversationId: id, language: "de")
+        await again.load()
+        #expect(again.messages.count == 4)
     }
 
     @Test func signingOutEndsTheSession() async throws {

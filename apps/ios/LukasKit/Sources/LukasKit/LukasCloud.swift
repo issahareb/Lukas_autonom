@@ -17,6 +17,8 @@ public final class LukasCloud: Sendable {
             public var email: Bool
             /// Whether somebody can invite others here. Then there is a place for a code.
             public var invite: Bool?
+            /// Questions without signing in, once per device.
+            public var guest: Int?
             public var isEmpty: Bool { !apple && google == nil && !email }
         }
         public struct Plan: Decodable, Equatable, Identifiable, Sendable {
@@ -65,7 +67,9 @@ public final class LukasCloud: Sendable {
         public var invited: Bool?
         /// May invite others.
         public var owner: Bool?
-        /// Came by invitation and has not signed in yet: the account exists only on this phone.
+        /// Questions left without signing in. nil: not a guest.
+        public var guest: Int?
+        /// Came by invitation or as a guest and has not signed in yet: the account exists only on this phone.
         public var isLoose: Bool { signIn.isEmpty }
         public var isFree: Bool { plan == "free" }
     }
@@ -131,6 +135,8 @@ public final class LukasCloud: Sendable {
 
     /// Opens a new, empty Lukas for whoever has the code.
     public func signIn(invite code: String) async throws -> Entry { try await enter("invite", ["code": code]) }
+    /// Opens a new, empty Lukas for a few questions. `device` is what Apple gives an app to recognise a device.
+    public func signIn(device: Data) async throws -> Entry { try await enter("guest", ["device": device.base64EncodedString()]) }
 
     private func enter(_ way: String, _ body: [String: String]) async throws -> Entry {
         var request = line.request("POST", "/cloud/sign-in/\(way)")

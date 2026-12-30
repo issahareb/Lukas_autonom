@@ -147,13 +147,47 @@ final class HostedTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["invite-friends"].firstMatch.exists, "a guest invites nobody")
     }
 
-    private func start() throws {
+    /// Somebody without an account asks their two questions, signs in and goes on in the same conversation.
+    func testAGuestAsksFirst() throws {
+        guard let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] else { throw XCTSkip("no hosted service") }
+        try start(["-LukasDevice", "a simulator that Apple knows"])
+        let tryOut = find(app.buttons["guest"])
+        keep("47-without-an-account")
+        tryOut.tap()
+        find(app.buttons["agree"]).tap()
+        let message = find(app.descendants(matching: .any)["message"].firstMatch)
+        _ = find(text("Noch 2 Fragen"))
+        message.tap()
+        message.typeText("Hallo Lukas")
+        find(app.buttons["send"]).tap()
+        _ = find(text("Noch 1 Frage"))
+        keep("48-guest")
+        message.tap()
+        message.typeText("Und noch etwas")
+        find(app.buttons["send"]).tap()
+        _ = find(text("Machen wir weiter"))
+        keep("49-guest-end")
+        reach(app.buttons["email"])
+        app.buttons["email"].tap()
+        let address = find(app.textFields["email-address"])
+        address.tap()
+        address.typeText("gast@example.com\n")
+        let field = find(app.textFields["email-code"])
+        field.tap()
+        field.typeText(code(in: mailbox))
+        find(app.buttons["meet-later"]).tap()
+        _ = find(text("Und noch etwas"))
+        XCTAssertFalse(text("Machen wir weiter").exists)
+        keep("50-same-conversation")
+    }
+
+    private func start(_ more: [String] = []) throws {
         guard let cloud = ProcessInfo.processInfo.environment["LUKAS_TEST_CLOUD"] else { throw XCTSkip("no hosted service") }
         continueAfterFailure = false
         // One long way on a slow machine.
         executionTimeAllowance = 1500
         app = XCUIApplication()
-        app.launchArguments = ["-LukasStartFresh", "-LukasCloud", cloud, "-LukasSamplePrices", "-LukasPaste", "Anna backt gern Brot.|Anna mag Kaffee.", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
+        app.launchArguments = ["-LukasStartFresh", "-LukasCloud", cloud, "-LukasSamplePrices", "-LukasPaste", "Anna backt gern Brot.|Anna mag Kaffee.", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"] + more
         app.launch()
     }
 

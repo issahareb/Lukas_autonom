@@ -66,5 +66,11 @@ amount, so that nobody can occupy them alone.
 A flood of new accounts is the real risk. `LUKAS_CLOUD_FREE_DAILY_USD` therefore limits what all free
 accounts together may cost a day.
 
+## Without an account
+
+A guest has a number of questions, 10 is a good start, on the models and limits of Free. At 0.25 to 0.57 US
+cents a question that is 2.5 to 5.7 US cents per device, once. All guests together may use half of the daily
+amount of the free accounts, so people with an account never go short because of them.
+
 Changing a limit means changing one line in `plans.ts`. Changing a price happens in App Store Connect,
 not here.

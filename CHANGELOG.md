@@ -16,6 +16,8 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
   and remembers only what you confirm. See [Lukas with an account](services/cloud/README.md).
 - **Invitations** for Lukas with an account: a protected code opens a new, empty Lukas with Pro for
   seven days.
+- **A few questions without an account** in Lukas with accounts, once per device. The conversation goes on
+  after signing in.
 - **Premium models in Pro and Max** for demanding tasks. Free now has a daily and a weekly share.
 - **Dependable web search with the key you already have.** With an OpenAI or a Claude key Lukas
   uses the search of that provider, about 0.01 USD per search plus tokens. `LUKAS_PROVIDER_SEARCH=off`
