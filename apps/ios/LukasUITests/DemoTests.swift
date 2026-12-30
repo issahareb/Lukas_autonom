@@ -44,9 +44,15 @@ final class DemoTests: XCTestCase {
         find(app.buttons["send"]).tap()
     }
 
+    /// A finger reaches it: on the screen and not behind the floating bar.
+    private func isReachable(_ element: XCUIElement) -> Bool {
+        let bar = app.buttons["tab-inbox"]
+        return element.isHittable && (!bar.exists || element.frame.maxY <= bar.frame.minY)
+    }
+
     private func scrollTo(_ element: XCUIElement) {
-        for _ in 0..<8 where !element.isHittable { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(element.isHittable, "\(element) cannot be reached")
+        for _ in 0..<8 where !isReachable(element) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(isReachable(element), "\(element) cannot be reached")
     }
 
     func testAnswerWithSourcesAndTable() {
@@ -95,6 +101,7 @@ final class DemoTests: XCTestCase {
         question.tap()
         keep("10-notice-question")
         let suggestion = find(app.buttons[t("What should I do now?", "Was soll ich jetzt tun?")])
+        XCTAssertTrue(isReachable(suggestion), "every choice is visible without scrolling")
         suggestion.tap()
         _ = find(app.buttons[t("Copy answer", "Antwort kopieren")].firstMatch, 30)
         keep("11-notice-answer")

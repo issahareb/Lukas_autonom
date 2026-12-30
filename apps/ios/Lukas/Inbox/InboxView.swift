@@ -24,7 +24,7 @@ struct InboxView: View {
 
     private func list(_ inbox: InboxModel) -> some View {
         @Bindable var inbox = inbox
-        return ScrollView {
+        return ScrollViewReader { page in ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if let error = inbox.error {
                     ProblemNote(text: error == .unauthorized ? t("The access code no longer works.", "Der Zugangscode gilt nicht mehr.") : t("Lukas cannot be reached.", "Lukas ist nicht erreichbar."),
@@ -38,11 +38,14 @@ struct InboxView: View {
                 }
                 if !inbox.openNotices.isEmpty {
                     heading(t("Notifications", "Meldungen"))
-                    ForEach(inbox.openNotices) { NoticeCard(inbox: inbox, notice: $0) }
+                    ForEach(inbox.openNotices) { notice in
+                        // The choices make the card taller. All of them move above the bar.
+                        NoticeCard(inbox: inbox, notice: notice) { withAnimation(.snappy) { page.scrollTo("notice \(notice.id)") } }.id("notice \(notice.id)")
+                    }
                 }
             }
             .padding(.horizontal, 18).padding(.bottom, 24)
-        }
+        } }
         .solidTopEdge().floatingBottom {}
         .overlay {
             if !inbox.isLoaded && inbox.error == nil { ProgressView() }
@@ -69,6 +72,7 @@ struct NoticeCard: View {
     @Environment(AppState.self) private var app
     let inbox: InboxModel
     let notice: Notice
+    let becameTaller: () -> Void
     @State private var mode: Mode?
     @State private var text = ""
     @FocusState private var isWriting: Bool
@@ -108,7 +112,10 @@ struct NoticeCard: View {
     }
 
     /// A question can also be picked, so the keyboard does not cover the choices.
-    private func open(_ new: Mode) { withAnimation(.snappy) { mode = new }; isWriting = new == .answer }
+    private func open(_ new: Mode) {
+        withAnimation(.snappy(duration: 0.25)) { mode = new } completion: { if new == .question { becameTaller() } }
+        isWriting = new == .answer
+    }
 
     private var questions: [String] {
         [t("Explain this in simple words.", "Erklär mir das in einfachen Worten."),
