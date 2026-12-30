@@ -1,0 +1,205 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.cut {
+  font-size: 0.875rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cut fieldset,
+.cut-controls {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.cut fieldset:disabled {
+  opacity: 0.55;
+}
+.cut button,
+.cut select,
+.cut-pick,
+.cut-result,
+.cut input[type="text"] {
+  min-height: 42px;
+  border-radius: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--border, #8885);
+  background: var(--muted, #8881);
+  color: inherit;
+  max-width: 100%;
+  font: inherit;
+}
+.cut button,
+.cut-pick,
+.cut-result {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  font-weight: 550;
+}
+.cut button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cut svg {
+  width: 18px;
+  height: 18px;
+}
+.cut-main {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.cut-stage {
+  background: #121314;
+  border-radius: 20px;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-width: 0;
+  place-items: center;
+  overflow: hidden;
+  color: white;
+  position: relative;
+}
+.cut-stage video {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.cut-stage canvas {
+  width: 100%;
+  height: min(40dvh, 410px);
+  object-fit: contain;
+}
+.cut-stage .cut-row {
+  width: 100%;
+  padding: 8px 12px;
+  background: #1f2123;
+}
+.cut-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cut input[type="range"] {
+  width: 100%;
+  min-height: 25px;
+  flex: 1;
+  min-width: 56px;
+  display: block;
+}
+.cut input {
+  accent-color: #7f9e30;
+}
+.cut input[type="text"] {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  font-size: 16px;
+}
+.cut .cut-track {
+  display: flex;
+  overflow: auto;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  scrollbar-width: thin;
+}
+.cut .cut-track button {
+  display: grid;
+  justify-items: start;
+  min-width: 92px;
+  flex-basis: 0;
+  background: #8993ff25;
+  border-color: #9098e1;
+}
+.cut-track button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.cut .cut-track button[aria-pressed="true"],
+.cut .cut-primary,
+.cut .cut-result {
+  background: #d6fa77;
+  color: #1b2010;
+  border-color: #93b637;
+}
+.cut-pick {
+  position: relative;
+  overflow: hidden;
+}
+.cut-pick:focus-within {
+  outline: 2px solid currentColor;
+}
+.cut-pick input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.cut .cut-result {
+  width: 100%;
+  margin-top: 8px;
+}
+.cut-empty {
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  padding: 40px 20px;
+  text-align: center;
+  border: 1px dashed #8888;
+  border-radius: 20px;
+}
+.cut-empty p {
+  max-width: 48ch;
+}
+.cut details > * {
+  display: block;
+  margin-top: 5px;
+}
+.cut summary {
+  cursor: pointer;
+}
+.cut [role="status"] {
+  padding: 12px;
+  margin-bottom: 12px;
+  background: #d6ac3020;
+  border-radius: 14px;
+}
+@media (max-width: 720px) {
+  .cut-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cut-stage canvas {
+    height: 30dvh;
+  }
+  .cut-row {
+    gap: 6px;
+  }
+  .cut-controls {
+    gap: 6px;
+  }
+  .cut button,
+  .cut-pick {
+    padding: 7px 10px;
+  }
+}
+
+.cut-stage button {
+  background: #d6fa77;
+  color: #141615;
+}
+@media (max-width: 440px) {
+  .cut fieldset > .cut-row:first-child button,
+  .cut fieldset > .cut-row:first-child select,
+  .cut-pick {
+    padding-inline: 7px;
+  }
+}

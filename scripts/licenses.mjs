@@ -57,7 +57,8 @@ export function licenseFor(name, entry, licenseText) {
   }
   if (
     entry.license === "MPL-2.0" &&
-    (id === "ical.js@2.2.1" ||
+    (id === "mediabunny@1.66.8" ||
+      id === "ical.js@2.2.1" ||
       /^lightningcss(?:-[a-z0-9-]+)?@1\.32\.0$/.test(id))
   )
     return entry.license;
@@ -249,6 +250,7 @@ export function inventory() {
       read("artifacts/lukas-ui/public/fonts/OFL-Manrope.txt"),
       third,
       "caniuse-lite: Can I use data by Alexis Deveria and contributors, packaged by caniuse-lite. https://caniuse.com/ · https://creativecommons.org/licenses/by/4.0/",
+      "Mediabunny 1.66.8 · MPL-2.0 · Unmodified source: https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz",
       "MPL sources: https://github.com/mozilla-comm/ical.js/tree/v2.2.1 and https://github.com/parcel-bundler/lightningcss/tree/v1.32.0",
       "Installed npm packages, including development tools. Each archive link identifies the packaged version.",
       ...items,

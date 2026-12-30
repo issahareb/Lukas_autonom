@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { CutButton } from "@/components/video-editor";
 import { Clapperboard, Download } from "lucide-react";
 import { useLanguage } from "@/lib/i18n";
 
-export type FilmOrigin = { by: "lukas"; kind: "motion-video"; script: string; film: string; cut: string; source: string; seconds: number };
+export type FilmOrigin = { by: "lukas"; kind: "motion-video"; script: string; film: string; cut: string; source: string; seconds: number; cuts?: number[]; format?: "9:16"|"16:9"|"1:1" };
 
 /** Only a complete credit is shown. A film without one stays an ordinary file. */
 export function filmOrigin(value: unknown): FilmOrigin | null {
@@ -23,6 +24,7 @@ export function MotionFilm({ url, filename, origin }: { url: string; filename: s
           <strong>{t("Script, animation and cut: L.U.K.A.S.")}</strong>
           <small>{t("Made by AI with {model}", { model: origin.film })} · {origin.source} · {Math.round(origin.seconds)} s</small>
         </span>
+        <CutButton film={{url,name:filename,origin}} />
         <a href={url} download={filename} aria-label={t("Download video")} title={t("Download video")}><Download size={17} aria-hidden="true" /></a>
       </figcaption>
     </figure>

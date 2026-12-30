@@ -205,7 +205,7 @@ export async function createMotionVideo(o: MotionRequest, ctx: MotionContext, to
   }
   const seconds = script.scenes.at(-1)!.end;
   const sound = await composeSound(script.sound, seconds, voices, signal);
-  const credit: AttachmentOrigin = { by: "lukas", kind: "motion-video", script: name, film: name, cut: "L.U.K.A.S.", source: new URL(start.url).hostname.replace(/^www\./, ""), seconds };
+  const credit: AttachmentOrigin = { by: "lukas", kind: "motion-video", script: name, film: name, cut: "L.U.K.A.S.", source: new URL(start.url).hostname.replace(/^www\./, ""), seconds, format: o.format, cuts: script.scenes.slice(1).map(scene => scene.start) };
   go(); progress(copy.recording(0));
   const { path, size } = await cutFilm({
     dir, width, height, fps: FPS, frames: Math.round(seconds * FPS), sound, signal, title: script.title,

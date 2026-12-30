@@ -85,6 +85,7 @@
     "zod": "^4.0.0"
   },
   "dependencies": {
+    "mediabunny": "1.66.8",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "three": "^0.180.0",

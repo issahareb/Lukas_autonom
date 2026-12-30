@@ -13,6 +13,8 @@ export type AttachmentOrigin = {
   script: string; film: string; cut: string;
   /** Host of the website the film is about. */
   source: string; seconds: number;
+  /** Scene boundaries for local editing of new films. No prompts, HTML or voice data. */
+  cuts?: number[]; format?: "9:16" | "1:1" | "16:9";
 };
 
 /*
