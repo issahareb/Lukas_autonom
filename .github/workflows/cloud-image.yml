@@ -1,0 +1,42 @@
+name: Hosted Lukas image
+
+# Build the image of the hosted Lukas, start it once and stop it again.
+on:
+  pull_request:
+    paths:
+      - services/cloud/**
+      - package-lock.json
+      - scripts/licenses.mjs
+      - .dockerignore
+      - .github/workflows/cloud-image.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, start and stop
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f services/cloud/Dockerfile -t lukas-cloud .
+          docker run -d --name cloud --network host -e PORT=8099 \
+            -e DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres \
+            -e LUKAS_CLOUD_APP=digital.hareb.lukas -e LUKAS_CLOUD_GOOGLE_CLIENT=1-a.apps.googleusercontent.com lukas-cloud
+          trap 'docker logs cloud' EXIT
+          for _ in $(seq 30); do curl -fsS http://127.0.0.1:8099/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8099/api/cloud | jq -e '.service == "lukas-cloud" and (.plans | length) == 3'
+          docker stop --time 15 cloud
+          test "$(docker inspect --format '{{.State.ExitCode}}' cloud)" = 0
