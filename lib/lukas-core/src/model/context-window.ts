@@ -100,12 +100,18 @@ export function fitLukasContext(
   return fitContextWithStats(messages, factor).messages;
 }
 
-/** Like fitLukasContext, but additionally reports how many messages have been omitted. */
+/**
+ * Like fitLukasContext, but additionally reports how many messages have been omitted. `waiting` are
+ * the characters of old tool results that will be shortened later in one go; they do not push an
+ * earlier exchange out of the window. A total limit set by the operator stays a limit.
+ */
 export function fitContextWithStats(
   messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
   factor = 1,
+  waiting = 0,
 ): { messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[]; weggelassen: number } {
-  const { grenze: limit, gesamt: totalValue } = contextLimit(messages, factor);
+  const { grenze, gesamt: totalValue } = contextLimit(messages, factor);
+  const limit = totalValue ? grenze : grenze + waiting;
   const systemMessages = messages.filter((m) => m.role === "system");
   const nonSystem = messages.filter((m) => m.role !== "system");
   const systemCost = systemMessages.reduce((sum, message) => sum + messageCost(message), 0);

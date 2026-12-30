@@ -44,6 +44,8 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
   The dashboard's own icon now shows his face too.
 - **A new app icon**: Lukas' face in ice blue on black glass, from edge to edge, in the app and the dashboard.
 - While Lukas works, slow waves of light run behind the message bar.
+- **Long tasks cost less input.** Old results are shortened together instead of one per round, and tools
+  found on the way no longer make the model read everything again.
 
 ## 0.9.0 · 2026-12-29
 
