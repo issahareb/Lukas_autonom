@@ -120,9 +120,10 @@ const machine = (id, home, born = Date.now()) => ({
     // Its clock starts with it. The one of this system has been running for hours, and somebody would pay for them.
     command = command.replaceAll("cat /proc/uptime", `echo ${((Date.now() - born) / 1000 + 1).toFixed(2)} 0.00`);
     // SETUP installs node into the guest PATH. The test runner may use a version
-    // manager, so expose its actual Node binary in the stand-in guest as well.
-    command = command.replace(":/opt/lukas/node/bin:", ":" + path.dirname(process.execPath) + ":");
-    const child = spawn("bash", ["-c", command.replaceAll("/home/lukas", home)], { signal, env: { ...process.env, PATH: shims + ":" + process.env.PATH } }), out = [];
+    // manager, so expose its actual Node binary in the stand-in guest as well. Its place is
+    // handed over as a variable: as part of the command, a space in it would change the command.
+    command = command.replace(":/opt/lukas/node/bin:", ':"$LUKAS_TEST_NODE":');
+    const child = spawn("bash", ["-c", command.replaceAll("/home/lukas", home)], { signal, env: { ...process.env, PATH: shims + ":" + process.env.PATH, LUKAS_TEST_NODE: path.dirname(process.execPath) } }), out = [];
     let err = "";
     child.stdout.on("data", (part) => out.push(part)); child.stderr.on("data", (part) => { err += part; });
     child.on("error", fail).on("close", (code) => done({ code, out: Buffer.concat(out).subarray(0, most), err, late: false }));

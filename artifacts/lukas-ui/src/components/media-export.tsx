@@ -29,6 +29,20 @@ function videoPost(page: URL) {
   return false;
 }
 
+const sites = ["twitter.com", "x.com", "instagram.com", "instagr.am", "youtu.be", "youtube.com", "youtube-nocookie.com", "tiktok.com", "vm.tiktok.com", "vt.tiktok.com", "vimeo.com"];
+const part = (text: string) => encodeURIComponent(text).replaceAll("%40", "@");
+
+// The address of the link is put together again: the site comes from the list above, everything
+// after it is encoded. So nothing typed can become another kind of address.
+export function sourceLink(link: string): string | undefined {
+  const page = new URL(link);
+  const site = sites.find((name) => name === page.hostname.replace(/^(?:www|mobile|m)\./, ""));
+  if (!site || !videoPost(page)) return undefined;
+  const place = page.pathname.split("/").map((text) => part(text)).join("/");
+  const search = [...page.searchParams].map(([name, value]) => part(name) + "=" + part(value)).join("&");
+  return "https://" + site + place + (search && "?" + search);
+}
+
 // Only the visible owner composer can start an export. Never scan messages,
 // replies, tool output or an automatically resumed approval for executable URLs.
 export function mediaSelection(
@@ -253,9 +267,7 @@ export function MediaExport({
   }
 
   const link = "url" in selection.source ? selection.source.url : undefined;
-  // The scheme is fixed here, so that nothing typed can become another kind of address.
-  const page = link ? new URL(link) : undefined;
-  const source = page && videoPost(page) ? "https://" + page.host + page.pathname + page.search : undefined;
+  const source = link ? sourceLink(link) : undefined;
   const size =
     result &&
     (result.file.size < 1048576
