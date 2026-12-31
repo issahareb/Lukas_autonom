@@ -410,7 +410,7 @@ private struct EdgeLight: View {
 }
 
 /// Trim the live glass outline, so a change in text height preserves the path.
-private struct LightLap: View, Animatable {
+private nonisolated struct LightLap: View, Animatable {
     var progress: CGFloat
     let accent: Color
     let contrast: Color

@@ -2820,6 +2820,7 @@ export const EN: Record<string, string> = {
   "Der Tresorschlüssel stimmt nicht.": "The vault key is wrong.",
   "Der Wallet-Code braucht mindestens 6 Zeichen.": "The wallet code needs at least 6 characters.",
   "Die Wallet ist gerade nicht erreichbar.": "The wallet is not available right now.",
+  "Die Wallet ist deaktiviert.": "The wallet is disabled.",
 
   "Termine der Woche aus {name}": "This week in {name}",
   "Welche Termine stehen diese Woche in {name} an, und was sollte ich vorbereiten?": "What is coming up this week in {name}, and what should I prepare?",

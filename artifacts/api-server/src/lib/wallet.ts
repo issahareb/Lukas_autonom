@@ -247,7 +247,7 @@ const toolInput = z.discriminatedUnion("aktion", [
   z.object({ aktion: z.literal("benutzername"), id: z.number().int().positive(), benutzer: short.min(1) }),
 ]);
 export async function useWallet(raw: unknown, conversationId?: number, byTelephone = false, expected?: string | null): Promise<string> {
-  if (sensitiveProfile === "broker" || profileBlocks("wallet")) throw new WalletError("Wallet disabled", 403);
+  if (sensitiveProfile === "broker" || profileBlocks("wallet")) throw new WalletError(localizedCopy.disabled, 403);
   const parsed = toolInput.safeParse(raw);
   if (!parsed.success) throw new Error(parsed.error.issues.some(issue => issue.path[0] === "domain") ? localizedCopy.invalidDomain : localizedCopy.invalidTool);
   const input = parsed.data;

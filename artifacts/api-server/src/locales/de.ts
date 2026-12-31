@@ -349,6 +349,7 @@ export const libBrowserServiceMessages = {
 } as const;
 
 export const libWalletMessages = {
+  disabled: "Die Wallet ist deaktiviert.",
   notFound: "Diesen Eintrag gibt es nicht mehr.",
   fieldMissing: "In diesem Eintrag fehlt diese Angabe.",
   exists: "Für diese Anmeldung gibt es schon einen Eintrag.",
@@ -376,6 +377,7 @@ export const libWalletMessages = {
 } as const;
 
 export const routesWalletMessages = {
+  disabled: "Die Wallet ist deaktiviert.",
   invalid: "Bitte alle Pflichtfelder ausfüllen.",
   codeShort: "Der Wallet-Code braucht mindestens 6 Zeichen.",
   unavailable: "Die Wallet ist gerade nicht erreichbar.",

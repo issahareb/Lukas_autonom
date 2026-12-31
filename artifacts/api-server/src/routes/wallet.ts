@@ -17,7 +17,7 @@ const change = z.strictObject({ code, eintrag: z.record(z.string(), z.unknown())
 
 const answer = (work: RequestHandler): RequestHandler => async (req, res, next) => {
   res.set("Cache-Control", "no-store");
-  if (sensitiveProfile === "broker" || profileBlocks("wallet")) return void res.status(403).json({error:"Wallet disabled"});
+  if (sensitiveProfile === "broker" || profileBlocks("wallet")) return void res.status(403).json({ error: localizedCopy.disabled });
   try { await work(req, res, next); }
   catch (err) {
     if (err instanceof WalletError) return void res.status(err.status).json({ error: err.message });

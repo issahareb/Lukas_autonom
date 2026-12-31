@@ -349,6 +349,7 @@ export const libBrowserServiceMessages = {
 } as const satisfies { [K in keyof typeof import("./de").libBrowserServiceMessages]: typeof import("./de").libBrowserServiceMessages[K] extends string ? string : typeof import("./de").libBrowserServiceMessages[K] };
 
 export const libWalletMessages = {
+  disabled: "The wallet is disabled.",
   notFound: "This entry no longer exists.",
   fieldMissing: "This entry does not have that detail.",
   exists: "There is already an entry for this sign-in.",
@@ -376,6 +377,7 @@ export const libWalletMessages = {
 } as const;
 
 export const routesWalletMessages = {
+  disabled: "The wallet is disabled.",
   invalid: "Please fill in all required fields.",
   codeShort: "The wallet code needs at least 6 characters.",
   unavailable: "The wallet is not available right now.",

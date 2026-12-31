@@ -14,7 +14,7 @@ struct PageScanner: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: VNDocumentCameraViewController, context: Context) {}
 
-    @MainActor final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+    @MainActor final class Coordinator: NSObject, @MainActor VNDocumentCameraViewControllerDelegate {
         let finish: (Result<Data, Error>?) -> Void
         init(_ finish: @escaping (Result<Data, Error>?) -> Void) { self.finish = finish }
         func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) { finish(nil) }
