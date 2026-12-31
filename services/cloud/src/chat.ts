@@ -468,6 +468,30 @@ export class Chats {
 
   /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
   private nextIsolated = Number.MIN_SAFE_INTEGER;
+  /** Register a non-chat image operation so emergency stop and shutdown cancel it too. */
+  async imageOperation<T>(account: string, signal: AbortSignal, job: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const place = this.nextIsolated++;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.throwIfAborted();
+    signal.addEventListener("abort", cancel, { once: true });
+    let finish!: () => void;
+    this.turns.set(place, {
+      id: randomUUID(), account, conversation: place, controller, startedAt: new Date(), output: 0, micros: 0,
+      finished: new Promise<void>(resolve => { finish = resolve; })
+    });
+    try {
+      const state = await standing(this.pool, account, this.config.grants);
+      if (this.running(account).filter(t => !t.background).length > state.plan.turns) throw new Declined(429, "Busy");
+      controller.signal.throwIfAborted();
+      return await job(controller.signal);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      this.turns.delete(place);
+      finish();
+    }
+  }
+
   /** No account memory, tools, skill learning, or conversation writes. Keep stop and spending controls. */
   async isolated(account: string, task: string, material: string, signal: AbortSignal, frames?: readonly string[]) {
     const place = this.nextIsolated++;
