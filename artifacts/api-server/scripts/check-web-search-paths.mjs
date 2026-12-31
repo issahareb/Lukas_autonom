@@ -137,12 +137,31 @@ try {
   assert.equal(asked, 1);
   assert.match(await webSearch('Handelsregister Musterfirma Essen'), /passen kaum[\s\S]*example\.net\/k/);
 
+  // An ambiguous charge must leave free results available without a second paid search.
+  for (const fail of [
+    () => { throw new DOMException('late', 'TimeoutError'); },
+    () => { throw new TypeError('connection closed'); },
+    () => new Response('error', { status: 503 }),
+    () => new Response('incomplete JSON')
+  ]) {
+    brave = fail;
+    callsValue = [];
+    const reply = await webSearch('test', undefined, { provider });
+    assert.equal(asked, 1, 'uncertain Brave billing must not trigger the paid provider');
+    assert.match(reply, /Titel A/);
+    assert.deepEqual(callsValue.map(([host]) => host), ['api.search.brave.com', 'html.duckduckgo.com']);
+  }
+  brave = () => new Response('', { status: 429 });
+  assert.match(await webSearch('test', undefined, { provider }), /example\.net\/p/);
+  assert.equal(asked, 2);
+  ahead += 700_000;
+
   // Stopped: no other way starts.
   const stop = new AbortController();
   brave = () => { stop.abort(); throw stop.signal.reason; };
   callsValue = [];
   await assert.rejects(webSearch('test', undefined, { provider, signal: stop.signal }));
-  assert.equal(callsValue.length, 1); assert.equal(asked, 1);
+  assert.equal(callsValue.length, 1); assert.equal(asked, 2);
 
   // Whoever books the fee elsewhere asks Brave elsewhere.
   callsValue = [];
@@ -158,7 +177,7 @@ try {
   const bible = [{ title: 'Lukas 1', url: 'https://bible.example/', snippet: 'Evangelium' }];
   assert.ok(searchFit('L.U.K.A.S. Issa Hareb', bible) < 0.4);
   assert.ok(searchFit('L.U.K.A.S. Issa Hareb', [{ title: 'Lukas', url: 'https://hareb.digital/lukas/', snippet: 'von Issa Hareb' }]) === 1);
-  console.log("Check web search ways: 18 Faelle ok");
+  console.log("Check web search ways: 23 Faelle ok");
 } finally {
   globalThis.fetch = old;
   rmSync(dir, { recursive: true, force: true });

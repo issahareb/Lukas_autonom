@@ -29,6 +29,7 @@ export function archiveLogData(basis: Basis, b: Report): Record<string, unknown>
   for (const v of b.vergleich) {
     const summary = (g: typeof v.aktuell) => g ? {
       auftraege: g.auftraege, bestaetigt: g.bestaetigt, geprueft: g.geprueft, tokens: g.tokens,
+      anbieterUsdJeErfolg: g.anbieterUsdJeErfolg ?? null, tokenUsdJeErfolg: g.tokenUsdJeErfolg ?? null, suchUsdJeErfolg: g.suchUsdJeErfolg ?? null,
       tokensJeErfolg: g.tokensJeErfolg, vollstaendig: g.vollstaendig, modelle: g.modelle,
     } : null;
     add({ art: 'vergleich', kanal: v.kanal, aufgabenart: v.aufgabenart, serie: v.serie, fall: v.fall,

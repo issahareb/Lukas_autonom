@@ -4,10 +4,11 @@ import { libUsageAnalysisMessages as localizedCopy } from "../locales/de";
 import { createHash } from 'node:crypto';
 import { METHODOLOGY } from './usage-methodology';
 import { usagePeriod } from './usage-period';
+import { priceOf, rateFor } from "@workspace/lukas-core/usage/prices";
 import { matchRequests, reconcileRequests, storedRequests } from "@workspace/lukas-core/usage/reconcile";
 type Measurement = { version: number; revision: string | null; aufgabenart: string; promptHash?: string; fallstudie?: { serie: string; fall: string; abnahme: string } };
 export type Job = { id: string; rootId: string; parentId: string | null; quelle: string; status: string; gestartetAt: Date; beendetAt: Date | null; messung: Measurement | null };
-export type Call = { id: string; rootId: string; auftragId: string; provider: string; model: string; quelle: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; dauerMs: number; gestartetAt: Date; nachweis: { version: number; profil?: string; nurBeleg?: boolean; requestId?: string; accountRef?: string; usage?: Record<string,unknown>; heldMicros?: number } | null; kontext?: unknown };
+export type Call = { id: string; rootId: string; auftragId: string; provider: string; model: string; quelle: string; phase: string; status: string; eingabe: number | null; ausgabe: number | null; cacheLesen: number | null; cacheSchreiben: number | null; dauerMs: number; gestartetAt: Date; nachweis: { version: number; search?: { feeMicros: number }; profil?: string; nurBeleg?: boolean; requestId?: string; accountRef?: string; usage?: Record<string,unknown>; heldMicros?: number } | null; kontext?: unknown };
 export type Review = { id: string; rootId: string; ergebnis: string; beleg: string; pruefer: string; erstelltAt: Date };
 export function receiptSerialisation(value: unknown): string {
   return JSON.stringify(value,(_key,v)=>v && typeof v==='object' && !Array.isArray(v)
@@ -49,10 +50,24 @@ export function byRoot<T extends {rootId: string}>(rows: readonly T[]) {
   return index;
 }
 const median = (xs: number[]) => { const a = [...xs].sort((a,b)=>a-b); return a.length ? (a[Math.floor((a.length-1)/2)] + a[Math.floor(a.length/2)]) / 2 : null; };
+/** Divide only after summing all attempts, including failed jobs and helpers.
+ * A missing amount makes that series unknown. Never mix provider reports
+ * with estimates or use the budget's punitive fallback rate for statistics. */
+function usdPerSuccess(micros: readonly (number | null)[], successes: number): number | null {
+  if (!successes || !micros.length) return null;
+  let sum = 0;
+  for (const n of micros) {
+    if (n === null || n < 0 || !Number.isSafeInteger(n) || !Number.isSafeInteger(sum + n)) return null;
+    sum += n;
+  }
+  return sum / 1_000_000 / successes;
+}
+
 export function analyzeUsage(jobs: Job[], rawCalls: Call[], reviews: Review[], sourceValue: string, until: string, now = new Date()) {
   const z = usagePeriod({von: sourceValue,bis: until},now);
   const inWindow = rawCalls.filter(c => c.gestartetAt >= z.seit && c.gestartetAt < z.bisExklusiv);
   const reconciliation = reconcileRequests(storedRequests(inWindow));
+  const reported = new Map(reconciliation.byTask.map(row => [row.taskId, row.reportedMicros]));
   const {retained, conflicts} = matchRequests(storedRequests(rawCalls));
   // Keep the original raw rows in the signed export. Do not rank any run
   // with conflicting ownership or costs as cheaper on the legacy screen.
@@ -100,7 +115,19 @@ export function analyzeUsage(jobs: Job[], rawCalls: Call[], reviews: Review[], s
     const checked = as.filter(a=>a.abnahme).length;
     const tokens = as.reduce((s,a)=>s+a.gesamt,0);
     const completeValue = as.every(a=>a.abgeschlossen && a.vollGemessen && a.abnahme);
-    return { key, kanal: a.quelle, aufgabenart: a.messung?.aufgabenart ?? 'unbekannt', serie: f?.serie ?? null, fall: f?.fall ?? null,
+    const attempts = as.flatMap(job => callsByRoot.get(job.id) ?? []);
+    const priced = completeValue && confirmed > 0 && z.vollstaendig &&
+      as.every(job => ['erfolgreich', 'fehlgeschlagen'].includes(job.abnahme!.ergebnis)) &&
+      attempts.every(c => jobsById.get(c.auftragId)?.rootId === c.rootId);
+    const anbieterUsdJeErfolg = priced ? usdPerSuccess(as.map(job => reported.get(job.id) ?? null), confirmed) : null;
+    const tokenUsdJeErfolg = priced ? usdPerSuccess(attempts.map(c => {
+      const { rate, basis } = rateFor(c);
+      if (basis === "fallback") return null;
+      return priceOf({ fresh: c.eingabe, output: c.ausgabe, read: c.cacheLesen, write: c.cacheSchreiben }, rate);
+    }), confirmed) : null;
+    const suchUsdJeErfolg = priced && attempts.some(c => c.nachweis?.search)
+      ? usdPerSuccess(attempts.map(c => c.nachweis?.search ? c.nachweis.search.feeMicros : 0), confirmed) : null;
+    return { key, kanal: a.quelle, anbieterUsdJeErfolg, tokenUsdJeErfolg, suchUsdJeErfolg, aufgabenart: a.messung?.aufgabenart ?? 'unbekannt', serie: f?.serie ?? null, fall: f?.fall ?? null,
       abnahme: f?.abnahme ?? null, auftraege: as.length, bestaetigt: confirmed, geprueft: checked, vollstaendig: completeValue,
       kontrollierterFall: Boolean(f && a.messung?.promptHash), tokens, tokensJeErfolg: confirmed && completeValue ? tokens/confirmed : null,
       erfolgsquote: checked ? confirmed/checked : null, medianDauerMs: median(as.map(a=>a.dauerMs).filter((x): x is number=>x!==null)),

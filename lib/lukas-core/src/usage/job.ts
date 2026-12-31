@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: Apache-2.0
+import { withHiddenOutput, type TokenReceipt as Usage } from "../model/usage";
 import { withResultStore as withResultStorage } from "../model/result-store";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { inSpendScope } from "./spend-policy";
@@ -13,9 +14,8 @@ import { MEASUREMENT_VERSION, measurementRevision, typeOfTask, checkCaseStudy, t
 
 type Job = { id: string; rootId: string; parentId: string | null; quelle: string; conversationId?: number; status: string; gestartetAt: Date; beendetAt?: Date; messung: { version: number; revision: string | null; aufgabenart: string; promptHash?: string; fallstudie?: CaseStudy } };
 const jobValue = new AsyncLocalStorage<Job>();
-type Usage = { eingabe: number; ausgabe: number; cacheLesen: number | null; cacheSchreiben: number | null };
 type ToolSchema = { schemaZeichen: number; schemaBytes: number; werkzeuge: number; schemaFormat: "openai-responses" };
-type Evidence = Partial<HoldReceipt> & { version: number; revision: string | null; profil?: string; requestId?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean };
+type Evidence = Partial<HoldReceipt> & { search?: { count: number; feeMicros: number; estimatedMicros: number }; version: number; revision: string | null; profil?: string; requestId?: string; responseId?: string; gemeldetesModell?: string; usage?: Record<string, unknown>; nurBeleg?: boolean };
 type RequestFrame = { model: string; effort: string | null };
 export type MeasuredAttempt = {
   attemptId: string; phase: string; model: string; status: "ok" | "error";
@@ -31,14 +31,7 @@ export function withAttemptObserver<T>(observe: (record: MeasuredAttempt) => voi
 }
 type Measurement = { usage?: Usage; schema?: ToolSchema; nachweis?: Evidence; frame?: RequestFrame; httpStatus?: number };
 /** What a request is known to have cost, reported once after it ended. */
-export type AttemptOutcome = { usage?: Usage; reportedUsd?: number; status?: number; failed: boolean; unreached: boolean };
-/** Some compatible interfaces count reasoning tokens in the total only. They
- * are billed as output, so an unexplained remainder belongs there. */
-function withHiddenOutput(usage: Usage | undefined, total: unknown): Usage | undefined {
-  if (!usage || typeof total !== "number") return usage;
-  const hidden = total - usage.eingabe - usage.ausgabe - (usage.cacheLesen ?? 0) - (usage.cacheSchreiben ?? 0);
-  return hidden > 0 ? { ...usage, ausgabe: usage.ausgabe + hidden } : usage;
-}
+export type AttemptOutcome = { usage?: Usage; reportedUsd?: number; searchFeeMicros?: number; status?: number; failed: boolean; unreached: boolean };
 // These failures happen before a request reaches a provider.
 const UNREACHED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 function neverSent(error: unknown): boolean {
@@ -86,7 +79,7 @@ export function markJob(text: string, caseStudy?: unknown, profileValue?: string
   a.messung.promptHash = createHash("sha256").update(text).digest("hex");
   const fall = checkCaseStudy(caseStudy); if (fall) a.messung.fallstudie = fall;
 }
-export function recordProviderReceipt(input: Pick<Evidence,"requestId"|"responseId"|"gemeldetesModell"|"usage">): void {
+export function recordProviderReceipt(input: Pick<Evidence,"search"|"requestId"|"responseId"|"gemeldetesModell"|"usage">): void {
   const c = call.getStore();
   if (!c) return;
   const clean = { ...input };
@@ -135,13 +128,16 @@ export async function measureModelCall<T>(input: { route: { model: string; provi
   try { return await call.run(c, fn); }
   catch (err) { status = "fehler"; failure = err; throw err; }
   finally {
+    // Adapters may report the receipt separately from the token buckets.
+    if (c.usage) c.usage = withHiddenOutput(c.usage, c.nachweis?.usage?.total_tokens);
     if (input.settle) {
       const cost = c.nachweis?.usage?.cost, sdkStatus = (failure as { status?: unknown } | undefined)?.status;
       // Book before the caller continues, so that the next request sees the real
       // remainder. A failed booking keeps the higher hold.
       await input.settle({
-        usage: withHiddenOutput(c.usage, c.nachweis?.usage?.total_tokens), failed: status !== "ok", unreached: neverSent(failure),
+        usage: c.usage, failed: status !== "ok", unreached: neverSent(failure),
         ...(typeof cost === "number" ? { reportedUsd: cost } : {}),
+        ...(c.nachweis?.search ? { searchFeeMicros: c.nachweis.search.feeMicros } : {}),
         status: c.httpStatus ?? (typeof sdkStatus === "number" ? sdkStatus : undefined),
       }).catch(() => logger.warn("Model cost not settled, the hold stays"));
     }
@@ -152,7 +148,9 @@ export async function measureModelCall<T>(input: { route: { model: string; provi
     if (hasUsageTables()) save(import("@workspace/db").then(async ({ db, usageCalls }) => { await db.insert(usageCalls).values(row); }));
     const observe = observations.getStore();
     if (observe) {
-      const amount = c.nachweis?.usage?.cost;
+      const reported = c.nachweis?.usage?.cost;
+      const amount = c.nachweis?.search && !(typeof reported === "number" && reported > 0)
+        ? c.nachweis.search.estimatedMicros / 1e6 : reported;
       try {
         observe({
           attemptId, phase, model: row.provider + ":" + row.model, status: status === "ok" ? "ok" : "error",

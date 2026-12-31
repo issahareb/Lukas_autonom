@@ -294,6 +294,15 @@ import Testing
     private let now = #""now":"2026-12-29T10:00:00.000Z""#
     private let today = #""today":{"usd":1.24,"tokens":1600000,"cachedPercent":43,"calls":12,"unpriced":1,"since":"2026-12-28T23:00:00.000Z"}"#
 
+    @Test func searchChargesAreOptional() throws {
+        let older = try card(#"{\#(now),"plan":null,"credits":[],\#(today),"running":[]}"#)
+        #expect(older.today.breakdown == nil)
+        let split = try card(#"{\#(now),"plan":null,"credits":[],"today":{"usd":0.456,"tokens":123456,"cachedPercent":60,"unpriced":0,"breakdown":{"tokenUsd":0.426,"searchUsd":0.03,"searches":3,"otherUsd":0}},"running":[]}"#)
+        let costs = try #require(split.today.breakdown)
+        #expect(costs.searches == 3 && costs.searchUsd == 0.03)
+        #expect(abs(costs.tokenUsd + costs.searchUsd + costs.otherUsd - split.today.usd) < 0.000001)
+    }
+
     @Test func balanceAndRunningWork() throws {
         let card = try card(#"{\#(now),"plan":null,"credits":[{"id":"openai","name":"OpenAI","leftUsd":18.33,"leftPercent":91,"totalUsd":20,"spentUsd":1.67,"basis":"entered","asOf":"2026-12-29T09:00:00.000Z"},{"id":"anthropic","name":"Anthropic","leftUsd":null,"leftPercent":null,"totalUsd":null,"spentUsd":null,"basis":null,"asOf":null}],\#(today),"running":[{"id":"a","source":"chat","conversationId":7,"startedAt":"2026-12-29T09:59:06.000Z","model":null,"outputTokens":3000,"usd":0.16}]}"#)
         #expect(card.plan == nil && card.credits.map(\.leftPercent) == [91, nil] && card.credits.map(\.basis) == [.entered, nil])

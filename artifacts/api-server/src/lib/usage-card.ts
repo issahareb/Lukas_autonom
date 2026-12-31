@@ -28,15 +28,17 @@ export type Credit = {
   leftUsd: number | null; leftPercent: number | null; totalUsd: number | null; spentUsd: number | null;
   basis: "provider" | "entered" | null; asOf: string | null;
 };
-type Call = { provider: string; model: string; fresh: number | null; output: number | null; read: number | null; write: number | null; cost: number | null; started: Date };
+type Call = { provider: string; model: string; fresh: number | null; output: number | null; read: number | null; write: number | null; cost: number | null; search?: {count: number; feeMicros: number} | null; started: Date };
 type Sum = { usd: number; tokens: number; input: number; cached: number; calls: number; unpriced: number };
 
-const COLUMNS = `provider, model, eingabe AS fresh, ausgabe AS output, cache_lesen AS read, cache_schreiben AS write,
+const COLUMNS = `provider, model, nachweis->'search' AS search, eingabe AS fresh, ausgabe AS output, cache_lesen AS read, cache_schreiben AS write,
   CASE WHEN jsonb_typeof(nachweis->'usage'->'cost')='number' THEN (nachweis->'usage'->>'cost')::float8 END AS cost, gestartet_at AS started`;
 
-export function addUp(calls: readonly Call[], rates: RateOverrides = {}): Sum {
+export function addUp(calls: readonly Call[], rates: RateOverrides = {}) {
   const sum: Sum = { usd: 0, tokens: 0, input: 0, cached: 0, calls: 0, unpriced: 0 };
-  let micros = 0;
+  // Legacy costs can include a search already. Never infer a fee from the
+  // difference between a recorded amount and today's token prices.
+  let tokenMicros = 0, searchMicros = 0, otherMicros = 0, searches = 0;
   for (const c of calls) {
     sum.calls++;
     const usage = c.fresh === null || c.output === null ? undefined : { eingabe: c.fresh, ausgabe: c.output, cacheLesen: c.read, cacheSchreiben: c.write };
@@ -46,12 +48,22 @@ export function addUp(calls: readonly Call[], rates: RateOverrides = {}): Sum {
     }
     // An own model costs nothing here, unless the endpoint reports an amount itself.
     if (!isBillable(c.provider) && !(c.cost && c.cost > 0)) continue;
-    const charge = chargeFor(c, { usage, reportedUsd: c.cost ?? undefined, failed: false, unreached: false }, rates);
+    if (c.search && (!Number.isSafeInteger(c.search.count) || c.search.count <= 0 ||
+        !Number.isSafeInteger(c.search.feeMicros) || c.search.feeMicros < 0)) { sum.unpriced++; continue; }
+    const charge = chargeFor(c, { usage, reportedUsd: c.cost ?? undefined, searchFeeMicros: c.search?.feeMicros,
+      failed: false, unreached: false }, rates);
     // The budget assumes a high price for unknown models. A card should not show a guess.
-    if (charge && charge.basis !== "fallback") micros += charge.micros; else sum.unpriced++;
+    if (!charge || charge.basis === "fallback") { sum.unpriced++; continue; }
+    if (charge.basis === "reported") otherMicros += charge.micros;
+    else {
+      searchMicros += c.search?.feeMicros ?? 0;
+      searches += c.search?.count ?? 0;
+      tokenMicros += charge.micros - (c.search?.feeMicros ?? 0);
+    }
   }
-  sum.usd = micros / 1_000_000;
-  return sum;
+  sum.usd = (tokenMicros + searchMicros + otherMicros) / 1e6;
+  return { ...sum, breakdown: { tokenUsd: tokenMicros / 1e6, searchUsd: searchMicros / 1e6,
+    searches, otherUsd: otherMicros / 1e6 } };
 }
 
 /** The share is of the balance that was entered last. A top-up is a new entry. */

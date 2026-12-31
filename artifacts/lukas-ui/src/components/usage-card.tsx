@@ -20,7 +20,8 @@ export type Limits = {
   now: string;
   plan: { name: string; session: Window; week: Window } | null;
   credits: Credit[];
-  today: { usd: number; tokens: number; cachedPercent: number | null; calls: number; unpriced: number; since: string };
+  today: { usd: number; tokens: number; cachedPercent: number | null; calls: number; unpriced: number; since: string;
+    breakdown?: { tokenUsd: number; searchUsd: number; searches: number; otherUsd: number } };
   running: { id: string; source: string; conversationId: number | null; startedAt: string; model: string | null; outputTokens: number; usd: number }[];
 };
 const SOURCES: Record<string, string> = {
@@ -154,6 +155,12 @@ export function TodayPanel({ onMore }: { onMore?: () => void }) {
         <p className="today-sum"><strong>{cents(data.today.usd)}</strong><small>{t("API value")}</small></p>
         {data.today.cachedPercent !== null && <span className="today-bar" aria-hidden="true"><i style={{ transform: `scaleX(${data.today.cachedPercent / 100})` }} /></span>}
         <small>{t("{count} tokens", { count: compact.format(data.today.tokens) })}{data.today.cachedPercent !== null && " · " + t("{percent} % from cache", { percent: data.today.cachedPercent })}</small>
+        {data.today.breakdown && <details className="today-costs">
+          <summary>{t("Cost breakdown")}</summary>
+          <small>{t("Token estimate")} · {cents(data.today.breakdown.tokenUsd)}</small>
+          {data.today.breakdown.searches > 0 && <small>{t("Metered web searches ({count})", { count: data.today.breakdown.searches })} · {cents(data.today.breakdown.searchUsd)}</small>}
+          {data.today.breakdown.otherUsd > 0 && <small>{t("Other amounts including older combined receipts")} · {cents(data.today.breakdown.otherUsd)}</small>}
+        </details>}
         {data.today.unpriced > 0 && <small>{data.today.unpriced === 1 ? t("1 call without a known price is not included.") : t("{count} calls without a known price are not included.", { count: data.today.unpriced })}</small>}
       </article>
       <article className="today-now" data-busy={busy || undefined}>

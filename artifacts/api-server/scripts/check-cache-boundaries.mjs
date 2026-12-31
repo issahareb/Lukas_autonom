@@ -19,6 +19,7 @@ writeFileSync(stub, `
 export const logger = { info(data, text){ globalThis.__log?.(data, text); }, warn(){}, error(){}, debug(){} };
 export const recordDailyUsage = async () => {};
 export const pool = {}; export const sendEmail = async () => {}; export const requesterName = () => "";
+export default class FakeOpenAI { constructor() { return openai; } }
 export const openai = { responses: { create: async r => globalThis.__provider(r) } };`);
 writeFileSync(entry, `export { callLukasModel } from "../src/lib/ai/model-client.ts";
 export { withUsageJob } from "../src/lib/usage-job.ts";
@@ -74,7 +75,7 @@ const report = (text, c) => console.log(`${text}: ${(c.share() * 100).toFixed(0)
 
 try {
   await build({ entryPoints: [entry], outfile: join(dir, "test.mjs"), bundle: true, format: "esm", platform: "node", logLevel: "silent",
-    alias: { "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": stub, "@workspace/db": stub },
+    alias: { "openai": stub, "@workspace/integrations-openai-ai/fetch": new URL("../../../lib/integrations-openai-ai/src/fetch.ts", import.meta.url).pathname, "@workspace/integrations-openai-ai": stub, "@workspace/db": stub },
     plugins: [{ name: "providers", setup(b) {
       b.onResolve({ filter: /(^|\/)(logger|daily-budget|email|sales)$/ }, () => ({ path: stub }));
     } }] });
@@ -180,6 +181,24 @@ try {
     check("old results are shortened, together", long.bodies.at(-1).input.filter(i => i.output?.includes("[…gekürzt…]")).length >= 6
       && new Set(long.bodies.map(b => b.input.filter(i => i.output?.includes("[…gekürzt…]")).length)).size <= 4);
 
+    // A cold gateway never reuses a previous entry, but charges for writes.
+    const cold = await task({ long: 2000, provider: c => req => {
+      const reply = cache().receive(req);
+      c.sum.requests.push({body:req});
+      return reply;
+    } });
+    assert.deepEqual(cold.bodies.slice(0,6).map(r => r.prompt_cache_options.mode),
+      ["implicit","implicit","implicit","explicit","explicit","implicit"]);
+    assert.equal(cold.bodies.length, 14, "no paid probe");
+    const probe = cold.bodies[3];
+    assert.deepEqual(probe.tools, short.bodies[3].tools);
+    assert.deepEqual(probe.input, short.bodies[3].input);
+    const auto = cache().receive({...probe, prompt_cache_options:{mode:"implicit"}});
+    assert.ok(cache().receive(probe).usage.input_tokens_details.cache_write_tokens <
+      auto.usage.input_tokens_details.cache_write_tokens, "fewer writes with identical content");
+    const warm = await task({ long: 2000 });
+    assert.ok(warm.bodies.every(b => b.prompt_cache_options.mode === "implicit"), "fresh job starts clean");
+
     const found = await task({ long: 2000, late: { 2: "found_first", 6: "found_second" } });
     report("Long task, tools found on the way", found.c);
     check("tools found on the way cost no second reading", found.c.share() > 0.85 && found.logged.length === 0);
@@ -213,6 +232,10 @@ try {
     } });
     check("a gateway without appended tools gets them at the front", refusing.bodies.length === 14
       && refusing.bodies.slice(2).every(b => names(b.tools).includes("found_first") && !JSON.stringify(b.input).includes("additional_tools")));
+
+    const independent = await task({ long: 2000, late: { 2: "found_first" }, model: () => "gpt-6-luna" });
+    check("another model still appends tools after a refusal",
+      independent.bodies.slice(2).some(b => JSON.stringify(b.input).includes('"additional_tools"')));
 
     const switched = await task({ long: 2000, model: round => round < 5 ? "gpt-6-luna" : "gpt-6.1-terra" });
     check("a miss is explained by its cause, without text", switched.logged.join() === "model");
@@ -267,6 +290,28 @@ try {
     check("the plain request carries none of them", !/prompt_cache_(options|breakpoint)/.test(JSON.stringify(c.sum.requests.at(-1).body)));
     await ask();
     check("the refusal is remembered", refusals === 1);
+    globalThis.__provider = c.receive;
+    await ask({ route: route("gpt-6-luna") });
+    check("a cache rejection on Terra leaves Luna enabled", !!c.sum.requests.at(-1).body.prompt_cache_options);
+    await ask();
+    check("Terra still remembers its own rejection", !c.sum.requests.at(-1).body.prompt_cache_options);
+    await ask({ providerKey: "synthetic-account" });
+    check("a platform refusal leaves another credential enabled", !!c.sum.requests.at(-1).body.prompt_cache_options);
+    const platform = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+    try {
+      process.env.AI_INTEGRATIONS_OPENAI_API_KEY = "test-rotated-key";
+      await ask();
+      check("a rotated platform key does not inherit refusals", !!c.sum.requests.at(-1).body.prompt_cache_options);
+    } finally {
+      if (platform === undefined) delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+      else process.env.AI_INTEGRATIONS_OPENAI_API_KEY = platform;
+    }
+    const now = Date.now;
+    try {
+      Date.now = () => now() + 3_600_001;
+      await ask();
+      check("a temporary rejection expires", !!c.sum.requests.at(-1).body.prompt_cache_options);
+    } finally { Date.now = now; }
   }
 } finally { rmSync(dir, { recursive: true, force: true }); }
 
