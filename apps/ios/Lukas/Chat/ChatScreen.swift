@@ -62,7 +62,7 @@ struct ConversationView: View {
                     if app.isDemo { DemoNote() }
                     ForEach(chat.messages) { message in
                         // The saved answer takes the place of the written one without a blink.
-                        MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity)
+                        MessageView(chat: chat, message: message, open: open) { reported = message }.transition(.identity).id("match-\(message.id)")
                     }
                     if isCalm, let cloud = app.cloud, app.account?.isLoose == false,
                        let last = chat.messages.last, last.role == .assistant, last.id > 0 {
@@ -97,6 +97,14 @@ struct ConversationView: View {
             }
             .defaultScrollAnchor(.bottom).shortContentAtTop().growing(smoothly: follows && !still).solidTopEdge()
             .scrollDismissesKeyboard(.interactively)
+            .task(id: chat.messages.count) {
+                guard let target = app.matchedMessage, chat.messages.contains(where: { $0.id == target }) else { return }
+                try? await Task.sleep(for: .milliseconds(260))
+                guard !Task.isCancelled, app.chat === chat, app.matchedMessage == target else { return }
+                follows = false
+                reader.scrollTo("match-\(target)", anchor: .center)
+                app.matchedMessage = nil
+            }
             .onChange(of: chat.turn?.question) { _, question in
                 if question != nil {
                     follows = true

@@ -56,6 +56,15 @@ CREATE TABLE IF NOT EXISTS conversations (
   title text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 -- The newest message somebody has looked at. NULL: from before this was kept, never shown as unread.
 ALTER TABLE conversations ADD COLUMN IF NOT EXISTS seen_message_id int;
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS lock_hash text;
+CREATE TABLE IF NOT EXISTS project_books (
+  id serial PRIMARY KEY, account_id uuid NOT NULL REFERENCES accounts ON DELETE CASCADE,
+  title text NOT NULL, instructions text NOT NULL DEFAULT '', sources text NOT NULL DEFAULT '',
+  history jsonb NOT NULL DEFAULT '[]', revision int NOT NULL DEFAULT 1);
+CREATE INDEX IF NOT EXISTS project_books_owner ON project_books(account_id,id);
+CREATE INDEX IF NOT EXISTS conversations_shelf ON conversations(account_id,archived,pinned,id DESC) WHERE lock_hash IS NULL;
 CREATE INDEX IF NOT EXISTS conversations_account ON conversations(account_id, id DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS conversations_owner ON conversations(id, account_id);
 CREATE TABLE IF NOT EXISTS messages (

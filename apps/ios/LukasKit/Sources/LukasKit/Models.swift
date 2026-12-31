@@ -32,6 +32,7 @@ public struct Conversation: Codable, Equatable, Identifiable, Sendable {
     public var running: Bool?
     /// There is an answer nobody has looked at yet.
     public var unread: Bool?
+    public var pinned: Bool?
 
     public var isRunning: Bool { running == true }
     public var isUnread: Bool { unread == true && !isRunning }

@@ -18,6 +18,7 @@ import { logger } from "@workspace/lukas-core/logger";
 import { positiveId } from "../../../artifacts/api-server/src/lib/attachment-content";
 import { clientIp, createRateLimiter } from "../../../artifacts/api-server/src/lib/client-ip";
 import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
+import { deskRoutes } from "./desk";
 import { Declined, type Chats } from "./chat";
 import { runInWorkspace } from "./workbench";
 import type { Computers } from "./computer";
@@ -187,6 +188,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const { plan, until } = await planOf(pool, who(req), config.grants);
     res.json({ plan: plan.name, title: plan.title, until: until?.toISOString() ?? null });
   });
+  deskRoutes(app, pool, chats, who, limit(75, MINUTE, "desk"), limit(5, 15 * MINUTE, "chat-unlock"));
   learnedRoutes(app, pool, who, req => language(req) === "de", limit(120, MINUTE, "skills"), (account, prompt, evidence) => chats.aside(account, prompt, evidence));
   communityRoutes(app, pool, who, account => invites.isOwner(account));
   // --- Getting to know each other -------------------------------------------------------------------
@@ -309,10 +311,12 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.set("Content-Disposition", 'attachment; filename="lukas-export.json"').json({
       phoneRequest: await lines.current(who(req)),
       account: (await list("SELECT name, email, profile, created_at, ai_scope, ai_allowed_at FROM accounts WHERE id=$1"))[0], facts: await list("SELECT text, created_at FROM facts WHERE account_id=$1 ORDER BY id"),
-      conversations: await list(`SELECT c.id, c.title, c.created_at,
+      projectBooks: await list("SELECT id,title,instructions,sources,history FROM project_books WHERE account_id=$1"),
+      lockedChats: await list("SELECT id FROM conversations WHERE account_id=$1 AND lock_hash IS NOT NULL"),
+      conversations: await list(`SELECT c.id, c.title, c.created_at, c.archived, c.pinned,
           (SELECT coalesce(json_agg(json_build_object('role',m.role,'content',m.content,'at',m.created_at,'steps',m.steps,'rating',m.rating,'note',m.note) ORDER BY m.id),'[]') FROM messages m WHERE m.conversation_id=c.id) AS messages,
           (SELECT coalesce(json_agg(json_build_object('id',f.id,'name',f.filename,'type',f.mime_type,'bytes',f.size_bytes) ORDER BY f.id),'[]') FROM files f WHERE f.conversation_id=c.id) AS files
-        FROM conversations c WHERE c.account_id=$1 ORDER BY c.id`),
+        FROM conversations c WHERE c.account_id=$1 AND c.lock_hash IS NULL ORDER BY c.id`),
       jobs: await list("SELECT title, instruction, at AS time, days, zone, next_at, created_at FROM jobs WHERE account_id=$1 ORDER BY id"),
       skills: await list("SELECT title,keywords,items,trace,shared_title,shared_items,imported,automatic,evolve,revision,approved,note,scope,saved_at FROM learned_skills WHERE account_id=$1"),
       history: await list("SELECT s.title,h.revision,h.snapshot,h.saved_at FROM skill_history h JOIN learned_skills s ON s.id=h.skill WHERE s.account_id=$1"),
@@ -378,15 +382,15 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   const chat = "/api/anthropic/conversations";
   const conversationOf = async (req: Request, value: unknown) => {
     const id = positiveId(value);
-    const found = id && (await pool.query<{ id: number; title: string; createdAt: Date }>("SELECT id, title, created_at AS \"createdAt\" FROM conversations WHERE id=$1 AND account_id=$2", [id, who(req)])).rows[0];
+    const found = id && (await pool.query<{ id: number; title: string; createdAt: Date }>("SELECT id, title, created_at AS \"createdAt\" FROM conversations WHERE id=$1 AND account_id=$2 AND lock_hash IS NULL", [id, who(req)])).rows[0];
     if (!found) throw missing(req);
     return found;
   };
   app.get(chat, async (req, res) => {
     const { rows } = await pool.query<{ id: number; unread: boolean }>(
-      `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread
+      `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread, c.pinned
        FROM conversations c LEFT JOIN LATERAL (SELECT id, role, created_at FROM messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1) m ON true
-       WHERE c.account_id=$1 ORDER BY 4 DESC, c.id DESC LIMIT 500`, [who(req)]);
+       WHERE c.account_id=$1 AND NOT c.archived AND c.lock_hash IS NULL ORDER BY c.pinned DESC, 4 DESC, c.id DESC LIMIT 500`, [who(req)]);
     res.json(rows.map((row) => { const running = !!chats.turnOf(row.id); return { ...row, running, unread: row.unread && !running }; }));
   });
   app.post(chat, async (req, res) => {
@@ -466,13 +470,13 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
 
   // --- Files ----------------------------------------------------------------------------------------
   app.get("/api/attachments/file/:id", async (req, res) => {
-    const { rows: [file] } = await pool.query<LoadedFile>(`SELECT ${FILE_COLUMNS}, f.data FROM files f JOIN conversations c ON c.id=f.conversation_id WHERE f.id=$1 AND c.account_id=$2`, [positiveId(req.params.id) ?? 0, who(req)]);
+    const { rows: [file] } = await pool.query<LoadedFile>(`SELECT ${FILE_COLUMNS}, f.data FROM files f JOIN conversations c ON c.id=f.conversation_id WHERE f.id=$1 AND c.account_id=$2 AND c.lock_hash IS NULL`, [positiveId(req.params.id) ?? 0, who(req)]);
     if (!file) throw missing(req);
     res.set({ "Content-Type": file.mime_type, "Content-Disposition": "attachment; filename*=UTF-8''" + encodeURIComponent(file.filename).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16)) }).send(file.data);
   });
   app.delete("/api/attachments/file/:id", async (req, res) => {
     // Only what was not sent yet. A sent file goes with its conversation.
-    const gone = await pool.query("DELETE FROM files f USING conversations c WHERE f.id=$1 AND c.id=f.conversation_id AND c.account_id=$2 AND f.message_id IS NULL", [positiveId(req.params.id) ?? 0, who(req)]);
+    const gone = await pool.query("DELETE FROM files f USING conversations c WHERE f.id=$1 AND c.id=f.conversation_id AND c.account_id=$2 AND c.lock_hash IS NULL AND f.message_id IS NULL", [positiveId(req.params.id) ?? 0, who(req)]);
     if (!gone.rowCount) throw missing(req);
     res.status(204).end();
   });

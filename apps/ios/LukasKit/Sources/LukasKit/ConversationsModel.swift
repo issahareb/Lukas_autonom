@@ -25,7 +25,7 @@ public final class ConversationsModel {
     public func load() async {
         do {
             let current = try await service.conversations()
-            if current != rows { rows = current }
+            if current != rows { rows = current; looks.removeAll() }
             isLoaded = true; failed = false
         } catch is CancellationError {} catch { failed = true }
     }
@@ -57,6 +57,11 @@ public final class ConversationsModel {
         // Inside a block of code the first half would be missing, and the rest would look like text.
         guard let start = end.range(of: "\n\n")?.upperBound, end[start...].components(separatedBy: "```").count % 2 == 1 else { return "…" + end.replacingOccurrences(of: "```", with: "") }
         return String(end[start...])
+    }
+
+    public func hide(_ id: Int) {
+        rows.removeAll { $0.id == id }
+        looks[id] = nil
     }
 
     public func delete(_ id: Int) async -> Bool {
