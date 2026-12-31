@@ -582,6 +582,7 @@ final class AppState {
         switch url.host()?.lowercased() {
         // A link can come from anyone. It only fills in the fields, the user connects.
         case "connect": if let found = Pairing(url.absoluteString) { pairing = found; isConnecting = true }
+        case "chat" where url.scheme?.lowercased() == "lukas": tab = .chat
         case "inbox": tab = isHosted ? .goals : .inbox
         default: break
         }

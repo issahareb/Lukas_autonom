@@ -23,6 +23,9 @@ struct LukasApp: App {
         WindowGroup {
             RootView()
                 .environment(app)
+                .onChange(of: WidgetStatus.Counts.visible(in: app), initial: true) { _, counts in
+                    WidgetStatus.publish(counts)
+                }
                 .onAppear { StartupProbe.shared.start() }
                 .tint(.glowText)
                 .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
@@ -40,7 +43,11 @@ struct LukasApp: App {
             case .active:
                 app.chat?.resume()
                 Push.begin()
-                Task { await app.unlockOnReturn(); await app.refresh() }
+                Task {
+                    await app.unlockOnReturn()
+                    await app.refresh()
+                    WidgetStatus.publish(WidgetStatus.Counts.visible(in: app))
+                }
             case .background:
                 StartupProbe.shared.stop()
                 app.lockIfNeeded()
@@ -206,5 +213,18 @@ struct LockView: View {
                 }
             }
         }
+    }
+}
+
+private extension WidgetStatus.Counts {
+    @MainActor static func visible(in app: AppState) -> Self? {
+        guard app.service != nil, !app.isDemo, !app.isSignedOut, !app.isLocked,
+              !app.locksWithFaceID else { return nil }
+        return Self(
+            working: app.chat?.isBusy == true || app.conversations?.isWorking == true,
+            unread: app.conversations?.news ?? 0,
+            approvals: app.isHosted ? 0 : app.inbox?.openApprovals.count ?? 0,
+            updates: app.isHosted ? app.news : max(0, app.waiting - (app.inbox?.openApprovals.count ?? 0))
+        )
     }
 }
