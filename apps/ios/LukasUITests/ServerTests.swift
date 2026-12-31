@@ -18,11 +18,22 @@ final class ServerTests: XCTestCase {
         app.launchArguments = ["-LukasStartFresh", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
 
-        XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: patience))
-        app.buttons["connect"].tap()
+        let connect = app.buttons["connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: patience))
+        let ready = Date(timeIntervalSinceNow: patience)
+        while !connect.isHittableAtRest, Date() < ready { Thread.sleep(forTimeInterval: 0.2) }
+        XCTAssertTrue(connect.isHittableAtRest)
+        connect.tap()
         let address = app.textFields["address"]
         XCTAssertTrue(address.waitForExistence(timeout: patience))
-        address.enter(server)
+        // The form already focuses the address. Do not tap it during keyboard presentation.
+        XCTAssertTrue(address.isHittableAtRest)
+        if address.value(forKey: "hasKeyboardFocus") as? Bool == true {
+            address.typeText(server)
+        } else {
+            address.enter(server)
+        }
+        XCTAssertEqual(address.value as? String, server)
         // Typed openly: after a hidden field iOS offers to save a password. That window belongs to the
         // system, comes seconds later and takes the keyboard away from the chat.
         app.buttons["Code anzeigen"].tap()
@@ -64,9 +75,17 @@ final class ServerTests: XCTestCase {
         keep("22-real-lukas")
         // A page of the dashboard, signed in by the app and without its own navigation.
         open("agents", in: app)
-        // The dashboard now wraps the name and purpose in one button. WebKit exposes its combined label.
+        // A combined label identifies the agent and its purpose. Wait for the real content
+        // before scrolling so swipes cannot race the sign-in or move past a visible button.
+        let page = app.webViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "the embedded dashboard must open")
         let researcher = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Rechercheur'")).firstMatch
-        XCTAssertTrue(researcher.waitForExistence(timeout: patience), "the server's researcher must be selectable in the app")
+        XCTAssertTrue(researcher.waitForExistence(timeout: patience), "the server's researcher must appear in the app")
+        for _ in 0..<4 {
+            if researcher.isHittableAtRest { break }
+            if researcher.frame.midY < page.frame.midY { page.swipeDown() } else { page.swipeUp() }
+        }
+        XCTAssertTrue(researcher.isHittableAtRest, "the server's researcher must be selectable in the app")
         keep("22a-agents")
         open("settings", in: app)
         for _ in 0..<8 {

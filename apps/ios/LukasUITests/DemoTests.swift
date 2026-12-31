@@ -133,14 +133,19 @@ final class DemoTests: XCTestCase {
         keep("46-lukas-with-brain")
         brain.tap()
         let search = find(app.buttons["search-brain"], 60)
-        // Below the brain lies what he knows, by categories. Scrolling brings the list up over it.
-        let row = find(app.buttons["thought"].firstMatch)
+        // A lazy row can exist below the screen. Drag the sheet by its visible handle.
         let field = find(app.textFields["brain-search"])
+        XCTAssertTrue(field.isHittableAtRest)
         keep("47-brain")
         let low = field.frame.minY
-        row.swipeUp()
-        Thread.sleep(forTimeInterval: 1)
+        let grip = field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: -14))
+        let target = grip.withOffset(CGVector(dx: 0, dy: -app.frame.height * 0.4))
+        grip.press(forDuration: 0.1, thenDragTo: target, withVelocity: .default, thenHoldForDuration: 0.1)
+        let deadline = Date().addingTimeInterval(10)
+        while field.frame.minY >= low - 100, Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
         XCTAssertLessThan(field.frame.minY, low - 100, "the list moves up")
+        _ = find(app.buttons["thought"].firstMatch)
         keep("47a-memories")
         for _ in 0..<3 {
             let high = field.frame.minY
