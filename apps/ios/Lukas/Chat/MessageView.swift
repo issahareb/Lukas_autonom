@@ -298,7 +298,7 @@ struct TipCard: View {
                 Text(text).font(.subheadline).foregroundStyle(.ink)
             }
             if app.account?.isFree == true {
-                Button(t("See Pro", "Pro ansehen")) { app.showsPlans = true }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.glowText)
+                Button(t("See Pro", "Pro ansehen")) { app.diagnostics.record(.plansTip); app.showsPlans = true }.font(.subheadline.weight(.semibold)).buttonStyle(.plain).foregroundStyle(.glowText)
                     .padding(.leading, 28).frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("see-pro")
             }
         }

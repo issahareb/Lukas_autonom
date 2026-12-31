@@ -281,6 +281,9 @@ final class AppState {
         guest = nil
         if isNew && isOnStage { isMeeting = true }
         start(candidate.service, at: candidate.address, cloud: candidate.account.map { _ in LukasCloud(address: candidate.address, token: candidate.code, language: AppLanguage.code) })
+        if let prior = UserDefaults.standard.string(forKey: SkillReturn.key), prior != candidate.account?.id.uuidString {
+            SkillReturn.cancel(forget: true)
+        }
         account = candidate.account
         if let talk { open(talk) }
         if !isOnStage { chat?.draft = draft }
@@ -310,11 +313,11 @@ final class AppState {
     }
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
+        self.service = service
         diagnostics.enable(false)
         diagnostics = LocalDiagnostics()
         reviewCadence.resetSession()
         workbench = Workbench()
-        self.service = service
         self.address = address
         self.cloud = cloud
         account = nil
@@ -354,10 +357,11 @@ final class AppState {
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        SkillReturn.cancel(forget: true)
+        chat?.close()
         diagnostics.enable(false)
         reviewCadence.resetSession()
         workbench = Workbench()
-        chat?.close()
         brain.forget()
         Keychain.delete()
         shop.close()
@@ -397,12 +401,17 @@ final class AppState {
     func readAccount() async {
         guard let cloud else { return }
         do {
-            let latest = try await cloud.account()
+            let active = try await cloud.account()
             guard self.cloud === cloud else { return }
-            account = latest
+            account = active
             isSignedOut = false
+            if !active.isLoose { SkillReturn.schedule(cloud, account: active.id) }
         }
-        catch LukasError.unauthorized { isSignedOut = true }
+        catch LukasError.unauthorized {
+            guard self.cloud === cloud else { return }
+            SkillReturn.cancel(forget: true)
+            isSignedOut = true
+        }
         catch {}
     }
 

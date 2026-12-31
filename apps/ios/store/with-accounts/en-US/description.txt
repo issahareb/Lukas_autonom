@@ -7,12 +7,12 @@ MEMORY
 Tell Lukas which preferences to keep in mind. Review saved memories and delete individual entries. Deleting a memory leaves the original conversation intact.
 
 ACCOUNT AND SUBSCRIPTIONS
-Start with a Free cloud account. Pro and Max are optional paid monthly or annual subscriptions with larger usage budgets, more file storage and scheduled jobs. Pro includes 1 GB and up to 10 scheduled jobs. Max includes 5 GB and up to 25. More complex requests use more of your budget. Time windows and weekly limits apply. Notifications may arrive later.
+Start with a Free cloud account. Pro and Max are optional paid monthly or annual subscriptions with larger usage budgets, more file storage and scheduled jobs. Pro includes 1 GB and up to 10 scheduled jobs. Max includes 5 GB and up to 25. More complex requests use more of your budget. Free has a small share per day and week. Pro and Max have one allowance for the whole month. Notifications may arrive later.
 
 The App Store shows the price before purchase. Subscriptions renew automatically unless canceled at least 24 hours before the current period ends. Manage them in your Apple subscriptions. Deleting your account does not cancel a subscription.
 
 PRIVACY AND CONTROL
-Review the recipients before enabling AI. In the Lukas tab, withdraw AI permission, export account data as JSON or delete your account. The export lists files without their contents. AI replies require permission. You can also connect your own compatible L.U.K.A.S. server. Its features and any costs depend on your setup.
+Review the recipients before enabling AI. In the settings, withdraw AI permission, export account data as JSON or delete your account. The export lists files without their contents. AI replies require permission. You can also connect your own compatible L.U.K.A.S. server. Its features and any costs depend on your setup.
 
 AI can make mistakes. Check important information and use the thumbs-down button to report problems.
 

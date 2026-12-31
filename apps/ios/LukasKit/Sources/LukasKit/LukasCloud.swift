@@ -411,3 +411,104 @@ public final class LukasCloud: Sendable {
         return try ServerLine.decoded(Answer.self, await line.call("DELETE", "/cloud/account", body: appleCode.map { ["appleCode": $0] } ?? [:])).apple
     }
 }
+
+extension LukasCloud {
+    public struct SkillOffer: Decodable, Sendable {
+        public let trace: [String], keywords: [String]
+        public let title: String, steps: [String], proof: String, previous: String?, note: String
+    }
+    public struct Skill: Decodable, Sendable, Identifiable {
+        public let confirmed: Int?, automatic: Bool?
+        public let revision: Int?, evolve: Bool?, approved: Bool?, occasions: [Date]?
+        public let trace: [String], keywords: [String], imported: Bool, sharedTitle: String, sharedSteps: [String]
+        public let id: String, title: String, steps: [String], scope: String, note: String, token: String?
+    }
+    public struct SharedSkill: Decodable, Sendable, Identifiable {
+        public let title: String, steps: [String], token: String
+        public var id: String { token }
+    }
+    public func suggestedSkill(message: Int, manual: Bool = false) async throws -> SkillOffer? {
+        let result = try await reviewResult(message: message, manual: manual)
+        return result.offer
+    }
+    public struct ReviewResult: Decodable, Sendable {
+        public let offer: SkillOffer?
+        public let updated: Bool?
+    }
+    public func reviewResult(message: Int, manual: Bool) async throws -> ReviewResult {
+        let data = try await line.call("POST", "/cloud/learned/suggest/\(message)", body: ["action": manual ? "review" : "auto"])
+        return try ServerLine.decoded(ReviewResult.self, data)
+    }
+    public func skills() async throws -> [Skill] { try await line.get("/cloud/learned") }
+    public func catalog(search: String = "") async throws -> [SharedSkill] {
+        try await line.get("/cloud/learned/catalog", query: search.isEmpty ? [:] : ["q":search])
+    }
+    public func sharedSkill(_ id: UUID) async throws -> SharedSkill {
+        try await line.get("/cloud/learned/copy/\(id.uuidString.lowercased())")
+    }
+    public func keepSkill(_ offer: SkillOffer, message: Int, note: String) async throws {
+        _ = try await line.call("POST", "/cloud/learned/save", body: ["action":"save-private", "message":String(message), "proof":offer.proof, "note":note])
+    }
+    public func importSkill(_ item: SharedSkill) async throws {
+        guard let id = UUID(uuidString: item.token) else { throw LukasError.notLukas }
+        _ = try await line.call("POST", "/cloud/learned/copy/\(id.uuidString.lowercased())", body: ["action":"import-private"])
+    }
+    public func skillVisibility(_ item: Skill, scope: String) async throws {
+        guard let id = UUID(uuidString: item.id) else { throw LukasError.notLukas }
+        _ = try await line.call("POST", "/cloud/learned/visibility/\(id.uuidString.lowercased())", body: ["scope":scope, "action":"confirm-"+scope, "previous":item.token ?? ""])
+    }
+    public func setAutomatic(_ item: Skill, allowed: Bool) async throws {
+        guard item.imported, let id = UUID(uuidString: item.id) else { throw LukasError.notLukas }
+        _ = try await line.call("POST", "/cloud/learned/automatic/\(id.uuidString.lowercased())", body: ["action": allowed ? "allow-suggestions" : "manual-only"])
+    }
+    public func deleteSkill(_ item: Skill) async throws {
+        guard let id = UUID(uuidString: item.id) else { throw LukasError.notLukas }
+        _ = try await line.call("DELETE", "/cloud/learned/\(id.uuidString.lowercased())")
+    }
+}
+
+extension LukasCloud {
+    public struct Referral: Decodable, Sendable {
+        public let code: UUID?, expiresAt: Date?, active: Int, accepted: Bool
+    }
+    public struct Revision: Decodable, Identifiable, Sendable {
+        public let revision: Int, steps: [String], savedAt: Date
+        public var id: Int { revision }
+    }
+    public struct Submission: Decodable, Identifiable, Sendable {
+        public let token: UUID, title: String, steps: [String], reasons: [String]
+        public var id: UUID { token }
+    }
+    public struct Outcomes: Decodable, Sendable {
+        public struct Pool: Decodable, Sendable {
+            public let mode: String, customers: Int?, average: Double?, held: Double?, left: Double?
+        }
+        public struct Cohort: Decodable, Sendable {
+            public let accounts: Int, n1: Int, d1: Int, n7: Int, d7: Int, n30: Int, d30: Int
+            public let eligible: Int, converted: Int
+        }
+        public let cohort: Cohort, pool: Pool
+    }
+    private var community: String { "/cloud/learned/" }
+    public func referrals() async throws -> Referral { try await line.get(community + "recommend") }
+    public func recommend(_ action: String, code: UUID? = nil) async throws {
+        _ = try await line.call("POST", community + "recommend", body: ["action":action,"code":code?.uuidString ?? ""])
+    }
+    public func history(_ id: UUID) async throws -> [Revision] {
+        try await line.get(community + "history/" + id.uuidString)
+    }
+    public func revision(_ id: UUID, action: String, number: Int = 0) async throws {
+        _ = try await line.call("POST", community + "history/" + id.uuidString, body: ["action":action,"revision":String(number)])
+    }
+    public func report(_ id: UUID, reason: String) async throws {
+        _ = try await line.call("POST", community + "feedback/" + id.uuidString, body: ["action":reason])
+    }
+    public func clearBlocks() async throws {
+        _ = try await line.call("POST", community + "unblock", body: ["action":"clear-blocks"])
+    }
+    public func submissions() async throws -> [Submission] { try await line.get(community + "owner/queue") }
+    public func review(_ id: UUID, action: String) async throws {
+        _ = try await line.call("POST", community + "owner/review/" + id.uuidString, body: ["action":action])
+    }
+    public func outcomes() async throws -> Outcomes { try await line.get(community + "owner/outcomes") }
+}

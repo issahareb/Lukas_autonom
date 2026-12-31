@@ -27,7 +27,10 @@ L.U.K.A.S. gibt es als [eigene iPhone-App](apps/ios/README.md) auf Deutsch und E
 
 - **Chatten** mit Dateien, Fotos, Diagrammen, Rechnern mit Schiebereglern und Routen, die sich in der Karten-App öffnen.
 - **Entscheiden**, was Lukas darf. Freigaben, seine Rückfragen und der Not-Stopp sind einen Fingertipp entfernt.
-- **In sein Gedächtnis schauen** und Ziele oder Aufträge planen. Die übrigen Seiten des Dashboards öffnen sich in der App.
+- **In sein Gedächtnis schauen** und durch sein Gehirn fliegen. Ziele und Aufträge haben eine eigene Seite.
+- **Mit ihm sprechen**, wenn dein eigener Server einen OpenAI-Schlüssel hat.
+- **Benachrichtigt werden**, wenn eine Entscheidung wartet oder eine Antwort fertig ist. Worum es geht, verrät die Mitteilung nie.
+- **Jede Seite des Dashboards** deines eigenen Servers in der App öffnen, vom Studio bis zu den Plugins.
 
 Sie verbindet sich mit deinem eigenen Personal-Server oder, wenn die App [für Cloud eingerichtet](#cloud-konten) ist, mit einem Konto. Umsehen kannst du dich vor der Anmeldung. Die integrierte Demo nutzt fiktive Daten.
 
@@ -98,7 +101,7 @@ Mit Personal betreibst du Lukas für dich auf deinem eigenen Server. Verbinde [e
 
 ### Cloud-Konten
 
-Bei [Lukas Cloud](services/cloud/README.md) teilen sich mehrere Konten einen Anwendungsserver. Jede Person hat eigene Chats, Dateien und Erinnerungen. Der Betreiber richtet die Modellanbieter ein. Für einen persönlichen API-Schlüssel gibt es in Lukas Cloud derzeit kein Eingabefeld.
+Bei [Lukas Cloud](services/cloud/README.md) teilen sich mehrere Konten einen Anwendungsserver. Jede Person hat eigene Chats, Dateien und Erinnerungen. Der Betreiber richtet die Modellanbieter ein. Eigene API-Schlüssel können die Konten hinterlegen, wenn der [Betreiber es erlaubt](services/cloud/README.md#own-api-keys).
 
 **Mit Einladung testen.** Löse einen [Einmalcode](services/cloud/README.md#invitations) in derselben App ein. Die Einladung schaltet einen Tarif auf Zeit frei. Welche Funktionen du nutzen kannst, hängt vom Tarif und von der Einrichtung durch den Betreiber ab.
 

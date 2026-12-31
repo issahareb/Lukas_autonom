@@ -100,7 +100,7 @@ struct SettingsView: View {
 
     private func link(_ title: String, _ url: URL) -> some View {
         Link(destination: url) {
-            HStack { Text(title).foregroundStyle(.ink); Spacer(); Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(.muted) }
+            HStack { Text(url == Links.source ? t("Server source (AGPL-3.0)", "Server-Quellcode (AGPL-3.0)") : title).foregroundStyle(.ink); Spacer(); Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(.muted) }
         }
     }
 

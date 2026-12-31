@@ -14,6 +14,7 @@ struct PlansView: View {
     @State private var busy: String?
     @State private var problem: String?
     @State private var thanks: String?
+    @State private var showManagement = false
     @State private var manages = false
     @State private var isOffline = false
     @State private var asksForCode = false
@@ -35,6 +36,9 @@ struct PlansView: View {
                         }
                         .pickerStyle(.segmented).accessibilityIdentifier("billing")
                         if let problem { ProblemNote(text: problem) }
+                        if showManagement {
+                            Button(t("Check Apple subscription", "Apple-Abo prüfen")) { manages = true }.buttonStyle(.quietWide)
+                        }
                         ForEach(paid) { card($0) }
                     }
                     small
@@ -45,6 +49,8 @@ struct PlansView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Close", "Schließen")) { dismiss() }.accessibilityIdentifier("close-plans") } }
         }
         .task { await load() }
+        .onDisappear { app.diagnostics.record(.plansClosed) }
+        .onChange(of: yearly) { _, annual in app.diagnostics.record(annual ? .billingYear : .billingMonth) }
         .manageSubscriptionsSheet(isPresented: $manages)
         .alert(t("Your invitation", "Deine Einladung"), isPresented: $asksForCode) {
             TextField("LUKAS-", text: $code).textInputAutocapitalization(.characters).autocorrectionDisabled()
@@ -143,13 +149,14 @@ struct PlansView: View {
         guard let account = app.account?.id else { return }
         busy = item.id
         problem = nil
+        app.diagnostics.record(.purchaseStarted)
         Task { show(await app.shop.buy(item, for: account, with: purchase)); busy = nil }
     }
 
     private func restore() {
         busy = "restore"
         problem = nil
-        Task { show(await app.shop.restore()); busy = nil }
+        Task { show(await app.shop.restore(), restoring: true); busy = nil }
     }
 
     private func redeem() {
@@ -163,7 +170,16 @@ struct PlansView: View {
         }
     }
 
-    private func show(_ result: Shop.Result) {
+    private func show(_ result: Shop.Result, restoring: Bool = false) {
+        if case .failed = result { showManagement = true } else { showManagement = false }
+        if !restoring {
+            switch result {
+            case .bought: app.diagnostics.record(.purchaseCompleted)
+            case .waiting: app.diagnostics.record(.purchasePending)
+            case .cancelled: app.diagnostics.record(.purchaseCancelled)
+            case .failed: app.diagnostics.record(.purchaseFailed)
+            }
+        }
         switch result {
         case .bought: thanks = t("Thank you. Your plan is active.", "Danke. Dein Plan ist aktiv.")
         case .waiting: problem = t("The purchase waits for a permission, for example from your family. The plan opens on its own afterwards.", "Der Kauf wartet auf eine Erlaubnis, zum Beispiel aus deiner Familie. Danach öffnet sich der Plan von selbst.")

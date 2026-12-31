@@ -5,6 +5,13 @@ import SwiftUI
 
 /// Today in one dark panel, like an instrument: the same in light and dark, as in the dashboard.
 struct TodayCard: View {
+    @Environment(AppState.self) private var app
+    private var currentUpgrade: (() -> Void)? {
+        guard app.isHosted, let user = app.account, !user.isLoose, usage.credits.isEmpty else { return nil }
+        if let upgrade { return { app.diagnostics.record(.plansUsage); upgrade() } }
+        guard user.plan == "pro" else { return nil }
+        return { app.diagnostics.record(.plansUsage); app.showsPlans = true }
+    }
     let usage: UsageToday
     /// When this answer arrived, to turn the clock of the server into the one of the phone.
     let arrived: Date
@@ -63,8 +70,11 @@ struct TodayCard: View {
                     }
                     if let searches = plan.searches { note(t("\(searches.left) of \(searches.total) web searches left", "\(searches.left) von \(searches.total) Websuchen übrig")) }
                 }
-                if let upgrade {
-                    Button(t("More with Pro", "Mehr mit Pro"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.glow).buttonStyle(.plain)
+                if let upgrade = currentUpgrade, let choice = WorkflowEntry.next(for: plan) {
+                    if choice == .searches {
+                        note(t("You can continue without web search.", "Du kannst ohne Websuche weitermachen."))
+                    }
+                    Button(choice == .pro ? t("Compare Pro", "Pro vergleichen") : t("Compare Max", "Max vergleichen"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.glow).buttonStyle(.plain)
                         .frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("more-with-pro")
                 }
             } else if usage.credits.isEmpty {

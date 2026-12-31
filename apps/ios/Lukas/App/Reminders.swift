@@ -58,9 +58,17 @@ final class NotificationTaps: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationTaps()
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        let content = response.notification.request.content.userInfo, conversation = content["kind"] as? String == "answer" ? content["conversation"] as? Int : nil
+        let request = response.notification.request, id = request.identifier, content = request.content.userInfo
+        let conversation = content["kind"] as? String == "answer" ? content["conversation"] as? Int : nil
         Task { @MainActor in
             let app = AppState.shared
+            if id.hasPrefix(SkillReturn.prefix) {
+                guard let owner = UserDefaults.standard.string(forKey: SkillReturn.key),
+                      app.isHosted, app.account == nil || app.account?.id.uuidString == owner else { return }
+                UserDefaults.standard.set(owner, forKey: SkillReturn.target)
+                app.tab = .settings
+                return
+            }
             guard let conversation else { app.tab = app.isHosted ? .goals : .inbox; return }
             if app.chat?.conversationId == conversation { app.tab = .chat } else { app.open(conversation) }
         }

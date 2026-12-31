@@ -27,7 +27,10 @@ L.U.K.A.S. has a [native iPhone app](apps/ios/README.md) in English and German. 
 
 - **Chat** with files, photos, charts, calculators with sliders and routes that open in the maps app.
 - **Decide** what Lukas may do. Approvals, his questions and the emergency stop are one tap away.
-- **Look into his memory** and plan goals or jobs. The other pages of the dashboard open inside the app.
+- **Look into his memory** and fly through his brain. Goals and jobs have a page of their own.
+- **Talk with him** by voice when your own server has an OpenAI key.
+- **Get a notification** when a decision waits or an answer is done. It never says what it is about.
+- **Open every page of the dashboard** of your own server inside the app, from the studio to the plugins.
 
 It connects to your own Personal server, or to an account if the build is [configured for Cloud](#cloud-accounts). You can look around before you sign in. The built-in demo uses fictional data.
 
@@ -98,7 +101,7 @@ Personal runs for one person on a server you control. Connect a [local model or 
 
 ### Cloud accounts
 
-The [Cloud service](services/cloud/README.md) runs one application server for multiple accounts. Each person has their own chats, files and memory. The operator configures the model providers. Cloud currently has no field for a personal provider key.
+The [Cloud service](services/cloud/README.md) runs one application server for multiple accounts. Each person has their own chats, files and memory. The operator configures the model providers. People can add [their own provider key](services/cloud/README.md#own-api-keys) if the operator allows it.
 
 **Testing by invitation.** Redeem a [single-use code](services/cloud/README.md#invitations) in the same app. The invitation grants a plan for a limited time. The plan and the features enabled by the operator determine what you can use.
 

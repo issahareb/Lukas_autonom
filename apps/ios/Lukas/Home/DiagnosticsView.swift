@@ -10,12 +10,12 @@ struct DiagnosticsView: View {
     var body: some View {
         List {
             Section {
-                Toggle(t("Record chat steps", "Chatabläufe protokollieren"), isOn: Binding(
+                Toggle(t("Record app steps", "App-Abläufe protokollieren"), isOn: Binding(
                     get: { journal.enabled }, set: { journal.enable($0) }
                 )).accessibilityIdentifier("local-diagnostics")
             } footer: {
-                Text(t("Up to 60 technical events and elapsed seconds stay in memory on this iPhone. No screen recordings, messages, file names or account details. Turning this off, signing out or quitting clears the list.",
-                       "Bis zu 60 technische Ereignisse und die verstrichenen Sekunden bleiben im Arbeitsspeicher dieses iPhones. Keine Bildschirmaufnahmen, Nachrichten, Dateinamen oder Kontodaten. Ausschalten, Abmelden oder Beenden der App löscht die Liste."))
+                Text(t("Up to 60 chat, skill, review and subscription events and elapsed seconds stay in memory on this iPhone. No screen recordings, messages, file names or account details. Turning this off, signing out or quitting clears the list.",
+                       "Bis zu 60 Chat-, Skill-, Bewertungs- und Aboereignisse und die verstrichenen Sekunden bleiben im Arbeitsspeicher dieses iPhones. Keine Bildschirmaufnahmen, Nachrichten, Dateinamen oder Kontodaten. Ausschalten, Abmelden oder Beenden der App löscht die Liste."))
             }
             if journal.enabled {
                 Section(t("Recent steps", "Letzte Schritte")) {
@@ -61,6 +61,24 @@ struct DiagnosticsView: View {
 
     private func label(_ event: FlowEvent) -> String {
         switch event {
+        case .reviewRequested: t("StoreKit review requested", "Bewertung bei StoreKit angefragt")
+        case .workflowOffered: t("Workflow offered", "Skill vorgeschlagen")
+        case .workflowSaved: t("Workflow saved", "Skill gespeichert")
+        case .templateOpened: t("Template preview opened", "Vorlage angesehen")
+        case .templateCopied: t("Template copied", "Vorlage übernommen")
+        case .templateStarted: t("Template placed in composer", "Vorlage in das Textfeld eingefügt")
+        case .plansLimit: t("Plans opened at limit", "Pläne am Limit geöffnet")
+        case .plansAccount: t("Plans opened in account", "Pläne im Konto geöffnet")
+        case .plansUsage: t("Plans opened from usage", "Pläne aus Verbrauch geöffnet")
+        case .plansTip: t("Plans opened from chat tip", "Pläne über Chathinweis geöffnet")
+        case .plansClosed: t("Plan screen closed", "Planansicht geschlossen")
+        case .billingMonth: t("Monthly option", "Monatsoption")
+        case .billingYear: t("Annual option", "Jahresoption")
+        case .purchaseStarted: t("Purchase started", "Kauf gestartet")
+        case .purchasePending: t("Purchase pending", "Kauf ausstehend")
+        case .purchaseCancelled: t("Purchase cancelled", "Kauf abgebrochen")
+        case .purchaseCompleted: t("Purchase verified", "Kauf bestätigt")
+        case .purchaseFailed: t("Purchase unresolved", "Kauf ungeklärt")
         case .started: t("Request started", "Anfrage gestartet")
         case .answerSaved: t("Reply saved", "Antwort gespeichert")
         case .stopRequested: t("Stop requested", "Stopp angefordert")

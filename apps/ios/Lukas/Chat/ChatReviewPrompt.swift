@@ -13,6 +13,7 @@ struct ChatReviewPrompt: ViewModifier {
 
     let chat: ChatModel
     let quiet: Bool
+    let waitingOnSkill: Bool
 
     private var eligible: Bool {
         guard quiet, phase == .active, app.chat === chat, chat.isInView,
@@ -34,14 +35,15 @@ struct ChatReviewPrompt: ViewModifier {
                 if !allowed { scheduled = nil }
             }
             .onDisappear { scheduled = nil }
-            .task(id: scheduled) {
+            .task(id: waitingOnSkill ? nil : scheduled) {
                 // A simulator would show a development prompt during automated walks.
                 #if !targetEnvironment(simulator)
-                guard let answer = scheduled else { return }
+                guard !waitingOnSkill, let answer = scheduled else { return }
                 do { try await Task.sleep(for: .seconds(4)) } catch { return }
                 guard !Task.isCancelled, scheduled == answer, chat.confirmedAnswers == answer,
-                      eligible, let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                      !waitingOnSkill, eligible, let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                       app.reviewCadence.claim(version: version) else { return }
+                app.diagnostics.record(.reviewRequested)
                 requestReview()
                 #endif
             }

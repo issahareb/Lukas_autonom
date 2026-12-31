@@ -6,6 +6,7 @@ import Observation
 /// The only data that can reach the voluntary session journal. No associated
 /// values, free text, URLs, identifiers, screen contents or exact timestamps.
 public enum FlowEvent: String, Sendable {
+    case reviewRequested, workflowOffered, workflowSaved, templateOpened, templateCopied, templateStarted, plansLimit, plansAccount, plansUsage, plansTip, plansClosed, billingMonth, billingYear, purchaseStarted, purchasePending, purchaseCancelled, purchaseCompleted, purchaseFailed
     case started, answerSaved, stopRequested, leftWhileBusy, reconnecting, unconfirmed, failed
     case uploadStarted, uploaded, uploadFailed, approvalFailed
 }

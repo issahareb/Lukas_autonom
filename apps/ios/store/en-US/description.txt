@@ -22,6 +22,6 @@ YOUR DATA
 The app talks only to your server. No account with us, no ads, no analytics. Before you write the first message, the app shows which AI providers your server uses. The access code stays in the keychain of your iPhone.
 
 WHAT YOU NEED
-Your own L.U.K.A.S. server. The software is open source (AGPL-3.0) and free. For the AI you need access to a provider of your choice or a model on your own hardware. Without a server, the demo shows with invented data how everything works.
+Your own L.U.K.A.S. server. The server software is open source (AGPL-3.0) and free. For the AI you need access to a provider of your choice or a model on your own hardware. Without a server, the demo shows with invented data how everything works.
 
 AI answers can be wrong. Check what matters. You can report every answer in the app.

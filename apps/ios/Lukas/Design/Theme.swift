@@ -99,7 +99,18 @@ extension View {
     }
 }
 
+private struct HighlightApprovalKey: EnvironmentKey {
+    static let defaultValue = false
+}
+extension EnvironmentValues {
+    var highlightApproval: Bool {
+        get { self[HighlightApprovalKey.self] }
+        set { self[HighlightApprovalKey.self] = newValue }
+    }
+}
+
 struct ActionButton: ButtonStyle {
+    @Environment(\.highlightApproval) private var highlightApproval
     var wide = false
     var color: Color = .onAction
     var surface: Color = .action
@@ -111,6 +122,7 @@ struct ActionButton: ButtonStyle {
             .padding(.horizontal, 22)
             .frame(maxWidth: wide ? .infinity : nil, minHeight: 50)
             .background(surface, in: .capsule)
+            .overlay { if highlightApproval && isEnabled { ApprovalEdge(pending: true) } }
             .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.snappy(duration: 0.18), value: configuration.isPressed)

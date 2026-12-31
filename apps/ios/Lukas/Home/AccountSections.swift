@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 struct AccountSections: View {
     @Environment(AppState.self) private var app
     @Environment(\.authorizationController) private var apple
+    @AppStorage("skillReturnTarget") private var returnTo = ""
     @State private var manages = false
     @State private var export: ExportFile?
     @State private var problem: String?
@@ -35,6 +36,16 @@ struct AccountSections: View {
                     if !account.email.isEmpty { Text(account.email).font(account.name.isEmpty ? .headline : .subheadline).foregroundStyle(account.name.isEmpty ? Color.ink : .muted).lineLimit(1).truncationMode(.middle) }
                     if account.name.isEmpty && account.email.isEmpty { Text(account.guest != nil ? t("Guest", "Als Gast hier") : account.isLoose ? t("Here by invitation", "Auf Einladung hier") : account.signIn.first == "x" ? t("Signed in with X", "Mit X angemeldet") : t("Signed in with Apple", "Mit Apple angemeldet")).font(.headline) }
                 }
+                if let cloud = app.cloud, !account.isLoose {
+                    NavigationLink { LearnedSkills(cloud: cloud) } label: { Label("Skills", systemImage: "graduationcap") }
+                        .sheet(isPresented: Binding(get: { !app.isLocked && returnTo == account.id.uuidString },
+                                                    set: { if !$0 { returnTo = "" } })) {
+                            NavigationStack {
+                                LearnedSkills(cloud: cloud)
+                                    .toolbar { Button(t("Close", "Schließen")) { returnTo = "" } }
+                            }
+                        }
+                }
                 LabeledContent(t("Plan", "Plan")) {
                     VStack(alignment: .trailing, spacing: 1) {
                         Text(account.title).fontWeight(.semibold).foregroundStyle(.ink)
@@ -44,7 +55,7 @@ struct AccountSections: View {
                         }
                     }
                 }
-                Button(account.isFree ? t("See Pro and Max", "Pro und Max ansehen") : t("See all plans", "Alle Pläne ansehen")) { app.showsPlans = true }.accessibilityIdentifier("plans")
+                Button(account.isFree ? t("See Pro and Max", "Pro und Max ansehen") : t("See all plans", "Alle Pläne ansehen")) { app.diagnostics.record(.plansAccount); app.showsPlans = true }.accessibilityIdentifier("plans")
                 if account.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.manageSubscriptionsSheet(isPresented: $manages) }
                 if account.met == false, account.aiAllowed != false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
                 if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
@@ -147,4 +158,245 @@ struct ExportFile: FileDocument {
     init(data: Data) { self.data = data }
     init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
+}
+
+private struct LearnedSkills: View {
+    @Environment(AppState.self) private var app
+    @State private var approveAutomatic: LukasCloud.Skill?
+    @State private var showApproval = false
+    @AppStorage("automaticSkillDrafts") private var automatic = true
+    let cloud: LukasCloud
+    @State private var mine: [LukasCloud.Skill] = []
+    @State private var catalog: [LukasCloud.SharedSkill] = []
+    @State private var query = ""
+    @State private var unblock = false
+    @State private var pasted = ""
+    @State private var candidate: LukasCloud.SharedSkill?
+    @State private var decision: Review?
+    @State private var busy = false
+    @State private var problem: String?
+    private var proven: LukasCloud.Skill? {
+        mine.filter { ($0.confirmed ?? 0) > 0 }.max { ($0.confirmed ?? 0) < ($1.confirmed ?? 0) }
+    }
+    private func start(_ item: LukasCloud.Skill) {
+        guard app.cloud === cloud, let current = app.chat, WorkflowEntry.canStart(current) else { return }
+        app.newChat()
+        app.chat?.draft = "/skill " + item.title + "\n"
+        app.diagnostics.record(.templateStarted)
+    }
+    private struct Review: Identifiable {
+        let item: LukasCloud.Skill
+        let scope: String
+        var id: String { item.id + scope }
+    }
+
+    var body: some View {
+        List {
+            Section {
+                Toggle(t("Suggest skills", "Skills vorschlagen"), isOn: $automatic)
+            } footer: {
+                Text(t("Drafts use your allowance and may send chat history to the model. Only save after review.",
+                       "Entwürfe nutzen dein Kontingent und können den Chatverlauf an das Modell senden. Speichere erst nach Prüfung."))
+            }
+            Section {
+                if let account = app.account {
+                    ReturnChoice(cloud: cloud, account: account.id, skills: mine)
+                    NavigationLink(t("Refer a friend", "Freunde werben")) { ReferralPage(cloud: cloud) }
+                    if account.owner == true {
+                        NavigationLink(t("Moderation and results", "Moderation und Kennzahlen")) { CommunityDesk(cloud: cloud) }
+                    }
+                }
+            }
+            if let proven {
+                Section(t("Worked well for you", "Hat sich für dich bewährt")) {
+                    Button { start(proven) } label: {
+                        Label(proven.title, systemImage: "arrow.clockwise.circle")
+                    }.disabled(app.chat.map { !WorkflowEntry.canStart($0) } ?? true)
+                    Text(t("Starts a draft. You decide what to send.", "Öffnet einen Entwurf. Du entscheidest, was du sendest.")).font(.footnote)
+                }
+            }
+            Section(t("My skills", "Meine Skills")) {
+                if mine.isEmpty { Text(t("Approve a workflow after a good result in chat.", "Bestätige nach einem guten Ergebnis im Chat einen Ablauf.")).foregroundStyle(.muted) }
+                ForEach(mine) { item in
+                    DisclosureGroup {
+                        if let count = item.confirmed, count > 0 {
+                            Label(t("Positive replies with this skill · \(count)", "Positiv bewertete Antworten mit diesem Skill · \(count)"), systemImage: "hand.thumbsup")
+                                .font(.footnote).foregroundStyle(.glowText)
+                        }
+                        Button(t("Prepare new task", "Neuen Auftrag vorbereiten")) {
+                            start(item)
+                        }.disabled(app.chat.map { !WorkflowEntry.canStart($0) } ?? true)
+                        if !item.imported, let revision = item.revision {
+                            NavigationLink {
+                                RevisionPage(cloud: cloud, item: item, changed: { try await refresh() })
+                            } label: {
+                                Label(t("Versions and learning", "Versionen und Lernen") + " · V\(revision)", systemImage: "clock.arrow.circlepath")
+                            }
+                        }
+                        steps(item.steps)
+                        Text(item.keywords.joined(separator: " · ")).font(.caption).foregroundStyle(.muted)
+                        if !item.trace.isEmpty { Text(item.trace.joined(separator: " → ")).font(.caption) }
+                        if item.imported {
+                            Button(item.automatic == true ? t("Use only on request", "Nur auf Anfrage nutzen") : t("Allow automatic use", "Automatische Nutzung erlauben")) {
+                                if item.automatic == true {
+                                    work { try await cloud.setAutomatic(item, allowed: false); try await refresh() }
+                                } else {
+                                    approveAutomatic = item
+                                    showApproval = true
+                                }
+                            }
+                            Text(t("Explicit request", "Gezielter Aufruf") + "\n/skill " + item.title)
+                                .font(.footnote).textSelection(.enabled)
+                        }
+                        if !item.note.isEmpty { Text(t("Private note", "Private Notiz") + " · " + item.note).font(.footnote) }
+                        if let token = item.token {
+                            if item.scope == "public" && item.approved == false {
+                                Text(t("Awaiting moderation", "Wartet auf Freigabe")).font(.footnote)
+                            } else {
+                            ShareLink(item: cloud.address.url.appendingPathComponent("skills").appendingPathComponent(token)) {
+                                Label(t("Send link", "Link teilen"), systemImage: "square.and.arrow.up")
+                            }
+                            }
+                            Button(t("Revoke access", "Zugriff widerrufen")) { decision = Review(item: item, scope: "private") }
+                        }
+                        if item.scope != "link" {
+                            Button(t("Share by link", "Per Link freigeben")) { decision = Review(item: item, scope: "link") }
+                        }
+                        if item.scope != "public" {
+                            Button(t("Publish in gallery", "In der Galerie veröffentlichen")) { decision = Review(item: item, scope: "public") }
+                        }
+                        Button(t("Delete", "Löschen"), role: .destructive) { decision = Review(item: item, scope: "delete") }
+                    } label: {
+                        LabeledContent(item.title, value: item.scope == "public" ? (item.approved == false ? t("Pending", "In Prüfung") : t("Public", "Öffentlich")) : item.scope == "link" ? t("Link", "Link") : t("Private", "Privat"))
+                    }
+                }
+            }
+            Section(t("Open a template", "Vorlage öffnen")) {
+                TextField(t("Link or code", "Link oder Code"), text: $pasted)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .onChange(of: pasted) { _, _ in candidate = nil }
+                Button(t("Preview", "Ansehen")) {
+                    let raw = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard let id = WorkflowEntry.parse(raw, server: cloud.address.url) else {
+                        problem = t("Invalid code", "Ungültiger Code"); return
+                    }
+                    work { candidate = try await cloud.sharedSkill(id); app.diagnostics.record(.templateOpened) }
+                }
+                if let candidate { copyView(candidate) }
+            }
+            Section(t("Skill marketplace", "Skill-Marktplatz")) {
+                TextField(t("Search templates", "Vorlagen durchsuchen"), text: $query)
+                    .onSubmit { work { catalog = try await cloud.catalog(search: query) } }
+                Button(t("Search", "Suchen")) { work { catalog = try await cloud.catalog(search: query) } }
+                if catalog.isEmpty { Text(t("No public templates yet.", "Noch keine öffentlichen Vorlagen.")).foregroundStyle(.muted) }
+                ForEach(catalog) { card in DisclosureGroup(card.title) { copyView(card).onAppear { app.diagnostics.record(.templateOpened) } } }
+            }
+            Section {
+                Button(t("Clear creator blocks", "Blockierte Anbieter freigeben")) { unblock = true }
+                    .confirmationDialog(t("Unblock all creators?", "Alle Anbieter wieder zulassen?"), isPresented: $unblock) {
+                        Button(t("Unblock all", "Alle freigeben")) { work { try await cloud.clearBlocks(); try await refresh() } }
+                    }
+            }
+            if let problem { Section { Text(problem).foregroundStyle(.red) } }
+        }
+        .navigationTitle("Skills").disabled(busy)
+        .overlay { if busy { ProgressView() } }
+        .task { do { try await refresh() } catch { problem = SignInChoices.explain(error) } }
+        .confirmationDialog(t("Allow this template for matching requests?", "Vorlage bei passenden Aufgaben verwenden?"),
+                            isPresented: $showApproval, presenting: approveAutomatic) { item in
+            Button(t("Allow for this copy", "Für diese Kopie erlauben")) {
+                work { try await cloud.setAutomatic(item, allowed: true); try await refresh() }
+            }
+        } message: { item in
+            Text(t("Review all steps of “\(item.title)”. The model may receive them. Existing approvals still apply.",
+                   "Prüfe alle Schritte von „\(item.title)“. Sie können an das Modell gehen. Freigaben bleiben erforderlich."))
+        }
+        .sheet(item: $decision) { action in
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        let sharing = action.scope == "link" || action.scope == "public"
+                        Text(sharing ? action.item.sharedTitle : action.item.title).font(.title2.bold())
+                        steps(sharing ? action.item.sharedSteps : action.item.steps)
+                        if sharing {
+                            Text(t("Check for personal or sensitive details before sharing.",
+                                   "Prüfe vor der Freigabe, ob die Vorlage persönliche oder vertrauliche Angaben enthält.")).font(.footnote.bold())
+                        }
+                        Text(explanation(action.scope)).font(.callout)
+                        Text(t("Existing links will stop working. Copies already saved by others will stay with them.",
+                               "Bisherige Links werden ungültig. Bereits übernommene Kopien bleiben bei den Empfängern.")).font(.footnote).foregroundStyle(.muted)
+                        Button(label(action.scope)) {
+                            decision = nil
+                            work {
+                                if action.scope == "delete" { try await cloud.deleteSkill(action.item) }
+                                else { try await cloud.skillVisibility(action.item, scope: action.scope) }
+                                try await refresh()
+                            }
+                        }.buttonStyle(.actionWide).overlay { ApprovalEdge(pending: action.scope == "public" || action.scope == "link") }
+                        Button(t("Cancel", "Abbrechen")) { decision = nil }.buttonStyle(.quietWide)
+                    }.padding()
+                }.navigationTitle(t("Review", "Prüfen")).navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
+    private func explanation(_ scope: String) -> String {
+        switch scope {
+        case "public": t("Once approved, anyone can view and copy these steps. Your note and chat stay private.", "Nach Freigabe darf jeder die Vorlage ansehen und kopieren. Notiz und Chat bleiben privat.")
+        case "link": t("Anyone with the link can view, forward and copy these steps. Your note and chat stay private.", "Jeder mit dem Link darf diese Schritte ansehen, weitergeben und kopieren. Notiz und Chat bleiben privat.")
+        case "private": t("Remove public and link access.", "Aus der Galerie entfernen und Link deaktivieren.")
+        default: t("Permanently remove this skill and its private note.", "Skill und private Notiz dauerhaft löschen.")
+        }
+    }
+    private func label(_ scope: String) -> String {
+        switch scope {
+        case "public": t("Submit for review", "Zur Prüfung einreichen")
+        case "link": t("Create link", "Link erstellen")
+        case "private": t("Revoke access", "Zugriff widerrufen")
+        default: t("Delete skill", "Skill löschen")
+        }
+    }
+    private func steps(_ lines: [String]) -> some View {
+        ForEach(lines.indices, id: \.self) { Text("• " + lines[$0]).font(.subheadline) }
+    }
+    @ViewBuilder private func copyView(_ card: LukasCloud.SharedSkill) -> some View {
+        Text(card.title).font(.headline)
+        steps(card.steps)
+        if let id = UUID(uuidString: card.token), !mine.contains(where: { $0.token == card.token }) {
+            Menu(t("Report or block", "Melden oder blockieren")) {
+                Button("Spam") { feedback(id, "spam") }
+                Button(t("Personal data", "Persönliche Daten")) { feedback(id, "privacy") }
+                Button(t("Unsafe content", "Riskanter Inhalt")) { feedback(id, "unsafe") }
+                Button(t("Block creator", "Anbieter blockieren"), role: .destructive) { feedback(id, "block") }
+            }
+        }
+        if mine.contains(where: { $0.title == card.title }) {
+            Text(t("You already have this type of skill.", "Du hast bereits einen Skill dieser Art.")).font(.caption)
+        } else {
+            Button(t("Save a private copy", "Private Kopie übernehmen")) {
+                work { try await cloud.importSkill(card); app.diagnostics.record(.templateCopied); candidate = nil; pasted = ""; try await refresh() }
+            }.buttonStyle(.actionWide).overlay { ApprovalEdge(pending: !busy) }
+        }
+    }
+    private func feedback(_ id: UUID, _ action: String) {
+        work {
+            try await cloud.report(id, reason: action)
+            candidate = nil
+            try await refresh()
+        }
+    }
+    private func refresh() async throws {
+        mine = try await cloud.skills()
+        if let id = app.account?.id, app.cloud === cloud { SkillReturn.schedule(cloud, account: id, known: mine) }
+        catalog = try await cloud.catalog(search: query)
+    }
+    private func work(_ task: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        busy = true
+        problem = nil
+        Task { @MainActor in
+            defer { busy = false }
+            do { try await task() } catch { problem = SignInChoices.explain(error) }
+        }
+    }
 }

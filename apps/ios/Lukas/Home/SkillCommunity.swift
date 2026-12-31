@@ -1,0 +1,198 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import LukasKit
+import SwiftUI
+
+struct ReferralPage: View {
+    let cloud: LukasCloud
+    @State private var status: LukasCloud.Referral?
+    @State private var code = ""
+    @State private var busy = false
+    @State private var problem: String?
+    @State private var accepting = false
+
+    var body: some View {
+        Form {
+            Section {
+                Text(t("For every new paid subscription you both get 5% more Instant allowance for up to 30 days. Up to three active bonuses. No cash value.",
+                       "Für jedes neue bezahlte Abo bekommt ihr beide bis zu 30 Tage lang 5 % mehr Instant-Kontingent. Maximal drei aktive Boni. Keine Auszahlung."))
+                Text(t("Existing limits and the shared budget still apply. The bonus ends if the subscription expires or is refunded.",
+                       "Tarifgrenzen und gemeinsames Budget gelten weiter. Bei Ablauf oder Erstattung endet der Bonus.")).font(.footnote)
+                if let status {
+                    LabeledContent(t("Active bonuses", "Aktive Boni"), value: "\(status.active) / 3")
+                    if let id = status.code {
+                        Text(id.uuidString).font(.caption.monospaced()).textSelection(.enabled)
+                        if let end = status.expiresAt { Text(end, style: .date) }
+                        ShareLink(item: t("Try L.U.K.A.S. Enter this referral code in Skills within 7 days, before subscribing. We both get an Instant bonus if you subscribe within 30 days.",
+                                          "Probier L.U.K.A.S. aus. Gib diesen Empfehlungscode unter Skills innerhalb von 7 Tagen vor dem Abo ein. Wenn du binnen 30 Tagen ein Abo kaufst, bekommen wir beide einen Instant-Bonus.") + "\n" + id.uuidString) {
+                            Label(t("Share code", "Code teilen"), systemImage: "square.and.arrow.up")
+                        }
+                        Button(t("Disable code", "Code deaktivieren"), role: .destructive) { change("revoke") }
+                    } else {
+                        Button(t("Create code for 30 days", "Code für 30 Tage erstellen")) { change("issue") }
+                    }
+                }
+            }
+            if status?.accepted == false {
+                Section(t("Have a code?", "Code erhalten?")) {
+                    TextField(t("Referral code", "Empfehlungscode"), text: $code)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    Text(t("For new accounts in their first seven days, before a purchase. One code per account. The inviter can see the bonus count.",
+                           "Für neue Konten in den ersten sieben Tagen vor dem Kauf. Ein Code pro Konto. Der Einladende sieht die Anzahl der Boni.")).font(.footnote)
+                    Button(t("Apply code", "Code einlösen")) { accepting = true }.disabled(parsed == nil)
+                }
+            } else if status?.accepted == true { Text(t("Code linked", "Code verknüpft")) }
+            if let problem { Text(problem).foregroundStyle(.red) }
+        }
+        .navigationTitle(t("Referrals", "Empfehlungen"))
+        .disabled(busy).task { await load() }
+        .confirmationDialog(t("Use this referral?", "Diese Empfehlung übernehmen?"), isPresented: $accepting) {
+            Button(t("Confirm code", "Code bestätigen")) { change("accept") }
+        }
+    }
+
+    private var parsed: UUID? { UUID(uuidString: code.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    private func change(_ action: String) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await cloud.recommend(action, code: parsed); code = ""; await load() }
+            catch { problem = t("Code expired, invalid or not eligible.", "Code abgelaufen, ungültig oder nicht für dieses Konto verfügbar.") }
+        }
+    }
+    private func load() async {
+        do { status = try await cloud.referrals(); problem = nil }
+        catch { problem = SignInChoices.explain(error) }
+    }
+}
+
+struct RevisionPage: View {
+    @Environment(\.dismiss) private var dismiss
+    let cloud: LukasCloud
+    let item: LukasCloud.Skill
+    let changed: @MainActor () async throws -> Void
+    @State private var versions: [LukasCloud.Revision] = []
+    @State private var restore: LukasCloud.Revision?
+    @State private var confirming = false
+    @State private var evolving = false
+    @State private var busy = false
+    @State private var problem: String?
+    @AppStorage("automaticSkillDrafts") private var automatic = true
+
+    var body: some View {
+        List {
+            Section {
+                if item.scope == "private" {
+                    Button(item.evolve == true ? t("Stop automatic updates", "Automatik ausschalten")
+                           : t("Allow private improvements", "Private Verbesserungen erlauben")) {
+                        if item.evolve == true { change("disable-evolution") } else { evolving = true }
+                    }.disabled(!automatic && item.evolve != true)
+                    Text(t("Requires skill suggestions. Only for results that used this version. Sharing or restoring pauses updates. No new tool permissions.",
+                           "Erfordert Skill-Vorschläge. Nur bei Ergebnissen mit dieser Version. Teilen oder Wiederherstellen pausiert die Automatik. Keine neuen Werkzeugrechte.")).font(.footnote)
+                }
+                Text(t("Up to 20 older versions. Restoring also restores your private note, disables links and keeps existing copies independent.",
+                       "Bis zu 20 frühere Versionen. Beim Wiederherstellen wird auch die alte private Notiz übernommen. Links erlöschen. Fremde Kopien bleiben unabhängig.")).font(.footnote)
+            }
+            ForEach(versions) { version in
+                DisclosureGroup("V\(version.revision) · " + version.savedAt.formatted(date: .abbreviated, time: .shortened)) {
+                    ForEach(version.steps.indices, id: \.self) { Text(version.steps[$0]) }
+                    Button(t("Restore privately", "Privat wiederherstellen")) { restore = version; confirming = true }
+                }
+            }
+            if let problem { Text(problem).foregroundStyle(.red) }
+        }
+        .disabled(busy).navigationTitle(t("Versions", "Versionen"))
+        .task {
+            guard let id = UUID(uuidString: item.id) else { return }
+            do { versions = try await cloud.history(id) } catch { problem = SignInChoices.explain(error) }
+        }
+        .confirmationDialog(t("Save future improvements without asking?", "Künftige Verbesserungen ohne Nachfrage speichern?"), isPresented: $evolving) {
+            Button(t("Allow for this skill only", "Nur für diesen Skill erlauben")) { change("enable-evolution") }
+        }
+        .confirmationDialog(t("Replace this version and revoke its links?", "Version ersetzen und Links widerrufen?"), isPresented: $confirming) {
+            Button(t("Restore", "Wiederherstellen")) { if let restore { change("restore-private", number: restore.revision) } }
+        }
+    }
+    private func change(_ action: String, number: Int = 0) {
+        guard !busy, let id = UUID(uuidString: item.id) else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await cloud.revision(id, action: action, number: number); try await changed(); dismiss() }
+            catch { problem = SignInChoices.explain(error) }
+        }
+    }
+}
+
+struct CommunityDesk: View {
+    let cloud: LukasCloud
+    @State private var queue: [LukasCloud.Submission] = []
+    @State private var figures: LukasCloud.Outcomes?
+    @State private var suspending: LukasCloud.Submission?
+    @State private var confirm = false
+    @State private var busy = false
+    @State private var problem: String?
+
+    var body: some View {
+        List {
+            if let problem { Text(problem).foregroundStyle(.red) }
+            Section(t("Review queue", "Zur Prüfung")) {
+                if queue.isEmpty { Text(t("No open submissions", "Keine offenen Einreichungen")) }
+                ForEach(queue) { item in
+                    DisclosureGroup(item.title) {
+                        if !item.reasons.isEmpty { Text(item.reasons.joined(separator: " · ")).foregroundStyle(.orange) }
+                        ForEach(item.steps.indices, id: \.self) { Text(item.steps[$0]) }
+                        Button(t("Approve", "Freigeben")) { decide(item, "approve") }
+                        Button(t("Remove access", "Zugriff entfernen"), role: .destructive) { decide(item, "remove") }
+                        Button(t("Suspend sharing", "Teilen sperren"), role: .destructive) { suspending = item; confirm = true }
+                    }.buttonStyle(.borderless)
+                }
+            }
+            if let figures { statistics(figures) }
+        }
+        .navigationTitle(t("Operator", "Betreiber")).disabled(busy)
+        .task { await load() }.refreshable { await load() }
+        .confirmationDialog(t("Revoke all links and suspend this creator?", "Alle Links widerrufen und diesen Anbieter sperren?"), isPresented: $confirm) {
+            Button(t("Suspend", "Sperren"), role: .destructive) { if let suspending { decide(suspending, "suspend") } }
+        }
+    }
+
+    @ViewBuilder private func statistics(_ stats: LukasCloud.Outcomes) -> some View {
+        let c = stats.cohort
+        Section(t("New accounts · 90 days", "Neue Konten · 90 Tage")) {
+            LabeledContent(t("Registered", "Registriert"), value: String(c.accounts))
+            LabeledContent(t("Day 1", "Tag 1"), value: ratio(c.d1, c.n1))
+            LabeledContent(t("Day 7", "Tag 7"), value: ratio(c.d7, c.n7))
+            LabeledContent(t("Day 30", "Tag 30"), value: ratio(c.d30, c.n30))
+            LabeledContent(t("Subscription by day 30", "Abo binnen 30 Tagen"), value: ratio(c.converted, c.eligible))
+            Text(t("Return means another request after starting on day 0. Only complete windows count. Purchases require verified production receipts. Missing history can lower counts.",
+                   "Wiederkehr bedeutet eine erneute Anfrage nach Nutzung am ersten Tag. Nur vollständige Zeiträume zählen. Abos brauchen bestätigte Produktionsbelege. Fehlende Historie kann die Zahlen senken.")).font(.caption)
+        }
+        Section(t("Shared monthly budget", "Gemeinsames Monatsbudget")) {
+            let p = stats.pool
+            LabeledContent(t("Mode", "Modus"), value: p.mode)
+            if let n = p.customers { LabeledContent(t("Paying accounts", "Zahlende Konten"), value: String(n)) }
+            if let avg = p.average { LabeledContent(t("Average incl. holds", "Schnitt inkl. Reservierungen"), value: avg.formatted(.currency(code: "EUR"))) }
+            if let held = p.held { LabeledContent(t("Reserved", "Reserviert"), value: held.formatted(.currency(code: "EUR"))) }
+            if let left = p.left { LabeledContent(t("Available", "Verfügbar"), value: left.formatted(.currency(code: "EUR"))) }
+        }
+    }
+    private func ratio(_ a: Int, _ b: Int) -> String {
+        b == 0 ? "–" : "\(a)/\(b) · " + (Double(a)/Double(b)).formatted(.percent.precision(.fractionLength(1)))
+    }
+    private func load() async {
+        problem = nil
+        do { queue = try await cloud.submissions(); figures = try await cloud.outcomes() }
+        catch { problem = SignInChoices.explain(error) }
+    }
+    private func decide(_ item: LukasCloud.Submission, _ action: String) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await cloud.review(item.token, action: action); await load() }
+            catch { problem = SignInChoices.explain(error) }
+        }
+    }
+}
