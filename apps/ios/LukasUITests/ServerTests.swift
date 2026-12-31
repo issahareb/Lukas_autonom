@@ -18,8 +18,12 @@ final class ServerTests: XCTestCase {
         app.launchArguments = ["-LukasStartFresh", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"]
         app.launch()
 
-        XCTAssertTrue(app.buttons["connect"].waitForExistence(timeout: patience))
-        app.buttons["connect"].tap()
+        let connect = app.buttons["connect"]
+        XCTAssertTrue(connect.waitForExistence(timeout: patience))
+        // The first page is still sliding into place. An early tap would land on the link below.
+        let latest = Date(timeIntervalSinceNow: patience)
+        while !connect.isHittableAtRest, Date() < latest { Thread.sleep(forTimeInterval: 0.2) }
+        connect.tap()
         let address = app.textFields["address"]
         XCTAssertTrue(address.waitForExistence(timeout: patience))
         address.enter(server)
