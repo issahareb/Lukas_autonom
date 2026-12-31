@@ -9,7 +9,8 @@
  * "Only on occasion" = 0. PREMIUM: what happens at a hard task (lib/lukas-core/src/model/escalation.ts):
  * "fragen" shows a card in the chat, "automatisch" switches without asking, "aus" never switches. Priority as in the model
  * selection: a set environment variable wins at the hoster (LUKAS_AUTONOMY_INTERVAL_MIN,
- * LUKAS_AUTONOMY_MIN_PAUSE_MIN); the dashboard shows this.
+ * LUKAS_AUTONOMY_MIN_PAUSE_MIN); the dashboard shows this. COLOUR: the colour of his eyes and his light, the
+ * same in the dashboard and in the app.
  */
 import { setEscalationMode, isEscalationMode, premiumCandidatesNow, modelSwitchLog, type EscalationMode } from "../../../../lib/lukas-core/src/model/escalation";
 import { frontierModelsNow } from "../../../../lib/lukas-core/src/model/frontier";
@@ -21,14 +22,18 @@ export type Runtime = {
   ruhetaktMin: number;
   /** Frontier models for hard tasks: ask in the chat (standard), switch automatically or never. */
   premium: EscalationMode;
+  /** The colour of his eyes and his light, "#rrggbb". */
+  farbe: string;
 };
 
 export const HEARTBEAT_STANDARD = 270;
 export const HEARTBEAT_MIN = 10;
 export const HEARTBEAT_MAX = 24 * 60;
 export const IDLE_INTERVAL_MAX = 7 * 24 * 60;
+export const COLOUR_STANDARD = "#a9c4ff";
+export const isColour = (value: unknown): value is string => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
 
-const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD, premium: "fragen" };
+const STANDARD: Runtime = { herzschlagMin: HEARTBEAT_STANDARD, ruhetaktMin: HEARTBEAT_STANDARD, premium: "fragen", farbe: COLOUR_STANDARD };
 
 function whole(value: unknown): number | undefined {
   const n = typeof value === "string" && value.trim() ? Number(value) : value;
@@ -44,7 +49,10 @@ export function cleanRuntime(raw: unknown, basis: Runtime = STANDARD): Runtime {
   if (idle !== 0) idle = Math.min(IDLE_INTERVAL_MAX, Math.max(heart || HEARTBEAT_MIN, idle));
   // The former switch only knew on and off. A saved "off" stays off, "on" now asks first.
   const former = typeof r.premiumErlaubt === "boolean" ? (r.premiumErlaubt ? "fragen" : "aus") : undefined;
-  return { herzschlagMin: heart, ruhetaktMin: idle, premium: isEscalationMode(r.premium) ? r.premium : former ?? basis.premium };
+  return {
+    herzschlagMin: heart, ruhetaktMin: idle, premium: isEscalationMode(r.premium) ? r.premium : former ?? basis.premium,
+    farbe: isColour(r.farbe) ? r.farbe.toLowerCase() : basis.farbe,
+  };
 }
 
 let current: Runtime = STANDARD;

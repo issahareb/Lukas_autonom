@@ -15,7 +15,10 @@ export type Config = {
   apple?: { team: string; keyId: string; key: string };
   /** The OAuth client of the iPhone app. It has no secret. */
   google?: { client: string };
-  mail?: { smtp: string; from: string };
+  /** Over SMTP, or over HTTPS with a key of Resend. */
+  mail?: { from: string; smtp?: string; resend?: string };
+  /** News for people who want it: the sender, who stands behind it, and the public address of this service for the links. */
+  news?: { from: string; imprint: string; address: string };
   /** Purchases from TestFlight and from Apple's reviewers. They cost nothing. */
   sandbox: boolean;
   /** The model of the Free plan and who takes over if it does not answer. */
@@ -24,8 +27,12 @@ export type Config = {
   freeDailyUsd: number;
   /** Accounts with a plan that nobody pays for: address to plan. */
   grants: ReadonlyMap<string, PlanName>;
+  /** Work at fixed times. Off until somebody switches it on. */
+  jobs: boolean;
   /** Who may invite others: proven addresses. */
   owners: ReadonlySet<string>;
+  /** What one invitation may cost at most. Without it, the month of its plan. And what all of a month may cost together. */
+  invitations: { each?: number; together: number };
   /** Questions without signing in, once per device. Needs the Apple key, with DeviceCheck switched on for it. */
   guests?: { questions: number; address: string };
   /** For demanding tasks of the paid plans. The first one whose provider is connected answers. */
@@ -53,14 +60,26 @@ export function readConfig(env: Env = process.env): Config {
     return values as string[];
   };
   const apple = group("LUKAS_CLOUD_APPLE_TEAM", "LUKAS_CLOUD_APPLE_KEY_ID", "LUKAS_CLOUD_APPLE_KEY");
-  const mail = group("LUKAS_CLOUD_SMTP_URL", "LUKAS_CLOUD_MAIL_FROM");
+  const smtp = text("LUKAS_CLOUD_SMTP_URL"), resend = text("LUKAS_CLOUD_RESEND_KEY");
+  if (smtp && resend) throw Error("Set LUKAS_CLOUD_SMTP_URL or LUKAS_CLOUD_RESEND_KEY, not both");
+  const mail = group(resend ? "LUKAS_CLOUD_RESEND_KEY" : "LUKAS_CLOUD_SMTP_URL", "LUKAS_CLOUD_MAIL_FROM");
+  const news = group("LUKAS_CLOUD_NEWS_FROM", "LUKAS_CLOUD_NEWS_IMPRINT", "LUKAS_CLOUD_ADDRESS");
+  if (news && !mail) throw Error("LUKAS_CLOUD_NEWS_FROM needs LUKAS_CLOUD_MAIL_FROM and a way to send");
+  if (news && !/^https:\/\/[^/?#\s]+\/?$/.test(news[2])) throw Error("LUKAS_CLOUD_ADDRESS must look like https://lukas.example.com");
   const computers = group("LUKAS_CLOUD_COMPUTER_TOKEN", "LUKAS_CLOUD_COMPUTER_ENVIRONMENT");
   const google = text("LUKAS_CLOUD_GOOGLE_CLIENT");
   if (google && !/^[\w-]+\.apps\.googleusercontent\.com$/.test(google)) throw Error("LUKAS_CLOUD_GOOGLE_CLIENT is not a Google client ID");
   if (!apple && !mail && !google) throw Error("Nobody could sign in. Configure Apple, Google or e-mail (see services/cloud/README.md)");
 
-  const daily = Number(text("LUKAS_CLOUD_FREE_DAILY_USD") ?? 5);
+  const daily = Number(text("LUKAS_CLOUD_FREE_DAILY_USD") ?? 0.5);
   if (!Number.isFinite(daily) || daily < 0) throw Error("LUKAS_CLOUD_FREE_DAILY_USD must be an amount in USD");
+  const amount = (name: string) => {
+    const value = text(name);
+    if (value === undefined) return;
+    if (!(Number(value) > 0 && Number(value) <= 10_000)) throw Error(name + " must be an amount in USD");
+    return Number(value) * 1_000_000;
+  };
+  const each = amount("LUKAS_CLOUD_INVITE_USD");
   const questions = Number(text("LUKAS_CLOUD_GUEST_QUESTIONS") ?? 0);
   if (!Number.isInteger(questions) || questions < 0 || questions > 100) throw Error("LUKAS_CLOUD_GUEST_QUESTIONS must be a number from 0 to 100");
   if (questions && !apple) throw Error("LUKAS_CLOUD_GUEST_QUESTIONS needs LUKAS_CLOUD_APPLE_KEY: Apple says whether a device has had its questions");
@@ -79,11 +98,12 @@ export function readConfig(env: Env = process.env): Config {
     ...(apple ? { apple: { team: apple[0], keyId: apple[1], key: apple[2].replaceAll("\\n", "\n") } } : {}),
     ...(questions ? { guests: { questions, address: (text("LUKAS_CLOUD_DEVICECHECK_URL") ?? "https://api.devicecheck.apple.com").replace(/\/$/, "") } } : {}),
     ...(google ? { google: { client: google } } : {}),
-    ...(mail ? { mail: { smtp: mail[0], from: mail[1] } } : {}),
+    ...(mail ? { mail: { [resend ? "resend" : "smtp"]: mail[0], from: mail[1] } } : {}),
+    ...(news ? { news: { from: news[0], imprint: news[1].replaceAll("\\n", "\n"), address: news[2].replace(/\/$/, "") } } : {}),
     sandbox: text("LUKAS_CLOUD_SANDBOX") !== "off",
     freeModels: list("LUKAS_CLOUD_FREE_MODEL", "openai:gpt-6-luna"),
     premiumModels: list("LUKAS_CLOUD_PREMIUM_MODEL", "anthropic:claude-opus-5-6,openai:gpt-6.3-astra"),
-    freeDailyUsd: daily, grants, owners,
+    freeDailyUsd: daily, grants, owners, invitations: { ...(each ? { each } : {}), together: amount("LUKAS_CLOUD_INVITES_USD") ?? 100_000_000 }, jobs: text("LUKAS_CLOUD_JOBS") === "on",
     ...(text("BRAVE_SEARCH_API_KEY") ? { braveKey: text("BRAVE_SEARCH_API_KEY") } : {}),
     ...(computers ? { computers: { token: computers[0], environment: computers[1], region: text("LUKAS_CLOUD_COMPUTER_REGION") ?? "europe-west4-drams3a" } } : {}),
   };

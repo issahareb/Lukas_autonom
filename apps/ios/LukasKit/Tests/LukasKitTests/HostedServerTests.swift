@@ -63,7 +63,7 @@ struct HostedServer {
         #expect(offer.plan(of: "digital.hareb.lukas.pro.year")?.title == "Pro")
         #expect(offer.plan(of: "something.else") == nil)
         #expect(offer.plans[1].factor > 1 && offer.plans[1].storage > offer.plans[0].storage && offer.plans[2].atOnce > offer.plans[0].atOnce)
-        #expect(offer.plans[0].jobs == 0 && offer.plans[1].jobs == 10)
+        #expect(offer.plans[0].jobs == 0 && offer.plans[1].jobs == 10 && offer.plans.map(\.searches) == [0, 300, 500])
         #expect(offer.plans.allSatisfy { $0.computer == false }, "no computers are connected to this test service")
         #expect(try await service().nonce().count > 20)
     }
@@ -102,12 +102,20 @@ struct HostedServer {
         #expect(chat.messages.last?.tip?.contains("Pro") == true)
 
         let usage = try #require(try await lukas.usage(since: Calendar.current.startOfDay(for: .now)))
-        #expect(usage.plan?.name == "Free" && usage.credits.isEmpty)
+        #expect(usage.plan?.name == "Free" && usage.plan?.week != nil && usage.plan?.month == nil && usage.credits.isEmpty)
         #expect(try await lukas.notices().isEmpty)
         #expect(try await lukas.approvals(conversation: nil).isEmpty)
         #expect(try await mine.facts().isEmpty)
         #expect(try await String(decoding: mine.export(), as: UTF8.self).contains("Sag Hallo"))
         await #expect(throws: LukasError.self) { try await mine.claim(purchase: "not.from.apple") }
+
+        // News need a yes here and one from the mailbox.
+        #expect(account.news == true)
+        let before = try await mine.news()
+        #expect(before.possible && !before.ask && before.state == .off && before.email == "anna@example.com" && before.question?.no.isEmpty == false)
+        #expect(try await mine.answer(news: .yes).state == .waiting)
+        await #expect(throws: LukasError.self) { try await mine.newsMails() }
+        #expect(try await mine.answer(news: .no).state == .off)
 
         // Signing in again finds the same account. After the deletion nothing is left of it.
         let again = try await signIn("anna@example.com")
@@ -118,12 +126,37 @@ struct HostedServer {
         #expect(try await signIn("bert@example.com").isNew)
     }
 
+    /// The owner writes to everybody, but reads it first.
+    private func news(of owner: LukasCloud) async throws {
+        #expect(try await owner.newsMails().readers == 0)
+        var draft = LukasCloud.NewsDraft()
+        #expect(!draft.isComplete)
+        (draft.subject, draft.text) = ("Idee", "Hallo")
+        #expect(draft.isComplete)
+        draft.subjectEn = "Idea"
+        #expect(!draft.isComplete)
+        draft.textEn = "Hello"
+        let mail = try await owner.save(news: draft, as: nil)
+        #expect(mail.draft == draft && mail.state == .draft && !mail.tested && mail.reached == 0)
+        await #expect(throws: LukasError.server(status: 409, message: "Schick die Mail zuerst als Test an dich und lies sie dort. Danach geht sie raus.")) { try await owner.send(newsMail: mail.id) }
+        try await owner.test(newsMail: mail.id)
+        #expect(try await owner.newsMails().mails.first?.tested == true)
+        draft.text = "Hallo zusammen"
+        #expect(try await owner.save(news: draft, as: mail.id).tested == false)
+        try await owner.delete(newsMail: mail.id)
+        #expect(try await owner.newsMails().mails.isEmpty)
+    }
+
     @Test func anInvitedFriendGetsALukasOfTheirOwn() async throws {
         #expect(try await service().offer().signIn.invite == true)
         let owner = try service(try await signIn("chef@example.com").token)
         #expect(try await owner.account().owner == true)
+        try await news(of: owner)
         let made = try await owner.invite(note: "Mara")
-        #expect(made.invite.state == .open && made.invite.note == "Mara" && made.invite.days == 7)
+        #expect(made.invite.state == .open && made.invite.note == "Mara" && made.invite.days == 30)
+        #expect(made.invite.plan == .pro)
+        #expect(made.invite.usd == 11.6)
+        #expect(made.invite.spent == 0)
 
         guard case .signedIn(let token, true) = try await service().signIn(invite: made.code) else { throw LukasError.notLukas }
         let friend = try service(token), account = try await friend.account()
@@ -155,6 +188,18 @@ struct HostedServer {
         #expect(known.name == "Mara" && known.met == true)
         #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Ich mag kurze Antworten."])
 
+        // A later import is independent of the introduction. Only explicitly chosen lines arrive.
+        var draft = try MemoryDraft("Mara mag Tee.\nMara mag Kaffee.\nIch mag kurze Antworten.")
+        draft.choose(0, true)
+        draft.choose(2, true)
+        #expect(try await friend.importMemories(draft) == 1)
+        #expect(try await friend.importMemories(draft) == 0)
+        #expect(try await Set(friend.facts().map(\.text)) == ["Mara baut ein Gartenhaus.", "Ich mag kurze Antworten.", "Mara mag Tee."])
+        #expect(try await friend.account().met == true)
+        #expect(try await owner.facts().allSatisfy { $0.text != "Mara mag Tee." })
+        let added = try #require(try await friend.facts().first { $0.text == "Mara mag Tee." })
+        try await friend.forget(fact: added.id)
+
         // Work at a fixed time is planned in the chat and ends with one tap.
         let chat = ChatModel(service: HTTPLukas(address: friend.address, code: token, language: "de", zone: .current), language: "de")
         chat.draft = "Such mir jeden Morgen die Nachrichten"
@@ -179,6 +224,12 @@ struct HostedServer {
         try await owner.end(invite: made.invite.id)
         #expect(try await service(kept).account().isFree)
         #expect(try await owner.invites().first?.state == .ended)
+        let premium = try await owner.invite(note: "Max trial", plan: .max)
+        #expect(premium.invite.plan == .max)
+        guard case .signedIn(let another, true) = try await service().signIn(invite: premium.code) else { throw LukasError.notLukas }
+        #expect(try await service(another).account().plan == "max")
+        try await owner.end(invite: premium.invite.id)
+        #expect(try await service(another).account().isFree)
     }
 
     @Test func aGuestAsksFirstAndSignsInLater() async throws {

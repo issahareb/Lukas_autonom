@@ -31,7 +31,7 @@ afterEach(() => {
 it("keeps Higgsfield as the entry point even with a stored target and a deep link", async () => {
   localStorage.setItem("lukas.studio.pod.v1", "abcdefghijklmn");
   history.replaceState(null, "", "/studio#pod=opqrstuvwxyz");
-  const fetch = vi.fn(async () =>
+  const fetch = vi.fn(async (_url: string) =>
     Response.json({
       image: [
         { id: "nano_banana_pro", name: "Nano Banana Pro", wofuer: "Text" },
@@ -45,7 +45,7 @@ it("keeps Higgsfield as the entry point even with a stored target and a deep lin
   vi.stubGlobal("fetch", fetch);
   render(<Studio />);
   expect(await screen.findByText("Nano Banana Pro")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: /Higgsfield/ })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Foto- und Videodienste" })).toHaveAttribute("href", "/plugins?group=media");
   if (import.meta.env.VITE_PRIVATE_STUDIO === "1") {
     expect(screen.getByRole("button", { name: /Privat/ })).toBeInTheDocument();
   } else {
@@ -55,7 +55,8 @@ it("keeps Higgsfield as the entry point even with a stored target and a deep lin
       ),
     ).toBeNull();
   }
-  expect(fetch).toHaveBeenCalledTimes(1);
+  // Nothing but the models and what is connected. The stored target is not contacted.
+  expect((fetch.mock.calls as unknown as [string][]).map(([url]) => url.replace(/^.*\/api\//, "")).sort()).toEqual(["higgsfield/models", "lukas/mcp", "plugins"]);
   expect(fetch).toHaveBeenCalledWith(
     expect.stringMatching(/\/api\/higgsfield\/models$/),
     expect.anything(),

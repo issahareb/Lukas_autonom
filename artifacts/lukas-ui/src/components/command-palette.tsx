@@ -9,7 +9,6 @@ import { useTheme } from "next-themes";
 import { CornerDownLeft, LogOut, MessageSquare, MessageSquarePlus, Moon, Search, Sparkles, Sun, SunMoon } from "lucide-react";
 import { navigation, navigationGroups } from "@/lib/navigation";
 import { openChat, startChat, useOpenChat } from "@/lib/chat-bridge";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { useConversations } from "@/components/conversation-list";
 
 /*
@@ -22,7 +21,6 @@ export function CommandPalette({ offen: pending, setOffen: setPending, abmelden:
   const { theme, setTheme } = useTheme();
   const [search, setSearch] = useState("");
   const chat = useOpenChat();
-  const mobile = useIsMobile();
   const { shown: conversations } = useConversations(search);
 
   useEffect(() => {
@@ -75,7 +73,7 @@ export function CommandPalette({ offen: pending, setOffen: setPending, abmelden:
               </Command.Item>)}
             </Command.Group>)}
             <Command.Group heading={t("Actions")}>
-              <Command.Item value="neues gespräch new conversation chat" disabled={chat?.busy} onSelect={() => { setPending(false); if (mobile) startChat("", "draft", navigate); else openChat(null, navigate); }}>
+              <Command.Item value="neues gespräch new conversation chat" disabled={chat?.busy} onSelect={() => { setPending(false); openChat(null, navigate); }}>
                 <MessageSquarePlus size={17} aria-hidden="true" /><span>{t("New conversation")}</span>
               </Command.Item>
               <Command.Item value="design hell dunkel system theme light dark" onSelect={() => setTheme(theme === "dark" ? "light" : theme === "light" ? "system" : "dark")}>

@@ -62,30 +62,86 @@ export function searchFit(query: string, results: SearchResult[]): number {
 }
 const POOR_FIT = 0.4;
 
+/** Who refused keeps its rest: a rate limit as long as it asks for, a refused key ten minutes. Asking again at once only costs time. */
+const resting = new Map<string, number>();
+export const rests = (service: string) => (resting.get(service) ?? 0) > Date.now();
+export function refused(service: string, status: unknown, retryAfter?: unknown): void {
+  if (![401, 402, 403, 429].includes(Number(status))) return;
+  const seconds = Number(status) === 429 ? Number(retryAfter) || 60 : 600;
+  resting.set(service, Date.now() + Math.min(3600, Math.max(1, seconds)) * 1000);
+}
+
+/** The same page twice, once with a tracking parameter, is one hit. The better place wins. */
+export function distinct(results: SearchResult[], most = 8): SearchResult[] {
+  const seen = new Set<string>();
+  return results.filter(({ url }) => {
+    let key = url;
+    try {
+      const page = new URL(url);
+      for (const name of [...page.searchParams.keys()]) if (/^(?:utm_\w+|fbclid|gclid|msclkid)$/i.test(name)) page.searchParams.delete(name);
+      key = page.host.replace(/^www\./, "") + page.pathname.replace(/\/$/, "") + page.search;
+    } catch { /* compared as it is */ }
+    return !seen.has(key) && !!seen.add(key);
+  }).slice(0, most);
+}
+/** Fewer hits are cheaper to read. Below eight only after comparing the answers (docs/web-search.md). */
+const hitLimit = () => { const n = Number(process.env.LUKAS_SEARCH_HITS); return Number.isInteger(n) && n >= 3 && n <= 8 ? n : 8; };
+
+export type BraveFailure = Error & { /** Missing when the answer never came. Then nobody knows whether the search is billed. */ status?: number };
 /** Brave Search, with the operator's own key. Terms and prices: https://brave.com/search/api/ */
-async function braveSearch(query: string, key: string): Promise<SearchResult[]> {
+export async function braveSearch(query: string, key: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const url = "https://api.search.brave.com/res/v1/web/search?" + new URLSearchParams({ q: query.slice(0, 400), count: "8", text_decorations: "false" });
-  const response = await fetch(url, { signal: AbortSignal.timeout(8000), redirect: "error", headers: { accept: "application/json", "x-subscription-token": key } });
-  if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw Error(`Brave Search: HTTP ${response.status}`); }
-  const data = await response.json() as { web?: { results?: Array<{ title?: string; url?: string; description?: string }> } };
-  return (data.web?.results ?? []).filter(hit => /^https?:\/\//.test(hit.url ?? "")).map(hit => ({ title: text(hit.title ?? ""), url: hit.url!, snippet: text(hit.description ?? "") }));
+  const limit = AbortSignal.timeout(8000);
+  const response = await fetch(url, { signal: signal ? AbortSignal.any([signal, limit]) : limit, redirect: "error", headers: { accept: "application/json", "x-subscription-token": key } });
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    refused("brave", response.status, response.headers.get("retry-after"));
+    throw Object.assign(Error(`Brave Search: HTTP ${response.status}`), { status: response.status });
+  }
+  const data = await response.json() as { web?: { results?: Array<{ title?: string; url?: string; description?: string; age?: string }> } };
+  return distinct((data.web?.results ?? []).filter(hit => /^https?:\/\//.test(hit.url ?? ""))
+    .map(hit => ({ title: text(hit.title ?? "") + (hit.age ? ` (${text(hit.age)})` : ""), url: hit.url!, snippet: text(hit.description ?? "") })), hitLimit());
 }
 
 /** A search with the key of a model provider, see provider-search.ts. Undefined: not available or nothing found. */
 export type ProviderSearch = (query: string, signal?: AbortSignal) => Promise<{ by: string; summary: string; results: SearchResult[] } | undefined>;
 
-export async function webSearch(query: string, observe?: ObserveWeb, options: { provider?: ProviderSearch; signal?: AbortSignal } = {}): Promise<string> {
+export type SearchOptions = {
+  provider?: ProviderSearch; signal?: AbortSignal;
+  /** The hosted service asks Brave itself, because it books the fee to an account. */
+  brave?: false;
+  /** One turn. The same search twice at the same moment is sent once. Nothing is kept for later. */
+  turn?: string;
+};
+type Found = { head?: string; results?: SearchResult[]; problem?: string };
+const running = new Map<string, Promise<Found>>();
+
+export async function webSearch(query: string, observe?: ObserveWeb, options: SearchOptions = {}): Promise<string> {
   if (!query.trim()) return localizedCopy.webSearchSearchRequestMissing;
-  const q = query.slice(0,1000);
-  const key = process.env.BRAVE_SEARCH_API_KEY?.trim();
+  const q = query.slice(0,1000), key = options.turn && options.turn + "\n" + q.toLowerCase().replace(/\s+/g, " ").trim();
+  let search = key ? running.get(key) : undefined;
+  if (!search) {
+    search = find(q, options);
+    if (key) { running.set(key, search); void search.catch(() => undefined).finally(() => running.delete(key)); }
+  }
+  const found = await search;
+  return found.results ? (found.head ?? "") + format(found.results, observe) : found.problem!;
+}
+
+async function find(q: string, options: SearchOptions): Promise<Found> {
+  const { signal } = options, key = options.brave === false || rests("brave") ? undefined : process.env.BRAVE_SEARCH_API_KEY?.trim();
+  let poor: SearchResult[] | undefined;
   if (key) {
     try {
-      const results = await braveSearch(q, key);
-      if (results.length) return format(results, observe);
-    } catch { /* no balance, no line: the free ways still work */ }
+      const results = await braveSearch(q, key, signal);
+      if (results.length && searchFit(q, results) >= POOR_FIT) return { results };
+      if (results.length) poor = results;
+    } catch { signal?.throwIfAborted(); /* no balance, no line: the free ways still work */ }
   }
-  const found = await options.provider?.(q, options.signal);
-  if (found) return localizedCopy.webSearchFoundBy(found.by) + "\n" + found.summary + "\n\n" + format(found.results, observe);
+  const found = await options.provider?.(q, signal);
+  if (found) return { head: localizedCopy.webSearchFoundBy(found.by) + "\n" + found.summary + "\n\n", results: found.results };
+  // Nobody else with a key: hits that hardly fit, and Lukas is told so.
+  if (poor) return { head: localizedCopy.webSearchHitsDoNotFit, results: poor };
   /*
    * Each individual can wait at the most 10 seconds, all together at the most ALL_MS; otherwise
    * Lukas waits four times as long as before the browser takes over at a hanging DuckDuckGo.
@@ -97,8 +153,9 @@ export async function webSearch(query: string, observe?: ObserveWeb, options: { 
     if (rest < 250) break;
     let response: Response;
     try {
-      response = await away.hole(q, AbortSignal.timeout(Math.min(10000, rest)));
-    } catch { continue; }
+      const limit = AbortSignal.timeout(Math.min(10000, rest));
+      response = await away.hole(q, signal ? AbortSignal.any([signal, limit]) : limit);
+    } catch { signal?.throwIfAborted(); continue; }
     if (!response.ok) {
       const status = response.status;
       await response.body?.cancel().catch(() => undefined);
@@ -114,9 +171,9 @@ export async function webSearch(query: string, observe?: ObserveWeb, options: { 
       continue;
     }
     try {
-      const results = away.parse(await response.text());
-      if (results.length) return format(results, observe);
-    } catch { /* unreadable or malformed page */ }
+      const results = distinct(away.parse(await response.text()), hitLimit());
+      if (results.length) return { results };
+    } catch { signal?.throwIfAborted(); /* unreadable or malformed page */ }
   }
   if (browserServiceConfigured()) {
     try {
@@ -125,11 +182,11 @@ export async function webSearch(query: string, observe?: ObserveWeb, options: { 
       const result = await browserServiceCall<BrowserSearch>(
         independentOnly ? "search-independent" : "search", {query:q},
       );
-      if (result.ok && result.results?.length) return "[Browser-Websuche]\n" + (searchFit(q, result.results) < POOR_FIT ? localizedCopy.webSearchHitsDoNotFit : "") + format(result.results, observe);
-      return localizedCopy.webSearchWebSearchCurrentlyNotSuccessful + (result.fehler || localizedCopy.webSearchNoVerifiableHitsSearchProvider) + localizedCopy.webSearchKnownSourcePagesCanChecked;
-    } catch { return localizedCopy.webSearchWebSearchRailwayBrowserCurrently; }
+      if (result.ok && result.results?.length) return { head: "[Browser-Websuche]\n" + (searchFit(q, result.results) < POOR_FIT ? localizedCopy.webSearchHitsDoNotFit : ""), results: result.results };
+      return { problem: localizedCopy.webSearchWebSearchCurrentlyNotSuccessful + (result.fehler || localizedCopy.webSearchNoVerifiableHitsSearchProvider) + localizedCopy.webSearchKnownSourcePagesCanChecked };
+    } catch { return { problem: localizedCopy.webSearchWebSearchRailwayBrowserCurrently }; }
   }
-  return localizedCopy.webSearchWebSearchFailedNoSearch;
+  return { problem: localizedCopy.webSearchWebSearchFailedNoSearch };
 }
 
 // Preserve the existing module API for consumers.

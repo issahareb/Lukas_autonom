@@ -7,6 +7,8 @@ import { z } from "zod";
 export const conversations = pgTable("lukas_conversations", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
+  // The newest message somebody has looked at. NULL: from before this was kept, never shown as unread.
+  seen: integer("seen_message_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

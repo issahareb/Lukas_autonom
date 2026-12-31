@@ -51,6 +51,8 @@ export const SUBAGENTS: Record<SubagentId, Subagent> = {
   rechercheur: {
     name: "Rechercheur",
     tools: READ,
+    // Reading and sorting is most of the words. The small model does it, Lukas decides with the result.
+    profil: "fast",
     prompt: localizedCopy.promptRechercheurAnswerOneQuestionThoroughlyLook,
   },
 
@@ -130,6 +132,7 @@ const supervisorTools = new Set([
   "ask_subagent",
   "create_subagent",
   "fix_error",
+  "schedule_goal",
   "mcp_call",
   "mcp_find_tool",
 ]);

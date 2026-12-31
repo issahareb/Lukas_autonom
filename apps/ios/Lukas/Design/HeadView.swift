@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import LukasKit
 import Metal
+import ModelIO
 import SceneKit
+import SceneKit.ModelIO
 import SwiftUI
 
 /// Lukas' head as a 3D model (scripts/head.mjs). He blinks, looks around while he thinks and changes
-/// from one expression to the next. Large heads turn with the finger and wink at a tap.
+/// from one expression to the next. Large heads turn with the finger and do something else at every tap.
 struct HeadView: View {
     var expression: FaceExpression = .neutral
     var thinks = false
@@ -18,13 +20,20 @@ struct HeadView: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
+        let accent = Look.shared.accent
         ZStack {
             if !isDrawn {
                 // The same head as a picture, until the model is on the screen and on phones without 3D graphics.
-                Image(uiImage: UIImage(named: "Head-\(expression.rawValue)") ?? UIImage()).resizable()
+                Image(uiImage: HeadPicture.of(expression, accent)).resizable()
             }
             if let model {
-                HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still) { isDrawn = true }
+                // Who hops needs room above his head. The picture gets larger, he does not.
+                GeometryReader { space in
+                    let room = plays ? HeadPlayer.room : 1
+                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still, accent: accent) { isDrawn = true }
+                        .frame(width: space.size.width * room, height: space.size.height * room)
+                        .position(x: space.size.width / 2, y: space.size.height / 2)
+                }
             }
         }
         .aspectRatio(1, contentMode: .fit)
@@ -41,13 +50,45 @@ struct HeadView: View {
     }
 }
 
-/// The loaded file. Every view gets copies of it, so nothing here changes after loading.
+/// His head as a picture, in the colour he wears.
+@MainActor enum HeadPicture {
+    private static var made: [String: UIImage] = [:]
+    private static var worn = Accent.ice
+
+    static func of(_ expression: FaceExpression, _ accent: Accent) -> UIImage {
+        if accent != worn { worn = accent; made = [:] }
+        if let known = made[expression.rawValue] { return known }
+        let drawn = UIImage(named: "Head-\(expression.rawValue)") ?? UIImage(), picture = drawn.cgImage.flatMap { recoloured($0, accent) }.map { UIImage(cgImage: $0) } ?? drawn
+        made[expression.rawValue] = picture
+        return picture
+    }
+
+    nonisolated static func recoloured(_ picture: CGImage, _ accent: Accent) -> CGImage? {
+        guard accent != .ice else { return picture }
+        let width = picture.width, height = picture.height
+        guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        return pixels.withUnsafeMutableBytes { memory -> CGImage? in
+            guard let canvas = CGContext(data: memory.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            canvas.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+            accent.recolour(memory.bindMemory(to: UInt8.self))
+            return canvas.makeImage()
+        }
+    }
+}
+
+/// The loaded file. Every view gets copies of it that share their materials, so all heads change their colour together.
 final class HeadModel: @unchecked Sendable {
     /// Read once and away from the screen.
     static let shared = Task.detached(priority: .userInitiated) { HeadModel() }
 
     private let head: SCNNode
     private let studio: UIImage?
+    /// The light of his eyes on the glass, as it was drawn.
+    private let shine: CGImage?
+    private let face: [SCNMaterial]
+    private let glass: [SCNMaterial]
+    @MainActor private var worn = Accent.ice
 
     private init?() {
         guard MTLCreateSystemDefaultDevice() != nil, let file = Bundle.main.url(forResource: "Lukas", withExtension: "usdz"),
@@ -65,7 +106,40 @@ final class HeadModel: @unchecked Sendable {
             }
         }
         self.head = head
+        func materials(_ name: String) -> [SCNMaterial] {
+            var all: [SCNMaterial] = []
+            head.childNode(withName: name, recursively: true)?.enumerateHierarchy { node, _ in all += node.geometry?.materials ?? [] }
+            return all
+        }
+        face = materials("Face")
+        glass = materials("Visor")
+        shine = glass.first.flatMap { Self.picture($0.emission.contents) }
         studio = UIImage(named: "Studio")
+    }
+
+    /// SceneKit hands out what its reader of the file made of the picture.
+    private static func picture(_ contents: Any?) -> CGImage? {
+        switch contents {
+        case let image as UIImage: return image.cgImage
+        case let texture as MDLTexture: return texture.imageFromTexture()?.takeUnretainedValue()
+        case let place as URL: return (try? Data(contentsOf: place)).flatMap { UIImage(data: $0)?.cgImage }
+        default:
+            guard let contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else { return nil }
+            return (contents as! CGImage)
+        }
+    }
+
+    @MainActor func wear(_ accent: Accent, animated: Bool) {
+        guard accent != worn else { return }
+        worn = accent
+        let light = UIColor(hex: accent.glow)
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = animated ? 0.35 : 0
+        for material in face { material.diffuse.contents = light; material.emission.contents = light }
+        SCNTransaction.commit()
+        // Without the picture the glass stays dark. Better no shine than one of the wrong colour.
+        let shone = shine.flatMap { HeadPicture.recoloured($0, accent) }
+        for material in glass { if let shone { material.emission.contents = shone } else { material.emission.contents = UIColor.black } }
     }
 
     /// The file has these values too, but not every reader keeps all of them.
@@ -96,7 +170,7 @@ final class HeadModel: @unchecked Sendable {
     }
 
     /// A new scene with its own head, light and camera.
-    @MainActor func scene() -> (scene: SCNScene, head: SCNNode, camera: SCNNode) {
+    @MainActor func scene() -> (scene: SCNScene, head: SCNNode, body: SCNNode, camera: SCNNode) {
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
         scene.lightingEnvironment.contents = studio
@@ -118,11 +192,12 @@ final class HeadModel: @unchecked Sendable {
         camera.position = SCNVector3(0, 3, 236)
         scene.rootNode.addChildNode(camera)
 
-        let copy = head.clone()
-        let turn = SCNNode()
-        turn.addChildNode(copy)
+        // Looking and playing move different nodes, so neither has to wait for the other.
+        let turn = SCNNode(), body = SCNNode()
+        body.addChildNode(head.clone())
+        turn.addChildNode(body)
         scene.rootNode.addChildNode(turn)
-        return (scene, turn, camera)
+        return (scene, turn, body, camera)
     }
 }
 
@@ -133,15 +208,18 @@ private struct HeadScene: UIViewRepresentable {
     let plays: Bool
     let voice: VoiceModel?
     let still: Bool
+    let accent: Accent
     let drawn: () -> Void
 
     func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
     func makeUIView(context: Context) -> SCNView {
+        model.wear(accent, animated: false)
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
         context.coordinator.talk(voice)
         return context.coordinator.view
     }
     func updateUIView(_ view: SCNView, context: Context) {
+        model.wear(accent, animated: !still)
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: !still)
         context.coordinator.talk(voice)
     }
@@ -153,9 +231,17 @@ private struct HeadScene: UIViewRepresentable {
     let view = SCNView()
     /// Only the way into his head moves it.
     let camera: SCNNode
+    /// How much larger the picture of a playing head is than its place.
+    static let room: CGFloat = 1.3
     private let head: SCNNode
-    private let face: SCNNode?
-    private let eyes: (left: SCNNode?, right: SCNNode?)
+    private let body: SCNNode
+    private let parts: [Part]
+    private var gaze = SIMD2(0.0, 0.0)
+    private var isBlinking = false
+    /// What he did at the last taps, and when.
+    private var played: [String] = []
+    private var taps: [ContinuousClock.Instant] = []
+    private var move: (kind: HeadMove, side: Double, start: HeadMove.Pose, began: ContinuousClock.Instant)?
     private var expression = FaceExpression.neutral
     private var thinks = false
     private var life: Task<Void, Never>?
@@ -168,13 +254,44 @@ private struct HeadScene: UIViewRepresentable {
     private var watchesUntil = ContinuousClock.now
     private let drawn: () -> Void
 
+    /// An eye, a lid, a brow or a mouth. It opens and closes itself, and its place glides over the glass.
+    private struct Part {
+        let name: String
+        let node: SCNNode
+        let place = SCNNode()
+        let middle: SIMD2<Double>
+        let half: SIMD2<Double>
+        /// One step of the drawn face in the unit of the file.
+        let unit: Double
+
+        @MainActor init(_ node: SCNNode, in face: SCNNode, unit: Double) {
+            name = node.name ?? ""
+            self.node = node
+            self.unit = unit
+            let box = node.boundingBox, at = node.position
+            middle = SIMD2(Double(at.x) + Double(box.min.x + box.max.x) / 2, Double(at.y) + Double(box.min.y + box.max.y) / 2) / unit
+            half = SIMD2(Double(box.max.x - box.min.x), Double(box.max.y - box.min.y)) / 2 / unit
+            face.addChildNode(place)
+            place.addChildNode(node)
+        }
+
+        @MainActor func look(_ gaze: SIMD2<Double>) {
+            // The mouth goes along less than the eyes.
+            let slide = FaceSlide(middle: middle, half: half, gaze: name.hasPrefix("Mouth") ? gaze * 0.6 : gaze), at = slide.position * unit
+            place.position = SCNVector3(at.x, at.y, at.z)
+            place.orientation = SCNQuaternion(slide.turn.x, slide.turn.y, slide.turn.z, slide.turn.w)
+        }
+    }
+
     init(_ model: HeadModel, drawn: @escaping () -> Void) {
         let made = model.scene()
         self.drawn = drawn
         head = made.head
+        body = made.body
         camera = made.camera
-        face = made.head.childNode(withName: "Face", recursively: true)
-        eyes = (face?.childNode(withName: "EyeLeft", recursively: true), face?.childNode(withName: "EyeRight", recursively: true))
+        let shell = made.head.childNode(withName: "Shell", recursively: true)?.boundingBox
+        let unit = shell.map { Double($0.max.x - $0.min.x) / 62 } ?? 1
+        parts = made.head.childNode(withName: "Face", recursively: true).map { face in face.childNodes.map { Part($0, in: face, unit: unit > 0 ? unit : 1) } } ?? []
         super.init()
         view.scene = made.scene
         view.pointOfView = made.camera
@@ -191,12 +308,13 @@ private struct HeadScene: UIViewRepresentable {
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
         view.addGestureRecognizer(pull)
-        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         Gaze.shared.add(self)
     }
 
     func update(_ expression: FaceExpression, thinks: Bool, plays: Bool, still: Bool, animated: Bool) {
         view.isUserInteractionEnabled = plays
+        if plays { camera.camera?.fieldOfView = 2 * atan(Self.room * tan(10 * .pi / 180)) * 180 / .pi }
         self.expression = expression
         self.thinks = thinks
         self.still = still
@@ -222,21 +340,28 @@ private struct HeadScene: UIViewRepresentable {
 
     // MARK: Face
 
+    private var shown = FaceExpression.neutral
+
     private func show(_ expression: FaceExpression, animated: Bool = true) {
-        let own = ["Mouth_" + expression.rawValue, "Brows_" + expression.rawValue]
-        animate(animated ? 0.22 : 0) {
-            for part in face?.childNodes ?? [] {
-                guard let name = part.name else { continue }
-                if name.hasPrefix("Eye") { part.opacity = expression.hasArcs ? 0 : 1 } else { part.opacity = own.contains(name) || (name == "Joy" && expression.hasArcs) ? 1 : 0 }
-            }
-            setEyes(expression.eyes)
-        }
+        shown = expression
+        animate(animated ? 0.22 : 0) { form(expression) }
     }
 
-    private func setEyes(_ eyes: (left: Double, right: Double)) {
-        self.eyes.left?.scale.y = Float(eyes.left)
-        self.eyes.right?.scale.y = Float(eyes.right)
+    /// `open` closes his eyes a little more than the expression does.
+    private func form(_ expression: FaceExpression, open: Double = 1, lids: Bool = false) {
+        let eyes = expression.eyes, forms = expression.forms
+        var visible: Set<String> = ["Mouth_" + expression.rawValue, "Brows_" + expression.rawValue]
+        for (side, form, size) in [("Left", forms.left, eyes.left), ("Right", forms.right, eyes.right)] {
+            visible.insert((lids && form == .eye ? .lid : form).rawValue + side)
+            guard let eye = part("Eye" + side) else { continue }
+            eye.scale.y = Float(size * open)
+            // What gets lower gets wider, like something soft.
+            eye.scale.x = Float(1 + 0.12 * (1 - open))
+        }
+        for part in parts { part.node.opacity = visible.contains(part.name) ? 1 : 0 }
     }
+
+    private func part(_ name: String) -> SCNNode? { parts.first { $0.name == name }?.node }
 
     // MARK: Speech
 
@@ -251,7 +376,7 @@ private struct HeadScene: UIViewRepresentable {
     /// The mouth opens with the loudness, the head goes along a little.
     private func speak(_ voice: VoiceModel) async {
         // His laughing mouth is a filled shape, so it can open and close.
-        guard let mouth = face?.childNode(withName: "Mouth_happy", recursively: true) else { return }
+        guard let mouth = part("Mouth_happy") else { return }
         let box = mouth.boundingBox, middle = (box.min.y + box.max.y) / 2, rest = mouth.position.y
         var open = 0.0, lift = 0.0, drawn = -1.0
         func form(_ size: Double, _ lift: Double) {
@@ -273,20 +398,36 @@ private struct HeadScene: UIViewRepresentable {
         animate(0.25) { form(1, 0) }
     }
 
+    /// Quickly down, a moment closed, slower up again. Closed eyes are lids of their own.
     private func blink() async {
-        guard !expression.hasArcs else { return }
-        animate(0.07) { setEyes((0.07, 0.07)) }
-        try? await Task.sleep(for: .milliseconds(100))
-        animate(0.13) { if reaction == nil { setEyes(expression.eyes) } }
+        guard !isBlinking, reaction == nil, shown.forms.left == .eye || shown.forms.right == .eye else { return }
+        isBlinking = true
+        defer { isBlinking = false }
+        let twice = Int.random(in: 0..<6) == 0
+        for _ in 0..<(twice ? 2 : 1) {
+            let now = shown
+            for (seconds, open, lids) in [(0.075, 0.3, false), (0.03, 0.3, true), (0.05, 0.3, true), (0.035, 0.34, false), (0.17, 1, false)] {
+                // A new expression or a tap ends it.
+                guard shown == now, reaction == nil, !Task.isCancelled else { break }
+                animate(seconds) { form(now, open: open, lids: lids) }
+                try? await Task.sleep(for: .seconds(seconds))
+            }
+        }
+        if reaction == nil { animate(0.1) { form(shown) } }
     }
 
     // MARK: Movement
 
     /// The eyes go first and further, the head follows.
     private func look(_ x: Double, _ y: Double, seconds: Double = 0.55) {
-        animate(seconds * 0.6) { face?.eulerAngles = SCNVector3(-y * 0.09, x * 0.11, 0) }
+        animate(seconds * 0.6) { turnEyes(x * 2.75, y * 2.2) }
         guard !isHeld else { return }
         animate(seconds) { head.eulerAngles = SCNVector3(-y * 0.13, x * 0.24, -x * 0.03) }
+    }
+
+    private func turnEyes(_ x: Double, _ y: Double) {
+        gaze = SIMD2(x, y)
+        for part in parts { part.look(gaze) }
     }
 
     /// Towards a finger or a key. Wide movements only for the eyes, the head follows a little later.
@@ -295,7 +436,7 @@ private struct HeadScene: UIViewRepresentable {
         let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
         let x = tanh((place.x - middle.x) / 150), y = tanh((middle.y - place.y) / 210)
         watchesUntil = .now + .seconds(2.2)
-        animate(quickly ? 0.1 : 0.16) { face?.eulerAngles = SCNVector3(-y * 0.2, x * 0.24, 0) }
+        animate(quickly ? 0.1 : 0.16) { turnEyes(x * 5, y * 3.5) }
         animate(quickly ? 0.24 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
     }
 
@@ -338,7 +479,7 @@ private struct HeadScene: UIViewRepresentable {
         switch pull.state {
         case .began, .changed:
             isHeld = true
-            let way = pull.translation(in: view), size = max(view.bounds.width, 1)
+            let way = pull.translation(in: view), size = max(view.bounds.width / Self.room, 1)
             // The further he is turned, the harder it gets.
             head.eulerAngles = SCNVector3(0.7 * tanh(way.y / size), 1.25 * tanh(1.3 * way.x / size), 0)
         default:
@@ -354,14 +495,46 @@ private struct HeadScene: UIViewRepresentable {
         }
     }
 
-    @objc private func tapped() {
+    @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        let now = ContinuousClock.now
+        taps = taps.filter { now - $0 < .seconds(2.5) } + [now]
+        let next = HeadMove.next(after: played, quick: taps.count, chance: .random(in: 0..<1))
+        // Dizzy already: he shakes it off first.
+        if next == .dizzy, move?.kind == .dizzy, reaction != nil { return }
+        played = played.suffix(3) + [next.name]
+        UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        if !still {
+            let start = move.map { $0.kind.pose(after: (now - $0.began) / .seconds(1), side: $0.side, start: $0.start) } ?? .init()
+            let side = tap.location(in: view).x < view.bounds.midX ? 1.0 : -1.0
+            move = (next, side, start, now)
+            body.removeAction(forKey: "play")
+            body.runAction(Self.action(next, side: side, start: start), forKey: "play")
+        }
         reaction?.cancel()
         reaction = Task { [weak self] in
-            self?.show(.wink)
-            try? await Task.sleep(for: .seconds(1.1))
+            var passed = 0.0
+            for (at, face) in next.faces {
+                try? await Task.sleep(for: .seconds(at - passed))
+                guard !Task.isCancelled else { return }
+                passed = at
+                self?.show(face)
+            }
+            try? await Task.sleep(for: .seconds(next.seconds - passed))
             guard let self, !Task.isCancelled else { return }
             reaction = nil
+            move = nil
             show(expression)
+        }
+    }
+
+    /// Runs on SceneKit's own thread, so it knows nothing of this object.
+    nonisolated private static func action(_ move: HeadMove, side: Double, start: HeadMove.Pose) -> SCNAction {
+        .customAction(duration: move.seconds) { node, time in
+            // SceneKit's clock ends a little early now and then. He always ends at rest.
+            let pose = move.pose(after: Double(time) >= move.seconds - 0.001 ? move.seconds : Double(time), side: side, start: start)
+            node.eulerAngles = SCNVector3(pose.nod, pose.turn, -pose.tilt)
+            node.position.y = Float(pose.lift)
+            node.childNode(withName: "Antenna", recursively: true)?.eulerAngles.z = Float(-pose.antenna)
         }
     }
 

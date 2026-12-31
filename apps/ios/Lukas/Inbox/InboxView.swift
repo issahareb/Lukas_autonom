@@ -7,6 +7,7 @@ import SwiftUI
 struct InboxView: View {
     @Environment(AppState.self) private var app
     @State private var showsPast = false
+    @State private var report: Notice?
 
     var body: some View {
         NavigationStack {
@@ -14,6 +15,7 @@ struct InboxView: View {
                 .background(Color.paper)
                 .navigationTitle(t("Inbox", "Posteingang"))
                 .navigationDestination(isPresented: $showsPast) { if let inbox = app.inbox { PastView(inbox: inbox) } }
+                .navigationDestination(item: $report) { report in if let inbox = app.inbox { ReportPage(inbox: inbox, notice: report) } }
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { showsPast = true } label: { Image(systemName: "clock.arrow.circlepath").accessibilityLabel(t("Done", "Erledigt")) }
@@ -36,20 +38,21 @@ struct InboxView: View {
                         ApprovalCard(approval: approval, isBusy: inbox.busy.contains("a\(approval.id)")) { await inbox.decide(approval, $0) }
                     }
                 }
-                if !inbox.openNotices.isEmpty {
+                if !inbox.messages.isEmpty {
                     heading(t("Notifications", "Meldungen"))
-                    ForEach(inbox.openNotices) { notice in
+                    ForEach(inbox.messages) { notice in
                         // The choices make the card taller. All of them move above the bar.
                         NoticeCard(inbox: inbox, notice: notice) { withAnimation(.snappy) { page.scrollTo("notice \(notice.id)") } }.id("notice \(notice.id)")
                     }
                 }
+                if !inbox.reports.isEmpty { ReportsCard(inbox: inbox) { report = $0 }.padding(.top, 10) }
             }
             .padding(.horizontal, 18).padding(.bottom, 24)
         } }
         .solidTopEdge().floatingBottom {}
         .overlay {
             if !inbox.isLoaded && inbox.error == nil { ProgressView() }
-            else if inbox.isLoaded && inbox.count == 0 && inbox.error == nil {
+            else if inbox.isLoaded && inbox.count == 0 && inbox.reports.isEmpty && inbox.error == nil {
                 VStack(spacing: 16) {
                     Portrait(expression: .sleepy, size: 124)
                     Text(t("Nothing is waiting", "Nichts wartet auf dich")).font(.title2.weight(.heavy))
@@ -69,15 +72,12 @@ struct InboxView: View {
 }
 
 struct NoticeCard: View {
-    @Environment(AppState.self) private var app
     let inbox: InboxModel
     let notice: Notice
     let becameTaller: () -> Void
-    @State private var mode: Mode?
-    @State private var text = ""
-    @FocusState private var isWriting: Bool
-    private enum Mode { case answer, question }
-    private var isBusy: Bool { inbox.busy.contains("n\(notice.id)") }
+    /// A long message shows its beginning first.
+    @State private var showsAll = false
+    private var isLong: Bool { notice.text.count > 260 || notice.text.count(where: \.isNewline) > 5 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -92,17 +92,46 @@ struct NoticeCard: View {
                     .font(.caption)
                 }
             }
-            MarkdownView(text: notice.text).font(.subheadline).textSelection(.enabled)
-            if let mode { field(mode) } else { buttons }
+            if isLong && !showsAll {
+                Button { withAnimation(.snappy) { showsAll = true } } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        MarkdownView(text: notice.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, maxHeight: 88, alignment: .topLeading).clipped()
+                            .mask(LinearGradient(stops: [.init(color: .black, location: 0.55), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))
+                        Text(t("Read all", "Ganz lesen")).font(.footnote.weight(.semibold)).foregroundStyle(.glowText)
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            } else { MarkdownView(text: notice.text).font(.subheadline).textSelection(.enabled) }
+            NoticeActions(inbox: inbox, notice: notice, becameTaller: becameTaller)
         }
         .padding(18).cardSurface()
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// Reply or "read", and a question about it.
+struct NoticeActions: View {
+    @Environment(AppState.self) private var app
+    let inbox: InboxModel
+    let notice: Notice
+    let becameTaller: () -> Void
+    var wasRead: () -> Void = {}
+    @State private var mode: Mode?
+    @State private var text = ""
+    @FocusState private var isWriting: Bool
+    private enum Mode { case answer, question }
+    private var isBusy: Bool { inbox.busy.contains("n\(notice.id)") }
+
+    var body: some View {
+        if let mode { field(mode) } else { buttons }
     }
 
     private var buttons: some View {
         HStack(spacing: 9) {
             if notice.onlyRead {
-                Button(t("Mark as read", "Gelesen")) { Task { await inbox.markRead(notice); await app.refresh() } }.buttonStyle(.actionWide)
+                Button(t("Mark as read", "Gelesen")) { Task { await inbox.markRead(notice); wasRead(); await app.refresh() } }.buttonStyle(.actionWide)
             } else {
                 Button(t("Reply", "Antworten")) { open(.answer) }.buttonStyle(.actionWide)
             }
@@ -187,7 +216,7 @@ private struct PastView: View {
                 ForEach(settled) { notice in
                     DisclosureGroup {
                         VStack(alignment: .leading, spacing: 10) {
-                            MarkdownView(text: notice.text).font(.subheadline)
+                            if let facts = notice.report { ReportBody(facts: facts) } else { MarkdownView(text: notice.text).font(.subheadline) }
                             if let answer = notice.antwort, !answer.isEmpty { Text(t("Your reply: \(answer)", "Deine Antwort: \(answer)")).font(.subheadline.weight(.medium)) }
                         }
                         .padding(.vertical, 8)

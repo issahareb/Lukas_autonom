@@ -206,6 +206,7 @@ struct TurnView: View {
         if !chat.messages.contains(where: { $0.id == turn.savedMessageId }) {
             QuestionBubble(text: turn.question, files: chat.sent.files, notice: chat.sent.notice.map { .some($0.betreff) }, service: chat.service, open: open)
         }
+        ForEach(chat.joined.filter { row in !chat.messages.contains { $0.id == row.id } }, id: \.id) { QuestionBubble(text: $0.text, files: [], notice: nil, service: chat.service, open: open) }
         VStack(alignment: .leading, spacing: 12) {
             if turn.reply.isEmpty || turn.phase == .working || turn.phase == .checking {
                 HStack(spacing: 12) {
@@ -279,6 +280,9 @@ struct FrontierCardView: View {
                  : t("A stronger model would be more thorough and cost more. May I use it for this task? Without an answer I continue with \(card.bisher).",
                      "Ein stärkeres Modell wäre gründlicher und kostet mehr. Darf ich es für diese Aufgabe nehmen? Ohne Antwort mache ich mit \(card.bisher) weiter."))
                 .font(.subheadline).foregroundStyle(.muted)
+            if let share = card.anteil {
+                Text(t("It will probably take about \(share) % of your month.", "Es braucht voraussichtlich etwa \(share) % deines Monatskontingents.")).font(.subheadline.weight(.semibold))
+            }
             VStack(spacing: 9) {
                 ForEach(card.modelle, id: \.spec) { model in
                     Button(card.modelle.count == 1 ? t("Allow for this task", "Für diese Aufgabe erlauben") : t("Allow \(model.name)", "\(model.name) erlauben")) { decide(true, model.spec) }

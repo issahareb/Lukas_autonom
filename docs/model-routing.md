@@ -17,6 +17,18 @@ The kind of task sets the base: 0 for a short conversation, 1 for a question or 
 
 The menu beside the chat input shows the result under "Last used", for example "Question about your data: a small model is enough". The rules are in `lib/lukas-core/src/model/task-demand.ts`, the 67 example sentences they are checked with in `artifacts/api-server/scripts/check-task-demand.mjs`. They are rules for words, not a proof of quality. A model chosen by hand in the chat always wins.
 
+### Small models look things up, the strong one decides
+
+Most of the words in a big task are searching, reading and sorting. Lukas gives them to helpers. On your own server
+the researcher works with the "fast" model unless you choose another one for it. Lukas gets the findings with
+their sources and decides himself.
+
+In [Lukas with an account](../services/cloud/README.md) this is a fixed order for every demanding task: the small
+model reads the conversation and looks up what is needed, the strong model starts with that material, and what is
+still missing it gives to at most three helpers side by side. The strong model has no web search of its own there, so
+it never pays for reading pages. The preparation contains findings and no solution. The rules are in
+`services/cloud/src/helpers.ts`, the calculated savings in [Plans and prices](cloud-plans.md#who-does-what).
+
 ### Own servers for the small tasks
 
 Under **Settings → Own servers for quick answers** you add the address of a server with Ollama, vLLM, llama.cpp or LM Studio, and a key if it needs one. The host can do the same with `LUKAS_FAST_SERVERS`. See [Local and open models](local-models.md) for the setup.
@@ -108,6 +120,8 @@ The 6-/6.1-IDs are listed in the official SDK: https://github.com/openai/openai-
 - Old dialog turns are removed, current user questions and tool pairs remain together. Systemprompt/aktueller turns may exceed the context goal of 60000 characters.
 - Reflection, Moltbook and Studio Prompts use the same client, including provider selection, replacement and consumption recording.
 - **Prompt cache with GPT-5.6 and later.** Writing to the cache costs 1.25 times the input price, reading a tenth or less. Lukas therefore marks what the next request repeats: the instructions and the earlier questions. Calls without tools write nothing else. All conversations of one channel share the stored instructions; Enterprise customers keep their own cache. A gateway that refuses the two fields (`prompt_cache_options`, `prompt_cache_breakpoint`) gets the plain request from then on. `check-cache-boundaries.mjs` recalculates the effect without paid calls.
+- **Long tasks keep their beginning.** Everything in front of the new part has to stay as it was sent, or the provider reads it anew at the full price. Two things follow for OpenAI and Claude models. Old tool results are shortened together once 40,000 characters are waiting (`LUKAS_VERDICHTEN_BUENDEL`, 0 shortens in every round), and waiting results never push an earlier exchange out of the conversation. With GPT-5.6 and later, a tool found on the way is appended behind the result it was found with (`additional_tools`) instead of joining the list at the front; a gateway that refuses this gets the plain request. In the simulated task of `check-cache-boundaries.mjs`, 14 rounds with results of 6,000 characters read 83 instead of 65 percent from the cache and the input costs 30 instead of 51 percent of the list price. This follows the documented rules of the provider and is not a measurement of a real bill. Another model or another thinking depth still starts from the beginning.
+- **Why a request read little.** Within a turn, the log line `Little read from the cache` names the cause: `model`, `effort`, `tools`, `instructions`, `history` or `none` (nothing changed, the provider did not find it). It never contains text.
 - The day counter records fresh input, Cache-Lesen/-Schreiben and spend once each. For paid compatible hosting LUKAS_LOCAL_BILLABLE=set true.
 
 The daily budget measures tokens, not euros. The default warning is 1,500,000 tokens per UTC day. The default stop is 2,000,000 tokens for unattended starts. Direct operator turns are exempt. An explicit zero disables the stop. Ongoing turns can cross the threshold. Real-time language and the public portfolio widget have their own model paths. Concrete savings in euros require productive consumption data and current provider prices.

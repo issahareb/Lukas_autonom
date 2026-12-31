@@ -16,6 +16,20 @@ A demo with invented data works without either.
 | `LukasUITests/` | Walks through the demo, a connection to a real server and an account from sign-in to deletion |
 | `store/` | Texts, privacy answers and the checklist for the App Store |
 
+## Import memories after setup
+
+Open **Settings → Your data → Import memories** (**Einstellungen → Deine Daten → Erinnerungen importieren**).
+Choose ChatGPT, Claude, Gemini or another AI. Copy the question, send it in the other app,
+then paste its answer or open a UTF-8 text or Markdown file. Use one fact per line.
+Review up to 300 entries at a time (120 KB per batch, 300 UTF-16 units per entry).
+The preview runs on the phone without a model call. No entries are selected initially.
+Remove secrets and instructions before saving. Later conversations can share saved entries
+with the selected model.
+
+The connected server receives only the selected lines and, on a personal server, the source label.
+Cloud accounts skip existing matches. On personal servers, avoid reimporting old lists.
+The introduction, profile and existing conversations stay as they are.
+
 ## Build
 
 Open `Lukas.xcodeproj` in Xcode 26 or newer, choose your team under *Signing & Capabilities*
@@ -29,13 +43,18 @@ npm run build && node apps/ios/scripts/live-check.mjs   # against a real server 
 node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud   # the same with an account
 ```
 
-`.github/workflows/ios.yml` builds the app on a Mac for every pull request, runs the UI tests
-in German and English, light and dark, and keeps a picture of every screen. Six of them become App
+`.github/workflows/ios.yml` builds the app on a Mac for every pull request and runs the UI tests
+in German and English, light and dark. `scripts/plan-walks.mjs` picks the ones a change needs: tests that have not
+passed yet, that failed last time, or whose files have changed since. Started by hand, the workflow runs all of them
+and keeps a picture of every screen. Six of them become App
 Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
+His colour can be chosen. `LukasKit/Sources/LukasKit/Accent.swift` calculates every shade from it and does the same
+sums as the dashboard (`artifacts/lukas-ui/src/lib/accent.ts`); both are held to one list of results.
+
 The head is a 3D model. `node apps/ios/scripts/head.mjs` builds it from the face of the dashboard,
-together with its still pictures. `--preview <folder>` only draws it. The app icon is his face from edge
-to edge; `node apps/ios/scripts/icon.mjs` calculates it for the light, dark and tinted home screen.
+together with its still pictures. `--preview <folder>` only draws it. The app icon is the logo
+from `docs/assets/logo`; `node apps/ios/scripts/icon.mjs` draws it for the light, dark and tinted home screen and for the dashboard.
 
 ## Connect
 

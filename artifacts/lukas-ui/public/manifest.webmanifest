@@ -8,6 +8,6 @@
   "background_color": "#fefefc",
   "theme_color": "#fefefc",
   "icons": [
-    { "src": "/lukas-icon-v2.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "/lukas-icon-v4.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

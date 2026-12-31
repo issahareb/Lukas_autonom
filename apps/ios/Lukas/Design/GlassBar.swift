@@ -3,8 +3,8 @@
 import LukasKit
 import SwiftUI
 
-/// The bar at the bottom: one tile of glass that floats over the content.
-/// A drop of his light marks the open page and flows to the next one.
+/// The bar at the bottom: home, what Lukas works towards, and everything else behind the tools.
+/// One tile of glass that floats over the content. A drop of his light marks the open page and flows to the next one.
 struct GlassBar: View {
     @Environment(AppState.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -15,11 +15,12 @@ struct GlassBar: View {
         Group {
             if !isTyping {
                 HStack(spacing: 4) {
-                    item(.chat, "Chat", "bubble.left.fill", "tab-chat")
-                    // The hosted Lukas does nothing outside, so nothing waits for a yes there. What counts are finished jobs.
-                    if app.isHosted { item(.inbox, t("Memory", "Gedächtnis"), "brain.fill", "tab-memory", count: app.news) }
-                    else { item(.inbox, t("Inbox", "Posteingang"), "tray.fill", "tab-inbox", count: app.inbox?.count ?? 0) }
-                    item(.lukas, "Lukas", "slider.horizontal.3", "tab-lukas")
+                    item(0, t("Home", "Start"), "house.fill", "tab-home", isNew: app.tab != .chat && (app.conversations?.news ?? 0) > 0) { app.goHome() }
+                    // The hosted Lukas has jobs instead of goals. Finished ones count, and goals that wait for a decision.
+                    item(1, app.isHosted ? t("Jobs", "Aufträge") : t("Goals", "Ziele"), app.isHosted ? "clock.fill" : "target", "tab-goals", count: app.isHosted ? app.news : app.goals?.decisions ?? 0) { app.tab = .goals }
+                    item(2, t("Tools", "Werkzeuge"), app.showsTools ? "xmark" : "square.grid.2x2.fill", "tab-tools", count: app.showsTools ? 0 : app.waiting) {
+                        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.2)) { app.showsTools.toggle() }
+                    }
                 }
                 .padding(5)
                 .glassTile(.capsule)
@@ -33,12 +34,14 @@ struct GlassBar: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in withAnimation(.smooth(duration: 0.25)) { isTyping = false } }
     }
 
-    private func item(_ tab: AppState.Tab, _ title: String, _ symbol: String, _ name: String, count: Int = 0) -> some View {
-        let isOpen = app.tab == tab
-        return Button { app.tab = tab } label: {
+    private func item(_ place: Int, _ title: String, _ symbol: String, _ name: String, count: Int = 0, isNew: Bool = false, _ action: @escaping () -> Void) -> some View {
+        let isOpen = app.tab.place == place
+        return Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).frame(height: 23)
-                    .overlay(alignment: .topTrailing) { if count > 0 { badge(count) } }
+                Image(systemName: symbol).font(.system(size: 19, weight: .semibold)).frame(height: 23).contentTransition(.symbolEffect(.replace))
+                    .overlay(alignment: .topTrailing) {
+                        if count > 0 { CountBadge(count: count).offset(x: 13, y: -6) } else if isNew { NewDot().offset(x: 7, y: -3) }
+                    }
                 Text(title).font(.caption2.weight(isOpen ? .bold : .semibold)).lineLimit(1)
             }
             .foregroundStyle(isOpen ? Color.onGlow : .ink)
@@ -49,7 +52,7 @@ struct GlassBar: View {
         .buttonStyle(.plain)
         .animation(reduceMotion ? nil : .bouncy(duration: 0.42, extraBounce: 0.06), value: app.tab)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .accessibilityLabel(title).accessibilityValue(count > 0 ? t("\(count) waiting", "\(count) offen") : "")
+        .accessibilityLabel(title).accessibilityValue(count > 0 ? t("\(count) waiting", "\(count) offen") : isNew ? t("New answer", "Neue Antwort") : "")
         .accessibilityAddTraits(isOpen ? .isSelected : []).accessibilityIdentifier(name)
         .accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
     }
@@ -61,10 +64,22 @@ struct GlassBar: View {
             .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.85), .white.opacity(0.08)], startPoint: .top, endPoint: .bottom)) }
             .shadow(color: .glow.opacity(0.22), radius: 7, y: 2)
     }
+}
 
-    private func badge(_ count: Int) -> some View {
-        Text(count > 99 ? "99+" : "\(count)").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(.onGlow)
-            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Color.spark, in: .capsule).offset(x: 13, y: -6)
+/// An answer nobody has read yet.
+struct NewDot: View {
+    var body: some View { Circle().fill(Color.spark).frame(width: 9, height: 9) }
+}
+
+/// Lukas is working here right now.
+struct WorkingDot: View {
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var isWide = false
+    var body: some View {
+        Circle().fill(Color.glowText).frame(width: 8, height: 8)
+            .background { Circle().fill(Color.glow).scaleEffect(isWide ? 2.6 : 1).opacity(isWide ? 0 : 0.8) }
+            .scaleEffect(isWide || still ? 1 : 0.8)
+            .onAppear { if !still { withAnimation(.easeOut(duration: 1.3).repeatForever(autoreverses: false)) { isWide = true } } }
     }
 }
 

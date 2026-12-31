@@ -21,6 +21,7 @@ const Plugins = lazy(() => import("@/pages/plugins"));
 const Chat = lazy(() => import("@/pages/chat"));
 import Memory from "@/pages/memory";
 import Goals from "@/pages/goals";
+import Agents from "@/pages/agents";
 import Diary from "@/pages/diary";
 import Development from "@/pages/development";
 import Studio from "@/pages/studio";
@@ -82,6 +83,7 @@ function Router() {
         <Route path="/memory" component={Memory} />
         <Route path="/gehirn" component={Brain} />
         <Route path="/goals" component={Goals} />
+        <Route path="/agents" component={Agents} />
         <Route path="/diary" component={Diary} />
         <Route path="/studio" component={Studio} />
         <Route path="/development" component={Development} />

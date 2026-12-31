@@ -178,7 +178,7 @@ export async function executeLukasTool(
   const nativeReceipt = ["email_send","send_sms","ruf_an","plane_rueckruf","storniere_rueckruf"].includes(name);
   input = structuredClone(input);
   const plan = currentPlan();
-  if (plan && (name === "create_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
+  if (plan && (name === "create_goal" || name === "schedule_goal" || (name === "update_goal" && Number(input.id) !== plan.goalId)))
     throw Error(localizedCopy.executeLukasToolPassBoundReleasedDestination);
   const connector = await connectorFor(name,input);
   // Resolving a registration can wait for storage. Do not create an approval
@@ -383,6 +383,15 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       await recordGoalWork(row.id);
       return localizedCopy.runToolImplementationTargetCreated(`${row.id}`, `${row.title}`);
     }
+    case "schedule_goal": {
+      const { createGoal } = await import("./goal-runs");
+      try {
+        const goal = await createGoal({ title: input.title, description: input.description, doneWhen: input.done_when, agent: input.agent, plan: input.plan ?? {}, timezone: input.timezone });
+        await recordGoalWork(goal.id);
+        const [{ scheduleHint }, { planText }] = await Promise.all([import("./work-budget"), import("./schedule-calculation")]);
+        return localizedCopy.goalPlanned(`${goal.id}`, goal.title, planText(goal.plan!, goal.zeitzone)) + await scheduleHint();
+      } catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
+    }
     case "update_goal": {
       const id = Number(input.id);
       const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -488,7 +497,7 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       if (!ctx.motionVideo || !ctx.signal) return JSON.stringify({ ok: false, status: "failed", reason: motionCopy.onlyChat });
       return await ctx.motionVideo(input, ctx.signal);
     case "web_search":
-      return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal });
+      return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal, turn: ctx.progressKey });
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
       const result = await memoryContextFor(String(input.query), 10,

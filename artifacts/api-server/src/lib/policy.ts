@@ -79,6 +79,7 @@ export const TOOL_RISK: Record<string, RiskTier> = {
   // External content must not silently schedule future work.
   plane_dauerauftrag: "R1",
   create_goal: "R1",
+  schedule_goal: "R1",
   update_goal: "R1",
   write_diary: "R1",
   feel: "R1",
@@ -166,7 +167,7 @@ export const DEFAULT_RISK: RiskTier = "R2";
 
 export const EXTERNAL_CONTENT_GOALS = new Set([
   "execute_on_host", "execute_command", "ruf_an", "plane_rueckruf", "propose_code_change", "create_subagent",
-  "plane_dauerauftrag", "skill_entwerfen", "skill_importieren", "firmenwissen_speichern",
+  "plane_dauerauftrag", "schedule_goal", "skill_entwerfen", "skill_importieren", "firmenwissen_speichern",
 ]);
 
 async function requiresSourceApproval(tool: string, id?: number, progressKey?: string) {

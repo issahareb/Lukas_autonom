@@ -196,6 +196,30 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "schedule_goal",
+      description: localizedCopy.goalWithRhythm,
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          description: { type: "string", description: localizedCopy.goalForAgent },
+          done_when: { type: "string", description: localizedCopy.testableAcceptanceCriterionObjectivelyShowing },
+          agent: { type: "string", description: localizedCopy.goalAgent },
+          plan: {
+            type: "object",
+            description: localizedCopy.planArtDayLikeWorkdaysWeekly,
+            properties: { art: { type: "string" }, zeit: { type: "string" }, tage: { type: "array", items: { type: "integer" } }, minuten: { type: "integer" } },
+            required: ["art"],
+          },
+          timezone: { type: "string", description: "Standard Europe/Berlin" },
+        },
+        required: ["title", "description", "plan"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "update_goal",
       description:
         localizedCopy.updateProgressStatusExistingGoal,

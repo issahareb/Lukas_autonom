@@ -195,33 +195,69 @@ export function subagentList(): string {
     .join(", ");
 }
 
+type Known = { agent: Subagent; saved?: DbSubagent };
+
+/** A built-in role or one the operator or Lukas has set up. */
+export async function findAgent(id: string): Promise<Known | undefined> {
+  if (Object.hasOwn(SUBAGENTS, id)) return { agent: SUBAGENTS[id as SubagentId] };
+  // Own employees come from the database – that’s why they still exist when Lukas needs them weeks
+  // later.
+  const [saved] = await db.select().from(subagentsTable).where(eq(subagentsTable.slug, id));
+  if (!saved) return undefined;
+  const profil = ["code", "reasoning", "general", "fast"].includes(saved.profil ?? "") ? saved.profil as Subagent["profil"] : undefined;
+  return { saved, agent: { name: saved.name, tools: saved.tools, prompt: saved.prompt, profil } };
+}
+
+/** One turn of an agent with his own assignment and his own tools. The text is his, unframed. */
+export async function askAgent(
+  id: string, { agent, saved }: Known, job: string, options: { signal?: AbortSignal; progressKey?: string } = {},
+): Promise<string> {
+  // The tool type is a Union (function | custom); only the functional variant has a name that
+  // filters. The employee also gets the policy truth attached to his tools — he works with the same
+  // levels as Lukas.
+  const allowed = new Set(helperTools(agent.tools));
+  const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = withPolicyHint(
+    LUKAS_TOOLS.filter(
+      (t) => t.type === "function" && allowed.has(t.function.name),
+    ),
+  );
+
+  logger.info({ helfer: id, werkzeuge: tools.length }, "Subagent launched");
+
+  // Assignment number: so that Lukas can see in the overview who he really needs – and who he has
+  // thought up once and never called again.
+  if (saved) {
+    db.update(subagentsTable)
+      .set({
+        einsaetze: sql`${subagentsTable.einsaetze} + 1`,
+        zuletztGenutzt: new Date(),
+      })
+      .where(eq(subagentsTable.id, saved.id))
+      .catch((err) => logger.warn({ err }, "No update of the operational counter"));
+  }
+
+  const answer = await runLukasTurn({
+    history: [{ role: "user", content: job }],
+    userText: job,
+    systemPromptOverride: agent.prompt,
+    quelle: "unteragent",
+    progressKey: options.progressKey,
+    signal: options.signal,
+    tools,
+    profil: agent.profil,
+  });
+  return (answer || "").trim();
+}
+
 export async function runSubagent(
   id: string,
   job: string,
   options?: { schema: unknown; child?: ChildResultSlot; signal?: AbortSignal },
 ): Promise<string> {
-  let agent: Subagent | undefined = Object.hasOwn(SUBAGENTS, id)
-    ? SUBAGENTS[id as SubagentId]
-    : undefined;
-  let saved: DbSubagent | undefined;
+  const known = await findAgent(id);
+  const agent = known?.agent, saved = known?.saved;
 
-  if (!agent) {
-    // Own employees come from the database – that’s why they still exist when Lukas needs them weeks
-    // later.
-    [saved] = await db
-      .select()
-      .from(subagentsTable)
-      .where(eq(subagentsTable.slug, id));
-    if (saved) {
-      agent = {
-        name: saved.name,
-        tools: saved.tools,
-        prompt: saved.prompt,
-      };
-    }
-  }
-
-  if (!agent) {
+  if (!known || !agent) {
     throw new Error(
       localizedCopy.runSubagentUnknownHelperAvailable(`${id}`, `${await subagentOverview()}`) +
         localizedCopy.runSubagentDoesnTFitCreateSubagent,
@@ -253,41 +289,7 @@ export async function runSubagent(
     });
   }
 
-  // The tool type is a Union (function | custom); only the functional variant has a name that
-  // filters. The employee also gets the policy truth attached to his tools — he works with the same
-  // levels as Lukas.
-  const allowed = new Set(helperTools(agent.tools));
-  const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = withPolicyHint(
-    LUKAS_TOOLS.filter(
-      (t) => t.type === "function" && allowed.has(t.function.name),
-    ),
-  );
-
-  logger.info({ helfer: id, werkzeuge: tools.length }, "Subagent launched");
-
-  // Assignment number: so that Lukas can see in the overview who he really needs – and who he has
-  // thought up once and never called again.
-  if (saved) {
-    db.update(subagentsTable)
-      .set({
-        einsaetze: sql`${subagentsTable.einsaetze} + 1`,
-        zuletztGenutzt: new Date(),
-      })
-      .where(eq(subagentsTable.id, saved.id))
-      .catch((err) => logger.warn({ err }, "No update of the operational counter"));
-  }
-
-  const answer = await runLukasTurn({
-    history: [{ role: "user", content: job }],
-    userText: job,
-    systemPromptOverride: agent.prompt,
-    quelle: "unteragent",
-    signal: options?.signal,
-    tools,
-    profil: agent.profil,
-  });
-
-  const text = (answer || "").trim();
+  const text = await askAgent(id, known, job, { signal: options?.signal });
   if (!text) return localizedCopy.runSubagentDidNotReturnAnything(`${agent.name}`);
 
   /*

@@ -78,6 +78,16 @@ public struct Brain: Decodable, Equatable, Sendable {
                   links: facts.map { Link("lukas", "fact/\($0.id)", weight: 0.4) })
     }
 
+    /// The same brain with other headings: the server names its categories with short English words.
+    public func naming(_ kind: String, _ name: (String) -> String) -> Brain {
+        Brain(nodes: nodes.map { node in
+            guard node.kind == kind else { return node }
+            var named = node
+            named.title = name(node.title)
+            return named
+        }, links: links)
+    }
+
     static func short(_ text: String) -> String {
         guard text.count > 60 else { return text }
         let cut = text.prefix(60)

@@ -19,7 +19,7 @@ struct TodayCard: View {
     private static let tile = Color(red: 0.110, green: 0.114, blue: 0.094)
     private static let text = Color(red: 0.953, green: 0.949, blue: 0.918)
     private static let quiet = Color(red: 0.675, green: 0.678, blue: 0.635)
-    private static let glow = Color(red: 0.663, green: 0.769, blue: 1)
+    private static var glow: Color { Color.glow }
     private static let red = Color(red: 1, green: 0.561, blue: 0.478)
 
     var body: some View {
@@ -48,8 +48,18 @@ struct TodayCard: View {
     @ViewBuilder private var left: some View {
         tile("key", usage.plan == nil ? t("Balance", "Guthaben") : "Lukas", badge: usage.plan?.name) {
             if let plan = usage.plan {
-                window(plan.session.seconds >= 86_400 ? t("Today", "Heute") : t("Session", "Sitzung"), plan.session)
-                window(t("Week", "Woche"), plan.week)
+                if let session = plan.session { window(t("Today", "Heute"), session) }
+                if let week = plan.week { window(t("Week", "Woche"), week) }
+                if let month = plan.month {
+                    window(t("Month", "Monat"), month.window)
+                    if plan.saving == true {
+                        note(t("Used up. Short answers go on until the new month begins.", "Aufgebraucht. Kurze Antworten gehen weiter, bis der neue Monat beginnt."))
+                    } else {
+                        if let day = month.lastsUntil { note(t("Lasts until about \(self.day(day)) at this pace.", "Reicht bei diesem Tempo bis etwa \(self.day(day)).")) }
+                        note(t("For demanding tasks. Ordinary questions go on after that.", "Für anspruchsvolle Aufgaben. Normale Fragen gehen auch danach weiter."))
+                    }
+                    if let searches = plan.searches { note(t("\(searches.left) of \(searches.total) web searches left", "\(searches.left) von \(searches.total) Websuchen übrig")) }
+                }
                 if let upgrade {
                     Button(t("More with Pro", "Mehr mit Pro"), action: upgrade).font(.subheadline.weight(.semibold)).foregroundStyle(Self.glow).buttonStyle(.plain)
                         .frame(minHeight: 44, alignment: .leading).contentShape(.rect).padding(.vertical, -8).accessibilityIdentifier("more-with-pro")

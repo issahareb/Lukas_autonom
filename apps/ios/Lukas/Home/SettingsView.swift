@@ -1,0 +1,113 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import LukasKit
+import SwiftUI
+
+/// The account, his colour, and everything the app may do on this phone.
+struct SettingsView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.openURL) private var openURL
+    @State private var asksToLeave = false
+    @State private var asksForNotifications = false
+
+    var body: some View {
+        @Bindable var app = app
+        NavigationStack {
+            Form {
+                if app.isDemo { Section { DemoNote() }.plainRow() }
+                Group {
+                    Section {
+                        NavigationLink { ColourPage() } label: {
+                            LabeledContent(t("Lukas’ colour", "Lukas’ Farbe")) { Circle().fill(Color.glow).stroke(Color.line).frame(width: 24, height: 24).accessibilityHidden(true) }
+                        }
+                        .accessibilityIdentifier("colour")
+                    }
+                    if app.isHosted {
+                        AccountSections()
+                        NewsSection()
+                        Section(t("On this iPhone", "Auf diesem iPhone")) {
+                            Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
+                            if app.account?.isFree == false || app.reminds {
+                                Toggle(t("Tell me when a job is done", "Bescheid geben, wenn ein Auftrag fertig ist"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
+                            }
+                        }
+                        Section { NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients } }
+                    } else if !app.isDemo {
+                        Section(t("Your data", "Deine Daten")) { MemoryImportLink() }
+                        Section {
+                            Toggle(t("Lock the app with Face ID", "App mit Face ID sperren"), isOn: $app.locksWithFaceID)
+                            Toggle(t("Face ID before sensitive approvals", "Face ID vor heiklen Freigaben"), isOn: $app.confirmsWithFaceID)
+                            Toggle(t("Tell me when something is waiting", "Bescheid geben, wenn etwas wartet"), isOn: Binding(get: { app.reminds }, set: { remind($0) }))
+                        } header: { Text(t("On this iPhone", "Auf diesem iPhone")) } footer: {
+                            Text(t("The app looks from time to time, iOS decides when. It can take a while. The notification does not say what it is about.",
+                                   "Die App sieht von Zeit zu Zeit nach, wann genau, entscheidet iOS. Das kann dauern. Der Hinweis verrät nicht, worum es geht."))
+                        }
+                        Section(t("Connection", "Verbindung")) {
+                            LabeledContent(t("Server", "Server"), value: app.address?.host ?? "")
+                            NavigationLink(t("Who receives your messages", "Wer deine Nachrichten bekommt")) { recipients }
+                        }
+                    }
+                    Section(t("About the app", "Über die App")) {
+                        link(t("Help and contact", "Hilfe und Kontakt"), Links.support)
+                        link(t("Privacy", "Datenschutz"), Links.privacy)
+                        link(t("Source code (AGPL-3.0)", "Quellcode (AGPL-3.0)"), Links.source)
+                        LabeledContent(t("Version", "Version"), value: version)
+                    }
+                    Section {
+                        Button(leave, role: .destructive) { asksToLeave = true }
+                            .accessibilityIdentifier("leave")
+                    }
+                }
+                .listRowBackground(Color.sunken)
+            }
+            .scrollContentBackground(.hidden).background(Color.paper).tint(.glowText)
+            .contentMargins(.top, 6, for: .scrollContent).listSectionSpacing(18).solidTopEdge().floatingBottom {}
+            .navigationTitle(t("Settings", "Einstellungen")).navigationBarTitleDisplayMode(.inline)
+            .task(id: app.tab) { if app.tab == .settings { await app.readAccount(); await app.readNews() } }
+        }
+        .alert(t("Notifications are switched off for this app.", "Mitteilungen sind für diese App ausgeschaltet."), isPresented: $asksForNotifications) {
+            Button(t("Open settings", "Einstellungen öffnen")) { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        }
+        .confirmationDialog(app.isDemo ? t("Leave the demo?", "Demo verlassen?") : app.isHosted ? t("Sign out?", "Abmelden?") : t("Disconnect from \(app.address?.host ?? "")?", "Verbindung zu \(app.address?.host ?? "") trennen?"),
+                            isPresented: $asksToLeave, titleVisibility: .visible) {
+            Button(app.isDemo ? t("Leave", "Verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Trennen"), role: .destructive) { app.signOut() }.accessibilityIdentifier("leave-now")
+        } message: {
+            if app.account?.isLoose == true {
+                Text(t("You have no sign-in yet, so you could not come back to this Lukas. Add one first if you want to keep him.", "Du hast noch keine Anmeldung und kämst zu diesem Lukas nicht zurück. Füge vorher eine hinzu, wenn du ihn behalten möchtest."))
+            } else if app.isHosted {
+                Text(t("Everything is removed from this iPhone. Your account keeps your conversations for the next time.", "Von diesem iPhone verschwindet alles. Dein Konto behält deine Gespräche für das nächste Mal."))
+            } else if !app.isDemo {
+                Text(t("The access code and all files are removed from this iPhone. Your server keeps its data. You can delete single conversations in the list.",
+                       "Zugangscode und alle Dateien verschwinden von diesem iPhone. Dein Server behält seine Daten. Einzelne Gespräche löschst du in der Liste."))
+            }
+        }
+    }
+
+    private var recipients: some View {
+        ScrollView { Recipients(host: app.address?.host ?? "", providers: app.providers, isHosted: app.isHosted).padding(24) }
+            .floatingBottom {}
+            .background(Color.paper).foregroundStyle(.ink)
+            .navigationTitle(t("Recipients", "Empfänger")).navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func link(_ title: String, _ url: URL) -> some View {
+        Link(destination: url) {
+            HStack { Text(title).foregroundStyle(.ink); Spacer(); Image(systemName: "arrow.up.right").font(.footnote).foregroundStyle(.muted) }
+        }
+    }
+
+    private var leave: String { app.isDemo ? t("Leave the demo", "Demo verlassen") : app.isHosted ? t("Sign out", "Abmelden") : t("Disconnect", "Verbindung trennen") }
+
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "") (\(info?["CFBundleVersion"] as? String ?? ""))"
+    }
+
+    private func remind(_ wanted: Bool) {
+        guard wanted else { app.reminds = false; Reminders.cancel(); return }
+        Task {
+            if await Reminders.allow() { app.reminds = true; Reminders.plan() } else { asksForNotifications = true }
+        }
+    }
+}

@@ -3,17 +3,35 @@
 import XCTest
 
 extension XCUIElement {
+    /// The screen as the app sees it. The program that runs the tests has an old, smaller one of its own.
+    @MainActor private static let screen = XCUIApplication().frame
+
     /// Whether a finger can hit it, asked only once it stands still. While a list is still rolling, XCTest
     /// finds no point to tap and ends the whole walk instead of answering no.
     @MainActor var isHittableAtRest: Bool {
         var last = CGRect.null
         for _ in 0..<15 {
-            guard exists else { return false }
-            let now = frame
-            if now == last { return !now.isEmpty && isHittable }
+            // A list takes rows away that leave the screen. Asking a missing one for its frame would end the walk.
+            guard let now = try? snapshot().frame else { return false }
+            // The same end awaits the question about a row that still lies below the edge of the screen.
+            if now == last { return !now.isEmpty && Self.screen.contains(CGPoint(x: now.midX, y: now.midY)) && isHittable }
             last = now
             Thread.sleep(forTimeInterval: 0.2)
         }
         return false
     }
+
+    /// Taps a field and writes once the field listens. A page that is still sliding in takes the first tap away.
+    @MainActor func enter(_ text: String) {
+        for _ in 0..<4 {
+            tap()
+            for _ in 0..<15 {
+                if listens { break }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+            if listens { break }
+        }
+        typeText(text)
+    }
+    @MainActor private var listens: Bool { value(forKey: "hasKeyboardFocus") as? Bool ?? false }
 }

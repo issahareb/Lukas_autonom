@@ -24,6 +24,24 @@ struct LiveServer {
         await #expect(throws: LukasError.unauthorized) { try await lukas("wrong").status() }
     }
 
+    @Test func hisColourGoesToTheServerAndBack() async throws {
+        let lukas = try lukas()
+        #expect(try await Accent.hex(lukas.status().accent) != nil)
+        try await lukas.wear(accent: 0xFF9E8A)
+        #expect(try await lukas.status().accent == "#ff9e8a")
+        try await lukas.wear(accent: Accent.iceHex)
+        #expect(try await lukas.status().accent == "#a9c4ff")
+    }
+
+    @Test func reviewedImportOnPersonalServer() async throws {
+        let server = try lukas()
+        var draft = try MemoryDraft("Mara mag Zitronentee.\nMara lernt Französisch.")
+        let source = try #require(OtherAI.all.first)
+        #expect(try await server.importMemories(draft, from: source) == 0)
+        draft.choose(1, true)
+        #expect(try await server.importMemories(draft, from: source) == 1)
+    }
+
     @Test func everyScreenGetsItsData() async throws {
         let lukas = try lukas()
         #expect(try await !lukas.status().mood.isEmpty)

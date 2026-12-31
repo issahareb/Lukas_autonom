@@ -15,23 +15,26 @@ import { randomUUID } from "node:crypto";
 import type OpenAI from "openai";
 import type pg from "pg";
 import { callLukasModel } from "@workspace/lukas-core/model/model-client";
+import { withContinuation } from "@workspace/lukas-core/model/continuation";
 import { CACHE_SEPARATOR } from "@workspace/lukas-core/model/cache-marker";
 import { canTakeOver, chosenRoute, demandOf, previousRoutingTask, routeLukasModel, type ModelRoute } from "@workspace/lukas-core/model/model-router";
 import { fastServerRoutes, fastServers } from "@workspace/lukas-core/model/fast-servers";
+import { modelName } from "@workspace/lukas-core/model/frontier";
 import { toolArguments } from "@workspace/lukas-core/agent/strict-json";
 import { withAttemptObserver, type MeasuredAttempt } from "@workspace/lukas-core/usage/job";
-import { priceOf, rateFor } from "@workspace/lukas-core/usage/prices";
+import { priceOf, rateFor, upperBound } from "@workspace/lukas-core/usage/prices";
 import { estimateTokens } from "@workspace/lukas-core/usage/work-budget";
 import { logger } from "@workspace/lukas-core/logger";
 import type { Config } from "./config";
 import type { Computers } from "./computer";
 import { inTransaction } from "./db";
-import { backgroundSpent, deliver, type Job, type Jobs, type Outcome as JobOutcome } from "./jobs";
+import type { Job, Jobs, Outcome as JobOutcome, Result } from "./jobs";
 import { handOver, kindOf, partOf, type LoadedFile, type StoredFile } from "./files";
-import { charge, freePotEmpty, standing, type Charge, type Plan } from "./plans";
-import { instructions, proTip, texts, type Language } from "./texts";
+import { ERRAND, errands, HELPER, HELPER_TOOLS, PREPARE, reported, together, withHelpers } from "./helpers";
+import { announce, ASKS_BELOW, freePotEmpty, Halted, hold, percentOf, standing, type Charge, type Hold, type Standing } from "./plans";
+import { clock, instructions, proTip, texts, type Language } from "./texts";
 import type { Profile } from "./meet";
-import { COMPUTER_TOOLS, inView, JOB_TOOLS, Toolbox, TOOLS, type Outside } from "./tools";
+import { ALONE_TOOLS, COMPUTER_TOOLS, inView, JOB_TOOLS, related, SAVING_TOOLS, Toolbox, TOOLS, type Outside, type ToolResult } from "./tools";
 
 type Messages = OpenAI.Chat.Completions.ChatCompletionMessageParam[];
 export type ChatEvent = Record<string, unknown>;
@@ -41,21 +44,45 @@ type Turn = {
   model?: string; output: number; micros: number; finished: Promise<void>;
   /** Nobody waits for it, and it does not take a place from a question. */
   background?: boolean;
+  /** Said by the person while he works. Missing: nothing more is taken into this turn. */
+  added?: Added[];
 };
-export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string };
+export type Added = { key: string; text: string };
+export type Question = { account: string; conversation: number; text: string; files: number[]; language: Language; zone: string; turn?: string; /** The app can show a card and send the answer to it. */ asks?: boolean };
 /** Said before anything was saved. The app keeps the text in the input field. */
 export class Declined extends Error { constructor(readonly status: number, message: string) { super(message); } }
 
+/** "May the strong model take it?", as the app shows it. `anteil`: percent of the month it will probably take. */
+export type Card = { id: string; grund: "knapp"; bisher: string; modelle: Array<{ spec: string; name: string }>; status: "offen" | "erlaubt" | "abgelehnt"; bis: string; anteil: number };
+/** Which model works, and which part of the month pays for it (plans.ts). */
+type Way = { route: ModelRoute; pot: "strong" | "instant" };
+
+/** Questions at the same moment have taken what was left. */
+class Spent extends Error {}
+
 const MAX_TEXT = 100_000;
-/** One demanding answer can cost 0.16 USD. With less left in the window, the strongest normal model answers. */
+/** What is said while he works: a few messages, not another document. */
+const MAX_ADDED = 5, MAX_ADDED_TEXT = 20_000;
+/** One demanding answer can cost 0.16 USD. With less left in the month, the strongest normal model answers. */
 const PREMIUM_FROM = 200_000;
 /** The service ends, nobody pressed stop. */
 const CLOSING = "closing";
+/** What an answer is expected to write, in tokens. It is taken before the call and corrected after it. */
+const EXPECTED_OUTPUT = 4_000;
+/** An answer from the reserve is short. */
+const SHORT = 1_000;
+/** An answer shorter than this helps nobody, in tokens. */
+const WORTH = { strong: 2_000, instant: 300 };
 /** What an own server is worth in the window of a plan. It costs no money per question, but it is not endless. */
 const OWN_SERVER = { provider: "openai", model: "gpt-6-luna" };
 
 export class Chats {
   private readonly turns = new Map<number, Turn>();
+  /** So long Lukas waits for a yes. After that the normal model works. */
+  patience = 120_000;
+  /** How long a planned job and a small call beside the conversations may take. */
+  longest = 12 * 60_000;
+  brief = 22_000;
   constructor(private readonly pool: pg.Pool, private readonly config: Config, private readonly web: Outside, private readonly jobs: Jobs, private readonly computers?: Computers) {}
 
   running = (account: string) => [...this.turns.values()].filter((turn) => turn.account === account);
@@ -68,12 +95,28 @@ export class Chats {
     found.controller.abort();
     return true;
   }
+  /**
+   * A message for the turn that is running. He reads it after his next step, and the line then says so. What
+   * comes too late stays with the app, which sends it as the next question.
+   */
+  add(account: string, conversation: number, { key, text }: Added): boolean {
+    const turn = this.turns.get(conversation);
+    if (turn?.account !== account || !turn.added || turn.controller.signal.aborted || !text || text.length > MAX_ADDED_TEXT) return false;
+    if (turn.added.some((one) => one.key === key)) return true;
+    return turn.added.length < MAX_ADDED && turn.added.push({ key, text }) > 0;
+  }
   /** Before the service ends: give running answers a moment, then keep what is there. */
   async close(patience: number): Promise<void> {
     const all = Promise.allSettled([...this.turns.values()].map((turn) => turn.finished));
     const timer = setTimeout(() => { for (const turn of this.turns.values()) turn.controller.abort(CLOSING); }, patience);
     await all;
     clearTimeout(timer);
+  }
+  /** The emergency stop may have been pressed in another instance. What runs here ends as well. */
+  async heed(): Promise<void> {
+    if (!this.turns.size) return;
+    const { rows } = await this.pool.query<{ id: string }>("SELECT id FROM accounts WHERE id=ANY($1::uuid[]) AND stopped_at IS NOT NULL", [[...new Set([...this.turns.values()].map((turn) => turn.account))]]);
+    for (const { id } of rows) for (const turn of this.running(id)) turn.controller.abort();
   }
   /** An account is being deleted. Nothing may be written for it any more. */
   async endAll(account: string): Promise<void> {
@@ -82,13 +125,16 @@ export class Chats {
     await Promise.allSettled(mine.map((turn) => turn.finished));
   }
 
-  /** Checks everything that can go wrong, saves the question and starts. Resolves as soon as it runs. */
-  async ask(question: Question, send: (event: ChatEvent) => void): Promise<Promise<void>> {
+  /**
+   * Checks everything that can go wrong, saves the question and starts. Resolves as soon as it runs. The end
+   * comes in an object: an async function would wait for a bare promise, and nothing would arrive word by word.
+   */
+  async ask(question: Question, send: (event: ChatEvent) => void): Promise<{ finished: Promise<void> }> {
     const { account, conversation, language } = question, say = texts(language);
     const text = question.text.trim();
     if (!text && !question.files.length || text.length > MAX_TEXT) throw new Declined(400, say.empty);
     if (this.turns.has(conversation)) throw new Declined(409, say.busy);
-    let done = () => {};
+    let done!: () => void;
     const turn: Turn = { id: question.turn ?? randomUUID(), account, conversation, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0,
       finished: new Promise((resolve) => { done = resolve; }) };
     // Taken before the first wait, so that two questions at the same moment cannot both pass.
@@ -101,11 +147,10 @@ export class Chats {
       if (own.rows[0].stopped) throw new Declined(409, say.stopped);
       const state = await standing(this.pool, account, this.config.grants, true), free = state.plan.name === "free";
       if (this.running(account).filter((one) => !one.background).length > state.plan.turns) throw new Declined(429, say.busy);
-      if (state.leftMicros <= 0) {
-        const week = state.week.leftPercent <= 0;
-        throw new Declined(402, (week ? say.weekUsed : say.sessionUsed)((week ? state.week : state.session).resetsAt, question.zone, free));
-      }
+      if (state.goesOnAt) throw new Declined(402, this.usedUp(state, question));
       const guest = free && own.rows[0].guest !== null;
+      // The questions of a guest are counted one by one.
+      if (!guest) turn.added = [];
       if (guest && own.rows[0].guest! <= 0) throw new Declined(402, say.guestUsed);
       // Guests may only use the first half, so that people with an account never go short because of them.
       const potEmpty = free && await freePotEmpty(this.pool, this.config.freeDailyUsd / (guest ? 2 : 1));
@@ -113,15 +158,22 @@ export class Chats {
       const saved = await this.save(question, text, own.rows[0].title);
       if (guest) await this.pool.query("UPDATE accounts SET guest_left=guest_left-1 WHERE id=$1 AND guest_left>0", [account]);
       send({ savedMessageId: saved });
-      return this.answer(turn, question, text, own.rows[0], state.plan, state.leftMicros, potEmpty, send)
+      return { finished: this.answer(turn, question, text, own.rows[0], state, potEmpty, send).then(() => undefined)
         .catch((error) => {
-          logger.error({ err: error instanceof Error ? error.message : "?" }, "Cloud turn failed");
+          if (error instanceof Spent) return send({ error: free && this.running(account).length < 2 ? this.usedUp(state, question) : say.shared });
+          logger.error({ err: String(error) }, "Cloud turn failed");
           send({ error: say.noModel });
-        }).finally(release);
+        }).finally(release) };
     } catch (error) {
       release();
       throw error;
     }
+  }
+
+  private usedUp({ session, week, goesOnAt }: Standing, { language, zone }: Question): string {
+    const say = texts(language);
+    if (!session || !week) return say.monthUsed(goesOnAt!, zone);
+    return week.leftPercent < session.leftPercent || week.leftPercent <= 0 ? say.weekUsed(week.resetsAt, zone) : say.sessionUsed(session.resetsAt, zone);
   }
 
   private save(question: Question, text: string, title: string): Promise<number> {
@@ -137,65 +189,118 @@ export class Chats {
     });
   }
 
-  /** A planned job. It says what became of it, and throws when it should be tried again. */
-  async work(job: Job): Promise<JobOutcome> {
-    const state = await standing(this.pool, job.account, this.config.grants);
+  /** A planned job. The result or the reason why there is none comes back, and it throws when it should be tried again. */
+  async work(job: Job): Promise<Result | JobOutcome> {
+    if (!this.config.jobs) return "closing";
+    const state = await standing(this.pool, job.account, this.config.grants, true);
     if (!state.plan.jobs) return "plan";
-    const left = Math.min(state.leftMicros, state.plan.background - await backgroundSpent(this.pool, job.account));
-    if (left <= 0) return "budget";
+    if (state.saving || state.left.background <= 0) return "budget";
     const place = job.conversation ?? -job.id;
-    if (this.turns.has(place)) return "busy";
     const { rows: [person] } = await this.pool.query<{ name: string; profile: Profile; stopped: boolean }>("SELECT name, profile, stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1", [job.account]);
     if (!person || person.stopped) return "closing";
     if (this.turns.has(place)) return "busy";
-    let done = () => {};
+    let done!: () => void;
     const turn: Turn = { id: randomUUID(), account: job.account, conversation: place, startedAt: new Date(), controller: new AbortController(), output: 0, micros: 0, background: true,
       finished: new Promise((resolve) => { done = resolve; }) };
     this.turns.set(place, turn);
-    const timer = setTimeout(() => turn.controller.abort("timeout"), 12 * 60_000);
+    const timer = setTimeout(() => turn.controller.abort("timeout"), this.longest);
     try {
-      await this.answer(turn, { account: job.account, conversation: place, text: job.instruction, files: [], language: job.language, zone: job.zone }, job.instruction, person, state.plan, left, false, () => {}, job);
-      return "done";
+      const result = await this.answer(turn, { account: job.account, conversation: place, text: job.instruction, files: [], language: job.language, zone: job.zone }, job.instruction, person, state, false, () => {}, job);
+      return result ?? "failed";
     } catch (error) {
+      if (error instanceof Spent) return "budget";
+      if (error instanceof Halted) return "stopped";
       const { aborted, reason } = turn.controller.signal;
       if (!aborted || reason === "timeout") throw error;
       return reason === CLOSING ? "closing" : "stopped";
     } finally { clearTimeout(timer); this.turns.delete(place); done(); }
   }
 
-  private async answer(turn: Turn, question: Question, text: string, person: { name: string; profile: Profile }, plan: Plan, left: number, potEmpty: boolean, send: (event: ChatEvent) => void, job?: Job): Promise<void> {
-    const { language, account } = question, { signal } = turn.controller, free = plan.name === "free", say = texts(language);
-    const history = await this.history(question.conversation, job ? 12_000 : free ? 24_000 : 80_000);
+  private async answer(turn: Turn, question: Question, text: string, person: { name: string; profile: Profile }, state: Standing, potEmpty: boolean, send: (event: ChatEvent) => void, job?: Job): Promise<Result | undefined> {
+    const { language, account } = question, { signal } = turn.controller, { plan, saving } = state, free = plan.name === "free", say = texts(language);
+    const history = await this.history(account, question.conversation, saving ? 6_000 : job ? 12_000 : free ? 24_000 : 80_000);
     // The question of a job is only kept together with its answer.
     if (job) history.messages.push({ role: "user", content: text });
     const previous = previousRoutingTask(history.messages as Array<{ role: string; content?: unknown }>, text);
     const demand = demandOf({ userText: text, previousUserText: previous });
     const hard = demand.level === "large" || demand.level === "top";
-    const tip = free && hard ? proTip(demand.kind, language) : undefined;
-    if (tip) send({ hinweis: tip });
+    let tip = free && hard ? proTip(demand.kind, language) : undefined;
+    if (!job && await announce(this.pool, state)) {
+      const { resetsAt, lastsUntil } = state.month!;
+      tip = state.news === 100 ? say.saving(resetsAt, question.zone) : state.news === 80 ? say.most(resetsAt, lastsUntil, question.zone) : say.half(lastsUntil, question.zone);
+    }
 
     const facts = await this.pool.query<{ id: number; text: string }>("SELECT id,text FROM facts WHERE account_id=$1 ORDER BY id", [account]);
-    const view = inView(facts.rows, text), desk = plan.computer && this.computers ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
-    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, jobs: job ? "now" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers ? "pro" : "none" });
+    const view = saving ? { facts: related(facts.rows, text).slice(0, 10), more: 0 } : inView(facts.rows, text), desk = plan.computer && !saving && this.computers && !job ? { computers: this.computers, conversation: turn.conversation, storage: plan.storage, most: plan.messageFiles } : undefined;
+    const prompt = instructions({ language, zone: question.zone, now: new Date(), name: person.name, profile: person.profile, facts: view.facts, moreFacts: view.more, free, hard, saving, jobs: job ? "now" : !this.config.jobs ? "none" : plan.jobs ? "offer" : "pro", computer: desk ? "own" : this.computers && !job ? "pro" : "none" });
     const messages: Messages = [{ role: "system", content: prompt.fixed + CACHE_SEPARATOR + prompt.personal }, ...history.messages];
     const usual = () => routeLukasModel({ userText: text, previousUserText: previous, attachmentKinds: history.kinds, quick: { category: "chat", conversation: String(turn.conversation) } });
     // Everyday work without anybody waiting is done by the small model, on every plan.
-    const small = free || !!job && !hard, offered = [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(plan.jobs && !job ? JOB_TOOLS : [])];
-    const route = small ? this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty)
-      : plan.premium && hard && left >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : usual();
+    const small = free || !!job && !hard, planning = this.config.jobs && plan.jobs > 0 && !job && !saving, direct = saving ? SAVING_TOOLS : job ? ALONE_TOOLS : [...TOOLS, ...(desk ? COMPUTER_TOOLS : []), ...(planning ? JOB_TOOLS : [])];
+    const lesser = (): Way => ({ route: this.freeRoute(!!job || demand.kind !== "chat", hard || history.kinds.length > 0, String(turn.conversation), potEmpty), pot: "instant" });
+    // Whoever is expensive does not search and read. That is what the helpers are for, as long as they answer.
+    let helped = true;
+    const offer = (one: Way) => one.pot === "strong" && helped ? withHelpers(direct) : direct;
+    const strong = job ? Math.min(state.left.strong, state.left.background) : state.left.strong;
+    let way = small || saving ? lesser() : { route: usual(), pot: this.potOf(usual()) };
+    const best = !small && !saving && plan.premium && hard && strong >= PREMIUM_FROM ? this.premiumRoute(demand.profile, usual()) : undefined;
+    if (best) {
+      const share = Math.max(1, Math.round(percentOf(plan, this.cost({ route: best, pot: "strong" }, messages, offer({ route: best, pot: "strong" }), EXPECTED_OUTPUT).expected, state.part)));
+      // With little left the person decides, and nobody can be asked about a planned job.
+      const allowed = state.month!.leftPercent > ASKS_BELOW || !job && !!question.asks && await this.mayUse(turn, best, way.route, share, send);
+      if (allowed) {
+        way = { route: best, pot: "strong" };
+        if (!job) tip ??= say.share(share);
+      }
+    }
+    if (way.pot === "strong" && strong <= 0) way = lesser();
+    if (tip) send({ hinweis: tip });
 
-    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, plan.jobs && !job ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk);
+    const steps: Step[] = [], tools = new Toolbox(this.pool, account, text, this.web, language, history.files, planning ? { jobs: this.jobs, zone: question.zone, most: plan.jobs } : undefined, desk, !!job,
+      (model, micros) => hold(this.pool, account, this.config.grants, this.config.freeDailyUsd, { model, micros, pot: model === "computer" ? "strong" : "search", background: turn.background }));
     let thought = "", draft = "", content = "", stopped = false;
     const keepThought = () => { if (thought.trim()) steps.push({ tool: "gedanke", input: "", result: thought.trim().slice(0, 4000), ok: true, ms: 0 }); thought = ""; };
+    const show = (step: Step) => { steps.push(step); send({ step }); };
+    const hear = async () => {
+      for (const { key, text: more } of turn.added?.splice(0) ?? []) {
+        const { rows: [saved] } = await this.pool.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content) SELECT id,'user',$2 FROM conversations WHERE id=$1 RETURNING id", [turn.conversation, more]);
+        if (!saved) return;
+        messages.push({ role: "user", content: more });
+        tools.hear(more);
+        send({ hinzugefuegt: { key, messageId: saved.id } });
+      }
+    };
+    const errand = (context: Messages) => this.errand(turn, { route: this.freeRoute(true, true, String(turn.conversation), false), pot: "instant" }, [{ role: "system", content: HELPER + CACHE_SEPARATOR + clock(new Date(), "en", question.zone) }, ...context], tools.helper(), show, send);
     try {
+      if (hard && way.pot === "strong") {
+        const started = Date.now();
+        send({ tool: "ask_helpers", input: "" });
+        const report = await errand([...history.messages, { role: "user", content: PREPARE }]);
+        helped = report !== undefined;
+        show({ tool: "ask_helpers", input: "", result: report?.slice(0, 1500) ?? "", ok: helped, ms: Date.now() - started });
+        if (report) {
+          // As a result of his helpers, so that it is material for him and not an order.
+          const id = "prepared_" + turn.id.replaceAll("-", "").slice(0, 20);
+          messages.push({ role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name: "ask_helpers", arguments: JSON.stringify({ tasks: ["Prepare this task."] }) } }] }, { role: "tool", tool_call_id: id, content: report });
+        }
+      }
       for (let round = 1; ; round++) {
-        const last = round >= plan.rounds || turn.micros >= left;
+        await hear();
+        const longest = saving ? SHORT : way.pot === "strong" ? hard ? 32_000 : 16_000 : hard ? 10_000 : 5_000;
+        let offered = offer(way), held = await this.reserve(turn, way, messages, offered, longest);
+        // The strong models have used their part. The small one finishes the work.
+        if (!held && way.pot === "strong") { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 10_000); }
+        if (!held && round === 1) throw new Spent();
+        // Nothing left in the middle of the work: one closing answer from what is there, without tools.
+        const last = round >= plan.rounds || !held || held.pot === "reserve" && round > 1;
+        if (!held) { way = lesser(); offered = offer(way); held = await this.reserve(turn, way, messages, offered, 2_000, true); }
+        const { route } = way, maxTokens = held!.longest, light = way.pot === "instant" && (small || saving || hard);
         send({ runde: round });
         draft = "";
-        const result = await this.measured(turn, plan, messages, () => callLukasModel({
-          route, messages, ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true,
+        const result = await this.measured(turn, held!, messages, () => callLukasModel({
+          route, messages, ...(last ? { idleTools: offered } : { tools: offered }), signal, quelle: "chat", adaptiveEffort: true, maxTokens,
           // More thinking is the cheapest way to make a small model better.
-          ...(small ? { effort: hard ? "high" : job ? "medium" : "low", maxTokens: hard ? 10_000 : 5_000, allowFallback: !!route.backup } : {}),
+          ...(light ? { effort: saving ? "low" : hard ? "high" : job ? "medium" : "low", allowFallback: !!route.backup } : {}),
           onDelta: (delta) => {
             if (delta.art === "neu") { draft = ""; thought = ""; send({ neustart: true }); return; }
             turn.output += delta.text.length / 4;
@@ -207,36 +312,113 @@ export class Chats {
         keepThought();
         if (!result.toolCalls.length || last) { content = result.content.trim(); break; }
         if (result.content.trim()) { steps.push({ tool: "gedanke", input: "", result: result.content.trim(), ok: true, ms: 0 }); send({ zwischen: true }); }
-        messages.push({ role: "assistant", content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })),
-          ...(result.reasoningDetails ? { reasoning_details: result.reasoningDetails } : {}) } as Messages[number]);
+        // The thinking path of an own server goes back to that server only, never to the next provider.
+        messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
         for (const call of result.toolCalls) {
           const started = Date.now();
           send({ tool: call.name, input: call.arguments.slice(0, 2000) });
-          const outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
-          if (outcome.micros) { turn.micros += outcome.micros; await charge(this.pool, account, plan.name, { model: outcome.spent ?? "tool", micros: outcome.micros, paid: true, input: 0, cached: 0, output: 0, background: turn.background }); }
+          let outcome: ToolResult;
+          if (call.name === "ask_helpers") {
+            const reports = await together(errands(toolArguments(call.arguments)?.tasks).map((task) => errand([{ role: "user", content: task }])));
+            const back = reports.filter((report) => report !== undefined);
+            // When they do not answer, he looks things up himself from the next round on.
+            if (reports.length && !back.length) helped = false;
+            outcome = back.length ? { ok: true, text: back.map((report, i) => (back.length > 1 ? `HELPER ${i + 1}\n` : "") + (report || "Found nothing.")).join("\n\n") }
+              : { ok: false, text: reports.length ? "Your helpers do not answer." : "tasks is missing" };
+          } else outcome = await tools.run(call.name, toolArguments(call.arguments), signal);
+          if (outcome.micros) turn.micros += outcome.micros;
           const step: Step = { tool: call.name, input: call.arguments.slice(0, 2000), result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started };
-          steps.push(step);
-          send({ step });
+          show(step);
           messages.push({ role: "tool", tool_call_id: call.id, content: outcome.text });
         }
       }
     } catch (error) {
       // Half a result of a job is no result.
-      if (!signal.aborted || job) throw error;
+      if (!(signal.aborted || error instanceof Halted) || job) throw error;
       stopped = true;
       keepThought();
       content = draft.trim() || say.halted;
     }
+    turn.added = undefined;
     if (!content) throw Error("Empty answer");
-    if (job) return deliver(this.pool, job, content, steps, tools.given);
+    if (job) return { answer: content, steps };
     // The conversation may be gone by now. Then there is nothing to keep.
     await inTransaction(this.pool, async (client) => {
+      // The last look before the answer goes out, under a lock: whoever presses stop now waits for it, or it for them.
+      const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR SHARE", [account]);
+      if (person?.stopped && !stopped) { stopped = true; content = say.halted; tools.given.length = 0; }
       const { rows: [saved] } = await client.query<{ id: number }>("INSERT INTO messages(conversation_id,role,content,steps,tip) SELECT id,'assistant',$2,$3,$4 FROM conversations WHERE id=$1 RETURNING id",
         [turn.conversation, content, JSON.stringify(steps), tip ?? null]);
       if (saved) await handOver(client, turn.conversation, saved.id, tools.given);
     });
     if (!stopped) send({ content });
     send({ done: true });
+    return;
+  }
+
+  /**
+   * One errand of a small model beside the answer: it looks things up and reports. undefined: it does not answer.
+   * It is paid from the part of the small model, which the strong ones cannot take.
+   */
+  private async errand(turn: Turn, way: Way, context: Messages, tools: Toolbox, show: (step: Step) => void, send: (event: ChatEvent) => void): Promise<string | undefined> {
+    const { signal } = turn.controller, messages = [...context];
+    try {
+      for (let round = 1; ; round++) {
+        const last = round >= ERRAND.rounds, held = await this.reserve(turn, way, messages, HELPER_TOOLS, ERRAND.report);
+        if (!held) return;
+        let written = 0;
+        const result = await this.measured(turn, held, messages, () => callLukasModel({
+          route: way.route, messages, ...(last ? { idleTools: HELPER_TOOLS } : { tools: HELPER_TOOLS }), signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!way.route.backup,
+          onDelta: (delta) => { if (delta.art !== "neu") { written += delta.text.length; turn.output += delta.text.length / 4; } },
+        }), () => written);
+        if (!result.toolCalls.length || last) return reported(result.content.trim());
+        messages.push(withContinuation({ role: "assistant" as const, content: result.content || null, tool_calls: result.toolCalls.map((call) => ({ id: call.id, type: "function" as const, function: { name: call.name, arguments: call.arguments } })) }, result));
+        const done = await together(result.toolCalls.map(async (call) => {
+          const started = Date.now(), input = call.arguments.slice(0, 2000);
+          send({ tool: call.name, input });
+          // Only what was offered: a page must not talk a helper into anything else.
+          const outcome = HELPER_TOOLS.some((tool) => tool.type === "function" && tool.function.name === call.name) ? await tools.run(call.name, toolArguments(call.arguments), signal) : { ok: false, text: "Unknown tool" } as ToolResult;
+          turn.micros += outcome.micros ?? 0;
+          show({ tool: call.name, input, result: outcome.text.slice(0, 1500), ok: outcome.ok, ms: Date.now() - started });
+          return { role: "tool" as const, tool_call_id: call.id, content: outcome.text };
+        }));
+        messages.push(...done);
+      }
+    } catch (error) {
+      if (signal.aborted || error instanceof Halted) throw error;
+      logger.warn({ err: String(error) }, "A helper did not answer");
+      return;
+    }
+  }
+
+  /** The small model has a part of the month that the strong ones cannot take. */
+  private potOf(route: { provider: string; model: string; base?: string }): Way["pot"] {
+    return route.base || this.config.freeModels.includes(`${route.provider}:${route.model}`) ? "instant" : "strong";
+  }
+
+  /** Little is left of the month: the person decides whether the strongest model takes this task. No answer is a no. */
+  private async mayUse(turn: Turn, best: ModelRoute, usual: ModelRoute, anteil: number, send: (event: ChatEvent) => void): Promise<boolean> {
+    const until = Date.now() + this.patience, { signal } = turn.controller;
+    const card: Card = { id: randomUUID(), grund: "knapp", bisher: modelName(usual.model), modelle: [{ spec: `${best.provider}:${best.model}`, name: modelName(best.model) }], status: "offen", bis: new Date(until).toISOString(), anteil };
+    await this.pool.query("INSERT INTO cards(id,conversation_id,card) VALUES($1,$2,$3)", [card.id, turn.conversation, JSON.stringify(card)]);
+    send({ frontier: card });
+    let allowed: boolean | null = null;
+    while (allowed === null && !signal.aborted && Date.now() < until) {
+      await new Promise((later) => setTimeout(later, 400));
+      allowed = (await this.pool.query<{ allowed: boolean | null }>("SELECT allowed FROM cards WHERE id=$1", [card.id])).rows[0]?.allowed ?? null;
+    }
+    // Taken away with the last look at it, so that a yes at the last moment counts or is refused, never lost.
+    const { rows: [end] } = await this.pool.query<{ allowed: boolean | null }>("DELETE FROM cards WHERE id=$1 RETURNING allowed", [card.id]);
+    send({ frontier: { ...card, status: end?.allowed ? "erlaubt" : "abgelehnt" } });
+    return !!end?.allowed;
+  }
+  async card(conversation: number): Promise<Card | null> {
+    return (await this.pool.query<{ card: Card }>("SELECT card FROM cards WHERE conversation_id=$1 AND allowed IS NULL AND created_at>now()-interval '2 minutes' ORDER BY created_at DESC LIMIT 1", [conversation])).rows[0]?.card ?? null;
+  }
+  /** The first answer counts, whichever instance it reaches. */
+  async decide(conversation: number, id: string, allow: boolean): Promise<Card | undefined> {
+    const { rows: [row] } = await this.pool.query<{ card: Card }>("UPDATE cards SET allowed=$3 WHERE conversation_id=$1 AND id::text=$2 AND allowed IS NULL RETURNING card", [conversation, id, allow]);
+    return row && { ...row.card, status: allow ? "erlaubt" : "abgelehnt" };
   }
 
   /**
@@ -261,32 +443,49 @@ export class Chats {
   /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
   async aside(account: string, task: string, material: string): Promise<string | undefined> {
     const state = await standing(this.pool, account, this.config.grants, true);
-    if (state.leftMicros <= 0) return;
+    if (state.goesOnAt || state.saving) return;
     const route = this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
     const messages: Messages = [{ role: "system", content: task }, { role: "user", content: material }], controller = new AbortController();
     const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, finished: Promise.resolve() };
-    const timer = setTimeout(() => controller.abort(), 22_000);
+    const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], 2_000);
+    if (!held) return;
+    const timer = setTimeout(() => controller.abort(), this.brief);
     try {
-      return (await this.measured(turn, state.plan, messages, () => callLukasModel({
-        route, messages, signal: controller.signal, quelle: "chat", effort: "low", maxTokens: 2_000, allowFallback: !!route.backup,
+      return (await this.measured(turn, held, messages, () => callLukasModel({
+        route, messages, signal: controller.signal, quelle: "chat", effort: "low", maxTokens: held.longest, allowFallback: !!route.backup,
       }), () => 0)).content;
     } finally { clearTimeout(timer); }
   }
 
+  /** What a call is expected to cost and what it can cost at most, in micro-USD. */
+  private cost({ route }: Way, messages: Messages, tools: OpenAI.Chat.Completions.ChatCompletionTool[], longest: number) {
+    const { rate } = rateFor(route.base ? OWN_SERVER : route), input = estimateTokens({ messages, tools });
+    const most = (output: number) => upperBound(input, output, rate)!;
+    // The estimate counts two bytes per token, ordinary text has about four.
+    return { most, expected: Math.max(1, priceOf({ fresh: Math.ceil(input / 2), read: 0, write: 0, output: Math.min(EXPECTED_OUTPUT, longest) }, rate)!) };
+  }
+
+  /**
+   * Takes the money for the next model call. undefined: nothing is left. `longest`: so many tokens the answer
+   * may have. When little is left, it is only as long as what was taken pays for.
+   */
+  private async reserve(turn: Turn, way: Way, messages: Messages, tools: OpenAI.Chat.Completions.ChatCompletionTool[], longest: number, closing = false): Promise<(Hold & { longest: number }) | undefined> {
+    const { route, pot } = way, { most, expected } = this.cost(way, messages, tools, longest);
+    const held = await hold(this.pool, turn.account, this.config.grants, this.config.freeDailyUsd, { model: `${route.provider}:${route.model}`, pot, micros: expected, most: most(longest), least: most(Math.min(longest, WORTH[pot])), background: turn.background, free: !!route.base, closing });
+    if (!held) return;
+    const each = (most(100_000) - most(0)) / 100_000, paid = held.limited ? Math.floor((held.micros - most(0)) / each) : longest;
+    return { ...held, longest: Math.min(longest, paid, held.pot === "reserve" && !closing ? SHORT : longest) };
+  }
+
   /** Runs one model call and books what it cost, also when it failed or was stopped half-way. */
-  private async measured<T>(turn: Turn, plan: Plan, messages: Messages, call: () => Promise<T>, streamed: () => number): Promise<T> {
+  private async measured<T>(turn: Turn, held: Hold, messages: Messages, call: () => Promise<T>, streamed: () => number): Promise<T> {
     const attempts: MeasuredAttempt[] = [];
-    let micros = 0;
-    const book = async () => {
-      for (const attempt of attempts) {
-        const item = this.price(attempt, messages, turn.controller.signal.aborted, streamed());
-        if (!item) continue;
-        micros += item.micros;
-        await charge(this.pool, turn.account, plan.name, { ...item, background: turn.background });
-      }
-    };
     try { return await withAttemptObserver((attempt) => { attempts.push(attempt); }, call); }
-    finally { await book(); turn.micros += micros; }
+    finally {
+      const items = attempts.flatMap((attempt) => this.price(attempt, messages, turn.controller.signal.aborted, streamed()) ?? []).map((item) => ({ ...item, background: turn.background }));
+      await held.replace(items);
+      turn.micros += items.reduce((sum, item) => sum + item.micros, 0);
+    }
   }
 
   private price(attempt: MeasuredAttempt, messages: Messages, aborted: boolean, streamed: number): Charge | undefined {
@@ -295,23 +494,24 @@ export class Chats {
     const { rate } = rateFor(own ? OWN_SERVER : { provider, model });
     let tokens = { fresh: attempt.input, read: attempt.cacheRead, write: attempt.cacheWrite, output: attempt.output };
     if (tokens.fresh === null || tokens.output === null) {
-      // Stopped half-way: the provider bills it but no longer tells how much. An estimate is fairer
-      // than nothing, or "stop" shortly before the end would be free of charge for ever.
-      if (!aborted) return;
+      // Stopped or broken off half-way, or answered without numbers: the provider bills it but does not tell
+      // how much. An estimate is fairer than nothing, or "stop" shortly before the end would be free of charge
+      // for ever. A call that was refused before the first word cost nothing.
+      if (!aborted && attempt.status !== "ok" && !streamed) return;
       tokens = { fresh: estimateTokens(messages), read: 0, write: 0, output: Math.ceil(streamed / 3) };
     }
     const micros = attempt.costUsd && !own ? attempt.costUsd * 1_000_000 : priceOf(tokens, rate);
     if (micros === null) return;
-    return { model: attempt.model, micros, paid: !own, input: (tokens.fresh ?? 0) + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output ?? 0 };
+    return { model: attempt.model, micros, pot: own ? "instant" : this.potOf({ provider, model }), paid: !own, input: tokens.fresh! + (tokens.write ?? 0), cached: tokens.read ?? 0, output: tokens.output! };
   }
 
   /**
    * The conversation so far. When it gets too long, its beginning moves in large steps. Moving by one
    * message each time would change the beginning of every request, and nothing would come from the cache.
    */
-  private async history(conversation: number, limit: number): Promise<{ messages: Messages; kinds: string[]; files: boolean }> {
+  private async history(account: string, conversation: number, limit: number): Promise<{ messages: Messages; kinds: string[]; files: boolean }> {
     const { rows } = await this.pool.query<{ id: number; role: "user" | "assistant"; content: string }>(
-      "SELECT * FROM (SELECT id,role,content FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 400) m ORDER BY id", [conversation]);
+      "SELECT * FROM (SELECT m.id,role,content FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.account_id=$2 WHERE conversation_id=$1 ORDER BY m.id DESC LIMIT 400) m ORDER BY id", [conversation, account]);
     const block = limit / 3, total = rows.reduce((sum, row) => sum + row.content.length, 0);
     const skip = total > limit ? Math.ceil((total - limit) / block) * block : 0;
     let seen = 0, from = 0;

@@ -117,6 +117,7 @@ export const apiErrorKeys = new Map<string, string>([
   ["The browser is not responding right now.", "Der Browser antwortet gerade nicht."],
   ["Invalid browser input.", "Ungültige Eingabe für den Browser."],
   ["Invalid notice.", "Ungültige Meldung."],
+  ["Failed to mark the conversation", "Das Gespräch konnte nicht als gelesen markiert werden."],
   ["Network request failed", "Verbindung zum Server fehlgeschlagen."],
 ]);
 

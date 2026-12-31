@@ -25,8 +25,8 @@ export const EXPORT_VERSION = 1;
 const EXPORT_TABLES = [
   "lukas_profil", "lukas_firmenwissen",
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
-  "lukas_goals", "lukas_ziel_arbeit", "lukas_diary", "lukas_status", "lukas_emotions", "lukas_character", "lukas_autonomie_stand",
-  "lukas_skills", "lukas_subagents", "lukas_dauerauftraege", "lukas_code_proposals", "lukas_meldungen", "lukas_approvals",
+  "lukas_goals", "lukas_ziel_arbeit", "lukas_ziel_berichte", "lukas_diary", "lukas_status", "lukas_emotions", "lukas_character", "lukas_autonomie_stand",
+  "lukas_skills", "lukas_subagents", "lukas_gruppen", "lukas_gruppen_nachrichten", "lukas_dauerauftraege", "lukas_code_proposals", "lukas_meldungen", "lukas_approvals",
   "lukas_conversations", "lukas_messages", "lukas_attachments", "lukas_attachment_chunks", "lukas_arbeitsfortschritt", "lukas_lauf_schritte", "lukas_media_jobs",
   "lukas_phone_inbox_settings", "lukas_telefon_nummern", "lukas_telefon_anrufe", "lukas_telefon_gedaechtnis", "lukas_telefon_anfragen", "lukas_rueckrufe", "lukas_sms",
   "lukas_mcp_servers", "lukas_websites", "lukas_aktionen", "lukas_notstopp", "lukas_versand",
@@ -42,8 +42,8 @@ const SECRET_COLUMNS: Record<string, string[]> = {
 export const PERSONAL_TABLES = [
   "lukas_arbeitsfortschritt", "lukas_attachment_chunks", "lukas_attachments", "lukas_messages", "lukas_conversations", "lukas_lauf_schritte",
   "lukas_memories", "lukas_claims", "lukas_episodes", "lukas_actions", "lukas_strategies", "lukas_erfahrungen", "lukas_known_agents",
-  "lukas_ziel_arbeit", "lukas_goals", "lukas_diary", "lukas_emotions", "lukas_character", "lukas_status", "lukas_autonomie_stand",
-  "lukas_skills", "lukas_subagents", "lukas_meldungen", "lukas_media_jobs", "lukas_telefon_gedaechtnis",
+  "lukas_ziel_berichte", "lukas_ziel_arbeit", "lukas_goals", "lukas_diary", "lukas_emotions", "lukas_character", "lukas_status", "lukas_autonomie_stand",
+  "lukas_skills", "lukas_gruppen_nachrichten", "lukas_gruppen", "lukas_subagents", "lukas_meldungen", "lukas_media_jobs", "lukas_telefon_gedaechtnis",
 ] as const;
 
 async function existingTables(client: Pick<PoolClient, "query"> = pool): Promise<Set<string>> {

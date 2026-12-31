@@ -38,7 +38,7 @@ try {
 
   const out = join(dir, "t.mjs");
   await build({
-    stdin: { contents: "export * from './artifacts/api-server/src/lib/daily-report';export {pool} from '@workspace/db';export {default as router} from './artifacts/api-server/src/routes/phone-enquiries';export {readEnquiries} from './artifacts/api-server/src/lib/read-enquiries';export {preparePhoneEnquiry} from './artifacts/api-server/src/lib/phone-enquiries';", resolveDir: process.cwd() },
+    stdin: { contents: "export * from './artifacts/api-server/src/lib/daily-report';export {reportFacts,isQuietReport} from './artifacts/api-server/src/lib/report-facts';export {pool} from '@workspace/db';export {default as router} from './artifacts/api-server/src/routes/phone-enquiries';export {readEnquiries} from './artifacts/api-server/src/lib/read-enquiries';export {preparePhoneEnquiry} from './artifacts/api-server/src/lib/phone-enquiries';", resolveDir: process.cwd() },
     outfile: out, bundle: true, platform: "node", format: "esm", packages: "external", logLevel: "silent",
     plugins: [{ name: "workspace", setup(b) {
       b.onResolve({ filter: /^\.\/(ai\/model-client|ai\/model-router|email|operator|sales)$/ }, args => ({path:args.path,namespace:"offline"}));
@@ -87,6 +87,23 @@ try {
   assert.match(text, /Im Chat zurückgehalten 1 · nach dem Telefonat zu prüfen 1/);
   assert.match(text, /Am Telefon gesagt „Das kostet 800 Euro\.“ \(nicht belegt · 800\)/);
   assert.match(text, /MODELLAUFRUFE: 2 \(1\.500 Token rein, 300 raus\)/);
+
+  // The inbox shows the same report as one line and a few numbers.
+  const facts = m.reportFacts({ betreff: "Tagesbericht 16.12.2026", text });
+  assert.deepEqual({ ...facts, notes: facts.notes.length }, { day: TAG, toCheck: 2, notes: 2, actions: 2, approvals: 2, chats: 12, callsIn: 2, callsOut: 1, requests: 1, modelCalls: 2 });
+  assert.match(facts.notes[1], /^Am Telefon gesagt „Das kostet 800 Euro/);
+  assert.equal(m.isQuietReport({ betreff: "Tagesbericht 16.12.2026", text }), false);
+  const calm = await m.erstelleTagesbericht("2026-11-03");
+  assert.deepEqual(m.reportFacts({ betreff: "Tagesbericht 03.11.2026", text: calm }),
+    { day: "2026-11-03", toCheck: 0, notes: [], actions: 0, approvals: 0, chats: 0, callsIn: 0, callsOut: 0, requests: 0, modelCalls: 0 });
+  assert.equal(m.isQuietReport({ betreff: "Tagesbericht 03.11.2026", text: calm }), true);
+  // The wording before December 30th, several uncertain results in one line, and what is no report.
+  const older = calm.replace("Antworten im Website-Chat 0", "Website-Antworten 6");
+  assert.equal(m.reportFacts({ betreff: "Tagesbericht 03.11.2026", text: older }).chats, 6);
+  assert.equal(m.reportFacts({ betreff: "Tagesbericht 16.12.2026", text: text.replace("! 1 mit unklarem", "! 3 mit unklarem") }).toCheck, 4);
+  for (const [betreff, other] of [["Tagesbericht 04.11.2026", calm], ["Frage", calm], ["Tagesbericht 03.11.2026", calm + "\nx"], ["Tagesbericht 03.11.2026", calm.replace("MODELLAUFRUFE", "AUFRUFE")],
+    ["Tagesbericht 03.11.2026", calm.replace("FREIGABEN", "X")], ["Tagesbericht 03.11.2026", calm.replace("AKTIONEN", "X")], ["Tagesbericht 03.11.2026", calm.replace("KUNDENKONTAKT", "X")]])
+    assert.equal(m.reportFacts({ betreff, text: other }), null, betreff);
 
   // Delivery: nothing before 7 o'clock, then exactly once, even at two instances.
   const early = new Date("2026-12-17T05:30:00Z"); // 06:30 in Berlin
@@ -251,6 +268,8 @@ try {
       || !full.includes("1,500 input") || !full.includes("300 output")
       || !full.includes("800 Euro") || !full.includes("12 website chat replies") || full.includes("Abandonment"))
     defects.push("untranslated totals");
+  const inEnglish = m.reportFacts({ betreff: "Daily report " + TAG, text: full });
+  if (JSON.stringify({ ...inEnglish, notes: inEnglish?.notes.length }) !== JSON.stringify({ ...facts, notes: 2 })) defects.push("numbers of the English report");
   delete process.env.LUKAS_DAILY_REPORT_LANGUAGE;
   if (!englishId || !await m.markReportRead(englishId) || await m.markReportRead(englishId))
     defects.push("English report cannot be marked read exactly once");

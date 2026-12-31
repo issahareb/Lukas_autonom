@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { SmsAlert } from "@/components/sms-alert";
 import { NoticeQuestion } from "@/components/notice-question";
+import { ReportBody } from "@/components/daily-reports";
+import type { ReportFacts } from "@workspace/api-client-react";
 import { isDailyReport } from "@/lib/daily-report";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -27,6 +29,7 @@ type PendingNotice = {
   createdAt: string;
   veraltet?: boolean;
   geprueftAt?: string | null;
+  report?: ReportFacts | null;
 };
 
 type PendingApproval = {
@@ -217,9 +220,9 @@ export function NeedsAttention({ kompakt: compact = false, onCount }: {
 
           {m.veraltet && <p className="text-xs text-[color:var(--warn)]">{t("Older message. Check whether it still blocks work.")}</p>}
           {m.geprueftAt && <p className="text-xs text-muted-foreground">{t("Confirmed by you")} · {new Date(m.geprueftAt).toLocaleString(locale)}</p>}
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+          {m.report ? <ReportBody facts={m.report} text={m.text} /> : <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
             {m.text}
-          </p>
+          </p>}
           <NoticeQuestion notice={m} report={isDailyReport(m)} />
 
           {(isDailyReport(m) || m.smsId) ? <div className="flex flex-wrap items-center justify-between gap-2">

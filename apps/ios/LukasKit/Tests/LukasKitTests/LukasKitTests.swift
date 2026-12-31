@@ -64,6 +64,7 @@ import Testing
         #expect(ChatEvent.parse(line: "data: nonsense") == [])
         #expect(ChatEvent.parse(line: #"data: {"savedMessageId":7}"#) == [.saved(messageId: 7)])
         #expect(ChatEvent.parse(line: #"data: {"runde":1}"#) == [.round])
+        #expect(ChatEvent.parse(line: #"data: {"hinzugefuegt":{"key":"a-1","messageId":9}}"#) == [.joined(key: "a-1", messageId: 9)])
         #expect(ChatEvent.parse(line: #"data: {"neustart":true,"phase":"pruefen"}"#) == [.restart(checking: true)])
         #expect(ChatEvent.parse(line: #"data: {"modell":"openai:x","denktiefe":null,"eigenerServer":true}"#) == [.model(name: "openai:x", depth: nil, ownServer: true)])
         #expect(ChatEvent.parse(line: #"data: {"modell":"openai:x","denktiefe":"xhigh"}"#) == [.model(name: "openai:x", depth: .xhigh, ownServer: false)])
@@ -172,6 +173,8 @@ import Testing
         #expect(ToolLabels.label("brand_new", .done, language: "de") == "brand new")
         #expect(ToolLabels.field("betreff", language: "en") == "Subject" && ToolLabels.field("xyz", language: "de") == "xyz")
         #expect(ToolLabels.step("Öffnet", language: "en") == "Opens")
+        #expect(ToolLabels.readable("browser_do ist fehlgeschlagen, my_own_word nicht", language: "de") == "„Im Browser arbeiten“ ist fehlgeschlagen, my_own_word nicht")
+        #expect(ToolLabels.readable("email_send failed", language: "en") == "“Send email” failed")
     }
 }
 
@@ -246,7 +249,7 @@ import Testing
     @Test func everyExpressionIsInTheModel() throws {
         let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../Lukas/Model")
         let model = try Data(contentsOf: folder.appending(path: "Lukas.usdz"))
-        for part in ["Head", "Shell", "Visor", "Bulb", "Face", "EyeLeft", "EyeRight", "Joy"] + FaceExpression.allCases.map({ "Mouth_" + $0.rawValue }) {
+        for part in ["Head", "Shell", "Visor", "Bulb", "Face", "EyeLeft", "EyeRight", "JoyLeft", "JoyRight", "LidLeft", "LidRight"] + FaceExpression.allCases.map({ "Mouth_" + $0.rawValue }) {
             #expect(model.range(of: Data("def Xform \"\(part)\"".utf8)) != nil, "\(part)")
         }
         for expression in FaceExpression.allCases {
@@ -276,11 +279,19 @@ import Testing
         #expect(card.today.unpriced == 1 && UsageToday.clock(card.now.timeIntervalSince(card.running[0].startedAt)) == "0:54")
     }
 
-    @Test func sessionAndWeekOfASubscription() throws {
-        let card = try card(#"{\#(now),"plan":{"name":"Pro","session":{"leftPercent":72,"resetsAt":"2026-12-29T12:30:00.000Z","seconds":18000},"week":{"leftPercent":1,"resetsAt":"2026-12-28T10:00:00.000Z","seconds":604800}},"credits":[],\#(today),"running":[]}"#)
+    @Test func dayAndWeekWithoutASubscription() throws {
+        let card = try card(#"{\#(now),"plan":{"name":"Free","session":{"leftPercent":72,"resetsAt":"2026-12-29T12:30:00.000Z","seconds":18000},"week":{"leftPercent":1,"resetsAt":"2026-12-28T10:00:00.000Z","seconds":604800}},"credits":[],\#(today),"running":[]}"#)
         let plan = try #require(card.plan)
-        #expect(plan.session.timeLeft(at: card.now) == 0.5)
-        #expect(plan.week.timeLeft(at: card.now) == 0, "a window that is over has no time left")
+        #expect(plan.session?.timeLeft(at: card.now) == 0.5 && plan.month == nil)
+        #expect(plan.week?.timeLeft(at: card.now) == 0, "a window that is over has no time left")
+    }
+
+    @Test func monthOfASubscription() throws {
+        let card = try card(#"{\#(now),"plan":{"name":"Pro","month":{"leftPercent":41.5,"resetsAt":"2027-01-08T10:00:00.000Z","seconds":1728000,"lastsUntil":"2027-01-03T10:00:00.000Z"},"searches":{"left":212,"total":300},"saving":false},"credits":[],\#(today),"running":[]}"#)
+        let plan = try #require(card.plan), month = try #require(plan.month)
+        #expect(plan.session == nil && plan.week == nil && plan.saving == false)
+        #expect(month.window.timeLeft(at: card.now) == 0.5 && month.window.leftPercent == 41.5)
+        #expect(plan.searches == .init(left: 212, total: 300) && month.lastsUntil.map { $0 < month.resetsAt } == true)
     }
 
     @Test(arguments: [("12,50", 12.5), ("25", 25), (" 7.5 ", 7.5), ("", nil), ("-1", nil), ("1.234,56", nil), ("viel", nil)] as [(String, Double?)])

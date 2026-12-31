@@ -50,8 +50,9 @@ async function fixture(viewport,fail=[],locale='de-DE'){
       else data=memories.filter(m=>!u.searchParams.get('search')||m.content.includes(u.searchParams.get('search')));
     }else if(/^\/api\/lukas\/memories\/\d+$/.test(path)){const i=memories.findIndex(m=>m.id===Number(path.split('/').at(-1)));if(method==='DELETE'&&i>=0)memories.splice(i,1);return route.fulfill({status:204});}
     else if(path==='/api/lukas/goals'){
-      if(method==='POST'){data={...req.postDataJSON(),id:++next,status:'active',progress:'',createdAt:stamp,updatedAt:stamp};goals.push(data);}else data=goals;
+      if(method==='POST'){data={...req.postDataJSON(),id:++next,status:'active',progress:'',createdAt:stamp,updatedAt:stamp,doneWhen:'',evidence:'',planText:null,nextRun:null,lastRun:null,running:false};goals.push(data);}else data=goals;
     }else if(/^\/api\/lukas\/goals\/\d+$/.test(path)){const i=goals.findIndex(g=>g.id===Number(path.split('/').at(-1)));if(method==='DELETE'){goals.splice(i,1);return route.fulfill({status:204});}data=Object.assign(goals[i],req.postDataJSON());}
+    else if(/^\/api\/lukas\/goals\/\d+\/reports$/.test(path)||['/api/lukas/agents','/api/lukas/groups'].includes(path))data=[];
     else if(path==='/api/lukas/diary')data=[{id:1,content:'Synthetic diary entry',mood:'focused',energy:'normal',createdAt:stamp}];
     else if(['/api/lukas/approvals','/api/lukas/proposals','/api/lukas/meldungen','/api/lukas/debug-log','/api/higgsfield/jobs','/api/anthropic/conversations'].includes(path))data=[];
     else if(path==='/api/lukas/notstopp')data={aktiv:false,grund:'',geaendertAt:null,startsperre:null};
@@ -84,7 +85,7 @@ async function fixture(viewport,fail=[],locale='de-DE'){
   await page.route(url=>new URL(url).origin!==base,route=>route.abort());
   return {context,page,errors,writes};
 }
-const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/plugins','Plugins'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/websites','Websites'],['/wallet','Wallet'],['/diagnostics','Diagnose']];
+const routes=[['/','Was bewegen wir heute?'],['/chat','Gespräche'],['/memory','Gedächtnis'],['/goals','Ziele'],['/agents','Agenten'],['/diary','Tagebuch'],['/studio','Studio'],['/approvals','Freigaben'],['/meldungen','Meldungen'],['/proposals','Vorschläge'],['/mcp','Verbindungen'],['/plugins','Plugins'],['/telefon','Telefon'],['/telefonanfragen','Telefonanfragen'],['/gehirn','Gehirn'],['/kennzahlen','Kennzahlen'],['/websites','Websites'],['/wallet','Wallet'],['/diagnostics','Diagnose']];
 
 const luminance = color => {
   const rgb=color.match(/[\d.]+/g)?.slice(0,3).map(Number);

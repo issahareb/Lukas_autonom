@@ -46,6 +46,7 @@ export type SetupStatus = {
   bereiche: string[];
   firmenwissen: number;
   telefon: { eingerichtet: boolean };
+  farbe?: string;
 };
 
 export type KnowledgeProposal = { titel: string; inhalt: string; bereich: string };

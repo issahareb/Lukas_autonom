@@ -6,6 +6,7 @@ import { ArrowUp, AudioLines, Paperclip, X } from "lucide-react";
 import type { LukasMood } from "@/components/lukas-avatar";
 import { LukasPeek } from "@/components/lukas-peek";
 import type { useVoiceSession } from "@/hooks/use-voice-session";
+import { useCommandList } from "@/components/command-list";
 import { useT } from "@/lib/i18n";
 
 const idleFaces = [
@@ -71,6 +72,7 @@ export function StartComposer({ value, onChange, onSend, onAttach, voice, disabl
   const mood = voiceMood(voice);
   const expression = useIdleFace(mood);
   const connecting = voice.status === "verbindet";
+  const commands = useCommandList(value, onChange, !disabled);
   const lastLine = voice.zeilen[voice.zeilen.length - 1];
   useEffect(() => {
     const el = input.current;
@@ -82,13 +84,16 @@ export function StartComposer({ value, onChange, onSend, onAttach, voice, disabl
     <div className="start-platz">
     <LukasPeek mood={mood} expression={expression}
       label={mood === "speaking" ? t("Lukas is speaking") : mood === "listening" ? t("Lukas is listening") : mood === "thinking" ? t("Lukas is connecting") : t("Lukas is waiting")} />
+    {commands.list}
     <div className="home-composer">
       <textarea
+        {...commands.field}
         ref={input}
         value={value}
         disabled={disabled}
         onChange={e => onChange(e.target.value)}
         onKeyDown={e => {
+          if (commands.onKeyDown(e)) return;
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
             if (value.trim()) onSend();

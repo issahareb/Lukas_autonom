@@ -3,7 +3,7 @@
 import { libAutonomyTriggerMessages as localizedCopy } from "../locales/de";
 import { db } from "@workspace/db";
 import { goalsTable, approvals, notifications, debugLogTable, autonomyStateTable } from "@workspace/db";
-import { eq, inArray, gte, desc } from "drizzle-orm";
+import { and, eq, inArray, isNull, gte, desc } from "drizzle-orm";
 import { logger } from "./logger";
 import { idleInterval } from "./runtime-settings";
 
@@ -64,7 +64,7 @@ async function loadStand(): Promise<void> {
  */
 async function worldview(): Promise<{ signatur: string; teile: Record<string, string> }> {
   const [goals, approvalsValue, notificationsRows] = await Promise.all([
-    db.select().from(goalsTable).where(eq(goalsTable.status, "active")),
+    db.select().from(goalsTable).where(and(eq(goalsTable.status, "active"), isNull(goalsTable.plan), isNull(goalsTable.agent))),
     db.select().from(approvals).where(inArray(approvals.status, ["pending", "allowed"])),
     db.select().from(notifications).where(eq(notifications.status, "erledigt")),
   ]);

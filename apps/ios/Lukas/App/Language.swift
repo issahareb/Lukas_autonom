@@ -20,5 +20,7 @@ extension Date {
         return formatted(.dateTime.day().month(.abbreviated).locale(AppLanguage.locale))
     }
     var clock: String { formatted(.dateTime.hour().minute().locale(AppLanguage.locale)) }
+    /// "Mon 4 Jan, 09:00" for what is still to come.
+    var next: String { formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute().locale(AppLanguage.locale)) }
     var full: String { formatted(.dateTime.day().month().year().hour().minute().locale(AppLanguage.locale)) }
 }

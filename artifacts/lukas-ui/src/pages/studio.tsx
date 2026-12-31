@@ -34,6 +34,7 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { de, enUS } from "date-fns/locale";
 import { PrivateStudio } from "@/components/private-studio";
+import { StudioServices } from "@/components/studio-services";
 import { PageHeader } from "@/components/page-header";
 import { Error as ErrorValue } from "@/components/page";
 
@@ -309,7 +310,7 @@ function CloudStudio({ openPod, podLabel }: { openPod?: () => void; podLabel?: s
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
             {openPod && <div><Button type="button" onClick={openPod}><Image className="size-4" />{podLabel}</Button></div>}
-            <a className="inline-flex items-center gap-2 text-sm underline" href={import.meta.env.BASE_URL+"plugins?app=higgsfield"}>Higgsfield · {t("Manage connection")} <ExternalLink size={15}/></a>
+            <StudioServices />
             {catalogError && <>
               <ErrorValue text={t("Could not load the model catalog. Your draft is still here.")} />
               <Button variant="outline" onClick={() => setReload(n => n + 1)}>{t("Reload model catalog")}</Button>

@@ -35,8 +35,8 @@
   .app-tabbar-glas {
     position: relative;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    width: min(100%, 400px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: min(100%, 272px);
     height: 58px;
     padding: 5px;
     border-radius: 999px;
@@ -60,15 +60,17 @@
   .app-tabbar :is(a, button) svg { transition: transform var(--dur) var(--ease-spring); }
   .app-tabbar :is(a, button):active svg { transform: scale(.86); }
   .app-tabbar :is([aria-current="page"], .is-current) { color: var(--on-glow); }
-  .app-tabbar :is([aria-current="page"], .is-current) :is(svg:not(.is-outline), .is-outline path:last-child) { fill: currentColor; }
+  .app-tabbar :is([aria-current="page"], .is-current) svg { fill: currentColor; }
+  /* A filled target would be a plain dot. */
+  .app-tabbar .lucide-target { fill: none !important; stroke-width: 2.6; }
 
   /* A drop of ice-blue glass: light enters at the top, gathers at the lower rim and colours the ground. */
   .app-tabbar-pille {
-    --breite: calc((100% - 10px) / 5);
+    --breite: calc((100% - 10px) / 3);
     position: absolute;
     inset-block: 5px;
     left: calc(5px + var(--i) * var(--breite));
-    right: calc(5px + (4 - var(--i)) * var(--breite));
+    right: calc(5px + (2 - var(--i)) * var(--breite));
     border-radius: 999px;
     background:
       radial-gradient(75% 46% at 50% 4%, #ffffffc7, #ffffff00),
@@ -100,12 +102,12 @@
     text-align: center;
     animation: zahl-ein var(--dur-slow) var(--ease-spring);
   }
-  .app-tabbar [aria-current="page"] em { background: var(--on-glow); color: var(--hd-glow); }
+  .app-tabbar .is-current em { background: var(--on-glow); color: var(--hd-glow); }
 
   /* Pages run under the bar and end above it. */
   .app-scroll { scroll-padding-bottom: calc(18px + var(--leiste)); }
   .app-route:not(:has(> .cockpit)) { padding-bottom: var(--leiste); }
-  .app-route:not(:has(> :is(.chat-page, .cockpit))) { height: auto; }
+  .app-route:not(:has(> :is(.chat-page, .cockpit, .gruppe))) { height: auto; }
 }
 @media (max-width: 767px) and (prefers-reduced-transparency: reduce) {
   .app-tabbar { --glas: var(--hd-raised); }
@@ -113,6 +115,10 @@
 @media (max-width: 767px) and (forced-colors: active) {
   .app-tabbar-glas, .app-tabbar-pille { border: 1px solid; }
 }
+/* Inside the iPhone app the bar, the head and the conversations belong to the app. */
+.in-app .app-shell { --leiste: 96px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.in-app :is(.app-tabbar, .app-mobile-header, .app-sidebar) { display: none; }
+
 /* The bar stays where it is while the page behind it changes; only the drop moves. */
 ::view-transition-old(leiste) { display: none; }
 ::view-transition-new(leiste) { animation: none; mix-blend-mode: normal; }

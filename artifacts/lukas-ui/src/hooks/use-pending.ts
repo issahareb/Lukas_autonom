@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useSyncExternalStore } from "react";
+import type { ReportFacts } from "@workspace/api-client-react";
 
 /*
  * What is waiting for the operator, once for the whole app. The shell queries regularly
  * (‘useWaitQuest’), everyone else reads only (‘useWit’): sidebar, switch in the sidehead, Lukas’
  * face and the overview show the same number without calling the same endpoint five times.
  */
-export type PendingNotice = { id: number; betreff: string; text: string; dringend: boolean; createdAt: string; veraltet?: boolean; geprueftAt?: string | null };
+export type PendingNotice = { id: number; betreff: string; text: string; dringend: boolean; createdAt: string; veraltet?: boolean; geprueftAt?: string | null; report?: ReportFacts | null };
 export type PendingApproval = { id: number; tool: string; riskTier: string; argumentsPreview: string; expiresAt: string };
 export type Pending = { meldungen: PendingNotice[]; freigaben: PendingApproval[]; gesamt: { meldungen: number; freigaben: number } };
 

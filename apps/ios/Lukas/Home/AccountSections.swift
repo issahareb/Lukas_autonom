@@ -48,11 +48,13 @@ struct AccountSections: View {
                 if account.renews != nil { Button(t("Manage subscription", "Abo verwalten")) { manages = true }.manageSubscriptionsSheet(isPresented: $manages) }
                 if account.met == false { Button(t("Get to know each other", "Lernt euch kennen")) { app.isMeeting = true }.accessibilityIdentifier("meet") }
                 if account.owner == true { NavigationLink(t("Invite friends", "Freunde einladen")) { InvitesView() }.accessibilityIdentifier("invite-friends") }
+                if account.owner == true, account.news == true { NavigationLink(t("E-mails to everybody", "E-Mails an alle")) { NewsMailsView() }.accessibilityIdentifier("news-mails") }
                 storage(account.storage)
             } else { ProgressView() }
         }
 
         Section(t("Your data", "Deine Daten")) {
+            MemoryImportLink()
             if let problem { ProblemNote(text: problem).listRowInsets(EdgeInsets()) }
             // A sheet on a whole section would belong to each of its rows.
             Button(t("Export everything", "Alles exportieren")) { load() }

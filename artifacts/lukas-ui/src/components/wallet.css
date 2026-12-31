@@ -19,8 +19,8 @@
 .wallet-kacheln strong { font-size: 22px; font-weight: 680; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .wallet-kacheln b { grid-column: 1 / -1; font-size: 14px; font-weight: 600; }
 .wallet-kacheln button[aria-pressed="true"] { background: var(--hd-visor); color: var(--hd-visor-ink); box-shadow: 0 14px 26px -16px #000000b3; }
-.wallet-kacheln button[aria-pressed="true"] span { background: #a9c4ff; color: #1d1e1b; }
-.dark .wallet-kacheln button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px #a9c4ff80; }
+.wallet-kacheln button[aria-pressed="true"] span { background: var(--hd-glow); color: #1d1e1b; }
+.dark .wallet-kacheln button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hd-glow) 50%, transparent); }
 @media (hover: hover) { .wallet-kacheln button:not([aria-pressed="true"]):hover { box-shadow: inset 0 0 0 1px var(--hd-line-strong), 0 12px 22px -14px #1d1e1b59; transform: translateY(-2px); } }
 
 .wallet-suche { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 16px; border-radius: 16px; background: var(--hd-sunken); color: var(--hd-muted); }
@@ -37,7 +37,7 @@
 .wallet-karte-kopf { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .wallet-karte-kopf b { min-width: 0; font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
 /* Lukas' two eyes instead of a bank logo. */
-.wallet-karte-kopf i { flex-shrink: 0; width: 22px; height: 12px; background: radial-gradient(circle 4.5px at 5px 6px, #a9c4ff 96%, transparent), radial-gradient(circle 4.5px at 17px 6px, #a9c4ff 96%, transparent); filter: drop-shadow(0 0 6px #a9c4ff99); }
+.wallet-karte-kopf i { flex-shrink: 0; width: 22px; height: 12px; background: radial-gradient(circle 4.5px at 5px 6px, var(--hd-glow) 96%, transparent), radial-gradient(circle 4.5px at 17px 6px, var(--hd-glow) 96%, transparent); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--hd-glow) 60%, transparent)); }
 .wallet-karte-kopf em { flex-shrink: 0; padding: 3px 9px; border-radius: 99px; background: #ffb4a8; color: #43110a; font-size: 11px; font-weight: 650; font-style: normal; }
 .wallet-karte-nummer { font-size: clamp(16px, 5.2vw, 20px); font-weight: 550; letter-spacing: .06em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .wallet-karte-fuss { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; color: #cfd1c4; font-variant-numeric: tabular-nums; }
@@ -105,7 +105,7 @@
 .wallet-arten { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 17px; background: var(--hd-sunken); }
 .wallet-arten button { display: grid; justify-items: center; gap: 4px; min-height: 58px; padding: 8px 4px; border-radius: 13px; font-size: 12.5px; font-weight: 600; color: var(--hd-muted); transition: background-color .2s, color .2s; }
 .wallet-arten svg { width: 17px; height: 17px; }
-.wallet-arten button[aria-checked="true"] { background: var(--hd-visor); color: #a9c4ff; }
+.wallet-arten button[aria-checked="true"] { background: var(--hd-visor); color: var(--hd-glow); }
 .wallet-eingabe { display: grid; gap: 5px; min-width: 0; font-size: 13px; font-weight: 550; color: var(--hd-ink); }
 .wallet-eingabe small { font-size: 12px; font-weight: 450; color: var(--hd-muted); }
 .wallet-eingabe input, .wallet-code input { height: 46px; font-size: 16px; background: var(--hd-sunken); }
@@ -152,7 +152,7 @@
 .wallet-tasten li small { min-width: 0; font-size: 13px; color: var(--hd-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wallet-tasten li > div { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
 .wallet-tasten li > div button { min-height: 38px; padding: 0 14px; border-radius: 12px; background: var(--hd-sunken); font-size: 13.5px; font-weight: 600; }
-.wallet-tasten li > div button:hover { background: var(--hd-visor); color: #a9c4ff; }
+.wallet-tasten li > div button:hover { background: var(--hd-visor); color: var(--hd-glow); }
 .wallet-tasten .wallet-code { max-width: 360px; margin: 4px auto 8px; }
 
 @media (max-width: 560px) {

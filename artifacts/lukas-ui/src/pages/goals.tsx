@@ -1,252 +1,138 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useLanguage } from "@/lib/i18n";
+import "./goals.css";
 import { useState } from "react";
+import { Binoculars, ChevronDown, LineChart, Pause, Pencil, Play, Plus, RotateCcw, Search, Trash2, Zap } from "lucide-react";
 import {
-  useGetGoals,
-  useCreateGoal,
-  useUpdateGoal,
-  useDeleteGoal,
-  getGetGoalsQueryKey,
+  getGetGoalReportsQueryKey, getGetGoalsQueryKey, useDeleteGoal, useGetAgents, useGetGoalReports, useGetGoals, useRunGoal, useUpdateGoal,
+  type Goal, type GoalPlan, type GoalUpdate,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Plus, Trash2, CheckCircle2, Target, Clock, AlertCircle, RotateCcw, Search } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
-import { de, enUS } from "date-fns/locale";
-import { Page, Card, Chip, EmptyState, Loading, Error, stagger } from "@/components/page";
-import { priority as priorityValue, goalState } from "@/lib/words";
+import { ChatContent } from "@/components/chat-content";
+import { GoalForm, type GoalDraft } from "@/components/goal-form";
+import { Page, EmptyState, Loading, Error } from "@/components/page";
+import { chatTime } from "@/lib/chat-time";
+import { useLanguage } from "@/lib/i18n";
+import { planWords, reasonOf } from "@/lib/plan-words";
 
-const PRIO_TON = { high: "schlecht", medium: "warnung", low: "gut" } as const;
-
-const STAND_SYMBOL: Record<string, React.ReactNode> = {
-  active: <Clock className="h-4 w-4 text-[color:var(--info)]" />,
-  completed: <CheckCircle2 className="h-4 w-4 text-[color:var(--ok)]" />,
-  failed: <AlertCircle className="h-4 w-4 text-[color:var(--bad)]" />,
-};
-
-const FILTER = ["all", "active", "completed", "failed"];
+const FINISHED = ["completed", "failed", "abandoned"];
+const finished = (goal: Goal) => FINISHED.includes(goal.status);
+/** Somebody says it is reached and waits for the person. */
+export const needsDecision = (goal: Goal) => goal.status === "paused" && !!goal.evidence;
+const rank = (goal: Goal) => needsDecision(goal) ? 0 : goal.running ? 1 : goal.status === "active" ? 2 : 3;
 
 export default function Goals() {
   const { t, locale } = useLanguage();
-  const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [priority, setPriority] = useState("high");
+  const [draft, setDraft] = useState<GoalDraft | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [writeError, setWriteError] = useState("");
+  const { data = [], isLoading, isError, refetch } = useGetGoals({ query: {
+    queryKey: getGetGoalsQueryKey(),
+    // While somebody works on a goal the page follows, otherwise it is enough to look now and then.
+    refetchInterval: query => query.state.data?.some(goal => goal.running) ? 4000 : 60_000,
+  } });
+  const agents = useGetAgents();
+  const nameOf = (agent: string | null) => agent ? agents.data?.find(a => a.id === agent)?.name ?? agent : "Lukas";
+  const wanted = search.trim().toLocaleLowerCase(locale);
+  const goals = data.filter(g => `${g.title} ${g.description} ${g.progress ?? ""}`.toLocaleLowerCase(locale).includes(wanted));
+  const current = goals.filter(g => !finished(g)).sort((a, b) => rank(a) - rank(b)), done = goals.filter(finished);
+  const row = (goal: Goal) => <GoalRow key={goal.id} goal={goal} who={nameOf(goal.agent)} open={open === goal.id}
+    onToggle={() => setOpen(now => now === goal.id ? null : goal.id)} onEdit={() => setDraft({ goal })} />;
+  const ideas: { icon: typeof LineChart; title: string; description: string; plan: GoalPlan }[] = [
+    { icon: LineChart, title: t("Test trading strategies"), description: t("Simulate strategies with past prices and check honestly whether they pay off. No real trades."), plan: { art: "taeglich", zeit: "08:00" } },
+    { icon: Binoculars, title: t("Watch the competition"), description: t("Watch how companies like ours advertise, and report what is new and what we can learn from it."), plan: { art: "woechentlich", zeit: "09:00", tage: [1] } },
+  ];
 
-  const { data: goals = [], isLoading, isError, refetch } = useGetGoals();
-  const createGoal = useCreateGoal();
-  const updateGoal = useUpdateGoal();
-  const deleteGoal = useDeleteGoal();
+  return <Page
+    titel={t("Goals")}
+    unterzeile={data.length ? t("{v1} active, {v2} completed", { v1: data.filter(g => g.status === "active").length, v2: data.filter(g => g.status === "completed").length }) : undefined}
+    aktionen={<Button className="gap-2 rounded-full" onClick={() => setDraft({})}><Plus className="h-4 w-4" /> {t("New goal")}</Button>}
+    unterKopf={data.length > 5 ? <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search goals")} placeholder={t("Search for a goal")} value={search} onChange={e => setSearch(e.target.value)} /></label> : undefined}
+  >
+    {draft && <GoalForm draft={draft} onClose={() => setDraft(null)} />}
+    {isLoading && <Loading was={t("Loading goals…")} />}
+    {isError && <><Error text={t("Could not load goals.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
+    {current.length > 0 && <ul className="ziele">{current.map(row)}</ul>}
+    {done.length > 0 && <details className="ziele-fertig" open={current.length === 0 || undefined}>
+      <summary>{t("Finished ({n})", { n: done.length })}</summary>
+      <ul className="ziele">{done.map(row)}</ul>
+    </details>}
+    {!isLoading && !isError && goals.length === 0 && (search
+      ? <EmptyState titel={t("No matching goals")} />
+      : <>
+        <EmptyState titel={t("No goals yet")} hinweis={t("Give Lukas a goal and a rhythm. He or one of your agents keeps working on it, and every report waits here.")} />
+        <div className="ziel-ideen">{ideas.map(({ icon: Icon, ...idea }) => <button key={idea.title} type="button" onClick={() => setDraft(idea)}>
+          <i aria-hidden="true"><Icon size={19} /></i><span><strong>{idea.title}</strong><small>{planWords(idea.plan, t, locale)}</small></span>
+        </button>)}</div>
+      </>)}
+  </Page>;
+}
 
-  const filtered = goals.filter(g => (filter === "all" || g.status === filter) && `${g.title} ${g.description} ${g.progress ?? ""}`.toLocaleLowerCase("de").includes(search.trim().toLocaleLowerCase("de")));
+function GoalRow({ goal, who, open, onToggle, onEdit }: { goal: Goal; who: string; open: boolean; onToggle: () => void; onEdit: () => void }) {
+  const { t, locale } = useLanguage();
+  const decision = needsDecision(goal);
+  const state = goal.running ? t("Working") : decision ? t("Reached?") : { active: t("Active"), paused: t("Paused"), completed: t("Completed"), failed: t("Failed"), abandoned: t("Set aside") }[goal.status] ?? goal.status;
+  return <li className="ziel" data-open={open || undefined}>
+    <button type="button" className="ziel-kopf" aria-expanded={open} onClick={onToggle}>
+      <span className="ziel-worte">
+        <strong>{goal.title}</strong>
+        {goal.progress && !open && <span>{goal.progress}</span>}
+        <small><em data-ton={decision ? "frage" : goal.running || goal.status === "active" ? "an" : "aus"}>{goal.running && <i className="chat-puls" aria-hidden="true" />}{state}</em>
+          {[who, goal.plan && planWords(goal.plan, t, locale)].filter(Boolean).join(" · ")}</small>
+      </span>
+      <ChevronDown size={18} aria-hidden="true" />
+    </button>
+    {open && <GoalDetail goal={goal} onEdit={onEdit} />}
+  </li>;
+}
 
-  const handleCreate = async () => {
-    if (!title.trim() || !description.trim()) return;
-    setWriteError("");
-    try {
-    await createGoal.mutateAsync({ data: { title, description, priority } });
-    qc.invalidateQueries({ queryKey: getGetGoalsQueryKey() });
-    setOpen(false);
-    setTitle("");
-    setDescription("");
-    } catch { setWriteError(t("Could not save your goal. Your draft is still here.")); }
+function GoalDetail({ goal, onEdit }: { goal: Goal; onEdit: () => void }) {
+  const { t, locale } = useLanguage();
+  const qc = useQueryClient();
+  const [problem, setProblem] = useState("");
+  const [sure, setSure] = useState(false);
+  const update = useUpdateGoal(), remove = useDeleteGoal(), run = useRunGoal();
+  const reports = useGetGoalReports(goal.id, { query: { queryKey: [...getGetGoalReportsQueryKey(goal.id), goal.lastRun, goal.running] } });
+  const busy = update.isPending || remove.isPending || run.isPending;
+  const attempt = async (work: () => Promise<unknown>, otherwise: string) => {
+    setProblem("");
+    try { await work(); } catch (error) { setProblem(reasonOf(error, otherwise)); }
+    await qc.invalidateQueries({ queryKey: getGetGoalsQueryKey() });
   };
-
-  const handleStatusChange = async (id: number, status: string) => {
-    setWriteError("");
-    try {
-    await updateGoal.mutateAsync({ id, data: { status } });
-    qc.invalidateQueries({ queryKey: getGetGoalsQueryKey() });
-    } catch { setWriteError(t("Could not change goal status.")); }
-  };
-
-  const handleDelete = async (id: number) => {
-    setWriteError("");
-    try {
-    await deleteGoal.mutateAsync({ id });
-    qc.invalidateQueries({ queryKey: getGetGoalsQueryKey() });
-    } catch { setWriteError(t("Could not delete goal.")); }
-  };
-
-  const activeValue = goals.filter((g) => g.status === "active").length;
-  const done = goals.filter((g) => g.status === "completed").length;
-
-  return (
-    <Page
-      breit
-      titel={t("Goals")}
-      unterzeile={t("{v1} active, {v2} completed", { v1: activeValue, v2: done })}
-      aktionen={
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button className="gap-2 rounded-full">
-              <Plus className="h-4 w-4" /> {t("New goal")}
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{t("Create goal")}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 pt-2">
-              <Input placeholder={t("What is it about?")} value={title} onChange={(e) => setTitle(e.target.value)} />
-              <Textarea
-                placeholder={t("What is the goal? Why does it matter?")}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="min-h-[100px] text-sm"
-              />
-              <div className="space-y-2">
-                <label className="text-xs text-muted-foreground">{t("How important is it?")}</label>
-                <Select value={priority} onValueChange={setPriority}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="high">{t("Important")}</SelectItem>
-                    <SelectItem value="medium">{t("Medium")}</SelectItem>
-                    <SelectItem value="low">{t("Low")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button
-                onClick={handleCreate}
-                className="w-full rounded-full"
-                disabled={!title.trim() || !description.trim() || createGoal.isPending}
-              >
-                {t("Set goal")}
-              </Button>
-              {writeError && <Error text={writeError} />}
-            </div>
-          </DialogContent>
-        </Dialog>
-      }
-      unterKopf={
-        /*
-         * Before that, there were four boxes of ALL / ACTIVE / COMPLETED / FAILED — English database
-         * values in capital letters. Now, pills in sentence type, and the one you chose is filled
-         * instead of bordered.
-         */
-        <div className="workspace-filters">
-          {FILTER.map((s) => {
-            const selected = filter === s;
-            const count = s === "all" ? goals.length : goals.filter((g) => g.status === s).length;
-            return (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setFilter(s)}
-                aria-pressed={selected}
-                className={`rounded-full px-4 py-1.5 text-sm transition-colors ${
-                  selected
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                }`}
-              >
-                {goalState(s, t)}
-                <span className="ml-1.5 opacity-60">{count}</span>
-              </button>
-            );
-          })}
-          <label className="workspace-search"><Search size={17} /><input type="search" aria-label={t("Search goals")} placeholder={t("Search for a goal")} value={search} onChange={e => setSearch(e.target.value)} /></label>
-        </div>
-      }
-    >
-      {isLoading && <Loading was={t("Loading goals…")} />}
-      {isError && <><Error text={t("Could not load goals.")} /><Button variant="outline" onClick={() => void refetch()}>{t("Reload")}</Button></>}
-      {!open && writeError && <Error text={writeError} />}
-
-      <div className="goal-grid">
-        {filtered.map((g, idx) => (
-          <Card key={g.id} verzoegerung={stagger(idx)} className={`group goal-card goal-card--${g.status}`}>
-            <div className="flex items-start gap-3">
-              <span className="mt-0.5 shrink-0">{STAND_SYMBOL[g.status] ?? <Clock className="h-4 w-4" />}</span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-start justify-between gap-3">
-                  <h2 className="text-[1.05rem] font-semibold leading-snug tracking-tight break-words">
-                    {g.title}
-                  </h2>
-                  <Chip ton={PRIO_TON[g.priority as keyof typeof PRIO_TON] ?? "neutral"}>
-                    {priorityValue(g.priority, t)}
-                  </Chip>
-                </div>
-                <p className="mt-1.5 text-sm leading-relaxed break-words text-muted-foreground">
-                  {g.description}
-                </p>
-
-                {g.progress && (
-                  <div className="mt-3 rounded-2xl bg-muted/60 px-4 py-3">
-                    <p className="text-[11px] text-muted-foreground">{t("Progress #2")}</p>
-                    <p className="mt-1 text-sm leading-relaxed break-words">{g.progress}</p>
-                  </div>
-                )}
-
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {g.status === "active" ? (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => handleStatusChange(g.id, "completed")}
-                        className="flex items-center gap-1.5 rounded-full bg-[var(--ok-soft)] px-3.5 py-1.5 text-xs text-[color:var(--ok)] transition-colors hover:bg-[var(--ok-soft)]"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5" /> {t("Completed")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleStatusChange(g.id, "failed")}
-                        className="flex items-center gap-1.5 rounded-full bg-destructive/12 px-3.5 py-1.5 text-xs text-[color:var(--bad)] transition-colors hover:bg-destructive/20"
-                      >
-                        <AlertCircle className="h-3.5 w-3.5" /> {t("Failed")}
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => handleStatusChange(g.id, "active")}
-                      className="flex items-center gap-1.5 rounded-full bg-muted/60 px-3.5 py-1.5 text-xs transition-colors hover:bg-muted/60"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" /> {t("Resume")}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(g.id)}
-                    aria-label={t("Delete goal “{v1}”", { v1: g.title })}
-                    /*
-                     * There's no hover on the phone — with opacity-0, the button would never be
-                     * accessible there, and it's only visible that it hides until it shows.
-                     */
-                    className="rounded-full p-1.5 text-muted-foreground transition-all hover:text-destructive sm:opacity-0 sm:group-hover:opacity-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="ml-auto text-[11px] text-muted-foreground">
-                    {formatDistanceToNow(new Date(g.createdAt), { addSuffix: true, locale: locale === "de-DE" ? de : enUS })}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </Card>
-        ))}
-      </div>
-
-      {!isLoading && !isError && filtered.length === 0 && (
-        <EmptyState
-          icon={Target}
-          titel={search ? t("No matching goals") : filter === "all" ? t("No goals yet") : t("No goals under “{v1}”", { v1: goalState(filter, t) })}
-          hinweis={
-            filter === "all"
-              ? t("A goal tells Lukas what to work on between conversations.")
-              : undefined
-          }
-        />
-      )}
-    </Page>
-  );
+  const change = (data: GoalUpdate) => void attempt(() => update.mutateAsync({ id: goal.id, data }), t("Could not change goal status."));
+  const at = (iso: string) => new Date(iso).toLocaleString(locale, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return <div className="ziel-inhalt">
+    {needsDecision(goal) && <div className="ziel-frage">
+      <strong>{t("Is this goal reached?")}</strong><p>{goal.evidence}</p>
+      <div><button type="button" className="ziel-ja" disabled={busy} onClick={() => change({ status: "completed" })}>{t("Yes, it is reached")}</button>
+        <button type="button" disabled={busy} onClick={() => change({ status: "active" })}>{t("Keep working")}</button></div>
+    </div>}
+    {goal.description && goal.description !== goal.title && <p>{goal.description}</p>}
+    <dl>
+      {goal.doneWhen && <div><dt>{t("Reached when")}</dt><dd>{goal.doneWhen}</dd></div>}
+      {goal.progress && <div><dt>{t("Progress #2")}</dt><dd>{goal.progress}</dd></div>}
+      {goal.nextRun && goal.status === "active" && <div><dt>{t("Next time")}</dt><dd>{at(goal.nextRun)}</dd></div>}
+    </dl>
+    <div className="ziel-knoepfe">
+      {!finished(goal) && <button type="button" disabled={busy || goal.running} onClick={() => void attempt(() => run.mutateAsync({ id: goal.id }), t("Could not start. Please try again."))}><Zap size={15} />{goal.running ? t("Working …") : t("Work on it now")}</button>}
+      {goal.status === "active" && <button type="button" disabled={busy} onClick={() => change({ status: "paused" })}><Pause size={15} />{t("Pause")}</button>}
+      {goal.status === "paused" && !goal.evidence && <button type="button" disabled={busy} onClick={() => change({ status: "active" })}><Play size={15} />{t("Resume")}</button>}
+      {!finished(goal) && !needsDecision(goal) && <button type="button" disabled={busy} onClick={() => change({ status: "completed" })}>{t("Mark as reached")}</button>}
+      {finished(goal) && <button type="button" disabled={busy} onClick={() => change({ status: "active" })}><RotateCcw size={15} />{t("Resume")}</button>}
+      <button type="button" disabled={busy} onClick={onEdit}><Pencil size={15} />{t("Edit")}</button>
+      {sure
+        ? <button type="button" className="ziel-weg" disabled={busy} onClick={() => void attempt(() => remove.mutateAsync({ id: goal.id }), t("Could not delete goal."))}>{t("Really delete")}</button>
+        : <button type="button" disabled={busy} onClick={() => setSure(true)} aria-label={t("Delete goal “{v1}”", { v1: goal.title })}><Trash2 size={15} /></button>}
+    </div>
+    {problem && <Error text={problem} />}
+    <section aria-label={t("Reports")} className="ziel-berichte">
+      <h3>{t("Reports")}</h3>
+      {reports.isError ? <p>{t("Could not load the reports.")}</p> : reports.data?.length === 0 && <p>{t("Nobody has worked on it yet.")}</p>}
+      {reports.data?.map((report, i) => <details key={report.id} open={i === 0 || undefined} data-status={report.status}>
+        <summary><span>{chatTime(report.createdAt)}</span>{report.status !== "ok" && <em>{t("Did not work")}</em>}</summary>
+        <div><ChatContent text={report.text} /></div>
+      </details>)}
+    </section>
+  </div>;
 }

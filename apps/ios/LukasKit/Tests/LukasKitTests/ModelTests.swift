@@ -12,7 +12,8 @@ import Testing
 /// The demo, with a line that can break at a chosen place.
 private final class Shaky: LukasService, @unchecked Sendable {
     enum Cut { case none, beforeArrival, afterArrival, afterSaved, refused }
-    let demo = DemoLukas(language: "en", pace: 0)
+    let demo: DemoLukas
+    init(pace: Double = 0) { demo = DemoLukas(language: "en", pace: pace) }
     var cut: Cut = .none
     /// A slow line for the files of a conversation.
     var slowFiles = Duration.zero
@@ -44,6 +45,13 @@ private final class Shaky: LukasService, @unchecked Sendable {
     func waiting() async throws -> Waiting { try await demo.waiting() }
     func brain() async throws -> Brain { try await demo.brain() }
     func providers() async throws -> [AIProvider] { try await demo.providers() }
+    func goals() async throws -> [Goal] { try await demo.goals() }
+    func reports(goal: Int) async throws -> [GoalReport] { try await demo.reports(goal: goal) }
+    func save(goal: GoalDraft, as id: Int?) async throws -> Goal { try await demo.save(goal: goal, as: id) }
+    func move(goal: Int, _ step: GoalStep) async throws -> Goal { try await demo.move(goal: goal, step) }
+    func run(goal: Int) async throws -> Goal { try await demo.run(goal: goal) }
+    func delete(goal: Int) async throws { try await demo.delete(goal: goal) }
+    func agents() async throws -> [Agent] { try await demo.agents() }
     func models() async throws -> [ModelProvider] { try await demo.models() }
     func openVoice(_ sdp: String) async throws -> VoiceConnection { try await demo.openVoice(sdp) }
     func closeVoice(_ connection: VoiceConnection) async { await demo.closeVoice(connection) }
@@ -191,10 +199,35 @@ private final class Shaky: LukasService, @unchecked Sendable {
     @Test func theInboxCountsAndDecides() async {
         let inbox = InboxModel(service: DemoLukas(language: "de", pace: 0))
         await inbox.load()
-        #expect(inbox.count == 4 && inbox.openNotices.first?.dringend == true)
+        #expect(inbox.count == 5 && inbox.openNotices.first?.dringend == true)
         await inbox.decide(inbox.openApprovals[0], .deny)
         #expect(await inbox.answer(inbox.openNotices[0], "Mittwoch"))
-        #expect(inbox.count == 2 && inbox.notices.first { $0.id == 31 }?.antwort == "Mittwoch")
+        #expect(inbox.count == 3 && inbox.notices.first { $0.id == 31 }?.antwort == "Mittwoch")
+    }
+}
+
+/// Daily reports are kept apart, and only a day with something to look at counts.
+@MainActor @Suite struct DailyReports {
+    @Test(arguments: ["de", "en"]) func theyAreReadAtOnce(language: String) async {
+        let inbox = InboxModel(service: DemoLukas(language: language, pace: 0))
+        await inbox.load()
+        #expect(inbox.reports.count == 3 && inbox.reports.map(\.id) == [20, 21, 22])
+        #expect(inbox.reports.filter { !$0.isDailyReport }.isEmpty)
+        #expect(inbox.reports.map { $0.report?.toCheck } == [0, 1, 0])
+        #expect(inbox.messages.map(\.id) == [31])
+        let before = inbox.count
+        await inbox.markRead(inbox.reports[0])
+        #expect(inbox.count == before && inbox.reports.count == 2)
+        await inbox.markReportsRead()
+        #expect(inbox.reports.isEmpty && inbox.count == before - 1 && inbox.messages.count == 1 && !inbox.decisionFailed)
+    }
+
+    @Test func theServersNumbersAreUnderstood() throws {
+        let facts = #"{"day":"2026-12-29","toCheck":2,"notes":["a","b"],"actions":3,"approvals":1,"chats":6,"callsIn":2,"callsOut":1,"requests":1,"modelCalls":40}"#
+        let report = try JSONDecoder().decode(ReportFacts.self, from: Data(facts.utf8))
+        let day = try #require(report.date)
+        #expect(Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: day) == DateComponents(year: 2026, month: 12, day: 29))
+        #expect(ReportFacts(day: "x", toCheck: 0, notes: [], actions: 0, approvals: 0, chats: 0, callsIn: 0, callsOut: 0, requests: 0, modelCalls: 0).date == nil)
     }
 }
 
@@ -237,6 +270,82 @@ private final class Shaky: LukasService, @unchecked Sendable {
         chat.stop()
         await until("the end") { !chat.isBusy }
         #expect(chat.messages.last?.content.hasPrefix("Stopped") == true)
+    }
+
+    @Test func messagesWrittenMeanwhileWaitAndGoOutOneAfterAnother() async throws {
+        let line = Shaky(), chat = ChatModel(service: line, language: "en")
+        chat.draft = "  "
+        #expect(!chat.canWait)
+        chat.draft = "First"
+        chat.wait()
+        #expect(chat.waiting.isEmpty, "nobody is working")
+        chat.send()
+        for text in [" Second ", "Wrong", "Third"] { chat.draft = text; #expect(chat.canWait); chat.wait() }
+        #expect(chat.waiting.map(\.text) == ["Second", "Wrong", "Third"] && chat.draft.isEmpty)
+        chat.edit(chat.waiting[1])
+        #expect(chat.draft == "Wrong")
+        chat.draft = ""
+        await until("all answers") { !chat.isBusy && chat.waiting.isEmpty && chat.messages.count == 6 }
+        #expect(line.sent.map(\.text) == ["First", "Second", "Third"])
+        #expect(line.sent.map(\.hasWaited) == [false, true, true], "a yes from before the question counts for nothing")
+    }
+
+    @Test func aWaitingMessageJoinsTheRunningAnswer() async throws {
+        let chat = ChatModel(service: DemoLukas(language: "en", pace: 0.03), language: "en")
+        chat.draft = "revenue"
+        chat.send()
+        await until("the start") { chat.turn?.isSaved == true }
+        for text in ["Only December", "/goal Read more"] { chat.draft = text; chat.wait() }
+        #expect(chat.waiting.map(\.canJoin) == [true, false])
+        chat.sendNow(chat.waiting[1])
+        #expect(chat.waiting[1].state == .waiting, "a command waits")
+        chat.remove(chat.waiting[1])
+        chat.sendNow(chat.waiting[0])
+        #expect(chat.waiting[0].state == .adding)
+        await until("he has read it") { !chat.joined.isEmpty }
+        #expect(chat.joined.first?.text == "Only December" && chat.waiting.isEmpty)
+        await until("the end") { !chat.isBusy }
+        #expect(chat.messages.map(\.content).dropLast() == ["revenue", "Only December"])
+        #expect(chat.messages.last?.content.contains("Only December") == true && chat.joined.isEmpty)
+    }
+
+    @Test func tooLateForThisAnswerMeansTheNextMessage() async {
+        let line = Shaky(), chat = ChatModel(service: line, language: "en")
+        chat.draft = "First"
+        chat.send()
+        chat.draft = "Second"
+        chat.wait()
+        await until("a conversation") { chat.conversationId != nil }
+        if let item = chat.waiting.first { chat.sendNow(item) } // This line knows no way into a running answer.
+        await until("both answers") { !chat.isBusy && chat.messages.count == 4 }
+        #expect(line.sent.map(\.text) == ["First", "Second"] && chat.waiting.isEmpty)
+    }
+
+    @Test func afterAStopOrAFailureNothingGoesOutByItself() async throws {
+        let line = Shaky(pace: 0.03), room = WaitingRoom(), chat = ChatModel(service: line, language: "en", room: room)
+        chat.draft = "First"
+        chat.send()
+        chat.draft = "Second"
+        chat.wait()
+        await until("the start") { chat.turn?.isSaved == true }
+        chat.stop()
+        await until("the end") { !chat.isBusy }
+        let item = try #require(chat.waiting.first)
+        #expect(item.state == .held && line.sent.count == 1)
+        line.cut = .refused
+        chat.sendNow(item)
+        await until("the refusal") { !chat.isBusy }
+        #expect(chat.waiting.map(\.state) == [.held], "it is still there")
+        chat.close()
+
+        // Another conversation was open in between.
+        line.cut = .none
+        let again = ChatModel(service: line, conversationId: chat.conversationId, language: "en", room: room)
+        await again.load()
+        #expect(again.waiting.map(\.text) == ["Second"] && !again.isBusy)
+        again.sendNow(again.waiting[0])
+        await until("the answer") { !again.isBusy && again.waiting.isEmpty }
+        #expect(line.sent.last?.hasWaited == false && again.messages.suffix(2).first?.content == "Second")
     }
 
     @Test func aQuestionAboutANoticeCarriesItAndLeavesItOpen() async throws {

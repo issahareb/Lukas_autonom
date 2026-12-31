@@ -15,10 +15,17 @@ public actor DemoLukas: LukasService {
     private var messages: [Notice] = []
     private var files: [Int: [ChatFile]] = [:]
     private var stopFlag: Set<Int> = []
+    private var playing: Set<Int> = []
+    /// Said while an answer is being written.
+    private var added: [Int: [(key: UUID, text: String)]] = [:]
+    /// The newest message somebody looked at, per conversation.
+    private var seen: [Int: Int] = [:]
     private var card: FrontierCard?
     private var balance = 20.0
     /// The steps of the answer that is being written, per conversation.
     private var history: [Int: [WorkStep]] = [:]
+    private var targets: [Goal] = []
+    private var findings: [Int: [GoalReport]] = [:]
     private var halted = EmergencyStop(aktiv: false, grund: "", geaendertAt: nil, startsperre: nil)
 
     public init(language: String, pace: Double = 1, now: Date = .now) {
@@ -27,7 +34,11 @@ public actor DemoLukas: LukasService {
         let seed = DemoSeed(german: german, now: now)
         details = Dictionary(uniqueKeysWithValues: seed.conversations.map { ($0.id, $0) })
         requests = seed.approvals
-        messages = seed.notices
+        messages = seed.notices + seed.reports
+        targets = seed.goals
+        findings = seed.goalReports
+        // One answer came in while nobody was looking.
+        for detail in seed.conversations.sorted(by: { $0.createdAt > $1.createdAt }).dropFirst() { seen[detail.id] = detail.messages.last?.id }
     }
 
     /// An order the start page of the demo offers. The title is the short form for the list.
@@ -87,10 +98,60 @@ public actor DemoLukas: LukasService {
     }
     public func enter(balance usd: Double, for account: String) async throws { balance = max(usd, 2) }
 
+    // MARK: Goals
+
+    public func goals() async throws -> [Goal] { targets }
+    public func reports(goal: Int) async throws -> [GoalReport] { findings[goal] ?? [] }
+    public func agents() async throws -> [Agent] { DemoSeed(german: german, now: .now).agents }
+    public func save(goal draft: GoalDraft, as id: Int?) async throws -> Goal {
+        var goal = targets.first { $0.id == id } ?? Goal(id: newId(), title: "", description: "", status: "active", progress: "")
+        goal.title = draft.title; goal.description = draft.description; goal.doneWhen = draft.doneWhen
+        goal.agent = draft.agent; goal.plan = draft.plan
+        goal.nextRun = draft.plan == nil || !goal.isActive ? nil : .now.addingTimeInterval(20 * 3600)
+        return keep(goal)
+    }
+    public func move(goal id: Int, _ step: GoalStep) async throws -> Goal {
+        var goal = try target(id)
+        goal.status = step.status
+        goal.nextRun = goal.isActive && goal.plan != nil ? .now.addingTimeInterval(20 * 3600) : nil
+        return keep(goal)
+    }
+    public func run(goal id: Int) async throws -> Goal {
+        var goal = try target(id)
+        goal.running = true
+        _ = keep(goal)
+        Task { await self.finish(id) }
+        return goal
+    }
+    public func delete(goal id: Int) async throws { targets.removeAll { $0.id == id }; findings[id] = nil }
+
+    private func finish(_ id: Int) async {
+        await wait(4)
+        guard var goal = try? target(id) else { return }
+        let text = t("Demo: Hier stünde der Bericht dieses Laufs. Auf deinem eigenen Lukas arbeitet der Agent wirklich daran.",
+                     "Demo: this is where the report of the run would be. On your own Lukas the agent really works on it.")
+        findings[id, default: []].insert(GoalReport(id: newId(), agent: goal.agent, status: "ok", text: text, createdAt: .now), at: 0)
+        goal.running = false; goal.lastRun = .now
+        _ = keep(goal)
+    }
+    private func target(_ id: Int) throws -> Goal {
+        guard let goal = targets.first(where: { $0.id == id }) else { throw LukasError.server(status: 404, message: nil) }
+        return goal
+    }
+    private func keep(_ goal: Goal) -> Goal {
+        if let place = targets.firstIndex(where: { $0.id == goal.id }) { targets[place] = goal } else { targets.insert(goal, at: 0) }
+        return goal
+    }
+
     // MARK: Conversations
 
     public func conversations() async throws -> [Conversation] {
-        details.values.sorted { $0.createdAt > $1.createdAt }.map { Conversation(id: $0.id, title: $0.title, createdAt: $0.createdAt) }
+        details.values.map { detail in
+            let last = detail.messages.last
+            return Conversation(id: detail.id, title: detail.title, createdAt: detail.createdAt, updatedAt: last?.createdAt ?? detail.createdAt,
+                                running: playing.contains(detail.id), unread: last?.role == .assistant && (last?.id ?? 0) > seen[detail.id] ?? 0)
+        }
+        .sorted { ($0.lastDate, $0.id) > ($1.lastDate, $1.id) }
     }
     public func createConversation(title: String) async throws -> Conversation {
         let id = newId()
@@ -101,6 +162,7 @@ public actor DemoLukas: LukasService {
         guard let detail = details[id] else { throw LukasError.server(status: 404, message: nil) }
         return detail
     }
+    public func see(message: Int, in conversation: Int) async throws { seen[conversation] = max(seen[conversation] ?? 0, message) }
     public func deleteConversation(_ id: Int) async throws { details[id] = nil; requests.removeAll { $0.conversationId == id } }
 
     public nonisolated func send(_ message: OutgoingMessage, to conversation: Int) -> AsyncThrowingStream<ChatEvent, any Error> {
@@ -114,6 +176,10 @@ public actor DemoLukas: LukasService {
     }
 
     public func stop(conversation: Int, turn: UUID?) async throws { stopFlag.insert(conversation) }
+    public func add(_ text: String, key: UUID, to conversation: Int, language: String) async throws {
+        guard playing.contains(conversation) else { throw LukasError.server(status: 409, message: nil) }
+        added[conversation, default: []].append((key, text))
+    }
     public func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws {}
 
     private func store(_ role: Message.Role, _ text: String, in id: Int, steps: [WorkStep]? = nil, about: Notice? = nil) -> Int {
@@ -146,6 +212,10 @@ public actor DemoLukas: LukasService {
 
     private func play(_ message: OutgoingMessage, in id: Int, _ yield: @Sendable (ChatEvent) -> Void) async {
         stopFlag.remove(id)
+        playing.insert(id)
+        added[id] = nil
+        defer { playing.remove(id); added[id] = nil }
+        var extra: [String] = []
         let question = store(.user, message.text, in: id, about: messages.first { $0.id == message.notice })
         for file in message.attachments {
             files[id] = files[id]?.map { var row = $0; if row.id == file { row.messageId = question }; return row }
@@ -255,6 +325,13 @@ public actor DemoLukas: LukasService {
             answer = t("Ich bin gerade in der Demo, deshalb antworte ich mit vorbereiteten Texten. Frag mich zum Beispiel nach **Social Media**, einem **Anruf**, einer neuen **Website**, einem **Plan**, dem **Umsatz** oder einem **Angebot per Mail**.\n\nMit deinem eigenen Server lese ich Mails, recherchiere, schreibe Code, plane Termine und melde mich, wenn ich dich brauche.",
                        "I am in the demo right now, so my answers are prepared texts. Ask me about **social media**, a **phone call**, a new **website**, a **plan**, **revenue** or a **quote by email**.\n\nWith your own server I read email, do research, write code, plan dates and get in touch when I need you.")
         }
+        for (key, text) in added.removeValue(forKey: id) ?? [] where !stopFlag.contains(id) {
+            yield(.joined(key: key.uuidString.lowercased(), messageId: store(.user, text, in: id)))
+            extra.append(text)
+        }
+        if !extra.isEmpty {
+            answer = t("Dazu habe ich noch „\(extra.joined(separator: "“ und „"))“ gelesen.", "I also read \"\(extra.joined(separator: "\" and \""))\".") + "\n\n" + answer
+        }
         if stopFlag.contains(id) { answer = t("Gestoppt. Ich mache hier nichts mehr, bis du dich meldest.", "Stopped. I will not continue until you write to me.") }
         else {
             for piece in Self.pieces(answer) where !stopFlag.contains(id) {
@@ -346,6 +423,28 @@ struct DemoSeed {
     let now: Date
     private func t(_ de: String, _ en: String) -> String { german ? de : en }
     private func ago(_ hours: Double) -> Date { now.addingTimeInterval(-hours * 3600) }
+
+    var agents: [Agent] {
+        [Agent(id: "konkurrenz", name: t("Marktbeobachter", "Market watcher"), purpose: t("Verfolgt, wie andere Cafés werben.", "Follows how other cafés advertise."), colour: "violett", builtIn: false),
+         Agent(id: "rechercheur", name: t("Rechercheur", "Researcher"), purpose: t("Beantwortet eine Frage gründlich und mit Quellen.", "Answers a question thoroughly and with sources."), colour: "graphit", builtIn: true),
+         Agent(id: "texter", name: t("Texter", "Writer"), purpose: t("Schreibt fertige Texte.", "Writes finished texts."), colour: "graphit", builtIn: true)]
+    }
+    var goals: [Goal] {
+        [Goal(id: 41, title: t("Mittagstisch: 40 Gäste am Tag", "Lunch: 40 guests a day"), description: t("Seite, Beiträge und Aushang aufeinander abstimmen.", "Align page, posts and notice."),
+              status: "paused", progress: t("Diese Woche im Schnitt 42 Gäste", "42 guests on average this week"), doneWhen: t("eine Woche lang im Schnitt 40 Gäste", "40 guests on average for a week"),
+              evidence: t("Kasse Montag bis Freitag: 41, 39, 44, 43, 43", "Till Monday to Friday: 41, 39, 44, 43, 43"), agent: nil, plan: .workdays("17:00"), lastRun: ago(3)),
+         Goal(id: 42, title: t("Konkurrenz im Blick behalten", "Keep an eye on competitors"), description: t("Wie werben andere Cafés im Viertel?", "How do other cafés in the area advertise?"),
+              status: "active", progress: t("Zwei Cafés werben neu mit Frühstück am Sonntag", "Two cafés now advertise Sunday breakfast"), doneWhen: "", evidence: "", agent: "konkurrenz",
+              plan: .weekly(1, "09:00"), nextRun: ago(-60), lastRun: ago(50)),
+         Goal(id: 43, title: t("Neue Lieferanten für Hafermilch finden", "Find new oat milk suppliers"), description: t("Drei Angebote vergleichen.", "Compare three offers."),
+              status: "completed", progress: t("Erledigt, spart 38 € im Monat", "Done, saves €38 a month"), doneWhen: "", evidence: "", agent: "rechercheur", plan: nil, lastRun: ago(200))]
+    }
+    var goalReports: [Int: [GoalReport]] {
+        [41: [GoalReport(id: 61, agent: nil, status: "ok", text: t("Fünf Tage in Folge lag der Schnitt über 40. Der Aushang am Eingang hat mehr gebracht als die Beiträge.", "The average was above 40 for five days in a row. The notice at the door did more than the posts."),
+                         reached: t("Kasse Montag bis Freitag: 41, 39, 44, 43, 43", "Till Monday to Friday: 41, 39, 44, 43, 43"), createdAt: ago(3))],
+         42: [GoalReport(id: 62, agent: "konkurrenz", status: "ok", text: t("Neu seit letzter Woche:\n\n- Zwei Cafés bewerben Frühstück am Sonntag ab 9 Uhr.\n- Eines verlost Gutscheine über Instagram.\n\nVorschlag: euer Sonntagsfrühstück früher ankündigen, am besten donnerstags.",
+                                                                       "New since last week:\n\n- Two cafés advertise Sunday breakfast from 9.\n- One gives away vouchers on Instagram.\n\nSuggestion: announce your Sunday breakfast earlier, ideally on Thursdays."), createdAt: ago(50))]]
+    }
 
     static func revenue(german: Bool) -> String {
         german ? """
@@ -486,6 +585,21 @@ struct DemoSeed {
          Notice(id: 30, betreff: t("Lieferant ohne Rechnung", "Supplier without an invoice"),
                 text: t("Für die Lieferung vom Montag fehlt noch die Rechnung. Ich habe freundlich nachgefragt.", "Monday's delivery still has no invoice. I asked for it politely."),
                 dringend: false, status: "erledigt", antwort: t("Danke, ich kümmere mich.", "Thanks, I will take care of it."), gelesen: true, createdAt: ago(27), erledigtAt: ago(26), veraltet: false, smsId: nil)]
+    }
+
+    /// Three days as the server writes them: two quiet ones and one with a point to look at.
+    var reports: [Notice] {
+        [(1.0, 0, 6, 2), (2, 1, 9, 3), (3, 0, 4, 0)].enumerated().map { place, one in
+            let day = ago(24 * one.0).formatted(.iso8601.year().month().day())
+            let shown = german ? day.split(separator: "-").reversed().joined(separator: ".") : day
+            let note = t("Am Telefon gesagt „Die Torte kostet 48 Euro.“ (nicht belegt · 48)", "Spoken on the phone “The cake costs 48 euros.” (unverified · 48)")
+            let facts = ReportFacts(day: day, toCheck: one.1, notes: one.1 == 0 ? [] : [note], actions: one.3 / 2, approvals: one.3 / 2,
+                                    chats: one.2, callsIn: one.3, callsOut: 0, requests: one.3 / 2, modelCalls: one.2 * 3)
+            return Notice(id: 20 + place, betreff: t("Tagesbericht \(shown)", "Daily report \(shown)"),
+                          text: t("Tagesbericht für \(shown)\n\nAntworten im Website-Chat \(facts.chats) · Anrufe \(facts.callsIn)\n\nErzeugt aus der Datenbank, ohne Modell. Details im Dashboard.",
+                                  "Daily report for \(shown)\n\n\(facts.chats) website chat replies · calls \(facts.callsIn)\n\nGenerated from database records without a model call. See the dashboard for details."),
+                          dringend: false, status: "offen", antwort: nil, gelesen: false, createdAt: ago(24 * one.0 - 12), erledigtAt: nil, veraltet: false, smsId: nil, report: facts)
+        }
     }
 
     var conversations: [ConversationDetail] {

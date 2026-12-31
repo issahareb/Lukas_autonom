@@ -10,6 +10,7 @@ import Studio from './studio';
 import { OtherSecrets } from "@/components/other-secrets";
 
 const state=vi.hoisted(()=>({readError:true,create:vi.fn(),send:vi.fn()}));
+vi.mock('@/components/studio-services',()=>({StudioServices:()=>null}));
 vi.mock('@workspace/api-client-react',()=>({
   useGetLukasStatus:()=>({data:{memoriesCount:8}}),
   useGetMemories:()=>({data:undefined,isLoading:false,isError:state.readError,refetch:vi.fn()}),
@@ -19,6 +20,7 @@ vi.mock('@workspace/api-client-react',()=>({
   useCreateMemory:()=>({mutateAsync:state.create,isPending:false}),
   useCreateGoal:()=>({mutateAsync:state.create,isPending:false}),
   useDeleteMemory:()=>({mutateAsync:vi.fn()}),useUpdateGoal:()=>({mutateAsync:vi.fn()}),useDeleteGoal:()=>({mutateAsync:vi.fn()}),
+  useGetAgents:()=>({data:[]}),useRunGoal:()=>({mutateAsync:vi.fn()}),useGetGoalReports:()=>({data:[]}),getGetGoalReportsQueryKey:(id:number)=>['goals',id,'reports'],
   getGetMemoriesQueryKey:()=>['memories'],getGetGoalsQueryKey:()=>['goals'],
   useGenerateHiggsfieldPrompt:()=>({mutateAsync:state.create,isPending:false}),useGenerateMedia:()=>({mutateAsync:state.send}),
   useGetMediaStatus:()=>({}),getGetMediaStatusQueryKey:()=>['media-status'],getGetMediaJobsQueryKey:()=>['jobs'],

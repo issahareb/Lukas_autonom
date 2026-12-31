@@ -11,11 +11,12 @@
  */
 import type OpenAI from "openai";
 import { safeFetch } from "../../../artifacts/api-server/src/lib/network-guard";
-import { webSearch } from "../../../artifacts/api-server/src/lib/web-search";
+import { braveSearch, rests, webSearch, type BraveFailure } from "../../../artifacts/api-server/src/lib/web-search";
 import { install, isSource, offline, quote, type Computers } from "./computer";
 import type { Db } from "./db";
 import { givenType, usedStorage, type StoredFile } from "./files";
 import type { Jobs } from "./jobs";
+import { Halted, type Hold } from "./plans";
 import { clock, type Language } from "./texts";
 
 type Tool = OpenAI.Chat.Completions.ChatCompletionTool;
@@ -23,12 +24,18 @@ const tool = (name: string, description: string, properties: Record<string, unkn
   type: "function", function: { name, description, parameters: { type: "object", properties, required: Object.keys(properties), additionalProperties: false } },
 });
 export const TOOLS: Tool[] = [
-  tool("web_search", "Search the web. Use it for anything current or uncertain. Returns titles, addresses and short excerpts.", { query: { type: "string", description: "Search terms in the language of the best sources" } }),
+  tool("web_search", "Search the web for anything current or uncertain. Not for rewriting, summarising or calculating what is already here. If the message names a page, read that first. Returns titles, addresses and short excerpts.", { query: { type: "string", description: "Search terms in the language of the best sources" } }),
   tool("fetch_url", "Read a web page as text. Use an address from the message, the search results or a page you have read.", { url: { type: "string" } }),
   tool("save_memory", "Remember one lasting fact about the person for all later conversations.", { fact: { type: "string", description: "One sentence" } }),
   tool("search_memory", "Search everything you remember about the person. Use it when the facts in front of you do not contain what you need.", { query: { type: "string", description: "One to five words" } }),
   tool("forget_memory", "Forget a remembered fact that is wrong or that the person wants gone.", { id: { type: "integer" } }),
 ];
+
+/** Once only the reserve is left: short answers from what is known, nothing that fills the request. */
+export const SAVING_TOOLS: Tool[] = TOOLS.filter((one) => one.type === "function" && /_memory$/.test(one.function.name));
+
+/** Work that nobody looks at may search, read and remember. Nothing in it can undo or carry out anything. */
+export const ALONE_TOOLS: Tool[] = TOOLS.filter((one) => one.type === "function" && one.function.name !== "forget_memory");
 
 /** Only in a conversation of a plan with planned jobs. A job cannot plan jobs. */
 export const JOB_TOOLS: Tool[] = [
@@ -51,6 +58,8 @@ export const COMPUTER_TOOLS: Tool[] = [
   tool("computer_install", "Install packages on your computer. They stay installed.", { source: { type: "string", enum: ["pip", "npm", "apt"] }, packages: { type: "array", items: { type: "string" }, description: "Names, with a version if needed: pandas==2.2.3 or lodash@4" } }),
   tool("computer_give", "Give the person a file from your computer. It appears below your answer. Without this the person cannot see your files.", { path: { type: "string", description: "Relative to the work folder" } }),
 ];
+/** Reserve for both cores and 4 GB (machines.ts), rounded up. Settle against the usage sample. */
+const COMPUTER_MINUTE = 4_000;
 const COMMAND_SECONDS = 240, DOWNLOAD_BYTES = 50_000_000, UPLOAD_BYTES = 50_000_000, MAX_GIVEN = 10;
 /** The beginning says what it is, the end says how it went. */
 const shortened = (text: string) => text.length <= 14_000 ? text : `${text.slice(0, 4000)}\n[... ${text.length - 13_000} characters left out ...]\n${text.slice(-9000)}`;
@@ -79,7 +88,7 @@ export function readable(html: string, base: string): { text: string; links: str
     .replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, " ")
     .replace(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a\s*>/gi, (_, double, single, label) => {
       let url: string | undefined;
-      try { url = new URL(decode(double ?? single ?? "").trim(), base).href; } catch { /* not an address */ }
+      try { url = new URL(decode(double ?? single).trim(), base).href; } catch { /* not an address */ }
       if (!url || !/^https?:/.test(url)) return label;
       links.push(url);
       return label;
@@ -101,26 +110,38 @@ async function bytesOf(response: Response, most: number): Promise<Buffer> {
 }
 async function limited(response: Response): Promise<string> {
   const bytes = await bytesOf(response, PAGE_BYTES);
-  const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(response.headers.get("content-type") ?? "")?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(bytes.subarray(0, 2048).toString("latin1"))?.[1];
+  const charset = /charset\s*=\s*["']?([\w-]+)/i.exec(response.headers.get("content-type")!)?.[1] ?? /<meta[^>]+charset\s*=\s*["']?([\w-]+)/i.exec(bytes.subarray(0, 2048).toString("latin1"))?.[1];
   try { return new TextDecoder(charset ?? "utf-8").decode(bytes); } catch { return new TextDecoder().decode(bytes); }
 }
 
 export type Outside = {
-  /** What one search costs, in micro-USD. */
+  /** What one search costs at most, in micro-USD. */
   searchMicros: number;
-  search(query: string, signal: AbortSignal): Promise<string>;
+  /** `micros`: what it did cost. Nothing when the paid service refused and a free one answered. */
+  search(query: string, signal: AbortSignal): Promise<{ ok: boolean; text: string; micros: number }>;
   open(url: string, signal: AbortSignal): Promise<Response>;
 };
 export function outside(braveKey?: string): Outside {
   return {
     searchMicros: braveKey ? 5_000 : 0,
     async search(query, signal) {
-      if (!braveKey) return webSearch(query);
-      const url = "https://api.search.brave.com/res/v1/web/search?" + new URLSearchParams({ q: query.slice(0, 400), count: "8", text_decorations: "false" });
-      const response = await fetch(url, { signal, redirect: "error", headers: { accept: "application/json", "x-subscription-token": braveKey } });
-      if (!response.ok) throw Error("Search answered " + response.status);
-      const data = await response.json() as { web?: { results?: Array<{ title?: string; url?: string; description?: string; age?: string }> } };
-      return (data.web?.results ?? []).map((hit, i) => `${i + 1}. ${decode(hit.title ?? "")}${hit.age ? ` (${hit.age})` : ""}\n   ${hit.url}\n   ${decode(hit.description ?? "")}`).join("\n\n") || "No results.";
+      let micros = 0;
+      if (braveKey && !rests("brave")) {
+        micros = 5_000;
+        try {
+          const hits = await braveSearch(query, braveKey, signal);
+          return { ok: true, text: hits.map((hit, i) => `${i + 1}. ${hit.title}\n   ${hit.url}\n   ${hit.snippet}`).join("\n\n") || "No results.", micros };
+        } catch (error) {
+          signal.throwIfAborted();
+          // Only a clear refusal costs nothing. After silence it may be billed.
+          if ((error as BraveFailure).status) micros = 0;
+        }
+      }
+      try { return { ok: true, text: await webSearch(query, undefined, { signal, brave: false }), micros }; }
+      catch (error) {
+        signal.throwIfAborted();
+        return { ok: false, text: "The search did not work: " + String((error as Error).message).slice(0, 200) + ". This does not mean that there is nothing to find.", micros };
+      }
     },
     // Only public addresses, checked again after every redirect.
     open: (url, signal) => safeFetch(url, { publicOnly: true, signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; LukasAgent/1.0)", Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9" } }),
@@ -160,19 +181,40 @@ export async function remember(db: Db, account: string, facts: string[]): Promis
     `INSERT INTO facts(account_id,text) SELECT $1, t.text FROM (SELECT DISTINCT ON (lower(text)) text, place FROM unnest($2::text[]) WITH ORDINALITY AS u(text,place) ORDER BY lower(text), place) t
        WHERE NOT EXISTS (SELECT 1 FROM facts f WHERE f.account_id=$1 AND lower(f.text)=lower(t.text)) ORDER BY t.place
        LIMIT greatest(0, $3 - (SELECT count(*) FROM facts WHERE account_id=$1)) RETURNING id`, [account, facts, MAX_FACTS]);
-  return saved.rowCount ?? 0;
+  return saved.rowCount!;
 }
 
-export type ToolResult = { ok: boolean; text: string; micros?: number; /** What the money went for. */ spent?: "web_search" | "computer" };
+export type ToolResult = { ok: boolean; text: string; micros?: number; };
+/** Takes money from the account before a fee arises. undefined: it does not fit any more. */
+export type TakeMoney = (model: string, micros: number) => Promise<Hold | undefined>;
 /** One per turn: it knows which addresses are allowed. */
 export class Toolbox {
-  private readonly known = new Set<string>();
+  private known = new Set<string>();
   /** Files for the person, to go with the answer. */
   readonly given: Given[] = [];
   private brought = false;
+  /** Searches of this turn that brought something. Their hits are still in front of the model. */
+  private readonly searched = new Set<string>();
   /** `foreign`: something from outside is already in front of the model, for example an attached document. */
-  constructor(private readonly db: Db, private readonly account: string, private readonly message: string, private readonly web: Outside, private readonly language: Language,
-              private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk) { this.learn(message); }
+  constructor(private readonly db: Db, private readonly account: string, private message: string, private readonly web: Outside, private readonly language: Language,
+              private foreign = false, private readonly planned?: { jobs: Jobs; zone: string; most: number }, private readonly desk?: Desk,
+              private readonly alone = false, private readonly take?: TakeMoney) { this.learn(message); }
+
+  /** The person said something more while he works. */
+  hear(text: string): void { this.message += "\n" + text; this.learn(text); }
+  /**
+   * For a helper (helpers.ts). It has its own searches in front of it, but the same allowed addresses. It never
+   * learns one from its errand: the strong model may have put that together after reading something foreign.
+   */
+  helper(): Toolbox {
+    const one = new Toolbox(this.db, this.account, this.message, this.web, this.language, this.foreign, undefined, undefined, true, this.take);
+    one.known = this.known;
+    one.above = () => { this.foreign = true; };
+    return one;
+  }
+  private above?: () => void;
+  /** From here on, foreign text is in front of a model of this answer. */
+  private stranger() { this.foreign = true; this.above?.(); }
 
   private learn(text: string, links: string[] = []) {
     for (const address of [...(text.match(ADDRESS) ?? []), ...links]) { const url = normal(address); if (url) this.known.add(url); }
@@ -187,10 +229,17 @@ export class Toolbox {
         case "web_search": {
           const query = value("query");
           if (!query) return { ok: false, text: "query is missing" };
-          const text = (await this.web.search(query, timed)).slice(0, PAGE_CHARS);
-          this.foreign = true;
+          const same = query.toLowerCase().replace(/\s+/g, " ");
+          if (this.searched.has(same)) return { ok: true, text: "You have already searched for exactly this. The results are above." };
+          const most = this.web.searchMicros, held = most ? await this.take?.("web_search", most) : undefined;
+          if (most && this.take && !held) return { ok: false, text: "The budget of the plan has no room for another search. Answer with what you have, and say that you could not look it up." };
+          // If this throws, nobody knows whether the search is billed. What was taken stays taken.
+          const found = await this.web.search(query, timed), text = found.text.slice(0, PAGE_CHARS);
+          await held?.settle(found.micros);
+          if (found.ok) this.searched.add(same);
+          this.stranger();
           this.learn(text);
-          return { ok: true, text, micros: this.web.searchMicros, spent: "web_search" };
+          return { ok: found.ok, text, micros: found.micros };
         }
         case "fetch_url": {
           const url = normal(value("url"));
@@ -198,7 +247,7 @@ export class Toolbox {
           if (this.foreign && !this.known.has(url)) return { ok: false, text: "This address did not appear in the message, the search results or on a page that was read. Search for it first." };
           const page = await read(this.web, url, timed);
           if ("problem" in page) return { ok: false, text: page.problem };
-          this.foreign = true;
+          this.stranger();
           this.learn(page.text, page.links);
           const links = [...new Set(page.links)].slice(0, 25);
           return { ok: true, text: page.text.slice(0, PAGE_CHARS) + (page.text.length > PAGE_CHARS ? "\n[...]" : "") + (links.length ? "\n\nLinks:\n" + links.join("\n") : "") || "The page has no readable text." };
@@ -216,6 +265,7 @@ export class Toolbox {
           return { ok: true, text: found.map((fact) => `- [${fact.id}] ${fact.text}`).join("\n") || "Nothing about this." };
         }
         case "forget_memory": {
+          if (this.alone) return { ok: false, text: "Unknown tool" };
           const gone = await this.db.query("DELETE FROM facts WHERE account_id=$1 AND id=$2", [this.account, Number.isSafeInteger(args?.id) ? args!.id : 0]);
           return gone.rowCount ? { ok: true, text: this.say("Vergessen.", "Forgotten.") } : { ok: false, text: "No such fact." };
         }
@@ -225,7 +275,8 @@ export class Toolbox {
       }
     } catch (error) {
       signal.throwIfAborted();
-      return { ok: false, text: "Failed: " + (error instanceof Error ? error.message : "unknown").slice(0, 300) };
+      if (error instanceof Halted) throw error;
+      return { ok: false, text: "Failed: " + String((error as Error).message).slice(0, 300) };
     }
   }
 
@@ -234,12 +285,16 @@ export class Toolbox {
     if (!desk) return { ok: false, text: "Unknown tool" };
     let micros = 0, note = "";
     const run = async (command: string, seconds: number, more: { stdin?: Uint8Array; most?: number } = {}) => {
+      // Taken before it starts, for the longest it may take. If this throws, what was taken stays taken.
+      const held = await this.take?.("computer", Math.ceil(seconds / 60 * COMPUTER_MINUTE));
+      if (this.take && !held) throw Error("The budget of the plan has no room for the computer any more. Answer with what you have, and say what is missing.");
       const ran = await desk.computers.run(this.account, command, { seconds, signal, ...more });
+      await held?.settle(ran.micros);
       micros += ran.micros;
       if (ran.lost) note += "[Your computer broke down since you last used it. Files of that last time may be missing. Check before you rely on them, and tell the person if something is gone.]\n";
       return ran;
     };
-    const done = (ok: boolean, text: string): ToolResult => ({ ok, text, micros, spent: "computer" });
+    const done = (ok: boolean, text: string): ToolResult => ({ ok, text, micros });
     const write = async (path: string, data: Uint8Array) => {
       const ran = await run(offline(`mkdir -p -- "$(dirname -- ${quote(path)})" && cat > ${quote(path)} && test "$(stat -c %s -- ${quote(path)})" = ${data.length}`, 60) + " 2>&1", 60, { stdin: data });
       return ran.code === 0 ? undefined : "This did not work: " + (ran.out.toString().trim().slice(0, 500) || "the file did not arrive completely");

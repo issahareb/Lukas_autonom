@@ -23,13 +23,14 @@ import { describe, readType, usedStorage, type LoadedFile, type StoredFile } fro
 import { Guests } from "./guests";
 import { deleteAccount, Refused, type Identity, type Outcome } from "./identity";
 import { Invites } from "./invites";
+import { News, newsPage } from "./news";
 import type { Jobs } from "./jobs";
 import { factsFrom, introduce, siteTask, siteText, webAddress } from "./meet";
-import { planOf, PLANS, PRODUCTS, standing } from "./plans";
-import { languageOf, refusal, texts } from "./texts";
+import { factor, planOf, PLANS, PRODUCTS, standing } from "./plans";
+import { languageOf, refusal, texts, type Language } from "./texts";
 import { remember, type Outside } from "./tools";
 
-type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; computers?: Computers };
+type Parts = { pool: pg.Pool; config: Config; identity: Identity; store: AppleStore; chats: Chats; jobs: Jobs; web: Outside; guests?: Guests; news?: News; computers?: Computers; pulse?: number };
 type Signed = Request & { account: string; token: string };
 const MINUTE = 60_000, MAX_FILES = 5, FILE_COLUMNS = "f.id, f.message_id, f.filename, f.mime_type, f.size_bytes, f.created_at";
 const PROVIDERS = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" } as const;
@@ -43,8 +44,8 @@ function zoneOf(req: Request): string {
   return "Europe/Berlin";
 }
 
-export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config) }: Parts): express.Express {
-  const invites = new Invites(pool, identity, config.owners);
+export function createApp({ pool, config, identity, store, chats, jobs, web, computers, guests = new Guests(pool, identity, config), news = new News(pool, undefined), pulse: every = 15_000 }: Parts): express.Express {
+  const invites = new Invites(pool, identity, config.owners, config.invitations);
   const app = express(), limited = createRateLimiter();
   app.disable("x-powered-by");
   const say = (req: Request) => texts(language(req));
@@ -67,9 +68,8 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       signIn: { apple: !!config.apple, google: config.google?.client ?? null, email: !!config.mail, invite: config.owners.size > 0, guest: config.guests?.questions ?? 0 },
       plans: Object.values(PLANS).map((plan) => ({
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
-        // How much more than Free, so that the app does not promise a number of its own.
-        factor: Math.round(plan.week.micros / PLANS.free.week.micros), sessionHours: plan.session.seconds / 3600,
-        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: plan.jobs, computer: plan.computer && !!computers,
+        factor: factor(plan), searches: plan.month?.searches ?? 0,
+        atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: config.jobs ? plan.jobs : 0, computer: plan.computer && !!computers,
       })),
     });
   });
@@ -97,6 +97,19 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.post("/api/cloud/sign-in/code", entry, async (req, res) => enter(req, res, await identity.withCode(req.body ?? {}, await loose(req))));
   app.post("/api/cloud/apple/notifications", async (req, res) => { await store.notified(req.body ?? {}); res.json({}); });
 
+  // The links in a mail. A look at the page changes nothing, the button does. A mail program that offers
+  // "unsubscribe" itself sends the same request without the page.
+  for (const way of ["confirm", "off"] as const) {
+    const page = (req: Request, res: Response, spoken: Language, done?: boolean) => res.status(done === false ? 410 : 200)
+      .set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'").type("html").send(newsPage(way, String(req.query.t ?? ""), spoken, done));
+    app.get("/api/cloud/news/" + way, limit(60, 10 * MINUTE, "news"), (req, res) => { page(req, res, language(req)); });
+    app.post("/api/cloud/news/" + way, limit(60, 10 * MINUTE, "news"), async (req, res) => {
+      const spoken = await (way === "confirm" ? news.confirm(req.query.t) : news.leave(req.query.t));
+      if (!req.query.page) return void res.status(spoken ? 200 : 410).end();
+      page(req, res, spoken ?? language(req), !!spoken);
+    });
+  }
+
   // --- From here on somebody is signed in -------------------------------------------------------
   app.use("/api", async (req, _res, next) => {
     const token = bearer(req), account = await identity.account(token);
@@ -113,7 +126,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
          (SELECT renews FROM purchases WHERE account_id=$1 AND revoked_at IS NULL AND expires_at>now() ORDER BY plan='max' DESC, expires_at DESC LIMIT 1) AS renews
        FROM accounts WHERE id=$1`, [account]);
     res.json({ id: account, name: row.name, email: row.email, signIn: row.ways, plan: plan.name, title: plan.title, until: until?.toISOString() ?? null, renews: until ? row.renews : null,
-      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, owner: await invites.isOwner(account) });
+      storage: { used: await usedStorage(pool, account), total: plan.storage }, profile: row.profile, met: row.met, invited: row.invited, guest: row.guest, computer: await computers?.info(account) ?? null, owner: await invites.isOwner(account), news: news.enabled });
   });
   app.delete("/api/cloud/account", async (req, res) => {
     const account = who(req);
@@ -151,10 +164,29 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/invites", async (_req, res) => { res.json(await invites.list()); });
   app.post("/api/cloud/invites", limit(30, 60 * MINUTE, "invites"), async (req, res) => {
     const made = await invites.create(Object(req.body));
-    if (!made) throw new Declined(409, say(req).tooManyInvites);
+    if (typeof made === "string") throw new Declined(409, made === "many" ? say(req).tooManyInvites : say(req).invitesGiven);
     res.status(201).json(made);
   });
   app.delete("/api/cloud/invites/:id", async (req, res) => { if (!await invites.revoke(positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
+
+  // --- News by e-mail ------------------------------------------------------------------------------------
+  app.get("/api/cloud/news", async (req, res) => { res.json(await news.standing(who(req), language(req))); });
+  app.put("/api/cloud/news", limit(10, 60 * MINUTE, "news-answer"), async (req, res) => {
+    const done = await news.answer(who(req), req.body?.answer, language(req)).catch((error) => { logger.warn({ err: String(error) }, "Confirmation mail not sent"); throw new Declined(502, say(req).refused.mail); });
+    if (!done) throw missing(req);
+    res.json(await news.standing(who(req), language(req)));
+  });
+  app.use("/api/cloud/news-mails", async (req, _res, next) => next(news.enabled && await invites.isOwner(who(req)) ? undefined : missing(req)));
+  app.get("/api/cloud/news-mails", async (_req, res) => { res.json(await news.list()); });
+  app.post("/api/cloud/news-mails", async (req, res) => { const mail = await news.write(Object(req.body)); if (!mail) throw new Declined(400, say(req).newsWrite); res.status(201).json(mail); });
+  app.put("/api/cloud/news-mails/:id", async (req, res) => { const mail = await news.write(Object(req.body), positiveId(req.params.id) ?? -1); if (!mail) throw new Declined(400, say(req).newsWrite); res.json(mail); });
+  app.delete("/api/cloud/news-mails/:id", async (req, res) => { if (!await news.remove(positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
+  app.post("/api/cloud/news-mails/:id/test", limit(20, 60 * MINUTE, "news-test"), async (req, res) => {
+    const done = await news.test(positiveId(req.params.id) ?? 0, who(req)).catch((error) => { logger.warn({ err: String(error) }, "Test mail not sent"); throw new Declined(502, say(req).refused.mail); });
+    if (!done) throw missing(req);
+    res.status(204).end();
+  });
+  app.post("/api/cloud/news-mails/:id/send", async (req, res) => { if (!await news.release(positiveId(req.params.id) ?? 0)) throw new Declined(409, say(req).newsTest); res.status(202).end(); });
 
   app.get("/api/cloud/facts", async (req, res) => { res.json((await pool.query("SELECT id, text, created_at AS \"createdAt\" FROM facts WHERE account_id=$1 ORDER BY id DESC", [who(req)])).rows); });
   app.delete("/api/cloud/facts/:id", async (req, res) => {
@@ -164,6 +196,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   // Jobs are planned in the conversation. Here they are seen and ended.
   app.get("/api/cloud/jobs", async (req, res) => { res.json(await jobs.list(who(req))); });
   app.delete("/api/cloud/jobs/:id", async (req, res) => { if (!await jobs.remove(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
+  app.post("/api/cloud/jobs/:id/resume", async (req, res) => { if (!await jobs.resume(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
   /** Lukas' computer with everything on it. The account says whether there is one. */
   app.delete("/api/cloud/computer", async (req, res) => { await computers?.wipe(who(req)); res.status(204).end(); });
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
@@ -176,6 +209,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
         FROM conversations c WHERE c.account_id=$1 ORDER BY c.id`),
       jobs: await list("SELECT title, instruction, at AS time, days, zone, next_at, created_at FROM jobs WHERE account_id=$1 ORDER BY id"),
       purchases: await list("SELECT product, expires_at FROM purchases WHERE account_id=$1"),
+      news: await list("SELECT email, state, answer, wording, asked_at, confirmed_at, ended_at FROM news_consents WHERE account_id=$1"),
     });
   });
 
@@ -193,14 +227,14 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     res.json({ zugaenge: used.map((id) => ({ id, name: PROVIDERS[id], verbunden: true })), server: [] });
   });
   app.get("/api/lukas/limits", async (req, res) => {
-    const account = who(req), { plan, session, week } = await standing(pool, account, config.grants), now = new Date();
+    const account = who(req), { plan, session, week, month, searches, saving } = await standing(pool, account, config.grants), now = new Date();
     const asked = new Date(String(req.query.since ?? "")).getTime(), day = 86_400_000;
     const since = new Date(asked > now.getTime() - 2 * day && asked <= now.getTime() ? asked : now.getTime() - day);
     const { rows: [spent] } = await pool.query<{ micros: number; fresh: number; cached: number; output: number }>(
       "SELECT coalesce(sum(micros),0)::float8 AS micros, coalesce(sum(input),0)::float8 AS fresh, coalesce(sum(cached),0)::float8 AS cached, coalesce(sum(output),0)::float8 AS output FROM charges WHERE account_id=$1 AND at>=$2", [account, since]);
     const input = spent.fresh + spent.cached;
     res.json({
-      now: now.toISOString(), plan: { name: plan.title, session, week }, credits: [],
+      now: now.toISOString(), plan: { name: plan.title, session, week, month, searches, saving }, credits: [],
       today: { usd: spent.micros / 1_000_000, tokens: input + spent.output, cachedPercent: input ? Math.round((spent.cached / input) * 1000) / 10 : null, unpriced: 0 },
       running: chats.running(account).map((turn) => ({ id: turn.id, source: turn.background ? "autonomie" : "chat", startedAt: turn.startedAt.toISOString(), model: turn.model ?? null, outputTokens: Math.round(turn.output), usd: turn.micros / 1_000_000 })),
     });
@@ -208,7 +242,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
 
   const stopState = async (account: string) => {
     const { rows: [row] } = await pool.query<{ stopped_at: Date | null; stop_reason: string }>("SELECT stopped_at, stop_reason FROM accounts WHERE id=$1", [account]);
-    return { aktiv: !!row?.stopped_at, grund: row?.stop_reason ?? "", geaendertAt: row?.stopped_at?.toISOString() ?? null };
+    return { aktiv: !!row.stopped_at, grund: row.stop_reason, geaendertAt: row.stopped_at?.toISOString() ?? null };
   };
   app.get("/api/lukas/notstopp", async (req, res) => { res.json(await stopState(who(req))); });
   app.post("/api/lukas/notstopp", async (req, res) => {
@@ -226,10 +260,16 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     if (!found) throw missing(req);
     return found;
   };
-  app.get(chat, async (req, res) => { res.json((await pool.query("SELECT id, title, created_at AS \"createdAt\" FROM conversations WHERE account_id=$1 ORDER BY id DESC LIMIT 500", [who(req)])).rows); });
+  app.get(chat, async (req, res) => {
+    const { rows } = await pool.query<{ id: number; unread: boolean }>(
+      `SELECT c.id, c.title, c.created_at AS "createdAt", coalesce(m.created_at, c.created_at) AS "updatedAt", coalesce(m.role='assistant' AND m.id>c.seen_message_id, false) AS unread
+       FROM conversations c LEFT JOIN LATERAL (SELECT id, role, created_at FROM messages WHERE conversation_id=c.id ORDER BY id DESC LIMIT 1) m ON true
+       WHERE c.account_id=$1 ORDER BY 4 DESC, c.id DESC LIMIT 500`, [who(req)]);
+    res.json(rows.map((row) => { const running = !!chats.turnOf(row.id); return { ...row, running, unread: row.unread && !running }; }));
+  });
   app.post(chat, async (req, res) => {
     const title = String(req.body?.title ?? "").replace(/\p{C}/gu, " ").trim().slice(0, 200) || "Chat";
-    res.status(201).json((await pool.query("INSERT INTO conversations(account_id,title) VALUES($1,$2) RETURNING id, title, created_at AS \"createdAt\"", [who(req), title])).rows[0]);
+    res.status(201).json((await pool.query("INSERT INTO conversations(account_id,title,seen_message_id) VALUES($1,$2,0) RETURNING id, title, created_at AS \"createdAt\"", [who(req), title])).rows[0]);
   });
   app.get(chat + "/:id", async (req, res) => {
     const conversation = await conversationOf(req, req.params.id), turn = chats.turnOf(conversation.id);
@@ -237,6 +277,13 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
       "SELECT id, conversation_id AS \"conversationId\", role, content, steps, tip, created_at AS \"createdAt\" FROM (SELECT * FROM messages WHERE conversation_id=$1 ORDER BY id DESC LIMIT 1000) m ORDER BY id", [conversation.id]);
     await jobs.seen(who(req), conversation.id);
     res.json({ ...conversation, messages: messages.rows, laeuft: !!turn, ...(turn ? { laeuftSeit: turn.startedAt.toISOString() } : {}) });
+  });
+  /** Somebody has the chat in front of them. Never beyond what is there, so that the next answer is still new. */
+  app.post(chat + "/:id/seen", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.id), upTo = req.body?.messageId === undefined ? 2147483647 : typeof req.body.messageId === "number" && positiveId(String(req.body.messageId));
+    if (!upTo) throw missing(req);
+    await pool.query("UPDATE conversations SET seen_message_id=greatest(seen_message_id, least((SELECT coalesce(max(id),0) FROM messages WHERE conversation_id=$1), $2::int)) WHERE id=$1", [id, upTo]);
+    res.status(204).end();
   });
   app.delete(chat + "/:id", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id);
@@ -252,21 +299,33 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     // What comes before the first line, for example "limit reached", is an ordinary error with a status.
     const waiting: unknown[] = [];
     const write = (event: unknown) => { if (!open) waiting.push(event); else if (!res.destroyed && !res.writableEnded) res.write("data: " + JSON.stringify(event) + "\n\n"); };
-    const running = await chats.ask({ account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
-      language: languageOf(req.body?.sprache ?? req.headers["accept-language"]), zone: zoneOf(req), ...(/^[0-9a-f-]{36}$/i.test(turn) ? { turn: turn.toLowerCase() } : {}) }, write);
+    const { finished } = await chats.ask({ account: who(req), conversation: id, text: typeof req.body?.content === "string" ? req.body.content : "", files,
+      language: languageOf(req.body?.sprache ?? req.headers["accept-language"]), zone: zoneOf(req), asks: req.body?.frontier === true, ...(/^[0-9a-f-]{36}$/i.test(turn) ? { turn: turn.toLowerCase() } : {}) }, write);
     res.set({ "Content-Type": "text/event-stream; charset=utf-8", "X-Accel-Buffering": "no" });
     res.flushHeaders();
     open = true;
     for (const event of waiting) write(event);
     // Some networks cut a line on which nothing happens while a model thinks.
-    const pulse = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(": \n\n"); }, 15_000);
-    try { await running; } finally { clearInterval(pulse); res.end(); }
+    const pulse = setInterval(() => { if (!res.destroyed && !res.writableEnded) res.write(": \n\n"); }, every);
+    try { await finished; } finally { clearInterval(pulse); res.end(); }
   });
   app.post(chat + "/:id/stop", async (req, res) => {
     const { id } = await conversationOf(req, req.params.id), turn = String(req.headers["x-lukas-turn"] ?? "").toLowerCase();
     res.json({ gestoppt: chats.stop(who(req), id, turn || undefined) });
   });
-  app.get(chat + "/:id/frontier", async (req, res) => { await conversationOf(req, req.params.id); res.json({ karte: null }); });
+  app.post(chat + "/:id/add", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.id), key = String(req.body?.key ?? ""), text = typeof req.body?.content === "string" ? req.body.content.trim() : "";
+    const say = texts(languageOf(req.body?.sprache ?? req.headers["accept-language"]));
+    if (!/^[0-9a-f-]{36}$/i.test(key) || !text) throw new Declined(400, say.empty);
+    if (!chats.add(who(req), id, { key, text })) throw new Declined(409, say.tooLate);
+    res.status(202).json({ ok: true });
+  });
+  app.get(chat + "/:id/frontier", async (req, res) => { res.json({ karte: await chats.card((await conversationOf(req, req.params.id)).id) }); });
+  app.post(chat + "/:id/frontier", async (req, res) => {
+    const { id } = await conversationOf(req, req.params.id), card = await chats.decide(id, String(req.body?.karte ?? ""), req.body?.erlauben === true);
+    if (!card) throw missing(req);
+    res.json({ karte: card });
+  });
   app.post(chat + "/:id/messages/:message/feedback", async (req, res) => {
     const done = await pool.query(
       `UPDATE messages m SET rating=$4, note=$5 FROM conversations c WHERE m.id=$1 AND c.id=$2 AND m.conversation_id=c.id AND c.account_id=$3 AND m.role='assistant'`,
@@ -315,7 +374,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
     const text = error instanceof Declined ? error.message : error instanceof Refused ? refusal(error, language(req)) : error instanceof NotFromApple ? say(req).purchase
       : error instanceof AlreadyUsed ? say(req).purchaseTaken : status < 500 ? say(req).empty : say(req).broken;
     // The route, never the address with its numbers and never what somebody wrote.
-    if (status >= 500) logger.error({ err: error instanceof Error ? error.message : "?", route: req.route?.path, status }, "Cloud request failed");
+    if (status >= 500) logger.error({ err: String(error), route: req.route?.path, status }, "Cloud request failed");
     if (res.headersSent) return void res.end();
     res.status(status >= 400 && status < 600 ? status : 500).json({ error: text });
   });

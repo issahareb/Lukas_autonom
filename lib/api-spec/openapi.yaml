@@ -845,19 +845,19 @@ paths:
       security:
         - LukasBearer: []
       responses:
-        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premium }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, frontierModelle (newest model per frontier family), modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
+        "200": { description: "betrieb { herzschlagMin, ruhetaktMin, premium, farbe }, herzschlag { minuten, quelle }, ruhetakt { minuten, quelle }, premiumKandidaten, frontierModelle (newest model per frontier family), modellWechsel (last 20), naechsterHerzschlag, letzterLauf, autonomousSpending (missing, exhausted, unavailable, local or available). The spending check is informational and never grants dispatch authority." }
         "401": { description: "Sign-in required" }
     put:
       operationId: updateLukasBetrieb
       tags: [lukas]
-      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen."
+      summary: "Save runtime settings. herzschlagMin accepts 0 (off) or 10–1440. Set ruhetaktMin to 0 for event-only wakeups. premium decides about frontier models for hard tasks: fragen (default, a card in the chat asks), automatisch or aus. The former premiumErlaubt is still accepted: false means aus, true means fragen. farbe is the colour of his eyes and his light."
       security:
         - LukasBearer: []
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus' }
+            schema: { type: object, description: 'herzschlagMin?, ruhetaktMin?, premium?: fragen | automatisch | aus, farbe?: "#rrggbb"' }
       responses:
         "200": { description: "Saved settings in GET format" }
         "400": { description: "Invalid value" }
@@ -1004,6 +1004,41 @@ paths:
                     items: { type: string, enum: [github, mail, phone, browser] }
         "401": { description: "Sign-in required" }
         "503": { description: "Use not readable" }
+  /lukas/google:
+    get:
+      operationId: getGoogleRights
+      tags: [lukas]
+      summary: "Whether a person may search with Google from here. Asks nobody outside."
+      security:
+        - LukasBearer: []
+      responses:
+        "200": { description: "open (the own browser may open Google) and research (Google may answer here)" }
+        "401": { description: "Sign-in required" }
+    post:
+      operationId: researchWithGoogle
+      tags: [lukas]
+      summary: "Let Google answer one question. The answer is neither stored nor logged and never reaches Lukas."
+      security:
+        - LukasBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [frage]
+              properties:
+                frage: { type: string, minLength: 1, maxLength: 2000, description: "At most 300 characters after joining white space. Keys, passwords and internal addresses are refused." }
+                sprache: { type: string, enum: [de, en], default: de }
+      responses:
+        "200": { description: "The answer with its sources and Google's search suggestions" }
+        "400": { description: "Invalid question" }
+        "401": { description: "Sign-in required" }
+        "404": { description: "Switched off" }
+        "409": { description: "Emergency stop, or another research is running" }
+        "429": { description: "Google is busy" }
+        "502": { description: "Google refused or did not answer. Without an answer it may have been billed." }
   /lukas/browser/sicht:
     post:
       operationId: watchBrowser
@@ -2751,6 +2786,259 @@ paths:
       responses:
         "204":
           description: Deleted
+  /lukas/goals/{id}/reports:
+    get:
+      operationId: getGoalReports
+      tags: [lukas]
+      summary: What the runs for a goal brought, newest first
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GoalReport"
+  /lukas/goals/{id}/run:
+    post:
+      operationId: runGoal
+      tags: [lukas]
+      summary: Work on a goal now. The report follows when the run is finished.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "202":
+          description: The run has started
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Goal"
+
+  # ── LUKAS AGENTS AND GROUPS ──────────────────────────────────────────────
+  /lukas/agents:
+    get:
+      operationId: getAgents
+      tags: [lukas]
+      summary: Own agents first, then the built-in ones
+      responses:
+        "200":
+          description: Agents
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Agent"
+    post:
+      operationId: createAgent
+      tags: [lukas]
+      summary: Build an agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentInput"
+      responses:
+        "201":
+          description: The new agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+  /lukas/agents/draft:
+    post:
+      operationId: draftAgent
+      tags: [lukas]
+      summary: Suggest an agent from a description. Nothing is stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentIdea"
+      responses:
+        "200":
+          description: A suggestion for the form
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentDraft"
+  /lukas/agents/{id}:
+    patch:
+      operationId: updateAgent
+      tags: [lukas]
+      summary: Change an own agent
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentUpdate"
+      responses:
+        "200":
+          description: The changed agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Agent"
+    delete:
+      operationId: deleteAgent
+      tags: [lukas]
+      summary: Remove an own agent. His goals pause.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Done
+  /lukas/groups:
+    get:
+      operationId: getGroups
+      tags: [lukas]
+      summary: Conversations with agents, newest first
+      responses:
+        "200":
+          description: Groups
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AgentGroup"
+    post:
+      operationId: createGroup
+      tags: [lukas]
+      summary: Start a conversation with one or several agents
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentGroupInput"
+      responses:
+        "201":
+          description: The new group
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentGroup"
+  /lukas/groups/{id}:
+    get:
+      operationId: getGroup
+      tags: [lukas]
+      summary: A group with its messages, or only those after one
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: after
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Group and messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentGroupDetail"
+    patch:
+      operationId: updateGroup
+      tags: [lukas]
+      summary: Rename a group or change its members
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentGroupUpdate"
+      responses:
+        "200":
+          description: The changed group
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentGroup"
+    delete:
+      operationId: deleteGroup
+      tags: [lukas]
+      summary: Delete a group with its messages
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Done
+  /lukas/groups/{id}/messages:
+    post:
+      operationId: sendGroupMessage
+      tags: [lukas]
+      summary: Say something. The answers follow one after another.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentGroupText"
+      responses:
+        "202":
+          description: The stored message
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentGroupMessage"
+  /lukas/groups/{id}/stop:
+    post:
+      operationId: stopGroup
+      tags: [lukas]
+      summary: Stop the answers that are still to come
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Done
 
   # ── LUKAS DIARY ──────────────────────────────────────────────────────────
   /lukas/diary:
@@ -3540,6 +3828,43 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AnthropicError"
+  /anthropic/conversations/{id}/seen:
+    post:
+      operationId: seeAnthropicConversation
+      tags: [anthropic]
+      summary: Mark the answers of a conversation as looked at
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                messageId:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                  description: The newest message that was shown. Without it everything counts as looked at.
+      responses:
+        "204":
+          description: Marked
+        "400":
+          description: Invalid number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnthropicError"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnthropicError"
   /anthropic/conversations/{id}/messages:
     get:
       operationId: listAnthropicMessages
@@ -3732,6 +4057,35 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/OkAntwort" }
         "400": { description: "Invalid ID" }
+  /anthropic/conversations/{id}/add:
+    post:
+      operationId: addToRunningTurn
+      tags: [anthropic]
+      summary: "Add a message to the turn Lukas is working on"
+      description: "The running turn takes the message after its current step. The message stream then reports hinzugefuegt with the same key and the number of the saved message. Without that report the message was not used and belongs into a normal message. An added message never confirms an approval."
+      security:
+        - LukasBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, content]
+              properties:
+                key: { type: string, format: uuid, description: "Chosen by the client. A repeated request with the same key adds nothing." }
+                content: { type: string, maxLength: 20000 }
+                sprache: { type: string, enum: [de, en] }
+      responses:
+        "202":
+          description: "Waiting for the next step"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OkAntwort" }
+        "400": { description: "Invalid ID, key or text" }
+        "409": { description: "Nobody is working on it any more, or the text is a command of its own" }
   /anthropic/conversations/{id}/frontier:
     get:
       operationId: getFrontierQuestion
@@ -5162,6 +5516,11 @@ components:
         gelesen:
           type: boolean
           description: "Whether Lukas has already received the reply"
+        report:
+          description: The numbers of a daily report. null for every other notice
+          oneOf:
+            - $ref: "#/components/schemas/ReportFacts"
+            - type: "null"
         createdAt:
           type: string
           format: date-time
@@ -5176,6 +5535,28 @@ components:
         - status
         - gelesen
         - createdAt
+
+    ReportFacts:
+      type: object
+      properties:
+        day:
+          type: string
+          format: date
+        toCheck:
+          type: integer
+          description: How many points a person should look at. 0 for a quiet day
+        notes:
+          type: array
+          items: { type: string }
+          description: These points, word for word
+        actions: { type: integer }
+        approvals: { type: integer }
+        chats: { type: integer }
+        callsIn: { type: integer }
+        callsOut: { type: integer }
+        requests: { type: integer }
+        modelCalls: { type: integer }
+      required: [day, toCheck, notes, actions, approvals, chats, callsIn, callsOut, requests, modelCalls]
 
     # ── PENDING DECISIONS ─────────────────────────────────────────────────────
     Wartendes:
@@ -5200,6 +5581,11 @@ components:
               smsStatus:
                 type: [string, "null"]
                 description: Current outcome of the linked SMS or incoming for a received reply
+              report:
+                description: The numbers of a daily report. null for every other notice
+                oneOf:
+                  - $ref: "#/components/schemas/ReportFacts"
+                  - type: "null"
               createdAt:
                 type: string
                 format: date-time
@@ -5223,7 +5609,7 @@ components:
             required: [id, tool, riskTier, argumentsPreview, expiresAt]
         gesamt:
           type: object
-          description: "Totals separate from the displayed subset"
+          description: "Totals separate from the displayed subset. Daily reports in which nothing waits are left out"
           properties:
             meldungen:
               type: integer
@@ -5402,6 +5788,9 @@ components:
           type: integer
         memoriesCount:
           type: integer
+        accent:
+          type: string
+          description: The colour of his eyes and his light, "#rrggbb". The default is ice blue, "#a9c4ff".
       required:
         - mood
         - energy
@@ -5476,6 +5865,23 @@ components:
         - content
         - category
 
+    GoalPlan:
+      type: object
+      properties:
+        art:
+          type: string
+          enum: [taeglich, werktags, woechentlich, intervall]
+        zeit:
+          type: string
+        tage:
+          type: array
+          items:
+            type: integer
+        minuten:
+          type: integer
+      required:
+        - art
+
     Goal:
       type: object
       properties:
@@ -5491,6 +5897,26 @@ components:
           type: string
         progress:
           type: string
+        doneWhen:
+          type: string
+        evidence:
+          type: string
+        agent:
+          type: ["string", "null"]
+        plan:
+          oneOf:
+            - $ref: "#/components/schemas/GoalPlan"
+            - type: "null"
+        planText:
+          type: ["string", "null"]
+        nextRun:
+          type: ["string", "null"]
+          format: date-time
+        lastRun:
+          type: ["string", "null"]
+          format: date-time
+        running:
+          type: boolean
         createdAt:
           type: string
           format: date-time
@@ -5504,6 +5930,14 @@ components:
         - priority
         - status
         - progress
+        - doneWhen
+        - evidence
+        - agent
+        - plan
+        - planText
+        - nextRun
+        - lastRun
+        - running
         - createdAt
         - updatedAt
 
@@ -5516,20 +5950,324 @@ components:
           type: string
         priority:
           type: string
+        doneWhen:
+          type: string
+        agent:
+          type: ["string", "null"]
+        plan:
+          oneOf:
+            - $ref: "#/components/schemas/GoalPlan"
+            - type: "null"
+        timezone:
+          type: string
       required:
         - title
-        - description
-        - priority
 
     GoalUpdate:
       type: object
       properties:
+        title:
+          type: string
+        description:
+          type: string
+        priority:
+          type: string
         progress:
           type: ["string", "null"]
         status:
           type: ["string", "null"]
         note:
           type: ["string", "null"]
+        doneWhen:
+          type: string
+        agent:
+          type: ["string", "null"]
+        plan:
+          oneOf:
+            - $ref: "#/components/schemas/GoalPlan"
+            - type: "null"
+        timezone:
+          type: string
+
+    GoalReport:
+      type: object
+      properties:
+        id:
+          type: integer
+        agent:
+          type: ["string", "null"]
+        status:
+          type: string
+        text:
+          type: string
+        reached:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - agent
+        - status
+        - text
+        - reached
+        - createdAt
+
+    Agent:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        purpose:
+          type: string
+        prompt:
+          type: string
+        colour:
+          type: string
+          enum: [eis, lime, minze, gold, koralle, rose, violett, graphit]
+        profile:
+          type: ["string", "null"]
+          enum: [fast, general, reasoning, code, null]
+        abilities:
+          type: array
+          items:
+            type: string
+            enum: [web, memory, code, github, numbers, mail, browser]
+        suggestions:
+          type: array
+          items:
+            type: string
+        other:
+          type: array
+          items:
+            type: string
+        builtIn:
+          type: boolean
+        uses:
+          type: integer
+        lastUsed:
+          type: ["string", "null"]
+          format: date-time
+      required:
+        - id
+        - name
+        - purpose
+        - prompt
+        - colour
+        - profile
+        - abilities
+        - suggestions
+        - other
+        - builtIn
+        - uses
+        - lastUsed
+
+    AgentInput:
+      type: object
+      properties:
+        name:
+          type: string
+        purpose:
+          type: string
+        prompt:
+          type: string
+        colour:
+          type: string
+          enum: [eis, lime, minze, gold, koralle, rose, violett, graphit]
+        profile:
+          type: ["string", "null"]
+          enum: [fast, general, reasoning, code, null]
+        abilities:
+          type: array
+          items:
+            type: string
+            enum: [web, memory, code, github, numbers, mail, browser]
+        suggestions:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+        - prompt
+
+    AgentUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        purpose:
+          type: string
+        prompt:
+          type: string
+        colour:
+          type: string
+          enum: [eis, lime, minze, gold, koralle, rose, violett, graphit]
+        profile:
+          type: ["string", "null"]
+          enum: [fast, general, reasoning, code, null]
+        abilities:
+          type: array
+          items:
+            type: string
+            enum: [web, memory, code, github, numbers, mail, browser]
+        suggestions:
+          type: array
+          items:
+            type: string
+
+    AgentIdea:
+      type: object
+      properties:
+        idea:
+          type: string
+      required:
+        - idea
+
+    AgentDraft:
+      type: object
+      properties:
+        name:
+          type: string
+        purpose:
+          type: string
+        prompt:
+          type: string
+        colour:
+          type: string
+          enum: [eis, lime, minze, gold, koralle, rose, violett, graphit]
+        abilities:
+          type: array
+          items:
+            type: string
+            enum: [web, memory, code, github, numbers, mail, browser]
+        suggestions:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+        - purpose
+        - prompt
+        - colour
+        - abilities
+        - suggestions
+
+    AgentGroup:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        members:
+          type: array
+          items:
+            type: string
+        running:
+          type: boolean
+        speaking:
+          type: ["string", "null"]
+        updatedAt:
+          type: string
+          format: date-time
+        last:
+          type: ["string", "null"]
+      required:
+        - id
+        - name
+        - members
+        - running
+        - speaking
+        - updatedAt
+
+    AgentGroupInput:
+      type: object
+      properties:
+        name:
+          type: string
+        members:
+          type: array
+          items:
+            type: string
+      required:
+        - members
+
+    AgentGroupUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        members:
+          type: array
+          items:
+            type: string
+
+    AgentGroupText:
+      type: object
+      properties:
+        text:
+          type: string
+      required:
+        - text
+
+    AgentGroupMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+        from:
+          type: string
+        name:
+          type: string
+        text:
+          type: string
+        failed:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - from
+        - name
+        - text
+        - failed
+        - createdAt
+
+    AgentGroupDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        members:
+          type: array
+          items:
+            type: string
+        running:
+          type: boolean
+        speaking:
+          type: ["string", "null"]
+        updatedAt:
+          type: string
+          format: date-time
+        last:
+          type: ["string", "null"]
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentGroupMessage"
+      required:
+        - id
+        - name
+        - members
+        - running
+        - speaking
+        - updatedAt
+        - messages
 
     DiaryEntry:
       type: object
@@ -5813,6 +6551,16 @@ components:
         createdAt:
           type: string
           format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+          description: "When the newest message was written. Only in the list."
+        running:
+          type: boolean
+          description: "Lukas is working in this chat. Only in the list."
+        unread:
+          type: boolean
+          description: "There is an answer nobody has looked at yet. Only in the list."
       required:
         - id
         - title
@@ -5871,6 +6619,9 @@ components:
           minimum: 1
           maximum: 2147483647
           description: Id of the notice this message asks about. The server adds its stored text for the model as data, and the notice stays open. An unknown id is refused with 404 before anything is saved.
+        gewartet:
+          type: boolean
+          description: True for a message that was written while an earlier turn was still running. It then never counts as the approval of an action.
       required:
         - content
     AnthropicConversationWithMessages:

@@ -24,6 +24,8 @@ export const approvals = t("approvals");
 export const notifications = t("meldungen");
 export const debugLogTable = t("debug");
 export const eq = () => () => true;
+export const and = () => () => true;
+export const isNull = () => () => true;
 export const inArray = () => () => true;
 export const gte = (_f, wert) => (z) => new Date(z.createdAt).getTime() >= new Date(wert).getTime();
 export const logger = { info() {}, warn() {}, error() {}, debug() {} };

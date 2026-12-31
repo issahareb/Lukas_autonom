@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import "./conversation-list.css";
+import "./chats-panel.css";
 import { Fragment, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,14 +10,20 @@ import { lastChat, rememberChat, saveDraft } from "@/lib/chat-draft";
 import { chatPeriod } from "@/lib/chat-time";
 import { useLanguage } from "@/lib/i18n";
 
-/** Newest first. A search narrows by title. */
+type Row = { updatedAt?: string; createdAt: string };
+const lastWord = (c: Row) => c.updatedAt ?? c.createdAt;
+
+/** The latest one first. A search narrows by title. While Lukas works somewhere the list asks more often. */
 export function useConversations(search = "") {
   const { locale } = useLanguage();
-  const { data, isLoading } = useListAnthropicConversations();
+  const { data, isLoading } = useListAnthropicConversations({ query: {
+    queryKey: getListAnthropicConversationsQueryKey(),
+    refetchInterval: query => Array.isArray(query.state.data) && query.state.data.some(c => c.running) ? 4000 : 30_000,
+  } });
   const all = Array.isArray(data) ? data : [];
   const wanted = search.trim().toLocaleLowerCase(locale);
   const shown = all.filter(c => c.title.toLocaleLowerCase(locale).includes(wanted))
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    .sort((a, b) => new Date(lastWord(b)).getTime() - new Date(lastWord(a)).getTime());
   return { all, shown, isLoading };
 }
 
@@ -41,12 +48,14 @@ export function ConversationList({ activeId, busy, search = "", onSelect }: {
     {failed && <p className="chat-list-status" role="alert">{t("Could not delete the conversation. Please try again.")}</p>}
     {isLoading && <p className="chat-list-status" role="status">{t("Loading conversations …")}</p>}
     {shown.map((c, index) => {
-      const period = chatPeriod(c.createdAt);
+      const period = chatPeriod(lastWord(c));
       return <Fragment key={c.id}>
-        {(index === 0 || period !== chatPeriod(shown[index - 1].createdAt)) && <h3 className="chat-list-day">{period}</h3>}
-        <div className={"chat-conversation-item " + (activeId === c.id ? "is-selected" : "")}>
+        {(index === 0 || period !== chatPeriod(lastWord(shown[index - 1]))) && <h3 className="chat-list-day">{period}</h3>}
+        <div className={"chat-conversation-item " + (activeId === c.id ? "is-selected" : c.unread ? "is-new" : "")}>
           <button type="button" disabled={busy} onClick={() => onSelect(c.id)} className="chat-conversation-select" title={c.title} aria-current={activeId === c.id ? "true" : undefined}>
             <span>{c.title}</span>
+            {c.running ? <><i className="chat-puls" aria-hidden="true" /><span className="sr-only">{t("Lukas is working")}</span></>
+              : c.unread && activeId !== c.id && <><i className="chat-neu" aria-hidden="true" /><span className="sr-only">{t("New answer")}</span></>}
           </button>
           <button type="button" onClick={() => void drop(c.id)} className="chat-conversation-delete" aria-label={t("Delete {v1}", { v1: c.title })}>
             <Trash2 size={15} aria-hidden="true" />

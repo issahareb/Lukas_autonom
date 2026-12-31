@@ -36,6 +36,11 @@ const good = () => ({
   ],
 });
 let reached = 0;
+// Who refused rests for a while. "later()" lets that time pass.
+const clock = Date.now;
+let ahead = 0;
+Date.now = () => clock() + ahead;
+const later = () => { ahead += 3_700_000; };
 globalThis.sent = [];
 globalThis.answer = good;
 globalThis.fetch = async () => { reached++; return new Response("", { status: 202 }); };
@@ -118,6 +123,20 @@ try {
   asked.length = 0; globalThis.sent = [];
   assert.match(await search(), /Claude/);
   assert.ok(globalThis.sent.length >= 1 && asked.length === 1);
+  // The full account is left alone for a minute, then it is asked again.
+  asked.length = 0; globalThis.sent = [];
+  assert.match(await search(), /Claude/);
+  assert.deepEqual([globalThis.sent.length, asked.length], [0, 1]);
+  later();
+  assert.match(await search(), /Claude/);
+  assert.equal(globalThis.sent.length, 1);
+  later();
+  // Sent, but no answer: it may be billed. Claude is not paid on top of that.
+  globalThis.answer = () => { throw Object.assign(Error("Request timed out."), { name: "APIConnectionTimeoutError" }); };
+  asked.length = 0; globalThis.sent = [];
+  assert.match(await search(), /keine Suchergebnisse verifiziert/);
+  assert.deepEqual([globalThis.sent.length, asked.length], [1, 0]);
+  globalThis.answer = () => { throw Object.assign(Error("no balance"), { status: 429 }); };
   // Switched off by the organization: the free ways follow.
   reply = () => new Response('{"error":{"message":"web search is not enabled"}}', { status: 400 });
   reached = 0;
@@ -128,13 +147,14 @@ try {
 
   // A refusal, a silent provider or an answer without a source is no dead end.
   for (const answer of [() => { throw Object.assign(Error("no access"), { status: 403 }); }, () => ({ ...good(), output: [] })]) {
-    globalThis.answer = answer; reached = 0;
+    globalThis.answer = answer; reached = 0; later();
     assert.match(await search(), /keine Suchergebnisse verifiziert/);
     assert.ok(reached > 0, "the free ways follow");
   }
 
   // Stopped by the person: nothing else starts.
   const stop = new AbortController();
+  later();
   globalThis.answer = () => { stop.abort(); throw Object.assign(Error("aborted"), { name: "AbortError" }); };
   reached = 0;
   await assert.rejects(search(stop.signal));

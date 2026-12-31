@@ -93,9 +93,22 @@ public final class HTTPLukas: LukasService {
     private func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws -> T { try await line.get(path, query: query) }
     private func decoded<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T { try ServerLine.decoded(type, data) }
 
+    /// A personal server stores reviewed facts as external memories with their source.
+    public func importMemories(_ draft: MemoryDraft, from source: OtherAI) async throws -> Int {
+        let entries = draft.selection.map { ["inhalt": $0, "kategorie": "personal"] }
+        guard !entries.isEmpty else { return 0 }
+        let provider = source.name?.lowercased() ?? "sonstige"
+        struct Reply: Decodable { let gespeichert: Int }
+        let data = try await call("POST", "/lukas/erinnerungen/import", body: ["eintraege": entries, "anbieter": provider])
+        let saved = try decoded(Reply.self, data).gespeichert
+        guard (0...entries.count).contains(saved) else { throw LukasError.notLukas }
+        return saved
+    }
+
     // MARK: State
 
     public func status() async throws -> LukasStatus { try await get("/lukas/status") }
+    public func wear(accent hex: UInt32) async throws { _ = try await call("PUT", "/lukas/betrieb", body: ["farbe": Accent.text(hex)]) }
     public func waiting() async throws -> Waiting { try await get("/lukas/wartet") }
     public func brain() async throws -> Brain { try await get("/lukas/gehirn") }
 
@@ -153,6 +166,20 @@ public final class HTTPLukas: LukasService {
         _ = try await call("PUT", "/lukas/limits/credit/\(account)", body: ["usd": usd])
     }
 
+    // MARK: Goals
+
+    public func goals() async throws -> [Goal] { try await get("/lukas/goals") }
+    public func reports(goal: Int) async throws -> [GoalReport] { try await get("/lukas/goals/\(goal)/reports") }
+    public func save(goal: GoalDraft, as id: Int?) async throws -> Goal {
+        try decoded(Goal.self, await call(id == nil ? "POST" : "PATCH", "/lukas/goals" + (id.map { "/\($0)" } ?? ""), body: goal.body()))
+    }
+    public func move(goal: Int, _ step: GoalStep) async throws -> Goal {
+        try decoded(Goal.self, await call("PATCH", "/lukas/goals/\(goal)", body: ["status": step.status]))
+    }
+    public func run(goal: Int) async throws -> Goal { try decoded(Goal.self, await call("POST", "/lukas/goals/\(goal)/run")) }
+    public func delete(goal: Int) async throws { _ = try await call("DELETE", "/lukas/goals/\(goal)") }
+    public func agents() async throws -> [Agent] { try await get("/lukas/agents") }
+
     // MARK: Browser
 
     public func watchBrowser(_ session: String, seen: String?) async throws -> BrowserView {
@@ -170,6 +197,12 @@ public final class HTTPLukas: LukasService {
 
     // MARK: Conversations
 
+    public func opensGoogle() async throws -> Bool {
+        struct Rights: Decodable { var open: Bool }
+        // An older server, and the hosted one, have no such rule.
+        do { let rights: Rights = try await get("/lukas/google"); return rights.open } catch LukasError.server(status: 404, message: _) { return true }
+    }
+
     public func conversations() async throws -> [Conversation] { try await get("/anthropic/conversations") }
 
     public func createConversation(title: String) async throws -> Conversation {
@@ -178,6 +211,9 @@ public final class HTTPLukas: LukasService {
 
     public func conversation(_ id: Int) async throws -> ConversationDetail { try await get("/anthropic/conversations/\(id)") }
     public func deleteConversation(_ id: Int) async throws { _ = try await call("DELETE", "/anthropic/conversations/\(id)") }
+    public func see(message: Int, in conversation: Int) async throws {
+        _ = try await call("POST", "/anthropic/conversations/\(conversation)/seen", body: ["messageId": message])
+    }
 
     public func send(_ message: OutgoingMessage, to conversation: Int) -> AsyncThrowingStream<ChatEvent, any Error> {
         var body: [String: Any] = [
@@ -186,6 +222,7 @@ public final class HTTPLukas: LukasService {
         ]
         if let approval = message.approval { body["freigabe"] = approval }
         if let notice = message.notice { body["meldung"] = notice }
+        if message.hasWaited { body["gewartet"] = true }
         if let model = message.choice.model { body["modell"] = model }
         if let depth = message.choice.depth { body["denktiefe"] = depth.rawValue }
         var request = request("POST", "/anthropic/conversations/\(conversation)/messages")
@@ -224,6 +261,10 @@ public final class HTTPLukas: LukasService {
         if let turn { request.setValue(turn.uuidString.lowercased(), forHTTPHeaderField: "X-Lukas-Turn") }
         let (head, data) = try await transport.load(request, limit: 64_000)
         try ServerLine.check(head, data)
+    }
+
+    public func add(_ text: String, key: UUID, to conversation: Int, language: String) async throws {
+        _ = try await call("POST", "/anthropic/conversations/\(conversation)/add", body: ["key": key.uuidString.lowercased(), "content": text, "sprache": language])
     }
 
     public func rate(message: Int, in conversation: Int, good: Bool, note: String) async throws {

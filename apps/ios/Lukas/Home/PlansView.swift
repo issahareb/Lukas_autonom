@@ -86,6 +86,8 @@ struct PlansView: View {
             }
             VStack(alignment: .leading, spacing: 9) {
                 point(t("\(plan.factor) times as much as Free", "\(plan.factor)-mal so viel wie Free"))
+                point(t("One share for the whole month, no locks by the hour or the week", "Ein Kontingent für den ganzen Monat, keine Sperren nach Stunden oder Wochen"))
+                if let searches = plan.searches, searches > 0 { point(t("\(searches) web searches a month", "\(searches) Websuchen im Monat")) }
                 point(t("Premium models for code, analysis and long tasks", "Premium-Modelle für Code, Analysen und lange Aufgaben"))
                 point(t("\(size(plan.storage)) for your files, up to \(size(plan.messageFiles)) per message", "\(size(plan.storage)) für deine Dateien, bis \(size(plan.messageFiles)) je Nachricht"))
                 if let jobs = plan.jobs, jobs > 0 { point(t("Works on his own: up to \(jobs) jobs at fixed times", "Arbeitet selbstständig: bis zu \(jobs) Aufträge zu festen Zeiten")) }

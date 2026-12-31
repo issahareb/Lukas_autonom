@@ -17,13 +17,11 @@ final class HostedTests: XCTestCase {
         keep("30-sign-in")
         email.tap()
         let address = find(app.textFields["email-address"])
-        address.tap()
-        address.typeText("anna@example.com")
+        address.enter("anna@example.com")
         find(app.buttons["send-code"]).tap()
         let field = find(app.textFields["email-code"])
         keep("31-code")
-        field.tap()
-        field.typeText("000000")
+        field.enter("000000")
         _ = find(text("Das passt nicht"))
         field.typeText(code(in: mailbox))
         let agree = find(app.buttons["agree"])
@@ -33,8 +31,7 @@ final class HostedTests: XCTestCase {
         // They get to know each other. "Done" on the keyboard opens the next question.
         let line = find(app.textFields["meet-field"])
         keep("40-meet-name")
-        line.tap()
-        line.typeText("Anna Sonnig\n")
+        line.enter("Anna Sonnig\n")
         _ = find(text("Wann bist du geboren"))
         line.typeText("17051994")
         find(app.buttons["use-company"]).tap()
@@ -64,8 +61,7 @@ final class HostedTests: XCTestCase {
         // A demanding task on the free plan: an honest word, and the way to a larger plan.
         let message = messageField()
         keep("33-first-chat")
-        message.tap()
-        message.typeText("Programmiere mir einen Compiler in Rust mit Lexer, Parser, LLVM-Backend und Tests")
+        message.enter("Programmiere mir einen Compiler in Rust mit Lexer, Parser, LLVM-Backend und Tests")
         find(app.buttons["send"]).tap()
         _ = find(app.buttons["Antwort kopieren"].firstMatch, 60)
         keep("34-free-hint")
@@ -74,17 +70,39 @@ final class HostedTests: XCTestCase {
         keep("35-plans")
         app.buttons["close-plans"].tap()
 
-        find(app.buttons["tab-memory"]).tap()
+        // After a thumbs up Lukas asks whether he may write. The mailbox has the last word.
+        find(app.buttons["Gute Antwort"].firstMatch).tap()
+        let yes = find(app.buttons["news-yes"])
+        keep("52-news-question")
+        yes.tap()
+        _ = find(text("Fast geschafft"))
+        app.buttons["news-close"].tap()
+
+        open("memory")
         _ = find(text("Anna backt gern Brot"))
         XCTAssertFalse(text("Anna mag Kaffee").exists, "what was taken out is not remembered")
         keep("36-memory")
-        app.buttons["tab-lukas"].tap()
+        open("lukas")
         _ = find(app.buttons["emergency-stop"])
         _ = find(app.descendants(matching: .any)["today"].firstMatch)
         keep("37-hosted-lukas")
+        open("settings")
         let delete = app.buttons["delete-account"]
         scrollTo(app.buttons["plans"])
         keep("38-account")
+        // The introduction is already over. This time only the second fact is wanted.
+        let bring = app.buttons["import-memories"]
+        scrollTo(bring)
+        bring.tap()
+        find(app.buttons["memory-sample"]).tap()
+        let save = find(app.buttons["memory-save"])
+        XCTAssertFalse(save.isEnabled)
+        // The middle of the row is its text. The switch stands at the end of it.
+        find(app.switches["memory-line-1"]).coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15), "one line is chosen")
+        save.tap()
+        _ = find(text("Neu bei Lukas gespeichert: 1 von 1"))
+        find(app.buttons["memory-done"]).tap()
         scrollTo(delete)
         delete.tap()
         find(app.buttons["delete-for-good"].firstMatch).tap()
@@ -105,21 +123,18 @@ final class HostedTests: XCTestCase {
         try start()
         find(app.buttons["email"]).tap()
         let address = find(app.textFields["email-address"])
-        address.tap()
-        address.typeText("chef@example.com\n")
+        address.enter("chef@example.com\n")
         let field = find(app.textFields["email-code"])
-        field.tap()
-        field.typeText(code(in: mailbox))
+        field.enter(code(in: mailbox))
         find(app.buttons["agree"]).tap()
         find(app.buttons["meet-later"]).tap()
         _ = find(app.descendants(matching: .any)["message"].firstMatch)
-        app.buttons["tab-lukas"].tap()
+        open("settings")
         let invite = app.descendants(matching: .any)["invite-friends"].firstMatch
         scrollTo(invite)
         invite.tap()
         let note = find(app.textFields["invite-note"])
-        note.tap()
-        note.typeText("Mara\n")
+        note.enter("Mara\n")
         let shown = find(app.staticTexts["invite-code"])
         let code = shown.label
         XCTAssertEqual(code.count, 29, code)
@@ -128,31 +143,40 @@ final class HostedTests: XCTestCase {
         _ = find(text("Noch nicht benutzt"))
         XCTAssertFalse(text(code).exists, "the code is shown once")
         app.navigationBars.buttons.firstMatch.tap()
+        // The letters to everybody who said yes twice. Without a test to oneself nothing goes out.
+        let letters = app.descendants(matching: .any)["news-mails"].firstMatch
+        scrollTo(letters)
+        letters.tap()
+        find(app.descendants(matching: .any)["write-news"].firstMatch).tap()
+        _ = find(app.descendants(matching: .any)["news-subject"].firstMatch)
+        XCTAssertFalse(find(app.buttons["news-send"]).isEnabled)
+        keep("53-news-mail")
+        app.navigationBars.buttons.firstMatch.tap()
+        _ = find(app.descendants(matching: .any)["write-news"].firstMatch)
+        app.navigationBars.buttons.firstMatch.tap()
         scrollTo(app.buttons["leave"])
         app.buttons["leave"].tap()
         find(app.buttons["leave-now"].firstMatch).tap()
 
         find(app.buttons["invitation"]).tap()
         let place = find(app.descendants(matching: .any)["invite-field"].firstMatch)
-        place.tap()
-        place.typeText(code)
+        place.enter(code)
         keep("45-invited")
         find(app.buttons["redeem"]).tap()
         find(app.buttons["agree"]).tap()
         find(app.buttons["meet-later"]).tap()
         // With Pro he also works on his own.
         let message = messageField()
-        message.tap()
-        message.typeText("Such mir jeden Morgen die Nachrichten")
+        message.enter("Such mir jeden Morgen die Nachrichten")
         find(app.buttons["send"]).tap()
         _ = find(app.buttons["Antwort kopieren"].firstMatch, 60)
-        app.buttons["tab-memory"].tap()
+        app.buttons["tab-goals"].tap()
         _ = find(text("Werktags um 07:00"))
         keep("51-jobs")
         app.buttons["delete-job"].firstMatch.tap()
         find(app.buttons["delete-job-now"].firstMatch).tap()
         XCTAssertTrue(text("Werktags um 07:00").waitForNonExistence(timeout: 30))
-        app.buttons["tab-lukas"].tap()
+        open("settings")
         scrollTo(text("Behalte deinen Lukas"))
         keep("46-keep-your-lukas")
         XCTAssertFalse(app.descendants(matching: .any)["invite-friends"].firstMatch.exists, "a guest invites nobody")
@@ -168,24 +192,20 @@ final class HostedTests: XCTestCase {
         find(app.buttons["agree"]).tap()
         let message = messageField()
         _ = find(text("Noch 2 Fragen"))
-        message.tap()
-        message.typeText("Hallo Lukas")
+        message.enter("Hallo Lukas")
         find(app.buttons["send"]).tap()
         _ = find(text("Noch 1 Frage"))
         keep("48-guest")
-        message.tap()
-        message.typeText("Und noch etwas")
+        message.enter("Und noch etwas")
         find(app.buttons["send"]).tap()
         _ = find(text("Machen wir weiter"))
         keep("49-guest-end")
         reach(app.buttons["email"])
         app.buttons["email"].tap()
         let address = find(app.textFields["email-address"])
-        address.tap()
-        address.typeText("gast@example.com\n")
+        address.enter("gast@example.com\n")
         let field = find(app.textFields["email-code"])
-        field.tap()
-        field.typeText(code(in: mailbox))
+        field.enter(code(in: mailbox))
         find(app.buttons["meet-later"]).tap()
         _ = find(text("Und noch etwas"))
         XCTAssertFalse(text("Machen wir weiter").exists)
@@ -215,7 +235,7 @@ final class HostedTests: XCTestCase {
     /// The field for a message, once it stands above the bar. When a sheet with a keyboard closes, the bar comes back
     /// and the field moves up. On a slow Mac a tap in between lands on the bar.
     private func messageField(line: UInt = #line) -> XCUIElement {
-        let field = find(app.descendants(matching: .any)["message"].firstMatch, line: line), bar = app.buttons["tab-lukas"]
+        let field = find(app.descendants(matching: .any)["message"].firstMatch, line: line), bar = app.buttons["tab-home"]
         func isInPlace() -> Bool { field.isHittableAtRest && bar.exists && field.frame.maxY <= bar.frame.minY }
         let end = Date.now.addingTimeInterval(60)
         while !isInPlace(), Date.now < end { Thread.sleep(forTimeInterval: 0.3) }
@@ -226,7 +246,10 @@ final class HostedTests: XCTestCase {
     /// On a page without the bar at the bottom.
     private func reach(_ element: XCUIElement, line: UInt = #line) {
         _ = find(element, line: line)
-        for _ in 0..<8 where !element.isHittableAtRest { app.swipeUp(velocity: .slow) }
+        for _ in 0..<8 {
+            if element.isHittableAtRest { break }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(element.isHittableAtRest, "\(element) cannot be reached", line: line)
     }
 
@@ -235,10 +258,22 @@ final class HostedTests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: seconds), "\(element) is missing", line: line)
         return element
     }
+    private func open(_ tool: String) {
+        find(app.buttons["tab-tools"]).tap()
+        find(app.buttons["tool-" + tool]).tap()
+    }
     private func text(_ part: String) -> XCUIElement { app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
     private func scrollTo(_ element: XCUIElement) {
-        func isReachable() -> Bool { element.isHittableAtRest && element.frame.maxY <= app.buttons["tab-lukas"].frame.minY }
-        for _ in 0..<12 where !isReachable() { app.swipeUp(velocity: .slow) }
+        func isReachable() -> Bool { element.isHittableAtRest && element.frame.maxY <= app.buttons["tab-home"].frame.minY }
+        for _ in 0..<12 {
+            if isReachable() { break }
+            app.swipeUp(velocity: .slow)
+        }
+        // On a slow Mac a swipe can carry the row past the screen.
+        for _ in 0..<12 {
+            if isReachable() { break }
+            app.swipeDown(velocity: .slow)
+        }
         XCTAssertTrue(isReachable(), "\(element) cannot be reached")
     }
     private func keep(_ name: String) {

@@ -9,10 +9,12 @@ import { useHealthCheck } from "@workspace/api-client-react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { LukasAvatar, type LukasMood } from "@/components/lukas-avatar";
 import { CommandPalette } from "@/components/command-palette";
-import { LogOut, X, Menu, ArrowUpRight, Search, Moon, Sun, SquarePen } from "lucide-react";
-import { areas, areaFor, navigation, navigationGroups, pageFor } from "@/lib/navigation";
+import { LogOut, X, Search, Moon, Sun, SquarePen } from "lucide-react";
+import { areas, areaFor, navigation, pageFor, tools } from "@/lib/navigation";
 import { useLukasState } from "@/lib/lukas-state";
-import { openChat, useOpenChat } from "@/lib/chat-bridge";
+import { handChatToApp, inApp, openChat, useOpenChat } from "@/lib/chat-bridge";
+import { lastChat } from "@/lib/chat-draft";
+import { ChatsButton, ChatsPanel } from "@/components/chats-panel";
 import { ConversationList } from "@/components/conversation-list";
 import { TabBar } from "@/components/tab-bar";
 import { useSetup } from "@/components/setup-gate";
@@ -57,22 +59,34 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const pendingValue = usePending();
   const pending = pendingTotal(pendingValue);
   const [more, setMore] = useState(false);
+  const [chats, setChats] = useState(false);
   const [palette, setPalette] = useState(false);
   const [search, setSearch] = useState("");
   const menuOpener = useRef<HTMLElement | null>(null);
-  const openMenu = () => {
+  const opening = (show: (open: boolean) => void) => () => {
     menuOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setMore(true);
+    show(true);
+  };
+  const openTools = opening(setMore), openChats = opening(setChats);
+  const giveFocusBack = (event: Event) => {
+    event.preventDefault();
+    if (menuOpener.current?.isConnected) menuOpener.current.focus();
+    else shell.current?.querySelector<HTMLElement>(".app-tabbar button, .chats-knopf")?.focus();
   };
   const shell = useRef<HTMLDivElement>(null),
     scroll = useRef<HTMLDivElement>(null);
   const current = pageFor(location);
   const area = areaFor(location);
   const title = current ? t(current.label) : "Lukas";
-  const shown = navigation.filter(n => t(n.label).toLowerCase().includes(search.toLowerCase()));
+  const wanted = search.trim().toLowerCase();
+  const shown = wanted ? navigation.filter(n => t(n.label).toLowerCase().includes(wanted)) : tools.map(href => pageFor(href)!);
+  const activeChat = location === "/chat" ? chat?.activeId ?? null : null;
+  const toApp = location === "/chat" && inApp();
+  useEffect(() => { if (toApp) { handChatToApp(); window.history.back(); } }, [toApp]);
   const online = !healthError && health?.status === "ok";
   useEffect(() => {
     setMore(false);
+    setChats(false);
     setSearch("");
     scroll.current?.scrollTo({ top: 0 });
   }, [location]);
@@ -139,7 +153,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   );
   const numberFor = (id: string) => (id === "posteingang" ? pending : 0);
   return (
-    <AppNavigationContext.Provider value={openMenu}>
+    <AppNavigationContext.Provider value={openChats}>
     <div ref={shell} className="app-shell" data-tone={current?.tone ?? "mint"} data-page={location} data-bereich={area?.id}>
       <aside className="app-sidebar" aria-label={t("Desktop navigation")}>
         <LukasHeader online={online} offen={pending} />
@@ -164,7 +178,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           })}
         </nav>
         {!mobile && <section className="app-gespraeche" aria-label={t("Conversations")}>
-          <ConversationList activeId={location === "/chat" ? chat?.activeId ?? null : null} busy={!!chat?.busy} onSelect={id => openChat(id, navigate)} />
+          <ConversationList activeId={activeChat} busy={!!chat?.busy} onSelect={id => openChat(id, navigate)} />
         </section>}
         <div className="app-sidebar-bottom">
           {person ? <Link href="/einstellungen" className="app-person"><i aria-hidden="true">{person[0].toLocaleUpperCase()}</i><span>{person}</span></Link> : status}
@@ -179,67 +193,45 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <header className="app-mobile-header">
-        <button type="button" className="app-menu-toggle" aria-label={t("Open menu")} aria-expanded={more} aria-haspopup="dialog" onClick={openMenu}><Menu size={22} /></button>
         <Link href="/" className="app-mobile-brand">
           <LukasAvatar className="app-brand-image" />
           {location === "/firmenwissen"
             ? <h1 className="app-mobile-titel">{title}</h1>
             : <span className="app-mobile-titel">Lukas</span>}
         </Link>
-        <button type="button" className="app-menu-toggle" aria-label={t("Search")} onClick={() => setPalette(true)}><Search size={20} /></button>
+        {mobile && <ChatsButton activeId={activeChat} onOpen={openChats} />}
       </header>
       <main className="app-main" id="arbeitsbereich">
         <div className="app-scroll" ref={scroll}>
-          <div className="app-route"><ErrorBoundary schluessel={location}>{children}</ErrorBoundary></div>
+          <div className="app-route">{!toApp && <ErrorBoundary schluessel={location}>{children}</ErrorBoundary>}</div>
         </div>
       </main>
-      <TabBar current={area?.id} pending={pending} onMore={openMenu} />
+      <TabBar current={area?.id} home={location !== "/chat" && lastChat() ? "/chat" : "/"} pending={pending} onTools={openTools} />
       <CommandPalette offen={palette} setOffen={setPalette} abmelden={logout} />
+      <ChatsPanel open={chats} onOpenChange={setChats} onClosed={giveFocusBack} activeId={activeChat} busy={!!chat?.busy} onSelect={id => openChat(id, navigate)}
+        person={person} status={healthError ? "Offline" : health ? online ? t("Connected") : "Offline" : t("Connecting …")}
+        dark={dark} onTheme={e => switchToDesign(() => setTheme(dark ? "light" : "dark"), e)} onLogout={logout} />
       <Dialog.Root open={more} onOpenChange={setMore}>
         {more && <Dialog.Portal>
           <Dialog.Overlay className="app-sheet-overlay" />
-          <Dialog.Content className="app-sheet app-drawer" onCloseAutoFocus={event => {
-            event.preventDefault();
-            if (menuOpener.current?.isConnected) menuOpener.current.focus();
-            else shell.current?.querySelector<HTMLButtonElement>(".app-menu-toggle")?.focus();
-          }}>
-            <div className="app-sheet-heading">
-              <div>
-                <LukasAvatar className="app-menu-avatar" />
-                <Dialog.Title>Lukas</Dialog.Title>
-                <Dialog.Description>{t("Your workspace")}</Dialog.Description>
-              </div>
-              <Dialog.Close
-                className="app-sheet-close"
-                aria-label={t("Close menu")}
-              >
-                <X size={20} />
-              </Dialog.Close>
+          <Dialog.Content className="app-sheet werkzeuge" aria-describedby={undefined} tabIndex={-1} onOpenAutoFocus={event => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }} onCloseAutoFocus={giveFocusBack}>
+            <Dialog.Title className="sr-only">{t("Tools")}</Dialog.Title>
+            <div className="werkzeuge-kopf">
+              <label className="chats-suche"><Search size={17} aria-hidden="true" /><input type="search" aria-label={t("Search sections")} placeholder={t("Where would you like to go?")} value={search} onChange={e => setSearch(e.target.value)} /></label>
+              <Dialog.Close className="app-sheet-close" aria-label={t("Close")}><X size={20} aria-hidden="true" /></Dialog.Close>
             </div>
-            <label className="workspace-search app-menu-search"><Search size={18} /><input type="search" aria-label={t("Search sections")} placeholder={t("Where would you like to go?")} value={search} onChange={e => setSearch(e.target.value)} /></label>
-            <nav className="app-menu-groups" aria-label={t("More sections")}>
-              {navigationGroups.map(group => {
-                const entries = shown.filter(n => n.group === group);
-                return entries.length > 0 && <section key={group}>
-                  <h3>{t(group)}</h3>
-                  <div className="app-sheet-grid">{entries.map(n => <Link key={n.href} href={n.href} onClick={() => setMore(false)} aria-current={location === n.href ? "page" : undefined} data-tone={n.tone}>
-                    <n.icon size={20} aria-hidden="true" /><span>{t(n.label)}</span><ArrowUpRight size={14} aria-hidden="true" />
-                  </Link>)}</div>
-                </section>;
+            <nav className="werkzeuge-gitter" aria-label={t("More sections")}>
+              {shown.map(n => {
+                // Without a search a tile stands for its whole area, so it carries the name of that area.
+                const inbox = !wanted && n.href === "/approvals", knows = !wanted && n.href === "/gehirn";
+                return <Link key={n.href} href={n.href} onClick={() => setMore(false)} aria-current={location === n.href ? "page" : undefined}>
+                  <n.icon size={23} strokeWidth={1.7} aria-hidden="true" />
+                  <span>{inbox ? t("Inbox") : knows ? t("Knowledge") : t(n.label)}</span>
+                  {inbox && pending > 0 && <em aria-label={t("{v1} pending", { v1: pending })}>{pending}</em>}
+                </Link>;
               })}
-              {shown.length === 0 && <p className="workspace-muted">{t("No section matches your search.")}</p>}
             </nav>
-            <div className="app-sheet-fuss">
-              <button type="button" className="app-sheet-logout" onClick={(e) => switchToDesign(() => setTheme(dark ? "light" : "dark"), e)}>
-                {dark ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
-                {dark ? t("Light theme") : t("Dark theme")}
-              </button>
-              <button type="button" className="app-sheet-logout" onClick={logout}>
-                <LogOut size={17} aria-hidden="true" />
-                {t("Sign out")}
-              </button>
-            </div>
-            {status}
+            {shown.length === 0 && <p className="workspace-muted">{t("No section matches your search.")}</p>}
           </Dialog.Content>
         </Dialog.Portal>}
       </Dialog.Root>

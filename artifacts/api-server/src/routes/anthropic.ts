@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import conversationHistory from "./conversation-history";
 import { providerHelp } from "@workspace/lukas-core/model/provider-help";
-import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe, motionVideoMessages as motionDe } from "../locales/de";
-import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn, motionVideoMessages as motionEn } from "../locales/en";
+import { routesAnthropicMessages as localizedCopy, libSmsMessages as smsDe, dayMessages as dayDe, goalCommandMessages as goalDe, motionVideoMessages as motionDe } from "../locales/de";
+import { routesAnthropicMessages as english, libSmsMessages as smsEn, dayMessages as dayEn, goalCommandMessages as goalEn, motionVideoMessages as motionEn } from "../locales/en";
 import { parseDayCommand, saveDayReply } from "../lib/day-briefing";
+import { agentGuidance, parseGoalCommand, setGoalFromChat } from "../lib/goal-command";
+import { saveLocalReply } from "../lib/owner-local-reply";
 import { parseSmsStatusQuestion } from "../lib/sms-status-question";
 import { saveSmsStatusReply } from "../lib/sms-status-read";
 import { runTeamBatch as runToolBatch } from "../lib/team-batch";
@@ -63,6 +65,7 @@ import { ensureResultReader } from "../lib/result-reader";
 import { revokeWorkspaceEvidence } from "../lib/workspace-evidence";
 import { revokeToolResults } from "../lib/ai/result-store";
 import { AgentLoop } from "../lib/agent-loop";
+import { addMessage, openForAdditions, takeAdded } from "../lib/added-messages";
 import { beginDashboardTurn, withChatCancellation, stopWishes, runningTurns, stopConversationWork } from "../lib/chat-work-state";
 import { sendEvent } from "../lib/instance-bus";
 import { toolStep } from "../lib/tool-step";
@@ -111,6 +114,18 @@ router.post("/anthropic/conversations/:id/stop", (req, res) => {
   void sendEvent({ art: "stopp", conversationId: id, turnKey });
   logger.info({ conversationId: id }, "Stop from the operator");
   res.json({ ok: true });
+});
+
+/* A message while Lukas is working. The running turn takes it after its current step (lib/added-messages.ts). */
+router.post("/anthropic/conversations/:id/add", (req, res) => {
+  const copy = req.body?.sprache === "en" ? english : localizedCopy;
+  const id = Number(req.params.id);
+  const { key, content } = req.body ?? {};
+  if (!Number.isSafeInteger(id) || id < 1 || typeof key !== "string" || !/^[a-f0-9-]{36}$/i.test(key) || typeof content !== "string" || !content.trim())
+    return void res.status(400).json({ error: copy.idInvalid });
+  if (!addMessage(id, { key, content })) return void res.status(409).json({ error: copy.additionTooLate });
+  logger.info({ conversationId: id }, "Message added to the running turn");
+  res.status(202).json({ ok: true });
 });
 
 /* The card "May a frontier model take over?" (lib/frontier-consent.ts). GET restores it after a reload. */
@@ -223,6 +238,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
    */
   let heartbeat: ReturnType<typeof setInterval> | null = null;
   let releaseTurn: (() => void) | undefined;
+  let closeAdditions: (() => void) | undefined;
   let runningId: number | null = null;
   let releaseReview: (() => void) | null = null;
   let frontier: FrontierTurn | undefined;
@@ -259,6 +275,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     catch { jobStatus("abgebrochen"); return void res.status(400).json({ error: localizedCopy.invalidCaseStudySeriesCase }); }
     res.setHeader("X-Lukas-Auftrag", currentJobId() ?? "");
     // This route is behind lukasAuth. Never mint this capability from model output.
+    // Written while an earlier answer was still running: then it answers nothing that came up in it.
+    const waited = req.body.gewartet === true;
     const ownerCallGrant = ownerCallGrantFromMessage(String(content));
 
     const [conv] = await db.select().from(conversations).where(eq(conversations.id, convId));
@@ -288,13 +306,26 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         return void res.status(400).json({ error: copy.invalid });
       }
     }
+    // "/ziel …" sets a goal here and now. No model reads it, and nothing else in the message is carried out.
+    const goal = day ? null : parseGoalCommand(content);
+    if (goal) {
+      const copy = goal.language === "en" ? goalEn : goalDe;
+      if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" || req.body.fallstudie) {
+        jobStatus("abgebrochen");
+        return void res.status(403).json({ error: copy.disabled });
+      }
+      if (!goal.title || selected.length) {
+        jobStatus("abgebrochen");
+        return void res.status(400).json({ error: copy.invalid });
+      }
+    }
     // SMS status with a selected file or workspace request follows the
     // ordinary turn, including its scope checks.
-    const question = !selected.length && !noticeId && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
+    const question = !goal && !selected.length && !noticeId && process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace"
       ? parseSmsStatusQuestion(content) : null;
-    if (day || question) {
-      const language = day?.language ?? question?.language ?? (req.acceptsLanguages("de","en") === "en" ? "en" : "de");
-      const copy = day ? (language === "en" ? dayEn : dayDe) : (language === "en" ? smsEn : smsDe);
+    if (day || goal || question) {
+      const language = day?.language ?? goal?.language ?? question?.language ?? (req.acceptsLanguages("de","en") === "en" ? "en" : "de");
+      const copy = day ? (language === "en" ? dayEn : dayDe) : goal ? (language === "en" ? goalEn : goalDe) : (language === "en" ? smsEn : smsDe);
       res.setHeader("Cache-Control", "no-store");
       if (runningTurns.has(convId)) {
         jobStatus("abgebrochen");
@@ -304,6 +335,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
       runningTurns.set(convId, Date.now());
       const reply = await (day
         ? saveDayReply(convId, content, { language, timeZone: day.timeZone! })
+        : goal ? saveLocalReply(convId, content, () => setGoalFromChat(goal))
         : saveSmsStatusReply(convId, content, question!, language)).catch(() => undefined);
       if (!reply) {
         jobStatus(reply === null ? "abgebrochen" : "fehler");
@@ -425,7 +457,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const systemPrompt = await buildSystemPrompt(routingTask.slice(0, 1000), {
       routingTask, conversationId: convId,
     }) + workProgressContext()
-      + (guided ? researchGuidance(content) : "");
+      + (guided ? researchGuidance(content) : "") + (privateTurn ? agentGuidance(content) : "");
 
     let expression = "neutral";
     for (const message of history) for (const step of (message.steps ?? []) as ToolStep[]) {
@@ -649,6 +681,21 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     const hardTask = askFrontier && !approved && demandOf(routeInput(1)).level === "top";
     const steps = new ModelSteps();
     let raisedModel = false;
+    // The text the turn currently follows. Something added later replaces it for every check of the
+    // person's own words: a "yes" from before no longer counts then, and an added "yes" never does.
+    let current = { id: userMessage.id, text: String(content), added: waited };
+    if (privateTurn) closeAdditions = openForAdditions(convId);
+    const followAdditions = async () => {
+      for (const { key, content: text } of takeAdded(convId)) {
+        const [row] = await db.insert(messages).values({ conversationId: convId, role: "user", content: text }).returning();
+        current = { id: row.id, text, added: true };
+        markCurrentInput(row.id, operatorName(), text);
+        rememberUserMessage(text, "dashboard");
+        convo.push({ role: "user", content: text }, { role: "system", content: copy.addedWhileWorking });
+        send({ hinzugefuegt: { key, messageId: row.id } });
+        logger.info({ conversationId: convId }, "Added message reached the running turn");
+      }
+    };
     const demandForDisplay = (input: RouteInput) => { const { kind, level, points } = demandOf(input); return { art: kind, stufe: level, punkte: points }; };
     while (loop.canContinue() && !stoppedValue()) {
       if (req.body.freigabe != null && !approved) {
@@ -657,6 +704,8 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         stillWorking = false;
         break;
       }
+      // A correction only fixes wording. What arrives then is answered as the next message.
+      if (!receiptChecked) await followAdditions();
       const iteration = loop.nextRound();
       // Stuck: first the larger normal model, then a frontier model for the rest of the turn, if the
       // operator allows it.
@@ -817,7 +866,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         }
         try {
           const child=childResultSlot(receiptBook, async()=>!stopTools() &&
-            await latestInput(convId,userMessage.id,String(content)) && !stopTools());
+            await latestInput(convId,current.id,current.text) && !stopTools());
           const observedName = toolCall.name === "mcp_call" && !input.server ? String(input.tool) : toolCall.name;
           const read = ["web_search", "fetch_url", "browse_page"].includes(observedName) ? sources?.stage() : undefined;
           const film = observedName === "motion_video";
@@ -833,10 +882,10 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
             receiptBook,
             ownerDashboard: true,
             observeWeb: read?.observe,
-            rawUserMessage: String(content),
+            rawUserMessage: current.added ? undefined : current.text,
             turnStartedAt,
             conversationId: convId,
-            ownerCallGrant,
+            ownerCallGrant: current.added ? undefined : ownerCallGrant,
             phoneApprovalId: privateTurn && replay?.tool === "ruf_an" && toolCall.name === "ruf_an" ? replay.id : undefined,
           });
           const staged = film || (isolated && toolCall.name === "mcp_call")
@@ -969,6 +1018,9 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
         internalDraftPieces.push("\n\n");
       }
     }
+
+    // From here the answer is only put into words. A later message is a new one.
+    closeAdditions?.();
 
     const draft = receiptChecked ? lastRound : stillWorking ? internalDraftPieces.join("").trim() : selectFinalAnswer(internalDraftPieces, lastRound);
     if(receiptChecked && stillWorking && !interrupted) {
@@ -1141,6 +1193,7 @@ router.post("/anthropic/conversations/:id/messages", async (req, res) => withUsa
     // Must happen in the middle of the train in the event of a crash, otherwise the conversation is
     // considered busy forever and the client asks for eternally.
     releaseTurn?.();
+    closeAdditions?.();
     if (runningId !== null) runningTurns.delete(runningId);
   }
 }));

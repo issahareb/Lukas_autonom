@@ -17,7 +17,8 @@ import type { ContextSetting } from "./context-tier";
 import type { ModelRoute } from "./model-router";
 import { isOpenRouterApi, fallbackRoutes, localApiKey, localBaseUrl, providerAvailable } from "./model-router";
 import { fastServerFailed, fastServerKey, fastServerPatience, fastServerWorked } from "./fast-servers";
-import { compactToolResults } from "./compact";
+import { prefixChange, withLaterTools, withoutLaterTools } from "./request-prefix";
+import { COMPACTION_BATCH, compactToolResults } from "./compact";
 import { messageTextChars } from "./context-facts.ts";
 import { restrictedView } from "./result-store.ts";
 import { CACHE_SEPARATOR, withoutSeparator, systemBlocks } from "./cache-marker";
@@ -590,6 +591,7 @@ const requestTimeout = (input: CallInput, normal: number) => deep(input) ? Math.
 
 /** Set once a gateway in front of OpenAI has refused the cache fields; later calls leave them out. */
 let boundariesRefused = false;
+let laterToolsRefused = false;
 const cacheBoundaries = (model: string) => !boundariesRefused && supportsCacheBoundaries(model);
 
 function usesIdleTools(input: CallInput): boolean {
@@ -632,11 +634,13 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   if (effort) request.reasoning = { effort };
 
   const idle = !input.tools?.length && usesIdleTools(input);
-  const tools = toResponsesTools(idle ? input.idleTools : input.tools);
-  if (tools.length) request.tools = tools;
+  let tools = toResponsesTools(idle ? input.idleTools : input.tools);
   if (idle && tools.length) request.tool_choice = "none";
   // The process depends on whether this call has tools at all.
   request.input = toResponsesInput(input.messages, tools.length > 0);
+  recordToolSchema(tools);
+  if (boundaries && !laterToolsRefused) ({ tools, input: request.input } = withLaterTools(`${request.model}|${request.prompt_cache_key}`, tools, request.input));
+  if (tools.length) request.tools = tools;
   if (boundaries) {
     const cached = withCacheBoundaries(request.input, tools.length > 0 && !idle, input.growingText);
     request.input = cached.input;
@@ -648,7 +652,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     request.max_tool_calls = WEB_SEARCHES_PER_CALL;
     request.include = ["web_search_call.action.sources"];
   }
-  recordToolSchema(tools);
+  const changed = tools.length ? prefixChange(request) : undefined;
 
   // Loading the SDK only for customer locks: otherwise the platform client is sufficient.
   const client = input.providerKey ? new (await import("openai")).default({
@@ -657,7 +661,7 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
   }) : openai;
   const options = {
     signal: input.signal,
-    ...(input.videoReview || input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
+    ...(input.webSearch || input.videoReview || input.attemptLimit || input.workCharge || process.env.LUKAS_SPEND_ACCOUNT !== undefined ? { maxRetries: 0 } : {}),
   };
   if (input.videoReview === "audio") {
     // The Responses image adapter cannot forward audio. This request is
@@ -677,12 +681,14 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
     : responsesRequest(client, body, options));
   const response: any = await send(request).catch(err => {
     // Refused for its form: nothing was computed or billed, so the same request may be sent plainly.
-    if (!request.prompt_cache_options || (err as { status?: unknown })?.status !== 400 ||
-        !/prompt_cache_(options|breakpoint)/.test(String((err as Error)?.message ?? ""))) throw err;
-    boundariesRefused = true;
-    logger.warn({ model: request.model }, "Cache boundaries refused, continuing without them");
+    if (!request.prompt_cache_options || (err as { status?: unknown })?.status !== 400) throw err;
+    const refused = String((err as Error)?.message ?? "");
+    const marks = /prompt_cache_(options|breakpoint)/.test(refused), later = /additional_tools/.test(refused);
+    if (!marks && !later) throw err;
+    if (marks) boundariesRefused = true; else laterToolsRefused = true;
+    logger.warn({ model: request.model, field: marks ? "boundaries" : "later tools" }, "Newer cache field refused, continuing without it");
     if (input.attemptLimit) throw err;
-    return send(withoutCacheBoundaries(request));
+    return send(marks ? withoutLaterTools(withoutCacheBoundaries(request)) : withoutLaterTools(request));
   });
   recordProviderReceipt({ responseId: response.id, gemeldetesModell: response.model });
   const toolCalls: LukasToolCall[] = [];
@@ -701,6 +707,11 @@ async function callOpenAI(input: CallInput): Promise<LukasModelResult> {
    * the error log. The numbers come in every answer anyway, they were just thrown away.
    */
   const consumed = recordUsage(input.route.model, response.usage, input.route.provider, input.quelle);
+  // A miss in the middle of a turn costs the most. The log names what caused it, never the text.
+  const cached = consumed.cacheRead ?? 0, sent = consumed.rein;
+  if (changed && changed !== "first" && sent >= 2_000 && cached < sent / 2) {
+    logger.info({ model: input.route.model, quelle: input.quelle, changed, input: sent, cached }, "Little read from the cache");
+  }
   const found = input.webSearch ? readWebSearch(response.output) : undefined;
   if (found?.searches) recordWebSearchFee(input.route, response.usage, found.searches);
 
@@ -1158,9 +1169,13 @@ export async function callLukasModel(input: CallInput): Promise<LukasModelResult
   // Idle tools shorten old results the same way as the round before, or the beginning would differ.
   const canRetrieve = (idleTools ?? input.tools)?.some(t => t.type === "function" && t.function.name === "lies_ergebnis") ?? false;
   const inputTextChars = messageTextChars(input.messages);
-  const compacted = compactToolResults(input.messages, canRetrieve, input.kontext);
+  // Providers with a cache get old results shortened in batches, or no round would find the one before it.
+  const batch = ["openai", "anthropic"].includes(input.route.provider) ? COMPACTION_BATCH : 0;
+  const compacted = compactToolResults(input.messages, canRetrieve, input.kontext, batch);
   const compactedTextChars = compacted === input.messages ? inputTextChars : messageTextChars(compacted);
-  const matched = fitContextWithStats(compacted, input.kontext?.faktor);
+  const waiting = !batch ? 0
+    : Math.max(0, compactedTextChars - messageTextChars(compactToolResults(input.messages, canRetrieve, input.kontext)));
+  const matched = fitContextWithStats(compacted, input.kontext?.faktor, waiting);
   const messages = matched.messages;
   const windowTextChars = messages === compacted ? compactedTextChars : messageTextChars(messages);
   const clean = messages.map((m: any) =>

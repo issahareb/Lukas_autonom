@@ -58,7 +58,7 @@ export async function readSigned(token: unknown, root: X509Certificate): Promise
         [leaf, middle, root].some((one) => signed < Date.parse(one.validFrom) || signed > Date.parse(one.validTo))) throw Error("Date");
     return content;
   } catch (error) {
-    throw new NotFromApple(error instanceof Error ? error.message : "Unreadable");
+    throw new NotFromApple(String(error));
   }
 }
 

@@ -1,0 +1,20 @@
+[
+  { "text": "Wetter in Köln & Umgebung?", "problem": null },
+  { "text": "  zwei   Wörter \n", "problem": null },
+  { "text": "https://example.com/preise?id=2 Erfahrungen", "problem": null },
+  { "text": "What is a token? How long should a password be", "problem": null },
+  { "text": "10.5 Prozent von 192 Euro, Version 10.2.3", "problem": null },
+  { "text": "Donaudampfschifffahrtsgesellschaftskapitän", "problem": null },
+  { "text": " \n ", "problem": "empty" },
+  { "text": "warum geht sk-proj-abcdefghijklmnop1234 nicht", "problem": "secret" },
+  { "text": "ghp_abcdefghijklmnopqrstuvwxyz0123456789", "problem": "secret" },
+  { "text": "Passwort: hund123", "problem": "secret" },
+  { "text": "api key=abc", "problem": "secret" },
+  { "text": "a1b2c3d4e5f60718293a4b5c6d7e8f901234", "problem": "secret" },
+  { "text": "http://localhost:3000/admin geht nicht", "problem": "internal" },
+  { "text": "192.168.178.1 Anmeldung", "problem": "internal" },
+  { "text": "fehler auf nas.local", "problem": "internal" },
+  { "text": "http://intranet/kunden", "problem": "internal" },
+  { "text": "https://anna:geheim@example.com", "problem": "internal" },
+  { "text": "Fehler auf mein-lukas.example.org", "problem": "internal" }
+]

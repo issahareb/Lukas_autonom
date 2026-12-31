@@ -28,7 +28,7 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [COMPANY, ["firmenwissen_lesen"]],
   [/^(?:(?:please|can you|could you)\s+)?(?:remember|save in memory|keep in mind)\s+(?:my|that|this|our|I)\b/i, ["save_memory"]],
   [/\b(?:what (?:do you|can you) (?:remember|know)|recall|remember about|my preferences)\b/i, ["query_memory"]],
-  [/\b(?:schedule|create|generate|send|run|prepare)\b.{0,90}\b(?:every (?:weekday|day|week|month|morning|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily|weekly|monthly)\b/i, ["plane_dauerauftrag"]],
+  [/\b(?:schedule|create|generate|send|run|prepare)\b.{0,90}\b(?:every (?:weekday|day|week|month|morning|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily|weekly|monthly)\b/i, ["plane_dauerauftrag", "schedule_goal"]],
   // Registering, signing in and ordering happen in the browser, with what the wallet holds.
   [/\b(?:konto|account|profil)\b.{0,50}\b(?:erstell|anleg|eröffn|eroeffn|registrier)|\b(?:erstell|leg|eröffn|eroeffn|registrier|mach)\w*\b.{0,50}\b(?:konto|account)\b|\bregistriere?n?\s+(?:mich|dich|uns)\b|\b(?:create|open|register|set up|make)\b.{0,50}\baccount\b|\bsign\s+(?:me |us )?up\b/i, ["browser_do", "wallet"]],
   [/\b(?:melde?|logge?)\s+dich\b.{0,60}\b(?:an|ein)\b|\b(?:log|sign)\s+(?:in|into)\b/i, ["browser_do", "wallet"]],
@@ -60,6 +60,7 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/(?:stornier|absag|abbrechen).*r[uü]ckruf|r[uü]ckruf.*(?:stornier|absag|abbrechen)/i, ["storniere_rueckruf"]],
   [/fl[uü]ster|whisper|(?:sag|hinweis).*?(?:telefon|gespr[aä]ch|anruf)/i, ["telefon_hinweis"]],
   [/\bziele?\b|\bplan\b|\bplane\b|aufgab|fortschritt/i, ["create_goal", "update_goal"]],
+  [/\bziele?\b.{0,80}\b(?:setz|anleg|verfolg|beobacht)|\b(?:setz|leg|verfolg|beobacht)\w*\b.{0,80}\bziele?\b|\bgoals?\b|\b(?:dauerhaft|stetig|laufend|fortlaufend|continuously|constantly)\b/i, ["schedule_goal", "create_goal", "update_goal"]],
   [/\b(?:merk(?:e|en)?\s+(?:dir|mir)|speicher(?:e|n)?|abspeichern|einprägen|einpraegen|remember this)\b/i, ["save_memory", "query_memory"]],
   [/\b(?:korrektur|korrigiere|aktualisiere|ändere|aendere|correct|update)\b.{0,70}(?:ged[aä]chtnis|gedaechtnis|erinnerung|memory)\b/i, ["save_memory", "query_memory"]],
   [/\b(?:welche\w*|wann|was|wo|which|when|what)\b.{0,100}\b(?:projekte?|projects?)\b/i, ["query_memory"]],
@@ -68,7 +69,7 @@ const GROUPS: Array<[RegExp, string[]]> = [
   [/skill|anleitung|ablauf|checkliste|wie immer|wie letztes mal|vorgehen/i, ["skill_lesen"]],
   [/(?:skill|ablauf|vorgehen).*(?:fest|speicher|merk|anleg)|(?:fest|speicher|merk|anleg).*(?:skill|ablauf|vorgehen)/i, ["skill_entwerfen"]],
   [/skill\.md|(?:lern|import|install|hinzuf[uü]g|übernimm|uebernimm)\w*.{0,60}skill|skill.{0,60}(?:lern|import|install|hinzuf[uü]g)/i, ["skill_importieren"]],
-  [/dauerauftrag|jeden (?:tag|morgen|abend|montag|dienstag|mittwoch|donnerstag|freitag)|werktags|täglich|taeglich|wöchentlich|woechentlich|regelmäßig|regelmaessig|alle \d+ (?:minuten|stunden)/i, ["plane_dauerauftrag"]],
+  [/dauerauftrag|jeden (?:tag|morgen|abend|montag|dienstag|mittwoch|donnerstag|freitag)|werktags|täglich|taeglich|wöchentlich|woechentlich|regelmäßig|regelmaessig|alle \d+ (?:minuten|stunden)/i, ["plane_dauerauftrag", "schedule_goal"]],
   [/erinner|gedächtnis|gedaechtnis|wei[ßs]t.*(?:noch|mich)|wei[ßs].*über mich|vorliebe|damals|vorhin|wer bin ich|mein name/i, ["query_memory"]],
   [/tagebuch|rückblick|recap/i, ["write_diary"]],
   [/diagnos|störung|fehler/i, ["read_diagnostics"]],
@@ -125,10 +126,12 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
     names.delete("email_send");
     names.delete("send_sms");
     names.delete("plane_dauerauftrag");
+    names.delete("schedule_goal");
   }
   if (/\b(?:do not|don['’]t|never|without)\s+(?:schedule|scheduling|book|booking|arrange|planning|call)\b/i.test(text)) {
     names.delete("plane_rueckruf");
     names.delete("plane_dauerauftrag");
+    names.delete("schedule_goal");
   }
   if (/\b(?:do not|don['’]t|never|without)\s+cancel(?:ling|ing)?\b/i.test(text)) names.delete("storniere_rueckruf");
   if (/\b(?:do not|don['’]t|never|without)\s+(?:click|tap|type|fill|select|submit)\w*\b/i.test(text)) names.delete("browser_do");

@@ -39,8 +39,9 @@ async function fixture(viewport,fail=[],locale='de-DE'){
       else data=memories.filter(m=>!u.searchParams.get('search')||m.content.includes(u.searchParams.get('search')));
     }else if(/^\/api\/lukas\/memories\/\d+$/.test(path)){const i=memories.findIndex(m=>m.id===Number(path.split('/').at(-1)));if(method==='DELETE'&&i>=0)memories.splice(i,1);return route.fulfill({status:204});}
     else if(path==='/api/lukas/goals'){
-      if(method==='POST'){data={...req.postDataJSON(),id:++next,status:'active',progress:'',createdAt:stamp,updatedAt:stamp};goals.push(data);}else data=goals;
+      if(method==='POST'){data={...req.postDataJSON(),id:++next,status:'active',progress:'',createdAt:stamp,updatedAt:stamp,doneWhen:'',evidence:'',planText:null,nextRun:null,lastRun:null,running:false};goals.push(data);}else data=goals;
     }else if(/^\/api\/lukas\/goals\/\d+$/.test(path)){const i=goals.findIndex(g=>g.id===Number(path.split('/').at(-1)));if(method==='DELETE'){goals.splice(i,1);return route.fulfill({status:204});}data=Object.assign(goals[i],req.postDataJSON());}
+    else if(/^\/api\/lukas\/goals\/\d+\/reports$/.test(path)||['/api/lukas/agents','/api/lukas/groups'].includes(path))data=[];
     else if(path==='/api/lukas/diary')data=[{id:1,content:'Synthetic diary entry',mood:'focused',energy:'normal',createdAt:stamp}];
     else if(['/api/lukas/approvals','/api/lukas/proposals','/api/lukas/meldungen','/api/lukas/debug-log','/api/higgsfield/jobs','/api/anthropic/conversations'].includes(path))data=[];
     else if(path==='/api/lukas/skills')data=[];
@@ -91,6 +92,7 @@ const routes=[
   ['/chat','Gespräche','Conversations'],
   ['/memory','Gedächtnis','Memory'],
   ['/goals','Ziele','Goals'],
+  ['/agents','Agenten','Agents'],
   ['/diary','Tagebuch','Journal'],
   ['/studio','Studio','Studio'],
   ['/approvals','Freigaben','Approvals'],
@@ -593,7 +595,7 @@ try{
       await page.getByRole('heading',{name:'Settings',level:1}).waitFor();
       assert.equal(await company.inputValue(),'Gespräche & Ziele');
       assert.equal(await page.evaluate(()=>localStorage.getItem('lukas_sprache')),null);
-      await page.getByRole('button',{name:'Open menu'}).click();
+      await page.getByRole('button',{name:/^Tools/}).click();
       const menu=page.getByRole('dialog');
       await menu.getByRole('searchbox',{name:'Search sections'}).fill('walle');
       await menu.getByRole('link',{name:'Wallet'}).click();
@@ -644,15 +646,15 @@ try{
         await page.getByPlaceholder(label('Worum geht es?','What is it about?')).fill('AUDIT synthetic goal');
         await page.getByPlaceholder(label('Was genau ist das Ziel? Warum ist es wichtig?','What is the goal? Why does it matter?')).fill('Only fixture data');
         await page.getByRole('button',{name:label('Ziel setzen','Set goal'),exact:true}).click();
-        const heading=page.getByRole('heading',{name:'AUDIT synthetic goal'});
-        await heading.waitFor();
-        const card=page.locator('.card-soft').filter({has:heading});
+        const row=page.getByRole('button',{name:/^AUDIT synthetic goal/});
+        await row.click();
         const changed=page.waitForResponse(r=>r.url().includes('/goals/')&&r.request().method()!=='GET');
-        await card.getByRole('button',{name:label('Erledigt','Completed'),exact:true}).click();
+        await page.getByRole('button',{name:label('Als erreicht markieren','Mark as reached'),exact:true}).click();
         await changed;
         assert.ok(f.writes.some(w=>w.body?.status==='completed'));
         await page.getByRole('button',{name:label('Ziel „AUDIT synthetic goal“ löschen','Delete goal “AUDIT synthetic goal”')}).click();
-        await heading.waitFor({state:'hidden'});
+        await page.getByRole('button',{name:label('Wirklich löschen','Really delete'),exact:true}).click();
+        await row.waitFor({state:'hidden'});
         assert.deepEqual(f.errors,[]);
       }finally{await f.context.close();}
     });

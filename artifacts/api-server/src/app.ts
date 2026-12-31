@@ -3,6 +3,7 @@
 import { modelImport } from "./model-import";
 import { planJobs } from "./plan-jobs";
 import { shadowRelay } from "./shadow";
+import { freePot } from "./free-pot";
 import express, { type Express } from "express";
 import cors from "cors";
 import pinoHttp from "pino-http";
@@ -65,7 +66,7 @@ const jsonParser = express.json({
  * router — HACK of registration. If the global parser were to accept 30 MB here, any unregistered
  * person could employ the server with it.
  */
-const LARGER_BODY = /^\/api\/lukas\/(?:sicherung\/import|erinnerungen\/|firmenwissen\/import)/;
+const LARGER_BODY = /^\/api\/(?:free\/|lukas\/(?:sicherung\/import|erinnerungen\/|firmenwissen\/import))/;
 app.use((req, res, next) => (LARGER_BODY.test(req.path) ? next() : jsonParser(req, res, next)));
 app.use(express.urlencoded({ extended: false, verify: (req, _res, buf) => {
   (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
@@ -107,6 +108,8 @@ app.post(["/api/plan/start", "/api/plan/status", "/api/plan/submit", "/api/plan/
 const shadow = shadowRelay();
 app.post(["/api/shadow/claim", "/api/shadow/wait", "/api/shadow/plan"], shadow);
 app.post(["/api/shadow/start", "/api/shadow/status", "/api/shadow/send"], lukasAuth, shadow);
+// Free tokens of OpenAI, with a key and a token of their own. Nothing private goes through this door.
+app.use("/api", freePot(metricsPool));
 app.use("/api", lukasAuth, marketplace.owner, metrics.owner, router);
 
 // In deployment (railway, etc.), the API server also delivers the built dashboard (lukas-ui) — a

@@ -10,12 +10,24 @@ public struct LukasStatus: Codable, Equatable, Sendable {
     public var lastActive: Date?
     public var activeGoalsCount: Int
     public var memoriesCount: Int
+    /// The colour he wears, "#a9c4ff". nil: this server is older than the choice.
+    public var accent: String?
 }
 
 public struct Conversation: Codable, Equatable, Identifiable, Sendable {
     public var id: Int
     public var title: String
     public var createdAt: Date
+    /// When the newest message was written. An older server does not say it, nor the two marks.
+    public var updatedAt: Date?
+    /// Lukas is working in it.
+    public var running: Bool?
+    /// There is an answer nobody has looked at yet.
+    public var unread: Bool?
+
+    public var isRunning: Bool { running == true }
+    public var isUnread: Bool { unread == true && !isRunning }
+    public var lastDate: Date { updatedAt ?? createdAt }
 }
 
 /// One entry of the work history. "gedanke" is a thought, everything else a tool.
@@ -100,7 +112,7 @@ public enum ApprovalDecision: String, Sendable {
     case deny
 }
 
-public struct Notice: Codable, Equatable, Identifiable, Sendable {
+public struct Notice: Codable, Hashable, Identifiable, Sendable {
     public var id: Int
     public var betreff: String
     public var text: String
@@ -112,6 +124,8 @@ public struct Notice: Codable, Equatable, Identifiable, Sendable {
     public var erledigtAt: Date?
     public var veraltet: Bool?
     public var smsId: Int?
+    /// The numbers of a daily report. Older servers leave them out.
+    public var report: ReportFacts?
 
     public var isOpen: Bool { status == "offen" }
     /// Automatic reports and delivery warnings accept no reply, only "read".
@@ -127,6 +141,28 @@ public struct Notice: Codable, Equatable, Identifiable, Sendable {
                 && text.hasSuffix("Erzeugt aus der Datenbank, ohne Modell. Details im Dashboard.")
         }
         return false
+    }
+}
+
+/// What a daily report says, as numbers. The server reads them from the report it wrote.
+public struct ReportFacts: Codable, Hashable, Sendable {
+    public var day: String
+    /// Points a person should look at. 0 on a quiet day.
+    public var toCheck: Int
+    public var notes: [String]
+    public var actions: Int
+    public var approvals: Int
+    public var chats: Int
+    public var callsIn: Int
+    public var callsOut: Int
+    public var requests: Int
+    public var modelCalls: Int
+
+    /// Noon of that day, so no time zone moves it to the day before.
+    public var date: Date? {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
     }
 }
 
@@ -180,6 +216,8 @@ public struct FrontierCard: Codable, Equatable, Identifiable, Sendable {
     public var status: String
     public var bis: Date
     public var modell: String?
+    /// How much of the month it will probably take, in percent. Only with a subscription.
+    public var anteil: Int?
 
     public var isOpen: Bool { status == "offen" || status == "weiter" }
 }
@@ -210,11 +248,13 @@ public struct OutgoingMessage: Equatable, Sendable {
     public var notice: Int?
     public var language: String
     public var choice: ModelChoice
+    /// Written before the last answer was there. It cannot be the yes to anything in it.
+    public var hasWaited: Bool
     /// Names this turn, so that "stop" never hits a newer one.
     public var turn: UUID
 
-    public init(text: String, attachments: [Int] = [], approval: Int? = nil, notice: Int? = nil, language: String, choice: ModelChoice = ModelChoice(), turn: UUID = UUID()) {
-        self.text = text; self.attachments = attachments; self.approval = approval; self.notice = notice; self.language = language; self.choice = choice; self.turn = turn
+    public init(text: String, attachments: [Int] = [], approval: Int? = nil, notice: Int? = nil, language: String, choice: ModelChoice = ModelChoice(), hasWaited: Bool = false, turn: UUID = UUID()) {
+        self.text = text; self.attachments = attachments; self.approval = approval; self.notice = notice; self.language = language; self.choice = choice; self.hasWaited = hasWaited; self.turn = turn
     }
 }
 

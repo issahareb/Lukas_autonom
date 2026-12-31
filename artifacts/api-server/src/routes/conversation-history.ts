@@ -14,17 +14,45 @@ import { logger } from "../lib/logger";
 
 const router = Router();
 
+const MAX_ID = 2147483647;
+const idOf = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= MAX_ID ? value : undefined;
+
+/** The chats, the one with the newest message first. It also says where Lukas works and where an answer waits. */
 router.get("/anthropic/conversations", async (_req, res) => {
   try {
-    const [rows, first] = await Promise.all([
-      db.select().from(conversations).orderBy(desc(conversations.createdAt)),
+    const [rows, first, last] = await Promise.all([
+      db.select().from(conversations),
       db.selectDistinctOn([messages.conversationId], { id: messages.conversationId, content: sql<string>`left(${messages.content}, 400)` })
         .from(messages).where(eq(messages.role, "user")).orderBy(messages.conversationId, asc(messages.id)),
+      db.selectDistinctOn([messages.conversationId], { id: messages.conversationId, message: messages.id, role: messages.role, at: messages.createdAt })
+        .from(messages).orderBy(messages.conversationId, desc(messages.id)),
     ]);
-    const opening = new Map(first.map((m) => [m.id, m.content]));
-    res.json(rows.map((c) => ({ ...c, title: conversationTitle(c.title, opening.get(c.id)), createdAt: c.createdAt.toISOString() })));
+    const opening = new Map(first.map((m) => [m.id, m.content])), newest = new Map(last.map((m) => [m.id, m]));
+    res.json(rows.map(({ seen, ...c }) => {
+      const end = newest.get(c.id), running = runningTurns.has(c.id);
+      return {
+        ...c, title: conversationTitle(c.title, opening.get(c.id)), createdAt: c.createdAt.toISOString(), updatedAt: (end?.at ?? c.createdAt).toISOString(),
+        running, unread: !running && seen !== null && end?.role === "assistant" && end.message > seen,
+      };
+    }).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id - a.id));
   } catch {
     res.status(500).json({ error: "Failed to get conversations" });
+  }
+});
+
+/** Somebody has the chat in front of them. Without a number everything in it counts as looked at. */
+router.post("/anthropic/conversations/:id/seen", async (req, res) => {
+  try {
+    const id = idOf(Number(req.params.id)), upTo = req.body?.messageId;
+    if (!id || upTo !== undefined && !idOf(upTo)) return void res.status(400).json({ error: localizedCopy.idInvalid });
+    // Never beyond what is there, so that the next answer is still new. An older window takes nothing back.
+    const [row] = await db.update(conversations).set({
+      seen: sql`greatest(${conversations.seen}, least((SELECT coalesce(max(m.id), 0) FROM lukas_messages m WHERE m.conversation_id = ${id}), ${upTo ?? MAX_ID}::int))`,
+    }).where(eq(conversations.id, id)).returning({ id: conversations.id });
+    if (!row) return void res.status(404).json({ error: "Conversation not found" });
+    res.status(204).end();
+  } catch {
+    res.status(500).json({ error: "Failed to mark the conversation" });
   }
 });
 
@@ -32,8 +60,9 @@ router.post("/anthropic/conversations", async (req, res) => {
   try {
     const { title } = req.body;
     if (!title) return void res.status(400).json({ error: "title required" });
-    const [row] = await db.insert(conversations).values({ title }).returning();
-    res.status(201).json({ ...row, createdAt: row.createdAt.toISOString() });
+    const [row] = await db.insert(conversations).values({ title, seen: 0 }).returning();
+    const { seen: _seen, ...created } = row;
+    res.status(201).json({ ...created, createdAt: row.createdAt.toISOString() });
   } catch {
     res.status(500).json({ error: "Failed to create conversation" });
   }
@@ -51,8 +80,9 @@ router.get("/anthropic/conversations/:id", async (req, res) => {
       .orderBy(asc(messages.createdAt));
     const since = runningTurns.get(id);
     const subjects = await noticeSubjects([...new Set(msgs.flatMap((m) => m.noticeId ?? []))]);
+    const { seen: _seen, ...rest } = conv;
     res.json({
-      ...conv,
+      ...rest,
       title: conversationTitle(conv.title, msgs.find((m) => m.role === "user")?.content),
       createdAt: conv.createdAt.toISOString(),
       messages: msgs.map((m) => ({ ...m, createdAt: m.createdAt.toISOString(),

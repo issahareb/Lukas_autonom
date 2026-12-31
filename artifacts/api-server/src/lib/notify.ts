@@ -7,6 +7,7 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { NoticeUnavailable, ordinaryNotice } from "./notification-policy";
 import { logger } from "./logger";
 import { normalizeSubject, noticeIsStale } from "./notification-status";
+import { isQuietReport } from "./report-facts";
 
 /*
  * What Lukas needs from Operator. In autonomous running, he works alone. If he needs something that
@@ -142,9 +143,11 @@ export async function pendingNoticePage(limit = 5, now = Date.now()) {
     .from(notifications)
     .where(eq(notifications.status, "offen"))
     .orderBy(desc(notifications.dringend), asc(notifications.createdAt));
-  const items = rows.sort((a, b) => Number(noticeIsStale(a, now)) - Number(noticeIsStale(b, now)) ||
+  // Nothing waits in a quiet daily report. It lies in the inbox, but does not call.
+  const waiting = rows.filter(row => !isQuietReport(row));
+  const items = waiting.sort((a, b) => Number(noticeIsStale(a, now)) - Number(noticeIsStale(b, now)) ||
     Number(b.dringend) - Number(a.dringend) || a.createdAt.getTime() - b.createdAt.getTime()).slice(0, limit);
-  return { items, total: rows.length };
+  return { items, total: waiting.length };
 }
 
 export async function confirmNotice(id: number): Promise<Notice> {

@@ -72,6 +72,7 @@ try {
     page.setDefaultTimeout(15000);
     page.on("pageerror", (error) => pageErrors.push(error.message));
     let newContact;
+    const researched = [], outside = [];
     await page.route("**/api/**", async (route) => {
       const path = new URL(route.request().url()).pathname;
       const method = route.request().method();
@@ -105,6 +106,8 @@ try {
       else if (path === "/api/lukas/sms") body = { bereit: false, sms: [] };
       else if (path === "/api/lukas/notstopp") body = { aktiv: false, grund: "", geaendertAt: null, startsperre: null };
       else if (path === "/api/lukas/aktionen") body = [];
+      else if (path === "/api/lukas/google" && method === "GET") body = { open: true, research: true };
+      else if (path === "/api/lukas/google") { researched.push(route.request().postDataJSON()); body = { text: "Der Beispielpark öffnet täglich um neun Uhr.", sources: [{ title: "beispielpark.example", url: "https://beispielpark.example/zeiten" }], searched: true, suggestions: '<script>parent.document.title="fremd"</script><a href="https://www.google.com/search?q=park">Park Öffnungszeiten</a>' }; }
       else if (path === "/api/lukas/wartet") body = { freigaben: [], meldungen: [], gesamt: { freigaben: 0, meldungen: 0 } };
       else if (path === "/api/anthropic/conversations" && method === "GET") body = conversations;
       else if (path === "/api/anthropic/conversations" && method === "POST") body = { id: 3, title: "Neues Gespräch", createdAt: now, updatedAt: now };
@@ -116,7 +119,7 @@ try {
       else { unexpected.push(method + " " + path); body = {}; }
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     });
-    await page.route(url => new URL(url).origin !== origin, route => route.abort());
+    await context.route(url => new URL(url).origin !== origin, route => { outside.push(route.request().url()); return route.abort(); });
     await page.goto(origin);
     await page.getByText(status.obsession, { exact: true }).waitFor();
     await page.evaluate(() => document.fonts.ready);
@@ -179,16 +182,17 @@ try {
     assert.equal(sent, 0, "Choosing a file sends nothing");
     await noOverflow(page, "Draft with a picture " + name);
     assert.equal(await page.getByRole("textbox", { name: "Nachricht an Lukas" }).inputValue(), "Ein Gedanke vom Dashboard", "Attachment-entry draft survives the route change");
-    if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
-    const phone = width < 768;
+    const phone = width < 768, panel = page.getByRole("dialog", { name: "Gespräche" });
     if (phone) {
+      await page.getByRole("button", { name: "Gespräche", exact: true }).click();
       await page.getByRole("searchbox", { name: "Gespräche suchen" }).waitFor();
-      assert.equal(await page.locator(".chat-new-button").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the ink button, not legacy mint");
+      assert.equal(await page.locator(".chats-neu").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(29, 30, 27)", "New chat uses the ink button, not legacy mint");
       await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("STUDIO");
       assert.equal(await page.locator(".chat-conversation-select").count(), 1, "Search should narrow the conversation list");
       const select = page.locator(".chat-conversation-select").filter({ hasText: "Ideen für das Studio" });
       await select.focus();
       await page.keyboard.press("Enter");
+      await panel.waitFor({ state: "hidden" });
     } else {
       // One sidebar: the conversations stand there on every page, and ⌘K searches them.
       assert.equal(await page.locator(".app-sidebar .chat-conversation-select").count(), conversations.length, "The sidebar lists the conversations");
@@ -227,12 +231,12 @@ try {
       const canvas = await page.locator(".chat-scroll").boundingBox();
       assert.ok(canvas.height > height * .58, "At least 58% of the viewport belongs to conversation, even with the navigation");
       assert.equal(await page.locator(".chat-composer").getByRole("button", { name: "Sprachchat starten" }).count(), 1);
-      await page.getByRole("button", { name: "Menü öffnen" }).click();
+      await page.getByRole("button", { name: "Werkzeuge" }).click();
       await page.getByRole("dialog").waitFor();
       if (name === "mobil") await screenshot(page, "chat-menue-mobil");
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").waitFor({ state: "hidden" });
-      await page.getByRole("button", { name: "Menü öffnen" }).and(page.locator(":focus")).waitFor();
+      await page.getByRole("button", { name: "Werkzeuge" }).and(page.locator(":focus")).waitFor();
       await page.evaluate(() => {
         Object.defineProperty(window.visualViewport, "offsetTop", { configurable:true, get:()=>64 });
         window.visualViewport.dispatchEvent(new Event("scroll"));
@@ -248,29 +252,60 @@ try {
       assert.ok(shortComposer.y + shortComposer.height <= 430, "Composer stays visible in a keyboard-sized viewport");
       await page.setViewportSize({ width, height });
     }
+    // Searching with Google: only the text the person sees leaves, and only after a tap.
+    await input.fill("Wann öffnet der Beispielpark?");
+    await page.getByTestId("button-attach").click();
+    await page.getByRole("button", { name: /^Mit Google suchen/ }).click();
+    const google = page.getByRole("dialog", { name: "Mit Google suchen" }), text = google.getByRole("textbox", { name: "Suchtext" });
+    assert.equal(await text.inputValue(), "Wann öffnet der Beispielpark?");
+    await text.fill("Passwort: hund123");
+    await google.getByRole("alert").getByText(/Passwort oder Schlüssel/).waitFor();
+    assert.equal(await google.getByRole("button", { name: "In Google öffnen" }).isDisabled(), true, "A password does not go to Google");
+    await text.fill("Beispielpark Öffnungszeiten");
+    const way = google.getByRole("link", { name: "In Google öffnen" });
+    assert.deepEqual([await way.getAttribute("href"), await way.getAttribute("rel"), await way.getAttribute("target")], ["https://www.google.com/search?q=Beispielpark+%C3%96ffnungszeiten", "noopener noreferrer", "_blank"]);
+    assert.equal(researched.length + outside.filter(url => !new URL(url).hostname.startsWith("fonts.")).length, 0, "Nothing goes out before a tap");
+    if (name === "mobil") await screenshot(page, "google-" + name);
+    await google.getByRole("button", { name: "Mit Google recherchieren" }).click();
+    await google.getByRole("link", { name: "beispielpark.example" }).waitFor();
+    assert.deepEqual(researched, [{ frage: "Beispielpark Öffnungszeiten", sprache: "de" }]);
+    await noOverflow(page, "Google " + name);
+    const pane = await google.boundingBox();
+    assert.ok(pane.x >= 0 && pane.x + pane.width <= width && pane.y >= 0 && pane.y + pane.height <= height, "The window fits the screen");
+    for (const button of await google.locator(".google-knoepfe > *").all()) assert.ok((await button.boundingBox()).height >= 44, "Can be tapped");
+    if (name === "desktop" || name === "mobil") await screenshot(page, "google-antwort-" + name);
+    assert.notEqual(await page.title(), "fremd", "Google's piece of a page runs nothing");
+    await page.keyboard.press("Escape");
+    await google.waitFor({ state: "hidden" });
+    assert.equal(await page.getByText("Der Beispielpark öffnet täglich um neun Uhr.").count(), 0, "The answer does not enter the conversation");
+    assert.equal(sent, 0, "Lukas gets nothing");
     await input.fill("");
     if (name === "desktop" || name === "mobil") await screenshot(page, "chat-" + name);
     assert.equal(await page.getByRole("button", { name: "Nachricht kopieren", exact: true }).count(), messages.length);
     const reduced = await page.locator(".chat-main").evaluate(el => getComputedStyle(el).animationName);
     if (name !== "desktop") assert.equal(reduced, "none", "Reduced motion must disable chat transitions");
-    if (width < 768) await page.getByRole("button", { name: "Zurück zur Liste" }).click();
-    if (phone) await page.getByRole("searchbox", { name: "Gespräche suchen" }).fill("");
+    if (phone) {
+      await page.getByRole("button", { name: "Gespräche", exact: true }).click();
+      await panel.waitFor();
+      assert.equal(await page.locator(".chats-blatt .chat-conversation-select").count(), conversations.length, "The search starts empty again");
+    }
     if (name === "desktop" || name === "mobil") await screenshot(page, "chat-liste-" + name);
     if (phone) {
-      const talk = await page.locator(".chat-list-voice").boundingBox();
-      assert.ok(talk.y + talk.height <= (await page.locator(".app-tabbar-glas").boundingBox()).y, "Talking from the list is not covered by the bar");
+      await noOverflow(page, "Conversations " + name);
+      const foot = await page.locator(".chats-fuss").boundingBox();
+      assert.ok(foot.x >= 0 && foot.x + foot.width <= width && foot.y + foot.height <= height, "The settings stay in sight below the list");
     }
-    await page.locator(phone ? ".chat-liste" : ".app-sidebar").getByRole("button", { name: "Neuer Chat", exact: true }).click();
+    await page.locator(phone ? ".chats-blatt" : ".app-sidebar").getByRole("button", { name: "Neuer Chat", exact: true }).click();
     await page.getByRole("heading", { name: "Was hast du vor?" }).waitFor();
     await page.getByRole("button", { name: "Was ist heute wichtig?", exact: false }).click();
-    // On a phone a new chat is a conversation already; on a wide screen it begins with the large bar of the start page.
-    const draft = page.getByRole("textbox", { name: phone ? "Nachricht an Lukas" : "Frage an Lukas" });
+    // A new chat begins with the large bar of the start page.
+    const draft = page.getByRole("textbox", { name: "Frage an Lukas" });
     assert.equal(await draft.inputValue(), "Was ist heute wichtig?");
     assert.equal(sent, 0, "A suggestion must only fill the draft");
-    if (!phone) await draft.fill("");
-    const speak = page.getByRole("button", { name: phone ? "Sprachchat starten" : "Mit Lukas sprechen", exact: true });
+    await draft.fill("");
+    const speak = page.getByRole("button", { name: "Mit Lukas sprechen", exact: true });
     await speak.click();
-    const problem = page.locator(phone ? ".chat-composer .chat-voice-status" : ".home-voice-error");
+    const problem = page.locator(".home-voice-error");
     await problem.waitFor();
     assert.ok((await problem.innerText()).length > 0, "Voice permission errors remain visible next to the composer");
     assert.equal(await speak.count(), 1, "Voice can be retried after denied permission");
@@ -325,7 +360,7 @@ try {
     await page.getByText("file_read", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Erlauben", exact: true }).count(), 0);
     if (width < 768) {
-      await page.getByRole("button", { name: "Menü öffnen" }).click();
+      await page.getByRole("button", { name: "Werkzeuge" }).click();
       await page.getByRole("searchbox", { name: "Bereiche suchen" }).fill("Verbindungen");
       await page.getByRole("dialog").getByRole("link", { name: "Verbindungen", exact: true }).click();
       await page.getByRole("heading", { name: "Verbindungen", exact: true }).waitFor();

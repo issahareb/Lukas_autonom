@@ -39,6 +39,13 @@ public enum ToolLabels {
         return service.map { "\($0.service) · \(text)" } ?? text
     }
 
+    /// A sentence of the server with the names of his tools in words: “browser_do failed” becomes “Work in the browser failed”.
+    public static func readable(_ text: String, language: String) -> String {
+        text.replacing(#/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/#) { hit in
+            entry(String(hit.output)) == nil ? String(hit.output) : language == "de" ? "„\(label(String(hit.output), .request, language: language))“" : "“\(label(String(hit.output), .request, language: language))”"
+        }
+    }
+
     /// Name of an SF Symbol.
     public static func symbol(_ tool: String) -> String {
         switch entry(connected(tool)?.name ?? tool)?.icon {
