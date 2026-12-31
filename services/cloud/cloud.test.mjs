@@ -3287,6 +3287,23 @@ test("portfolio: a cross-worker hold cannot spend the same room twice or bypass 
     assert.equal(last.limited,true);
     assert.equal(await take({closing:true,micros:1}),undefined);
     assert.ok(await take({free:true,micros:1}));
+    // Two separate account locks cannot serialize these holds. Only the portfolio
+    // lock protects the 1.7M remaining after 5.5M of actual paid usage.
+    await second.settle(2500000);
+    await last.settle(0);
+    const guests=[randomUUID(),randomUUID()], grants=new Map();
+    for(const id of guests) {
+      const email=id+"@example.org";
+      grants.set(email,"pro");
+      await ledger.query("INSERT INTO accounts(id) VALUES($1)",[id]);
+      await ledger.query("INSERT INTO identities(provider,subject,account_id) VALUES('email',$1,$2)",[email,id]);
+    }
+    const reserve=id=>m.hold(ledger,id,grants,1,{model:"fixed",pot:"instant",micros:1000000});
+    const race=await Promise.all(guests.map(reserve));
+    assert.equal(race.filter(Boolean).length,1,"grants cannot grow the portfolio or double-spend it");
+    await race.find(Boolean).settle(0);
+    assert.ok(await reserve(guests[race.findIndex(r=>!r)]),"either account fits alone");
+    assert.equal(await take({micros:1000000}),undefined);
     process.env.LUKAS_POOL_MODE="shadow";
     assert.ok(await take({micros:1}));
   } finally {
@@ -3295,6 +3312,61 @@ test("portfolio: a cross-worker hold cannot spend the same room twice or bypass 
     await ledger?.end();
     await client.query("DROP DATABASE "+name);
   }
+});
+
+test("community: referral codes survive invalid claims but only one account can redeem each code",async()=>{
+  const owner=await signIn("single-use-owner@example.org");
+  const users=await Promise.all(["a","b"].map(key=>signIn("single-use-"+key+"@example.org")));
+  const path=learnPath+"/recommend", status=async user=>(await user.get(path)).data;
+  const issue=async()=>{
+    assert.equal((await owner.ask("POST",path,{action:"issue"})).status,204);
+    return (await status(owner)).code;
+  };
+  const claim=(user,code)=>user.ask("POST",path,{action:"accept",code});
+  const code=await issue();
+  assert.equal((await claim(owner,code)).status,409);
+  const claims=await Promise.all(users.map(user=>claim(user,code)));
+  assert.deepEqual(claims.map(r=>r.status).sort(),[204,409]);
+  assert.equal((await status(owner)).code,undefined);
+  const other=users[claims.findIndex(r=>r.status===409)];
+  assert.equal((await claim(other,code)).status,409);
+  const revoked=await issue();
+  assert.equal((await owner.ask("POST",path,{action:"revoke"})).status,204);
+  assert.equal((await claim(other,revoked)).status,409);
+  const next=await issue();
+  assert.equal((await claim(users[claims.findIndex(r=>r.status===204)],next)).status,409);
+  assert.equal((await claim(other,next)).status,204);
+});
+
+test("community: verified owners see aggregate outcomes without personal records",async()=>{
+  const owner=await signIn([...config.owners][0]);
+  const result=await owner.get(learnPath+"/owner/outcomes");
+  assert.equal(result.status,200);
+  assert.deepEqual(result.data.pool,{mode:"off"});
+  const cohort=result.data.cohort;
+  assert.ok(cohort.accounts>=1);
+  assert.deepEqual(Object.keys(cohort).sort(),["accounts","converted","d1","d30","d7","eligible","n1","n30","n7"]);
+  for(const n of Object.values(cohort)) assert.ok(Number.isInteger(n) && n>=0 && n<=cohort.accounts);
+  assert.ok(cohort.converted<=cohort.eligible);
+  for (const day of [1,7,30]) assert.ok(cohort["d"+day]<=cohort["n"+day]);
+});
+
+test("community: signed test receipts exclude trials and restores, and refunds stop rewards",async()=>{
+  const creator=await signIn("rewards-owner@example.org"), user=await signIn("rewards-buyer@example.org");
+  const path=learnPath+"/recommend", status=async who=>(await who.get(path)).data;
+  assert.equal((await creator.ask("POST",path,{action:"issue"})).status,204);
+  const code=(await status(creator)).code;
+  assert.equal((await user.ask("POST",path,{action:"accept",code})).status,204);
+  const originalPurchaseDate=Date.now();
+  const purchase=async (fields,count)=>{
+    assert.equal((await buy(user,{price:9900,originalPurchaseDate,...fields})).status,200);
+    for(const who of [creator,user]) assert.equal((await status(who)).active,count);
+  };
+  await purchase({originalTransactionId:String(numbers++),price:0},0);
+  await purchase({originalTransactionId:String(numbers++),originalPurchaseDate:originalPurchaseDate-DAY},0);
+  const originalTransactionId=String(numbers++);
+  await purchase({originalTransactionId},1);
+  await purchase({originalTransactionId,revocationDate:Date.now()},0);
 });
 
 test("community: only production revenue activates both bonuses and refunds remove them",async()=>{

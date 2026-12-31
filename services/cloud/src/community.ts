@@ -111,7 +111,11 @@ export function communityRoutes(app:Express,pool:pg.Pool,who:(req:Request)=>stri
         AND NOT EXISTS(SELECT FROM purchases WHERE account_id=a.id AND environment='Production')
         AND (SELECT count(*) FROM recommendations WHERE inviter=b.id AND accepted_at>now()-interval '30 days')<20
         ON CONFLICT DO NOTHING`,[a,c.owner_id]);
-      return !!r.rowCount;
+      if (!r.rowCount) return false;
+      // Consume the locked code in the same transaction. An ineligible caller
+      // must not burn it, and another claimant must never see it after commit.
+      await db.query("DELETE FROM referral_codes WHERE owner_id=$1 AND code=$2",[c.owner_id,code]);
+      return true;
     });
     res.sendStatus(added?204:409);
   });
