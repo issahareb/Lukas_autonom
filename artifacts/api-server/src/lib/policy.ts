@@ -4,7 +4,7 @@ import { profileBlocks, sensitiveProfile } from "./sensitive-profile";
 import { walletRpc, type WalletGrant } from "./wallet-rpc";
 import { toolEnabled, moduleEnabled } from "./modules";
 import { libPolicyMessages as localizedCopy } from "../locales/de";
-import { WALLET_TENANT, needsWalletStamp, walletStamp } from "./wallet-scope";
+import { WALLET_TENANT, needsWalletStamp, walletStamp, walletPlanDigest } from "./wallet-scope";
 import { APPROVAL_REVISION } from "./approval-revision";
 import crypto from "node:crypto";
 import { classifyOutboundData } from "../../../../lib/lukas-core/src/agent/outbound-data.mjs";
@@ -528,13 +528,14 @@ export async function checkPolicy(
   const scope = durableSourceScope(conversationId, progressKey) ?? sourceCacheKey(conversationId);
   // Bind the entire tenant snapshot. Even a changed implicit default (one address)
   // must invalidate consent. No secrets are read to construct a review.
+  const walletPlan = isolatedWallet ? walletPlanDigest(WALLET_TENANT,tool==="browser_do" ? "operate" : "tool",input) : undefined;
   const walletVersion = isolatedWallet ? await walletRpc({op:"stamp"}) : needsWalletStamp(tool, input) ? walletStamp((await db.execute<{id:number; revision:string}>(
     sql`SELECT id, revision FROM lukas_wallet WHERE tenant_id = ${WALLET_TENANT}`
   )).rows) : undefined;
   const hash = contract ? orderReviewHash(tool, scope, argumentsPreview) : hashArguments(tool, {
     scope,
     // Previously issued one-off approvals may have shown only a prefix.
-    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: executed(tool, input), ...(walletVersion ? {walletVersion} : {}),
+    previewVersion: 2, policyRevision: APPROVAL_REVISION, afterSource, tier, plan: executed(tool, input), ...(walletVersion ? {walletVersion} : {}), ...(walletPlan ? {walletPlan} : {}),
     ...(voiceAction ? {voiceScope: voice!.scope} : {}),
     ...(connector ? {connectorScope:connector.scope} : {}),
   });
@@ -651,7 +652,8 @@ export async function checkPolicy(
 
   if (redeemed) {
     logger.info({ tool, approvalId: redeemed.id }, "Approval revoked");
-    if (isolatedWallet && walletVersion) return {allow:true,walletVersion,walletGrant:{
+    if (isolatedWallet && walletVersion && walletPlan) return {allow:true,walletVersion,walletGrant:{
+      plan:walletPlan,
       id:redeemed.id,version:walletVersion,until:Math.min(redeemed.expiresAt.getTime(),Date.now()+30000)
     }};
     return walletVersion ? { allow: true, walletVersion } : { allow: true };

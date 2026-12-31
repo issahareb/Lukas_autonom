@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from "node:test";
 import assert from "node:assert/strict";
+import { walletPlanDigest } from "../artifacts/api-server/src/lib/wallet-scope.ts";
 import { dispatch } from "../services/wallet/protocol.ts";
 import { profileBlocks } from "../artifacts/api-server/src/lib/sensitive-profile.ts";
 const version="a".repeat(64), tenant="acme", now=1000;
-const grant={version,id:1,until:now+30000};
 const input={sitzung:"example",schritte:[{art:"tippe",text:"{{PASSWORT}}"}]};
+const grant={version,id:1,until:now+30000,plan:walletPlanDigest(tenant,"operate",input)};
 const request={op:"operate",tenant,input,grant};
 function fixture(){
   const claimed=new Set(), calls=[];
@@ -35,7 +36,7 @@ test("refuse unrelated, malformed, expired or changed approvals before dispatch"
   const {send,calls,claimed}=fixture();
   for(const patch of [{tenant:"other"},{op:"reveal"},{grant:undefined},{token:"x"},
     ...[{id:0},{until:now},{until:now-1},{until:now+30001},{version:"b".repeat(64)},{version:"!"}].map(changes=>({grant:{...grant,...changes}})),
-    ...[{}, {schritte:[]},{schritte:Array(101).fill({})},...["tresor","zugang","schutz","publicRead"].map(k=>({...input,[k]:false}))].map(input=>({input}))])
+    ...[{}, {schritte:[]},{schritte:Array(101).fill({})},...["tresor","zugang","schutz","publicRead"].map(k=>({...input,[k]:true}))].map(input=>({input,grant:{...grant,plan:walletPlanDigest(tenant,"operate",input)}}))])
     await assert.rejects(send({...request,...patch}));
   assert.equal(claimed.size,0);assert.deepEqual(calls,[]);
 });
@@ -57,7 +58,24 @@ test("narrow tool vocabulary, no admin operations",async()=>{
   const input={aktion:"benutzername"};
   await assert.rejects(send({...tool,input}));
   await assert.rejects(send({...tool,input:{aktion:"zeigen"},grant}));
-  assert.equal(await send({...tool,input,grant}),"metadata");
+  assert.equal(await send({...tool,input,grant:{...grant,plan:walletPlanDigest(tenant,"tool",input)}}),"metadata");
   assert.deepEqual(calls.at(-1),[input,7,false,version]);
   await assert.rejects(send(request),/consumed/);
+});
+
+test("bind tenant, operation, session, card, amount, domain and ordered steps",async()=>{
+  const {send,claimed}=fixture();
+  const order={karte:7,haendler:"shop.example",betrag:12.50,waehrung:"EUR"};
+  const body={...input,zahlung:order,schritte:[{art:"oeffne",url:"https://shop.example/"},...input.schritte]};
+  const plan=walletPlanDigest(tenant,"operate",body);
+  const ticket={...grant,plan};
+  assert.equal(walletPlanDigest(tenant,"operate",{zahlung:order,...input,schritte:body.schritte}),plan);
+  assert.notEqual(walletPlanDigest("other","operate",body),plan);
+  assert.notEqual(walletPlanDigest(tenant,"tool",body),plan);
+  for(const patch of [{sitzung:"other"},{schritte:[...body.schritte].reverse()},
+    ...[{karte:8},{haendler:"other.example"},{betrag:12.51},{waehrung:"USD"}].map(o=>({zahlung:{...order,...o}}))])
+    await assert.rejects(send({...request,input:{...body,...patch},grant:ticket}),/unavailable/);
+  assert.equal(claimed.size,0);
+  await send({...request,input:body,grant:ticket});
+  assert.equal(claimed.size,1);
 });

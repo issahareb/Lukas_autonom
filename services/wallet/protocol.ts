@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { walletPlanDigest } from "../../artifacts/api-server/src/lib/wallet-scope";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { completedBrowserPlan } from "../../artifacts/api-server/src/lib/browser-receipt";
 import type { OperationResult, Step } from "../../artifacts/api-server/src/lib/browser";
 const grant = z.strictObject({
+  plan:z.string().regex(/^[a-f0-9]{64}$/),
   id:z.number().int().positive(), until:z.number().int().positive(), version:z.string().regex(/^[a-f0-9]{64}$/),
 });
 const tenant=z.string().min(1).max(63);
@@ -30,10 +32,10 @@ export async function dispatch(raw:unknown, backend:Backend, now=Date.now()):Pro
   }
   if(msg.op==="tool" && msg.input.aktion!=="benutzername") throw Error("Invalid tool");
   const ticket=msg.grant;
-  if(!ticket || ticket.until<=now || ticket.until>now+30000 || ticket.version!==await backend.stamp())
+  if(!ticket || ticket.plan!==walletPlanDigest(msg.tenant,msg.op,msg.input) || ticket.until<=now || ticket.until>now+30000 || ticket.version!==await backend.stamp())
     throw Error("Approval unavailable");
   if(msg.op==="operate" && (!Array.isArray(msg.input.schritte) || msg.input.schritte.length===0 ||
-      msg.input.schritte.length>100 || ["tresor","zugang","schutz","publicRead"].some(k=>k in msg.input))) throw Error("Invalid plan");
+      msg.input.schritte.length>100 || (msg.input.publicRead!==undefined && msg.input.publicRead!==false) || ["tresor","zugang","schutz"].some(k=>k in msg.input))) throw Error("Invalid plan");
   const digest=createHash("sha256").update(JSON.stringify(msg)).digest("hex");
   // Persist before opening values. A timeout, crash or transport failure never restores authority.
   if(!await backend.claim(ticket.id,digest,ticket.until)) throw Error("Approval consumed");

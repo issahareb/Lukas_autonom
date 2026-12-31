@@ -2,7 +2,7 @@
 import { request } from "node:http";
 import { WALLET_TENANT } from "./wallet-scope";
 
-export type WalletGrant = {id:number; until:number; version:string};
+export type WalletGrant = {id:number; until:number; version:string; plan:string};
 export type WalletCommand =
   | {op:"stamp"}
   | {op:"tool"; input:Record<string,unknown>; conversation?:number; telephone:boolean; grant?:WalletGrant}

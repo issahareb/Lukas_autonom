@@ -5,6 +5,7 @@
   },
   "coverageAnalysis": "off",
   "mutate": [
+    "artifacts/api-server/src/lib/wallet-scope.ts",
     "services/wallet/protocol.ts",
     "services/wallet/worker.ts",
     "services/wallet/migrate.mts",
