@@ -17,6 +17,7 @@ struct WelcomeStage: View {
     private enum Space: Hashable, Sendable { case stage }
     @State private var presentsTimings = false
     @State private var choicesHeight: CGFloat = 330
+    @State private var landingFrame: CGRect?
     @State private var bubblesOut = false
     @State private var wave = 0
     /// While the buttons are still sliding in, a tap would hit whatever happens to pass under the finger.
@@ -56,6 +57,13 @@ struct WelcomeStage: View {
                         .opacity(scene == .choices ? 1 : 0)
                         .allowsHitTesting(scene == .choices && isAtRest)
                         .accessibilityHidden(scene != .choices)
+                }
+                if app.service == nil && scene == .choices {
+                    LaterButton()
+                        .padding(.top, floor.top + 6).padding(.trailing, floor.trailing + 16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .allowsHitTesting(isAtRest)
+                        .zIndex(2)
                 }
                 // A tap skips the greeting. On the whole stage it would turn every decoration into a nameless button for VoiceOver.
                 if scene == .hello { Color.clear.contentShape(.rect).onTapGesture { show(.choices) }.accessibilityHidden(true) }
@@ -97,12 +105,13 @@ struct WelcomeStage: View {
         if next == .hello { probe.mark(.wake) }
         if next == .choices { probe.mark(.choices) }
         let motion: Animation = still ? .easeInOut(duration: 0.3)
-            : next == .landing ? .spring(duration: 0.85, bounce: 0.12) : .easeInOut(duration: 0.65)
+            : next == .landing ? .smooth(duration: 0.68) : .easeInOut(duration: 0.65)
         withAnimation(motion, completionCriteria: .removed) {
             scene = next
         } completion: {
-            isAtRest = scene == next
             guard scene == next else { return }
+            isAtRest = true
+            if next == .landing, !isOutside { landed() }
             if next == .hello { probe.mark(.greeting) }
             if next == .choices { probe.mark(.settled) }
         }
@@ -132,13 +141,17 @@ struct WelcomeStage: View {
     private func arrive() async {
         guard !still else { landed(); return }
         show(.arriving)
-        try? await Task.sleep(for: .seconds(0.45))
-        wave += 1
-        try? await Task.sleep(for: .seconds(0.95))
-        guard app.service != nil else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(450))
+            guard !isOutside else { return }
+            wave += 1
+            try await Task.sleep(for: .milliseconds(950))
+        } catch { return }
+        guard !Task.isCancelled, !isOutside else { return }
+        // Capture one destination for both layers. The chat can still be laying
+        // out cards or moving its keyboard while the handoff is in flight.
+        landingFrame = app.portraitFrame
         show(.landing)
-        try? await Task.sleep(for: .seconds(0.95))
-        landed()
     }
 
     private var expression: FaceExpression {
@@ -166,7 +179,7 @@ struct WelcomeStage: View {
             return (CGPoint(x: size.width / 2, y: edges.top + room * 0.5), min(room * 0.94, 190), true)
         case .arriving: return (CGPoint(x: size.width / 2, y: size.height * 0.4), large, true)
         case .landing:
-            guard let place = app.portraitFrame else { return (CGPoint(x: size.width / 2, y: size.height * 0.34), 60, false) }
+            guard let place = landingFrame else { return (CGPoint(x: size.width / 2, y: size.height * 0.34), 60, false) }
             // The head stands in its circle like in Portrait.
             return (CGPoint(x: place.midX, y: place.midY + place.width * 0.04), place.width * 0.72, true)
         }
@@ -183,11 +196,18 @@ struct WelcomeStage: View {
         case .asleep, .hello, .arriving: (whole, 60)
         case .choices: (CGRect(x: 0, y: -80, width: size.width, height: max(200, size.height - choicesHeight) + 80), 44)
         case .watching: (CGRect(x: 0, y: -80, width: size.width, height: Self.watching(size.height) + 140), 44)
-        case .landing: (app.portraitFrame ?? CGRect(x: size.width / 2 - 1, y: size.height * 0.34, width: 2, height: 2), (app.portraitFrame?.width ?? 2) / 2)
+        case .landing: (landingFrame ?? CGRect(x: size.width / 2 - 1, y: size.height * 0.34, width: 2, height: 2), (landingFrame?.width ?? 2) / 2)
         }
-        return LivingLight(isCalm: scene == .landing)
-            .clipShape(.rect(cornerRadius: radius, style: .continuous))
-            .frame(width: area.width, height: area.height).position(x: area.midX, y: area.midY)
+        // Keep the expensive mesh at one resolution while the mask shrinks.
+        return LivingLight(isCalm: scene == .landing, paused: scene == .arriving || scene == .landing)
+            .frame(width: whole.width, height: whole.height)
+            .mask {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .frame(width: area.width, height: area.height)
+                    .position(x: area.midX - whole.minX, y: area.midY - whole.minY)
+            }
+            .position(x: whole.midX, y: whole.midY)
+            .allowsHitTesting(false)
     }
 
     // MARK: Words
@@ -228,7 +248,7 @@ struct WelcomeStage: View {
                 .multilineTextAlignment(.center).padding(.top, 6).minimumScaleFactor(0.7)
             Wishes().padding(.top, 6)
         }
-        .padding(.horizontal, 30).padding(.top, edges.top + 14).padding(.bottom, 26)
+        .padding(.horizontal, 30).padding(.top, edges.top + 54).padding(.bottom, 26)
         .frame(width: size.width, height: max(200, size.height - choicesHeight))
     }
 
@@ -249,7 +269,6 @@ struct WelcomeStage: View {
     private var choices: some View {
         VStack(spacing: 10) {
             if AppState.hosted != nil { SignInChoices() }
-            LaterButton()
             if app.offer?.signIn.invite == true {
                 Button { app.signIn = .init(step: .invite) } label: { small(t("I have an invitation", "Ich habe eine Einladung")) }
                     .buttonStyle(.plain).foregroundStyle(.glowText).accessibilityIdentifier("invitation")
@@ -301,6 +320,7 @@ private struct Wishes: View {
 /// His light, wandering slowly.
 private struct LivingLight: View {
     let isCalm: Bool
+    let paused: Bool
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -308,7 +328,7 @@ private struct LivingLight: View {
             #if targetEnvironment(simulator)
             mesh(0)
             #else
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: isCalm || still)) { mesh($0.date.timeIntervalSinceReferenceDate) }
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: paused || still)) { mesh($0.date.timeIntervalSinceReferenceDate) }
             #endif
         } else { Color.stage }
     }

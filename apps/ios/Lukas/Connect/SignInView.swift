@@ -157,14 +157,17 @@ struct LaterButton: View {
             Button { goOn() } label: {
                 HStack(spacing: 8) {
                     if isBusy { ProgressView() }
-                    Text(t("Not now, just look around", "Erst mal ohne Anmeldung"))
+                    Text(t("Without signing in", "Ohne Anmeldung")).lineLimit(1).minimumScaleFactor(0.8)
                 }
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.muted)
-                .padding(.horizontal, 20).frame(minHeight: 44).background(Color.sunken, in: .capsule).contentShape(.capsule)
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.ink)
+                .padding(.horizontal, 15).frame(minHeight: 44).background(.regularMaterial, in: .capsule).contentShape(.capsule)
             }
             .buttonStyle(.plain).disabled(isBusy)
             .accessibilityIdentifier(app.takesGuests ? "guest" : "demo")
-            if let problem { ProblemNote(text: problem, action: (t("Just look around", "Nur umsehen"), { app.startDemo() })) }
+            .alert(t("Guest access", "Gastzugang"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button(t("Just look around", "Nur umsehen")) { app.startDemo() }
+                Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+            } message: { Text(problem ?? "") }
         }
     }
 

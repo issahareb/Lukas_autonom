@@ -38,6 +38,14 @@ final class HostedTests: CloudWalk {
         line.typeText("Bäckerei Sonnig\n")
         _ = find(text("Hat es eine Website"))
         keep("41-meet-website")
+        // Simulate process death, preserving the existing sign-in and local draft.
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-LukasStartFresh" }
+        app.launch()
+        _ = find(text("Hat es eine Website"))
+        XCTAssertFalse(app.buttons["agree"].exists)
+        let company = app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Bäckerei Sonnig"))
+        XCTAssertTrue(company.firstMatch.exists || text("Bäckerei Sonnig").exists)
         find(app.buttons["meet-skip"]).tap()
         _ = find(text("Was sollte ich noch"))
         find(app.buttons["meet-skip"]).tap()
@@ -208,6 +216,8 @@ final class HostedTests: CloudWalk {
         guard let mailbox = ProcessInfo.processInfo.environment["LUKAS_TEST_MAIL"] else { throw XCTSkip("no hosted service") }
         try start(["-LukasDevice", "a simulator that Apple knows"])
         let tryOut = find(app.buttons["guest"])
+        XCTAssertGreaterThan(tryOut.frame.midX, app.frame.midX)
+        XCTAssertLessThan(tryOut.frame.midY, app.frame.height / 3)
         keep("47-without-an-account")
         tryOut.tap()
         find(app.buttons["agree"]).tap()

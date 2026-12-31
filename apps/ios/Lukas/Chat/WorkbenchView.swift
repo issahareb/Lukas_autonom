@@ -16,6 +16,9 @@ struct WorkbenchView: View {
     @State private var importing = false
     @State private var exporting = false
     @State private var problem = ""
+    @State private var checking = true
+    @State private var verifiedAccount: UUID?
+    @State private var attempt = 0
     @State private var console = ""
     @State private var request: Job?
     @State private var running: Task<Void, Never>?
@@ -30,7 +33,7 @@ struct WorkbenchView: View {
     }
 
     private var ready: Bool {
-        guard app.isHosted, !app.isSignedOut, !app.isLocked, let account = app.account,
+        guard app.isHosted, !app.isSignedOut, !app.isLocked, let account = app.account, !checking, verifiedAccount == account.id,
               account.guest == nil, let plan = app.offer?.plans.first(where: { $0.name == account.plan })
         else { return false }
         return plan.computer == true && plan.ide == true
@@ -38,7 +41,13 @@ struct WorkbenchView: View {
 
     private var status: String {
         if !app.isHosted { return t("Local editor on iPhone", "Lokaler Editor auf dem iPhone") }
-        if !ready { return t("Local editor · Cloud IDE unavailable", "Lokaler Editor · Cloud-IDE nicht verfügbar") }
+        if checking { return t("Checking cloud access…", "Cloud-Zugang wird geprüft …") }
+        guard let account = app.account, verifiedAccount == account.id else {
+            return t("Couldn’t verify access", "Zugang nicht bestätigt")
+        }
+        if account.guest != nil { return t("Guest · Local editor", "Gast · Lokaler Editor") }
+        if account.isFree { return t("Free · Local editor", "Free · Lokaler Editor") }
+        if !ready { return t("Cloud IDE unavailable", "Cloud-IDE nicht verfügbar") }
         return app.account?.computer?.running == true
             ? t("Your Linux computer is running", "Dein Linux-Rechner läuft")
             : t("Linux starts on demand", "Linux startet bei Bedarf")
@@ -81,11 +90,7 @@ struct WorkbenchView: View {
                             .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading).padding()
                     }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary, in: .rect(cornerRadius: 16))
-                    if !ready {
-                        Text(t("Running Python and JavaScript requires a cloud account with an enabled computer.",
-                               "Python und JavaScript benötigen ein Cloud-Konto mit freigeschaltetem Rechner."))
-                            .font(.footnote)
-                    }
+                    consoleHelp.font(.footnote)
                 }
                 actions
             }
@@ -100,9 +105,19 @@ struct WorkbenchView: View {
                 }
             }
         }
-        .task {
-            typing = true
-            if app.isHosted { try? await app.loadOffer(); await app.readAccount() }
+        .task(id: attempt) {
+            if attempt == 0 { typing = true }
+            guard app.isHosted else { checking = false; return }
+            let current = app.cloud
+            checking = true
+            verifiedAccount = nil
+            do {
+                try await app.loadOffer(refresh: true)
+                let updated = await app.refreshAccount()
+                guard !Task.isCancelled, current === app.cloud else { return }
+                if updated { verifiedAccount = app.account?.id }
+            } catch { if Task.isCancelled { return } }
+            checking = false
         }
         .onChange(of: app.workbench !== book || app.isLocked || app.isSignedOut) { _, leave in if leave { dismiss() } }
         .onDisappear { running?.cancel() }
@@ -166,6 +181,36 @@ struct WorkbenchView: View {
             }
             Button(t("Discard draft", "Entwurf verwerfen"), role: .destructive) { removing = true }
         } label: { Label(t("Files", "Dateien"), systemImage: "folder") }
+    }
+
+    @ViewBuilder private var consoleHelp: some View {
+        if !app.isHosted {
+            Text(t("This editor runs locally. Use a cloud account with a computer for Python and JavaScript.",
+                   "Dieser Editor arbeitet lokal. Für Python und JavaScript brauchst du ein Cloud-Konto mit Rechner."))
+        } else if checking {
+            ProgressView()
+        } else if verifiedAccount == nil || app.account?.id != verifiedAccount {
+            Text(t("Check your connection and try again. Your draft stays open.",
+                   "Prüfe deine Verbindung und versuche es erneut. Dein Entwurf bleibt offen."))
+        } else if app.account?.guest != nil {
+            Text(t("Guests can edit locally. Sign in with Pro or Max to run code.",
+                   "Als Gast kannst du lokal bearbeiten. Zum Ausführen melde dich mit Pro oder Max an."))
+        } else if app.account?.isFree == true {
+            Text(t("Free includes local editing. Pro and Max include a Linux computer. Operator access does not change your plan.",
+                   "Mit Free kannst du lokal bearbeiten. Pro und Max enthalten einen Linux-Rechner. Betreiberrechte ändern den Tarif nicht."))
+        } else if !ready {
+            Text(t("Your server hasn’t enabled the computer and IDE for this plan.",
+                   "Der Server hat Rechner und IDE für diesen Tarif nicht freigeschaltet."))
+        } else if book.current.language == nil {
+            Button(t("Create a .py or .js file to run code", "Zum Ausführen eine .py- oder .js-Datei anlegen")) {
+                filename = "main.py"
+                naming = true
+            }
+        }
+        if app.isHosted && !ready && !checking {
+            Button(t("Check access again", "Zugang erneut prüfen")) { attempt += 1 }
+                .accessibilityIdentifier("workspace-refresh")
+        }
     }
 
     @ViewBuilder private var actions: some View {

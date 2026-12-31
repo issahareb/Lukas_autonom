@@ -416,7 +416,8 @@ private struct HeadScene: UIViewRepresentable {
     private var enjoys = false
     private let purr = UIImpactFeedbackGenerator(style: .soft)
     private var still = false
-    /// Until then he looks at the finger and not around.
+    private var trackingFinger = false
+    /// Idle motion stays out of the way of typing and recent gestures.
     private var watchesUntil = ContinuousClock.now
     private let drawn: () -> Void
 
@@ -674,9 +675,18 @@ private struct HeadScene: UIViewRepresentable {
         guard follows, !waiting, !still, !isHeld, isOnScreen, let window = view.window else { return }
         let middle = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: window)
         let x = tanh((place.x - middle.x) / 150), y = tanh((middle.y - place.y) / 210)
-        watchesUntil = .now + .seconds(2.2)
+        trackingFinger = !calmly
+        watchesUntil = .now + .seconds(calmly ? 1.1 : 0.3)
         animate(calmly ? 0.42 : 0.16) { turnEyes(x * 5, y * 3.5) }
         animate(calmly ? 0.85 : 0.36) { head.eulerAngles = SCNVector3(-y * 0.24, x * 0.4, -x * 0.05) }
+    }
+
+    func releaseFinger() {
+        guard trackingFinger else { return }
+        trackingFinger = false
+        watchesUntil = .now + .milliseconds(450)
+        // The pan recognizer owns the head during a drag. look() still centres the eyes.
+        look(0, 0, seconds: still ? 0 : 0.26)
     }
 
     private var isOnScreen: Bool {
@@ -687,11 +697,11 @@ private struct HeadScene: UIViewRepresentable {
     private func live() async {
         // Start from the straight-ahead pose of the greeting illustration.
         // Never replay the welcome gesture over sign-in or a finger gesture.
-        if greeting && !still && !Task.isCancelled && !isHeld && reaction == nil && ContinuousClock.now > watchesUntil {
+        if greeting && !still && !Task.isCancelled && !trackingFinger && !isHeld && reaction == nil && ContinuousClock.now > watchesUntil {
             look(0.23, 0.12, seconds: 0.42)
             try? await Task.sleep(for: .milliseconds(440))
             guard !Task.isCancelled else { return }
-            if !isHeld && reaction == nil && ContinuousClock.now > watchesUntil {
+            if !trackingFinger && !isHeld && reaction == nil && ContinuousClock.now > watchesUntil {
                 look(0, 0, seconds: 0.38)
                 if greeting && isOnScreen && !isCovered { await blink() }
             }
@@ -700,7 +710,7 @@ private struct HeadScene: UIViewRepresentable {
             try? await Task.sleep(for: .seconds(thinks ? Double.random(in: 0.9...1.7) : Double.random(in: 1.8...3.6)))
             // Behind another page he rests.
             guard !Task.isCancelled else { return }
-            guard isOnScreen, !isHeld, !isCovered, ContinuousClock.now > watchesUntil else { continue }
+            guard isOnScreen, !trackingFinger, !isHeld, !isCovered, ContinuousClock.now > watchesUntil else { continue }
             if thinks { look(.random(in: -1...1), .random(in: -0.2...1)) }
             else if Int.random(in: 0..<3) == 0 { look(.random(in: -0.8...0.8), .random(in: -0.5...0.6), seconds: 0.8) }
             else { look(0, 0, seconds: 0.8) }

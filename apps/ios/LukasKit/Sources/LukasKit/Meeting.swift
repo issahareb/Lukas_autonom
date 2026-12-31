@@ -43,6 +43,42 @@ public final class Meeting {
     /// All eight digits are there, but the calendar has no such day.
     public var isImpossibleDate: Bool { birthday.count == 10 && !hasDate }
 
+    /// Resume the form only. Never persist pasted AI content, fetched suggestions,
+    /// network requests, pending approvals, or an instruction to submit a step.
+    public struct Draft: Codable, Equatable, Sendable {
+        fileprivate let step, name, birthday, format: String
+        fileprivate let use: String?
+        fileprivate let company, website, more: String
+    }
+
+    private var dateFormat: String { birthdayText.example(day: "DD", month: "MM", year: "YYYY") }
+
+    public var draft: Draft {
+        Draft(step: step.rawValue, name: name, birthday: birthday, format: dateFormat,
+              use: use?.rawValue, company: company, website: website, more: more)
+    }
+
+    public func resume(_ saved: Draft) {
+        guard step == .name, !isBusy, !isDone, let target = Step(rawValue: saved.step),
+              target == .name || !Self.trimmed(saved.name).isEmpty else { return }
+        let choice = saved.use.flatMap { LukasCloud.Introduction.Use(rawValue: $0) }
+        if target == .company || target == .website { guard choice == .company else { return } }
+        if target == .more || target == .others { guard choice != nil else { return } }
+        name = saved.name
+        company = saved.company
+        website = saved.website
+        more = saved.more
+        use = choice
+        // Do not reinterpret a day/month pair after a change of region.
+        if !saved.birthday.isEmpty && saved.format != dateFormat {
+            birthday = ""
+            step = target == .name ? .name : .birthday
+        } else {
+            birthday = saved.birthday
+            step = target
+        }
+    }
+
     // MARK: The way
 
     /// "Done" on the keyboard, a full date or a tap on an answer.
