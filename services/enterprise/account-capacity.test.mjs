@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { accountLimit } from "./account-capacity.mjs";
+import { fitsDaily, runLimits } from "./run-limits.mjs";
 import { isolatedFixture } from "./isolated-fixture.mjs";
 
 assert.equal(accountLimit(), null);
@@ -11,6 +12,14 @@ assert.equal(accountLimit("11"), 11);
 for (const value of ["", " ", "0", "-1", "1.5", "1e2", "12users", "001", "9007199254740992"])
   assert.throws(() => accountLimit(value), /ENTERPRISE_ACCOUNT_LIMIT/);
 
+for (const key of ["ENTERPRISE_RUNS_PER_USER_DAY", "ENTERPRISE_RUNS_PER_DAY", "ENTERPRISE_PARALLEL_RUNS"]) {
+  for (const raw of ["", "0", "01", "-1", "1.5", "1e2", "2147483648", "unlimited"])
+    assert.throws(() => runLimits({[key]: raw}), new RegExp(key));
+  assert.deepEqual(runLimits({[key]: "500"}, true), runLimits());
+}
+assert.ok(fitsDaily(runLimits(), {own: 8, total: 38}, 2));
+assert.ok(!fitsDaily(runLimits(), {own: 9, total: 38}, 2));
+assert.ok(!fitsDaily(runLimits(), {own: 8, total: 39}, 2));
 const app = await isolatedFixture();
 const capacity = async () => (await app.call("/api/state")).data.accountCapacity;
 const inviteKey = randomBytes(32).toString("hex");
@@ -60,6 +69,10 @@ try {
   assert.deepEqual(data.accountCapacity, { used: 14, limit: null });
   assert.equal(data.limits.runsPerUserDay, 10);
   assert.equal(data.limits.totalRunsPerDay, 40);
+  assert.equal(data.limits.maxParallelRuns, 3);
+  await app.start({ runCaps: [25, 150, 6] });
+  const configured = (await app.call("/api/state")).data.limits;
+  assert.deepEqual([configured.runsPerUserDay, configured.totalRunsPerDay, configured.maxParallelRuns], [25, 150, 6]);
   console.log("PASS account limits, pending invitations, expiry, concurrent admission, rollback, restarts and 14 counted accounts");
 } finally {
   await app.close();

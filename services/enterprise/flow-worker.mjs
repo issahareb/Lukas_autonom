@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { runLimits, fitsDaily } from "./run-limits.mjs";
 import { reviewEvidence } from "./review-evidence.mjs";
 import { randomUUID } from "node:crypto";
 import { allowed } from "./sources.mjs";
@@ -27,6 +28,7 @@ const scope = (j) => JSON.stringify([j.user_id, j.version, ...j.members]);
 const channel = (j) => "flow-" + j.id + ":" + j.members.join(",");
 const active = (j) => j.state === "pending" || j.state === "busy";
 export async function workflows({
+  limits = runLimits(),
   q,
   transaction,
   run,
@@ -88,7 +90,7 @@ export async function workflows({
       "SELECT count(*)::int AS total,count(*) FILTER(WHERE user_id=$1)::int AS own FROM enterprise_runs WHERE created_at>=current_date",
       [user.id],
     );
-    if (size.own + needed > 10 || size.total + needed > 40)
+    if (!fitsDaily(limits, size, needed))
       return {
         error:
           "Für die Agenten und die unabhängige Prüfung reicht das Tagesbudget nicht.",

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { runLimits, fitsDaily } from "./run-limits.mjs";
 import { accountChanges, accountLimit, AccountLimitReached, countedAccounts } from "./account-capacity.mjs";
 import { sourceEvidence } from "./review-evidence.mjs";
 import { operations, setup } from "./operations.mjs";
@@ -26,6 +27,7 @@ if (mode && !["standard", "demo"].includes(mode)) throw Error("Invalid ENTERPRIS
 const demo = mode === "demo" ||
   process.env.RAILWAY_SERVICE_NAME === "lukas-enterprise-demo" ||
   process.env.RAILWAY_PUBLIC_DOMAIN === "lukas-enterprise-demo-production.up.railway.app";
+const limits = runLimits(process.env, demo);
 const capacity = accountLimit(process.env.ENTERPRISE_ACCOUNT_LIMIT);
 const changeAccount = accountChanges(transaction, capacity);
 const frameOrigins = demo ? [] : panelOrigins(process.env.ENTERPRISE_PANEL_ORIGINS);
@@ -317,8 +319,7 @@ const status = () => ({
   runtime: "L.U.K.A.S. model-client",
   models,
   limits: {
-    runsPerUserDay: 10,
-    totalRunsPerDay: 40,
+    ...limits,
     maxModelRounds,
     maxOutputPerRound: 3072,
   },
@@ -335,10 +336,10 @@ async function reserve(user, agent, channel, { model = null, admit, review } = {
     const {
       rows: [r],
     } = await c.query(
-      "SELECT count(*)::int AS total,count(*) FILTER(WHERE user_id=$1)::int AS own,count(*) FILTER(WHERE status='running' AND created_at>now()-interval '3 minutes')::int AS running FROM enterprise_runs WHERE created_at>=date_trunc('day',now())",
+      "SELECT count(*) FILTER(WHERE created_at>=current_date)::int AS total,count(*) FILTER(WHERE user_id=$1 AND created_at>=current_date)::int AS own,count(*) FILTER(WHERE status='running' AND created_at>now()-interval '3 minutes')::int AS running FROM enterprise_runs WHERE created_at>=least(current_date::timestamptz,now()-interval '3 minutes')",
       [user.id],
     );
-    if (r.total >= 40 || r.own >= 10 || r.running >= 3)
+    if (!fitsDaily(limits, r) || r.running >= limits.maxParallelRuns)
       throw Error("Demo-Budget oder Parallelitätsgrenze erreicht");
     // A reviewed case may have a lost response. Reserve its one request ID
     // under the same lock as quota accounting, before the first provider call.
@@ -600,7 +601,7 @@ async function dispatch(user, members, query, model, channel) {
       "SELECT count(*)::int AS total,count(*) FILTER(WHERE user_id=$1)::int AS own FROM enterprise_runs WHERE created_at>=date_trunc('day',now())",
       [user.id],
     );
-    if (size.own + people.length > 10 || size.total + people.length > 40)
+    if (!fitsDaily(limits, size, people.length))
       return { error: "Nicht genug Tagesbudget für alle Beiträge." };
     const replies = [];
     for (const person of people) {
@@ -755,6 +756,7 @@ if (process.env.ENTERPRISE_PUBLIC_REFERENCES === "true") {
   }
 }
 const flows = await workflows({
+  limits,
   q,
   transaction,
   run,
