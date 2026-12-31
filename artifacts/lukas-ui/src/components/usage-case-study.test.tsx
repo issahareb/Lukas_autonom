@@ -46,7 +46,7 @@ it("distinguishes estimated and reported costs and shows missing evidence",async
   expect(await screen.findByText(/Schätzung nach Modellpreisen/)).toHaveTextContent(/0,004.*→.*0,003261/);
   expect(screen.getByText(/Anbieterangaben in USD/)).not.toHaveTextContent("0,00");
   expect(screen.getByText(/Aufgaben mit Werkzeugsuche/)).toHaveTextContent("3 von 4");
-  expect(screen.getByText(/2 bestätigte Lösungen/)).toHaveTextContent("7 Modellaufrufe");
+  expect(screen.getByText("Bestätigte Lösungen 2/3 · Modellaufrufe 7 · Fehlgeschlagen 1")).toBeInTheDocument();
 });
 
 it("does not display missing model costs as zero",async()=>{

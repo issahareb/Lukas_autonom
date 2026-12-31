@@ -820,7 +820,7 @@ export const EN: Record<string, string> = {
   "Nur bewertete Aufgaben. Enthalten sind erfolglose Aufgaben, Wiederholungen und Unteraufträge. Infrastruktur und externe Werkzeuggebühren sind ausgenommen.": "Reviewed tasks only. Includes unsuccessful tasks, retries and child jobs. Excludes infrastructure and external tool fees.",
   "Schätzung nach Modellpreisen in USD": "Estimated USD at model rates",
   "Anbieterangaben in USD, keine Rechnung": "Provider-reported USD, not an invoice",
-  "{solved} bestätigte Lösungen bei {reviewed} bewerteten Aufgaben. {calls} Modellaufrufe, davon {failed} fehlgeschlagen.": "{solved} confirmed solutions from {reviewed} reviewed tasks. {calls} model attempts, including {failed} failed attempts.",
+  "Bestätigte Lösungen {solved}/{reviewed} · Modellaufrufe {calls} · Fehlgeschlagen {failed}": "Confirmed solutions {solved}/{reviewed} · Model attempts {calls} · Failed {failed}",
   "Für {count} bewertete Aufgaben fehlen Kostendaten. Für diese Gruppe ist keine Schätzung möglich.": "Incomplete cost evidence for {count} reviewed tasks. No estimate for this group.",
   "Aufgaben mit Werkzeugsuche · {tasks} bewertet · {compact} von {searches} Ergebnissen kompakt · geschätzte Kosten je Lösung {cost}": "Tasks with tool discovery · {tasks} reviewed · {compact} of {searches} results compact · estimated cost per solution {cost}",
   "Vorzeitraum → aktueller Zeitraum. Die Aufgaben können sich unterscheiden. Prozentwerte setzen vergleichbare Fälle und bestätigte Ergebnisse voraus.": "Previous period → current period. The task mix can differ. Percentage comparisons require matching cases and confirmed outcomes.",

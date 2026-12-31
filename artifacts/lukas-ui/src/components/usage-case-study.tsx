@@ -73,7 +73,7 @@ export default function UsageCaseStudy() {
         <p>{t("Reviewed tasks only. Includes unsuccessful tasks, retries and child jobs. Excludes infrastructure and external tool fees.")}</p>
         <p className="font-medium tabular-nums">{t("Estimated USD at model rates")} · {price(data.vorher.kosten?.reviewed.estimatedUsdPerSolved)} → {price(data.aktuell.kosten.reviewed.estimatedUsdPerSolved)}</p>
         <p className="tabular-nums">{t("Provider-reported USD, not an invoice")} · {price(data.vorher.kosten?.reviewed.reportedUsdPerSolved)} → {price(data.aktuell.kosten.reviewed.reportedUsdPerSolved)}</p>
-        <p>{t("{solved} confirmed solutions from {reviewed} reviewed tasks. {calls} model attempts, including {failed} failed attempts.",{
+        <p>{t("Confirmed solutions {solved}/{reviewed} · Model attempts {calls} · Failed {failed}",{
           solved:number.format(data.aktuell.kosten.reviewed.solved),reviewed:number.format(data.aktuell.kosten.reviewed.reviewed),
           calls:number.format(data.aktuell.kosten.reviewed.calls),failed:number.format(data.aktuell.kosten.reviewed.failedCalls)})}</p>
         {data.aktuell.kosten.reviewed.missing>0 && <p className="text-[color:var(--warn)]">{t("Incomplete cost evidence for {count} reviewed tasks. No estimate for this group.",{count:number.format(data.aktuell.kosten.reviewed.missing)})}</p>}
