@@ -3,6 +3,11 @@
 // German source labels double as keys. Keep user documents, model answers,
 // identifiers and input values out of the translation path.
 const enterpriseEnglish = {
+  "Heute verbleiben {personal} von {userCap} Aufträgen für dich und {shared} von {teamCap} für die gesamte Installation.": "Today you have {personal} of {userCap} tasks left. The installation has {shared} of {teamCap} left.",
+  "Pro Auftrag sind bis zu {rounds} Modellrunden möglich. Jeder Gruppenbeitrag zählt einzeln.": "Each task allows up to {rounds} model rounds. Each group contribution counts separately.",
+  "Bis zu {parallel} gleichzeitig laufende Aufträge mit Start in den letzten drei Minuten.": "Up to {parallel} concurrent tasks that started in the last three minutes.",
+  "Dein Tageslimit ist erreicht.": "You have reached your daily limit.",
+  "Das gemeinsame Tageslimit ist erreicht.": "The installation has reached its daily limit.",
   "Meine Google-Konten": "My Google accounts",
   "Mit Google verbinden": "Connect with Google",
   "Absender und Betreff der letzten sechs E-Mails im Posteingang. Keine Nachrichtentexte oder Anhänge.": "Sender and subject of up to six inbox messages. No message bodies or attachments.",
@@ -538,6 +543,27 @@ function uiError(message) {
     if (message.startsWith(prefix)) return uiText(prefix) + uiText(message.slice(prefix.length));
   }
   return uiText(message);
+}
+
+// Keep internal protocol fields and operator-entered names out of translation.
+function usageLimitText(limits, usage) {
+  const personal = Math.max(0, limits.runsPerUserDay - usage.own);
+  const shared = Math.max(0, limits.totalRunsPerDay - usage.total);
+  const sentences = [
+    uiText("Today you have {personal} of {userCap} tasks left. The installation has {shared} of {teamCap} left.", {
+      personal, shared, userCap: limits.runsPerUserDay, teamCap: limits.totalRunsPerDay,
+    }),
+    uiText("Each task allows up to {rounds} model rounds. Each group contribution counts separately.", {
+      rounds: limits.maxModelRounds,
+    }),
+  ];
+  if (Number.isSafeInteger(limits.maxParallelRuns) && limits.maxParallelRuns > 0)
+    sentences.push(uiText("Up to {parallel} concurrent tasks that started in the last three minutes.", {
+      parallel: limits.maxParallelRuns,
+    }));
+  if (!shared) sentences.push(uiText("The installation has reached its daily limit."));
+  else if (!personal) sentences.push(uiText("You have reached your daily limit."));
+  return sentences.join(" ");
 }
 
 function roleLabel(role) {

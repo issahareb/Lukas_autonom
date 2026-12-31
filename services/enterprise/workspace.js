@@ -84,10 +84,8 @@ function render() {
   const owner = state.user.role === "owner";
   // Admins manage employee accounts within their own rights.
   const manager = owner || state.user.role === "admin";
-  const { runsPerUserDay, totalRunsPerDay, maxModelRounds } = state.limits;
-  $("usageLimits").textContent = uiText("Limits: {gesamt} tasks per day across all users, {eigene} per person and up to {runden} model rounds per task. Each group contribution counts as one task. Test external connections under Plugins.", {
-    eigene: runsPerUserDay, gesamt: totalRunsPerDay, runden: maxModelRounds,
-  });
+  const { runsPerUserDay, totalRunsPerDay } = state.limits;
+  $("usageLimits").textContent = usageLimitText(state.limits, state.usage);
   $("identity").textContent =
     (state.user.id === "owner" ? uiText(state.user.name) : state.user.name) +
     " · " +
