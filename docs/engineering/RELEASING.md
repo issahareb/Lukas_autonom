@@ -3,6 +3,8 @@
 A version is a tag on a commit that already passed every check on `main`. Nothing
 here runs by itself. The project owner decides when to publish.
 
+For a stable candidate, complete the [compatibility and review record](STABLE-REVIEW.md).
+
 1. Pick a commit on `main` with completed, successful checks. Move the entry in the
    [changelog](../../CHANGELOG.md) from "not published yet" to the date and set the
    same number in `package.json` and `package-lock.json`. After the approved merge,
@@ -16,8 +18,8 @@ here runs by itself. The project owner decides when to publish.
    cannot. Block outbound actions there, retain the previous image and follow
    [updates and recovery](../operations/README.md#updates-and-recovery). If you leave
    it out, say so in the release notes.
-3. Tag the commit as `v0.9.0`. The [image workflow](../../.github/workflows/docker.yml)
-   builds and signs the image again. Check `0.9.0` and the installer tag
+3. Tag the commit as `vMAJOR.MINOR.PATCH` using the exact candidate number. The [image workflow](../../.github/workflows/docker.yml)
+   builds and signs the image again. Check the versioned image and the installer tag
    `sha-<first seven characters of the commit>` after the build. Verify both
    platform revisions, the digest and Cosign identity. If the digest changed,
    investigate and repeat the rehearsal with the image users will receive.

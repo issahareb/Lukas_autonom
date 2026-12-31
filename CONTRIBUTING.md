@@ -96,3 +96,17 @@ explains a fixed-effort comparison and private evidence retention.
 Report sensitive issues using [SECURITY.md](SECURITY.md). For an independent
 assessment, record who controlled the environment and who reviewed the
 results. A successful CI run alone does not establish a security audit.
+
+## Keep reviews independent
+
+Prefer one behavior and one rollback path per pull request. Split mechanical
+renames, generated changes and independent features before review. Include
+a short reading order for changes spanning multiple modules. Large migrations
+can stay together when separating them would break an invariant.
+
+For authorization, billing, identity, migration and release changes, the
+proposed [1.0 process](docs/engineering/STABLE-REVIEW.md) calls for a second
+human to review the candidate. A reviewer should describe an expected
+failure path in their own words, inspect the relevant code, and identify
+how to withdraw the change. Automated advice is supplementary. Revisit
+approval when the relevant code or deployment configuration changes.
