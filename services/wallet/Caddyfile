@@ -1,0 +1,29 @@
+{
+  admin off
+  auto_https off
+}
+https://localhost:8443 {
+  tls /run/secrets/owner_cert /run/secrets/owner_key {
+    client_auth {
+      mode require_and_verify
+      trust_pool file {
+        pem_file /run/secrets/owner_ca
+      }
+    }
+  }
+  @protected path /api/lukas/wallet /api/lukas/wallet/* /api/lukas/browser/eingabe /api/lukas/browser/sicht /api/lukas/browser/uebernahme
+  handle @protected {
+    @bad {
+      header Origin *
+      not header Origin https://localhost:8443
+    }
+    respond @bad 403
+    reverse_proxy unix//run/wallet-owner/owner.sock {
+      header_up -Authorization
+      header_up -Cookie
+    }
+  }
+  handle {
+    reverse_proxy lukas:8080
+  }
+}

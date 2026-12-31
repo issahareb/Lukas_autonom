@@ -44,6 +44,7 @@ test("each tool belongs to exactly one handler", async () => {
   for (const name of ["mcp_","unknown","toString","", "phone"]) assert.equal(toolEnabled(name),false);
 });
 test("profile matrix",()=>{
+  assert.equal(parseSensitiveProfile("broker"),"broker");
   assert.equal(parseSensitiveProfile(undefined),"legacy");
   for (const bad of ["","legacy","all","wallet,browser"]) assert.throws(()=>parseSensitiveProfile(bad));
   for (const name of ["none","browser","sandbox","wallet","legacy"]) {
