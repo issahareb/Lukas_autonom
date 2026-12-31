@@ -186,9 +186,16 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.put("/api/cloud/profile", async (req, res) => { await introduce(pool, who(req), Object(req.body)); res.status(204).end(); });
   app.post("/api/cloud/meet/website", limit(12, 60 * MINUTE, "website"), async (req, res) => {
     if (!await allowed(pool, config, who(req))) throw approvalRequired(req);
-    const address = webAddress(req.body?.website), text = address && await siteText(web, address, AbortSignal.timeout(20_000)).catch(() => undefined);
-    const facts = text ? factsFrom(await chats.aside(who(req), siteTask(language(req)), text).catch(() => undefined) ?? "", 10) : [];
-    if (!facts.length) throw new Declined(422, say(req).site);
+    const address = webAddress(req.body?.website);
+    if (!address) throw new Declined(422, say(req).siteAddress);
+    const text = await siteText(web, address, AbortSignal.timeout(20_000)).catch(() => undefined);
+    if (!text) throw new Declined(422, say(req).site);
+    // The address and page were fine. A missing model, a budget limit or a timeout
+    // should not send someone back to edit their address.
+    const summary = await chats.aside(who(req), siteTask(language(req)), text).catch(() => undefined);
+    if (!summary?.trim()) throw new Declined(422, say(req).siteSummary);
+    const facts = factsFrom(summary, 10);
+    if (!facts.length) throw new Declined(422, say(req).siteNoFacts);
     res.json({ facts });
   });
   // The words of the other AI are only taken apart here. What is kept, the person decides.

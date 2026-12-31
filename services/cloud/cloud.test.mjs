@@ -2961,19 +2961,26 @@ test("what a provider says it cost counts, unless the server is the operator's o
 
 test("a small call beside the conversations: without a model, without an answer, without time", async () => {
   const anna = await signIn("nebenbei@example.com"), page = "<p>" + "Die Muster GmbH baut Dächer in Essen. ".repeat(5) + "</p>";
-  const ask = async () => (await anna.ask("POST", "/cloud/meet/website", { website: "dach.example" })).status;
-  assert.equal(await ask(), 422, "no such page");
+  const ask = (website = "dach.example", language = "de") => anna.ask("POST", "/cloud/meet/website", { website }, { "accept-language": language });
+  const expectProblem = async (result, message) => {
+    const { status, data } = await result;
+    assert.deepEqual([status, data.error], [422, message]);
+  };
+  await expectProblem(ask("http://"), m.texts("de").siteAddress);
+  await expectProblem(ask(), m.texts("de").site);
   web.pages.set("https://dach.example/", page + "<a href='/ueber-uns'>Über uns</a>");
   provider.script = [say("- Die Muster GmbH baut Dächer.")];
-  assert.equal(await ask(), 200, "the second page may be missing");
+  assert.equal((await ask()).status, 200, "the second page may be missing");
+  provider.script = [say("###")];
+  await expectProblem(ask("dach.example", "en"), m.texts("en").siteNoFacts);
   const daily = config.freeDailyUsd;
   config.freeDailyUsd = 0;
-  assert.equal(await ask(), 422, "nobody can answer");
+  await expectProblem(ask(), m.texts("de").siteSummary);
   config.freeDailyUsd = daily;
   const usual = chats.brief;
   chats.brief = 50;
   provider.script = [say("Zu spät", { hold: true })];
-  assert.equal(await ask(), 422);
+  await expectProblem(ask(), m.texts("de").siteSummary);
   chats.brief = usual;
   provider.hold = undefined;
   provider.script = [];

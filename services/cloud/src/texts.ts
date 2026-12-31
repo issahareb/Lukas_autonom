@@ -57,7 +57,10 @@ const de = {
   halted: "Angehalten.",
   tooManyInvites: "Gerade sind schon 25 Einladungen offen oder in Benutzung. Beende erst eine davon.",
   invitesGiven: "Das Guthaben, das du in einem Monat verschenken wolltest, ist vergeben. Ein Code, den noch niemand benutzt hat, gibt seinen Betrag zurück, wenn du ihn beendest.",
-  site: "Diese Website konnte ich nicht lesen. Prüfe die Adresse oder erzähl mir einfach selbst davon.",
+  siteAddress: "Passt die Webadresse? Der Domainname genügt, zum Beispiel firma.de.",
+  site: "Ich konnte gerade nicht genug Text von der Website lesen. Du kannst diesen Schritt überspringen.",
+  siteSummary: "Ich konnte die Website lesen, aber gerade nicht zusammenfassen. Du kannst es erneut versuchen oder den Schritt überspringen.",
+  siteNoFacts: "Ich habe die Website gelesen, aber keine passenden Vorschläge gefunden. Du kannst mir im nächsten Schritt selbst etwas erzählen.",
   purchase: "Apple hat diesen Kauf nicht bestätigt.",
   purchaseTaken: "Dieses Abo gehört schon zu einem anderen Lukas-Konto. Melde dich mit dem Konto an, mit dem du es gekauft hast.",
   news: {
@@ -123,7 +126,10 @@ const en: typeof de = {
   halted: "Stopped.",
   tooManyInvites: "25 invitations are already open or in use. End one of them first.",
   invitesGiven: "The money you wanted to give away in a month is gone. A code that nobody has used yet gives its amount back when you end it.",
-  site: "I could not read this website. Check the address, or simply tell me about it yourself.",
+  siteAddress: "Could you check the web address? A domain like example.com is enough.",
+  site: "I couldn’t read enough text from the website just now. You can skip this step.",
+  siteSummary: "I could read the website but couldn’t summarise it just now. You can try again or skip this step.",
+  siteNoFacts: "I read the website but found no suitable suggestions. You can tell me about your company in the next step.",
   purchase: "Apple did not confirm this purchase.",
   purchaseTaken: "This subscription already belongs to another Lukas account. Sign in with the account you bought it with.",
   news: {
