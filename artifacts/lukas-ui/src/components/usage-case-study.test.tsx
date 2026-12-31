@@ -47,3 +47,26 @@ it("keeps reported amounts distinct from estimated prices, zero and missing evid
   expect(screen.getByText(/Erfasste Suchgebühren/)).toHaveTextContent("0,01");
   expect(screen.getByText(/Geschätzte Tokenkosten/)).toHaveTextContent("0,0003515 → 0,003");
 });
+
+it("distinguishes estimated and reported costs and shows missing evidence",async()=>{
+  const cost={tasks:3,reviewed:3,solved:2,calls:7,failedCalls:1,searches:4,compactResults:3,
+    estimatedUsdPerSolved:0.003261,reportedUsdPerSolved:null,missing:0};
+  const data={...report,aktuell:{...report.aktuell,kosten:{reviewed:cost,discovery:cost}},
+    vorher:{...report.vorher,kosten:{reviewed:{...cost,estimatedUsdPerSolved:0.004}}}};
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json(data)));
+  render(<UsageCaseStudy/>);
+  expect(await screen.findByText(/Schätzung nach Modellpreisen/)).toHaveTextContent(/0,004.*→.*0,003261/);
+  expect(screen.getByText(/Anbieterangaben in USD/)).not.toHaveTextContent("0,00");
+  expect(screen.getByText(/Aufgaben mit Werkzeugsuche/)).toHaveTextContent("3 von 4");
+  expect(screen.getByText("Bestätigte Lösungen 2/3 · Modellaufrufe 7 · Fehlgeschlagen 1")).toBeInTheDocument();
+});
+
+it("does not display missing model costs as zero",async()=>{
+  localStorage.setItem("lukas_sprache","en");
+  const reviewed={tasks:2,reviewed:2,solved:1,calls:3,failedCalls:1,estimatedUsdPerSolved:null,reportedUsdPerSolved:null,missing:1};
+  const data={...report,aktuell:{...report.aktuell,kosten:{reviewed,discovery:{tasks:0}}}};
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json(data)));
+  render(<UsageCaseStudy/>);
+  expect(await screen.findByText(/Incomplete cost evidence/)).toHaveTextContent("No estimate");
+  expect(screen.getByText(/Estimated USD/)).toHaveTextContent("Unverified → Unverified");
+});

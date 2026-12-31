@@ -60,6 +60,9 @@ export async function mcpFindTool(query: string): Promise<string> {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
     hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);
   }
+  const internalCount = hits.length;
+  const external: { name: string; description: string; schema: string }[] = [];
+  const compact = !isolated && search !== "" && process.env.LUKAS_COMPACT_DISCOVERY !== "0";
   let total = internal.length;
 
   for (const server of servers) {
@@ -70,12 +73,47 @@ export async function mcpFindTool(query: string): Promise<string> {
       if (isolated && !workspaceTools.has(tool.name)) continue;
       total++;
       const text = `${tool.name} ${tool.description ?? ""}`.toLowerCase();
-      if (!matches(text)) continue;
+      const name = `${MCP_TOOL_PREFIX}${server.slug}__${tool.name}`;
+      if (!matches(text) && !(compact && name === query.trim())) continue;
+      const schema = JSON.stringify(tool.inputSchema ?? {});
+      if (compact) external.push({
+        name, description: (tool.description ?? "").slice(0, 400),
+        schema,
+      });
       hits.push(
         `\n■ ${MCP_TOOL_PREFIX}${server.slug}__${tool.name}  [Server: ${server.slug}]\n` +
           `  ${(tool.description ?? localizedCopy.sliceMcpFindNoDescription).slice(0, 400)}\n` +
-          `  Schema: ${JSON.stringify(tool.inputSchema ?? {}).slice(0, 900)}`,
+          `  Schema: ${schema.slice(0, 900)}`,
       );
+    }
+  }
+
+  // Only rank within the already allowed catalogue. A fully qualified ID
+  // disambiguates connectors even when their tools have identical names.
+  const exact = external.filter(t => t.name === query.trim());
+  const candidates = exact.length ? exact : internalCount ? [] : external;
+  if (candidates.length && candidates.every(t => /^mcp__[a-zA-Z0-9_-]+__[a-zA-Z0-9_-]+$/.test(t.name))) {
+    // A single match keeps its full fallback until the caller has actually
+    // merged a matching native schema. Never parse markup from a description.
+    if (candidates.length === 1) {
+      const t = candidates[0]!;
+      const result = JSON.stringify({ mcp_match: t.name, description: t.description,
+        args: JSON.parse(t.schema), via: "mcp_call" });
+      if (result.length <= 10000) return result;
+    } else {
+      // Share identical schemas by index. Most lists remain directly usable
+      // via mcp_call, without adding one function per candidate to every turn.
+      const schemas = [...new Set(candidates.map(t => t.schema))];
+      const rows = candidates.map(t => ({ tool: t.name, description: t.description.slice(0, 120) }));
+      if (rows.length <= 100 && schemas.every(s => s.length <= 900)) {
+        const result = JSON.stringify({ via: "mcp_call", argsByIndex: schemas.map(s => JSON.parse(s)),
+          matches: rows.map((row, i) => ({ ...row, argsIndex: schemas.indexOf(candidates[i]!.schema) })) });
+        if (result.length <= 10000) return result;
+      }
+      // Never truncate JSON or a tool ID. Refine by the fully qualified name.
+      const page = { refine: "mcp_find_tool", total: rows.length, matches: rows.slice(0, 100) };
+      while (page.matches.length && JSON.stringify(page).length > 10000) page.matches.pop();
+      return JSON.stringify(page);
     }
   }
 

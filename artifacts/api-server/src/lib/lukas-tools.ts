@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import { libLukasToolsMessages as localizedCopy, motionVideoMessages as motionCopy } from "../locales/de";
+import { recordToolSearch } from "./usage-job";
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { calendarRequest } from "./workspace-safety";
 import { checkSchedule, scheduleTool } from "./workspace-calendar";
@@ -575,8 +576,11 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       });
     case "fix_error":
       return await fixError(String(input.fehler ?? ""), typeof input.kontext === "string" ? input.kontext : undefined);
-    case "mcp_find_tool":
-      return await mcpFindTool(typeof input.query === "string" ? input.query : "");
+    case "mcp_find_tool": {
+      const result = await mcpFindTool(typeof input.query === "string" ? input.query : "");
+      recordToolSearch(result.startsWith("{"));
+      return result;
+    }
     case "list_subagents":
       return await subagentOverview();
     case "create_subagent":

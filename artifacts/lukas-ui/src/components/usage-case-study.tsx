@@ -11,11 +11,16 @@ type SuccessMetrics = {
   tokenUsdJeErfolg?: number | null;
   suchUsdJeErfolg?: number | null;
 };
+type CostSummary = {
+  tasks:number; reviewed:number; solved:number; calls:number; failedCalls:number; missing:number;
+  searches:number|null; compactResults:number|null; estimatedUsdPerSolved:number|null; reportedUsdPerSolved:number|null;
+};
+type Costs = {all:CostSummary; reviewed:CostSummary; discovery:CostSummary};
 type Report = {
   stand:string; nachweis:{sha256:string}; methodik:{grenzen:string[]};
-  aktuell:{zeitraum:{von:string;bis:string};abdeckung:{aufrufe:number;gemessen:number;ohneMesswert:number;abgenommen:number;auftraege:number;nurBeleg:number};bereiche:{kanal:string;aufgabenart:string;model:string;phase:string;aufrufe:number;gesamt:number;ohneMesswert:number}[]};
-  vorher:{zeitraum:{von:string;bis:string}};
-  vergleich:{key:string;kanal:string;aufgabenart:string;fall:string|null;bewertung:string;aenderungProzent:number|null;gruende:string[];aktuell:SuccessMetrics|null;vorher:SuccessMetrics|null}[];
+  aktuell:{kosten?:Costs;zeitraum:{von:string;bis:string};abdeckung:{aufrufe:number;gemessen:number;ohneMesswert:number;abgenommen:number;auftraege:number;nurBeleg:number};bereiche:{kanal:string;aufgabenart:string;model:string;phase:string;aufrufe:number;gesamt:number;ohneMesswert:number}[]};
+  vorher:{kosten?:Costs;zeitraum:{von:string;bis:string}};
+  vergleich:{key:string;kanal:string;aufgabenart:string;fall:string|null;bewertung:string;aenderungProzent:number|null;costChangePct?:number|null;gruende:string[];aktuell:SuccessMetrics|null;vorher:SuccessMetrics|null}[];
   abgleich:{aktuell:{passt:boolean;differenz:number};vorher:{passt:boolean;differenz:number}};
 };
 const verdictValue:Record<string,string>={besser:'Besser in diesen Testfällen',schlechter:'Schlechter in diesen Testfällen',aehnlich:'Ähnlich (±5 %)',nicht_belastbar:'Noch nicht belastbar'};
@@ -25,6 +30,8 @@ export default function UsageCaseStudy() {
   const numberValue = (n: number | null) => n === null ? t("Unverified") : number.format(n);
   const money = new Intl.NumberFormat(locale, {minimumFractionDigits:2, maximumFractionDigits:9});
   const amount = (n?: number | null) => n == null ? t("Unverified") : money.format(n);
+  const dollars = new Intl.NumberFormat(locale,{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6});
+  const price = (value?:number|null) => value == null ? t("Unverified") : dollars.format(value);
   const stamp = (value:string) => new Date(value).toLocaleString(locale,{ timeZone:"UTC" }) + " UTC";
   const verdict = (code:string) => Object.prototype.hasOwnProperty.call(verdictValue, code) ? t(verdictValue[code]) : code;
   const [data,setData]=useState<Report|null>(null),[error,setError]=useState('');
@@ -69,6 +76,20 @@ export default function UsageCaseStudy() {
       <p className="text-sm">{t("{start} to {end} compared with {from} to {to}", {start:data.aktuell.zeitraum.von,end:data.aktuell.zeitraum.bis,from:data.vorher.zeitraum.von,to:data.vorher.zeitraum.bis})}</p>
       <p className="text-sm">{t("Complete token records for {measured} of {calls} calls · {accepted} of {jobs} tasks reviewed.",
         {measured:numberValue(data.aktuell.abdeckung.gemessen),calls:numberValue(data.aktuell.abdeckung.aufrufe),accepted:numberValue(data.aktuell.abdeckung.abgenommen),jobs:numberValue(data.aktuell.abdeckung.auftraege)})}</p>
+      {data.aktuell.kosten && <section className="space-y-2 border-t pt-4 text-sm">
+        <h4 className="font-semibold">{t("Model cost per confirmed solution")}</h4>
+        <p>{t("Reviewed tasks only. Includes unsuccessful tasks, retries and child jobs. Excludes infrastructure and external tool fees.")}</p>
+        <p className="font-medium tabular-nums">{t("Estimated USD at model rates")} · {price(data.vorher.kosten?.reviewed.estimatedUsdPerSolved)} → {price(data.aktuell.kosten.reviewed.estimatedUsdPerSolved)}</p>
+        <p className="tabular-nums">{t("Provider-reported USD, not an invoice")} · {price(data.vorher.kosten?.reviewed.reportedUsdPerSolved)} → {price(data.aktuell.kosten.reviewed.reportedUsdPerSolved)}</p>
+        <p>{t("Confirmed solutions {solved}/{reviewed} · Model attempts {calls} · Failed {failed}",{
+          solved:number.format(data.aktuell.kosten.reviewed.solved),reviewed:number.format(data.aktuell.kosten.reviewed.reviewed),
+          calls:number.format(data.aktuell.kosten.reviewed.calls),failed:number.format(data.aktuell.kosten.reviewed.failedCalls)})}</p>
+        {data.aktuell.kosten.reviewed.missing>0 && <p className="text-[color:var(--warn)]">{t("Incomplete cost evidence for {count} reviewed tasks. No estimate for this group.",{count:number.format(data.aktuell.kosten.reviewed.missing)})}</p>}
+        {data.aktuell.kosten.discovery.tasks>0 && <p>{t("Tasks with tool discovery · {tasks} reviewed · {compact} of {searches} results compact · estimated cost per solution {cost}",{
+          tasks:number.format(data.aktuell.kosten.discovery.tasks),compact:numberValue(data.aktuell.kosten.discovery.compactResults),
+          searches:numberValue(data.aktuell.kosten.discovery.searches),cost:price(data.aktuell.kosten.discovery.estimatedUsdPerSolved)})}</p>}
+        <p className="text-xs text-muted-foreground">{t("Previous period → current period. The task mix can differ. Percentage comparisons require matching cases and confirmed outcomes.")}</p>
+      </section>}
       {data.aktuell.abdeckung.ohneMesswert>0&&<p className="text-sm text-[color:var(--warn)]">{data.aktuell.abdeckung.ohneMesswert===1?t("One call lacks a complete usage record. Its cost is unknown."):t("{count} calls lack complete usage records. Their costs are unknown.",{count:numberValue(data.aktuell.abdeckung.ohneMesswert)})}</p>}
       {(!data.abgleich.aktuell.passt||!data.abgleich.vorher.passt)&&<p className="text-sm text-[color:var(--warn)]">{t("Daily totals and individual records differ. The export identifies historical or missing records.")}</p>}
       {data.vergleich.length>0&&<p className="text-xs text-muted-foreground">{t("Costs include failed attempts and exclude infrastructure. Older receipts may combine tokens and searches. Estimates can differ from invoices.")}</p>}
@@ -76,7 +97,8 @@ export default function UsageCaseStudy() {
         <p className="font-medium">{v.kanal} · {v.aufgabenart}{v.fall?` · ${v.fall}`:''} · {verdict(v.bewertung)}</p>
         <p>{t("Tokens per confirmed success, including failed attempts")} · {numberValue(v.vorher?.tokensJeErfolg??null)} → {numberValue(v.aktuell?.tokensJeErfolg??null)}</p>
         <p>{t("Recorded model costs per confirmed success (USD)")} · {amount(v.vorher?.anbieterUsdJeErfolg)} → {amount(v.aktuell?.anbieterUsdJeErfolg)}</p>
-        <p>{t("Estimated token costs per confirmed success (USD)")} · {amount(v.vorher?.tokenUsdJeErfolg)} → {amount(v.aktuell?.tokenUsdJeErfolg)}</p>
+        <p>{t("Estimated token costs per confirmed success (USD)")} · {amount(v.vorher?.tokenUsdJeErfolg)} → {amount(v.aktuell?.tokenUsdJeErfolg)}
+          {v.costChangePct!=null && <span className={v.costChangePct>0?"text-[color:var(--warn)]":""}> · {v.costChangePct>0?"+":""}{number.format(v.costChangePct)} %</span>}</p>
         {(v.aktuell?.suchUsdJeErfolg != null || v.vorher?.suchUsdJeErfolg != null) &&
           <p>{t("Recorded search fees per confirmed success (USD)")} · {amount(v.vorher?.suchUsdJeErfolg)} → {amount(v.aktuell?.suchUsdJeErfolg)}</p>}
         {v.aenderungProzent!==null&&<p>{t("Change in tokens per confirmed success")} · {numberValue(v.aenderungProzent)} %</p>}
