@@ -51,6 +51,8 @@ struct SettingsView: View {
                         link(t("Help and contact", "Hilfe und Kontakt"), Links.support)
                         link(t("Privacy", "Datenschutz"), Links.privacy)
                         link(t("Source code (AGPL-3.0)", "Quellcode (AGPL-3.0)"), Links.source)
+                        NavigationLink(t("Startup timings", "Startmessung")) { StartupReport() }
+                            .accessibilityIdentifier("startup-report")
                         LabeledContent(t("Version", "Version"), value: version)
                     }
                     Section {

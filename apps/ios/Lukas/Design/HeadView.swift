@@ -13,6 +13,8 @@ struct HeadView: View {
     var expression: FaceExpression = .neutral
     var thinks = false
     var plays = false
+    var onStage = false
+    var canShowModel = true
     /// The conversation he moves his mouth to.
     var voice: VoiceModel?
     @State private var model: HeadModel?
@@ -25,12 +27,16 @@ struct HeadView: View {
             if !isDrawn {
                 // The same head as a picture, until the model is on the screen and on phones without 3D graphics.
                 Image(uiImage: HeadPicture.of(expression, accent)).resizable()
+                    .contentTransition(.opacity)
             }
-            if let model {
+            if let model, canShowModel {
                 // Who hops needs room above his head. The picture gets larger, he does not.
                 GeometryReader { space in
                     let room = plays ? HeadPlayer.room : 1
-                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still, accent: accent) { isDrawn = true }
+                    HeadScene(model: model, expression: expression, thinks: thinks, plays: plays, voice: voice, still: still, accent: accent, onStage: onStage) {
+                        isDrawn = true
+                        StartupProbe.shared.mark(.visible)
+                    }
                         .frame(width: space.size.width * room, height: space.size.height * room)
                         .position(x: space.size.width / 2, y: space.size.height / 2)
                 }
@@ -40,7 +46,17 @@ struct HeadView: View {
         .background {
             if plays { GeometryReader { shadow($0.size.width) } }
         }
-        .task { model = await HeadModel.shared.value }
+        .task {
+            let probe = StartupProbe.shared
+            guard !probe.picturesOnly else { return }
+            await probe.waitForDisplay()
+            guard !Task.isCancelled else { return }
+            probe.mark(.load)
+            let loaded = await HeadModel.shared.value
+            guard !Task.isCancelled else { return }
+            probe.mark(loaded == nil ? .unavailable : .loaded)
+            model = loaded
+        }
         .accessibilityHidden(true)
     }
 
@@ -209,13 +225,20 @@ private struct HeadScene: UIViewRepresentable {
     let voice: VoiceModel?
     let still: Bool
     let accent: Accent
+    let onStage: Bool
     let drawn: () -> Void
 
-    func makeCoordinator() -> HeadPlayer { HeadPlayer(model, drawn: drawn) }
+    func makeCoordinator() -> HeadPlayer {
+        StartupProbe.shared.mark(.build)
+        let player = HeadPlayer(model, deferScene: onStage, drawn: drawn)
+        StartupProbe.shared.mark(.built)
+        return player
+    }
     func makeUIView(context: Context) -> SCNView {
         model.wear(accent, animated: false)
         context.coordinator.update(expression, thinks: thinks, plays: plays, still: still, animated: false)
         context.coordinator.talk(voice)
+        if onStage { context.coordinator.prepareStage() }
         return context.coordinator.view
     }
     func updateUIView(_ view: SCNView, context: Context) {
@@ -283,7 +306,9 @@ private struct HeadScene: UIViewRepresentable {
         }
     }
 
-    init(_ model: HeadModel, drawn: @escaping () -> Void) {
+    private var waitingScene: SCNScene?
+
+    init(_ model: HeadModel, deferScene: Bool = false, drawn: @escaping () -> Void) {
         let made = model.scene()
         self.drawn = drawn
         head = made.head
@@ -293,8 +318,13 @@ private struct HeadScene: UIViewRepresentable {
         let unit = shell.map { Double($0.max.x - $0.min.x) / 62 } ?? 1
         parts = made.head.childNode(withName: "Face", recursively: true).map { face in face.childNodes.map { Part($0, in: face, unit: unit > 0 ? unit : 1) } } ?? []
         super.init()
-        view.scene = made.scene
-        view.pointOfView = made.camera
+        if deferScene {
+            waitingScene = made.scene
+        } else {
+            view.scene = made.scene
+            view.pointOfView = made.camera
+            view.delegate = self
+        }
         view.backgroundColor = .clear
         view.isOpaque = false
         view.antialiasingMode = .multisampling4X
@@ -304,12 +334,34 @@ private struct HeadScene: UIViewRepresentable {
         #else
         view.preferredFramesPerSecond = 60
         #endif
-        view.delegate = self
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled))
         pull.delegate = self
         view.addGestureRecognizer(pull)
         view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
         Gaze.shared.add(self)
+    }
+
+    // Warm GPU resources before presenting the welcome scene. Keep the
+    // synchronous path for BrainDive which inspects its scene immediately.
+    func prepareStage() {
+        guard let scene = waitingScene else { return }
+        view.prepare([scene], completionHandler: { [weak self] success in
+            Task { @MainActor [weak self] in
+                guard let self, let ready = self.waitingScene else { return }
+                self.waitingScene = nil
+                guard success else {
+                    StartupProbe.shared.mark(.unavailable)
+                    self.view.isUserInteractionEnabled = false
+                    self.stop()
+                    return
+                }
+                StartupProbe.shared.mark(.prepared)
+                self.view.pointOfView = self.camera
+                self.view.delegate = self
+                self.view.scene = ready
+                self.view.setNeedsDisplay()
+            }
+        })
     }
 
     func update(_ expression: FaceExpression, thinks: Bool, plays: Bool, still: Bool, animated: Bool) {
@@ -324,15 +376,18 @@ private struct HeadScene: UIViewRepresentable {
 
     /// The first drawing takes a moment. Only then may the picture go, or the place would be empty for that long.
     nonisolated func renderer(_ renderer: any SCNSceneRenderer, didRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        let instant = CACurrentMediaTime()
         Task { @MainActor in
             guard view.delegate != nil else { return }
             view.delegate = nil
-            try? await Task.sleep(for: .milliseconds(60))
+            StartupProbe.shared.mark(.firstRender, at: instant)
             drawn()
         }
     }
 
     func stop() {
+        waitingScene = nil
+        view.delegate = nil
         life?.cancel()
         speech?.cancel()
         reaction?.cancel()

@@ -90,6 +90,16 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(find(app.buttons["send"]).isHittable)
     }
 
+    /// The measurement is available without an account, before entering the demo.
+    func testStartupReport() {
+        _ = find(app.buttons["demo"])
+        let title = find(app.descendants(matching: .any)["startup-title"].firstMatch)
+        title.press(forDuration: 1.2)
+        _ = find(app.descendants(matching: .any)["startup-gap"].firstMatch)
+        find(app.buttons[t("Done", "Fertig")].firstMatch).tap()
+        _ = find(app.buttons["demo"])
+    }
+
     /// The first minute: he wakes up, says hello, watches while somebody types, and goes ahead into the app.
     func testFirstStart() {
         snap("40-hello")

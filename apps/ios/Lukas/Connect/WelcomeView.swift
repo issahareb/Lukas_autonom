@@ -14,6 +14,9 @@ struct WelcomeStage: View {
     private enum Act { case asleep, hello, choices, watching, arriving, landing }
     @State private var scene = Act.asleep
     @State private var headSlot = CGRect.zero
+    @Namespace private var stage
+    @State private var presentsTimings = false
+    @State private var canShowModel = false
     @State private var choicesHeight: CGFloat = 330
     @State private var bubblesOut = false
     @State private var wave = 0
@@ -28,28 +31,49 @@ struct WelcomeStage: View {
             ZStack(alignment: .topLeading) {
                 Color.paper.opacity(scene == .landing ? 0 : 1)
                 light(size)
-                if scene == .choices { hero(size, floor).accessibilityHidden(app.service != nil).transition(.opacity) }
+                // Measure in place during the greeting, before the head moves.
+                // Neither the scroll content nor the slot is inserted mid-flight.
+                if scene == .hello || scene == .choices {
+                    hero(size, floor)
+                        .zIndex(1) // The scene has transparent margins above the title.
+                        .opacity(scene == .choices ? 1 : 0)
+                        .allowsHitTesting(scene == .choices)
+                        .accessibilityHidden(scene != .choices || app.service != nil)
+                }
                 greeting(size)
                 let head = place(size, floor)
                 Waves(count: wave).frame(width: 10, height: 10).position(head.middle)
                 Bubbles(size: head.size, isOut: bubblesOut, isFront: false).position(head.middle)
-                HeadView(expression: expression, plays: true)
+                HeadView(expression: expression, plays: true, onStage: true, canShowModel: canShowModel)
                     // Drawn once in its largest size, so growing and shrinking costs nothing.
                     .frame(width: Self.largest(size), height: Self.largest(size)).scaleEffect(head.size / Self.largest(size)).position(head.middle)
                     .opacity(head.isVisible ? 1 : 0)
                 Bubbles(size: head.size, isOut: bubblesOut, isFront: true).position(head.middle)
-                if app.service == nil && scene == .choices {
-                    lowerEnd(size, floor).transition(.move(edge: .bottom).combined(with: .opacity))
+                if app.service == nil && (scene == .hello || scene == .choices) {
+                    lowerEnd(size, floor)
+                        .offset(y: scene == .choices || still ? 0 : choicesHeight)
+                        .opacity(scene == .choices ? 1 : 0)
+                        .allowsHitTesting(scene == .choices)
+                        .accessibilityHidden(scene != .choices)
                 }
                 // A tap skips the greeting. On the whole stage it would turn every decoration into a nameless button for VoiceOver.
                 if scene == .hello { Color.clear.contentShape(.rect).onTapGesture { show(.choices) }.accessibilityHidden(true) }
             }
-            .frame(width: size.width, height: size.height).ignoresSafeArea()
+            .frame(width: size.width, height: size.height).coordinateSpace(name: stage).ignoresSafeArea()
         }
         .ignoresSafeArea(.keyboard)
         .foregroundStyle(.onStage)
         // The app is already behind it when he goes there.
         .allowsHitTesting(app.service == nil || app.isMeeting)
+        .sheet(isPresented: $presentsTimings) {
+            NavigationStack {
+                StartupReport().toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(t("Done", "Fertig")) { presentsTimings = false }
+                    }
+                }
+            }
+        }
         .task { await introduce() }
         .onChange(of: watches) { _, watches in
             guard app.service == nil else { return }
@@ -67,21 +91,38 @@ struct WelcomeStage: View {
 
     private func show(_ next: Act) {
         guard next != scene else { return }
-        withAnimation(still ? .easeInOut(duration: 0.3) : .spring(duration: next == .landing ? 0.85 : 0.75, bounce: next == .landing ? 0.12 : 0.18)) { scene = next }
+        let probe = StartupProbe.shared
+        if next == .hello { probe.mark(.wake) }
+        if next == .choices { probe.mark(.choices) }
+        let motion: Animation = still ? .easeInOut(duration: 0.3)
+            : next == .landing ? .spring(duration: 0.85, bounce: 0.12) : .easeInOut(duration: 0.65)
+        withAnimation(motion, completionCriteria: .removed) {
+            scene = next
+        } completion: {
+            guard scene == next else { return }
+            if next == .hello { probe.mark(.greeting) }
+            if next == .choices { probe.mark(.settled) }
+            if next == .choices || next == .watching { canShowModel = true }
+        }
         withAnimation(still ? nil : .spring(duration: 0.9, bounce: 0.3).delay(next == .choices ? 0.25 : 0)) { bubblesOut = next == .choices }
     }
 
     private func introduce() async {
         guard scene == .asleep, app.service == nil else { return }
-        if Self.hasIntroduced || still { scene = watches ? .watching : .choices; bubblesOut = !watches; return }
+        if Self.hasIntroduced || still {
+            scene = watches ? .watching : .choices
+            bubblesOut = !watches
+            canShowModel = true
+            return
+        }
         Self.hasIntroduced = true
-        try? await Task.sleep(for: .seconds(0.75))
-        guard scene == .asleep, app.service == nil else { return }
+        await StartupProbe.shared.waitForDisplay()
+        guard !Task.isCancelled, scene == .asleep, app.service == nil else { return }
         if watches { show(.watching); return }
         show(.hello)
         wave += 1
         try? await Task.sleep(for: .seconds(2.5))
-        if scene == .hello { show(watches ? .watching : .choices) }
+        if !Task.isCancelled, scene == .hello { show(watches ? .watching : .choices) }
     }
 
     private func arrive() async {
@@ -111,10 +152,10 @@ struct WelcomeStage: View {
         let large = Self.largest(size)
         switch scene {
         case .asleep: return (CGPoint(x: size.width / 2, y: size.height * 0.47), large * 0.86, true)
-        case .hello: return (CGPoint(x: size.width / 2, y: size.height * 0.4), large, true)
+        case .hello: return (CGPoint(x: size.width / 2, y: WelcomePlacement.greeting(height: size.height)), large, true)
         case .choices:
-            guard headSlot.width > 0 else { return (CGPoint(x: size.width / 2, y: size.height * 0.27), large * 0.8, true) }
-            return (CGPoint(x: headSlot.midX, y: headSlot.midY), min(headSlot.width, headSlot.height), true)
+            let target = WelcomePlacement.choice(height: size.height, largest: large, slot: headSlot)
+            return (CGPoint(x: size.width / 2, y: target.y), target.size, true)
         case .watching:
             // Above the open panel.
             let room = Self.watching(size.height) - edges.top
@@ -168,9 +209,17 @@ struct WelcomeStage: View {
         VStack(spacing: 0) {
             // His place. The head itself is drawn by the stage, so that it can move on from here.
             Color.clear.frame(maxWidth: 260, maxHeight: 260).aspectRatio(1, contentMode: .fit)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { headSlot = $0 }
-                .layoutPriority(-1)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(stage)) } action: { slot in
+                    if scene == .choices && !still {
+                        withAnimation(.easeInOut(duration: 0.35)) { headSlot = slot }
+                    } else { headSlot = slot }
+                }
+                .layoutPriority(-1).allowsHitTesting(false)
             Text("L.U.K.A.S.").font(.system(.largeTitle, weight: .black)).accessibilityLabel("Lukas").padding(.top, 8)
+                .contentShape(Rectangle())
+                .onLongPressGesture { presentsTimings = true }
+                .accessibilityIdentifier("startup-title")
+                .accessibilityAction(named: Text(t("Startup timings", "Startmessung"))) { presentsTimings = true }
             Text(isHosted ? t("Your personal assistant. He writes, calculates, plans, looks things up and remembers what matters to you.",
                               "Dein persönlicher Assistent. Er schreibt, rechnet, plant, schlägt nach und merkt sich, was dir wichtig ist.")
                           : t("Your own assistant on your own server. Chat with it, decide what it may do, and stop it at any time.",

@@ -7,14 +7,20 @@ import UserNotifications
 @main
 struct LukasApp: App {
     @Environment(\.scenePhase) private var phase
-    private let app = AppState.shared
+    private let app: AppState
 
-    init() { UNUserNotificationCenter.current().delegate = NotificationTaps.shared }
+    init() {
+        let probe = StartupProbe.shared
+        app = AppState.shared
+        probe.mark(.stateReady)
+        UNUserNotificationCenter.current().delegate = NotificationTaps.shared
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(app)
+                .onAppear { StartupProbe.shared.start() }
                 .tint(.glowText)
                 .onOpenURL { app.open($0) }
         }
@@ -24,6 +30,7 @@ struct LukasApp: App {
                 app.chat?.resume()
                 Task { await app.unlockOnReturn(); await app.refresh() }
             case .background:
+                StartupProbe.shared.stop()
                 app.lockIfNeeded()
                 Reminders.plan()
             default: break
