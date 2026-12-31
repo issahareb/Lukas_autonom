@@ -3180,7 +3180,16 @@ test("skills: unknown work, recovery, ordered repeats, no implicit save or permi
   provider.script=[say('{"pick":1}'),say("Gut")];
   await b.talk(await b.chat(),"Wie bekommt das Porzellan einen guten Überzug?");
   assert.match(JSON.stringify(provider.calls.at(-1).input),/Teststück vorbereiten/);
-  assert.equal((await toggle(b,"manual-only")).status,204);
+  const uses=async()=> (await pool.query("SELECT FROM skill_uses WHERE skill=$1",[imported.id])).rowCount;
+  assert.equal(await uses(),2,"explicit and opted-in use are counted");
+  provider.hold=undefined;
+  provider.script=[say('{"pick":1}'),{...say("Gut"),hold:true}];
+  const pending=b.talk(await b.chat(),"Wie bekommt das Porzellan einen guten Überzug?");
+  await until(()=>provider.hold,"answer in progress");
+  try { assert.equal((await toggle(b,"manual-only")).status,204); }
+  finally { provider.hold(); provider.hold=undefined; }
+  assert.equal((await pending).status,200);
+  assert.equal(await uses(),2,"revocation during the answer prevents recording another automatic use");
   provider.script=[say("Gut")];
   await b.talk(await b.chat(),"Glasurprobe");
   assert.doesNotMatch(JSON.stringify(provider.calls.at(-1).input),/Teststück vorbereiten/);
