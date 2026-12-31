@@ -44,7 +44,7 @@ final class QuestionCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
     }
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let show, ContinuousClock.now >= next, let buffer = CMSampleBufferGetImageBuffer(sample) else { return }
-        next = .now + .milliseconds(300)
+        next = .now + .milliseconds(180)
         let image = CIImage(cvPixelBuffer: buffer).oriented(.right)
         let data = context.jpegRepresentation(of: image, colorSpace: CGColorSpaceCreateDeviceRGB(), options: [:])
         Task { @MainActor in show(data) }
@@ -61,12 +61,12 @@ struct VoiceBroadcastButton: UIViewRepresentable {
     func updateUIView(_ uiView: RPSystemBroadcastPickerView, context: Context) {}
 }
 
-// Only the app can arm an export. One short-lived request permits exactly one still.
+// A one-use ticket fixes the capture mode for the entire broadcast.
 @MainActor final class ScreenQuestion {
     private let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.digital.hareb.lukas.voice")?.appendingPathComponent("Library/Caches/Question", isDirectory: true)
     private var token: UUID?
     private var folder: URL? { guard let token else { return nil }; return root?.appendingPathComponent(token.uuidString) }
-    func arm() throws {
+    func arm(live: Bool) throws {
         clear()
         guard let root else { throw PhoneProblem.picture }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -74,7 +74,22 @@ struct VoiceBroadcastButton: UIViewRepresentable {
         token = id
         let child = root.appendingPathComponent(id.uuidString)
         try FileManager.default.createDirectory(at: child, withIntermediateDirectories: false)
-        try Data("\(id.uuidString) \(Date.now.timeIntervalSince1970)".utf8).write(to: root.appendingPathComponent("ticket"), options: [.atomic, .completeFileProtection])
+        if live { try renew() }
+        try Data("\(id.uuidString) \(Date.now.timeIntervalSince1970) \(live ? "live" : "still")".utf8).write(to: root.appendingPathComponent("ticket"), options: [.atomic, .completeFileProtection])
+    }
+    func renew() throws {
+        guard let folder else { throw PhoneProblem.picture }
+        try Data(String(Date.now.timeIntervalSince1970).utf8).write(to: folder.appendingPathComponent("lease"), options: [.atomic, .completeFileProtection])
+    }
+    func current() throws -> Data? {
+        guard let folder else { throw PhoneProblem.picture }
+        let url = folder.appendingPathComponent("live")
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let data = try Data(contentsOf: url)
+        guard let split = data.firstIndex(of: 10), split < 30,
+              let stamp = Double(String(decoding: data.prefix(upTo: split), as: UTF8.self)),
+              abs(Date.now.timeIntervalSince1970 - stamp) < 2.5 else { throw PhoneProblem.picture }
+        return Data(data.dropFirst(split + 1))
     }
     func frame() async throws -> Data {
         guard let folder else { throw PhoneProblem.picture }

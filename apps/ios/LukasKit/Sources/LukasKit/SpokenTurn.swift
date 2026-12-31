@@ -10,8 +10,8 @@ public enum SpokenTurn {
         return ["stopp", "stop", "gespräch beenden", "end conversation"].contains(command)
     }
 
-    public static func permitsBackground(consent: Bool, appLock: Bool, camera: Bool, elapsed: Duration) -> Bool {
-        consent && !appLock && !camera && elapsed >= .zero && elapsed < .seconds(300)
+    public static func permitsBackground(consent: Bool, appLock: Bool, camera: Bool, elapsed: Duration, limit: Duration? = .seconds(300)) -> Bool {
+        consent && !appLock && !camera && elapsed >= .zero && (limit.map { elapsed < $0 } ?? true)
     }
 
     public static func answer(_ messages: [Message], after id: Int, question: String) -> String? {

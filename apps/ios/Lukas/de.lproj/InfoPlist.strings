@@ -1,5 +1,5 @@
 "CFBundleDisplayName" = "L.U.K.A.S.";
-"NSCameraUsageDescription" = "Mit der Kamera machst du Fotos für den Chat und scannst den Code aus deinem Dashboard.";
+"NSCameraUsageDescription" = "Mit der Kamera nimmst du Fotos auf, scannst Dokumente und Dashboard-Codes oder teilst auf Wunsch Livevideo mit Lukas.";
 "NSFaceIDUsageDescription" = "Face ID öffnet die App und bestätigt Freigaben, bei denen es um Geld, Zugangsdaten oder Löschen geht.";
 "NSLocalNetworkUsageDescription" = "Die App verbindet sich mit deinem Lukas, wenn er in deinem Heimnetz läuft.";
 "NSMicrophoneUsageDescription" = "Sprache für den Chat wird auf dem iPhone erkannt. Im separaten Live-Modus geht der Ton direkt an OpenAI.";

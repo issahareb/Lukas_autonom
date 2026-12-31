@@ -15,6 +15,7 @@ struct SpokenChatPage: View {
         switch talk.phase {
         case .ready: t("Talk to Lukas", "Mit Lukas sprechen")
         case .starting: t("Connecting…", "Verbindung wird aufgebaut …")
+        case .connectingVideo: t("Waiting for video", "Warte auf Video")
         case .listening: t("Listening", "Ich höre zu")
         case .review: t("Share this picture?", "Dieses Bild teilen?")
         case .waiting: t("Waiting for Lukas", "Lukas arbeitet")
@@ -32,11 +33,18 @@ struct SpokenChatPage: View {
                     Text(title).font(.title2.bold()).accessibilityIdentifier("spoken-status")
                     if let message = talk.notice { Text(message).foregroundStyle(.secondary) }
                     if !talk.running { setup }
-                    if talk.source == .screen && talk.phase == .listening {
-                        Text(t("Tap the broadcast button. Switch to the screen you need, ask a question and return here to review the captured image.",
-                               "Tippe unten auf die Übertragung. Wechsle zur gewünschten Ansicht, stelle deine Frage und kehre zur Bildvorschau zurück."))
+                    if talk.source == .screen && (talk.live ? talk.phase == .connectingVideo : talk.phase == .listening) {
+                        if talk.live {
+                            Text(t("Start the iOS broadcast below. Stop from the system recording indicator or here.", "Starte unten die iOS-Übertragung. Beende sie über die Aufnahmeanzeige von iOS oder hier."))
+                        } else { Text(t("Tap the broadcast button. Switch to the screen you need, ask a question and return here to review the captured image.",
+                               "Tippe unten auf die Übertragung. Wechsle zur gewünschten Ansicht, stelle deine Frage und kehre zur Bildvorschau zurück.")) }
                         VoiceBroadcastButton().frame(width: 56, height: 56)
                             .background(.white, in: Circle()).environment(\.colorScheme, .light)
+                    }
+                    if talk.transmitting {
+                        Label(talk.source == .screen ? t("Live · Screen","Live · Bildschirm") : t("Live · Camera","Live · Kamera"),
+                              systemImage:"record.circle.fill").foregroundStyle(.red).font(.headline)
+                        Button(t("Stop sharing and end","Freigabe und Gespräch beenden"), role:.destructive) { talk.stop() }
                     }
                     if let data = talk.picture, let image = UIImage(data: data), scene == .active, !app.isLocked {
                         Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 340).clipShape(RoundedRectangle(cornerRadius: 16))
@@ -56,7 +64,7 @@ struct SpokenChatPage: View {
                         Text(talk.answer).multilineTextAlignment(.leading)
                     }
                     if talk.running {
-                        Text(talk.useBackground ? t("Background audio on · up to 5 minutes", "Hintergrundton aktiv · bis zu 5 Minuten") : t("Only while open", "Nur bei geöffneter App"))
+                        Text(talk.useBackground ? durationLabel : t("Only while open", "Nur bei geöffneter App"))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
@@ -93,19 +101,32 @@ struct SpokenChatPage: View {
         .onDisappear { talk.stop() }
     }
 
+    private var durationLabel: String {
+        if talk.backgroundMinutes == 0 { return t("Background · while talking","Hintergrund · solange wir sprechen") }
+        return t("Background · up to ","Hintergrund · bis zu ") + String(talk.backgroundMinutes) + " min"
+    }
+
     private var setup: some View {
         @Bindable var control = talk
         return VStack(spacing: 16) {
+            if talk.live {
+                Text(t("Your iPhone transcribes speech locally. Compressed video streams to LUKAS Cloud, including notifications and private details in view. For each spoken question your configured AI service receives recent frames, the question and short conversational context. Usage counts towards your allowance or your own API bill. No chat entry or tools. Stop sharing to end.",
+                       "Das iPhone erkennt Sprache lokal. Komprimiertes Video geht laufend an LUKAS Cloud, einschließlich sichtbarer Mitteilungen und privater Details. Pro Frage erhält der eingerichtete KI-Dienst aktuelle Bilder, die Frage und kurzen Gesprächskontext. Das nutzt dein Kontingent oder deinen eigenen API-Schlüssel. Kein Chat-Eintrag, keine Werkzeuge. Beende die Freigabe zum Stoppen."))
+            } else {
             Text(t("The iPhone transcribes your voice locally. After a pause, your words are sent as a normal chat message. Chat history, model settings and usage limits apply. Lukas reads each reply aloud and listens again.",
                    "Das iPhone erkennt Sprache lokal. Nach einer Pause gehen deine Worte als normale Nachricht in diesen Chat. Verlauf, Modellwahl und Verbrauchslimits gelten weiter. Lukas liest die Antwort vor und hört danach wieder zu."))
+            }
             Picker(t("Source", "Quelle"), selection: Binding(get: { talk.source }, set: { talk.choose($0) })) {
                 Text(t("Voice", "Sprache")).tag(SpokenChat.Source.microphone)
                 Text(t("Camera", "Kamera")).tag(SpokenChat.Source.camera)
                 if !app.locksWithFaceID { Text(t("Screen", "Bildschirm")).tag(SpokenChat.Source.screen) }
             }.pickerStyle(.segmented)
             if talk.source != .microphone {
-                Text(t("One picture for the first question. You review it before upload. Then audio only.",
-                       "Ein Bild für die erste Frage. Du prüfst es vor dem Hochladen. Danach geht es nur mit Sprache weiter.")).font(.callout)
+                if app.cloud != nil && app.account != nil && app.account?.guest == nil {
+                    Toggle(t("Stream live video", "Livevideo übertragen"), isOn:$control.live).multilineTextAlignment(.leading)
+                }
+                if !talk.live { Text(t("One picture for the first question. You review it before upload. Then audio only.",
+                       "Ein Bild für die erste Frage. Du prüfst es vor dem Hochladen. Danach geht es nur mit Sprache weiter.")).font(.callout) }
             }
             if app.locksWithFaceID {
                 Text(t("App lock ends the session when you leave.", "Die App-Sperre beendet das Gespräch beim Wechsel.")).font(.footnote)
@@ -114,11 +135,17 @@ struct SpokenChatPage: View {
                     .disabled(talk.source == .screen).multilineTextAlignment(.leading)
             }
             if talk.useBackground {
-                Text(t("Microphone and playback stay on for up to five minutes in the background. Others nearby may be heard. Say “stop” while listening to end.",
-                       "Mikrofon und Wiedergabe bleiben im Hintergrund bis zu fünf Minuten aktiv. Personen in der Nähe können mitgehört werden. Sage beim Zuhören „Stopp“, um zu beenden.")).font(.footnote)
+                Picker(t("Background duration","Dauer im Hintergrund"), selection: $control.backgroundMinutes) {
+                    Text("5 min").tag(5)
+                    Text("15 min").tag(15)
+                    Text("30 min").tag(30)
+                    Text(t("While talking","Solange wir sprechen")).tag(0)
+                }
+                Text(t("Microphone and playback remain active. People nearby may be heard. Say “stop” while listening. After 30 seconds without speech the session ends.",
+                       "Mikrofon und Wiedergabe bleiben aktiv. Personen in der Nähe können mitgehört werden. Sage beim Zuhören „Stopp“. Nach 30 Sekunden ohne Sprache endet die Sitzung.")).font(.footnote)
             }
             Button { talk.start(app, chat: chat) } label: {
-                Label(t("Agree and start", "Zustimmen und starten"), systemImage: "mic.fill")
+                Label(talk.live ? t("Agree and start video", "Zustimmen und Video starten") : t("Agree and start", "Zustimmen und starten"), systemImage: talk.live ? "video.fill" : "mic.fill")
                     .padding(.vertical, 6).frame(maxWidth: .infinity)
             }.buttonStyle(.borderedProminent).accessibilityIdentifier("spoken-start")
         }
