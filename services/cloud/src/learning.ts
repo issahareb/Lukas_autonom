@@ -79,7 +79,7 @@ export async function evidence(db: Db, account: string, message: number) {
     SELECT m.id,m.role,m.rating,c.id conversation
     FROM messages anchor JOIN conversations c ON c.id=anchor.conversation_id
     JOIN messages m ON m.conversation_id=c.id AND m.id<=anchor.id
-    WHERE anchor.id=$2 AND anchor.role='assistant' AND c.account_id=$1
+    WHERE anchor.id=$2 AND anchor.role='assistant' AND c.account_id=$1 AND c.lock_hash IS NULL
       AND NOT EXISTS (SELECT 1 FROM messages later WHERE later.conversation_id=c.id AND later.id>anchor.id)
       AND NOT EXISTS (SELECT 1 FROM learned_skills WHERE account_id=$1 AND source=$2)
     ORDER BY m.id DESC LIMIT 2`,
@@ -91,7 +91,7 @@ export async function evidence(db: Db, account: string, message: number) {
     `
     SELECT m.id,m.role,m.content,m.rating,m.note,m.steps
     FROM messages m JOIN conversations c ON c.id=m.conversation_id
-    WHERE c.id=$1 AND c.account_id=$2 AND m.id<=$3 ORDER BY m.id DESC LIMIT 501`,
+    WHERE c.id=$1 AND c.account_id=$2 AND c.lock_hash IS NULL AND m.id<=$3 ORDER BY m.id DESC LIMIT 501`,
     [last.conversation, account, message],
   );
   if (rows[0]?.id !== message || rows[0].rating === false) return;

@@ -512,3 +512,52 @@ extension LukasCloud {
     }
     public func outcomes() async throws -> Outcomes { try await line.get(community + "owner/outcomes") }
 }
+
+extension LukasCloud {
+    public struct DeskItem: Decodable, Identifiable, Sendable {
+        public let id: Int
+        public let title: String
+        public let conversation: Int?
+        public let excerpt: String?
+        public let pinned: Bool?
+        public let archived: Bool?
+    }
+    public struct ProjectBook: Decodable, Identifiable, Sendable {
+        public let id: Int
+        public var title: String
+        public var instructions: String
+        public var sources: String
+        public let revision: Int
+        public let history: [String]
+        public init() { id = 0; title = ""; instructions = ""; sources = ""; revision = 0; history = [] }
+    }
+    public struct DeskReply: Decodable, Sendable {
+        public let answer: String
+        public let book: ProjectBook?
+    }
+    private struct Selected: Decodable { let id: Int }
+    public func find(_ mode: String, query: String, before: Int) async throws -> [DeskItem] {
+        try ServerLine.decoded([DeskItem].self, await line.call("POST", "/cloud/desk/find", body: ["mode":mode,"query":query,"before":before]))
+    }
+    public func libraryFiles(query: String, before: Int) async throws -> [ChatFile] {
+        try ServerLine.decoded([ChatFile].self, await line.call("POST", "/cloud/desk/find", body: ["mode":"files","query":query,"before":before]))
+    }
+    @discardableResult public func organize(_ id: Int, _ op: String, value: String = "", through: Int = 0) async throws -> Int {
+        let path = "/cloud/desk/" + (op == "unlock" ? "unlock" : "organize")
+        let data = try await line.call("POST", path, body: ["id":id, "op":op, "through":through, (op == "rename" ? "title" : "pass"):value])
+        return try ServerLine.decoded(Selected.self, data).id
+    }
+    public func books() async throws -> [DeskItem] { try await line.get("/cloud/desk/books") }
+    public func book(_ id: Int) async throws -> ProjectBook {
+        try ServerLine.decoded(ProjectBook.self, await line.call("POST","/cloud/desk/book",body:["id":id,"op":"read"]))
+    }
+    public func saveBook(_ b: ProjectBook) async throws -> ProjectBook {
+        try ServerLine.decoded(ProjectBook.self, await line.call("POST","/cloud/desk/book",body:["op":"save","id":b.id,"revision":b.revision,"title":b.title,"instructions":b.instructions,"sources":b.sources]))
+    }
+    public func deleteBook(_ b: ProjectBook) async throws {
+        _ = try await line.call("POST","/cloud/desk/book",body:["op":"remove","id":b.id,"revision":b.revision])
+    }
+    public func deskQuestion(mode: String, text: String, book: ProjectBook, history: [String]) async throws -> DeskReply {
+        try ServerLine.decoded(DeskReply.self, await line.call("POST","/cloud/desk/ask",body:["id":book.id,"revision":book.revision,"text":text,"mode":mode,"history":Array(history.suffix(12))]))
+    }
+}

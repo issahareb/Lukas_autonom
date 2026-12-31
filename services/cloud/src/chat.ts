@@ -153,7 +153,7 @@ export class Chats {
     const release = () => { this.turns.delete(conversation); done(); };
     try {
       const own = await this.pool.query<{ title: string; stopped: boolean; name: string; profile: Profile; guest: number | null }>(
-        "SELECT a.guest_left AS guest, c.title, a.stopped_at IS NOT NULL AS stopped, a.name, a.profile FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2", [conversation, account]);
+        "SELECT a.guest_left AS guest, c.title, a.stopped_at IS NOT NULL AS stopped, a.name, a.profile FROM conversations c JOIN accounts a ON a.id=c.account_id WHERE c.id=$1 AND a.id=$2 AND c.lock_hash IS NULL", [conversation, account]);
       if (!own.rowCount) throw new Declined(404, say.notFound);
       if (own.rows[0].stopped) throw new Declined(409, say.stopped);
       turn.own = await this.keys?.of(account);
@@ -467,12 +467,35 @@ export class Chats {
   }
 
   /** A small job beside the conversations: one call to the model of the Free plan, charged like a question. */
-  async aside(account: string, task: string, material: string): Promise<string | undefined> {
+  private nextIsolated = Number.MIN_SAFE_INTEGER;
+  /** No account memory, tools, skill learning, or conversation writes. Keep stop and spending controls. */
+  async isolated(account: string, task: string, material: string, signal: AbortSignal) {
+    const place = this.nextIsolated++;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    if (signal.aborted) return;
+    signal.addEventListener("abort", cancel, { once: true });
+    let finish!: () => void;
+    const turn: Turn = { id: randomUUID(), account, conversation: place, controller, startedAt: new Date(), output: 0, micros: 0,
+      finished: new Promise<void>(resolve => { finish = resolve; }) };
+    this.turns.set(place, turn);
+    try {
+      if (!(await this.pool.query("SELECT 1 FROM accounts WHERE id=$1 AND stopped_at IS NULL AND guest_left IS NULL", [account])).rowCount) return;
+      return await this.aside(account, task, material, turn);
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      this.turns.delete(place);
+      finish();
+    }
+  }
+
+  async aside(account: string, task: string, material: string, isolated?: Turn): Promise<string | undefined> {
     if (!await allowed(this.pool, this.config, account)) return;
     const own = await this.keys?.of(account), state = await standing(this.pool, account, this.config.grants, !own);
     if (!own && (state.goesOnAt || state.saving)) return;
     const route = own ? ownRoute(own, "small") : this.freeRoute(false, true, account, state.plan.name === "free" && await freePotEmpty(this.pool, this.config.freeDailyUsd));
-    const messages: Messages = [{ role: "system", content: task }, { role: "user", content: material }], controller = new AbortController();
+    if (isolated && (isolated.controller.signal.aborted || this.running(account).filter(t => !t.background).length > state.plan.turns)) return;
+    const messages: Messages = [{ role: "system", content: task }, { role: "user", content: material }], controller = isolated?.controller ?? new AbortController();
     const turn: Turn = { id: randomUUID(), account, conversation: 0, startedAt: new Date(), controller, output: 0, micros: 0, own, finished: Promise.resolve() };
     const held = await this.reserve(turn, { route, pot: "instant" }, messages, [], 2_000);
     if (!held) return;

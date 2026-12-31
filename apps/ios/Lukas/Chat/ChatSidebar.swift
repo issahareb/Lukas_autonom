@@ -74,6 +74,9 @@ private struct SidebarContent: View {
     let close: () -> Void
     @State private var search = ""
     @State private var deleting: Conversation?
+    @State private var shelf = false
+    @State private var manage: DeskAction?
+    @State private var section = "titles"
 
     var body: some View {
         VStack(spacing: 0) {
@@ -96,6 +99,17 @@ private struct SidebarContent: View {
                 .padding(.horizontal, 20).frame(height: 50).contentShape(.rect)
             }
             .padding(.top, 6).accessibilityIdentifier("new-chat")
+            if let cloud = app.cloud, app.account?.guest == nil, app.account != nil {
+                Button {
+                    section = search.isEmpty ? "titles" : "messages"
+                    shelf = true
+                } label: {
+                    Label(search.isEmpty ? t("Library and projects", "Bibliothek und Projekte") : t("Search all messages", "Alle Nachrichten durchsuchen"), systemImage: "books.vertical")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 10)
+                }
+                .sheet(isPresented: $shelf) { DeskLibrary(cloud: cloud, initial: section, query: search, close: close).environment(app) }
+                .sheet(item: $manage) { action in DeskActionPage(cloud: cloud, action: action).environment(app) }
+            }
             list
             footer
         }
@@ -114,9 +128,13 @@ private struct SidebarContent: View {
                 if talks.failed {
                     ProblemNote(text: t("The conversations could not be loaded.", "Die Gespräche ließen sich nicht laden."), action: (t("Try again", "Nochmal"), { Task { await talks.load() } })).plainRow()
                 }
-                ForEach(groups) { group in
+                let favorites = groups.flatMap(\.rows).filter { $0.pinned == true }
+                if !favorites.isEmpty {
+                    Section(t("Pinned", "Angeheftet")) { ForEach(favorites) { row($0) } }
+                }
+                ForEach(groups.filter { $0.rows.contains(where: { $0.pinned != true }) }) { group in
                     Section {
-                        ForEach(group.rows) { row($0) }
+                        ForEach(group.rows.filter { $0.pinned != true }) { row($0) }
                     } header: {
                         Text(name(group.period)).font(.caption.weight(.semibold)).foregroundStyle(.muted).textCase(nil)
                             .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 4, trailing: 20))
@@ -152,6 +170,9 @@ private struct SidebarContent: View {
         .swipeActions { Button(t("Delete", "Löschen"), role: .destructive) { deleting = row } }
         // A long press shows the end of the conversation, small.
         .contextMenu {
+            if app.cloud != nil && app.account?.guest == nil && app.account != nil {
+                DeskCommands(id: row.id, title: row.title, pinned: row.pinned == true, archived: false) { manage = $0 }
+            }
             Button(t("Open", "Öffnen"), systemImage: "bubble.left") { app.open(row.id); close() }
             Button(t("Delete", "Löschen"), systemImage: "trash", role: .destructive) { deleting = row }
         } preview: { ChatPreview(row: row).environment(app).tint(.glowText) }

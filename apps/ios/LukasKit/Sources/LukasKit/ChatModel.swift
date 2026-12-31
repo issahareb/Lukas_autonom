@@ -170,6 +170,9 @@ public final class ChatModel {
             await loadSides(id)
             if detail.laeuft == true { if !isCatchingUp { catchUp(after: messages.last { $0.role == .user }?.id ?? 0) } } else if !waiting.isEmpty { continueWaiting() }
         } catch {
+            if case .server(status: 404, message: _) = Self.reason(error) {
+                title = ""; messages = []; attachments = []; pending = []; approvals = []; waiting = []
+            }
             if messages.isEmpty { problem = .couldNotLoad(Self.reason(error)) }
         }
     }

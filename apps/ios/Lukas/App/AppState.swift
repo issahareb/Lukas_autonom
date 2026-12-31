@@ -358,6 +358,7 @@ final class AppState {
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        matchedMessage = nil
         AnswerReader.shared.stop()
         SkillReturn.cancel(forget: true)
         chat?.close()
@@ -508,7 +509,10 @@ final class AppState {
 
     func newChat() { open(nil) }
 
-    func open(_ conversation: Int?) {
+    var matchedMessage: Int?
+    func open(_ conversation: Int?) { open(conversation, matching: nil) }
+    func open(_ conversation: Int?, matching message: Int?) {
+        matchedMessage = message
         AnswerReader.shared.stop()
         guard let service else { return }
         chat?.close()

@@ -4,6 +4,10 @@ import LukasKit
 import SwiftUI
 
 struct MessageView: View {
+    @Environment(AppState.self) private var app
+    @State private var branch: DeskAction?
+    private var canBranch: Bool { app.cloud != nil && app.account != nil && app.account?.guest == nil && !chat.isBusy && message.id > 0 }
+    private func split() { branch = DeskAction(id: message.conversationId, op: "branch", title: "", through: message.id) }
     let chat: ChatModel
     let message: Message
     let open: (ChatFile) -> Void
@@ -11,6 +15,12 @@ struct MessageView: View {
     @State private var copied = false
 
     var body: some View {
+        content.sheet(item: $branch) { item in
+            if let cloud = app.cloud { DeskActionPage(cloud: cloud, action: item).environment(app) }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if message.role == .user {
             QuestionBubble(text: message.content, files: chat.files(of: message), notice: message.noticeId == nil ? nil : .some(message.noticeSubject), service: chat.service, open: open, helpers: chat.helpers, menu: AnyView(menu))
         } else {
@@ -27,6 +37,7 @@ struct MessageView: View {
     /// A long press on the own message: who answered it, and who else could.
     @ViewBuilder private var menu: some View {
         Section(answeredBy) {
+            if canBranch { Button(t("Branch here", "Ab hier verzweigen"), systemImage: "arrow.triangle.branch", action: split) }
             Button(t("Copy", "Kopieren"), systemImage: "doc.on.doc") { UIPasteboard.general.string = message.content }
             if !chat.helpers.isEmpty {
                 Menu(t("Send to …", "Senden an …"), systemImage: "paperplane") {
@@ -48,6 +59,7 @@ struct MessageView: View {
 
     private var actions: some View {
         HStack(spacing: 4) {
+            if canBranch { action("arrow.triangle.branch", t("Branch here", "Ab hier verzweigen"), run: split) }
             action(copied ? "checkmark" : "doc.on.doc", t("Copy answer", "Antwort kopieren")) {
                 UIPasteboard.general.string = message.content
                 copied = true
