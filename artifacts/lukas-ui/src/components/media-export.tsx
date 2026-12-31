@@ -253,6 +253,9 @@ export function MediaExport({
   }
 
   const link = "url" in selection.source ? selection.source.url : undefined;
+  // The scheme is fixed here, so that nothing typed can become another kind of address.
+  const page = link ? new URL(link) : undefined;
+  const source = page && videoPost(page) ? "https://" + page.host + page.pathname + page.search : undefined;
   const size =
     result &&
     (result.file.size < 1048576
@@ -326,7 +329,7 @@ export function MediaExport({
           <p>{t("Only media you own or may download. No model call.")}</p>
           {link && <div className="media-export-source">
             {format === "mp4" && <span>{t("Preview and attach after export.")}</span>}
-            {videoPost(new URL(link)) && <a target="_blank" rel="noopener noreferrer" href={link}>{t("Watch at source")}</a>}
+            {source && <a target="_blank" rel="noopener noreferrer" href={source}>{t("Watch at source")}</a>}
           </div>}
         </>
       )}
