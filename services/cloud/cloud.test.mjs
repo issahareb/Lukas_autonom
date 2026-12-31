@@ -118,6 +118,9 @@ const machine = (id, home, born = Date.now()) => ({
     if (install) { rail.installs.push(install[0]); if (rail.fail === "install") return done({ code: 1, out: Buffer.from("No such package"), err: "", late: false }); command = command.replace(/^\([\s\S]*?\n\)/, "(true)"); }
     // Its clock starts with it. The one of this system has been running for hours, and somebody would pay for them.
     command = command.replaceAll("cat /proc/uptime", `echo ${((Date.now() - born) / 1000 + 1).toFixed(2)} 0.00`);
+    // SETUP installs node into the guest PATH. The test runner may use a version
+    // manager, so expose its actual Node binary in the stand-in guest as well.
+    command = command.replace(":/opt/lukas/node/bin:", ":" + path.dirname(process.execPath) + ":");
     const child = spawn("bash", ["-c", command.replaceAll("/home/lukas", home)], { signal, env: { ...process.env, PATH: shims + ":" + process.env.PATH } }), out = [];
     let err = "";
     child.stdout.on("data", (part) => out.push(part)); child.stderr.on("data", (part) => { err += part; });
@@ -3185,3 +3188,59 @@ test("computer isolation: five Max trials have distinct disks and stay separate 
   } finally { config.invitations.together = previous; }
 });
 
+
+test("IDE uses the signed-in account, honours stop and rejects replays", async () => {
+  const who = await pro("workbench@example.com"), other = await signIn("free-ide@example.com");
+  const run = (user, payload) => user.ask("POST", "/cloud/computer/run", payload);
+  const item = (kind = "python", source = "print(6 * 7)") => ({ requestID: randomUUID(), kind, source });
+  const calls = provider.calls.length;
+  assert.equal((await run(who, item())).status, 403);
+  config.ide = true;
+  try {
+    assert.equal((await run(other, item())).status, 403);
+    assert.equal((await run(who, { ...item(), account: other.id })).status, 400);
+    assert.equal((await run(who, item("shell"))).status, 400);
+    assert.equal((await run(who, item("javascript", "ä".repeat(33_000)))).status, 413);
+    assert.equal(await computerOf(other), undefined);
+    assert.equal(await computerOf(who), undefined);
+    const same = item();
+    const results = await Promise.all([run(who, same), run(who, same)]);
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+    assert.equal(results.find(r => r.status === 200).data.output.trim(), "42");
+    assert.equal((await run(who, same)).status, 409);
+    const js = await run(who, item("javascript", "console.log('hello')"));
+    assert.equal(js.data.output.trim(), "hello");
+    assert.equal((await run(who, item("files", ""))).data.code, 0);
+    await who.ask("POST", "/lukas/notstopp", { aktiv: true });
+    assert.equal((await run(who, item())).status, 403);
+    assert.equal(provider.calls.length, calls);
+  } finally {
+    delete config.ide;
+    await computers.wipe(who.id);
+  }
+});
+
+test("IDE files stay on the account disk, reject paths and never overwrite", async () => {
+  const who = await pro("workbench-files@example.com"), other = await pro("separate-ide@example.com");
+  const file = (user, kind, name, source = "") => user.ask("POST", "/cloud/computer/run", { requestID: randomUUID(), kind, name, source });
+  config.ide = true;
+  try {
+    assert.equal((await file(who, "save", "../cross.txt", "test")).status, 400);
+    assert.equal((await file(who, "save", "Note.txt", "Grüße")).data.code, 0);
+    const duplicate = await file(who, "save", "Note.txt", "oops");
+    assert.equal(duplicate.status, 200);
+    assert.notEqual(duplicate.data.code, 0);
+    const separate = await file(other, "read", "Note.txt");
+    assert.equal(separate.status, 200);
+    assert.notEqual(separate.data.code, 0);
+    assert.equal(separate.data.output, "");
+    await idle(who); await computers.tick();
+    const restored = await file(who, "read", "Note.txt");
+    assert.equal(restored.status, 200);
+    assert.equal(restored.data.output, "Grüße");
+  } finally {
+    delete config.ide;
+    await computers.wipe(who.id);
+    await computers.wipe(other.id);
+  }
+});

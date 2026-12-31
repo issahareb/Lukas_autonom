@@ -82,7 +82,7 @@ model, never a private Lukas. Fill in address and code only in App Store Connect
 
 ## Before the app gets accounts
 
-The first build works with servers of one's own only. Before a build with `LUKAS_CLOUD` goes to testers
+Hosted TestFlight uploads check the cloud host, sign-in, computer plans and IDE before signing, and the host in the archive before upload. For an intentional local build for servers of your own, run the upload script outside GitHub Actions with `LUKAS_PERSONAL_ONLY=1` and no `LUKAS_CLOUD`. Before a build with `LUKAS_CLOUD` goes to testers
 or to the App Store, the following must be true.
 
 **Set up once**

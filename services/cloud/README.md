@@ -81,6 +81,29 @@ To switch it on, create a **separate** Railway project with an empty environment
 reach of its token. Create a project token for that environment and set `LUKAS_CLOUD_COMPUTER_TOKEN` and
 `LUKAS_CLOUD_COMPUTER_ENVIRONMENT`. Railway bills the machines by use; its Pro plan allows 100 at the same time.
 
+### iPhone workspace
+
+Open **+ → Workspace** or type `/ide`. The editor, static preview and Files import/export work on the phone.
+Drafts stay in memory during the session. A change of account clears them. Choosing a standalone editor
+request opens that local workspace. It does not confirm a Windows app launch.
+
+The optional cloud console requires `LUKAS_CLOUD_IDE=on` **and** both computer variables. Use a project
+token limited to the empty computer environment. Keep it out of the app, GitHub, logs and chat. If Apple
+DeviceCheck is not configured, set `LUKAS_CLOUD_GUEST_QUESTIONS=0`. Configure a sign-in method first.
+Check that the service actually builds from this repository with `services/cloud/Dockerfile`.
+
+After sign-in the server derives the account from the session and checks eligibility and budget before each
+operation. A Pro or Max invitation follows the same checks. No machine is created at sign-in. A confirmed
+operation starts or resumes the account's Linux machine. The console lists the work folder and runs Python or
+JavaScript with no external network for up to 30 seconds. Runs can change files on this machine. A save creates
+a new file in the work folder, never overwriting an existing name. Reads accept regular UTF-8 files up to
+64 KiB. No arbitrary host shell, GUI or Windows desktop is provided. If a response is lost, check the files
+before resubmitting. Request IDs are retained for at least 24 hours to reject replay.
+
+Run `LUKAS_CLOUD=your.host node apps/ios/scripts/check-computers.mjs` before the hosted iPhone release.
+This reads health and plan information only. Separately verify actual provisioning, stop, account isolation
+and recovery with approved test accounts before rollout. These operations incur Railway usage.
+
 ## Invitations
 
 Accounts named in `LUKAS_CLOUD_OWNERS` can invite people in the app. A code opens a new, empty Lukas with

@@ -17,6 +17,7 @@ import { positiveId } from "../../../artifacts/api-server/src/lib/attachment-con
 import { clientIp, createRateLimiter } from "../../../artifacts/api-server/src/lib/client-ip";
 import { AlreadyUsed, NotFromApple, type AppleStore } from "./apple-store";
 import { Declined, type Chats } from "./chat";
+import { runInWorkspace } from "./workbench";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
@@ -70,6 +71,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
         name: plan.name, title: plan.title, products: Object.keys(PRODUCTS).filter((id) => PRODUCTS[id] === plan.name),
         factor: factor(plan), searches: plan.month?.searches ?? 0,
         atOnce: plan.turns, storage: plan.storage, messageFiles: plan.messageFiles, jobs: config.jobs ? plan.jobs : 0, computer: plan.computer && !!computers,
+        ...(config.ide && plan.computer && computers ? { ide: true } : {}),
       })),
     });
   });
@@ -197,6 +199,11 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.get("/api/cloud/jobs", async (req, res) => { res.json(await jobs.list(who(req))); });
   app.delete("/api/cloud/jobs/:id", async (req, res) => { if (!await jobs.remove(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
   app.post("/api/cloud/jobs/:id/resume", async (req, res) => { if (!await jobs.resume(who(req), positiveId(req.params.id) ?? 0)) throw missing(req); res.status(204).end(); });
+  app.post("/api/cloud/computer/run", limit(12, MINUTE, "ide"), async (req, res) => {
+    const cancel = new AbortController();
+    res.once("close", () => { if (!res.writableEnded) cancel.abort(); });
+    res.set("Cache-Control", "no-store").json(await runInWorkspace(pool, config, computers, who(req), req.body, cancel));
+  });
   /** Lukas' computer with everything on it. The account says whether there is one. */
   app.delete("/api/cloud/computer", async (req, res) => { await computers?.wipe(who(req)); res.status(204).end(); });
   app.get("/api/cloud/export", limit(10, 60 * MINUTE, "export"), async (req, res) => {
@@ -248,7 +255,10 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.post("/api/lukas/notstopp", async (req, res) => {
     const active = req.body?.aktiv === true;
     await pool.query("UPDATE accounts SET stopped_at=CASE WHEN $2 THEN now() END, stop_reason=$3 WHERE id=$1", [who(req), active, active ? String(req.body?.grund ?? "").slice(0, 300) : ""]);
-    if (active) await chats.endAll(who(req));
+    if (active) {
+      await chats.endAll(who(req));
+      await pool.query("UPDATE ide_runs SET cancelled=true WHERE account_id=$1 AND until_at>now()", [who(req)]);
+    }
     res.json(await stopState(who(req)));
   });
 

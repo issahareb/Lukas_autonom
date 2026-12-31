@@ -1,0 +1,253 @@
+// SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
+// SPDX-License-Identifier: AGPL-3.0-only
+import LukasKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct WorkbenchView: View {
+    @Environment(AppState.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var book: Workbench
+    @State private var section = 0
+    @State private var filename = ""
+    @State private var naming = false
+    @State private var reading = false
+    @State private var removing = false
+    @State private var importing = false
+    @State private var exporting = false
+    @State private var problem = ""
+    @State private var console = ""
+    @State private var request: Job?
+    @State private var running: Task<Void, Never>?
+    @FocusState private var typing: Bool
+
+    private struct Job: Identifiable {
+        let id = UUID()
+        let kind: String
+        let source: String
+        let name: String
+        let account: UUID
+    }
+
+    private var ready: Bool {
+        guard app.isHosted, !app.isSignedOut, !app.isLocked, let account = app.account,
+              account.guest == nil, let plan = app.offer?.plans.first(where: { $0.name == account.plan })
+        else { return false }
+        return plan.computer == true && plan.ide == true
+    }
+
+    private var status: String {
+        if !app.isHosted { return t("Local editor on iPhone", "Lokaler Editor auf dem iPhone") }
+        if !ready { return t("Local editor · Cloud IDE unavailable", "Lokaler Editor · Cloud-IDE nicht verfügbar") }
+        return app.account?.computer?.running == true
+            ? t("Your Linux computer is running", "Dein Linux-Rechner läuft")
+            : t("Linux starts on demand", "Linux startet bei Bedarf")
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label(status, systemImage: ready ? "desktopcomputer" : "iphone").font(.footnote)
+                    Spacer()
+                    if running != nil { ProgressView() }
+                    files
+                }
+                Picker(t("View", "Ansicht"), selection: $section) {
+                    Text("Editor").tag(0)
+                    Text(t("Preview", "Vorschau")).tag(1)
+                    Text(t("Console", "Konsole")).tag(2)
+                }.pickerStyle(.segmented)
+                if !problem.isEmpty { Text(problem).font(.footnote).foregroundStyle(.red) }
+                if section == 0 {
+                    TextEditor(text: $book.text)
+                        .focused($typing).font(.system(.body, design: .monospaced))
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .accessibilityIdentifier("workspace-editor")
+                    Text(t("Drafts stay in this session. Export to Files to keep them.",
+                           "Entwürfe bleiben in dieser Sitzung. Zum Behalten in Dateien sichern."))
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if section == 1 {
+                    if book.current.html {
+                        OfflinePreview(html: book.text).id(book.current.id)
+                    } else {
+                        ScrollView {
+                            Text(verbatim: book.text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                } else {
+                    ScrollView {
+                        Text(verbatim: console.isEmpty ? t("Output of your last run appears here.", "Hier erscheint die Ausgabe des letzten Laufs.") : console)
+                            .font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding()
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.quaternary, in: .rect(cornerRadius: 16))
+                    if !ready {
+                        Text(t("Running Python and JavaScript requires a cloud account with an enabled computer.",
+                               "Python und JavaScript benötigen ein Cloud-Konto mit freigeschaltetem Rechner."))
+                            .font(.footnote)
+                    }
+                }
+                actions
+            }
+            .padding().navigationTitle(book.current.name).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(t("Done", "Fertig")) { dismiss() }.accessibilityIdentifier("close-workspace")
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { exporting = true } label: { Image(systemName: "square.and.arrow.up") }
+                        .accessibilityLabel(t("Save to Files", "In Dateien sichern"))
+                }
+            }
+        }
+        .task {
+            typing = true
+            if app.isHosted { try? await app.loadOffer(); await app.readAccount() }
+        }
+        .onChange(of: app.workbench !== book || app.isLocked || app.isSignedOut) { _, leave in if leave { dismiss() } }
+        .onDisappear { running?.cancel() }
+        .alert(t("New file", "Neue Datei"), isPresented: $naming) {
+            TextField("main.py", text: $filename).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button(t("Create", "Anlegen")) { add(filename, "") }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        } message: { Text("main.py · app.js · index.html · Notepad.txt") }
+        .alert(t("Open Linux file", "Linux-Datei öffnen"), isPresented: $reading) {
+            TextField("main.py", text: $filename).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button(t("Open", "Öffnen")) {
+                if let user = app.account {
+                    request = Job(kind: "read", source: "", name: filename, account: user.id)
+                }
+            }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        } message: { Text(t("File name in your Linux work folder", "Dateiname in deinem Linux-Arbeitsordner")) }
+        .alert(t("Discard draft?", "Entwurf verwerfen?"), isPresented: $removing) {
+            Button(t("Discard", "Verwerfen"), role: .destructive) { book.removeCurrent(); section = 0 }
+            Button(t("Cancel", "Abbrechen"), role: .cancel) {}
+        }
+        .alert(item: $request) { job in
+            Alert(title: Text(job.name), message: Text(explanation(job.kind)),
+                primaryButton: .default(Text(t("Run", "Ausführen"))) { start(job) },
+                secondaryButton: .cancel(Text(t("Cancel", "Abbrechen"))))
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.text, .sourceCode, .json], onCompletion: load)
+        .fileExporter(isPresented: $exporting, document: DraftFile(text: book.text),
+                      contentType: .plainText, defaultFilename: book.current.name) { result in
+            if case .failure = result { problem = t("Export failed.", "Export fehlgeschlagen.") }
+        }
+    }
+
+    private func explanation(_ kind: String) -> String {
+        switch kind {
+        case "read", "files":
+            return t("Reading starts your Linux computer and uses plan credit.", "Zum Lesen startet dein Linux-Rechner und verbraucht Kontingent.")
+        case "save":
+            return t("Send a new copy to Linux? Uses plan credit. Existing files are kept.", "Neue Kopie an Linux senden? Verbraucht Kontingent. Vorhandene Dateien bleiben erhalten.")
+        default:
+            return t("Send this file to Linux? Code runs offline for up to 30 seconds, can change files there and uses plan credit.",
+                     "Datei an Linux senden? Der Code läuft bis zu 30 Sekunden offline, kann dort Dateien ändern und verbraucht Kontingent.")
+        }
+    }
+
+    private var files: some View {
+        Menu {
+            ForEach(book.files) { file in
+                Button { book.select(file.id); section = 0; problem = "" } label: {
+                    Label(file.name, systemImage: file.id == book.current.id ? "checkmark" : "doc")
+                }
+            }
+            Divider()
+            Button(t("New file", "Neue Datei")) { filename = ""; naming = true }
+            Button(t("Import", "Importieren")) { importing = true }
+            if ready, let user = app.account, running == nil {
+                Button(t("Open Linux file", "Linux-Datei öffnen")) { filename = ""; reading = true }
+                Button(t("Save new copy on Linux", "Neue Kopie auf Linux sichern")) {
+                    request = Job(kind: "save", source: book.text, name: book.current.name, account: user.id)
+                }.disabled(book.text.utf8.count > Workbench.maxBytes)
+            }
+            Button(t("Discard draft", "Entwurf verwerfen"), role: .destructive) { removing = true }
+        } label: { Label(t("Files", "Dateien"), systemImage: "folder") }
+    }
+
+    @ViewBuilder private var actions: some View {
+        HStack {
+            if running != nil {
+                Button(t("Stop", "Stopp"), role: .destructive) { running?.cancel() }
+            } else if ready, let user = app.account {
+                Button(t("Linux files", "Linux-Dateien")) {
+                    request = Job(kind: "files", source: "", name: "ls -la", account: user.id)
+                }
+                Spacer()
+                if let kind = book.current.language {
+                    Button(t("Run", "Ausführen")) {
+                        guard book.text.utf8.count <= Workbench.maxBytes else { problem = t("Limit 64 KB", "Maximal 64 KB"); return }
+                        request = Job(kind: kind, source: book.text, name: book.current.name, account: user.id)
+                    }.buttonStyle(.borderedProminent).disabled(book.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            if typing { Spacer(); Button { typing = false } label: { Image(systemName: "keyboard.chevron.compact.down") } }
+        }
+    }
+
+    private func start(_ job: Job) {
+        guard ready, app.account?.id == job.account, app.workbench === book, let cloud = app.cloud, running == nil else { return }
+        section = 2
+        typing = false
+        problem = ""
+        console = job.name + "\n"
+        running = Task {
+            defer { running = nil }
+            do {
+                let file = job.kind == "read" || job.kind == "save"
+                let result = try await cloud.run(kind: job.kind, source: job.source, requestID: job.id, filename: file ? job.name : nil)
+                try Task.checkCancellation()
+                guard app.account?.id == job.account, app.workbench === book else { return }
+                if job.kind == "read", result.code == 0, !result.truncated, !result.timedOut {
+                    let local = book.files.contains(where: { $0.name.lowercased() == job.name.lowercased() }) ? "Linux-" + job.name : job.name
+                    add(local, result.output)
+                } else if file {
+                    console += result.code == 0 ? t("Saved", "Gesichert") : t("Check the name. Existing files are never overwritten.", "Prüfe den Namen. Vorhandene Dateien bleiben erhalten.")
+                } else {
+                    console += result.output
+                }
+                if result.truncated { console += t("\nOutput truncated", "\nAusgabe gekürzt") }
+                if result.lost { console += t("\nEarlier files may be missing.", "\nFrühere Dateien können fehlen.") }
+                if result.timedOut { console += t("\nTime limit reached", "\nZeitlimit erreicht") }
+                else if let code = result.code { console += "\nExit \(code)" }
+                else { console += t("\nExit status unknown", "\nEndstatus unbekannt") }
+                await app.readAccount()
+            } catch {
+                console += t("Execution unconfirmed. Check your files before retrying.", "Ausführung unbestätigt. Prüfe vor einem neuen Versuch deine Dateien.")
+            }
+        }
+    }
+
+    private func add(_ name: String, _ text: String) {
+        guard book.add(name, text: text) else { problem = t("Check name, duplicates and limits (24 files, 64 KB each).", "Namen, Duplikate und Grenzen prüfen (24 Dateien, je 64 KB)."); return }
+        problem = ""
+        section = 0
+    }
+
+    private func load(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            guard url.startAccessingSecurityScopedResource() else { throw CocoaError(.fileReadNoPermission) }
+            defer { url.stopAccessingSecurityScopedResource() }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let bytes = try handle.read(upToCount: Workbench.maxBytes + 1) ?? Data()
+            guard let text = String(data: bytes, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
+            add(url.lastPathComponent, text)
+        } catch { problem = t("Choose a UTF-8 text file up to 64 KB.", "Wähle eine UTF-8-Textdatei bis 64 KB.") }
+    }
+}
+
+private struct DraftFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.plainText] }
+    let text: String
+    init(text: String) { self.text = text }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents, let value = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadCorruptFile) }
+        text = value
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: Data(text.utf8)) }
+}

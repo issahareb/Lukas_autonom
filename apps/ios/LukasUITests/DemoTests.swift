@@ -110,18 +110,19 @@ final class DemoTests: XCTestCase {
         keep("45-model")
         app.buttons["close-models"].tap()
         XCTAssertTrue(find(app.buttons["model"]).label.contains(t("High", "Hoch")), "the choice stays")
-        // Searching with Google starts with the draft, can be changed, and leaves nothing behind when cancelled.
         find(app.buttons["add"]).tap()
-        find(app.buttons[t("Search with Google", "Mit Google suchen")]).tap()
-        let open = find(app.buttons["google-open"])
-        let text = find(app.descendants(matching: .any)["google-text"].firstMatch)
-        XCTAssertEqual(text.value as? String, "Ha")
-        keep("45a-google")
-        text.enter(t(" password: dog123", " Passwort: hund123"))
-        XCTAssertFalse(open.isEnabled, "a password does not go to Google")
-        keep("45b-google-refused")
-        app.buttons[t("Cancel", "Abbrechen")].firstMatch.tap()
+        XCTAssertFalse(app.buttons[t("Search with Google", "Mit Google suchen")].exists)
+        find(app.buttons["workspace"]).tap()
+        _ = find(app.descendants(matching: .any)["workspace-editor"].firstMatch)
+        find(app.buttons["close-workspace"]).tap()
         XCTAssertEqual(find(app.descendants(matching: .any)["message"].firstMatch).value as? String, "Ha")
+    }
+
+    func testLocalEditor() {
+        enterDemo()
+        ask("teste mal die computer use funktion und öffne das notepad")
+        _ = find(app.descendants(matching: .any)["workspace-editor"].firstMatch)
+        XCTAssertFalse(app.buttons["google-open"].exists)
     }
 
     /// Through his face into his brain, to one thought, and back out.

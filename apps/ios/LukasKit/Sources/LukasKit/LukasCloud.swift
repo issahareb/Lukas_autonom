@@ -35,6 +35,7 @@ public final class LukasCloud: Sendable {
             public var jobs: Int?
             /// A computer of his own for this person.
             public var computer: Bool?
+            public var ide: Bool?
             /// Web searches in a month.
             public var searches: Int?
             public var id: String { name }
@@ -318,6 +319,25 @@ public final class LukasCloud: Sendable {
 
     public func facts() async throws -> [Fact] { try await line.get("/cloud/facts") }
     public func forget(fact: Int) async throws { _ = try await line.call("DELETE", "/cloud/facts/\(fact)") }
+
+    public struct Execution: Decodable, Sendable {
+        public let output: String
+        public let code: Int?
+        public let timedOut, truncated, lost: Bool
+    }
+
+    /// One deliberately submitted program. No automatic retry on timeout.
+    public func run(kind: String, source: String, requestID: UUID, filename: String? = nil) async throws -> Execution {
+        var request = line.request("POST", "/cloud/computer/run")
+        request.timeoutInterval = 120
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body = ["kind": kind, "source": source, "requestID": requestID.uuidString]
+        if let filename { body["name"] = filename }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (head, data) = try await line.transport.load(request, limit: 512 * 1024)
+        try ServerLine.check(head, data)
+        return try ServerLine.decoded(Execution.self, data)
+    }
 
     /// Empties his computer. The next time he starts with a new one.
     public func clearComputer() async throws { _ = try await line.call("DELETE", "/cloud/computer") }
