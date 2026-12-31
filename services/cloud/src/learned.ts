@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import type { Express, Request, RequestHandler } from "express";
+import { visible } from "./community";
 import { inTransaction, type Db } from "./db";
 import { clean, evidence, matchSkill, teach, type Lesson, type Skill, type Teacher } from "./learning";
 
@@ -19,6 +20,7 @@ const editor = (row: Skill) => ({
   imported: row.imported,
   automatic: !row.imported || row.automatic,
   confirmed: row.confirmed,
+  revision: row.revision, evolve: row.evolve, approved: row.approved, occasions: row.occasions,
   scope: row.scope,
   token: row.token,
   note: row.note,
@@ -75,7 +77,10 @@ async function propose(pool: pg.Pool, account: string, message: number, de: bool
     return existing?.draft ? show(existing.draft, existing.proof) : undefined;
   }
   const task = data.history.filter((m) => m.role === "user").map((m) => m.text);
-  const prior = await matchSkill(pool, account, task.at(-1) ?? "", task.slice(0, -1).join("\n"), model, true);
+  const used = (await pool.query<Skill>(
+    `SELECT s.* FROM skill_uses u JOIN learned_skills s ON s.id=u.skill
+      WHERE u.message=$1 AND s.account_id=$2 AND u.revision=s.revision AND NOT s.imported`,[message,account])).rows[0];
+  const prior = used ?? await matchSkill(pool, account, task.at(-1) ?? "", task.slice(0, -1).join("\n"), model, true);
   const lesson = await teach(account, data, prior?.imported ? undefined : prior, de, model).catch(() => undefined);
   if (!lesson) {
     // Reopening the same response must not keep paying for a negative decision.
@@ -103,15 +108,71 @@ async function propose(pool: pg.Pool, account: string, message: number, de: bool
   return saved.rowCount ? show(draft, proof) : undefined;
 }
 
+async function commitDraft(pool:pg.Pool, a:string, msg:number, proof:string, note:string, automatic:boolean) {
+    return inTransaction(pool, async (db) => {
+      await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", [a]);
+      const {
+        rows: [ticket],
+      } = await db.query<Ticket>(
+        `SELECT * FROM learning_drafts WHERE account_id=$1 AND message=$2
+        AND proof=$3 AND expires_at>now() FOR UPDATE`,
+        [a, msg, proof],
+      );
+      if (!ticket?.draft) return;
+      if (automatic) {
+        const active=await db.query("SELECT FROM accounts WHERE id=$1 AND stopped_at IS NULL", [a]);
+        if(!active.rowCount) return;
+        const eligible = await db.query(`SELECT s.id FROM learned_skills s JOIN skill_uses u
+          ON u.skill=s.id AND u.revision=s.revision
+          WHERE s.account_id=$1 AND s.id=$2 AND u.message=$3 AND s.evolve AND NOT s.imported
+            AND s.scope='private' AND s.token IS NULL FOR UPDATE OF s`,[a,ticket.draft.previous,msg]);
+        if (!eligible.rowCount) return;
+      }
+      const current = await evidence(db, a, msg);
+      if (!current || current === "oversize" || current.fingerprint !== ticket.fingerprint) return;
+      const d = ticket.draft;
+      if (
+        d.previous &&
+        !(await db.query("SELECT id FROM learned_skills WHERE account_id=$1 AND id=$2 FOR UPDATE", [a, d.previous]))
+          .rowCount
+      )
+        return;
+      const { rows } = await db.query<Skill>(
+        `INSERT INTO learned_skills(id,account_id,title,keywords,items,trace,shared_title,shared_items,source,note)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(account_id,lower(title)) DO UPDATE SET
+          id=EXCLUDED.id,title=EXCLUDED.title,keywords=EXCLUDED.keywords,items=EXCLUDED.items,trace=EXCLUDED.trace,
+          shared_title=EXCLUDED.shared_title,shared_items=EXCLUDED.shared_items,source=EXCLUDED.source,
+          note=EXCLUDED.note,scope='private',token=NULL,saved_at=now()
+          WHERE learned_skills.id=$11 AND learned_skills.token IS NOT DISTINCT FROM $12::uuid RETURNING *`,
+        [
+          randomUUID(),
+          a,
+          d.title,
+          d.keywords,
+          d.items,
+          d.trace,
+          d.shared_title,
+          d.shared_items,
+          msg,
+          automatic ? d.note : note.trim(),
+          d.previous,
+          d.oldToken,
+        ],
+      );
+      await db.query("DELETE FROM learning_drafts WHERE proof=$1", [proof]);
+      return rows[0];
+    });
+}
+
 const shareRoot = "/skills",
   root = "/api/cloud/learned";
 const tokenOf = (req: Request) => String(req.params.token ?? "");
-async function exposed(db: Db, key: string) {
+async function exposed(db: Db, key: string, viewer: string | null = null) {
   if (!uuid(key)) return;
   const row = (
     await db.query<Skill>(
-      "SELECT shared_title,shared_items,token FROM learned_skills WHERE token=$1 AND scope IN ('link','public')",
-      [key],
+      `SELECT shared_title,shared_items,token FROM learned_skills s WHERE token=$1 AND ${visible}`,
+      [key,viewer],
     )
   ).rows[0];
   return row ? cardFor(row) : undefined;
@@ -159,7 +220,9 @@ export function learnedRoutes(
   app.get(root, async (req, res) => {
     const { rows } = await pool.query<Skill>(
       `SELECT s.*, (SELECT count(*)::int FROM skill_uses u JOIN messages m ON m.id=u.message
-        WHERE u.skill=s.id AND m.rating=true) AS confirmed FROM learned_skills s WHERE account_id=$1 ORDER BY saved_at DESC`,
+        WHERE u.skill=s.id AND u.revision=s.revision AND m.rating=true) AS confirmed,
+        ARRAY(SELECT m.created_at FROM skill_uses u JOIN messages m ON m.id=u.message
+        WHERE u.skill=s.id AND m.rating=true ORDER BY m.id DESC LIMIT 12) AS occasions FROM learned_skills s WHERE account_id=$1 ORDER BY saved_at DESC`,
       [who(req)],
     );
     res.json(rows.map(editor));
@@ -173,6 +236,11 @@ export function learnedRoutes(
     const offer = await propose(pool, who(req), message, german(req), req.body.action === "review", model);
     if (offer === "oversize") {
       res.sendStatus(413);
+      return;
+    }
+    if (offer?.previous && req.body.action==="auto" &&
+        await commitDraft(pool,who(req),message,offer.proof,"",true)) {
+      res.json({offer:null,updated:true});
       return;
     }
     res.json({ offer: offer ?? null });
@@ -191,50 +259,7 @@ export function learnedRoutes(
       res.sendStatus(400);
       return;
     }
-    const saved = await inTransaction(pool, async (db) => {
-      await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", [a]);
-      const {
-        rows: [ticket],
-      } = await db.query<Ticket>(
-        `SELECT * FROM learning_drafts WHERE account_id=$1 AND message=$2
-        AND proof=$3 AND expires_at>now() FOR UPDATE`,
-        [a, msg, proof],
-      );
-      if (!ticket?.draft) return;
-      const current = await evidence(db, a, msg);
-      if (!current || current === "oversize" || current.fingerprint !== ticket.fingerprint) return;
-      const d = ticket.draft;
-      if (
-        d.previous &&
-        !(await db.query("SELECT id FROM learned_skills WHERE account_id=$1 AND id=$2 FOR UPDATE", [a, d.previous]))
-          .rowCount
-      )
-        return;
-      const { rows } = await db.query<Skill>(
-        `INSERT INTO learned_skills(id,account_id,title,keywords,items,trace,shared_title,shared_items,source,note)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(account_id,lower(title)) DO UPDATE SET
-          id=EXCLUDED.id,title=EXCLUDED.title,keywords=EXCLUDED.keywords,items=EXCLUDED.items,trace=EXCLUDED.trace,
-          shared_title=EXCLUDED.shared_title,shared_items=EXCLUDED.shared_items,source=EXCLUDED.source,
-          note=EXCLUDED.note,scope='private',token=NULL,saved_at=now()
-          WHERE learned_skills.id=$11 AND learned_skills.token IS NOT DISTINCT FROM $12::uuid RETURNING *`,
-        [
-          randomUUID(),
-          a,
-          d.title,
-          d.keywords,
-          d.items,
-          d.trace,
-          d.shared_title,
-          d.shared_items,
-          msg,
-          note.trim(),
-          d.previous,
-          d.oldToken,
-        ],
-      );
-      await db.query("DELETE FROM learning_drafts WHERE proof=$1", [proof]);
-      return rows[0];
-    });
+    const saved = await commitDraft(pool, a, msg, proof, note, false);
     if (!saved) {
       res.sendStatus(409);
       return;
@@ -243,12 +268,15 @@ export function learnedRoutes(
   });
   app.get(root + "/catalog", async (req, res) => {
     const { rows } = await pool.query<Skill>(
-      "SELECT shared_title,shared_items,token FROM learned_skills WHERE scope='public' ORDER BY saved_at DESC,id LIMIT 100",
+      `SELECT shared_title,shared_items,token FROM learned_skills s WHERE scope='public'
+        AND ${visible}
+        AND ($1::text='' OR strpos(lower(shared_title || ' ' || array_to_string(shared_items,' ')),lower($1))>0)
+        ORDER BY saved_at DESC,id LIMIT 100`, [typeof req.query.q==="string"?req.query.q.trim().slice(0,100):"",who(req)],
     );
     res.json(rows.map(cardFor));
   });
   app.get(root + "/copy/:token", async (req, res) => {
-    const card = await exposed(pool, tokenOf(req));
+    const card = await exposed(pool, tokenOf(req), who(req));
     if (!card) {
       res.sendStatus(404);
       return;
@@ -264,8 +292,8 @@ export function learnedRoutes(
     // Deliberately never replace a recipient's existing workflow by importing a template.
     const { rows } = await pool.query<Skill>(
       `INSERT INTO learned_skills(id,account_id,title,items,keywords,shared_title,shared_items,imported)
-      SELECT $1,$2,shared_title,shared_items,ARRAY[shared_title],shared_title,shared_items,true FROM learned_skills
-      WHERE token=$3 AND scope IN ('link','public') AND account_id<>$2
+      SELECT $1,$2,shared_title,shared_items,ARRAY[shared_title],shared_title,shared_items,true FROM learned_skills s
+      WHERE token=$3 AND ${visible} AND account_id<>$2
       ON CONFLICT DO NOTHING RETURNING *`,
       [randomUUID(), who(req), token],
     );
@@ -290,7 +318,8 @@ export function learnedRoutes(
     }
     const { rows } = await pool.query<Skill>(
       `UPDATE learned_skills SET scope=$3,token=$4 WHERE id=$1 AND account_id=$2
-      AND token IS NOT DISTINCT FROM $5::uuid RETURNING *`,
+      AND token IS NOT DISTINCT FROM $5::uuid
+      AND ($3='private' OR NOT EXISTS(SELECT FROM skill_suspensions WHERE creator=$2)) RETURNING *`,
       [id, who(req), scope, scope === "private" ? null : randomUUID(), old || null],
     );
     if (!rows.length) {

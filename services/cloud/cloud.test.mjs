@@ -3320,9 +3320,24 @@ test("skills: unknown work, recovery, ordered repeats, no implicit save or permi
   assert.equal((await access(a,"public")).status,409);
   const pub=(await access(a,"public",link.token)).data;
   assert.equal((await page(link.token)).status,404);
+  assert.deepEqual((await b.get(learnPath+"/catalog")).data,[]);
+  assert.equal((await page(pub.token)).status,404);
+  const moderator=await signIn([...config.owners][0]);
+  const review=who=>who.ask("POST",learnPath+"/owner/review/"+pub.token,{action:"approve"});
+  assert.equal((await review(b)).status,403);
+  assert.equal((await review(moderator)).status,204);
   const cards=(await b.get(learnPath+"/catalog")).data;
   assert.deepEqual(cards,[{title:"Glasurprobe",steps:lesson(1).publicSteps,token:pub.token}]);
   assert.doesNotMatch(await (await page(pub.token)).text(),/PRIVATE|future_tool|Keramikglasur/);
+  const viewer=await signIn("block-ref@example.org");
+  assert.equal((await viewer.ask("POST",learnPath+"/feedback/"+pub.token,{action:"block"})).status,204);
+  assert.deepEqual((await viewer.get(learnPath+"/catalog")).data,[]);
+  assert.equal((await viewer.get(learnPath+"/copy/"+pub.token)).status,404);
+  assert.equal((await viewer.ask("POST",learnPath+"/copy/"+pub.token,{action:"import-private"})).status,409);
+  assert.equal((await viewer.ask("POST",learnPath+"/unblock",{action:"clear-blocks"})).status,204);
+  assert.equal((await viewer.ask("POST",learnPath+"/feedback/"+pub.token,{action:"privacy"})).status,204);
+  const queue=(await moderator.get(learnPath+"/owner/queue")).data;
+  assert.deepEqual(queue.find(item=>item.token===pub.token).reasons,["privacy"]);
   const copy=()=>b.ask("POST",learnPath+"/copy/"+pub.token,{action:"import-private"});
   const imported=(await copy()).data;
   assert.equal(imported.imported,true); assert.equal(imported.note,""); assert.equal(imported.scope,"private");
@@ -3396,6 +3411,163 @@ test("skills: praise, approval on revision, revoked links, no silent truncation"
   await pool.query("UPDATE messages SET content=repeat('a',66000) WHERE id=$1",[huge.start]);
   assert.equal((await huge.suggest()).status,413);
 });
+test("skills: a standing consent applies only to actual use, with private rollback and rotated ids",async()=>{
+  const a=await signIn("revision-user@example.org"), b=await signIn("revision-other@example.org");
+  const source=await exercise(a);
+  provider.script=[say(JSON.stringify(lesson(source.start)))];
+  const initial=(await source.save((await source.suggest()).data.offer)).data;
+  const set=(actor,id,action,revision=0)=>actor.ask("POST",learnPath+"/history/"+id,{action,revision});
+  assert.equal((await set(b,initial.id,"enable-evolution")).status,409);
+  assert.equal((await set(a,initial.id,"enable-evolution")).status,204);
+  const worked=await exercise(a);
+  await pool.query("INSERT INTO skill_uses(message,skill) VALUES($1,$2)",[worked.message,initial.id]);
+  provider.script=[say(JSON.stringify(lesson(worked.start,{checks:["Neue Kontrolle"]})))];
+  assert.equal((await worked.suggest()).data.updated,true);
+  const [current]=(await a.get(learnPath)).data;
+  assert.equal(current.revision,2);
+  assert.notEqual(current.id,initial.id);
+  assert.equal(current.confirmed,0);
+  assert.equal(current.note,initial.note);
+  assert.deepEqual((await b.get(learnPath+"/history/"+current.id)).data,[]);
+  assert.equal((await set(a,initial.id,"restore-private",1)).status,409);
+  assert.equal((await set(a,current.id,"restore-private",1)).status,204);
+  const [restored]=(await a.get(learnPath)).data;
+  assert.deepEqual(restored.steps,initial.steps);
+  assert.equal(restored.evolve,false);
+  assert.equal(restored.scope,"private");
+  assert.equal(restored.revision,3);
+});
+
+test("portfolio: a cross-worker hold cannot spend the same room twice or bypass it with a closing call",async()=>{
+  const name="pool_"+randomUUID().replaceAll("-",""), url=new URL(admin);
+  await client.query("CREATE DATABASE "+name);
+  url.pathname="/"+name;
+  let ledger;
+  try {
+    process.env.LUKAS_POOL_USD_PER_EUR="1";
+    process.env.LUKAS_POOL_MODE="enforce";
+    ledger=await m.openDb(url.toString());
+    const subscriber=randomUUID();
+    await ledger.query("INSERT INTO accounts(id) VALUES($1)",[subscriber]);
+    await ledger.query(`INSERT INTO purchases(account_id,original_id,product,plan,environment,expires_at,signed_at,first_paid_at)
+      VALUES($1,'100','test','pro','Production',now()+interval '1 month',now(),now())`,[subscriber]);
+    const take=(more={})=>m.hold(ledger,subscriber,new Map(),1,{model:"fixed",pot:"instant",micros:4000000,...more});
+    const results=(await Promise.all([take(),take()])).filter(Boolean);
+    assert.equal(results.length,1);
+    assert.equal(await take({closing:true}),undefined);
+    await results[0].settle(3000000);
+    const second=await take();
+    assert.ok(second);
+    const last=await take({most:600000,least:50000,micros:50000});
+    assert.equal(last.micros,200000);
+    assert.equal(last.limited,true);
+    assert.equal(await take({closing:true,micros:1}),undefined);
+    assert.ok(await take({free:true,micros:1}));
+    // Two separate account locks cannot serialize these holds. Only the portfolio
+    // lock protects the 1.7M remaining after 5.5M of actual paid usage.
+    await second.settle(2500000);
+    await last.settle(0);
+    const guests=[randomUUID(),randomUUID()], grants=new Map();
+    for(const id of guests) {
+      const email=id+"@example.org";
+      grants.set(email,"pro");
+      await ledger.query("INSERT INTO accounts(id) VALUES($1)",[id]);
+      await ledger.query("INSERT INTO identities(provider,subject,account_id) VALUES('email',$1,$2)",[email,id]);
+    }
+    const reserve=id=>m.hold(ledger,id,grants,1,{model:"fixed",pot:"instant",micros:1000000});
+    const race=await Promise.all(guests.map(reserve));
+    assert.equal(race.filter(Boolean).length,1,"grants cannot grow the portfolio or double-spend it");
+    await race.find(Boolean).settle(0);
+    assert.ok(await reserve(guests[race.findIndex(r=>!r)]),"either account fits alone");
+    assert.equal(await take({micros:1000000}),undefined);
+    process.env.LUKAS_POOL_MODE="shadow";
+    assert.ok(await take({micros:1}));
+  } finally {
+    delete process.env.LUKAS_POOL_USD_PER_EUR;
+    delete process.env.LUKAS_POOL_MODE;
+    await ledger?.end();
+    await client.query("DROP DATABASE "+name);
+  }
+});
+
+test("community: referral codes survive invalid claims but only one account can redeem each code",async()=>{
+  const owner=await signIn("single-use-owner@example.org");
+  const users=await Promise.all(["a","b"].map(key=>signIn("single-use-"+key+"@example.org")));
+  const path=learnPath+"/recommend", status=async user=>(await user.get(path)).data;
+  const issue=async()=>{
+    assert.equal((await owner.ask("POST",path,{action:"issue"})).status,204);
+    return (await status(owner)).code;
+  };
+  const claim=(user,code)=>user.ask("POST",path,{action:"accept",code});
+  const code=await issue();
+  assert.equal((await claim(owner,code)).status,409);
+  const claims=await Promise.all(users.map(user=>claim(user,code)));
+  assert.deepEqual(claims.map(r=>r.status).sort(),[204,409]);
+  assert.equal((await status(owner)).code,undefined);
+  const other=users[claims.findIndex(r=>r.status===409)];
+  assert.equal((await claim(other,code)).status,409);
+  const revoked=await issue();
+  assert.equal((await owner.ask("POST",path,{action:"revoke"})).status,204);
+  assert.equal((await claim(other,revoked)).status,409);
+  const next=await issue();
+  assert.equal((await claim(users[claims.findIndex(r=>r.status===204)],next)).status,409);
+  assert.equal((await claim(other,next)).status,204);
+});
+
+test("community: verified owners see aggregate outcomes without personal records",async()=>{
+  const owner=await signIn([...config.owners][0]);
+  const result=await owner.get(learnPath+"/owner/outcomes");
+  assert.equal(result.status,200);
+  assert.deepEqual(result.data.pool,{mode:"off"});
+  const cohort=result.data.cohort;
+  assert.ok(cohort.accounts>=1);
+  assert.deepEqual(Object.keys(cohort).sort(),["accounts","converted","d1","d30","d7","eligible","n1","n30","n7"]);
+  for(const n of Object.values(cohort)) assert.ok(Number.isInteger(n) && n>=0 && n<=cohort.accounts);
+  assert.ok(cohort.converted<=cohort.eligible);
+  for (const day of [1,7,30]) assert.ok(cohort["d"+day]<=cohort["n"+day]);
+});
+
+test("community: signed test receipts exclude trials and restores, and refunds stop rewards",async()=>{
+  const creator=await signIn("rewards-owner@example.org"), user=await signIn("rewards-buyer@example.org");
+  const path=learnPath+"/recommend", status=async who=>(await who.get(path)).data;
+  assert.equal((await creator.ask("POST",path,{action:"issue"})).status,204);
+  const code=(await status(creator)).code;
+  assert.equal((await user.ask("POST",path,{action:"accept",code})).status,204);
+  const originalPurchaseDate=Date.now();
+  const purchase=async (fields,count)=>{
+    assert.equal((await buy(user,{price:9900,originalPurchaseDate,...fields})).status,200);
+    for(const who of [creator,user]) assert.equal((await status(who)).active,count);
+  };
+  await purchase({originalTransactionId:String(numbers++),price:0},0);
+  await purchase({originalTransactionId:String(numbers++),originalPurchaseDate:originalPurchaseDate-DAY},0);
+  const originalTransactionId=String(numbers++);
+  await purchase({originalTransactionId},1);
+  await purchase({originalTransactionId,revocationDate:Date.now()},0);
+});
+
+test("community: only production revenue activates both bonuses and refunds remove them",async()=>{
+  const a=await signIn("creator-ref@example.org"), b=await signIn("new-ref@example.org");
+  const path=learnPath+"/recommend", status=async user=>(await user.get(path)).data;
+  assert.equal((await a.ask("POST",path,{action:"issue"})).status,204);
+  const code=(await status(a)).code;
+  const claim=user=>user.ask("POST",path,{action:"accept",code});
+  assert.equal((await claim(a)).status,409);
+  assert.equal((await claim(b)).status,204);
+  assert.equal((await claim(b)).status,409);
+  assert.equal((await b.get(learnPath+"/owner/outcomes")).status,403);
+  const id=randomUUID();
+  await pool.query(`INSERT INTO purchases(account_id,original_id,product,plan,environment,expires_at,signed_at,first_paid_at)
+    VALUES($1,$2,'test','pro','Sandbox',now()+interval '1 month',now(),now())`,[b.id,id]);
+  assert.equal((await status(a)).active,0);
+  await pool.query("UPDATE purchases SET environment='Production' WHERE original_id=$1",[id]);
+  assert.equal((await status(a)).active,1);
+  assert.equal((await status(b)).active,1);
+  await pool.query("UPDATE purchases SET revoked_at=now() WHERE original_id=$1",[id]);
+  assert.equal((await status(a)).active,0);
+  assert.equal((await status(b)).active,0);
+  await pool.query("DELETE FROM purchases WHERE original_id=$1",[id]);
+});
+
 test("skills: isolation across unrelated conversations and ordered retry trace",async()=>{
   const a=await signIn("skills-e@example.org");
   for (const suffix of ["Nord","Nord","West","Süd"]) {

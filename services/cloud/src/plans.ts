@@ -16,6 +16,7 @@
  *   reserve   after all that: half of it at once, the rest hour by hour until the month is over.
  */
 import type pg from "pg";
+import { pooling, portfolio, rewardCount } from "./portfolio";
 import { inTransaction, type Db } from "./db";
 
 export type PlanName = "free" | "pro" | "max";
@@ -81,7 +82,7 @@ export type Standing = {
   /** How much of the month of the plan the account has. More than 1 for an invitation with a larger amount. */
   part: number;
   /** What is left for each kind of work, in micro-USD. */
-  left: Record<Pot | "background", number>;
+  left: Record<Pot | "background", number> & { paidRoom?:number };
   /** Set when nothing works right now, not even a short answer. */
   goesOnAt?: string;
   quota?: string;
@@ -115,14 +116,25 @@ export async function planOf(db: Db, account: string, grants: ReadonlyMap<string
  */
 export async function standing(db: Db, account: string, grants: ReadonlyMap<string, PlanName>, begin = false): Promise<Standing> {
   const found = await planOf(db, account, grants);
-  return found.plan.month ? await monthly(db, account, found, found.plan.month, begin) : await windowed(db, account, found, begin);
+  const bonus = await rewardCount(db,account) * 0.05;
+  const shared = pooling()?.enforce ? await portfolio(db,account) : undefined;
+  const month = found.plan.month;
+  const state = month
+    ? await monthly(db,account,found,{...month,
+        // Extra instant allowance cannot displace the protected premium or search share.
+        micros:month.micros + Math.floor(month.instant*bonus) + (shared?.extra ?? 0),
+        instant:month.instant + Math.floor(month.instant*bonus)},begin)
+    : await windowed(db,account,found,begin,bonus);
+  if (shared) state.left.paidRoom=shared.room;
+  return state;
 }
 
 const iso = (time: number) => new Date(time).toISOString();
 const percent = (left: number, of: number) => Math.round((Math.max(0, left) / of) * 1000) / 10;
 
-async function windowed(db: Db, account: string, { plan }: Found, begin: boolean): Promise<Standing> {
-  const { session, week } = plan.windows!, sizes = [session.seconds, week.seconds];
+async function windowed(db: Db, account: string, { plan }: Found, begin: boolean, bonus:number): Promise<Standing> {
+  const grow = (w:Window) => ({...w,micros:Math.round(w.micros*(1+bonus))});
+  const session=grow(plan.windows!.session), week=grow(plan.windows!.week), sizes = [session.seconds, week.seconds];
   if (begin) await db.query(
     `UPDATE accounts SET session_start=CASE WHEN session_start+make_interval(secs=>$2)>now() THEN session_start ELSE now() END,
        week_start=CASE WHEN week_start+make_interval(secs=>$3)>now() THEN week_start ELSE now() END WHERE id=$1`, [account, ...sizes]);
@@ -233,6 +245,9 @@ export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string,
   return inTransaction(pool, async (client) => {
     const { rows: [person] } = await client.query<{ stopped: boolean }>("SELECT stopped_at IS NOT NULL AS stopped FROM accounts WHERE id=$1 FOR NO KEY UPDATE", [account]);
     if (!person || person.stopped) throw new Halted("Stopped");
+    // Take after the account lock and before any free-account lock, in every worker.
+    const capped = !item.free && pooling()?.enforce === true;
+    if (capped) await client.query("SELECT pg_advisory_xact_lock(726513912)");
     const { plan, left, saving, quota } = await standing(client, account, grants, true);
     if (item.requiresComputer && (!plan.computer || saving)) throw new Halted("Computer unavailable");
     const pot: Pot = saving && item.pot === "instant" ? "reserve" : item.pot;
@@ -242,12 +257,17 @@ export function hold(pool: pg.Pool, account: string, grants: ReadonlyMap<string,
       room = Math.min(room, freeDailyUsd * 1_000_000 - await freeSpent(client));
     }
     const expected = Math.ceil(item.micros), most = Math.max(expected, Math.ceil(item.most ?? 0)), short = room < most * (plan.turns + ASIDE) * (item.pot === "instant" && plan.month ? HELPERS : 1);
-    const micros = item.closing ? expected : item.most && short ? Math.floor(Math.min(most, room)) : expected;
+    // A closing reply may exceed a single plan as before, never the common fund.
+    // Fixed-price requests must fit in full. Model calls also reduce their output cap.
+    const maximum = Math.floor(Math.min(item.closing ? Infinity : room, left.paidRoom ?? 0));
+    const micros = capped ? (item.most ? Math.min(most, maximum) : most)
+      : item.closing ? expected : item.most && short ? Math.floor(Math.min(most, room)) : expected;
+    if (capped && (!Number.isSafeInteger(micros) || micros<=0 || micros>maximum || micros<(item.least ?? 0))) return;
     if (!item.closing && (micros <= 0 || room < micros || micros < (item.least ?? 0))) return;
     const { rows: [{ id }] } = await client.query<{ id: string }>("INSERT INTO charges(account_id,plan,model,micros,paid,input,cached,output,background,held,pot,quota_id,expected) VALUES($1,$2,$3,$4,$6,0,0,0,$5,true,$7,$8,$9) RETURNING id",
-      [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, Math.min(expected, micros)]);
+      [account, plan.name, item.model, micros, !!item.background, !item.free, pot, quota ?? null, capped ? micros : Math.min(expected, micros)]);
     return {
-      micros, pot, limited: !item.closing && !!item.most && short,
+      micros, pot, limited: capped ? micros < most : !item.closing && !!item.most && short,
       settle: async (real) => { await (real > 0 ? pool.query("UPDATE charges SET micros=$2, held=false WHERE id=$1", [id, Math.ceil(real)]) : pool.query("DELETE FROM charges WHERE id=$1", [id])); },
       replace: (items) => inTransaction(pool, async (own) => {
         await own.query("DELETE FROM charges WHERE id=$1", [id]);

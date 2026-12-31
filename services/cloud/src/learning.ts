@@ -19,6 +19,10 @@ export type Skill = Lesson & {
   imported: boolean;
   automatic: boolean;
   confirmed?: number;
+  evolve?: boolean;
+  revision?: number;
+  approved?: boolean;
+  occasions?: Date[];
 };
 export type Teacher = (account: string, instruction: string, evidence: string) => Promise<string | undefined>;
 
