@@ -1,10 +1,10 @@
-# View, save and convert video links
+# View video links, save and convert media
 
 ## In the iPhone app
 
-Paste one Instagram post or reel, YouTube video, X/Twitter status or TikTok video. Tap **Preview, save or convert video**. Choose MP4 for a local player with the available sound, MP3 or M4A for audio, or Original for a single source file. Confirm that you may download it. The link opens at the provider if you choose the source instead. Save or share the file before closing the sheet. Changing the format discards the previous result.
+Paste one Instagram post or reel, YouTube video, X/Twitter status or TikTok video. Tap **Watch this video**. **Watch at the source** opens it at the provider. **Let Lukas watch it** attaches it to the conversation after you confirm that you may use it. The app offers no download, conversion, saving or sharing of these videos, because App Store guideline 5.2.3 does not allow that without authorization from the source. An attached video plays inside the app only.
 
-The media button makes no model request. Attaching an MP4 uploads it to the conversation on Personal. On Cloud, the iPhone samples four still images locally because the chat accepts images. A model receiving those stills cannot hear speech or see what happened between them. Check your question before sending. Sending can incur model costs. Use the normal chat send button only when you want to send the draft.
+Neither choice makes a model request. Attaching uploads the video to the conversation on Personal. On Cloud, the iPhone samples four still images locally because the chat accepts images. A model receiving those stills cannot hear speech or see what happened between them. Check your question before sending. Sending can incur model costs. Use the normal chat send button only when you want to send the draft.
 
 Cloud accepts authenticated requests for supported social post links only, with four requests per ten minutes per client address, an account stop check and a bounded conversion queue. It rejects attachment IDs and arbitrary file URLs. Both server variants need FFmpeg and FFprobe. Use of a third-party service in an App Store distribution requires checking that provider’s terms and obtaining any required authorization before distribution.
 

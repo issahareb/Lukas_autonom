@@ -35,7 +35,7 @@ struct Composer: View {
             if !app.isDemo, !chat.isBusy, !chat.isUploading, chat.pending.isEmpty,
                chat.service is HTTPLukas, let link = MediaLink(chat.draft) {
                 Button { hasFocus = false; media = link } label: {
-                    Label(t("Preview, save or convert video", "Video ansehen, sichern oder umwandeln"), systemImage: "play.rectangle")
+                    Label(t("Watch this video", "Video ansehen"), systemImage: "play.rectangle")
                         .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 }.accessibilityIdentifier("media-link")
             }

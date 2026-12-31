@@ -344,16 +344,16 @@ public final class HTTPLukas: LukasService {
 
     public func attachments(conversation: Int) async throws -> [ChatFile] { try await get("/attachments/\(conversation)") }
 
-    public func exportMedia(_ link: MediaLink, format: MediaFormat) async throws -> FileToSend {
+    public func video(of link: MediaLink) async throws -> FileToSend {
         var outbound = request("POST", "/media/export")
         outbound.httpBody = try JSONSerialization.data(withJSONObject: [
-            "url": link.url.absoluteString, "format": format.rawValue, "authorized": true
+            "url": link.url.absoluteString, "format": "mp4", "authorized": true
         ] as [String: Any])
         outbound.setValue("application/json", forHTTPHeaderField: "Content-Type")
         outbound.setValue("*/*", forHTTPHeaderField: "Accept")
         outbound.timeoutInterval = 195
         let (head, data) = try await transport.load(outbound, limit: 128 * 1024 * 1024)
-        return try format.file(head, data)
+        return try LinkedVideo.file(head, data)
     }
 
     public func upload(_ files: [FileToSend], to conversation: Int) async throws -> [ChatFile] {

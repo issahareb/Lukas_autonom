@@ -14,9 +14,8 @@ import FoundationNetworking
         "https://m.youtube.com/shorts/abcdefghijk", "https://youtu.be/abcdefghijk",
         "https://www.tiktok.com/@studio/video/1234", "https://vm.tiktok.com/demo"
     ] {
-        #expect(MediaLink(link)?.format == .mp4)
-        #expect(MediaLink(link + " als MP3")?.format == .mp3)
-        #expect(MediaLink("M4A " + link)?.url.absoluteString == link)
+        #expect(MediaLink(link)?.url.absoluteString == link)
+        #expect(MediaLink("Was passiert hier? " + link)?.url.absoluteString == link)
         #expect(MediaLink(link + " " + link) == nil)
     }
     for link in [
@@ -37,11 +36,19 @@ import FoundationNetworking
         ]))
     }
     let valid = try response(200, 3)
-    let file = try MediaFormat.mp4.file(valid, data)
+    let file = try LinkedVideo.file(valid, data)
     #expect(file.name == "lukas-media.mp4")
     #expect(file.data == data)
-    #expect(throws: LukasError.self) { try MediaFormat.mp3.file(valid, data) }
     for reply in try [response(206, 3), response(200, 4), response(200, 3, "../evil.mp4")] {
-        #expect(throws: LukasError.self) { try MediaFormat.mp4.file(reply, data) }
+        #expect(throws: LukasError.self) { try LinkedVideo.file(reply, data) }
     }
+}
+
+@Test func onlyVideosFromLinksStayInTheApp() {
+    func file(_ name: String, _ type: String) -> ChatFile {
+        ChatFile(id: 1, messageId: nil, filename: name, mimeType: type, sizeBytes: 3, kind: "video", url: "", origin: nil, createdAt: .now)
+    }
+    #expect(file("lukas-media.mp4", "video/mp4").isFromLink)
+    #expect(!file("holiday.mp4", "video/mp4").isFromLink)
+    #expect(!file("lukas-media.mp4", "text/plain").isFromLink)
 }

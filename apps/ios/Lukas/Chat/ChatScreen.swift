@@ -42,6 +42,7 @@ struct ConversationView: View {
     @Environment(AppState.self) private var app
     @Bindable var chat: ChatModel
     @State private var preview: URL?
+    @State private var watched: Watched?
     @State private var previewFailed = false
     @State private var reported: LukasKit.Message?
     /// The view stays with the answer that is being written, until a finger takes over.
@@ -143,6 +144,7 @@ struct ConversationView: View {
             .browserZoom(room)
         }
         .quickLookPreview($preview)
+        .sheet(item: $watched) { LinkedVideoView(url: $0.url) }
         .sheet(item: $reported) { ReportView(chat: chat, message: $0) }
         .alert(t("This file could not be opened.", "Diese Datei ließ sich nicht öffnen."), isPresented: $previewFailed) {}
         .sensoryFeedback(.success, trigger: chat.messages.last?.id) { before, _ in before != nil && chat.messages.last?.role == .assistant }
@@ -155,15 +157,23 @@ struct ConversationView: View {
     private var reviewIsQuiet: Bool {
         isCalm && !isWriting && !chat.isLoading && !chat.isUploading &&
         chat.draft.isEmpty && chat.waiting.isEmpty && chat.pending.isEmpty &&
-        reported == nil && wheel == nil && preview == nil && !previewFailed
+        reported == nil && wheel == nil && preview == nil && watched == nil && !previewFailed
     }
 
     private struct Watch: Equatable { let session: String?; let isPaused: Bool }
 
     private var isEmpty: Bool { chat.messages.isEmpty && !chat.isBusy && !chat.isLoading && chat.problem == nil }
 
+    private struct Watched: Identifiable { let url: URL; var id: URL { url } }
+
     private func open(_ file: ChatFile) {
-        Task { do { preview = try await FileStore.shared.open(file, from: chat.service) } catch { previewFailed = true } }
+        Task {
+            do {
+                let url = try await FileStore.shared.open(file, from: chat.service)
+                // The preview of iOS can save and share. A video from a link only plays.
+                if file.isFromLink { watched = Watched(url: url) } else { preview = url }
+            } catch { previewFailed = true }
+        }
     }
 
     @ViewBuilder private func note(_ problem: ChatModel.Problem) -> some View {

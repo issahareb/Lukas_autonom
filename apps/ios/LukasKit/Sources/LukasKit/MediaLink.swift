@@ -5,29 +5,28 @@ import Foundation
 import FoundationNetworking
 #endif
 
-public enum MediaFormat: String, CaseIterable, Sendable {
-    case mp4, mp3, m4a, original
+/// The video behind a link, for Lukas to look at. The app offers no way to keep it.
+enum LinkedVideo {
+    static let name = "lukas-media.mp4"
 
-    func file(_ head: HTTPURLResponse, _ data: Data) throws -> FileToSend {
+    static func file(_ head: HTTPURLResponse, _ data: Data) throws -> FileToSend {
         try ServerLine.check(head, data)
-        let expected = [Self.mp4: "video/mp4", .mp3: "audio/mpeg", .m4a: "audio/mp4", .original: "application/octet-stream"]
-        let extensions = self == .original
-            ? ["mp4", "m4a", "mp3", "mov", "webm", "mkv", "mka", "avi", "wav", "ogv", "ogg", "flac", "aac"]
-            : [rawValue]
         guard head.statusCode == 200, head.value(forHTTPHeaderField: "Content-Range") == nil,
-              !data.isEmpty, head.expectedContentLength == Int64(data.count),
-              let mime = head.mimeType, mime == expected[self],
-              let ext = extensions.first(where: {
-                  head.value(forHTTPHeaderField: "Content-Disposition") == "attachment; filename=\"lukas-media.\($0)\""
-              }) else { throw LukasError.notLukas }
-        return FileToSend(name: "lukas-media." + ext, mimeType: mime, data: data)
+              !data.isEmpty, head.expectedContentLength == Int64(data.count), head.mimeType == "video/mp4",
+              head.value(forHTTPHeaderField: "Content-Disposition") == "attachment; filename=\"\(name)\""
+        else { throw LukasError.notLukas }
+        return FileToSend(name: name, mimeType: "video/mp4", data: data)
     }
+}
+
+public extension ChatFile {
+    /// Fetched from a link. It can be played here, but not saved or shared.
+    var isFromLink: Bool { isVideo && filename == LinkedVideo.name }
 }
 
 /// A suggestion only. Parsing the draft never contacts a provider.
 public struct MediaLink: Sendable, Identifiable {
     public let url: URL
-    public let format: MediaFormat
     public var id: String { url.absoluteString }
 
     public init?(_ draft: String) {
@@ -55,8 +54,6 @@ public struct MediaLink: Sendable, Identifiable {
         case "vm.tiktok.com", "vt.tiktok.com": guard matches(#"^/[\w-]+/?$"#) else { return nil }
         default: return nil
         }
-        let words = draft.replacingOccurrences(of: String(first), with: "").lowercased().components(separatedBy: .alphanumerics.inverted)
         self.url = value
-        self.format = MediaFormat.allCases.first { words.contains($0.rawValue) } ?? .mp4
     }
 }

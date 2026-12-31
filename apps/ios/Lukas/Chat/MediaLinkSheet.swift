@@ -12,100 +12,69 @@ struct MediaLinkSheet: View {
     let chat: ChatModel
     let hosted: Bool
     @Environment(\.dismiss) private var dismiss
-    @State private var format = MediaFormat.mp4
-    @State private var player: AVPlayer?
-    @State private var output: URL?
     @State private var message: String?
     @State private var work: Task<Void, Never>?
-    @State private var attaching = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     Link(destination: link.url) {
-                        Label(link.url.host ?? t("Open source", "Quelle öffnen"), systemImage: "arrow.up.right.square")
+                        Label(t("Watch at the source", "Bei der Quelle ansehen"), systemImage: "play.rectangle")
                     }
-                    Text(link.url.path).font(.caption).foregroundStyle(.secondary)
-                    Picker(t("Format", "Format"), selection: $format) {
-                        ForEach(MediaFormat.allCases, id: \.self) { item in
-                            Text(item == .original ? "Original" : item.rawValue.uppercased()).tag(item)
-                        }
-                    }.pickerStyle(.segmented).disabled(work != nil).onChange(of: format) { _, _ in reset() }
+                    Text((link.url.host ?? "") + link.url.path).font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
+                    if work != nil {
+                        ProgressView(t("Lukas gets the video", "Lukas holt das Video"))
+                        Button(t("Cancel", "Abbrechen")) { work?.cancel() }
+                    } else {
+                        Button(t("I have permission · Let Lukas watch it", "Ich darf das · Lukas ansehen lassen")) {
+                            message = nil
+                            work = Task { await show() }
+                        }.accessibilityIdentifier("media-watch")
+                    }
+                    if let message { Text(message).foregroundStyle(.secondary) }
                 } footer: {
-                    Text(t("Only your own media or downloads authorized by the source. Your server fetches the link. No model call.",
-                           "Nur eigene oder von der Quelle zum Download freigegebene Medien. Dein Server ruft den Link ab. Kein Modellaufruf."))
+                    Text(hosted
+                         ? t("Only your own videos or ones the source allows you to use. Lukas sees four stills without sound. Nothing is saved on your iPhone.",
+                             "Nur eigene Videos oder solche, die die Quelle dafür freigibt. Lukas sieht vier Einzelbilder ohne Ton. Auf deinem iPhone wird nichts gesichert.")
+                         : t("Only your own videos or ones the source allows you to use. The video is attached to this conversation. Nothing is saved on your iPhone.",
+                             "Nur eigene Videos oder solche, die die Quelle dafür freigibt. Das Video wird an dieses Gespräch angehängt. Auf deinem iPhone wird nichts gesichert."))
                 }
-                if let output, !attaching {
-                    if let player { VideoPlayer(player: player).frame(height: format == .mp4 ? 320 : 120) }
-                    ShareLink(item: output) {
-                        Label(t("Save or share", "Sichern oder teilen"), systemImage: "square.and.arrow.up")
-                    }
-                    if format == .mp4 {
-                        Button(hosted ? t("Attach 4 stills without audio", "4 Einzelbilder ohne Ton anhängen")
-                                      : t("Attach video for analysis", "Video zur Analyse anhängen")) {
-                            attaching = true
-                            work = Task { await attach(output) }
-                        }.disabled(work != nil)
-                        Text(t("This uploads the attachment. Review your question before sending.",
-                               "Der Anhang wird hochgeladen. Prüfe deine Frage vor dem Senden.")).font(.footnote)
-                    }
-                } else if work != nil {
-                    ProgressView(attaching ? t("Attaching", "Wird angehängt") : t("Preparing file", "Datei wird vorbereitet"))
-                    if !attaching { Button(t("Cancel", "Abbrechen")) { work?.cancel() } }
-                } else {
-                    Button(t("I have permission · Fetch file", "Ich darf das · Datei abrufen")) {
-                        work = Task { await fetchFile() }
-                    }
-                }
-                if let message { Text(message).foregroundStyle(.secondary) }
             }
             .navigationTitle(t("Video link", "Videolink")).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) {
-                Button(t("Close", "Schließen")) { dismiss() }.disabled(attaching)
-            } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Close", "Schließen")) { dismiss() } } }
         }
-        .onAppear { if output == nil { format = link.format } }
-        .onDisappear { work?.cancel(); reset() }
-        .interactiveDismissDisabled(attaching)
+        .onDisappear { work?.cancel() }
     }
 
-    private func reset() {
-        player?.pause()
-        player = nil
-        if let output { try? FileManager.default.removeItem(at: output) }
-        output = nil
-        message = nil
-    }
-
-    private func fetchFile() async {
+    private func show() async {
         defer { work = nil }
-        reset()
         do {
-            let file = try await service.exportMedia(link, format: format)
+            let file = try await service.video(of: link)
             try Task.checkCancellation()
-            let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + file.name)
-            try file.data.write(to: path, options: [.atomic, .completeFileProtection])
-            output = path
-            if format != .original { player = AVPlayer(url: path) }
+            await attach(file)
         } catch {
             if Task.isCancelled { return }
             if case LukasError.server(let status, _) = error, status == 429 {
                 message = t("Please try again later.", "Bitte versuche es später erneut.")
             } else {
-                message = t("No file retrieved. Check server support, access and file size or open the source.",
-                            "Keine Datei erhalten. Prüfe Serverversion, Zugriff und Dateigröße oder öffne die Quelle.")
+                message = t("Lukas could not get the video. Watch it at the source instead.",
+                            "Lukas konnte das Video nicht holen. Sieh es dir bei der Quelle an.")
             }
         }
     }
 
-    private func attach(_ url: URL) async {
-        defer { work = nil; attaching = false }
+    private func attach(_ video: FileToSend) async {
         let draft = chat.draft
-        player?.pause()
         do {
             var files = [FileToSend]()
             if hosted {
+                // Only for as long as the stills are taken.
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+                defer { try? FileManager.default.removeItem(at: url) }
+                try video.data.write(to: url, options: [.atomic, .completeFileProtection])
                 let asset = AVURLAsset(url: url)
                 let duration = try await asset.load(.duration).seconds
                 guard duration.isFinite, duration > 0 else { throw LukasError.notLukas }
@@ -120,7 +89,7 @@ struct MediaLinkSheet: View {
                     files.append(FileToSend(name: "frame-\(i + 1).jpg", mimeType: "image/jpeg", data: jpeg))
                 }
             } else {
-                files = [FileToSend(name: "lukas-media.mp4", mimeType: "video/mp4", data: try Data(contentsOf: url, options: .mappedIfSafe))]
+                files = [video]
             }
             try Task.checkCancellation()
             guard !chat.isBusy, !chat.isUploading, chat.pending.isEmpty, draft == chat.draft else { throw LukasError.notLukas }
@@ -134,7 +103,25 @@ struct MediaLinkSheet: View {
             }
             dismiss()
         } catch {
+            if Task.isCancelled { return }
             message = t("Could not attach the media. Nothing was sent to the model.", "Anhängen fehlgeschlagen. Es ging nichts an das Modell.")
         }
+    }
+}
+
+/// Plays a video that came from a link. There is no way to keep it from here.
+struct LinkedVideoView: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        NavigationStack {
+            VideoPlayer(player: player).background(.black)
+                .navigationTitle("Video").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Close", "Schließen")) { dismiss() } } }
+        }
+        .onAppear { if player == nil { player = AVPlayer(url: url) } }
+        .onDisappear { player?.pause() }
     }
 }
