@@ -80,8 +80,10 @@ export async function executeLukasTool(
   ctx: ToolContext = {},
 ): Promise<string> {
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceSubmission(name, input);
-  if (!toolEnabled(name) || (name === "mcp_call" && !input.server &&
-      typeof input.tool === "string" && !toolEnabled(input.tool.trim())))
+  // Reserve built-in names even when their module is disabled. Other names
+  // still need a registered, permitted connector and its own policy decision.
+  const target = name === "mcp_call" && !input.server && typeof input.tool === "string" ? input.tool.trim() : "";
+  if (!toolEnabled(name) || (moduleFor(target) && !toolEnabled(target)))
     throw Error("Tool disabled by installation");
   // Only the authenticated dashboard route can set this flag. Discovery and
   // model-supplied arguments cannot authorize access to private proposals.
