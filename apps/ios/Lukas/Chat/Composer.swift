@@ -64,8 +64,13 @@ struct Composer: View {
         .padding(.horizontal, 7).padding(.vertical, 6).padding(.top, chat.pending.isEmpty && chat.about == nil && !chat.isUploading && chat.waiting.isEmpty ? 0 : 6)
         .glassTile(.rect(cornerRadius: 28, style: .continuous))
         .overlay {
-            if hasFocus, !still, let lightStart {
-                EdgeLight().id(lightStart).transition(.identity)
+            if hasFocus {
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(Color.glowText.opacity(still ? 0.75 : 0.38), lineWidth: still ? 2 : 1.25)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                if !still, let lightStart {
+                    EdgeLight().id(lightStart).transition(.identity)
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -387,40 +392,68 @@ private struct OpeningRow: Layout {
     }
 }
 
-/// One pass along the actual outline. An angular gradient races along the long sides
-/// of a short field, especially while the keyboard changes the height.
+/// Start once per focus or deliberate retap. Give the keyboard a head start so the
+/// bright tip is visible while the field opens. No timer remains after the lap.
 private struct EdgeLight: View {
-    static let duration = 1.18
+    private static let lead = 0.16
+    static let duration = 1.56
+    @State private var progress: CGFloat = 0
 
     var body: some View {
-        KeyframeAnimator(initialValue: 0.0, repeating: false) { progress in
-            Canvas { context, size in
-                let width: CGFloat = 2.4
-                guard size.width > width, size.height > width, progress > 0, progress < 1 else { return }
-                let rect = CGRect(origin: .zero, size: size)
-                let edge = RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .inset(by: width / 2).path(in: rect)
-                let stroke = StrokeStyle(lineWidth: width, lineCap: .round)
-                // Grow the trail from the starting point, then let it leave at the same seam.
-                let trail: CGFloat = 0.18
-                let head = CGFloat(progress) * (1 + trail)
-                let count = 24
-                let step = trail / CGFloat(count)
-                for index in 0..<count {
-                    let start = head - trail + CGFloat(index) * step
-                    let lower = max(0, start)
-                    let upper = min(1, start + step)
-                    guard upper > lower else { continue }
-                    let strength = Double(index + 1) / Double(count)
-                    let color = index == count - 1 ? Color.white : Color.glow.opacity(strength * strength)
-                    context.stroke(edge.trimmedPath(from: lower, to: upper), with: .color(color), style: stroke)
-                }
+        LightLap(progress: progress, accent: .glow, contrast: .glowText)
+            .onAppear {
+                withAnimation(.linear(duration: Self.duration - Self.lead).delay(Self.lead)) { progress = 1 }
             }
-        } keyframes: { _ in
-            LinearKeyframe(1.0, duration: Self.duration)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Trim the live glass outline, so a change in text height preserves the path.
+private struct LightLap: View, Animatable {
+    var progress: CGFloat
+    let accent: Color
+    let contrast: Color
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            guard size.width > 6, size.height > 6, progress > 0, progress < 1 else { return }
+            let edge = RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .inset(by: 1.8).path(in: CGRect(origin: .zero, size: size))
+            let trail: CGFloat = 0.27
+            let head = progress * (1 + trail)
+            let lower = max(0, head - trail), upper = min(1, head)
+            let arc = edge.trimmedPath(from: lower, to: upper)
+            let fade = Double(min(1, (1 + trail - head) / trail))
+            // A deeper rim keeps very light accents legible against white glass.
+            context.drawLayer { halo in
+                halo.addFilter(.blur(radius: 3.5))
+                halo.stroke(arc, with: .color(accent.opacity(0.7 * fade)),
+                            style: StrokeStyle(lineWidth: 8, lineCap: .round))
+            }
+            context.stroke(arc, with: .color(contrast.opacity(0.70 * fade)),
+                           style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            let count = 24
+            let step = trail / CGFloat(count)
+            for index in 0..<count {
+                let start = head - trail + CGFloat(index) * step
+                let from = max(0, start), to = min(1, start + step)
+                guard to > from else { continue }
+                let intensity = Double(index + 1) / Double(count)
+                context.stroke(edge.trimmedPath(from: from, to: to),
+                               with: .color(accent.opacity(intensity * fade)),
+                               style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
+            }
+            let tip = max(0, head - 0.036)
+            if tip < upper {
+                context.stroke(edge.trimmedPath(from: tip, to: upper), with: .color(.white.opacity(0.94)),
+                               style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+            }
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

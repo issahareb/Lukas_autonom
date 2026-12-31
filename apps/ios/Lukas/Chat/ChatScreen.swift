@@ -120,6 +120,8 @@ struct ConversationView: View {
                 if !Task.isCancelled { follows = false }
             }
         }
+        // The conversation behind the start screen must not react to a drag on the header.
+        .scrollDisabled(isEmpty)
         .overlay {
             ZStack { if isEmpty { EmptyChat(chat: chat, isWriting: isWriting).transition(.scale(scale: 0.92).combined(with: .opacity)) } }
                 .animation(still ? .easeInOut(duration: 0.2) : .smooth(duration: 0.35), value: isEmpty)
@@ -292,46 +294,97 @@ private struct EmptyChat: View {
     let chat: ChatModel
     let isWriting: Bool
     @Environment(\.accessibilityReduceMotion) private var still
-    @State private var titleHeight: CGFloat = 40
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    /// When somebody starts to write, the cards step aside. Lukas stays, comes along and watches the keys.
     var body: some View {
         GeometryReader { space in
-            // The note about the demo stands above.
-            let top: CGFloat = chat.service.isDemo ? 64 : 12, free = space.size.height, room = free - top - titleHeight - 34
-            let face = isWriting ? room < 60 ? 0 : min(116, room) : 132, cards = app.startCards
-            ScrollView {
-                VStack(spacing: 0) {
-                    Portrait(expression: isWriting ? .curious : .happy, size: 132).scaleEffect(max(face, 1) / 132).frame(width: face, height: face)
-                        .opacity(face > 0 ? 1 : 0).padding(.bottom, face > 0 ? 18 : 0)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if !isWriting { app.portraitFrame = $0 } }
-                    ZStack {
+            // The overlay can extend behind the floating composer and the tab bar.
+            let safe = space.safeAreaInsets
+            let height = max(0, space.size.height - safe.top - safe.bottom)
+            let top: CGFloat = chat.service.isDemo ? 64 : 12
+            let room = max(0, height - top)
+            let compact = room < 330 || (typeSize.isAccessibilitySize && room < 490)
+            let face = portraitSize(room: room, compact: compact)
+
+            VStack(spacing: 0) {
+                // Keep one live scene while the keyboard changes the available height.
+                let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 14))
+                layout {
+                    homePortrait
+                        .scaleEffect(max(face, 1) / 132)
+                        .frame(width: face, height: face)
+                        .opacity(face > 0 ? 1 : 0)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                            if !isWriting, frame.width > 0 { app.portraitFrame = frame }
+                        }
+                    if room > 95 || isWriting {
                         VStack(spacing: 4) {
-                            Text(AppState.greeting()).font(.title3).foregroundStyle(.muted).opacity(isWriting ? 0 : 1).accessibilityHidden(isWriting)
-                            title(t("What can I do for you?", "Was kann ich für dich tun?"), isShown: !isWriting)
-                        }
-                        title(t("I'm listening.", "Ich höre zu."), isShown: isWriting)
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleHeight = $0 }
-                    if !isWriting {
-                        VStack(spacing: 14) {
-                            ForEach(Array(cards.enumerated()), id: \.element.id) { number, card in
-                                StartCardView(card: card) { take(card) }.transition(still ? .opacity : .asymmetric(
-                                    insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(min(number, 4)))),
-                                    removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22))))
+                            if !compact && !isWriting {
+                                Text(AppState.greeting()).font(.title3).foregroundStyle(.muted)
                             }
+                            Text(isWriting ? t("I'm listening.", "Ich höre zu.") : t("What can I do for you?", "Was kann ich für dich tun?"))
+                                .font(compact ? .headline : .title.weight(.heavy))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(compact ? 2 : 3).minimumScaleFactor(0.75)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("start-heading")
                         }
-                        .padding(.top, 26)
+                        .frame(maxHeight: compact ? min(80, room * 0.4) : min(160, room * 0.32))
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.horizontal, 18).padding(.top, top).padding(.bottom, 14)
-                .frame(maxWidth: .infinity, minHeight: free, alignment: isWriting ? .center : .top)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity)
+                .layoutPriority(1)
+
+                if !isWriting { suggestions }
             }
-            .scrollIndicators(.hidden).scrollDisabled(isWriting).solidTopEdge()
+            .frame(width: space.size.width, height: room, alignment: isWriting ? .center : .top)
+            .padding(.top, safe.top + top)
         }
         .animation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.18), value: isWriting)
         .foregroundStyle(.ink)
         .task { await app.readHints() }
+    }
+
+    private func portraitSize(room: CGFloat, compact: Bool) -> CGFloat {
+        if isWriting { return room < 84 ? 0 : min(116, room * 0.52) }
+        if compact { return min(70, room * 0.34) }
+        return min(132, room * 0.27)
+    }
+
+    // Match the welcome animation's camera and keep the existing contact shadow.
+    // The wider pool of light stays below the face, even when the head moves.
+    private var homePortrait: some View {
+        HeadView(expression: isWriting ? .curious : .happy, plays: true)
+            .padding(132 * 0.14).offset(y: 132 * 0.04)
+            .frame(width: 132, height: 132)
+            .background {
+                EllipticalGradient(stops: [
+                    .init(color: Color.glow.opacity(0.55), location: 0),
+                    .init(color: Color.glow.opacity(0.24), location: 0.43),
+                    .init(color: Color.glow.opacity(0), location: 1)
+                ], center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
+                .frame(width: 128, height: 30)
+                .blur(radius: 3).offset(y: 46)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            }
+    }
+
+    private var suggestions: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 14) {
+                ForEach(Array(app.startCards.enumerated()), id: \.element.id) { number, card in
+                    StartCardView(card: card) { take(card) }.transition(still ? .opacity : .asymmetric(
+                        insertion: .offset(y: 26).combined(with: .opacity).animation(.smooth(duration: 0.45).delay(0.05 * Double(min(number, 4)))),
+                        removal: .offset(y: 34).combined(with: .opacity).animation(.smooth(duration: 0.22))))
+                }
+            }
+            .padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 24)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("start-suggestions")
     }
 
     private func take(_ card: StartCard) {
