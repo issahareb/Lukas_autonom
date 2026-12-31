@@ -5,6 +5,67 @@
 	};
 	objectVersion = 77;
 	objects = {
+        4C554B415356000000000010 /* VoiceScreen */ = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = 4C554B415356000000000011;
+            buildPhases = (4C554B415356000000000012,);
+            buildRules = ();
+            dependencies = ();
+            name = VoiceScreen;
+            productName = VoiceScreen;
+            productReference = 4C554B415356000000000013;
+            productType = "com.apple.product-type.app-extension";
+        };
+        4C554B415356000000000011 = {isa = XCConfigurationList; buildConfigurations = (4C554B415356000000000014, 4C554B415356000000000015,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
+        4C554B415356000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (4C554B415356000000000016,); runOnlyForDeploymentPostprocessing = 0;};
+        4C554B415356000000000013 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VoiceScreen.appex; sourceTree = BUILT_PRODUCTS_DIR;};
+        4C554B415356000000000016 = {isa = PBXBuildFile; fileRef = 4C554B415356000000000017;};
+        4C554B415356000000000017 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceScreen/SampleHandler.swift; sourceTree = "<group>";};
+        4C554B415356000000000018 = {isa = PBXBuildFile; fileRef = 4C554B415356000000000013; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,);};};
+        4C554B415356000000000019 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (4C554B415356000000000018,); name = "Embed App Extensions"; runOnlyForDeploymentPostprocessing = 0;};
+        4C554B415356000000000020 = {isa = PBXTargetDependency; target = 4C554B415356000000000010; targetProxy = 4C554B415356000000000021;};
+        4C554B415356000000000021 = {isa = PBXContainerItemProxy; containerPortal = 4C554B415300000000000001; proxyType = 1; remoteGlobalIDString = 4C554B415356000000000010; remoteInfo = VoiceScreen;};
+        4C554B415356000000000022 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = VoiceScreen/Info.plist; sourceTree = "<group>";};
+        4C554B415356000000000023 = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VoiceScreen/VoiceScreen.entitlements; sourceTree = "<group>";};
+
+        4C554B415356000000000014 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = VoiceScreen/VoiceScreen.entitlements;
+                CODE_SIGN_STYLE = Automatic;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = VoiceScreen/Info.plist;
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",);
+                PRODUCT_BUNDLE_IDENTIFIER = digital.hareb.lukas.VoiceScreen;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                TARGETED_DEVICE_FAMILY = 1;
+            };
+            name = Debug;
+        };
+
+        4C554B415356000000000015 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                APPLICATION_EXTENSION_API_ONLY = YES;
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = VoiceScreen/VoiceScreen.entitlements;
+                CODE_SIGN_STYLE = Automatic;
+                GENERATE_INFOPLIST_FILE = NO;
+                INFOPLIST_FILE = VoiceScreen/Info.plist;
+                LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks",);
+                PRODUCT_BUNDLE_IDENTIFIER = digital.hareb.lukas.VoiceScreen;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SKIP_INSTALL = YES;
+                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+                TARGETED_DEVICE_FAMILY = 1;
+            };
+            name = Release;
+        };
+
+
+
 
 /* Begin PBXBuildFile section */
 		4C554B41530000000000001C /* LukasKit in Frameworks */ = {isa = PBXBuildFile; productRef = 4C554B41530000000000001B /* LukasKit */; };
@@ -77,6 +138,7 @@
 				4C554B415300000000000006 /* Lukas */,
 				4C554B415300000000000007 /* LukasUITests */,
 				4C554B415300000000000003 /* Products */,
+                4C554B415356000000000017, 4C554B415356000000000022, 4C554B415356000000000023,
 			);
 			sourceTree = "<group>";
 		};
@@ -84,6 +146,7 @@
 			isa = PBXGroup;
 			children = (
 				4C554B415300000000000004 /* Lukas.app */,
+                4C554B415356000000000013,
 				4C554B415300000000000005 /* LukasUITests.xctest */,
 			);
 			name = Products;
@@ -99,12 +162,14 @@
 				4C554B41530000000000000B /* Sources */,
 				4C554B41530000000000000C /* Frameworks */,
 				4C554B41530000000000000D /* Resources */,
+                4C554B415356000000000019,
 				4C554B4153000000000000A1 /* Select privacy manifest */,
 			);
 			buildRules = (
 			);
 			dependencies = (
-			);
+                4C554B415356000000000020,
+            );
 			fileSystemSynchronizedGroups = (
 				4C554B415300000000000006 /* Lukas */,
 			);
@@ -176,6 +241,7 @@
 			targets = (
 				4C554B415300000000000009 /* Lukas */,
 				4C554B41530000000000000A /* LukasUITests */,
+                4C554B415356000000000010,
 			);
 		};
 /* End PBXProject section */
@@ -306,7 +372,7 @@
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "For voice chat with your own server, your microphone sends audio directly to OpenAI.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Spoken chat transcribes speech on the iPhone. Separate live calls send audio directly to OpenAI.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
@@ -338,7 +404,7 @@
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens the app and confirms sensitive approvals.";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Issa Hareb";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The app connects to your Lukas when it runs in your home network.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "For voice chat with your own server, your microphone sends audio directly to OpenAI.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Spoken chat transcribes speech on the iPhone. Separate live calls send audio directly to OpenAI.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;

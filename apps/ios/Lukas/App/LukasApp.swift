@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import AVFoundation
 import LukasKit
 import SwiftUI
 import UserNotifications
@@ -14,6 +15,7 @@ struct LukasApp: App {
         let probe = StartupProbe.shared
         app = AppState.shared
         probe.mark(.stateReady)
+        ScreenQuestion.removeExpiredData()
         UNUserNotificationCenter.current().delegate = NotificationTaps.shared
     }
 
@@ -23,6 +25,14 @@ struct LukasApp: App {
                 .environment(app)
                 .onAppear { StartupProbe.shared.start() }
                 .tint(.glowText)
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in
+                    AnswerReader.shared.stop()
+                }
+                .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { event in
+                    if (event.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)?.uintValue == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                        AnswerReader.shared.stop()
+                    }
+                }
                 .onOpenURL { app.open($0) }
         }
         .onChange(of: phase) { _, now in
