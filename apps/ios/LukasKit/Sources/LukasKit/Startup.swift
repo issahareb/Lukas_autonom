@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Measured in the stage's own space. With a very early skip we can still
 /// be waiting for the first layout. Hold the greeting instead of guessing.
