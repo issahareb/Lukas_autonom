@@ -161,6 +161,13 @@ try {
     if (attempt > 480 || server.exitCode !== null) throw new Error(`The server did not start.\n${log.join("").slice(-4000)}`);
     await new Promise((next) => setTimeout(next, 500));
   }
+  // A fresh Lukas shows his introduction instead of every page. The walk opens pages, so he knows his person already.
+  if (!hosted) {
+    const done = await fetch(`${address}/api/lukas/einrichtung/abschliessen`, {
+      method: "POST", headers: { authorization: `Bearer ${code}`, "content-type": "application/json" }, body: JSON.stringify({ name: "Test" }),
+    });
+    if (!done.ok) throw new Error(`The introduction could not be finished: ${done.status}`);
+  }
   const local = "127.0.0.1,localhost";
   const names = hosted ? { LUKAS_TEST_CLOUD: address, LUKAS_TEST_MAIL: mailbox } : { LUKAS_TEST_SERVER: address, LUKAS_TEST_CODE: code };
   result = await new Promise((done, fail) => {

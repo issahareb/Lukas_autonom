@@ -17,6 +17,8 @@
   height: 100%;
 }
 .einrichtung[data-ort="side"] .einrichtung-rahmen { margin-left: var(--auftritt-anteil); }
+/* The bar of the iPhone app floats above the page. The buttons end above it. */
+.in-app .einrichtung-rahmen { padding-bottom: var(--leiste); }
 .einrichtung-fortschritt { height: 5px; margin: 36px 226px 0 var(--rand-x); max-width: 580px; border-radius: 99px; background: color-mix(in srgb, var(--hd-ink) 9%, transparent); overflow: hidden; }
 .einrichtung-fortschritt-balken { display: block; height: 100%; border-radius: inherit; background: var(--hd-ink); transform-origin: left; }
 .einrichtung[data-ort="full"] .einrichtung-fortschritt { visibility: hidden; }

@@ -76,6 +76,17 @@ final class DemoTests: XCTestCase {
         XCTAssertTrue(isReachable(element), "\(element) cannot be reached")
     }
 
+    /// A card of the start page. Its middle must lie above the text field, which floats over the page and takes the tap.
+    private func openCard(_ title: String) {
+        let card = find(app.buttons[title]), field = find(app.descendants(matching: .any)["message"].firstMatch)
+        for _ in 0..<8 {
+            if card.isHittableAtRest, card.frame.midY < field.frame.minY - 20 { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertLessThan(card.frame.midY, field.frame.minY - 20, "\(title) stays behind the text field")
+        card.tap()
+    }
+
     func testComposerRetapKeepsEditing() {
         enterDemo()
         let field = find(app.descendants(matching: .any)["message"].firstMatch)
@@ -225,7 +236,7 @@ final class DemoTests: XCTestCase {
     /// A large order from the start page: help is brought in, something is learned, and the post waits.
     func testBigOrder() {
         enterDemo()
-        find(app.buttons[t("Build up our social media", "Bau unser Social Media auf")]).tap()
+        openCard(t("Build up our social media", "Bau unser Social Media auf"))
         let allow = find(app.buttons["allow"].firstMatch, 60)
         keep("20-post")
         let steps = find(app.buttons[t("6 steps", "6 Schritte")].firstMatch)
@@ -243,7 +254,7 @@ final class DemoTests: XCTestCase {
 
     func testPhoneCallAndWebsite() {
         enterDemo()
-        find(app.buttons[t("Phone our bakery and move the delivery to Thursday", "Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag")]).tap()
+        openCard(t("Phone our bakery and move the delivery to Thursday", "Ruf unsere Bäckerei an und verschieb die Lieferung auf Donnerstag"))
         let allow = find(app.buttons["allow"].firstMatch, 30)
         keep("22-call")
         scrollTo(allow)

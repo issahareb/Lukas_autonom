@@ -79,7 +79,8 @@ listed under [Releases](https://github.com/issahareb/Lukas_autonom/releases).
 - **Lukas is ice blue instead of lime**, in the app, the dashboard and the company version. His
   head and face keep their shape. Buttons are ink, so the colour belongs to him alone.
   The dashboard's own icon now shows his face too.
-- **A new logo and app icon**: an L that is Lukas' face, with ice blue eyes, in the app and the dashboard.
+- **A new logo and app icon**: a folded black L that is Lukas' face, with blue eyes, in the app and the dashboard.
+  The dark home screen gets it in white.
 - While Lukas works, slow waves of light run behind the message bar.
 - **Long tasks cost less input.** Old results are shortened together instead of one per round, and tools
   found on the way no longer make the model read everything again.
