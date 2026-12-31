@@ -505,19 +505,7 @@ private struct LukasNumberQueue: View {
             if let problem { ProblemNote(text: problem) }
             if busy { ProgressView() }
             if items.isEmpty && !busy && problem == nil { Text(t("No pending requests", "Keine offenen Anträge")) }
-            ForEach(items) { item in
-                Section {
-                    Text(item.country + " " + item.area).font(.headline)
-                    Text(item.id.uuidString).font(.caption).textSelection(.enabled)
-                    if let id = item.account { LabeledContent(t("Account", "Konto"), value: id.uuidString).font(.caption) }
-                    TextField("+49…", text: $numbers[item.id, default: ""]).keyboardType(.phonePad)
-                    Button(t("Assign verified number", "Geprüfte Rufnummer zuweisen")) {
-                        assignment = numbers[item.id]
-                        selected = item
-                    }.disabled(numbers[item.id]?.wholeMatch(of: /\+[1-9][0-9]{6,14}/) == nil)
-                    Button(t("Decline", "Ablehnen"), role: .destructive) { assignment = nil; selected = item }
-                }
-            }
+            ForEach(items) { item in requestSection(item) }
             Button(t("Refresh", "Aktualisieren")) { Task { await update() } }
         }
         .navigationTitle(t("Number requests", "Rufnummernanträge"))
@@ -532,6 +520,32 @@ private struct LukasNumberQueue: View {
             }
         }
     }
+    private func requestSection(_ item: LukasCloud.NumberRequest) -> some View {
+        let id = item.id
+        let input = Binding<String>(
+            get: { numbers[id] ?? "" },
+            set: { numbers[id] = $0 }
+        )
+        let candidate = numbers[id] ?? ""
+        let valid = candidate.wholeMatch(of: /\+[1-9][0-9]{6,14}/) != nil
+        return Section {
+            Text(verbatim: "\(item.country) \(item.area)").font(.headline)
+            Text(id.uuidString).font(.caption).textSelection(.enabled)
+            if let account = item.account {
+                LabeledContent(t("Account", "Konto"), value: account.uuidString).font(.caption)
+            }
+            TextField("+49…", text: input).keyboardType(.phonePad)
+            Button(t("Assign verified number", "Geprüfte Rufnummer zuweisen")) {
+                assignment = candidate
+                selected = item
+            }.disabled(!valid)
+            Button(t("Decline", "Ablehnen"), role: .destructive) {
+                assignment = nil
+                selected = item
+            }
+        }
+    }
+
     @MainActor private func update(_ id: UUID? = nil, _ verified: String? = nil) async {
         guard !busy, let cloud = app.cloud else { return }
         busy = true
