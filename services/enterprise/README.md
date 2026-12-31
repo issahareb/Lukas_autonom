@@ -96,6 +96,11 @@ installations. An increase above the limit returns HTTP 409 with code
 `account_limit`. The service also checks a startup invitation. Reducing the
 limit leaves current accounts in place. Disable accounts to free capacity.
 
+Set `ENTERPRISE_RUNS_PER_USER_DAY`, `ENTERPRISE_RUNS_PER_DAY` and
+`ENTERPRISE_PARALLEL_RUNS` consistently on every replica (positive integers,
+restart required). Demo limits can only decrease. Each review consumes a run.
+The parallel window counts running starts within three minutes across midnight,
+so longer jobs can overlap. Set provider spending caps before raising capacity.
 The default job limits remain 10 per person per day, 40 per installation per
 day and three simultaneous jobs. Each group contribution counts. More seats
 do not establish a safe concurrency level or a currency limit.
