@@ -56,6 +56,23 @@ export function deskRoutes(app: Express, pool: pg.Pool, chats: Chats, who: (r: R
     res.json((await pool.query(`SELECT id,title,pinned,archived FROM conversations WHERE account_id=$1 AND lock_hash IS NULL
       AND id<$3 AND strpos(lower(title),lower($2))>0 AND (archived OR NOT $4::boolean) ORDER BY id DESC LIMIT 50`, [...args, mode === "archive"])).rows);
   });
+  // Context for hits that predate the normal 1,000-message window. One snapshot
+  // checks ownership, lock and anchor. Never spill into the next conversation.
+  app.post(root + "/context", async (req, res) => {
+    const conversation = number(req.body?.conversation), hit = number(req.body?.hit);
+    if (!conversation || !hit) throw problem();
+    const result = await pool.query(`WITH anchor AS (
+      SELECT m.id,m.conversation_id FROM messages m JOIN conversations c ON c.id=m.conversation_id
+      WHERE c.account_id=$1 AND c.lock_hash IS NULL AND c.id=$2 AND m.id=$3
+    )
+    SELECT m.id,m.role,m.content FROM anchor a CROSS JOIN LATERAL (
+      (SELECT id,role,content FROM messages WHERE conversation_id=a.conversation_id AND id<=a.id ORDER BY id DESC LIMIT 4)
+      UNION ALL
+      (SELECT id,role,content FROM messages WHERE conversation_id=a.conversation_id AND id>a.id ORDER BY id LIMIT 3)
+    ) m ORDER BY m.id`, [who(req),conversation,hit]);
+    if (!result.rowCount) throw problem();
+    res.json(result.rows);
+  });
   app.post(root + "/organize", async (req, res) => {
     const account = who(req), id = number(req.body?.id), op = req.body?.op;
     if (!id || chats.turnOf(id)) throw problem();
@@ -125,6 +142,7 @@ export function deskRoutes(app: Express, pool: pg.Pool, chats: Chats, who: (r: R
       if (!book) throw problem();
       res.json(book); return;
     }
+    if (op !== "read") throw problem();
     const book = (await pool.query<Book>(`SELECT ${fields} FROM project_books WHERE id=$1 AND account_id=$2`,[id,account])).rows[0];
     if (!book) throw problem();
     res.json(book);

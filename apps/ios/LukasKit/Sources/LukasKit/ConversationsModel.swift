@@ -22,12 +22,16 @@ public final class ConversationsModel {
     public var isWorking: Bool { rows.contains(where: \.isRunning) }
     public var news: Int { rows.count(where: \.isUnread) }
 
+    @ObservationIgnored private var currentLoad = UUID()
     public func load() async {
+        let request = UUID()
+        currentLoad = request
         do {
             let current = try await service.conversations()
+            guard request == currentLoad else { return }
             if current != rows { rows = current; looks.removeAll() }
             isLoaded = true; failed = false
-        } catch is CancellationError {} catch { failed = true }
+        } catch is CancellationError {} catch { if currentLoad == request { failed = true } }
     }
 
     /// The mark goes at once. The server is told by whoever shows the conversation.
@@ -37,8 +41,9 @@ public final class ConversationsModel {
 
     /// The last messages of a conversation, for a short look without opening it. Looking this way does not mark it as read.
     public func peek(_ row: Conversation, _ count: Int = 4) async -> [Message]? {
+        let request = currentLoad
         if let known = looks[row.id], known.date == row.lastDate, !row.isRunning { return known.messages }
-        guard let detail = try? await service.conversation(row.id) else { return nil }
+        guard let detail = try? await service.conversation(row.id), currentLoad == request else { return nil }
         let last = detail.messages.filter { $0.role != .system && !$0.content.isEmpty }.suffix(count).map { message in
             var message = message
             message.content = Self.end(of: message.content)
@@ -60,14 +65,14 @@ public final class ConversationsModel {
     }
 
     public func hide(_ id: Int) {
+        currentLoad = UUID()
         rows.removeAll { $0.id == id }
         looks[id] = nil
     }
 
     public func delete(_ id: Int) async -> Bool {
         do { try await service.deleteConversation(id) } catch { failed = true; return false }
-        rows.removeAll { $0.id == id }
-        looks[id] = nil
+        hide(id)
         return true
     }
 
