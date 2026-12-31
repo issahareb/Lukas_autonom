@@ -29,14 +29,15 @@ function videoPost(page: URL) {
   return false;
 }
 
-const sites = ["twitter.com", "x.com", "instagram.com", "instagr.am", "youtu.be", "youtube.com", "youtube-nocookie.com", "tiktok.com", "vm.tiktok.com", "vt.tiktok.com", "vimeo.com"];
+const sites = ["twitter.com", "x.com", "instagram.com", "instagr.am", "youtu.be", "youtube.com", "youtube-nocookie.com", "tiktok.com", "vm.tiktok.com", "vt.tiktok.com", "vimeo.com"]
+  .flatMap((name) => [name, "www." + name, "m." + name, "mobile." + name]);
 const part = (text: string) => encodeURIComponent(text).replaceAll("%40", "@");
 
 // The address of the link is put together again: the site comes from the list above, everything
 // after it is encoded. So nothing typed can become another kind of address.
 export function sourceLink(link: string): string | undefined {
   const page = new URL(link);
-  const site = sites.find((name) => name === page.hostname.replace(/^(?:www|mobile|m)\./, ""));
+  const site = sites.find((name) => name === page.hostname);
   if (!site || !videoPost(page)) return undefined;
   const place = page.pathname.split("/").map((text) => part(text)).join("/");
   const search = [...page.searchParams].map(([name, value]) => part(name) + "=" + part(value)).join("&");
