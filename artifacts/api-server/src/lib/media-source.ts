@@ -77,12 +77,13 @@ export function publicLink(raw: string, base?: URL): URL {
   }
 }
 
-type Source = "youtube" | "instagram" | "tiktok" | "other";
+type Source = "youtube" | "instagram" | "tiktok" | "x" | "other";
 function platform(url: URL): Source {
   const host = url.hostname;
   if (under(host, "youtube.com", "youtu.be", "youtube-nocookie.com")) return "youtube";
   if (under(host, "instagram.com", "instagr.am")) return "instagram";
   if (under(host, "tiktok.com")) return "tiktok";
+  if (under(host, "x.com", "twitter.com")) return "x";
   return "other";
 }
 
@@ -92,6 +93,8 @@ function mediaHost(page: Source, host: string) {
       return under(host, "googlevideo.com");
     case "instagram":
       return under(host, "cdninstagram.com", "fbcdn.net", "instagram.com");
+    case "x":
+      return host === "video.twimg.com";
     case "tiktok":
       return under(
         host,
@@ -110,7 +113,7 @@ function mediaHost(page: Source, host: string) {
 // Only parse literal JSON published by the origin. No page code, player scripts,
 // signature decoding, alternate clients, authenticated sessions or manifest fetching.
 function playerJSON(script: string): unknown {
-  const start = /(?:^|[\s;])(?:var\s+)?ytInitialPlayerResponse\s*=\s*(?=\{)/.exec(script);
+  const start = /(?:^|[\s;])(?:(?:(?:var|const|let)\s+)?ytInitialPlayerResponse|window(?:\.ytInitialPlayerResponse|\[["\x27]ytInitialPlayerResponse["\x27]\]))\s*=\s*(?=\{)/.exec(script);
   if (!start) return;
   const from = start.index + start[0].length;
   let depth = 0,
@@ -259,8 +262,45 @@ function tiktokSource(page: URL, script: string): string | undefined {
   return typeof item.video?.downloadAddr === "string" ? item.video.downloadAddr : undefined;
 }
 
+// Bind redirects and structured metadata to the post the user selected.
+// Profiles, timelines, related posts and playlists are never a fallback.
+function postId(page: URL) {
+  switch (platform(page)) {
+    case "instagram": return page.pathname.match(/^\/(?:[a-zA-Z0-9._]+\/)?(?:p|reels?|tv)\/([\w-]+)\/?$/)?.[1];
+    case "x": return page.pathname.match(/^\/(?:[\w]+|i\/web)\/status\/(\d{1,24})(?:\/video\/1)?\/?$/)?.[1];
+    case "tiktok": return page.pathname.match(/\/video\/(\d+)\/?$/)?.[1];
+    case "youtube": return youtubeId(page);
+    default: return;
+  }
+}
+
+function samePost(page: URL, other: string) {
+  const url = publicLink(other, page);
+  return platform(url) === platform(page) && !!postId(page) && postId(page) === postId(url);
+}
+
+// Only the primary, public VideoObject. Do not recurse into recommendations.
+function structuredVideo(script: string, page: URL): string | undefined {
+  const data = JSON.parse(script);
+  const items = Array.isArray(data) ? data : Array.isArray(data?.["@graph"]) ? data["@graph"] : [data];
+  const files = new Set<string>();
+  for (const item of items) {
+    const video = item?.["@type"] === "VideoObject" ? item : item?.video;
+    if (video?.["@type"] !== "VideoObject" || typeof video.contentUrl !== "string") continue;
+    if ([item, video].some((entry) => String(entry.isAccessibleForFree) === "false" || String(entry.requiresSubscription) === "true"))
+      throw new MediaError("PAGE_RESTRICTED");
+    if (typeof item.url === "string" && !samePost(page, item.url)) continue;
+    if (items.length > 1 && typeof item.url !== "string") continue;
+    if (typeof video.url === "string" && !samePost(page, video.url)) continue;
+    files.add(video.contentUrl);
+  }
+  return files.size === 1 ? files.values().next().value : undefined;
+}
+
 export function mediaLocation(html: string, page: URL, format: MediaTarget = "original"): MediaInput {
   const type = platform(page);
+  const social = type === "instagram" || type === "x";
+  if (social && !postId(page)) throw new MediaError("PAGE_UNAVAILABLE");
   let candidate: MediaInput | undefined,
     script: string | undefined,
     inMedia = false,
@@ -269,9 +309,18 @@ export function mediaLocation(html: string, page: URL, format: MediaTarget = "or
     onopentag(name, attrs) {
       if (
         name === "script" &&
-        (type === "youtube" || (type === "tiktok" && attrs.id === "__UNIVERSAL_DATA_FOR_REHYDRATION__"))
+        (type === "youtube" || (social && attrs.type?.toLowerCase() === "application/ld+json") || (type === "tiktok" && attrs.id === "__UNIVERSAL_DATA_FOR_REHYDRATION__"))
       )
         script = "";
+      if (social && name === "meta" && attrs.content) {
+        const key = (attrs.property ?? attrs.name ?? "").toLowerCase();
+        if (key === "og:url" && !samePost(page, attrs.content)) prohibited = true;
+        if (/^(?:og:video(?::(?:secure_)?url)?|twitter:player:stream)$/.test(key)) {
+          const direct = publicLink(attrs.content, page);
+          if (mediaHost(type, direct.hostname) && (type !== "instagram" || !under(direct.hostname, "instagram.com") || /\.mp4$/i.test(direct.pathname)))
+            candidate ??= direct.href;
+        }
+      }
       if (name === "video" || name === "audio") {
         inMedia = true;
         if (/\bnodownload\b/i.test(attrs.controlslist ?? "")) prohibited = true;
@@ -280,7 +329,7 @@ export function mediaLocation(html: string, page: URL, format: MediaTarget = "or
       if (type === "other" && inMedia && name === "source" && attrs.src) candidate ??= attrs.src;
       if (
         name === "meta" &&
-        (type === "instagram" || type === "other") &&
+        type === "other" &&
         /^og:(?:video|audio)(?::(?:secure_)?url)?$/i.test(attrs.property ?? attrs.name ?? "") &&
         attrs.content
       )
@@ -293,7 +342,10 @@ export function mediaLocation(html: string, page: URL, format: MediaTarget = "or
       if (name === "video" || name === "audio") inMedia = false;
       if (name === "script" && script !== undefined) {
         try {
-          candidate ??= type === "youtube" ? youtubeSource(page, script, format) : tiktokSource(page, script);
+          if (social) {
+            const file = structuredVideo(script, page);
+            candidate ??= file;
+          } else candidate ??= type === "youtube" ? youtubeSource(page, script, format) : tiktokSource(page, script);
         } catch (err) {
           if (err instanceof MediaError) throw err;
           /* An incomplete or different data object is not a download. */
@@ -303,8 +355,6 @@ export function mediaLocation(html: string, page: URL, format: MediaTarget = "or
     },
   });
   parser.end(html);
-  if (type === "instagram" && !/^\/(?:[a-zA-Z0-9._]+\/)?(?:p|reels?|tv)\/[\w-]+\/?$/.test(page.pathname))
-    throw new MediaError("PAGE_UNAVAILABLE");
   if (!prohibited && type === "youtube" && typeof candidate === "object" && candidate) return candidate;
   if (prohibited || typeof candidate !== "string" || !candidate.trim()) throw new MediaError("PAGE_UNAVAILABLE");
   const target = publicLink(candidate.trim(), page);
@@ -348,7 +398,7 @@ export async function resolveMedia(
   const visited = new Set<string>();
   let url = publicLink(raw),
     fromPage: Source | undefined;
-  const shareId = platform(url) === "youtube" ? youtubeId(url) : null;
+  const initial = url;
   let nextAudio: string | undefined;
   let firstVideo: string | undefined;
   let remaining = MAX_VIDEO_BYTES;
@@ -373,10 +423,13 @@ export async function resolveMedia(
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         const next = publicLink(response.headers.get("location") ?? "", url);
         const site = platform(url);
-        if (!fromPage && shareId && platform(next) === "youtube" && youtubeId(next) !== shareId)
+        if (!fromPage && postId(initial) && !mediaHost(platform(initial), next.hostname) && !samePost(initial, next.href))
+          throw new MediaError("SOURCE_BLOCKED");
+        if (!fromPage && postId(initial) && platform(next) === platform(initial) && postId(next) !== postId(initial))
           throw new MediaError("SOURCE_BLOCKED");
         if (!fromPage && site !== "other" && platform(next) !== site && !mediaHost(site, next.hostname))
           throw new MediaError("SOURCE_BLOCKED");
+        if (!fromPage && site !== "other" && platform(next) !== site) fromPage = site;
         url = next;
         continue;
       }
@@ -429,4 +482,23 @@ export async function resolveMedia(
     }
   }
   throw new MediaError("SOURCE_BLOCKED");
+}
+
+// Multi-user servers accept specific public post paths, never arbitrary
+// web destinations or a user-selected CDN URL.
+export function hostedMediaLink(raw: string): boolean {
+  const page = publicLink(raw);
+  const site = page.hostname.replace(/^(?:www|mobile|m)\./, "");
+  const path = page.pathname;
+  switch (site) {
+    case "instagram.com": case "instagr.am": case "x.com": case "twitter.com":
+      return !!postId(page);
+    case "youtube.com": case "youtube-nocookie.com":
+      return (path === "/watch" && page.searchParams.getAll("v").length === 1 && /^[\w-]{11}$/.test(page.searchParams.get("v")!))
+        || /^\/(?:shorts|embed|live)\/[\w-]{11}\/?$/.test(path);
+    case "youtu.be": return /^\/[\w-]{11}\/?$/.test(path);
+    case "tiktok.com": return /^\/(?:@[\w.-]+\/video\/\d+|t\/[\w-]+)\/?$/.test(path);
+    case "vm.tiktok.com": case "vt.tiktok.com": return /^\/[\w-]+\/?$/.test(path);
+    default: return false;
+  }
 }

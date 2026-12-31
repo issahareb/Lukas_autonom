@@ -3352,3 +3352,16 @@ test("computer isolation: five Max trials have distinct disks and stay separate 
   } finally { config.invitations.together = previous; }
 });
 
+
+test("media export requires authentication, permission and an active account, with no draft access", async () => {
+  const user = await pro("media@example.com");
+  const task = { url: "https://www.instagram.com/reel/demo/", format: "mp4", authorized: true };
+  const route = "/media/export";
+  assert.equal((await phone().ask("POST", route, task)).status, 401);
+  assert.equal((await user.ask("POST", route, {...task, authorized: false})).data.code, "INVALID_REQUEST");
+  assert.equal((await user.ask("POST", route, {format:"mp4", authorized:true, attachmentId:1, conversationId:1})).data.code, "INVALID_REQUEST");
+  assert.equal((await user.ask("POST", route, {...task, url:"https://studio.example/demo"})).data.code, "SOURCE_BLOCKED");
+  assert.equal((await user.ask("POST", "/lukas/notstopp", {aktiv:true})).status, 200);
+  assert.equal((await user.ask("POST", route, task)).data.code, "STOPPED");
+  assert.equal((await user.ask("POST", route, task)).status, 429);
+});

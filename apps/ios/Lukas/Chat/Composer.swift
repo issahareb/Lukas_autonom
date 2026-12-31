@@ -14,6 +14,7 @@ struct Composer: View {
     let open: (ChatFile) -> Void
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var picksModel = false
+    @State private var media: MediaLink?
     @State private var searches = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
@@ -31,6 +32,13 @@ struct Composer: View {
             if !waiting.isEmpty { WaitingList(chat: chat, list: waiting) { hasFocus = true }.transition(.opacity.combined(with: .offset(y: 8))) }
             if let notice = chat.about { NoticeQuote(subject: notice.betreff) { chat.about = nil } }
             if !chat.pending.isEmpty || chat.isUploading { files }
+            if !app.isDemo, !chat.isBusy, !chat.isUploading, chat.pending.isEmpty,
+               chat.service is HTTPLukas, let link = MediaLink(chat.draft) {
+                Button { hasFocus = false; media = link } label: {
+                    Label(t("Preview, save or convert video", "Video ansehen, sichern oder umwandeln"), systemImage: "play.rectangle")
+                        .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                }.accessibilityIdentifier("media-link")
+            }
             OpeningRow(openness: isWriting ? 1 : 0) {
                 add
                 TextField(t("Message Lukas", "Nachricht an Lukas"), text: $chat.draft, axis: .vertical)
@@ -59,6 +67,11 @@ struct Composer: View {
         .onChange(of: hasFocus) { _, now in withAnimation(still ? .easeInOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.2)) { isWriting = now } }
         .onChange(of: chat.draft) { old, new in if hasFocus { Gaze.shared.typed(old, new) } }
         .sheet(isPresented: $picksModel) { ModelSheet(chat: chat) }
+        .sheet(item: $media) { link in
+            if let service = chat.service as? HTTPLukas {
+                MediaLinkSheet(link: link, service: service, chat: chat, hosted: app.isHosted)
+            }
+        }
         .sheet(isPresented: $searches) {
             GoogleSheet(service: chat.service, text: chat.draft.isEmpty ? chat.messages.last { $0.role == .user }?.content ?? "" : chat.draft)
         }

@@ -1,6 +1,18 @@
-# Download and convert media in Personal chat
+# View, save and convert video links
 
-## Save a file on a phone
+## In the iPhone app
+
+Paste one Instagram post or reel, YouTube video, X/Twitter status or TikTok video. Tap **Preview, save or convert video**. Choose MP4 for a local player with the available sound, MP3 or M4A for audio, or Original for a single source file. Confirm that you may download it. The link opens at the provider if you choose the source instead. Save or share the file before closing the sheet. Changing the format discards the previous result.
+
+The media button makes no model request. Attaching an MP4 uploads it to the conversation on Personal. On Cloud, the iPhone samples four still images locally because the chat accepts images. A model receiving those stills cannot hear speech or see what happened between them. Check your question before sending. Sending can incur model costs. Use the normal chat send button only when you want to send the draft.
+
+Cloud accepts authenticated requests for supported social post links only, with four requests per ten minutes per client address, an account stop check and a bounded conversion queue. It rejects attachment IDs and arbitrary file URLs. Both server variants need FFmpeg and FFprobe. Use of a third-party service in an App Store distribution requires checking that provider’s terms and obtaining any required authorization before distribution.
+
+## In the Personal web dashboard
+
+A single supported post link offers MP4 by default. After conversion you can play the preview or choose **Attach for Lukas to review**. This uploads the file and prepares a question. You send it separately. The following instructions also apply to other public HTTPS media links and drafts on Personal.
+
+### Save a file from a browser
 
 1. Paste one HTTPS link in a private Personal chat and add “Convert this video to MP3”. You can also attach one video and type “MP3”. Verify the hostname or the selected file before continuing.
 2. If you paste a supported media link with “try again”, choose the format again. Lukas does not look up earlier links or formats. Select MP3, M4A, MP4 or the original. Use **Create MP3** (or the corresponding button for your selection) only for media you own or may download. Use **Use chat instead** if you want to discuss the link. Ordinary chat can forward the text to your configured model and incur charges.
@@ -16,7 +28,8 @@ The export runs on your Lukas server with no model request. The source host sees
 | Public HTTPS audio or video file | The file, subject to type and size checks |
 | YouTube watch, short or youtu.be share link | MP3 and M4A can use a direct audio file. MP4 can use a complete video or a matched pair of direct video and audio files. Original requires a single complete file. |
 | TikTok video or short link | The download address published for the matching public post |
-| Instagram post or reel | A media URL advertised by the page on an accepted media host |
+| Instagram post or reel | Public video metadata or a matching structured video on an accepted media host |
+| X or Twitter status | Public video metadata or a matching structured video on video.twimg.com |
 | Other public video pages | An advertised HTML audio, video, source or Open Graph media file |
 | Private Personal chat attachment | The selected unsent video from that same conversation |
 
