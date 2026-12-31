@@ -144,7 +144,9 @@ struct ConsentView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                Text(t("Who receives your messages", "Wer deine Nachrichten bekommt")).font(.title.weight(.heavy))
+                if candidate.account == nil {
+                    Text(t("Who receives your messages", "Wer deine Nachrichten bekommt")).font(.title.weight(.heavy))
+                }
                 Recipients(host: candidate.address.host, providers: candidate.providers, isHosted: candidate.account != nil)
                 if !candidate.address.isEncrypted {
                     ProblemNote(text: t("The connection stays in your home network and is not encrypted.", "Die Verbindung bleibt in deinem Heimnetz und ist nicht verschlüsselt."))
@@ -154,6 +156,8 @@ struct ConsentView: View {
             .padding(24)
         }
         .background(Color.paper).foregroundStyle(.ink)
+        .navigationTitle(candidate.account == nil ? "" : t("Your data", "Deine Daten"))
+        .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 2) {
                 Button(candidate.account == nil ? t("Agree and connect", "Zustimmen und verbinden") : t("Agree and start", "Zustimmen und loslegen")) {
@@ -204,18 +208,41 @@ struct Recipients: View {
         if isHosted { hosted } else { own }
     }
 
+    // Examples explain the model names. Only the server determines the consent scope.
+    private var providerNames: String {
+        others.map(\.name).joined(separator: ", ")
+    }
+
     private var hosted: some View {
         VStack(alignment: .leading, spacing: 18) {
-            row("person.crop.circle", "Hareb Digital", t("Runs this Lukas. Stores your account, profile, chats, files, memories, tasks, reports, purchases and usage. Manage your data and AI permission under Lukas.",
-                                                        "Betreibt diesen Lukas. Speichert Konto, Profil, Chats, Dateien, Erinnerungen, Aufträge, Meldungen, Käufe und Verbrauch. Daten und KI-Freigabe verwaltest du unter Lukas."))
+            row("person.crop.circle", "Hareb Digital",
+                t("We run Lukas. Your chats and files stay in your account so you can pick up where you left off.",
+                  "Wir betreiben Lukas. Deine Chats und Dateien bleiben in deinem Konto verfügbar, damit du jederzeit weitermachen kannst."))
             if !others.isEmpty {
-                row("sparkles", others.map(\.name).joined(separator: ", "),
-                    t("I allow these AI providers to process messages, files, memories, profile details (including name and optional birthday), website text and tool results to answer me and run scheduled jobs, even when the app is closed.",
-                      "Ich erlaube diesen KI-Anbietern, Nachrichten, Dateien, Erinnerungen, Profilangaben (auch Name und freiwilliger Geburtstag), Webtexte und Werkzeugergebnisse für Antworten und geplante Aufträge zu verarbeiten, auch bei geschlossener App."))
+                row("sparkles", t("AI services", "KI-Dienste"),
+                    t("Depending on your setup, Lukas can use models like OpenAI’s GPT (used in ChatGPT), Google Gemini or Anthropic’s Claude. For replies and tasks, Lukas shares relevant content such as messages and files with the service handling your request.",
+                      "Lukas unterstützt Modelle wie GPT von OpenAI (bekannt aus ChatGPT), Google Gemini und Claude von Anthropic. Für Antworten und Aufgaben teilt Lukas passende Inhalte wie Nachrichten und Dateien mit dem jeweiligen Dienst."),
+                    note: t("Set up for your account: \(providerNames)", "Für dein Konto eingerichtet: \(providerNames)"))
             }
             row("magnifyingglass", t("Web and tools", "Web und Werkzeuge"),
-                t("I allow sites to receive requested URLs, Brave Search to receive queries if enabled, and Railway to process code and work files if the cloud computer is enabled. Queries can contain personal details. Signing out does not stop jobs.",
-                  "Ich erlaube die Übermittlung aufgerufener Adressen an Websites, bei aktiver Suche der Suchbegriffe an Brave Search und beim Cloud-Computer von Code und Arbeitsdateien an Railway. Suchbegriffe können persönliche Angaben enthalten. Abmelden stoppt keine Aufträge."))
+                t("When you search or open a page, Lukas shares your search term or the web address. Railway processes code and files on the cloud computer.",
+                  "Bei einer Suche oder einem Seitenaufruf gibt Lukas den Suchbegriff oder die Webadresse weiter. Auf dem Cloud-Computer verarbeitet Railway Code und Dateien."))
+            DisclosureGroup(t("How your data is used", "Details zur Datennutzung")) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(t("Hareb Digital stores your account and profile details, chats, files, memories, tasks, reports, purchases and usage. You can manage your data and AI permission under Lukas.",
+                           "In deinem Konto sind neben Chats und Dateien auch Konto- und Profildaten, Erinnerungen, Aufträge, Meldungen, Käufe und Nutzungsdaten gespeichert. Unter Lukas verwaltest du deine Daten und die KI-Freigabe."))
+                    if !others.isEmpty {
+                        Text(t("Your permission covers the AI providers listed for your account. Depending on the task, they may also process memories, profile details (including your name and optional birthday), web content and tool results.",
+                               "Deine Freigabe gilt für die Anbieter, die für dein Konto eingerichtet und oben genannt sind. Je nach Aufgabe können sie auch Erinnerungen, Profilangaben wie deinen Namen und den freiwillig angegebenen Geburtstag, Webinhalte und Ergebnisse aus Werkzeugen verarbeiten."))
+                    }
+                    Text(t("Websites receive the addresses you open. If search is enabled, Brave Search receives search terms that may contain personal details. If you use the cloud computer, Railway processes code and work files.",
+                           "Websites erhalten die aufgerufenen Adressen. Bei aktiver Suche erhält Brave Search deine Suchbegriffe, die auch persönliche Angaben enthalten können. Beim Cloud-Computer verarbeitet Railway Code und Arbeitsdateien."))
+                    Text(t("Scheduled tasks can continue when you close the app or sign out.",
+                           "Geplante Aufgaben können auch weiterlaufen, wenn du die App schließt oder dich abmeldest."))
+                }
+                .font(.subheadline).foregroundStyle(.muted).padding(.top, 8)
+            }
+            .font(.subheadline.weight(.medium))
         }
     }
 
@@ -235,12 +262,13 @@ struct Recipients: View {
         }
     }
 
-    private func row(_ symbol: String, _ title: String, _ text: String) -> some View {
+    private func row(_ symbol: String, _ title: String, _ text: String, note: String? = nil) -> some View {
         HStack(alignment: .top, spacing: 14) {
             RowSymbol(name: symbol)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)
                 Text(text).font(.subheadline).foregroundStyle(.muted)
+                if let note { Text(note).font(.footnote.weight(.medium)).padding(.top, 2) }
             }
         }
         .accessibilityElement(children: .combine)
