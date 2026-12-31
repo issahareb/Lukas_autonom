@@ -146,13 +146,17 @@ export class News {
       const { rows: [next] } = await this.pool.query<{ reader: Consent }>(
         `INSERT INTO news_sent(mail_id,account_id) SELECT $1, account_id FROM news_consents n WHERE state='on' AND NOT EXISTS (SELECT 1 FROM news_sent s WHERE s.mail_id=$1 AND s.account_id=n.account_id)
          ORDER BY confirmed_at, account_id LIMIT 1 ON CONFLICT DO NOTHING RETURNING (SELECT row_to_json(n) FROM news_consents n WHERE n.account_id=news_sent.account_id) AS reader`, [mail.id]);
-      if (!next) { await this.pool.query("UPDATE news_mails SET state='sent' WHERE id=$1", [mail.id]); return sent; }
+      if (!next) {
+        // Nobody left, or another pass took the same reader at this moment. Then the letter is not finished yet.
+        await this.pool.query("UPDATE news_mails SET state='sent' WHERE id=$1 AND NOT EXISTS (SELECT 1 FROM news_consents n WHERE state='on' AND NOT EXISTS (SELECT 1 FROM news_sent s WHERE s.mail_id=$1 AND s.account_id=n.account_id))", [mail.id]);
+        return sent;
+      }
       try { await this.send!({ ...this.letter(mail, next.reader), key: `news/${mail.id}/${next.reader.account_id}` }); }
       catch (error) {
         // One wrong address must not hold up everybody behind it.
         if (error instanceof Undeliverable) { await this.pool.query("UPDATE news_sent SET refused=true WHERE mail_id=$1 AND account_id=$2", [mail.id, next.reader.account_id]); continue; }
         await this.pool.query("DELETE FROM news_sent WHERE mail_id=$1 AND account_id=$2", [mail.id, next.reader.account_id]);
-        await this.pool.query("UPDATE news_mails SET next_at=now()+interval '1 hour' WHERE id=$1", [mail.id]);
+        await this.pool.query("UPDATE news_mails SET state='sending', next_at=now()+interval '1 hour' WHERE id=$1", [mail.id]);
         throw error;
       }
     }

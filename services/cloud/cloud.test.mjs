@@ -1296,6 +1296,7 @@ test("a demanding task: the small model prepares and looks up, the strong one on
   provider.refused = undefined;
   const strong = provider.calls.filter((request) => request.model === "gpt-6.3-astra");
   assert.deepEqual(strong.map((request) => names(request).includes("web_search")), [false, true, true], "from the next round on");
+  assert.deepEqual((await talk).events.filter((event) => event.step).map(({ step }) => [step.tool, step.ok]), [["ask_helpers", true], ["ask_helpers", false], ["ask_helpers", false]], "it does not look done");
   assert.match(text(strong[1]), /Your helpers do not answer/);
   assert.match(text(strong[2]), /tasks is missing/);
 });
@@ -1325,6 +1326,8 @@ test("helpers report side by side, keep what they read, and end after six rounds
   provider.script = [...Array.from({ length: 6 }, (_, i) => ({ ...call("search_memory", { query: "Runde " + (i + 1) }), text: "Zwischenstand " + (i + 1) })), say("Fertig.")];
   const long = await anna.talk(await anna.chat(), HARD), small = provider.calls.filter((request) => request.model === "gpt-6-luna");
   assert.equal(small.length, 6);
+  assert.deepEqual(small.map((request) => request.tool_choice === "none"), [false, false, false, false, false, true], "nothing more to look up in the last one");
+  assert.ok(long.events.filter((event) => event.step).every(({ step }) => step.ms >= 0 && step.ms < 60_000));
   assert.ok(text(small[5]).includes("Runde 5") && text(small[5]).includes("Zwischenstand 5"));
   assert.deepEqual(names(long.events).slice(1), Array.from({ length: 5 }, (_, i) => `search_memory {"query":"Runde ${i + 1}"}`));
   assert.equal(long.events.filter((event) => event.step).at(-1).step.result, "Zwischenstand 6");
@@ -1360,6 +1363,34 @@ test("the strong part ends in the middle of the work: the small model finishes w
   const offered = JSON.stringify(provider.calls[2].tools);
   assert.ok(offered.includes("web_search") && !offered.includes("ask_helpers"), "it searches itself");
   assert.equal(provider.calls[2].max_output_tokens, 10_000);
+});
+
+test("what a helper looks up and writes is paid, also when somebody stops him", async () => {
+  const anna = await pro("helferkosten@example.com"), chat = await anna.chat(), nothing = { input_tokens: 0, output_tokens: 0 };
+  provider.calls.length = 0;
+  provider.script = [{ ...call("web_search", { query: "teuer" }), usage: nothing }, say("Gefunden.", { usage: nothing }), say("Lang", { hold: true })];
+  web.costs = 40_000;
+  const talk = anna.talk(chat, HARD);
+  await until(() => provider.hold && provider.calls.length === 3, "the strong one works");
+  web.costs = undefined;
+  const [line] = (await anna.get("/lukas/limits")).data.running;
+  assert.ok(line.usd >= 0.04 && line.usd < 0.045, "the search is in what is shown: " + line.usd);
+  provider.hold(); provider.hold = undefined;
+  await talk;
+
+  // Two helpers, stopped in the middle. The one that has written a lot costs more.
+  const cost = async (words) => {
+    const next = await anna.chat(), { rows: [{ id }] } = await pool.query("SELECT coalesce(max(id),0) AS id FROM charges");
+    provider.script = [say("wort ".repeat(words), { hold: true })];
+    const run = anna.talk(next, HARD);
+    await until(() => provider.hold, "the helper writes");
+    await until(async () => ((await anna.get("/lukas/limits")).data.running[0]?.outputTokens ?? 0) >= words, "it has arrived");
+    await anna.ask("POST", `/anthropic/conversations/${next}/stop`, {});
+    await run; provider.hold = undefined;
+    return (await pool.query("SELECT sum(micros)::int AS micros FROM charges WHERE account_id=$1 AND id>$2", [anna.id, id])).rows[0].micros;
+  };
+  const little = await cost(1), much = await cost(1200);
+  assert.ok(much - little > 300, `${little} and ${much}`);
 });
 
 test("a helper opens only what stood somewhere, and stops with the answer", async () => {
@@ -1711,6 +1742,34 @@ test("a letter goes out only after the owner has read it, and to nobody twice", 
   const gone = (await owner.ask("POST", "/cloud/news-mails", { subject: "Weg", text: "Text" })).data.id;
   assert.equal((await owner.ask("DELETE", "/cloud/news-mails/" + gone)).status, 204);
   await pool.query("DELETE FROM accounts WHERE email LIKE 'leser%'");
+});
+
+test("a pass that takes too long meets the next one, and still nobody is left out", async () => {
+  await pool.query("DELETE FROM news_consents"); await pool.query("DELETE FROM news_mails");
+  await reader("langsam@example.com"); await reader("danach@example.com");
+  const { rows: [{ id }] } = await pool.query("INSERT INTO news_mails(subject,text,subject_en,text_en,state,tested,next_at) VALUES('A','B','','','sending',true,now()) RETURNING id");
+  const state = async () => (await pool.query("SELECT state FROM news_mails WHERE id=$1", [id])).rows[0].state, again = () => pool.query("UPDATE news_mails SET next_at=now() WHERE id=$1", [id]);
+  // The first letter hangs for longer than a pass has, and then the mail service refuses it.
+  let fail;
+  const slow = new m.News(pool, config.news, () => new Promise((_, no) => { fail = no; })), first = slow.tick();
+  await until(() => fail, "the first letter is on its way");
+  await again();
+  post.letters.length = 0;
+  assert.equal(await news.tick(), 1);
+  assert.deepEqual(post.letters.map((letter) => letter.to), ["danach@example.com"]);
+  fail(Error("smtp"));
+  await assert.rejects(first, /smtp/);
+  assert.equal(await state(), "sending", "one is still waiting");
+  await again();
+  assert.equal(await news.tick(), 1);
+  assert.deepEqual([post.letters.at(-1).to, await state()], ["langsam@example.com", "sent"]);
+
+  // Two passes reach for the same reader in the same moment: the one that comes second does not call it finished.
+  await pool.query("DELETE FROM news_sent WHERE mail_id=$1", [id]); await pool.query("UPDATE news_mails SET state='sending', next_at=now() WHERE id=$1", [id]);
+  const beaten = new m.News({ query: async (sql, values) => sql.includes("INSERT INTO news_sent") ? { rows: [] } : pool.query(sql, values) }, config.news, async () => undefined);
+  assert.equal(await beaten.tick(), 0);
+  assert.equal(await state(), "sending");
+  await pool.query("DELETE FROM news_mails"); await pool.query("DELETE FROM news_consents");
 });
 
 test("what is kept about a yes stays true, whatever is tapped afterwards", async () => {
