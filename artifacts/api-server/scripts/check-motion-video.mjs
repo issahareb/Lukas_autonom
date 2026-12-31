@@ -106,7 +106,7 @@ start();
 let done = await order();
 assert.equal(done.status, "done", JSON.stringify(done));
 assert.equal(done.credit, "Skript, Ausführung und Schnitt: L.U.K.A.S. mit Claude Opus 5.6");
-assert.deepEqual(world.rows[0].origin, { by: "lukas", kind: "motion-video", script: "Claude Opus 5.6", film: "Claude Opus 5.6", cut: "L.U.K.A.S.", source: "beispiel.de", seconds: 12 });
+assert.deepEqual(world.rows[0].origin, { by: "lukas", kind: "motion-video", script: "Claude Opus 5.6", film: "Claude Opus 5.6", cut: "L.U.K.A.S.", source: "beispiel.de", seconds: 12, format: "9:16", cuts: [4, 8] });
 assert.equal(world.rows[0].filename, "beispiel-de-motion.mp4"); assert.equal(world.rows[0].messageId, undefined);
 assert.deepEqual(world.visited, ["https://www.beispiel.de/", "https://www.beispiel.de/produkte", "https://www.beispiel.de/ueber-uns"], "offer pages, not the imprint, each once");
 assert.equal(world.calls.length, 3); assert.ok(world.calls.every(c => c.route.model === "claude-opus-5-6" && c.allowFallback === false), "one named model, never a silent replacement");

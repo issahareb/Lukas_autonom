@@ -42,6 +42,39 @@ With only an OpenAI key the films are made with Astra. Opus needs an Anthropic k
 
 One film is made at a time. The film counts towards the storage for videos in chats, and one that is stored there stays until you delete the chat. Press Stop or use the emergency stop to end a running production.
 
+## Recut a film in Studio
+
+In the Personal dashboard open **Studio → Edit video** or choose the scissors under a motion film in chat. New motion films carry their original scene boundaries and aspect ratio. The original film stays unchanged. Its graphics and voice are already in the source video.
+
+1. Choose local files. When you open a chat film the editor fetches that file from the same Lukas server. Preview, cut detection, pause trimming and export run in the browser without a model call. No video is sent to a new service.
+2. Select a clip. Drag the playhead to split it or adjust the in and out points. Scene detection samples four frames per second. Pause trimming uses audio levels. Review the cuts, especially quiet speech and intentional pauses. Undo restores one edit.
+3. Add a title, adjust the zoom and color, try a fade, or mute the clip. **3 looks** keeps the original and three styling variants in this session. Undo, redo and up to ten snapshots last only while the editor is open.
+4. Save the project JSON and keep the original files. To reopen it, load the same files first. The project identifies them by filename and byte count. SRT contains the titles you entered. The CMX 3600 EDL and Final Cut XML contain cut points at 30 fps. FCPXML uses placeholders under /LukasMedia. Relink the original video files in your editor. Browser effects do not travel in these rough cuts.
+5. Export the movie and save the result. Compatible browsers produce MP4 (H.264 and AAC) or WebM (VP9 and Opus). The browser must support the relevant WebCodecs and source formats. Keep the tab visible. If encoding fails, save the project.
+
+Limits are 12 source files of up to 256 MiB each, 512 MiB combined, 80 clips and three minutes of output. Each source initially contributes up to 60 seconds. Adjust the clip end for longer material. The output is 30 fps at 1080 × 1920, 1920 × 1080 or 1080 × 1080. The video fills the frame and can be cropped. Check the edges before publishing.
+
+### Bearbeiten auf dem iPhone
+
+Öffne im persönlichen Dashboard **Studio → Video schneiden** oder tippe im Chat unter einem fertigen Lukas-Film auf die Schere. Lade eigene Videos über **＋ Videos**. Neue Lukas-Filme haben bereits Szenengrenzen. Bei anderem Material helfen **Szenen erkennen** und **Pausen kürzen**. Prüfe leise Stellen vor dem Export. **3 Varianten** legt drei verschiedene Farbstile mit Zoom sowie den ursprünglichen Schnitt in der aktuellen Sitzung ab.
+
+**Projekt sichern** speichert den Schnitt als JSON. Bewahre die Originalvideos auf und lade sie beim nächsten Mal vor dem Projekt. **Film exportieren** erzeugt je nach Browser MP4 oder WebM. Mit **Teilen oder in Dateien sichern** kannst du das Ergebnis auf unterstützten Geräten speichern. Dieser Schritt läuft im Browser und benötigt keinen Modellaufruf. Das Erstellen eines neuen KI-Films im Chat kann weiterhin kostenpflichtig sein.
+
+### Editable Blender project
+
+For trusted local media at constant 30 fps, place the JSON and its original files together and run Blender 4.3 from the repository root.
+
+```sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python scripts/studio-blender.py -- /path/Lukas-Studio.json /path/new.blend
+```
+
+Open the new file in Blender's Video Editing workspace. Video, audio and titles are separate strips. The importer approximates title animation, fades and zoom. Grade the images in Blender to match the browser look. It skips muted sound and reports unreadable audio on the console. It never replaces an existing project. No Blender installation is required to use the browser editor.
+
+### Check the editor
+
+Run `node artifacts/lukas-ui/scripts/check-video-editor.mjs` from the repository root with FFmpeg, FFprobe, npm dependencies and Playwright Chromium installed. Set `CHROMIUM_BIN` to use an installed Chromium. The test generates a synthetic two-color film and test tone and checks the exported video and audio after a project round-trip.
+
+
 ## Before you publish
 
 - Lukas uses the logo and pictures of the website you name. Use only websites whose material you may use.

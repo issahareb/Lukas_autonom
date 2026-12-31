@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { CutButton } from "@/components/video-editor";
 import { apiMessage } from "@/lib/api-message";
 import { useT, useLanguage } from "@/lib/i18n";
 import { Suspense, useState, useEffect, useCallback } from "react";
@@ -309,6 +310,7 @@ function CloudStudio({ openPod, podLabel }: { openPod?: () => void; podLabel?: s
 
         <ScrollArea className="lg:flex-1">
           <div className="space-y-6 max-w-2xl py-5 sm:py-6">
+            <CutButton />
             {openPod && <div><Button type="button" onClick={openPod}><Image className="size-4" />{podLabel}</Button></div>}
             <StudioServices />
             {catalogError && <>
