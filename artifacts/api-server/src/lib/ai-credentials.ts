@@ -22,6 +22,7 @@ import { libAiCredentialsMessages as localizedCopy } from "../locales/de";
 import { db, aiCredentialsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { decrypt, vaultReady, encrypt } from "./vault";
+import { operatorFetch } from "./network-guard";
 import { logger } from "./logger";
 
 export type AiAccessId = "openai" | "anthropic" | "google" | "openrouter" | "endpunkt";
@@ -105,8 +106,8 @@ async function checkResponse(res: Response) {
   throw new Error(providerHelp({ status: res.status, message }) ?? localizedCopy.modelsRetrieveProviderRespondsHttp(String(res.status)));
 }
 
-async function modelsRetrieve(url: string, headers: Record<string, string>): Promise<number> {
-  const res = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
+async function modelsRetrieve(url: string, headers: Record<string, string>, request: (url: string, init: RequestInit) => Promise<Response> = fetch): Promise<number> {
+  const res = await request(url, { headers, redirect: "error", signal: AbortSignal.timeout(CHECK_TIMEOUT) });
   await checkResponse(res);
   const data = (await res.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] };
   const models = data.data ?? data.models;
@@ -115,7 +116,18 @@ async function modelsRetrieve(url: string, headers: Record<string, string>): Pro
 }
 
 function basis(url: string): string {
-  return url.trim().replace(/\/+$/, "");
+  let base = url.trim();
+  while (base.endsWith("/")) base = base.slice(0, -1);
+  return base;
+}
+
+/** Host, optional port and a plain path. A base address has no login, query or fragment. */
+const ENDPOINT = /^https?:\/\/(?:\[[0-9a-f:.]{2,45}\]|[a-z0-9._-]{1,253})(?::[0-9]{1,5})?(?:\/[a-z0-9._~%:@+=,-]{1,128}){0,12}$/i;
+function endpointAddress(value: string): string {
+  let address = "";
+  try { address = basis(new URL(value.trim()).href); } catch { /* reported below */ }
+  if (!ENDPOINT.test(address)) throw new CredentialError(localizedCopy.connectAiPleaseProvideFullAddressE);
+  return address;
 }
 
 function assertSetupProvider(id: AiAccessId, base?: string) {
@@ -141,7 +153,7 @@ export async function checkAccess(id: AiAccessId, keyValue: string | undefined, 
       return await modelsRetrieve((inferenceMode() === "europe" ? EUROPE_API : "https://openrouter.ai/api/v1") + "/models", {});
     }
     if (!basisUrl) throw new Error(localizedCopy.checkAccessAddressEndpointMissing);
-    return await modelsRetrieve(`${basis(basisUrl)}/models`, key ? { Authorization: `Bearer ${key}` } : {});
+    return await modelsRetrieve(`${endpointAddress(basisUrl)}/models`, key ? { Authorization: `Bearer ${key}` } : {}, operatorFetch);
   } catch (err) {
     if (err instanceof TypeError || (err instanceof Error && err.name === "TimeoutError")) throw new Error(providerHelp({ status: 503 }));
     if (err instanceof Error && /timeout|aborted/i.test(err.name + err.message)) throw new Error(localizedCopy.checkAccessNoResponseProviderTimeout);

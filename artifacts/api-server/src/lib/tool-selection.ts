@@ -101,6 +101,14 @@ export function mayNeedWeb(task: string): boolean {
   return !(INBOX.test(text) || INQUIRIES.test(text) || COMPANY.test(text) || OWN_MATTERS.test(text) || WEBSITE_METRICS.test(text));
 }
 
+/** Does a line name the first word and one of the others behind it? The time grows only with the length of the text. */
+function inOrder(text: string, first: string, ...then: string[]): boolean {
+  return text.toLowerCase().split(/[\n\r\u2028\u2029]/).some((line) => {
+    const start = line.indexOf(first);
+    return start >= 0 && then.some((word) => line.includes(word, start + first.length));
+  });
+}
+
 export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[], task?: string) {
   // Missing task context must never mean loading the complete catalogue.
   const text = task?.trim() ?? "";
@@ -147,12 +155,12 @@ export function selectTools(tools: OpenAI.Chat.Completions.ChatCompletionTool[],
   }
   if (/\b(?:do not|don['’]t|never|without)\s+cancel(?:ling|ing)?\b/i.test(text)) names.delete("storniere_rueckruf");
   if (/\b(?:do not|don['’]t|never|without)\s+(?:click|tap|type|fill|select|submit)\w*\b/i.test(text)) names.delete("browser_do");
-  if (WEBSITE_METRICS.test(text) && !/internet|recherch|quelle|vergleich.*konkurrenz/i.test(text)) {
+  if (WEBSITE_METRICS.test(text) && !/internet|recherch|quelle/i.test(text) && !inOrder(text, "vergleich", "konkurrenz")) {
     names.delete("web_search"); names.delete("fetch_url");
   }
   if (/anfrag|postfach|posteingang|tokenverbrauch|anrufstatus/i.test(text) &&
       !/web|internet|recherch|quelle|öffnungszeit|wetter/i.test(text.replace(/websites?/gi, ""))) names.delete("web_search");
-  if (/anfrag|postfach|posteingang/i.test(text) && !/https?:|\burl\b|verlink|webseite.*(?:les|prüf|pruef)/i.test(text)) names.delete("fetch_url");
+  if (/anfrag|postfach|posteingang/i.test(text) && !/https?:|\burl\b|verlink/i.test(text) && !inOrder(text, "webseite", "les", "prüf", "pruef")) names.delete("fetch_url");
   if (omitSmsSend(text)) names.delete("send_sms");
   return tools.filter(t => t.type === "function" && commandAvailable(t.function.name) && names.has(t.function.name));
 }

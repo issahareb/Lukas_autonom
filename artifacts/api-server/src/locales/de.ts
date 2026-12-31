@@ -3273,7 +3273,7 @@ export const goalCommandMessages = {
   disabled: "Ziele sind im Arbeitsbereich oder Test nicht verfügbar.",
   chatBusy: "Hier läuft noch eine Aufgabe. Warte bitte, bis sie fertig ist.",
   chatError: "Das Ziel ließ sich nicht speichern. Bitte versuche es noch einmal.",
-  agentTurn: (value0: string) => `Der Betreiber hat diese Aufgabe mit /agent ausdrücklich an „${value0}“ gegeben. Rufe ask_subagent mit genau diesem Namen und der vollständigen Aufgabe auf und gib danach sein Ergebnis wieder. Gibt es den Namen nicht, sage das und nenne die vorhandenen.`,
+  agentTurn: "Der Betreiber hat diese Aufgabe mit /agent ausdrücklich an einen Agenten gegeben. Sein Name ist das erste Wort hinter /agent in der letzten Nachricht. Rufe ask_subagent mit genau diesem Namen und der vollständigen Aufgabe auf und gib danach sein Ergebnis wieder. Gibt es den Namen nicht, sage das und nenne die vorhandenen.",
   started: (value0: string, value1: string) => `**Ich lege los: ${value0}**\n\n${value1}\n\nUnter „Ziele“ siehst du, wie weit ich bin. Ich melde mich, wenn das Ergebnis fertig ist oder ich etwas von dir brauche.`,
   asked: (value0: string, value1: string, value2: string, value3: string) => `**Ziel gesetzt: ${value0}** (Nr. ${value1})\n\nSo gehe ich vor:\n\n${value2}\n\n**Bevor ich anfange, muss ich noch wissen:**\n\n${value3}\n\nAntworte mir einfach hier oder unter „Ziele“.`,
   halted: (value0: string, value1: string) => `**Ziel gesetzt: ${value0}**\n\n${value1}\n\nDer Not-Stopp ist an. Ich fange erst an, wenn du ihn aufhebst und unter „Ziele“ auf „Jetzt daran arbeiten“ tippst.`,

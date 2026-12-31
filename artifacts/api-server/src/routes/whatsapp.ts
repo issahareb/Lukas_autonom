@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { routesWhatsappMessages as localizedCopy } from "../locales/de";
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
 import { conversations, messages } from "@workspace/db";
@@ -18,6 +19,7 @@ import {
 import { buildPublicSystemPrompt } from "../lib/public-prompt";
 import { logger } from "../lib/logger";
 import { recordDebugEvent } from "../lib/debug-log";
+import { clientIp } from "../lib/client-ip";
 
 const router = Router();
 const OWNER_TITLE = "WhatsApp";
@@ -79,12 +81,19 @@ router.get("/whatsapp/webhook", (req, res) => {
   }
   if (mode === "subscribe" && token === verifyToken) {
     logger.info("WhatsApp Webhook verified");
+    // As text: whatever is asked back must never run as a page.
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
     return void res.status(200).send(String(challenge ?? ""));
   }
   res.status(403).send("forbidden");
 });
 
-router.post("/whatsapp/webhook", async (req, res) => {
+// Only refused deliveries count. Messages Meta has signed always get through.
+const forgeryLimit = rateLimit({
+  windowMs: 60_000, limit: 60, keyGenerator: clientIp, skipSuccessfulRequests: true, standardHeaders: "draft-7", legacyHeaders: false,
+});
+
+router.post("/whatsapp/webhook", forgeryLimit, async (req, res) => {
   const rawBody = (req as typeof req & { rawBody?: Buffer }).rawBody;
   if (!verifyWhatsAppSignature(rawBody, req.headers["x-hub-signature-256"] as string | undefined)) {
     recordDebugEvent("whatsapp/webhook", localizedCopy.invalidMissingXHubSignature);

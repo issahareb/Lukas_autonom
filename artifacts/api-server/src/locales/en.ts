@@ -3319,7 +3319,7 @@ export const goalCommandMessages = {
   disabled: "Goals are not available in the workspace or in a test.",
   chatBusy: "A task is still running here. Please wait until it is finished.",
   chatError: "The goal could not be saved. Please try again.",
-  agentTurn: (value0: string) => `The operator gave this task to “${value0}” with /agent. Call ask_subagent with exactly this name and the complete task and then report the result. If the name does not exist, say so and list the existing ones.`,
+  agentTurn: "The operator gave this task to an agent with /agent. The name is the first word after /agent in the last message. Call ask_subagent with exactly this name and the complete task and then report the result. If the name does not exist, say so and list the existing ones.",
   started: (value0: string, value1: string) => `**I am starting: ${value0}**\n\n${value1}\n\nUnder “Goals” you can see how far I am. I get in touch when the result is ready or when I need something from you.`,
   asked: (value0: string, value1: string, value2: string, value3: string) => `**Goal set: ${value0}** (no. ${value1})\n\nThis is how I go about it:\n\n${value2}\n\n**Before I start I need to know:**\n\n${value3}\n\nJust answer here or under “Goals”.`,
   halted: (value0: string, value1: string) => `**Goal set: ${value0}**\n\n${value1}\n\nThe emergency stop is on. I start once you lift it and tap “Work on it now” under “Goals”.`,

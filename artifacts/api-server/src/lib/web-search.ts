@@ -6,7 +6,7 @@ import { browserServiceCall, browserServiceConfigured } from "./browser-service"
 
 export type SearchResult = { title: string; url: string; snippet?: string };
 type BrowserSearch = { ok: boolean; results?: SearchResult[]; fehler?: string };
-const text = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+const text = (value: string) => value.replace(/<[^>]*>/g, " ").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 function format(results: SearchResult[], observe?: ObserveWeb) {
   const output = results.map((r,i) => `${i+1}. ${r.title}\n   ${r.url}\n   ${r.snippet || ""}`).join("\n\n");
   for (const result of results) observe?.({ kind: "listing", url: result.url });

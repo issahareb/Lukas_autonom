@@ -7,6 +7,7 @@ import { routesSetupWizardMessages as localizedCopy } from "../locales/de";
  * i.e. only after registration.
  */
 import express, { Router, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { AUTHOR, AUTHOR_LINE } from "../../../../lib/lukas-core/src/author";
 import { profileNow } from "../lib/operator";
 import {
@@ -115,7 +116,8 @@ router.get("/lukas/ki/lokal", async (_req, res) => {
   catch (err) { errorForAgent(res, err, 500); }
 });
 
-router.post("/lukas/ki/openrouter/code", async (req, res) => {
+const loginLimit = rateLimit({ windowMs: 60_000, limit: 20, keyGenerator: () => "owner", standardHeaders: "draft-7", legacyHeaders: false });
+router.post("/lukas/ki/openrouter/code", loginLimit, async (req, res) => {
   try {
     const { modelle: models } = await openRouterLogin(req.body?.code, req.body?.verifier);
     await modelCatalog(true).catch(() => undefined);

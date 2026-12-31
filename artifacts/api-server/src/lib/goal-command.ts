@@ -116,6 +116,6 @@ export function parseAgentCommand(input: unknown): { agent: string; task: string
   return m && { agent: m[1].toLowerCase(), task: m[2] };
 }
 export function agentGuidance(input: unknown): string {
-  const command = parseAgentCommand(input);
-  return command ? "\n\n" + de.agentTurn(command.agent) : "";
+  // The name stays in his message. The system prompt holds only our own words.
+  return parseAgentCommand(input) ? "\n\n" + de.agentTurn : "";
 }

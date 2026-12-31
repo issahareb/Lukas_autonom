@@ -160,8 +160,8 @@ export async function validateDestination(rawUrl: string, publicOnly = false): P
   return { url, adresse: first, familie: net.isIP(first) === 6 ? 6 : 4 };
 }
 
-/** Bind the connection to an address that was checked. TLS still checks the name. */
-function attached(address: string): Agent {
+/** Bind the connection to addresses that were checked. TLS still checks the name. */
+function attached(...checked: string[]): Agent {
   return new Agent({
     connect: {
       // Node calls lookup in two forms depending on the caller, both of which are used,
@@ -171,9 +171,9 @@ function attached(address: string): Agent {
         opts: { all?: boolean; family?: number },
         cb: (err: NodeJS.ErrnoException | null, adr: string | Array<{ address: string; family: number }>, familyValue?: number) => void,
       ) => {
-        const family = net.isIP(address) === 6 ? 6 : 4;
-        if (opts?.all) cb(null, [{ address, family }]);
-        else cb(null, address, family);
+        const found = checked.map((address) => ({ address, family: net.isIP(address) === 6 ? 6 : 4 }));
+        if (opts?.all) cb(null, found);
+        else cb(null, found[0].address, found[0].family);
       },
     },
   });
@@ -182,7 +182,8 @@ function attached(address: string): Agent {
 /**
  * For servers the operator entered, for example a model server in the private network. Private
  * addresses are the normal case here, so only the places where a cloud keeps its access data and
- * addresses without a server stay closed. No redirects, and the checked address is the one used.
+ * addresses without a server stay closed. No redirects, and only checked addresses are used: all of
+ * them, because "localhost" often names two and a server listens on one.
  */
 export async function operatorFetch(rawUrl: string, init: RequestInit = {}): Promise<Response> {
   const url = new URL(rawUrl);
@@ -191,7 +192,7 @@ export async function operatorFetch(rawUrl: string, init: RequestInit = {}): Pro
   const addresses = net.isIP(host) ? [host]
     : (await lookup(host, { all: true }).catch(() => { throw new DestinationRejected(localizedCopy.checkGoalNameCouldNotResolved(host)); })).map((hit) => hit.address);
   if (!addresses.length || addresses.some(neverAServer)) throw new DestinationRejected(localizedCopy.checkGoalNoAddress(host));
-  return await undiciFetch(url.toString(), { ...init, redirect: "error", dispatcher: attached(addresses[0]) } as Parameters<typeof undiciFetch>[1]) as unknown as Response;
+  return await undiciFetch(url.toString(), { ...init, redirect: "error", dispatcher: attached(...addresses) } as Parameters<typeof undiciFetch>[1]) as unknown as Response;
 }
 
 /**

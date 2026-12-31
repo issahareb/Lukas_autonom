@@ -55,5 +55,6 @@ for (const no of ["/agent texter", "/agent", "agent texter x", "/agenten texter 
   assert.equal(parseAgentCommand(no), null, String(no));
   assert.equal(agentGuidance(no), "");
 }
-assert.match(agentGuidance("/agent texter Schreib"), /„texter“[\s\S]*ask_subagent/);
+assert.match(agentGuidance("/agent texter Schreib"), /hinter \/agent[\s\S]*ask_subagent/);
+assert.doesNotMatch(agentGuidance("/agent texter Schreib"), /texter/, "His words stay out of the system prompt");
 console.log("OK — commands for goals and agents.");
