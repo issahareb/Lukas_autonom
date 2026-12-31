@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { profileBlocks } from "./sensitive-profile";
+import { moduleEnabled } from "./modules";
 import { libLukasToolsMessages as localizedCopy } from "../locales/de";
 import { MCP_TOOL_PREFIX, activeServers, callMcpTool } from "./mcp";
 import { reviewTool, type ConnectorReview } from "./mcp-contract";
@@ -19,6 +21,7 @@ function splitMcpToolName(name: string): { slug: string; tool: string } {
 }
 
 async function resolveConnector(toolName:string, slug?:string):Promise<ConnectorReview> {
+  if (!moduleEnabled("mcp")) throw Error("MCP disabled");
   const value = toolName.trim();
   const qualified = value.startsWith(MCP_TOOL_PREFIX) ? splitMcpToolName(value) : undefined;
   if (qualified && slug !== undefined && slug !== qualified.slug) throw Error("Conflicting MCP destinations");
@@ -47,7 +50,7 @@ export async function connectorFor(name:string,input:Record<string,unknown>) {
 
 // Search all permitted tools. Favorites affect order only.
 export async function mcpFindTool(query: string): Promise<string> {
-  const servers = (await activeServers()).filter((s) => s.enabled);
+  const servers = moduleEnabled("mcp") ? (await activeServers()).filter((s) => s.enabled) : [];
 
 
   const search = query.trim().toLowerCase();
@@ -55,7 +58,7 @@ export async function mcpFindTool(query: string): Promise<string> {
   const words = search.split(/\s+/).filter(Boolean);
   const matches = (text: string) => !words.length || words.some(w => text.toLowerCase().includes(w));
   const isolated = process.env.LUKAS_ISOLATED_WORKSPACE === "workspace";
-  const internal = isolated ? [] : LUKAS_TOOLS.filter(t => t.type === "function" && !directSshBlocked(t.function.name));
+  const internal = isolated ? [] : LUKAS_TOOLS.filter(t => t.type === "function" && !directSshBlocked(t.function.name) && !profileBlocks(t.function.name));
   for (const t of internal) {
     if (t.type !== "function" || !matches(t.function.name + " " + t.function.description)) continue;
     hits.push(`\n■ ${t.function.name} [intern]\n${t.function.description}\nSchema: ${JSON.stringify(t.function.parameters)}`);

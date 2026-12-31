@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { toolEnabled } from "./modules";
 import { libLukasToolCatalogMessages as localizedCopy } from "../locales/de";
 /*
  * Tool catalogue: what Lukas can call, with description and schema. Pure data, without execution.
@@ -10,7 +11,7 @@ import { libLukasToolCatalogMessages as localizedCopy } from "../locales/de";
  */
 import type OpenAI from "openai";
 
-export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
+const catalog: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   { type: 'function', function: {
     name: 'frage_betreiber',
     description: localizedCopy.necessaryQueriesInputWindowPrivate,
@@ -992,3 +993,5 @@ export const LUKAS_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     },
   },
 ];
+
+export const LUKAS_TOOLS = catalog.filter(t => t.type !== "function" || toolEnabled(t.function.name));

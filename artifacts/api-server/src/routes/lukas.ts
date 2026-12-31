@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "../lib/modules";
 import { routesLukasMessages as localizedCopy } from "../locales/de";
 import { routesLukasMessages as english } from "../locales/en";
 import { caseStudiesReport, recordJobReview } from "../lib/usage-case-study";
@@ -577,6 +578,7 @@ const LiveOffer = z.object({ sdp: z.string().min(1).max(64_000).startsWith("v=0"
 const LiveClose = z.object({ closeToken: z.string().min(32).max(128) });
 
 router.post("/lukas/live-session", async (req, res) => {
+  if (!moduleEnabled("voice")) return void res.sendStatus(404);
   const parsed = LiveOffer.safeParse(req.body);
   if (!parsed.success) return void res.status(400).json({ error: localizedCopy.invalidSdpOffer });
   res.setHeader("Cache-Control", "no-store");

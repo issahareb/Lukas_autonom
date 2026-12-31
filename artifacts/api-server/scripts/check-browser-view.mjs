@@ -67,7 +67,7 @@ try {
 
   for (const wish of ['Übergib mir den browser', 'Gib mir den Browser', 'Kann ich im Browser selbst steuern?', 'Hand me the browser', 'Let me take over the browser'])
     assert.ok(m.waehleWerkzeuge(['browser_do', 'browser_uebergabe', 'web_search'].map(name => ({ type: 'function', function: { name } })), wish).some(t => t.function.name === 'browser_uebergabe'), wish);
-  const tools = readFileSync('src/lib/lukas-tools.ts', 'utf8'), policy = readFileSync('src/lib/policy.ts', 'utf8');
+  const tools = readFileSync('src/lib/lukas-tools.ts', 'utf8') + readFileSync('src/lib/handler-browser.ts', 'utf8'), policy = readFileSync('src/lib/policy.ts', 'utf8');
   assert.match(tools, /names\.includes\("browser_do"\) && !names\.includes\("browser_uebergabe"\) && browserServiceConfigured\(\)/);
   assert.match(tools, /e\?\.uebernommen\) return JSON\.stringify\(\{ status: "blocked"/);
   assert.match(policy, /browser_uebergabe: 'R0'/); assert.match(policy, /browser_do: "R3"/, 'Operating stays an exact approval');

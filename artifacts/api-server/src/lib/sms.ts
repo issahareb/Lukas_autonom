@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "./modules";
 import { libSmsMessages as localizedCopy } from "../locales/de";
 import { createHash } from "node:crypto";
 import { db } from "@workspace/db";
@@ -65,6 +66,7 @@ export async function sendSms(opts: {
   quelle?: "dashboard" | "lukas";
   conversationId?: number;
 }): Promise<SmsResult> {
+  if (!moduleEnabled("sms")) throw new SmsInputError("SMS module disabled");
   const text = typeof opts.text === "string" ? opts.text.trim() : "";
   const sourceValue = opts.quelle ?? "dashboard";
 

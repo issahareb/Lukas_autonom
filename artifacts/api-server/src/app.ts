@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "./lib/modules";
 import { modelImport } from "./model-import";
 import { planJobs } from "./plan-jobs";
 import { shadowRelay } from "./shadow";
@@ -88,29 +89,34 @@ app.use(express.static(path.join(__dirname, "..", "public")));
 // WhatsApp router BEFORE the Lukas API Authentic. The POST remains protected by Metas X-Hub
 // signature-256 + App Secret; the GET verification by WHATSAPP_VERIFY_TOKEN, so
 // /api/whatsapp/webhook can no longer be intercepted by lukasAuth with "Unauthorized".
-app.use("/api", whatsappRouter);
+if (moduleEnabled("whatsapp")) app.use("/api", whatsappRouter);
 
 // For the same reason, the phone webhook: OpenAI calls him when he receives a call and cannot send a
 // private bearer token, but instead, he is protected by the signed delivery — without a gullible
 // signature, not even the call_id is read.
-app.use("/api", phoneWebhookRouter);
+if (moduleEnabled("phone") || moduleEnabled("sms")) app.use("/api", phoneWebhookRouter);
 
 // All other private API routes remain behind LUKAS_API_TOKEN.
 const metrics = homeMetrics(metricsPool);
-app.use("/api", metrics.incoming);
-app.use("/api", marketplace.oauth);
+if (moduleEnabled("analytics")) app.use("/api", metrics.incoming);
+if (moduleEnabled("mcp")) app.use("/api", marketplace.oauth);
 const imports = modelImport();
 app.post("/api/model-import/worker", imports);
 app.post("/api/model-import/owner", lukasAuth, imports);
 const subscriptions = planJobs();
 app.post(["/api/plan/claim", "/api/plan/poll", "/api/plan/finish"], subscriptions);
 app.post(["/api/plan/start", "/api/plan/status", "/api/plan/submit", "/api/plan/automatic", "/api/plan/dispatch", "/api/plan/cancel", "/api/plan/disconnect"], lukasAuth, subscriptions);
+if (moduleEnabled("shadow")) {
 const shadow = shadowRelay();
 app.post(["/api/shadow/claim", "/api/shadow/wait", "/api/shadow/plan"], shadow);
 app.post(["/api/shadow/start", "/api/shadow/status", "/api/shadow/send"], lukasAuth, shadow);
+}
 // Free tokens of OpenAI, with a key and a token of their own. Nothing private goes through this door.
 app.use("/api", freePot(metricsPool));
-app.use("/api", lukasAuth, marketplace.owner, metrics.owner, router);
+app.use("/api", lukasAuth);
+if (moduleEnabled("mcp")) app.use("/api", marketplace.owner);
+if (moduleEnabled("analytics")) app.use("/api", metrics.owner);
+app.use("/api", router);
 
 // In deployment (railway, etc.), the API server also delivers the built dashboard (lukas-ui) — a
 // service for API + UI + Widget. In dev operation, the UI continues to run via the Vite-Dev server

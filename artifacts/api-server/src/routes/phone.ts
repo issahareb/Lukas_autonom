@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
+import { moduleEnabled } from "../lib/modules";
 import { routesPhoneMessages as localizedCopy } from "../locales/de";
 /*
  * Phone: the webhook for calls and number management. The webhook is deliberately in its own router.
@@ -41,6 +42,11 @@ import { handleCallMonitoring, handleMonitorTicket } from "../lib/call-monitor";
 
 export const phoneWebhookRouter = Router();
 
+phoneWebhookRouter.use((req,res,next) => {
+  const sms = /^\/(?:lukas\/)?sms(?:\/|$)/i.test(req.path);
+  if (!moduleEnabled(sms ? "sms" : "phone")) return next("router");
+  next();
+});
 phoneWebhookRouter.post("/telefon/telnyx/aufnahme", async (req, res) => {
   const raw = (req as typeof req & { rawBody?: Buffer }).rawBody;
   if (!isTelnyx() || !telnyxSignature(raw, req.get("telnyx-timestamp") ?? "", req.get("telnyx-signature-ed25519") ?? "")) {
@@ -261,6 +267,12 @@ phoneWebhookRouter.post("/telefon/eingehend", async (req, res) => {
 // Management (behind LUKAS_API_TOKEN)
 
 const router = Router();
+router.use((req,res,next) => {
+  const sms = /^\/(?:lukas\/)?sms(?:\/|$)/i.test(req.path);
+  if (!moduleEnabled(sms ? "sms" : "phone")) return next("router");
+  next();
+});
+
 
 const serialize = (r: typeof phoneNumbers.$inferSelect) => ({
   id: r.id,

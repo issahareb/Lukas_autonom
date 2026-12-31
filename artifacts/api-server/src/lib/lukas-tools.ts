@@ -1,62 +1,42 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { libLukasToolsMessages as localizedCopy, motionVideoMessages as motionCopy } from "../locales/de";
-import { recordToolSearch } from "./usage-job";
+import { libLukasToolsMessages as localizedCopy } from "../locales/de";
 import { currentPlan } from "@workspace/lukas-core/usage/goal-budget";
 import { calendarRequest } from "./workspace-safety";
-import { checkSchedule, scheduleTool } from "./workspace-calendar";
+import { scheduleTool } from "./workspace-calendar";
 import { checkWorkspaceSubmission } from "./workspace-exports";
-import { needsObservation, checkObservation, observationTool } from "./workspace-evidence";
-import { workspaceFeedback, workspaceSchema, workspaceSchemas } from "./workspace-tools";
-import { webSearch } from "./web-search";
-import { providerSearch } from "./provider-search";
+import { needsObservation, observationTool } from "./workspace-evidence";
+import { workspaceSchema, workspaceSchemas } from "./workspace-tools";
 import { inputOnlyDraft, mayNeedWeb, selectTools as chooseTools, stableToolSet } from "./tool-selection";
 import type OpenAI from "openai";
 import { db } from "@workspace/db";
-import { goalsTable, diaryTable } from "@workspace/db";
+import { goalsTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { setLukasStatus } from "./lukas-status";
 import { recordEmotion } from "./emotion-engine";
-import { queryRows } from "./vps-db";
-import { searchEmails, readEmail, sendEmail, checkEmailSetup } from "./email";
-import { executeCommand, resetSandbox, executeOnHost } from "./code-sandbox";
-import { githubListRepos, githubReadPath, githubSearchCode, proposeCodeChange, readCodeProposal } from "./github-tools";
-import { MCP_TOOL_PREFIX, activeServers, callMcpTool, orderChannel } from "./mcp";
+import { toolEnabled, moduleFor, moduleEnabled } from "./modules";
+import { profileBlocks } from "./sensitive-profile";
+import { MCP_TOOL_PREFIX, activeServers, orderChannel } from "./mcp";
 import { directTools, type ConnectorReview } from "./mcp-contract";
 import { connectorFor, mcpFindTool } from "./connector-discovery";
-export { mcpFindTool, mcpCallByName } from "./connector-discovery";
 import { submitOrder } from "./order-resolution";
 import type { ReceiptBook, RecordEvidence } from "@workspace/lukas-core/agent/effect-receipt";
-import { runSubagent, subagentOverview, createSubagent, fixError } from "./subagents";
-import { notifyOperator } from "./notify";
-import { startCall } from "./phone";
-import { phoneStatus } from "./phone-status";
-import { phoneContacts } from "./phone-contacts";
+import { runSubagent, subagentOverview, createSubagent } from "./subagents";
 import { singleTargetGrant, type OwnerCallGrant } from "./owner-call-grant";
 import { phoneNumber } from "./phone-number";
 import { errorGroups } from "./debug-log";
-import { usageOverview } from "./ai/model-client";
 import { logger } from "./logger";
 import { checkPolicy, setMcpRiskTiers, policyHint, markExternalContent, riskFor } from "./policy";
 import { emergencyStopActive, emergencyStopNotice } from "./emergency-stop-state";
 import { needsActionLedger, withActionLedger } from "./action-ledger";
-import { notePage, type BrowserGuard } from "./browser-plan";
+import { type BrowserGuard } from "./browser-plan";
 import { canCacheRead, readOnce, invalidateReads } from "./read-cache";
-import { sendSms } from "./sms";
 import { omitSmsSend, parseSmsStatusQuestion } from "./sms-status-question";
-import { completedBrowserPlan } from "./browser-receipt";
-import { operatePage, type Step } from "./browser";
 import { browserServiceConfigured } from "./browser-service";
-import { recordImage, screenshotAllowed } from "./image-storage";
 import { recordGoalWork, goalSummary, summaryLine } from "./goal-summary";
-import { accessFor } from "./credentials";
-import { onlyOnce } from "./send-guard";
-import { emailReservation } from "./email-envelope";
-
-export { LUKAS_TOOLS } from "./lukas-tool-catalog";
 import { LUKAS_TOOLS } from "./lukas-tool-catalog";
 import { directSshBlocked } from "./host-command-policy";
-import { fetchUrl, browsePage } from "./web-reader";
+export { mcpFindTool, mcpCallByName } from "./connector-discovery";
+export { LUKAS_TOOLS } from "./lukas-tool-catalog";
 
 /*
  * His own error log, readable. It was in the database all along, and it was read from one place: the
@@ -91,42 +71,17 @@ async function readDiagnose(hours: number): Promise<string> {
 }
 
 
-async function getTradingStats(): Promise<string> {
-  const stats = await queryRows<{ status: string; count: string; total_pnl: string | null }>(
-    `SELECT status, COUNT(*)::text AS count, SUM(pnl)::text AS total_pnl
-     FROM trades GROUP BY status`,
-  );
-  const bankroll = await queryRows<{
-    bot: string;
-    balance: string;
-    pnl: string | null;
-    recorded_at: string | null;
-  }>(
-    `SELECT DISTINCT ON (bot) bot, balance::text, pnl::text, recorded_at::text
-     FROM bankroll_history ORDER BY bot, recorded_at DESC`,
-  );
-  if (stats.length === 0 && bankroll.length === 0) {
-    return localizedCopy.getTradingStatsNoTradingDataExistsTables;
-  }
-  const lines: string[] = [localizedCopy.linesGetTradingTradesStatus];
-  for (const row of stats) {
-    lines.push(`- ${row.status}: ${row.count} Trades, PnL: ${row.total_pnl ?? "0"}`);
-  }
-  lines.push("", "AKTUELLE BANKROLL JE BOT:");
-  for (const row of bankroll) {
-    lines.push(`- ${row.bot}: ${row.balance} (PnL: ${row.pnl ?? "0"}, Stand: ${row.recorded_at ?? "?"})`);
-  }
-  return lines.join("\n");
-}
-
 // An isolated workspace has one registered MCP server. The flag is set
 // by the host for the lifetime of a dedicated worker, never from chat.
-type ToolContext = { /** What the browser checks while it works without a card of its own. */ browserGuard?: BrowserGuard; /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
+export type ToolContext = { /** What the browser checks while it works without a card of its own. */ browserGuard?: BrowserGuard; /** Only the dashboard chat: a person there allows the model. */ motionVideo?: (input: Record<string, unknown>, signal: AbortSignal) => Promise<string>; walletVersion?: string; voice?: import("./ai/voice-approval").VoiceContext; phoneApprovalId?: number; lease?:import("./goal-lease").GoalLease; child?: import("./child-results").ChildResultSlot; workStep?: import("./work-progress").StepBinding; receiptBook?: ReceiptBook; ownerDashboard?: boolean; observeWeb?: import("./research-sources").ObserveWeb; rawUserMessage?: string; turnStartedAt?: number; conversationId?: number; progressKey?: string; signal?: AbortSignal; telefonOwnerContactId?: number; ownerCallGrant?: OwnerCallGrant };
 export async function executeLukasTool(
   name: string,
   input: Record<string, unknown>,
   ctx: ToolContext = {},
 ): Promise<string> {
+  if (!toolEnabled(name) || (name === "mcp_call" && !input.server &&
+      typeof input.tool === "string" && !toolEnabled(input.tool.trim())))
+    throw Error("Tool disabled by installation");
   if (process.env.LUKAS_ISOLATED_WORKSPACE === "workspace") checkWorkspaceSubmission(name, input);
   // Only the authenticated dashboard route can set this flag. Discovery and
   // model-supplied arguments cannot authorize access to private proposals.
@@ -251,97 +206,40 @@ export async function executeLukasTool(
   } finally { if (!readOnly) invalidateReads(); }
 }
 
+// Module code loads only after authorization, within the original action ledger.
+const handlers = {
+  phone: () => import("./handler-phone"),
+  sms: () => import("./handler-sms"),
+  mail: () => import("./handler-mail"),
+  media: () => import("./handler-media"),
+  browser: () => import("./handler-browser"),
+  wallet: () => import("./handler-wallet"),
+  sandbox: () => import("./handler-sandbox"),
+  github: () => import("./handler-github"),
+  trading: () => import("./handler-trading"),
+  web: () => import("./handler-web"),
+  analytics: () => import("./handler-analytics"),
+  social: () => import("./handler-social"),
+  skills: () => import("./handler-skills"),
+  character: () => import("./handler-character"),
+  knowledge: () => import("./handler-knowledge"),
+  workspace: () => import("./handler-workspace"),
+  mcp: () => import("./handler-mcp"),
+  inbox: () => import("./handler-inbox"),
+  development: () => import("./handler-development"),
+};
 async function runToolImplementation(name: string, input: Record<string, unknown>, ctx: ToolContext, actionId?: number, record?:RecordEvidence, connector?:ConnectorReview): Promise<string> {
-  // Tools of external MCP servers. AFTER the policy gate — they're not a special case that passes,
-  // but run through the same check.
-  if (name.startsWith(MCP_TOOL_PREFIX) || name === "mcp_call") {
-    if (!connector) throw Error("MCP target not authorized");
-    const args = name === "mcp_call" ? (input.args ?? {}) as Record<string, unknown> : input;
-    const output = await callMcpTool(connector.serverId,connector.tool,args,ctx.conversationId,connector,ctx.signal);
-    return process.env.LUKAS_ISOLATED_WORKSPACE === "workspace" ? workspaceFeedback(input.tool, output) : output;
+  const group = moduleFor(name);
+  if (!toolEnabled(name)) throw Error("Disabled module");
+  if (group && Object.hasOwn(handlers, group)) {
+    const handler = await handlers[group as keyof typeof handlers]();
+    ctx.signal?.throwIfAborted();
+    return handler.handle(name, input, ctx, actionId, record, connector);
   }
-
   switch (name) {
-    case "check_observation":
-      if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace") throw Error("Unavailable tool.");
-      return checkObservation(input);
-    case "check_schedule":
-      if (process.env.LUKAS_ISOLATED_WORKSPACE !== "workspace") throw Error("Unavailable tool.");
-      return checkSchedule(input);
     case 'frage_betreiber': {
       const { askOperator } = await import('./ask-operator');
       return askOperator(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
-    }
-    case "wallet": {
-      const { useWallet } = await import("./wallet");
-      return await useWallet(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined, ctx.walletVersion ?? null);
-    }
-    case "browser_uebergabe": {
-      const { requestHandover } = await import("./browser-view");
-      return requestHandover(input, ctx.conversationId, ctx.telefonOwnerContactId !== undefined);
-    }
-    case "lese_website_kennzahlen": {
-      const { readWebsiteMetrics } = await import("./website-metrics");
-      return await readWebsiteMetrics(input);
-    }
-    case "website_diagnose": {
-      const { diagnoseWebsite } = await import("./website-breakdown");
-      return await diagnoseWebsite(input);
-    }
-    case "lese_meldungen": {
-      const { readNotices } = await import("./read-notices");
-      return await readNotices(input);
-    }
-    case "lese_anfragen": {
-      const { readEnquiries } = await import("./read-enquiries");
-      return await readEnquiries(input);
-    }
-    case "plane_rueckruf": {
-      const { scheduleCallback } = await import("./callbacks");
-      return await scheduleCallback(input, ctx,record);
-    }
-    case "rueckruf_status": {
-      const { callbackStatus } = await import("./callbacks");
-      return JSON.stringify(await callbackStatus());
-    }
-    case "storniere_rueckruf": {
-      const { cancelCallback } = await import("./callbacks");
-      const result=await cancelCallback(String(input.id ?? ""));
-      if (result.status==="storniert") record?.({kind:"callback",status:"cancelled",destination:String(result.id),reference:String(result.id)});
-      return JSON.stringify(result);
-    }
-    case "set_expression": {
-      const expression = input.expression;
-      if (typeof expression !== "string" || !["neutral", "happy", "sad", "angry", "frustrated", "surprised", "curious", "sleepy", "wink"].includes(expression)) throw new Error("Unbekannter Gesichtsausdruck");
-      return JSON.stringify({ ok: true, expression, surface: "lukas-web-chat" });
-    }
-    case "firmenwissen_lesen": {
-      const { knowledgeNow, loadKnowledge } = await import("./profile");
-      const id = Number(input.id);
-      const allValue = ctx.lease && Number.isSafeInteger(id) && id>0 ? [await ctx.lease.readKnowledge(id)] :
-        knowledgeNow().length ? knowledgeNow() : await loadKnowledge();
-      const search = typeof input.suche === "string" ? input.suche.trim().toLowerCase() : "";
-      if (Number.isInteger(id) && id > 0) {
-        const e = allValue.find((w) => w.id === id);
-        return e ? `#${e.id} [${e.bereich}${e.oeffentlich ? localizedCopy.runToolImplementationPublic : ", intern"}] ${e.titel}\n${e.inhalt}` : localizedCopy.runToolImplementationNoCompanyKnowledge(`${id}`);
-      }
-      const hits = search ? allValue.filter((w) => (w.titel + " " + w.inhalt).toLowerCase().includes(search)) : allValue;
-      if (!hits.length) return search ? localizedCopy.runToolImplementationNoCompanyKnowledgeAbout(`${search}`) : localizedCopy.runToolImplementationNoCompanyKnowledgeHasBeen;
-      return search
-        ? hits.slice(0, 8).map((e) => `#${e.id} [${e.bereich}] ${e.titel}\n${e.inhalt.slice(0, 4000)}`).join("\n\n")
-        : hits.map((e) => `#${e.id} [${e.bereich}${e.oeffentlich ? "" : ", intern"}] ${e.titel}`).join("\n");
-    }
-    case "firmenwissen_speichern": {
-      const { createKnowledge, changeKnowledge } = await import("./profile");
-      const dataValue = { titel: String(input.titel ?? ""), inhalt: String(input.inhalt ?? ""), bereich: String(input.bereich ?? "sonstiges"),
-        oeffentlich: input.oeffentlich === true, quelle: "chat" };
-      const replaced = Number(input.ersetzt);
-      if (Number.isInteger(replaced) && replaced > 0) {
-        const e = await changeKnowledge(replaced, dataValue);
-        return e ? `Firmenwissen #${e.id} "${e.titel}" aktualisiert (${e.oeffentlich ? "öffentlich" : "intern"}).` : localizedCopy.runToolImplementationNoCompanyKnowledgeNothingChanged(`${replaced}`);
-      }
-      const e = await createKnowledge(dataValue);
-      return localizedCopy.runToolImplementationCompanyKnowledgeStored(`${e.id}`, `${e.titel}`, `${e.bereich}`, `${e.oeffentlich ? localizedCopy.publicScope : localizedCopy.internalScope}`);
     }
     case "save_memory": {
       const { publishMemory } = await import("./memory-revisions");
@@ -354,20 +252,6 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     case "lies_ergebnis": {
       const { readResultSlice } = await import("./ai/result-store");
       return readResultSlice(input.ref, input.offset, input.laenge);
-    }
-    case "skill_lesen": {
-      const { readSkill } = await import("./skills");
-      return await readSkill(input.name);
-    }
-    case "skill_entwerfen": {
-      const { draftSkill } = await import("./skills");
-      try { return await draftSkill(input as { name: unknown; beschreibung: unknown; anleitung: unknown }); }
-      catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotCreated(`${err.message}`) : Promise.reject(err); }
-    }
-    case "skill_importieren": {
-      const { importSkill } = await import("./skill-learning");
-      try { return await importSkill(input as { url?: unknown; text?: unknown }); }
-      catch (err) { return err instanceof RangeError ? localizedCopy.runToolImplementationNotImported(`${err.message}`) : Promise.reject(err); }
     }
     case "plane_dauerauftrag": {
       const { createRecurringJob } = await import("./schedule");
@@ -471,91 +355,12 @@ async function runToolImplementation(name: string, input: Record<string, unknown
       }
       return localizedCopy.runToolImplementationTargetUpdatedStatusProgress(`${row.id}`, `${row.status}`, `${row.progress}`);
     }
-    case "write_diary": {
-      const [row] = await db
-        .insert(diaryTable)
-        .values({
-          content: String(input.content),
-          mood: typeof input.mood === "string" ? input.mood : "neutral",
-          energy: typeof input.energy === "string" ? input.energy : "normal",
-        })
-        .returning();
-      return `Tagebucheintrag #${row.id} geschrieben.`;
-    }
-    case "feel": {
-      const row = await recordEmotion({
-        emotion: String(input.emotion),
-        valence: Number(input.valence),
-        intensity: Number(input.intensity),
-        cause: String(input.cause),
-        source: "chat",
-      });
-      return localizedCopy.runToolImplementationFeelingRegisteredMoodHasBeen(`${row.emotion}`, `${row.valence >= 0 ? "+" : ""}`, `${row.valence}`);
-    }
-    case "set_status": {
-      await setLukasStatus({
-        obsession: typeof input.obsession === "string" ? input.obsession : undefined,
-        note: typeof input.note === "string" ? input.note : undefined,
-      });
-      return "Status aktualisiert.";
-    }
-    case "fetch_url":
-      return await fetchUrl(
-        String(input.url),
-        typeof input.offset === "number" ? input.offset : 0,
-        typeof input.query === "string" ? input.query : "",
-        ctx.observeWeb,
-      );
-    case "browse_page":
-      return await browsePage(
-        String(input.url),
-        typeof input.offset === "number" ? input.offset : 0,
-        typeof input.scrolls === "number" ? input.scrolls : 12,
-        ctx.observeWeb,
-      );
-    case "motion_video":
-      if (!ctx.motionVideo || !ctx.signal) return JSON.stringify({ ok: false, status: "failed", reason: motionCopy.onlyChat });
-      return await ctx.motionVideo(input, ctx.signal);
-    case "web_search":
-      return await webSearch(String(input.query), ctx.observeWeb, { provider: providerSearch, signal: ctx.signal, turn: ctx.progressKey });
     case "query_memory": {
       const { memoryContextFor } = await import("./memory-retrieval");
       const result = await memoryContextFor(String(input.query), 10,
         () => markExternalContent(ctx.conversationId,"external_memory_recall",ctx.progressKey));
       return result || localizedCopy.runToolImplementationNothingFittingFoundMemory;
     }
-    case "get_moltbook_activity": {
-      const { getMoltbookActivitySummary } = await import("./moltbook-worker");
-      return await getMoltbookActivitySummary(typeof input.query === "string" ? input.query : undefined);
-    }
-    case "get_trading_stats":
-      return await getTradingStats();
-    case "github_list_repos":
-      return await githubListRepos();
-    case "ruf_an":
-      return await startCall(String(input.nummer), String(input.anlass ?? ""), ctx.ownerCallGrant, ctx.conversationId, true,record);
-    case "telefon_hinweis": {
-      if (!ctx.conversationId) return localizedCopy.runToolImplementationHintsUseFieldWhenPhone;
-      const { phoneHint } = await import("./phone-notice");
-      return await phoneHint(Number(input.anruf_id), String(input.text ?? ""), ctx.conversationId > 0 ? ctx.conversationId : undefined);
-    }
-    case "telefon_status":
-      return await phoneStatus(input);
-    case "telefon_einrichtung":
-      return (await import("./phone-setup")).phoneSetupStatus();
-    case "telefon_kontakte":
-      return await phoneContacts(typeof input.suche === "string" ? input.suche : "");
-    case "github_read_path":
-      return await githubReadPath(
-        String(input.repo),
-        Array.isArray(input.paths)
-          ? input.paths.map(String)
-          : typeof input.path === "string"
-            ? [input.path]
-            : [],
-      );
-    case "github_search_code":
-      return await githubSearchCode(String(input.repo), String(input.query));
     case "ask_subagent":
       return await runSubagent(String(input.agent), String(input.auftrag ?? ""), {
         schema: input.resultSchema,
@@ -568,19 +373,6 @@ async function runToolImplementation(name: string, input: Record<string, unknown
     }
     case "read_diagnostics":
       return await readDiagnose(typeof input.stunden === "number" ? input.stunden : 24);
-    case "melde_dich_beim_betreiber":
-      return await notifyOperator({
-        betreff: String(input.betreff ?? ""),
-        text: String(input.text ?? ""),
-        dringend: input.dringend === true,
-      });
-    case "fix_error":
-      return await fixError(String(input.fehler ?? ""), typeof input.kontext === "string" ? input.kontext : undefined);
-    case "mcp_find_tool": {
-      const result = await mcpFindTool(typeof input.query === "string" ? input.query : "");
-      recordToolSearch(result.startsWith("{"));
-      return result;
-    }
     case "list_subagents":
       return await subagentOverview();
     case "create_subagent":
@@ -591,187 +383,6 @@ async function runToolImplementation(name: string, input: Record<string, unknown
         tools: Array.isArray(input.tools) ? input.tools.map(String) : [],
         zweck: typeof input.zweck === "string" ? input.zweck : undefined,
       });
-    case "read_code_proposal":
-      return readCodeProposal(input);
-    case "propose_code_change": {
-      // The model is not believed here: the arguments come from a generation and are checked before
-      // the write access.
-      const raw = Array.isArray(input.files) ? input.files : [];
-      const files = raw.map((f, i) => {
-        const entry = f as { path?: unknown; content?: unknown };
-        if (typeof entry?.path !== "string" || !entry.path.trim()) {
-          throw new Error(localizedCopy.filesRunToolFilesPathNotMissingText(`${i}`));
-        }
-        if (typeof entry?.content !== "string") {
-          throw new Error(localizedCopy.filesRunToolFilesContentNotMissingText(`${i}`));
-        }
-        if (entry.path.includes("..")) {
-          throw new Error(localizedCopy.filesRunToolFilesPathMustNotContain(`${i}`, `${entry.path}`));
-        }
-        return { path: entry.path, content: entry.content };
-      });
-      return await proposeCodeChange(
-        String(input.repo),
-        String(input.title ?? "").trim() || localizedCopy.runToolImplementationProposalLukas,
-        String(input.summary ?? ""),
-        String(input.reasoning ?? ""),
-        files,
-        ctx.conversationId,
-      );
-    }
-    case "email_search":
-      return await searchEmails(
-        typeof input.query === "string" ? input.query : "",
-        typeof input.limit === "number" ? input.limit : 10,
-        input,
-      );
-    case "email_read":
-      return await readEmail(String(input.uid),input);
-    case "email_send": {
-      // The confirmation check is now completely in the policy gate at the top: either operator
-      // confirms in the running train ("send this") or he shares in the dashboard. The previous
-      // double check at this point has still blocked even after the dashboard approval was granted –
-      // two approvals for a decision, which was simply annoying without any security gain.
-      /*
-       * A mail that goes out a second time after a network breakdown cannot be retrieved — and the
-       * recipient is a third party, not an operator.
-       */
-      const an = String(input.to);
-      const subjectValue = String(input.subject);
-      const bodyValue = String(input.body);
-      checkEmailSetup();
-      const unknown = JSON.stringify({ status: "uncertain", reason: "Check SMTP acceptance before any resend." });
-      try {
-        const mail = emailReservation(an, subjectValue, bodyValue);
-        const delivery = await onlyOnce("email", mail.key, () =>
-          sendEmail(an, subjectValue, bodyValue,record), actionId, mail.legacy);
-        if (delivery.uncertain) return unknown;
-        if (delivery.wiederholung) return JSON.stringify({ status: "blocked", reason: "Duplicate. No new email was sent." });
-        return String(delivery.ergebnis);
-      } catch (error) {
-        if ((error as {code?:string})?.code === "EDELIVERYUNKNOWN") {
-          const detail=(error as Error).cause as {code?:string;acceptedCount?:number;rejectedCount?:number}|undefined;
-          if(detail?.code==="EPARTIALDELIVERY") return JSON.stringify({
-            status:"uncertain",state:"partial",acceptedCount:detail.acceptedCount,rejectedCount:detail.rejectedCount,
-            reason:"Some recipients were accepted. Check the recipient list before retrying.",
-          });
-          return unknown;
-        }
-        throw error;
-      }
-    }
-    case "execute_command": {
-      if (!ctx.conversationId) throw new Error(localizedCopy.runToolImplementationNoConversationIdAvailableSandbox);
-      return await executeCommand(
-        ctx.conversationId,
-        String(input.command),
-        typeof input.timeoutSeconds === "number" ? input.timeoutSeconds : 60,
-        ctx.signal,
-      );
-    }
-    case "browser_do": {
-      const session = String(input.sitzung ?? "standard");
-      const steps = Array.isArray(input.schritte) ? (input.schritte as Step[]) : [];
-
-      /*
-       * The login data for this session. They come out of the safe (or, as a backstop, from the
-       * surrounding area) and go straight into the container — Lukas never sees them, and what he
-       * doesn't know can't elicit a foreign website from him.
-       */
-      const access = await accessFor(session);
-      const { walletForPlan, WalletError } = await import("./wallet");
-      let fromWallet: Awaited<ReturnType<typeof walletForPlan>>;
-      try { fromWallet = await walletForPlan(input, ctx.walletVersion ?? null); }
-      catch (err) { if (err instanceof WalletError) return JSON.stringify({ status: "blocked", reason: err.message }); throw err; }
-      // Only the browser service checks website and amount while typing. Another path must not get the values.
-      if (Object.keys(fromWallet).length && !browserServiceConfigured()) return JSON.stringify({ status: "blocked", reason: localizedCopy.walletNeedsBrowser });
-      // Reserved wallet fields must never fall back to a session-only credential.
-      for (const name of Object.keys(access)) if (/^(?:KARTE_|ADRESSE_)/.test(name) ||
-        ((name === "BENUTZER" || name === "PASSWORT") && ctx.walletVersion)) delete access[name];
-      for (const name of Object.keys(fromWallet)) delete access[name];
-
-      /*
-       * If a placeholder is missing, the plan is NOT executed, otherwise the browser will type the
-       * curly brackets into the login form — this is a failed attempt, and after five of them the
-       * account is blocked. An honest "that's missing" is cheaper than a blocked access, which
-       * operator then has to open by hand.
-       */
-      const used = [...JSON.stringify(steps).matchAll(/\{\{([A-Z][A-Z0-9_]*)\}\}/g)].map(
-        (m) => m[1],
-      );
-      const missingValue = [...new Set(used)].filter((f) => !(f in access) && !(f in fromWallet));
-      if (missingValue.length > 0) {
-        const present = Object.keys(access).sort();
-        return (
-          localizedCopy.runToolImplementationSessionMissing(`${session}`, `${missingValue.map((f) => `{{${f}}}`).join(", ")}`) +
-          (present.length
-            ? localizedCopy.runToolImplementationNow(`${present.map((f) => `{{${f}}}`).join(", ")}`)
-            : localizedCopy.runToolImplementationThereHasBeenNothingThere) +
-          localizedCopy.runToolImplementationBetreiberSetsUpDashboardUnder +
-          localizedCopy.runToolImplementationJustPutPlaceholdersTellHim
-        );
-      }
-
-      const e = await operatePage(session, steps, ctx.browserGuard ? undefined : access, fromWallet, ctx.browserGuard);
-      notePage(ctx.conversationId, session, e?.url);
-      if (e?.uebernommen) return JSON.stringify({ status: "blocked", reason: localizedCopy.operatorHasBrowser });
-      // A transport failure can arrive after a submit. Keep the reservation
-      // uncertain until reconciled rather than making the plan retryable.
-      if (!e || e.fehler) return JSON.stringify({
-        status: "unklar",
-        detail: localizedCopy.runToolImplementationSiteCouldNotUsed(e?.fehler || "Browserantwort fehlt."),
-      });
-      const complete = completedBrowserPlan(steps, e);
-      if (Object.keys(fromWallet).some(name => name.startsWith("KARTE_"))) {
-        return JSON.stringify({ status: "unklar", prefillComplete: complete, detail: localizedCopy.walletReviewRequired });
-      }
-
-      /*
-       * The screenshot in the shelf — the loop makes it a picture message. Even with a BREAKDOWN
-       * plan: just then the image is the most valuable thing it has. "Button not found" plus an
-       * image with a cookie banner across the page is a diagnosis; "Button is not found" alone is
-       * guessing.
-       */
-      const imageAllowed = screenshotAllowed(e.url);
-      if (e.bild && imageAllowed) recordImage(ctx.conversationId, localizedCopy.runToolImplementationScreenPhoto(`${e.url ?? session}`), e.bild, "image/jpeg", "browser");
-
-      const log = (Array.isArray(e.schritte) ? e.schritte.filter(Boolean) : [])
-        .map((s) => `${s.ok ? "✓" : "✗"} ${s.nummer}. ${s.art}: ${s.info}`)
-        .join("\n");
-      const fields = Array.isArray(e.felder) && e.felder.length
-        ? localizedCopy.fieldsRunToolOperatedPage(`${e.felder.slice(0, 30).join("\n")}`)
-        : "";
-
-      const detail = (
-        (complete || e.einzeln ? "" : "Fehler: Ablauf unvollständig oder widersprüchlich. Zustand prüfen, keine automatische Wiederholung.\n") +
-        localizedCopy.runToolImplementationNow2(complete ? localizedCopy.stepsComplete : "Abgebrochen", `${e.titel ?? ""}`, `${e.url ?? "?"}`) +
-        "Vor einer Erfolgsmeldung die tatsächliche Wirkung anhand des Seitenzustands prüfen.\n" +
-        `${log}${fields}\n\nSeiteninhalt:\n${typeof e.text === "string" ? e.text.slice(0, 6000) : ""}`
-        + (e.bild && !imageAllowed ? localizedCopy.runToolImplementationNoScreenshotModelTurnedOff : "")
-      );
-      // Nothing is uncertain when the browser stopped before a step that needs its own yes.
-      if (!complete && e.einzeln === true && ctx.browserGuard) return JSON.stringify({ status: "blocked", reason: localizedCopy.browserStepAlone, detail });
-      return complete ? detail : JSON.stringify({ status: "unklar", detail });
-    }
-    case "send_sms": {
-      const e = await sendSms({ an: typeof input.an === "string" ? input.an : "", text: typeof input.text === "string" ? input.text : "", quelle: "lukas", conversationId: ctx.conversationId, workStep: ctx.workStep });
-      if(e.status==="uncertain") return JSON.stringify({status:"uncertain",reason:"Check SMS status before retrying."});
-      if(e.wiederholung) return JSON.stringify({status:"blocked",reason:"Duplicate. No new SMS was sent."});
-      if(e.ok && e.reference) record?.({kind:"sms",status:"accepted",destination:e.nummer,reference:e.reference});
-      return e.ok
-        ? localizedCopy.runToolImplementationSmsOutSegment(`${e.nummer}`, `${e.segmente}`, `${e.preis ? `, ${e.preis}` : ""}`)
-        : JSON.stringify({ status: "failed", code: e.status, reason: localizedCopy.runToolImplementationSmsRefused });
-    }
-    case "execute_on_host": {
-      return await executeOnHost(
-        String(input.command),
-        typeof input.timeoutSeconds === "number" ? input.timeoutSeconds : 120,
-      );
-    }
-    case "reset_sandbox": {
-      if (!ctx.conversationId) throw new Error(localizedCopy.runToolImplementationNoConversationIdAvailableSandbox);
-      return await resetSandbox(ctx.conversationId);
-    }
     default:
       throw new Error(`Unbekanntes Tool: ${name}`);
   }
@@ -785,7 +396,7 @@ export function withPolicyHint(
   tools: OpenAI.Chat.Completions.ChatCompletionTool[],
 ): OpenAI.Chat.Completions.ChatCompletionTool[] {
   // Recheck after merging the stable prefix with discovered tools.
-  return tools.filter(t => t.type !== "function" || !directSshBlocked(t.function.name)).map((t) => {
+  return tools.filter(t => t.type !== "function" || (toolEnabled(t.function.name) && !directSshBlocked(t.function.name) && !profileBlocks(t.function.name))).map((t) => {
     if (t.type !== "function") return t;
     const f = (t as any).function;
     const hint = policyHint(String(f.name));
@@ -851,7 +462,7 @@ export async function allLukasTools(task?: string, discovered?: string[], opts: 
   if (!discovered && selected.length === 0) return [];
   let servers: Awaited<ReturnType<typeof activeServers>> = [];
   try {
-    servers = await activeServers();
+    servers = moduleEnabled("mcp") ? await activeServers() : [];
     // Preserve fresh policy tiers, even when no MCP schemas enter the prompt.
     setMcpRiskTiers(servers.map(server => ({ slug: server.slug, riskTier: server.riskTier, direct: directTools(server) })));
   } catch (err) {
