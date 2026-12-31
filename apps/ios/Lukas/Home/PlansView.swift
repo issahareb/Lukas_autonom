@@ -164,7 +164,18 @@ struct PlansView: View {
         busy = "invitation"
         problem = nil
         Task {
-            do { try await cloud.redeem(invite: code); await app.readAccount(); thanks = t("Welcome. Your days with Pro have begun.", "Willkommen. Deine Tage mit Pro haben begonnen.") }
+            do {
+                try await cloud.redeem(invite: code)
+                guard app.cloud === cloud else { busy = nil; return }
+                await app.readAccount()
+                guard app.cloud === cloud else { busy = nil; return }
+                code = ""
+                if let account = app.account, !account.isFree, account.guest == nil {
+                    thanks = t("Welcome. \(account.title) is active.", "Willkommen. \(account.title) ist aktiv.")
+                } else {
+                    thanks = t("Invitation redeemed. Refresh your account.", "Einladung eingelöst. Bitte aktualisiere dein Konto.")
+                }
+            }
             catch { problem = SignInChoices.explain(error) }
             busy = nil
         }

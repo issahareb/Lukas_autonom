@@ -4134,4 +4134,63 @@ test("number requests are private and only the verified operator can decide",asy
   assert.equal(ends.filter(r=>r.status===204).length,1);
   assert.ok(["cancelled","declined"].includes((await a.get(path)).data.request.status));
   assert.equal((await a.get("/cloud/export")).data.phoneRequest.id,id);
+test("IDE: an invitation unlocks the same guest account, a new account or an existing login", async () => {
+  const owner = await signIn("chef@example.com");
+  const before = config.ide, budget = config.invitations.together, accounts = [];
+  const run = (who, kind, source) => who.ask("POST", "/cloud/computer/run", { requestID: randomUUID(), kind, source });
+  config.ide = true;
+  try {
+    config.invitations.together += 100_000_000;
+    const device = "iPhone" + "Q".repeat(30);
+    devices.bits.set(device, { bit0: false, bit1: false });
+    const guest = phone((await phone().ask("POST", "/cloud/sign-in/guest", { device })).data.token);
+    const original = (await guest.get("/cloud/account")).data;
+    const chat = await guest.chat();
+    assert.ok(original.guest > 0);
+    assert.equal((await guest.ask("POST", "/cloud/invite", { code: m.newCode() })).status, 400);
+    assert.equal((await guest.get("/cloud/account")).data.guest, original.guest);
+    await pool.query("UPDATE accounts SET guest_left=0 WHERE id=$1", [original.id]);
+    assert.equal((await run(guest, "python", "print(42)")).status, 403);
+    for (const [i, plan] of ["max", "pro", "max", "max", "max"].entries()) {
+      const offer = await owner.ask("POST", "/cloud/invites", { plan, days: 30 });
+      assert.equal(offer.data.invite.plan, plan);
+      const code = offer.data.code;
+      let who;
+      if (i === 1 || i === 2) {
+        const entered = await phone().ask("POST", "/cloud/sign-in/invite", { code });
+        assert.equal(entered.status, 200);
+        who = phone(entered.data.token);
+      } else {
+        who = i === 0 ? guest : await signIn("trial-ide-" + i + "@example.com");
+        assert.equal((await who.ask("POST", "/cloud/invite", { code })).status, 204);
+      }
+      const account = (await who.get("/cloud/account")).data;
+      accounts.push({ who, id: account.id, invite: offer.data.invite.id });
+      assert.equal(account.plan, plan);
+      assert.equal(account.guest, null);
+      if (i === 0) {
+        assert.equal(account.id, original.id);
+        assert.equal((await guest.get("/anthropic/conversations/" + chat)).status, 200);
+      }
+      assert.equal((await phone().ask("POST", "/cloud/sign-in/invite", { code })).status, 400);
+      const saved = await run(who, "python", "from pathlib import Path\np=Path('ide.txt')\nassert not p.exists()\nprint(p.write_text('" + i + "'))");
+      assert.equal(saved.status, 200);
+      assert.equal(saved.data.output.trim(), "1");
+      await idle(account);
+    }
+    await computers.tick();
+    for (const [i, { who }] of accounts.entries()) {
+      const read = await run(who, "javascript", "console.log(require('node:fs').readFileSync('ide.txt','utf8'))");
+      assert.equal(read.status, 200);
+      assert.equal(read.data.output.trim(), String(i));
+    }
+  } finally {
+    config.ide = before;
+    config.invitations.together = budget;
+    for (const account of accounts) {
+      await computers.wipe(account.id);
+      await pool.query("DELETE FROM invites WHERE id=$1", [account.invite]);
+    }
+    await computers.tick();
+  }
 });

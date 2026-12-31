@@ -94,6 +94,9 @@ export class Invites {
       `UPDATE invites SET redeemed_at=now(), ends_at=now()+make_interval(days=>days), account_id=$2
          WHERE digest=$1 AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at>now()`, [fingerprint(clean), account]);
     if (!used || !used.rowCount) throw new Refused("invite");
+    // Redeeming on a guest session upgrades that same account. Do this only after
+    // claiming the code and in the same transaction, so failed codes stay guests.
+    await client.query("UPDATE accounts SET guest_left=NULL WHERE id=$1 AND guest_left IS NOT NULL", [account]);
   }
 }
 
