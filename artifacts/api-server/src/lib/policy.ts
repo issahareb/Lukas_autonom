@@ -494,7 +494,11 @@ export async function checkPolicy(
   if (data === "restricted" || data === "uninspectable")
     return {allow:false, message:data === "restricted" ? localizedCopy.restrictedData : localizedCopy.inspectionLimit};
   const financial = data === "financial";
-  const afterSource = financial ? await hasRecentExternalSource(conversationId, progressKey)
+  // Opening even a read-only URL sends a request. A foreign document cannot
+  // select its destination on the strength of the normal reading exemption.
+  const navigation = tool === "browser_do" && Array.isArray(input.schritte) &&
+    input.schritte.some(step => step?.art === "oeffne");
+  const afterSource = financial || navigation ? await hasRecentExternalSource(conversationId, progressKey)
     : await requiresSourceApproval(tool, conversationId, progressKey);
   const purchase = purchaseEffect(tool, input);
   if (purchase && (!connector || !purchase.server))
@@ -504,7 +508,7 @@ export async function checkPolicy(
   const voiceAction = !!voice && ["ruf_an", "email_send", "send_sms", "plane_rueckruf"].includes(tool);
   if (voice?.redeem !== undefined && (!voiceAction || connector || purchase || !conversationId || conversationId >= 0))
     return {allow:false, message:"Invalid voice approval scope."};
-  const minimum = (afterSource || voiceAction) && assessed === "R1" ? "R2" : assessed;
+  const minimum = navigation && afterSource ? "R3" : (afterSource || voiceAction) && assessed === "R1" ? "R2" : assessed;
   const risk = escalate(minimum, tool, input);
   // Discovery caches may only increase the tier of the live, pinned target.
   const effective = connector && connector.riskTier > risk ? connector.riskTier : risk;
@@ -578,7 +582,7 @@ export async function checkPolicy(
 
   // Browser work without a card of its own: a plain age question the person has just answered, or a
   // website allowed for this conversation. The browser service checks every single element again.
-  if (tool === "browser_do" && !financial && !walletVersion && conversationId !== undefined && conversationId > 0 && !linkedByMail(input)) {
+  if (tool === "browser_do" && !afterSource && !financial && !walletVersion && conversationId !== undefined && conversationId > 0 && !linkedByMail(input)) {
     const age = answersAge(input, rawUserMessage);
     if (age !== null && await browserGuards()) return { allow: true, guard: { art: "alter", alter: age } };
     const grants = await db.select().from(approvals).where(and(
@@ -722,7 +726,7 @@ export async function checkPolicy(
   }
 
   // The website is remembered with the request: the card names it, and "always allow" holds only there.
-  const site = tool === "browser_do" && !financial && !walletVersion ? planScope(input, conversationId) : null;
+  const site = tool === "browser_do" && !afterSource && !financial && !walletVersion ? planScope(input, conversationId) : null;
   const siteScope = site && await browserGuards() ? scopeText(site) : null;
   if (pending && tool === "browser_do" && pending.connectorScope !== siteScope)
     await db.update(approvals).set({ connectorScope: siteScope }).where(and(eq(approvals.id, pending.id), eq(approvals.status, "pending")));
