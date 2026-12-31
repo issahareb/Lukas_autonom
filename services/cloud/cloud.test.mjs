@@ -167,7 +167,7 @@ before(async () => {
   await client.query("CREATE DATABASE " + database);
   const url = new URL(admin); url.pathname = "/" + database;
   await bundle({ outfile: path.join(dir, "m.mjs"), outExtension: undefined, plugins: [], external: ["*.node", "undici", "nodemailer", "pg-native", "pg", "pino", "pino-pretty", "jose", "express", "multer"],
-    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "workspace/maintenance"].map((file) => `export * from "./src/${file}";`).join("\n")
+    stdin: { resolveDir: service, loader: "ts", contents: ["app", "apple-store", "chat", "config", "db", "guests", "identity", "mail", "plans", "tools", "texts", "invites", "news", "meet", "jobs", "computer", "files", "helpers", "keys", "push", "permission", "workspace/maintenance", "workspace/settlement"].map((file) => `export * from "./src/${file}";`).join("\n")
       + `\nexport { setUsageTables } from "@workspace/lukas-core/hooks";\nexport { setFastServers } from "@workspace/lukas-core/model/fast-servers";\nexport { hostServers, refreshServers } from "../../artifacts/api-server/src/lib/model-servers";` } });
   m = await import(pathToFileURL(path.join(dir, "m.mjs")));
   m.setUsageTables(false);
@@ -4311,4 +4311,83 @@ test("Workspace isolates projects, workflows and opted-in duplicate recovery", a
   assert.equal(await act(a, "library", "restoreFact", { id:saved.id }), 200);
   assert.equal((await read(a)).settings.upkeep, false);
   assert.deepEqual(await facts(a), ["abc","ABC","ABC"]);
+});
+
+test("skill purchases require a reviewed edition, verified buyer and current signed entitlement", async () => {
+  const author = await signIn("work-author@example.com"), buyer = await signIn("work-buyer@example.com");
+  const owner = await signIn("chef@example.com"), skill = randomUUID();
+  const path = "/cloud/workspace";
+  const act = async (who, action, fields) => (await who.ask("POST", path + "/market", { action, ...fields })).status;
+  const list = async who => {
+    const response = await who.get(path);
+    assert.equal(response.status, 200);
+    return response.data.offers;
+  };
+  assert.equal((await buyer.get(path + "/start")).status, 200);
+  await pool.query(`INSERT INTO learned_skills(id,account_id,title,keywords,items,shared_title,shared_items)
+    VALUES($1,$2,'Private','{test}','{private}','Test Offer','{template}')`,[skill,author.id]);
+  const submit = {skill, paid:true, summary:"Sample", confirmed:true, photos:[]};
+  assert.equal(await act(buyer, "submit", submit), 403);
+  assert.equal(await act(author, "submit", submit), 200);
+  assert.equal((await list(buyer)).length, 0);
+  const [{edition}] = await list(author);
+  const product = "digital.hareb.lukas.skill.example";
+  assert.equal(await act(buyer, "approve", {edition,product}), 403);
+  assert.equal(await act(owner, "approve", {edition,product}), 200);
+  assert.equal((await list(buyer))[0].steps, null);
+  assert.equal(await act(buyer, "install", {edition}), 403);
+  const tx = receipt({productId:product, appAccountToken:buyer.id, environment:"Sandbox", type:"Non-Consumable", originalTransactionId:"765432"});
+  const signed = await apple.signed(tx);
+  assert.equal(await act(buyer, "receipt", {signed}), 403);
+  process.env.LUKAS_SKILL_STORE="Sandbox";
+  try {
+    assert.equal(await act(author, "receipt", {signed}), 403);
+    assert.equal(await act(buyer, "receipt", {signed:await stranger.signed(tx)}), 400);
+    assert.equal(await act(buyer, "receipt", {signed}), 200);
+    assert.equal(await act(buyer, "receipt", {signed}), 200);
+    assert.deepEqual((await list(buyer))[0].steps, ["template"]);
+    assert.equal(await act(buyer, "install", {edition}), 200);
+    const copy = (await list(buyer))[0].installed;
+    assert.ok(copy);
+    const signedTransactionInfo = await apple.signed({...tx,signedDate:Date.now()+2000,revocationDate:Date.now()});
+    const notice = await apple.signed({data:{bundleId:APP,signedTransactionInfo}});
+    assert.equal((await phone().ask("POST","/cloud/apple/notifications",{signedPayload:notice})).status,200);
+    await act(buyer,"receipt",{signed});
+    assert.equal((await list(buyer))[0].entitled, false);
+    assert.equal(await act(buyer,"install",{edition}), 403);
+    assert.equal((await pool.query("SELECT FROM learned_skills WHERE id=$1",[copy])).rowCount,0);
+    const line = {product,line:"1",currency:"EUR",netMinor:"1000"};
+    const statement = {report:"test",period:"2026-12",rows:[line]};
+    for(let i=0;i<2;i++) await m.postStatement(pool,statement);
+    await assert.rejects(m.postStatement(pool,{...statement,rows:[{...line,netMinor:"1001"}]}));
+    assert.deepEqual((await author.get(path)).data.proceeds,[{currency:"EUR",minor:"900"}]);
+    assert.deepEqual((await buyer.get(path)).data.proceeds,[]);
+  } finally { delete process.env.LUKAS_SKILL_STORE; }
+});
+
+test("workspace trials and background learning require separate, reversible consent", async () => {
+  const who = await signIn("opt-in@example.com");
+  const path = "/cloud/workspace";
+  const send = async (group, fields) => who.ask("POST",path+"/"+group,fields);
+  const agree = async (key,on) => assert.equal((await send("options",{action:"consent",key,on})).status,200);
+  const trial = "billing-v1";
+  process.env.LUKAS_DESK_TRIAL = trial;
+  process.env.LUKAS_DESK_LEARNING = "on";
+  try {
+    assert.equal((await who.get(path+"/start")).data.trial,null);
+    await agree("research",true);
+    const start=(await who.get(path+"/start")).data;
+    assert.equal(start.trial.trial,trial);
+    assert.equal(start.settings.background,false);
+    assert.ok(["control","comparison"].includes(start.trial.arm));
+    assert.deepEqual((await who.get(path)).data.trial,start.trial);
+    assert.ok((await send("event",{trial,event:"view"})).data.logged);
+    await agree("research",false);
+    assert.equal((await pool.query("SELECT FROM desk_events WHERE person=$1",[who.id])).rowCount,0);
+    await agree("background",true);
+    let calls=0;
+    await m.maintainWorkspace(pool,async()=>{calls++;});
+    assert.equal(calls,0);
+    await agree("background",false);
+  } finally {delete process.env.LUKAS_DESK_TRIAL;delete process.env.LUKAS_DESK_LEARNING;}
 });

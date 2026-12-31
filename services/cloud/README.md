@@ -22,6 +22,10 @@ Free says so when a task is too demanding for it: before the answer, once, in on
 Pro would change. It still answers. How the numbers come about is explained in
 [plans and prices](../../docs/cloud-plans.md).
 
+## Projects, workflows and the skill marketplace
+
+The [German operator guide](WORKSPACE.de.md) covers moderation, sharing, optional learning and net revenue accounting. Paid skill purchases, background model use and pricing experiments default to off. Existing subscriptions remain separate.
+
 ## Getting to know each other
 
 After the first sign-in the app asks a few questions. Only the name is needed. The birthday, whether Lukas

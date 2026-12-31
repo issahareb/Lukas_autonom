@@ -110,11 +110,15 @@ export class AppleStore {
   async claim(account: string, signed: unknown): Promise<void> { await this.store(await readSigned(signed, this.root), account); }
 
   /** Apple reports a renewal, a cancellation, a refund. Anybody can call this address, only Apple can sign. */
-  async notified(body: { signedPayload?: unknown }): Promise<void> {
+  verifySigned(signed: unknown) { return readSigned(signed, this.root); }
+
+  async notified(body: { signedPayload?: unknown }, handleSkill?: (transaction: Record<string,any>) => Promise<boolean>): Promise<void> {
     const message = await readSigned(body?.signedPayload, this.root);
     if (!message.data?.signedTransactionInfo) return;
     if (message.data.bundleId !== this.config.app) throw new NotFromApple("Another app");
     const renewal = message.data.signedRenewalInfo ? await readSigned(message.data.signedRenewalInfo, this.root) : undefined;
-    await this.store(await readSigned(message.data.signedTransactionInfo, this.root), undefined, renewal);
+    const transaction = await this.verifySigned(message.data.signedTransactionInfo);
+    if (handleSkill && await handleSkill(transaction)) return;
+    await this.store(transaction, undefined, renewal);
   }
 }

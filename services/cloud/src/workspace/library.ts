@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 // SPDX-License-Identifier: AGPL-3.0-only
-import { MAX_FACTS } from "../tools";
+import { MAX_FACTS } from "../fact-limit";
 import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { changed,line,uuid,number,Rejected,type Data } from "./rooms";

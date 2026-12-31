@@ -26,6 +26,7 @@ import { runInWorkspace } from "./workbench";
 import type { Computers } from "./computer";
 import type { Config } from "./config";
 import { describe, readType, usedStorage, type LoadedFile, type StoredFile } from "./files";
+import { skillNotice } from "./workspace/store";
 import { workspaceRoutes, sharedResults, exportWorkspace } from "./workspace/workspace";
 import { communityRoutes } from "./community";
 import { learnedRoutes, sharePages } from "./learned";
@@ -122,7 +123,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   app.post("/api/cloud/sign-in/guest", limit(10, 60 * MINUTE, "guest"), async (req, res) => enter(req, res, await guests.enter(req.body?.device)));
   app.post("/api/cloud/sign-in/email", limit(10, 10 * MINUTE, "mail"), async (req, res) => { await identity.sendCode(req.body ?? {}, language(req)); res.status(204).end(); });
   app.post("/api/cloud/sign-in/code", entry, async (req, res) => enter(req, res, await identity.withCode(req.body ?? {}, await loose(req))));
-  app.post("/api/cloud/apple/notifications", async (req, res) => { await store.notified(req.body ?? {}); res.json({}); });
+  app.post("/api/cloud/apple/notifications", async (req, res) => { await store.notified(req.body ?? {}, tx => skillNotice(pool, tx, config.app)); res.json({}); });
 
   // Notifications: a phone fetches its ticket here, whatever Lukas it belongs to, and a Lukas that runs somewhere else rings it.
   app.post("/api/cloud/push", limit(20, 10 * MINUTE, "push"), async (req, res) => { res.json(await push.register(req.body ?? {}, language(req))); });
@@ -196,7 +197,7 @@ export function createApp({ pool, config, identity, store, chats, jobs, web, com
   videoRoutes(app, pool, config, chats, who, limit(150, MINUTE, "video"), limit(10, MINUTE, "video-question"));
   deskRoutes(app, pool, chats, who, limit(75, MINUTE, "desk"), limit(5, 15 * MINUTE, "chat-unlock"));
   learnedRoutes(app, pool, who, req => language(req) === "de", limit(120, MINUTE, "skills"), (account, prompt, evidence) => chats.aside(account, prompt, evidence));
-  workspaceRoutes(app, pool, who, account => invites.isOwner(account), limit(100, MINUTE, "workspace"));
+  workspaceRoutes(app, pool, who, account => invites.isOwner(account), limit(100, MINUTE, "workspace"), config.app, store);
   communityRoutes(app, pool, who, account => invites.isOwner(account));
   // --- Getting to know each other -------------------------------------------------------------------
   app.put("/api/cloud/profile", async (req, res) => { await introduce(pool, who(req), Object(req.body)); res.status(204).end(); });

@@ -86,7 +86,8 @@ export type Desk = { computers: Computers; conversation: number; storage: number
 const PLANNING = /auftr[aä]g|erinner|jede[nrs]?\s|t[aä]glich|w[oö]chentlich|werktag|wochenend|morgen|abends|mittags|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|\buhr\b|l[oö]sch|every|daily|weekly|weekday|remind|schedul|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\bjobs?\b|delete|\bo'?clock\b|\d\s?[ap]m\b/i;
 
 /** Room for years of projects. The model only ever sees the ones that fit (inView). */
-export const MAX_FACTS = 10_000;
+import { MAX_FACTS } from "./fact-limit";
+export { MAX_FACTS };
 const PAGE_BYTES = 2_000_000, PAGE_CHARS = 14_000;
 const ADDRESS = /https?:\/\/[^\s<>"'`)\]}]+/gi;
 const REMEMBER = /\b(?:merk\w*|remember\w*|speicher\w*|notier\w*|vergiss nicht|don'?t forget|save (?:this|that|it))\b/i;

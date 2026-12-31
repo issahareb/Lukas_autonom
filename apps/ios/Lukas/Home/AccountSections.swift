@@ -272,7 +272,7 @@ private struct LearnedSkills: View {
                             Button(t("Share by link", "Per Link freigeben")) { decision = Review(item: item, scope: "link") }
                         }
                         if item.scope != "public" {
-                            Button(t("Publish in gallery", "In der Galerie veröffentlichen")) { decision = Review(item: item, scope: "public") }
+                            Button(t("Submit to the free gallery", "In die kostenlose Galerie einreichen")) { decision = Review(item: item, scope: "public") }
                         }
                         Button(t("Delete", "Löschen"), role: .destructive) { decision = Review(item: item, scope: "delete") }
                     } label: {
@@ -293,7 +293,16 @@ private struct LearnedSkills: View {
                 }
                 if let candidate { copyView(candidate) }
             }
-            Section(t("Skill marketplace", "Skill-Marktplatz")) {
+            if let user = app.account?.id {
+                Section {
+                    NavigationLink {
+                        MarketDestination(cloud: cloud, app: app, user: user)
+                    } label: { Label(t("Skill marketplace", "Skill-Marktplatz"),systemImage: "storefront") }
+                    Text(t("Offer a skill for free or as a one-time purchase. Include preview photos.",
+                           "Biete einen Skill kostenlos oder als Einmalkauf an. Ergänze Fotos zur Vorschau.")).font(.footnote)
+                }
+            }
+            Section(t("Free community templates", "Kostenlose Community-Vorlagen")) {
                 TextField(t("Search templates", "Vorlagen durchsuchen"), text: $query)
                     .onSubmit { work { catalog = try await cloud.catalog(search: query) } }
                 Button(t("Search", "Suchen")) { work { catalog = try await cloud.catalog(search: query) } }

@@ -20,6 +20,7 @@ struct PlansView: View {
     @State private var asksForCode = false
     @State private var code = ""
 
+    @State private var presentation: DeskStart?
     private var paid: [LukasCloud.Offer.Plan] { app.offer?.plans.filter { !$0.products.isEmpty } ?? [] }
 
     var body: some View {
@@ -27,6 +28,7 @@ struct PlansView: View {
             ScrollView {
                 VStack(spacing: 18) {
                     hero
+                    if let presentation { PlanEmphasis(info: presentation) }
                     if isOffline {
                         ProblemNote(text: t("The plans cannot be loaded right now.", "Die Pläne lassen sich gerade nicht laden."), action: (t("Try again", "Nochmal"), { Task { await load() } }))
                     } else if paid.isEmpty || app.shop.isLoading { ProgressView().frame(height: 160) } else {
@@ -48,7 +50,14 @@ struct PlansView: View {
             .background(Color.paper).foregroundStyle(.ink).solidTopEdge()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(t("Close", "Schließen")) { dismiss() }.accessibilityIdentifier("close-plans") } }
         }
-        .task { await load() }
+        .task {
+            await load()
+            guard let cloud = app.cloud, !app.shop.items.isEmpty, let data = try? await cloud.workspace.start(),
+                  app.cloud === cloud, !Task.isCancelled else { return }
+            presentation = data
+            if let trial = data.trial { _ = try? await cloud.workspace.record(trial.trial, "view") }
+        }
+        .onChange(of: manages) { _, open in if open { event("manage") } }
         .onDisappear { app.diagnostics.record(.plansClosed) }
         .onChange(of: yearly) { _, annual in app.diagnostics.record(annual ? .billingYear : .billingMonth) }
         .manageSubscriptionsSheet(isPresented: $manages)
@@ -81,6 +90,10 @@ struct PlansView: View {
                 if isMine { Text(t("Your plan", "Dein Plan")).font(.caption.weight(.semibold)).foregroundStyle(.glowText).padding(.horizontal, 10).padding(.vertical, 4).background(Color.glowSoft, in: .capsule) }
             }
             if let item {
+                if presentation?.trial?.arm == "comparison" {
+                    PlanArithmetic(item: item, monthly: plan.products.first(where: { $0.hasSuffix(".month") }).flatMap { app.shop.items[$0] },
+                                   yearly: yearly, recommend: plan.name == "pro" && app.account?.isFree == true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(item.price).font(.title.weight(.bold)).monospacedDigit()
@@ -145,10 +158,16 @@ struct PlansView: View {
         await app.shop.load(paid)
     }
 
+    private func event(_ name: String) {
+        guard let test = presentation?.trial, let cloud = app.cloud else { return }
+        Task { _ = try? await cloud.workspace.record(test.trial, name) }
+    }
+
     private func buy(_ item: Shop.Item) {
         guard let account = app.account?.id else { return }
         busy = item.id
         problem = nil
+        event("checkout")
         app.diagnostics.record(.purchaseStarted)
         Task { show(await app.shop.buy(item, for: account, with: purchase)); busy = nil }
     }
@@ -186,9 +205,9 @@ struct PlansView: View {
         if !restoring {
             switch result {
             case .bought: app.diagnostics.record(.purchaseCompleted)
-            case .waiting: app.diagnostics.record(.purchasePending)
-            case .cancelled: app.diagnostics.record(.purchaseCancelled)
-            case .failed: app.diagnostics.record(.purchaseFailed)
+            case .waiting: event("pending"); app.diagnostics.record(.purchasePending)
+            case .cancelled: event("cancel"); app.diagnostics.record(.purchaseCancelled)
+            case .failed: event("error"); app.diagnostics.record(.purchaseFailed)
             }
         }
         switch result {

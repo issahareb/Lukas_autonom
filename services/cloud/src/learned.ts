@@ -54,7 +54,7 @@ const show = (draft: Draft, proof: string) => ({
   note: draft.note,
   proof,
 });
-async function propose(pool: pg.Pool, account: string, message: number, de: boolean, manual: boolean, model: Teacher) {
+export async function propose(pool: pg.Pool, account: string, message: number, de: boolean, manual: boolean, model: Teacher) {
   const data = await evidence(pool, account, message);
   if (!data || data === "oversize") return data;
   // A single producer across workers. The short lease survives network retries and expires on a crash.
@@ -108,7 +108,7 @@ async function propose(pool: pg.Pool, account: string, message: number, de: bool
   return saved.rowCount ? show(draft, proof) : undefined;
 }
 
-async function commitDraft(pool:pg.Pool, a:string, msg:number, proof:string, note:string, automatic:boolean) {
+export async function commitDraft(pool:pg.Pool, a:string, msg:number, proof:string, note:string, automatic:boolean, background=false) {
     return inTransaction(pool, async (db) => {
       await db.query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE", [a]);
       const {
@@ -128,6 +128,7 @@ async function commitDraft(pool:pg.Pool, a:string, msg:number, proof:string, not
             AND s.scope='private' AND s.token IS NULL FOR UPDATE OF s`,[a,ticket.draft.previous,msg]);
         if (!eligible.rowCount) return;
       }
+      if (background && !(await db.query("SELECT FROM desk_options WHERE person=$1 AND background FOR UPDATE",[a])).rowCount) return;
       const current = await evidence(db, a, msg);
       if (!current || current === "oversize" || current.fingerprint !== ticket.fingerprint) return;
       const d = ticket.draft;
@@ -319,7 +320,7 @@ export function learnedRoutes(
     const { rows } = await pool.query<Skill>(
       `UPDATE learned_skills SET scope=$3,token=$4 WHERE id=$1 AND account_id=$2
       AND token IS NOT DISTINCT FROM $5::uuid
-      AND ($3='private' OR NOT EXISTS(SELECT FROM skill_suspensions WHERE creator=$2)) RETURNING *`,
+      AND ($3='private' OR (NOT EXISTS(SELECT FROM skill_suspensions WHERE creator=$2) AND NOT EXISTS(SELECT FROM desk_offers WHERE source=$1 AND paid) AND NOT EXISTS(SELECT FROM desk_installs i JOIN desk_offers o ON o.id=i.offer WHERE i.copy=$1 AND o.paid))) RETURNING *`,
       [id, who(req), scope, scope === "private" ? null : randomUUID(), old || null],
     );
     if (!rows.length) {
