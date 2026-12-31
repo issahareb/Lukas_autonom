@@ -115,7 +115,7 @@ final class AppState {
     var choice = ModelChoice() { didSet { chat?.choice = choice; defaults.set(try? JSONEncoder().encode(choice), forKey: "choice") } }
     /// The hosted Lukas chooses by plan.
     var choosesModel: Bool { !isHosted }
-    /// The hosted Lukas has no voice yet: a minute costs far more than a question (docs/cloud-plans.md).
+    /// The separate hosted speech mode uses ordinary chat messages.
     var speaks: Bool { !isHosted && !isSignedOut }
 
     var locksWithFaceID = false { didSet { defaults.set(locksWithFaceID, forKey: "lock") } }
@@ -313,6 +313,7 @@ final class AppState {
     }
 
     private func start(_ service: any LukasService, at address: ServerAddress?, cloud: LukasCloud? = nil) {
+        AnswerReader.shared.stop()
         self.service = service
         diagnostics.enable(false)
         diagnostics = LocalDiagnostics()
@@ -357,6 +358,7 @@ final class AppState {
 
     /// Everything this app knows about the server leaves the phone. The server keeps its data.
     func forget() {
+        AnswerReader.shared.stop()
         SkillReturn.cancel(forget: true)
         chat?.close()
         diagnostics.enable(false)
@@ -410,6 +412,7 @@ final class AppState {
         catch LukasError.unauthorized {
             guard self.cloud === cloud else { return }
             SkillReturn.cancel(forget: true)
+            AnswerReader.shared.stop()
             isSignedOut = true
         }
         catch {}
@@ -496,6 +499,7 @@ final class AppState {
             let agreed = Set(defaults.stringArray(forKey: "agreed") ?? [])
             newProviders = current.filter { !$0.own && !agreed.contains($0.id) }
         } catch LukasError.unauthorized {
+            AnswerReader.shared.stop()
             isSignedOut = true
         } catch {}
     }
@@ -505,6 +509,7 @@ final class AppState {
     func newChat() { open(nil) }
 
     func open(_ conversation: Int?) {
+        AnswerReader.shared.stop()
         guard let service else { return }
         chat?.close()
         chat = newModel(service, conversation)
@@ -582,6 +587,7 @@ final class AppState {
 
     func lockIfNeeded() {
         guard locksWithFaceID, service != nil else { return }
+        AnswerReader.shared.stop()
         isLocked = true
         asksToUnlock = true
     }

@@ -2,4 +2,5 @@
 "NSCameraUsageDescription" = "Mit der Kamera machst du Fotos für den Chat und scannst den Code aus deinem Dashboard.";
 "NSFaceIDUsageDescription" = "Face ID öffnet die App und bestätigt Freigaben, bei denen es um Geld, Zugangsdaten oder Löschen geht.";
 "NSLocalNetworkUsageDescription" = "Die App verbindet sich mit deinem Lukas, wenn er in deinem Heimnetz läuft.";
-"NSMicrophoneUsageDescription" = "Beim Sprachchat mit deinem eigenen Server sendet das Mikrofon den Ton direkt an OpenAI.";
+"NSMicrophoneUsageDescription" = "Sprache für den Chat wird auf dem iPhone erkannt. Im separaten Live-Modus geht der Ton direkt an OpenAI.";
+"NSSpeechRecognitionUsageDescription" = "Das iPhone erkennt gesprochene Nachrichten lokal und sendet den Text an deinen Chat.";

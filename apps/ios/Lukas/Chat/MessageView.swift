@@ -53,6 +53,17 @@ struct MessageView: View {
                 copied = true
                 Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
             }
+            if message.role == .assistant && !message.content.isEmpty {
+                let reader = AnswerReader.shared
+                let here = reader.current == message.id
+                action(here && !reader.paused ? "pause.fill" : "speaker.wave.2",
+                       here ? (reader.paused ? t("Resume", "Weiterlesen") : t("Pause", "Pausieren")) : t("Read aloud", "Vorlesen")) {
+                    reader.toggle(id: message.id, text: message.content)
+                }
+                if here {
+                    action("stop.fill", t("Stop reading", "Vorlesen beenden")) { reader.stop() }
+                }
+            }
             action(chat.ratings[message.id] == true ? "hand.thumbsup.fill" : "hand.thumbsup", t("Good answer", "Gute Antwort")) {
                 Task { _ = await chat.rate(message, good: true) }
             }

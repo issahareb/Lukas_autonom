@@ -19,6 +19,7 @@ struct Composer: View {
     @State private var showsWorkbench = false
     @State private var picksPhotos = false
     @State private var picksFiles = false
+    @State private var spokenChat = false
     @State private var takesPhoto = false
     @State private var photos: [PhotosPickerItem] = []
     @State private var tooLarge = false
@@ -81,6 +82,9 @@ struct Composer: View {
         .sheet(isPresented: $showsWorkbench) { WorkbenchView(book: app.workbench) }
         .photosPicker(isPresented: $picksPhotos, selection: $photos, maxSelectionCount: free, matching: app.isHosted ? .images : .any(of: [.images, .videos]))
         .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { take($0) }
+        .fullScreenCover(isPresented: $spokenChat) {
+            SpokenChatPage(chat: chat).environment(app)
+        }
         .fullScreenCover(isPresented: $takesPhoto) { CameraView { take($0) }.ignoresSafeArea() }
         .onChange(of: photos) { _, items in if !items.isEmpty { photos = []; take(items) } }
         .alert(t("Photo omitted. Could not remove metadata.", "Foto ausgelassen. Metadaten konnten nicht entfernt werden."), isPresented: $photoFailed) {}
@@ -118,6 +122,11 @@ struct Composer: View {
 
     private var add: some View {
         Menu {
+            if !app.isDemo && !app.isSignedOut {
+                Button { hasFocus = false; spokenChat = true } label: {
+                    Label(t("Spoken chat", "Sprachgespräch"), systemImage: "waveform")
+                }.accessibilityIdentifier("spoken-chat")
+            }
             Button { picksPhotos = true } label: { Label(app.isHosted ? t("Photos", "Fotos") : t("Photos and videos", "Fotos und Videos"), systemImage: "photo.on.rectangle") }
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
                 Button { takesPhoto = true } label: { Label(t("Camera", "Kamera"), systemImage: "camera") }
@@ -134,7 +143,7 @@ struct Composer: View {
     }
 
     /// Nothing to send: the same button starts a conversation by voice.
-    private var talks: Bool { app.speaks && !chat.isBusy && !chat.canSend && chat.pending.isEmpty && !chat.isUploading }
+    private var talks: Bool { (app.speaks || (app.isHosted && !app.isSignedOut)) && !chat.isBusy && !chat.canSend && chat.pending.isEmpty && !chat.isUploading }
 
     private var stops: Bool { chat.isBusy && !chat.canWait }
 
@@ -148,6 +157,8 @@ struct Composer: View {
             showsWorkbench = true
             return
         }
+        if talks { AnswerReader.shared.stop() }
+        if talks && app.isHosted { spokenChat = true; return }
         if talks && !app.isDemo && !app.agreedToVoice { asksForVoice = true } else if talks { app.voice = CGPoint(x: button.midX, y: button.midY) } else { withAnimation(.smooth(duration: 0.4)) { chat.send() } }
     }
 
