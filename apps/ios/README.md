@@ -43,8 +43,10 @@ npm run build && node apps/ios/scripts/live-check.mjs   # against a real server 
 node services/cloud/build.mjs && node apps/ios/scripts/live-check.mjs --cloud   # the same with an account
 ```
 
-`.github/workflows/ios.yml` builds the app on a Mac for every pull request, runs the UI tests
-in German and English, light and dark, and keeps a picture of every screen. Six of them become App
+`.github/workflows/ios.yml` builds the app on a Mac for every pull request and runs the UI tests
+in German and English, light and dark. `scripts/plan-walks.mjs` picks the ones a change needs: tests that have not
+passed yet, that failed last time, or whose files have changed since. Started by hand, the workflow runs all of them
+and keeps a picture of every screen. Six of them become App
 Store screenshots with a headline (`scripts/store-pictures.mjs`, artifact `app-store-screenshots`).
 
 His colour can be chosen. `LukasKit/Sources/LukasKit/Accent.swift` calculates every shade from it and does the same

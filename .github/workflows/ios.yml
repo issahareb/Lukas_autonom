@@ -15,6 +15,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    # Only the UI tests a change needs. Started by hand, all of them run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      walks: ${{ steps.plan.outputs.walks }}
+      tests: ${{ steps.plan.outputs.tests }}
+      whole: ${{ steps.plan.outputs.whole }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: node --test apps/ios/scripts/plan-walks.test.mjs
+      - name: Which tests does this change need?
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVERYTHING: ${{ github.event_name == 'workflow_dispatch' && '--all' || '' }}
+        run: node apps/ios/scripts/plan-walks.mjs $EVERYTHING
+
   core:
     runs-on: macos-26-intel
     timeout-minutes: 40
@@ -67,7 +94,8 @@ jobs:
           retention-days: 7
 
   app:
-    needs: build
+    needs: [plan, build]
+    if: needs.plan.outputs.walks != '[]'
     # Xcode 26 is what the App Store requires. Macs are free for public repositories. The Arm
     # image often gets no machine. The Intel one has the same Xcode, but its simulator is slow,
     # so every walk gets a Mac of its own.
@@ -76,7 +104,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        walk: [german, english, server, account]
+        walk: ${{ fromJSON(needs.plan.outputs.walks) }}
+    env:
+      TESTS: ${{ fromJSON(needs.plan.outputs.tests)[matrix.walk] }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,19 +136,19 @@ jobs:
       - name: Walk through the demo in German
         if: matrix.walk == 'german'
         timeout-minutes: 60
-        run: bash apps/ios/scripts/ui-tests.sh german de 0 DemoTests
+        run: bash apps/ios/scripts/ui-tests.sh german de 0 $TESTS
       - name: Walk through the demo in English, dark
         if: matrix.walk == 'english'
         timeout-minutes: 60
-        run: bash apps/ios/scripts/ui-tests.sh english en 1 DemoTests
+        run: bash apps/ios/scripts/ui-tests.sh english en 1 $TESTS
       - name: Connect the app to a real Lukas
         if: matrix.walk == 'server'
         timeout-minutes: 60
-        run: node apps/ios/scripts/live-check.mjs -- bash apps/ios/scripts/ui-tests.sh server de 0 ServerTests
+        run: node apps/ios/scripts/live-check.mjs -- bash apps/ios/scripts/ui-tests.sh server de 0 $TESTS
       - name: Sign in, meet the plans and delete the account
         if: matrix.walk == 'account'
         timeout-minutes: 60
-        run: node apps/ios/scripts/live-check.mjs --cloud -- bash apps/ios/scripts/ui-tests.sh account de 0 HostedTests
+        run: node apps/ios/scripts/live-check.mjs --cloud -- bash apps/ios/scripts/ui-tests.sh account de 0 $TESTS
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -140,7 +170,8 @@ jobs:
 
   store:
     # App Store screenshots from the pictures of the run, with a headline.
-    needs: app
+    needs: [plan, app]
+    if: needs.plan.outputs.whole == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

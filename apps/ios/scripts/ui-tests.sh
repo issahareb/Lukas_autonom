@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 Issa Hareb <https://issahareb.me>
 # SPDX-License-Identifier: AGPL-3.0-only
-# Runs one class of UI tests from an existing build and keeps its pictures.
-#   ui-tests.sh <folder> <de|en> <dark: 0|1> <test class>
+# Runs UI tests from an existing build and keeps their pictures.
+#   ui-tests.sh <folder> <de|en> <dark: 0|1> <class or class/test>...
 set -euo pipefail
-folder="$1" language="$2" dark="$3" class="$4"
+folder="$1" language="$2" dark="$3"
+shift 3
+chosen=()
+for test in "$@"; do chosen+=("-only-testing:LukasUITests/$test"); done
+[ "${#chosen[@]}" -gt 0 ] || { echo "Which tests?"; exit 2; }
 results="build/results/$folder.xcresult"
 mkdir -p build/results "build/pictures/$folder"
 # What build.sh wrote, here or on another Mac. The paths in it are relative.
@@ -43,7 +47,7 @@ walk() {
   -destination "platform=iOS Simulator,name=$device" -derivedDataPath build/ios \
   -test-timeouts-enabled YES -default-test-execution-time-allowance 600 \
   -collect-test-diagnostics never \
-  -only-testing:"LukasUITests/$class" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 &
+  "${chosen[@]}" -resultBundlePath "$results" >"build/results/$folder.log" 2>&1 &
   tests=$!
   deadline=$(($(date +%s) + ${LUKAS_START_SECONDS:-480}))
   while kill -0 "$tests" 2>/dev/null && ! begun; do

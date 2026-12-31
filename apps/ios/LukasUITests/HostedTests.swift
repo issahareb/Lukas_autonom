@@ -97,8 +97,9 @@ final class HostedTests: XCTestCase {
         find(app.buttons["memory-sample"]).tap()
         let save = find(app.buttons["memory-save"])
         XCTAssertFalse(save.isEnabled)
-        find(app.switches["memory-line-1"]).tap()
-        XCTAssertTrue(save.isEnabled)
+        // The middle of the row is its text. The switch stands at the end of it.
+        find(app.switches["memory-line-1"]).coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 15), "one line is chosen")
         save.tap()
         _ = find(text("Neu bei Lukas gespeichert: 1 von 1"))
         find(app.buttons["memory-done"]).tap()
