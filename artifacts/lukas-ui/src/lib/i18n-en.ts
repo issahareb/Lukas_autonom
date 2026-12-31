@@ -28,7 +28,6 @@ export const EN: Record<string, string> = {
   "Text eingeben": "Enter text",
   "Anfang": "In",
   "Ende": "Out",
-  "Farbe": "Color",
   "Blende": "Fade",
   "Originalton": "Audio",
   "Zeitleiste": "Timeline",
