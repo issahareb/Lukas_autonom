@@ -9,6 +9,8 @@ export const apiErrorKeys = new Map<string, string>([
   ["Invalid ID.", "Ungültige ID."],
   ["Invalid thinking level.", "Ungültige Denktiefe."],
   ["Invalid conversation", "Ungültiges Gespräch"],
+  ["Invalid ticket", "Diese Anmeldung für Mitteilungen ist ungültig."],
+  ["Notifications unavailable", "Mitteilungen sind gerade nicht erreichbar."],
   ["Invalid conversation or message.","Der Chat oder die Nachricht ist ungültig."],
   ["Invalid attachment selection.","Die Auswahl der Anhänge ist ungültig."],
   ["Select the files to send or send an empty attachmentIds list.","Wähle die Anhänge für diese Nachricht aus. Sende für reinen Text eine leere Liste in attachmentIds."],

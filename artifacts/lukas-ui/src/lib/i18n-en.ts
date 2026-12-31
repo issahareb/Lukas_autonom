@@ -6,6 +6,8 @@ import { TOOL_LABELS_EN } from "./tool-labels";
  */
 export const EN: Record<string, string> = {
   "Maximal 180 Sekunden und 80 Clips.": "Limit of 180 seconds and 80 clips.",
+  "Diese Anmeldung für Mitteilungen ist ungültig.": "This registration for notifications is not valid.",
+  "Mitteilungen sind gerade nicht erreichbar.": "Notifications are not available right now.",
   "Datei bereits in der Liste.": "File already loaded.",
   "Weitere Videos findest du unter Quellvideos.": "Find remaining files in Source videos.",
   "Dateien geladen. Füge einzelne Clips hinzu.": "Files loaded. Add individual clips.",
