@@ -12,11 +12,11 @@ public struct BrainDrawing: Sendable {
 
     public init(_ space: BrainSpace, color: (Brain.Node) -> SIMD3<Float>) {
         let sizes = space.nodes.enumerated().map { number, node -> Float in
-            if node.isSelf { return 0.03 }
-            return node.isHub ? 0.011 + 0.002 * min(5, log2(Float(space.linksOf[number].count + 1))) : 0.005 + 0.005 * Float(node.weight)
+            if node.isSelf { return 0.05 }
+            return node.isHub ? 0.02 + 0.0045 * min(5, log2(Float(space.linksOf[number].count + 1))) : 0.011 + 0.009 * Float(node.weight)
         }
         self.sizes = sizes
-        // Hundreds of links in one cell would add up to one white spot. Each of them is quieter there.
+        // From close by, hundreds of links in one cell would add up to one white spot. Each of them is quieter there.
         let crowd = space.linksOf.map { min(1, (10 / Float(max($0.count, 1))).squareRoot()) }
         var chance = Chance("phases")
         for (number, node) in space.nodes.enumerated() {

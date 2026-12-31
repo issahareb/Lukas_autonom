@@ -63,8 +63,7 @@ final class BrainKit: @unchecked Sendable {
                 color.pixelFormat = .bgra8Unorm
                 color.isBlendingEnabled = true
                 color.sourceRGBBlendFactor = .one
-                // Light on light gets brighter, but never burns out.
-                color.destinationRGBBlendFactor = .oneMinusSourceColor
+                color.destinationRGBBlendFactor = .one
                 color.sourceAlphaBlendFactor = .zero
                 color.destinationAlphaBlendFactor = .one
                 made[name] = try device.makeRenderPipelineState(descriptor: plan)
@@ -140,7 +139,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
             addSubview(view)
         }
         names.isUserInteractionEnabled = false
-        if isSmall { isUserInteractionEnabled = false; arrival = 1; covered = 26; return }
+        if isSmall { isUserInteractionEnabled = false; arrival = 1; return }
         let pull = UIPanGestureRecognizer(target: self, action: #selector(pulled)), pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched))
         pull.delegate = self
         pinch.delegate = self
@@ -184,7 +183,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
             goal.center = place
             if flat > 0.05 { goal.turn = Self.near(atan2(place.x, place.z), to: goal.turn) }
             goal.rise = max(-0.5, min(0.6, atan2(place.y, max(flat, 0.2)) * 0.6))
-            goal.far = space.nodes[node].isSelf ? 1.1 : 0.6
+            goal.far = space.nodes[node].isSelf ? 1.25 : 0.85
             activity?.fire(node, at: time, in: space)
         } else {
             goal.center = .zero
@@ -292,7 +291,7 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         lift += (Float(covered / max(bounds.height, 1)) - lift) * (still ? 1 : 1 - exp(-3 * seconds))
         world = Self.projection(focal, aspect: size.x / max(size.y, 1), lift: lift * arrival, near: 0.02 * min(1, here.far)) * Self.look(from: here.eye - here.center, to: .zero)
         origin = here.center
-        nearness = min(1, here.far)
+        nearness = min(1, here.far * 2)
         // From close by a link needs more pieces to stay round.
         let light = min(1, arrival * 3), pieces = isSmall ? 24 : here.far > 0.5 ? 48 : 144
         var frame = Frame(world: world, eye: SIMD4(here.eye - here.center, light), view: SIMD4(size.x, size.y, size.y * focal / 2, time),
@@ -306,11 +305,6 @@ final class BrainScene: UIView, MTKViewDelegate, UIGestureRecognizerDelegate {
         }
         draw("dust", kit.dust, .point, BrainKit.dustCount)
         draw("outline", kit.outline, .point, isSmall ? kit.outlineCount * 2 / 5 : kit.outlineCount)
-        // In the small picture many cells lie on top of each other, and their light adds up to white.
-        if isSmall, let count = space?.nodes.count, count > 160 {
-            frame.eye.w = light * max(0.3, (160 / Float(count)).squareRoot())
-            pen.setVertexBytes(&frame, length: MemoryLayout<Frame>.stride, index: 1)
-        }
         draw("link", links, .triangleStrip, 2 * pieces + 2, space?.links.count ?? 0)
         draw("arm", arms, .triangleStrip, 42, drawing?.armOwners.count ?? 0)
         draw("cell", cells, .triangleStrip, 4, space?.nodes.count ?? 0)

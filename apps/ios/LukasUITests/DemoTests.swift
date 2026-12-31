@@ -136,20 +136,27 @@ final class DemoTests: XCTestCase {
         let row = find(app.buttons["thought"].firstMatch)
         let field = find(app.textFields["brain-search"])
         keep("47-brain")
+        let low = field.frame.minY
+        row.swipeUp()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThan(field.frame.minY, low - 100, "the list moves up")
+        keep("47a-memories")
+        for _ in 0..<3 {
+            let high = field.frame.minY
+            if high > low - 20 { break }
+            let handle = field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -14))
+            handle.press(forDuration: 0.05, thenDragTo: handle.withOffset(CGVector(dx: 0, dy: low - high)), withVelocity: .default, thenHoldForDuration: 0.1)
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertGreaterThan(field.frame.minY, low - 20, "the list goes down again")
         // Close to a cell and into it: still sharp, and there is more to see.
         for step in ["47b-closer", "47c-into-a-cell"] {
             app.pinch(withScale: 6, velocity: 5)
             Thread.sleep(forTimeInterval: 2)
             keep(step)
         }
+        // On the way out one finger starts on the list and takes it along, so nothing after this needs the list at the bottom.
         for _ in 0..<2 { app.pinch(withScale: 0.15, velocity: -5) }
-        Thread.sleep(forTimeInterval: 1)
-        let low = field.frame.minY
-        row.swipeUp()
-        Thread.sleep(forTimeInterval: 1)
-        XCTAssertLessThan(field.frame.minY, low - 100, "the list moves up")
-        keep("47a-memories")
-        field.swipeDown()
         Thread.sleep(forTimeInterval: 1)
         if search.isHittable { search.tap() }
         field.enter(t("Bakery", "Bäckerei"))
